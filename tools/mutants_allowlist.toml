@@ -34,3 +34,37 @@ a CUT byte — but trim_edges strips those, and the only remaining case is the \
 empty line (start == len == 0), where the extra empty range lands in the pad as \
 an empty value or becomes the tail slice line.get(0..), which is also empty. \
 Equivalent on all inputs."""
+
+# Task #640: three sites in the prompt width module, proven equivalent on every
+# input the module can see (the record's rendered bytes).
+[[allow]]
+file = "safe/fdshell/src/repl/prompt/width.rs"
+line = 121
+column = 9
+mutant = "delete match arm 0x00..= 0x7F in codepoint"
+reason = """\
+An ASCII lead then falls to `_ => return None`, and the byte fallback counts it \
+as one column — but the arm's own path answers table_width(ascii cp) = 1 too, \
+because both tables start above 0x2FF. Every input takes the same branch to the \
+same number. Equivalent on all inputs."""
+
+[[allow]]
+file = "safe/fdshell/src/repl/prompt/width.rs"
+line = 129
+column = 13
+mutant = "delete match arm 1 in codepoint"
+reason = """\
+The len-1 arm masks the lead with 0x7F; without it, ASCII leads mask through \
+`_ => 0x07` instead. Both code ranges — the arm's (0x00–0x7F) and the mutant's \
+(lead & 0x07, so 0x00–0x07) — sit below every table range, so both answer the \
+default one column. Equivalent on all inputs."""
+
+[[allow]]
+file = "safe/fdshell/src/repl/prompt/width.rs"
+line = 139
+column = 24
+mutant = "replace | with ^ in codepoint"
+reason = """\
+The operands never share a bit: the left side is `cp << 6`, whose six lowest \
+bits are zero, and the right side is `tail & 0x3F`, confined to exactly those \
+six bits. OR and XOR therefore compute the same value on every input."""

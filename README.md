@@ -2197,6 +2197,22 @@ drawers `PS1`, `PS2`, `PS4`, `PS0`, and `PS3` is read by none of them because fd
 has no `select` builtin (bash's `select` reads `PS3` and defaults it to its `#? ` menu
 prompt).
 
+The **display width** of a prompt adds its own accepted divergences, owned by task
+#640 (epic #198), each pinned by the row named after it: an escape sequence inside a
+counted run contributes **0 columns** where bash counts its bytes — the starship
+#7435 defect class (`src/repl/prompt/width/tests.rs::an_sgr_sequence_is_zero`,
+`src/repl/prompt/width/tests.rs::a_non_sgr_csi_is_zero`,
+`src/repl/prompt/width/tests.rs::an_incomplete_csi_cut_short_by_an_esc_is_measured_first`,
+measured against bash 5.3.9 on 2026-11-23); the width tables are exactly the ranges
+the boundary rows pin (ASCII/Latin-1 one column, combining marks zero, East Asian
+Wide/Fullwidth two, invalid bytes one per byte), and codepoints off the lists — the
+whole supplementary plane — answer one column where bash answers two
+(`src/repl/prompt/width/tests.rs::a_supplementary_codepoint_counts_as_one`); there is
+no UAX #29 grapheme clustering and no new dependency; and a decoded NUL inside a
+counted run counts **one** column
+(`src/repl/prompt/width/tests.rs::a_decoded_nul_in_a_visible_run_is_one`). Byte values
+the width math owns; the cursor unit and the redraw are #642's.
+
 ## Strict mode
 
 The `strict` shell option (off by default) turns fdshell into a capability

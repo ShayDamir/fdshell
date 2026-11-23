@@ -2130,3 +2130,25 @@ fn an_inherited_env_value_reaches_ps0() {
         "the unset read and this one: {out:?}"
     );
 }
+
+/// A starship-shaped prompt end to end, measured through fdshell's own pty on
+/// 2026-11-23: every region of the record in one drawn row — visible text, a
+/// `\[ … \]` region, a wide codepoint, a Latin-1 codepoint, a command
+/// substitution's captured bytes, and a raw `\e[K` outside any region (the
+/// starship #7435 shape). The drawn bytes are the whole record verbatim (the
+/// drawing never drops region bytes); the display width the record computes to
+/// is `1 + 0 + 1 + 2 + 1 + 1 + 0 = 6`, per-run, exactly what the unit rows of
+/// `repl/prompt/width.rs` pin rule by rule. The row ends with `exit`, so the
+/// exit is the event (LESSONS), and the needle is a `contains`, not stream
+/// equality (the pty adds the echo); no other row in this file counts this
+/// shape.
+#[test]
+fn the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record() {
+    let (tty, code) = run_tty_ps1_bytes(r"a\[\e[31mB\e[0m\]C日é$(printf %s d)\e[K", "exit\n");
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    let needle = b"a\x1b[31mB\x1b[0mC\xe6\x97\xa5\xc3\xa9d\x1b[K";
+    assert!(
+        tty.windows(needle.len()).any(|window| window == needle),
+        "the drawn prompt: {tty:?}"
+    );
+}

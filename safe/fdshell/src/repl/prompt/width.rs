@@ -1,0 +1,159 @@
+// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+
+//! The display width of a rendered prompt, summed from the record epic #197
+//! produces and epic #198 reads (D-620-1 in `render.rs`: **kinds preserved,
+//! bytes final**) — so what reaches this module is the **rendered** record,
+//! whose value runs already hold the provider answers and whose literal runs
+//! already hold the expanded bytes. Two rules sum it: a `NonPrinting` run (a
+//! matched `\[`…`\]` region) contributes **0**, every other run contributes the
+//! printed width of its bytes; and a `Value` run counts its final bytes exactly
+//! like a visible one, because those bytes are the provider's answer
+//! (`tests.rs::a_value_run_counts_its_final_bytes`).
+//!
+//! Inside a counted run, **SGR/CSI escape sequences contribute 0** — starship
+//! sends raw ANSI with no `\[`…`\]` delimiters under `STARSHIP_SHELL=fdshell`,
+//! and starship issue #7435 is exactly this defect class for the non-SGR CSI
+//! `\x1b[K` (measured against bash 5.3.9 on 2026-11-23: bash counts such a
+//! sequence byte by byte — README records the divergence, and every row of the
+//! escape section pins fdshell's own answer). The grammar is ECMA-48 exactly:
+//! after the ESC, one byte of the 0x40–0x5F band (the CSI introducer `[`),
+//! then bytes of the 0x20–0x3F band (parameters and intermediates — `<`, `=`,
+//! `>`, `?` and the digits share it), then a final byte 0x40–0x7E ends the
+//! sequence; SGR is then just the CSI whose final byte is `m`. A second ESC
+//! always starts a **new** sequence (ECMA-48: ESC cancels the incomplete
+//! sequence it lands in — `tests.rs::an_incomplete_csi_cut_short_by_an_esc_is_measured_first`);
+//! an ESC at the end of the input contributes 0 (nothing follows it). OSC/SOS/
+//! PM/APC string sequences need a terminator state and are out of v1 per the
+//! epic's decision 9 (the rule for unknown sequences belongs to #641); no row
+//! here claims an OSC answer.
+//!
+//! The two tables (in `table.rs`) are the **minimal** ones the epic's decision
+//! 1 asks for (no new dependency — the crate is `no_std`): each is sorted and
+//! non-adjacent,
+//! and every range boundary is pinned by a test row — a range with no boundary
+//! row is a mutant source, so the list stays exactly as large as the rows that
+//! kill it (combining Mn/Me → 0, East Asian Wide/Fullwidth → 2, everything
+//! else 1, which is also the answer for supplementary-plane codepoints the
+//! table does not list). Bytes outside the tables — ASCII, Latin-1 arriving as
+//! valid UTF-8 or as a raw high byte from an octal/hex decode, control bytes
+//! including a decoded NUL — count as one column per byte: the byte-fallback
+//! rule, which is also the C/POSIX-locale behaviour bash measures (rows 2, 18
+//! and 19 measured 2026-11-23: bash agrees). A well-formed multibyte sequence
+//! is decoded before the tables; a byte that is not part of one contributes its
+//! own column, which is why no answer here is routed through a lossy UTF-8
+//! decode (STYLE §6.7, LESSONS: "Display on ShortCStr is correct for
+//! user-facing error messages; forbidden for data paths").
+//!
+//! Out of scope, per the epic: full UAX#29 grapheme clustering (ZWJ emoji,
+//! regional indicators — the README's accepted divergence), the locale, the
+//! cursor unit (decision 2: the tables answer per codepoint; #642 owns cursor
+//! movement), and everything a hook prints — bytes a `PROMPT_COMMAND` printed
+//! are never part of the record, so they are never counted, while a `$( … )`
+//! in `PS1` counts because it lands **in** the record (the split #199
+//! implements; the counts-today half is pinned by the golden row in
+//! `tests/repl.rs`).
+
+use crate::repl::prompt::segment::{Segment, SegmentKind};
+use table::{COMBINING, WIDE};
+
+mod table;
+
+const ESC: u8 = 0x1b;
+
+/// The width a rendered prompt occupies: NonPrinting runs contribute 0, every
+/// other run contributes the printed width of its (final) bytes. The walk is
+/// infallible, so this answers `usize` straight (STYLE §4.12).
+pub(crate) fn display_width(record: &[Segment]) -> usize {
+    record
+        .iter()
+        .filter(|run| run.kind != SegmentKind::NonPrinting)
+        .map(|run| run_width(&run.bytes))
+        .sum()
+}
+
+/// Count one run's bytes: escape sequences first (they contribute 0), then
+/// well-formed codepoints through the two tables, then one column per byte.
+fn run_width(bytes: &[u8]) -> usize {
+    let mut width = 0;
+    let mut pos = 0;
+    while let Some(&byte) = bytes.get(pos) {
+        if byte == ESC {
+            pos += escape_len(bytes, pos);
+            continue;
+        }
+        match codepoint(bytes, pos) {
+            Some((step, w)) => {
+                width += w;
+                pos += step;
+            }
+            None => {
+                width += 1;
+                pos += 1;
+            }
+        }
+    }
+    width
+}
+
+/// The bytes one escape sequence consumes from its ESC (all of them
+/// contributing 0). A second ESC is not consumed: it starts its own sequence,
+/// so the scan for the incomplete one simply ends where the ESC sits.
+fn escape_len(bytes: &[u8], start: usize) -> usize {
+    let mut pos = start + 1;
+    if bytes.get(pos).is_some_and(|&b| (0x40..=0x5F).contains(&b)) {
+        pos += 1;
+    }
+    while bytes.get(pos).is_some_and(|&b| (0x20..=0x3F).contains(&b)) {
+        pos += 1;
+    }
+    if bytes.get(pos).is_some_and(|&b| (0x40..=0x7E).contains(&b)) {
+        pos += 1;
+    }
+    pos - start
+}
+
+/// The width of one codepoint starting at `pos`: its table answer for a
+/// well-formed sequence, `None` when the byte is not the start of one (the
+/// byte-fallback rule counts it alone then).
+fn codepoint(bytes: &[u8], pos: usize) -> Option<(usize, usize)> {
+    let lead = *bytes.get(pos)?;
+    let len = match lead {
+        0x00..=0x7F => 1,
+        0xC2..=0xDF => 2,
+        0xE0..=0xEF => 3,
+        0xF0..=0xF4 => 4,
+        _ => return None,
+    };
+    let mut cp = u32::from(lead)
+        & match len {
+            1 => 0x7F,
+            2 => 0x1F,
+            3 => 0x0F,
+            _ => 0x07,
+        };
+    for k in 1..len {
+        let tail = *bytes.get(pos + k)?;
+        if !(0x80..=0xBF).contains(&tail) {
+            return None;
+        }
+        cp = (cp << 6) | u32::from(tail & 0x3F);
+    }
+    Some((len, table_width(cp)))
+}
+
+fn table_width(cp: u32) -> usize {
+    if in_ranges(cp, COMBINING) {
+        0
+    } else if in_ranges(cp, WIDE) {
+        2
+    } else {
+        1
+    }
+}
+
+fn in_ranges(cp: u32, ranges: &[(u32, u32)]) -> bool {
+    ranges.iter().any(|&(lo, hi)| (lo..=hi).contains(&cp))
+}
+
+#[cfg(test)]
+mod tests;
