@@ -897,6 +897,33 @@ interrupted by the signal — no `SA_RESTART`, so it answers `EINTR` — and the
 resumes and ends at the closed stdin, task #581), and the `wait` arm that runs the action
 twice, `the_wait_boundary_runs_the_pending_action`.
 
+## `COLUMNS` and `LINES` reach a child's environment
+
+POSIX gives the two names no rule at all, and bash 5.3.9 on this box (measured
+2026-11-24) keeps them to itself: an interactive shell on a pty reports
+`COLUMNS=80`/`LINES=24` to its own `set` list, and the child's `env` carries no
+row for either. fdshell **exports** the pair, so a child's `env` does carry them
+and `envfilter` decides them per name like every other exported name. That is the
+point of the extension — a child that sizes itself from the environment finally
+gets the shell's answer (`starship`'s bash init reads `$COLUMNS` for
+`--terminal-width`) — and it is a divergence: a script that counts on the names
+being absent from a child's environment counts on fdshell's difference from bash.
+
+The option list's shape follows from fdshell's one option table: `set -o` lists
+`checkwinsize` while bash's `set -o` does not (measured: `set -o | grep
+checkwinsize` prints nothing), because bash spells the option only in `shopt`.
+The gate itself is bash's: `shopt -u checkwinsize` stops the refresh completely,
+and turning the option back on does not retroactively apply the change that passed
+while it was off (measured, both rows).
+
+Pinned in `safe/fdshell/tests/winsize.rs`:
+`a_resize_lands_before_the_next_command` (the refresh point and the child's rows),
+`the_option_off_keeps_the_numbers_the_row_set`,
+`a_fresh_pty_seed_is_the_measured_default`,
+`a_trap_on_sigwinch_and_the_shell_both_get_the_mask` and
+`a_denied_name_stays_out_of_the_child_env`; the rule table itself in
+`safe/fdshell/src/winsize/tests.rs`.
+
 ## Strict mode
 
 `shopt -s strict` is an opt-in FDSHELL extension: it bans absolute paths and

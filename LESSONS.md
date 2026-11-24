@@ -804,6 +804,18 @@ pins an **inherited** variable sets it after the shell:
 a shell and the direct-exec form then measures the shell's own startup
 environment.
 
+A pty row **pins only the sizes the row itself sets**: `stty rows N cols M` is
+absolute, while a fresh pty's `TIOCGWINSZ` answers `0x0` — host state, never a
+baseline (LESSONS: "A pty's termios baseline is host state, so pins are deltas
+against a snapshot"). `safe/fdshell/tests/winsize.rs` (task #646) is the shape:
+every row sets its own size first and pins only what runs after it, so two rows
+that differ by one option differ by nothing else, and the seed row is the single
+row allowed to pin a default. A pty row that pins through an option can also
+move the `DEFAULTS` assertion — adding a table row shifts that exact-value pin,
+the one in `options/tests.rs` at
+`promptvars_is_on_by_default_and_shopt_turns_it_off` — so run the in-process
+option rows before the pty ones.
+
 ## `cargo mutants` runs only the mutated package's own tests unless `--test-workspace true`
 By default cargo-mutants runs only the test targets of the package being
 mutated. This repo's `unsafe/sys` wrappers are exercised mostly through

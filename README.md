@@ -2283,6 +2283,29 @@ Ctrl+C, Ctrl+L, the history and Tab are their owners' bindings, and a key nothin
 bound to here does nothing
 (`src/repl/line/editor/tests.rs::a_key_the_owner_binds_does_nothing_here`).
 
+The size the shell **reports** is data as well: one `TIOCGWINSZ` answer, cached in
+the shell state as bash's own last-answer pair (`src/winsize.rs`), and written into
+the stores that already own visible names so the existing child-environment path
+ships it — `COLUMNS` and `LINES` are **exported**, which bash does not do
+(`POSIX_COMPATIBILITY.md`). The cache is invalidated at exactly two points: the
+session's seed, where the shell already asks whether stdin is a terminal, and the
+command boundary the trap table uses, and only while `checkwinsize` is on — on by
+default in both modes, measured on this box on 2026-11-24
+(`src/options/tests.rs::checkwinsize_is_on_by_default_and_has_no_short_flag`).
+A `0 x 0` answer never overwrites a real size: the layout default is a seed-time
+rule
+(`src/winsize/tests.rs::a_zero_answer_after_a_real_size_keeps_the_previous_numbers`),
+and a user's own assignment survives a boundary that saw no change
+(`src/winsize/tests.rs::an_answer_that_matches_the_cache_leaves_a_user_assignment_alone`).
+No draw runs a syscall: the editor's width arrives as data, a width that moved
+repaints through the redraw path
+(`src/repl/line/editor/tests.rs::a_narrower_screen_repaints_the_whole_line`), and a
+width that did not move is the pair that keeps it quiet
+(`src/repl/line/editor/tests.rs::a_screen_width_that_does_not_change_adds_nothing`).
+SIGWINCH is **recorded**, not handled — the handler only flags, and the same consumed
+mask serves a `trap … WINCH` action and the shell's own re-read
+(`tests/winsize.rs::a_trap_on_sigwinch_and_the_shell_both_get_the_mask`).
+
 ## Strict mode
 
 The `strict` shell option (off by default) turns fdshell into a capability
