@@ -525,6 +525,35 @@ fn prompt_is_drawn_when_stdin_is_a_tty() {
     );
 }
 
+/// Task #643: the prompt session owns raw mode for the length of one prompt and restores
+/// the terminal before the line is handed on, so the tty a `read -p` hands back to its
+/// caller is the tty it found — measured 2026-11-24, the `stty -g` string printed before
+/// the prompt is the same string printed after the read. `stty -g` is coreutils' own
+/// snapshot form and is pinned as a delta against itself, never as an absolute flag number
+/// (LESSONS: "A pty's termios baseline is host state, so pins are deltas against a
+/// snapshot"). The prompt drew, the fed line was read, and the two snapshots match.
+#[test]
+fn a_read_p_prompt_leaves_the_tty_cooked() {
+    let dir = Scratch::new();
+    let script = r#"stty -g; read -p "p: " x; stty -g; echo done=$x"#;
+    let stream = run_on_a_tty(&dir, script, "answer\n");
+    assert!(stream.contains("p: "), "a tty fd read from draws: {stream}");
+    assert!(
+        stream.contains("done=answer"),
+        "the fed line is read: {stream}"
+    );
+    let after = stream
+        .lines()
+        .find(|line| line.strip_prefix("p: ").is_some())
+        .unwrap();
+    let snapshot = after.strip_prefix("p: ").unwrap();
+    assert!(!snapshot.is_empty(), "a snapshot is a string: {stream}");
+    assert!(
+        stream.lines().any(|line| line == snapshot),
+        "the prompt drew, then the same termios came back: {stream}"
+    );
+}
+
 /// Task #607 (bash 5.3.9 measured): stdin is the terminal but `-u 3` reads a
 /// regular file — the fd tested is the fd read from, so nothing is drawn even
 /// though stdin would pass the test. Every fd-3 row establishes fd 3 itself, so

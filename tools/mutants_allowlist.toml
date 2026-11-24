@@ -127,3 +127,37 @@ what runs a `trap … WINCH` action, and the shell survives the signal either wa
 this box gives SIGWINCH the default disposition `Ign` (measured 2026-11-24: `man 7 \
 signal` lists `SIGWINCH … Ign`, and `sh -c 'kill -WINCH $$; echo alive'` prints `alive`). \
 No test on this branch can observe a difference."""
+
+# Task #643: the map's Insert arm for the decoder's own key shapes, and the poll
+# wrapper's answer. Both are equivalent-by-construction at their layer; the proofs
+# name the rows that pin the behaviour they share.
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/editor/map.rs"
+line = 69
+column = 9
+mutant = "delete match arm Key::Char(_) | Key::Byte(_) in action_for"
+reason = """\
+The arm and the catch-all `_ => Action::Insert` below it answer `Insert` for every \
+key in the arm's range, so deleting the arm cannot change any answer: the keys it \
+names (the decoder's codepoints and byte-fallback bytes) are the very keys the \
+default would catch. The arms that are NOT the default are pinned at the map by \
+`the_map_names_the_keys_the_owner_binds`; the insert path is pinned by the editor's \
+rows. Equivalent on all inputs."""
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/session/tty.rs"
+line = 87
+column = 5
+mutant = "replace poll_now -> Result<usize, Report<AppError>> with Ok(0)"
+reason = """\
+`poll_now` is the file's one syscall wrapper; both of its answers are pinned \
+in-process at the seam they serve — the not-ready branch by \
+`session/tests.rs::a_lone_escape_is_decided_when_the_poll_says_nothing_is_ready`, \
+the ready branch by `session/tests.rs::an_unterminated_escape_waits_for_the_next_read` \
+— and neither row reaches the wrapper, which is only reachable through a real pty. \
+On a pty the answer is host state: the reader's chunk is 4 KiB, so a prompt line \
+always arrives whole and the poll is never asked with data pending — only a \
+multi-KiB paste would split it, which is a timing pin on the pty's own queue size \
+(LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`"). \
+No row at this layer can observe the difference."""

@@ -2100,11 +2100,14 @@ closed?), a different feature the two never merge with. The rows
 `several_candidates_list_on_the_repeat_tab`, `no_candidate_adds_no_byte_at_all`,
 `a_word_after_a_break_byte_is_the_word_measured`,
 `the_word_ends_at_the_cursor_and_the_tail_stays_measured`) pin fdshell's stream; the seam's
-own shape is pinned by `src/completion/tests.rs`. On a pty that is still **canonical** —
-today's read path, until task #643's raw mode — a typed Tab is line data and
-`echo a<tab>b` runs as `echo a b`
-(`tests/repl.rs::a_typed_tab_on_a_cooked_pty_is_line_data_not_the_completion_key`), where
-bash's readline consumes the same Tab and prints `ab`.
+own shape is pinned by `src/completion/tests.rs`. On a **prompt** pty a typed Tab *is* the
+completion key (task #643 put the session on the read path): the provider is consulted, and
+the null one answers no candidates with bash's measured no-op — no byte, no bell — so
+`echo a<tab>b` runs as `echo ab`
+(`tests/repl.rs::a_typed_tab_on_a_prompt_pty_is_the_completion_key`), exactly as bash's
+readline runs the same typing. The canonical shape — the kernel expanding the Tab so the
+printed line reads `a b` — is what the path looks like with no editor on it at all, off a
+terminal.
 
 ### Prompt-time expansion
 
@@ -2276,6 +2279,31 @@ the stdin buffer the line reader and the `read` builtin share
 (`src/repl/line/keys/tests.rs::the_shared_buffer_answers_before_any_syscall`,
 `src/repl/line/keys/tests.rs::what_the_decoder_did_not_take_goes_back_to_the_buffer`,
 `src/repl/line/keys/tests.rs::nothing_rests_in_the_decoder_at_a_yield_point`).
+
+The prompt session (task #643) is what the REPL's read path is on a terminal. It enters raw
+mode at the **start of one prompt** — `VMIN=1`/`VTIME=0`, no `ISIG`/`ICANON`/`IEXTEN`/`IXON`,
+no `ECHO`, `OPOST`/`ONLCR` left alone — and restores the terminal **before the line is handed
+on**, on every exit: the accept, the end of input, a degraded termios read, a failed restore,
+and the `exec` line that replaces the shell
+(`tests/repl.rs::termios_is_the_baseline_after_a_line_that_runs_a_child`,
+`tests/repl.rs::termios_is_the_baseline_when_the_session_execs`,
+`src/repl/line/session/tests.rs::the_restore_happens_on_every_exit`). From the first key the
+**editor owns the echo** — the kernel's is off — and the accept's newline is the session's own
+byte, rendered as CRLF by the terminal's `ONLCR`
+(`src/repl/line/session/tests.rs::the_accept_newline_is_the_sessions`,
+`tests/repl.rs::the_echo_is_the_editors_on_a_tty`). Bytes are fed to the decoder **one at a
+time** so the putback stays bytes; the poll is asked only when the decoder still holds
+undecided ones, and what it answers decides whether the feed continues or `finish()` speaks
+(`src/repl/line/session/tests.rs::a_lone_escape_is_decided_when_the_poll_says_nothing_is_ready`,
+`src/repl/line/session/tests.rs::an_unterminated_escape_waits_for_the_next_read`). The signal
+and flow-control keys are ordinary keys now that the driver no longer consumes them: Ctrl+`C`,
+Ctrl+`S` and Ctrl+`Q` reach the map's default — they are insert keys — Ctrl+`L` is `Unbound`
+until its owner binds it, and Ctrl+`D` is the one binding this task adds, for the **empty**
+line alone: the editor decides the emptiness, the session decides the EOF, and a line with
+text on it is still the caller's (`src/repl/line/editor/tests.rs::ctrl_d_on_an_empty_line_is_the_callers_eof`,
+`src/repl/line/session/tests.rs::ctrl_d_on_a_line_with_text_is_still_a_noop`). A `read -p`
+prompt is the same session's, so it hands back the terminal exactly as it found it
+(`tests/read.rs::a_read_p_prompt_leaves_the_tty_cooked`).
 
 The editor core (task #642) is a **pure state machine — keys in, bytes out**: the
 buffer is the decoder's own key-units and the cursor is a **unit index**, so a

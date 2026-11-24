@@ -17,7 +17,7 @@
 
 use std::io::{Read, Write};
 use std::os::unix::io::AsRawFd;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::str;
 use std::time::{Duration, Instant};
 
@@ -63,6 +63,19 @@ fn poll_into(child: &mut std::process::Child, observed: &mut Vec<u8>) {
     observed.append(&mut buf);
 }
 
+/// The pace before the input lands: wait for the child's first output — the first prompt,
+/// which the session draws after it has entered raw mode (task #643) — so the bytes the
+/// rows write arrive under the mode the rows are about, and are echoed once (by the
+/// editor) instead of twice (by the kernel, then by the editor). The wait is the event,
+/// never a sleep (the epic's D2), and what it reads is kept as part of the observed
+/// output.
+fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
+    let deadline = Instant::now() + SETTLE;
+    while observed.is_empty() && Instant::now() < deadline {
+        poll_into(child, observed);
+    }
+}
+
 /// The REPL under a pty: write `input`, close the pty's stdin, wait for the child to
 /// exit (bounded by [`SETTLE`]), `kill` it if it is still alive, then drain. Reports the
 /// stdout seen, the exit code (`None` when the row timed out and the child was killed)
@@ -75,6 +88,8 @@ fn run_tty(input: &str) -> (String, Option<i32>, bool) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
     child
         .stdin
         .as_mut()
@@ -82,7 +97,6 @@ fn run_tty(input: &str) -> (String, Option<i32>, bool) {
         .write_all(input.as_bytes())
         .unwrap();
     drop(child.stdin.take().unwrap());
-    let mut observed: Vec<u8> = Vec::new();
     let deadline = Instant::now() + SETTLE;
     loop {
         if child.try_wait().unwrap().is_some() {
@@ -164,13 +178,16 @@ fn the_shell_survives_a_sigwinch_it_has_no_trap_for() {
     let (out, code, alive) = run_tty(&input);
     assert!(!alive, "the row's own `exit` decided it: {out:?}");
     assert_eq!(code, Some(0), "the shell served the `exit`: {out:?}");
-    assert!(out.contains("$ tail"), "printed after the signal: {out:?}");
+    assert!(
+        out.contains("\r\ntail\r\n"),
+        "printed after the signal: {out:?}"
+    );
 }
 
 /// SIGWINCH through the machinery that exists: a user's `trap … WINCH` action and the
 /// shell's own re-read both come from the one consumed mask, so both happen at the same
-/// boundary. The marker is echoed once by the pty and printed once by the action, hence
-/// the count; the numbers are the ones the row set.
+/// boundary. The marker is echoed once by the editor (task #643) and printed once by the
+/// action, hence the count; the numbers are the ones the row set.
 #[test]
 fn a_trap_on_sigwinch_and_the_shell_both_get_the_mask() {
     let input = format!(

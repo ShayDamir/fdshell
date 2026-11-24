@@ -98,25 +98,27 @@ fn assert_answered_at_once(out: &str) {
     assert_eq!(out.matches(HINT).count(), 1, "hint count: {out:?}");
 }
 
-/// The REPL under a pty (`script -qec <bin>`, so `isatty(0)` is true): write
-/// `input`, close the pty's stdin (that does deliver a pty EOF), wait for
-/// `event`, then `kill` a live child, then drain. Reports the captured stream,
-/// the exit code (`None` while the shell is alive) and whether it was.
-///
-/// The child's stdout **and** stderr both go to the pty, so the returned stream
-/// is the two of them as the pty saw them, plus the echo of the input and the
-/// pty's `\r\n`; stderr-only assertions read this stream. Assert `contains` and
-/// count matches, never exact equality. The wait is the event, never a fixed
-/// sleep (LESSONS: "Test tty-gated behavior from safe-crate integration tests
-/// via `script`"); `tests/ignoreeof.rs::run_tty` is the same shape.
-fn run_tty(input: &str, event: Event) -> (String, Option<i32>, bool) {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+/// Block until the child has produced **something** — the first prompt landing — or has
+/// exited. Both are events; neither is a sleep (LESSONS: "Test tty-gated behavior from
+/// safe-crate integration tests via `script`"). A row's input is written only after this
+/// returns, so the input lands while the prompt session owns the terminal and the echo has
+/// exactly one producer, the editor: the tallies the rows pin are the paced ones, measured
+/// on bash 5.3.9 in this same shape (2 per needle — the write-at-once shape measures 3,
+/// and which line lands in which mode is then startup timing; task #643). Bytes read here
+/// belong to the row's stream, so the caller assembles them in front of the rest.
+fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
+    loop {
+        poll_into(child, observed);
+        if !observed.is_empty() || child.try_wait().unwrap().is_some() {
+            return;
+        }
+    }
+}
+
+/// Write `input`, then close the pty's stdin. Closing is what delivers the pty's end of
+/// input, and on a prompt session it arrives as the Ctrl+`D` **byte** — not as a read of
+/// 0 — because raw mode took the kernel's EOF away (task #643).
+fn write_and_close(child: &mut Child, input: &str) {
     child
         .stdin
         .as_mut()
@@ -124,16 +126,38 @@ fn run_tty(input: &str, event: Event) -> (String, Option<i32>, bool) {
         .write_all(input.as_bytes())
         .unwrap();
     drop(child.stdin.take().unwrap());
+}
+
+/// The paced pty run the three shapes below share: `command` is what `script -qec` runs
+/// (the binary, or `env PS1=… <bin>` for a row whose `PS1` has to be in place before its
+/// first prompt). Wait for the first prompt, write `input`, close the pty's stdin, wait for
+/// `event`, then `kill` a live child, then drain. Reports the pty's bytes — the paced ones
+/// first — the exit code (`None` while the shell is alive) and whether it was.
+///
+/// The child's stdout **and** stderr both go to the pty, so the returned stream
+/// is the two of them as the pty saw them, plus the echo of the input and the
+/// pty's `\r\n`; stderr-only assertions read this stream. Assert `contains` and
+/// count matches, never exact equality. The wait is the event, never a fixed
+/// sleep (LESSONS: "Test tty-gated behavior from safe-crate integration tests
+/// via `script`"); `tests/ignoreeof.rs::run_tty` is the same shape.
+fn run_script(command: &str, input: &str, event: Event) -> (Vec<u8>, Option<i32>, bool) {
+    let mut child = Command::new("script")
+        .args(["-qec", command, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    write_and_close(&mut child, input);
     if matches!(event, Event::Exit) {
-        // The row ends with `exit`: the child's exit closes the pty's pipes, so
-        // the drain itself is the event — no sleep, no kill.
+        // The row ends with `exit` (or the row's line replaces the shell): the child's
+        // exit closes the pty's pipes, so the drain itself is the event — no sleep, no
+        // kill.
         let output = child.wait_with_output().unwrap();
-        return (
-            str::from_utf8(&output.stdout).unwrap().to_string(),
-            output.status.code(),
-            false,
-        );
+        observed.extend_from_slice(&output.stdout);
+        return (observed, output.status.code(), false);
     }
     if let Event::Seen(needle) = &event {
         let deadline = Instant::now() + SETTLE;
@@ -155,21 +179,24 @@ fn run_tty(input: &str, event: Event) -> (String, Option<i32>, bool) {
         let _ = child.kill();
     }
     let output = child.wait_with_output().unwrap();
-    let mut bytes = observed;
-    bytes.extend_from_slice(&output.stdout);
-    (
-        str::from_utf8(&bytes).unwrap().to_string(),
-        output.status.code(),
-        alive,
-    )
+    observed.extend_from_slice(&output.stdout);
+    (observed, output.status.code(), alive)
+}
+
+/// The REPL under a pty, decoded (lossily: the stream is assembled from paced reads, and
+/// every needle the rows use is ASCII). `tests/ignoreeof.rs::run_tty` is the same shape.
+fn run_tty(input: &str, event: Event) -> (String, Option<i32>, bool) {
+    let (bytes, code, alive) = run_script(BIN, input, event);
+    (String::from_utf8_lossy(&bytes).to_string(), code, alive)
 }
 
 /// The pty shape of a row whose `PS1` has to be in place **before** its first
 /// prompt: `script -qec "env PS1=<ps1> <bin>" /dev/null`, since an interactive
 /// shell imports an inherited `PS1` (the row that pins the import itself is
 /// [`an_inherited_env_value_reaches_the_prompt`], and the `env` form is why the
-/// variable is set after the shell). `input` is written and the pty's stdin
-/// closed; the row ends with `exit`, so the child's exit is the event — no sleep,
+/// variable is set after the shell). The first prompt is awaited as an event
+/// ([`pace_first_output`]), then `input` is written and the pty's stdin closed; the row
+/// ends with `exit`, so the child's exit is the event — no sleep,
 /// no kill (LESSONS). The stream is the same one `run_tty` returns: the pty's echo
 /// of the input and its `\r\n` are part of it, so assert `contains` and counts.
 fn run_tty_ps1(ps1: &str, input: &str) -> (String, Option<i32>) {
@@ -180,22 +207,16 @@ fn run_tty_ps1(ps1: &str, input: &str) -> (String, Option<i32>) {
 /// [`run_tty_ps1`]'s stream as **bytes**, for the row whose drawn prompt carries a
 /// byte that is not valid UTF-8 — `\777`'s 0xff — and would panic the decode above.
 fn run_tty_ps1_bytes(ps1: &str, input: &str) -> (Vec<u8>, Option<i32>) {
-    let mut child = Command::new("script")
-        .args(["-qec", &format!("env PS1='{ps1}' {BIN}"), "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    drop(child.stdin.take().unwrap());
-    let output = child.wait_with_output().unwrap();
-    (output.stdout, output.status.code())
+    let (bytes, code, _) = run_script(&format!("env PS1='{ps1}' {BIN}"), input, Event::Exit);
+    (bytes, code)
+}
+
+/// [`run_tty_ps1`]'s shape with an explicit event, for the row whose event is an
+/// ignored EOF landing (the `ignoreeof` hint) rather than its own `exit` — the shape
+/// `run_tty` uses for its `Event::Seen` rows. Decoded lossily, like `run_tty`.
+fn run_tty_ps1_event(ps1: &str, input: &str, event: Event) -> (String, Option<i32>, bool) {
+    let (bytes, code, alive) = run_script(&format!("env PS1='{ps1}' {BIN}"), input, event);
+    (String::from_utf8_lossy(&bytes).to_string(), code, alive)
 }
 
 /// Spawn the REPL (no `-c`), pipe `input` to stdin, close it, and capture
@@ -2052,19 +2073,20 @@ fn ps0_shows_before_the_verbose_echo() {
 }
 
 /// The plain-prompt shape of `set -v` (bash 5.3.9 measured 2026-11-20: the
-/// `set -v` line itself gets no echo, and the echo of the `true` read lands between
-/// the prompt that read it and the next one — the same window fdshell's execution-time
-/// echo answers it in, so the plain shape agrees; the read-time/exec-time split shows
-/// through `PS0`, and `ps0_shows_before_the_verbose_echo` pins that).
-/// `{PROMPT}{PROMPT}true` is fdshell's byte shape: no line echo of its own, so the
-/// two prompts sit back to back and the echo follows its prompt.
+/// `set -v` line itself gets no echo, and the echo of the `true` read lands between the
+/// prompt that read it and the next one — the read-time echo, which is exactly where the
+/// editor puts it now that the prompt session owns the tty (task #643), so this plain
+/// shape is a bash agreement; the read-time/exec-time split shows through `PS0`, and
+/// `ps0_shows_before_the_verbose_echo` pins that).
+/// `{PROMPT}true\r\ntrue` is fdshell's byte shape: the prompt that read the line, the
+/// editor's echo of it, then fdshell's execution-time verbose echo.
 #[test]
 fn verbose_echoes_after_the_prompt_that_read_its_line() {
     let (tty, code, _) = run_tty("set -v\ntrue\nexit\n", Event::Exit);
     assert_eq!(code, Some(0), "pty: {tty:?}");
     assert!(
-        tty.contains(&format!("{PROMPT}{PROMPT}true")),
-        "the echo comes after its own prompt: {tty:?}"
+        tty.contains(&format!("{PROMPT}true\r\ntrue\r\n")),
+        "the echo comes after its own prompt, the verbose echo after the echo: {tty:?}"
     );
 }
 
@@ -2082,8 +2104,10 @@ fn the_set_x_line_is_traced_though_bash_does_not_trace_it() {
 /// A multi-line command under `set -x` (bash 5.3.9 measured 2026-11-20: both `PS2`
 /// prompts as it reads the `if`, then the two traces at execution — `+ true`,
 /// `+ true`). fdshell keeps the agreement: both continuation prompts, then the two
-/// traces; the bytes run together only because fdshell has no line editor to echo
-/// the typed lines (the README's prompt-layer divergence paragraph owns that).
+/// traces — with one echo per line between them, the editor's own (task #643): the
+/// prompt session owns the tty, so the prompt, the line's echo and what execution prints
+/// are three separate bytes on the wire, exactly the order bash's stream has (measured
+/// 2026-11-24, and the README's prompt-layer divergence paragraph owns the wording).
 #[test]
 fn a_multi_line_command_prompts_then_traces() {
     let (tty, code, _) = run_tty("set -x\nif true; then\ntrue\nfi\nexit\n", Event::Exit);
@@ -2094,8 +2118,10 @@ fn a_multi_line_command_prompts_then_traces() {
         "bash traces twice too: {tty:?}"
     );
     assert!(
-        tty.contains(&format!("{PROMPT}{CONT}{CONT}+ true")),
-        "both prompts, then the first trace: {tty:?}"
+        tty.contains(&format!(
+            "{PROMPT}set -x\r\n+ set -x\r\n{PROMPT}if true; then\r\n{CONT}true\r\n{CONT}fi\r\n+ true\r\n+ true\r\n"
+        )),
+        "prompts, per-line echoes and traces, in order: {tty:?}"
     );
 }
 
@@ -2153,21 +2179,151 @@ fn the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record() {
     );
 }
 
-/// The cooked-pty boundary, pinned for the day #643's raw mode moves it: while the pty is
-/// **canonical** a typed Tab is line data — the kernel expands it, the shell splits the
-/// words, and `echo a<tab>b` runs as `echo a b`, so the printed line is the only thing in
-/// the stream that can read `a b` (the echo of the input shows the tab itself). bash, whose
-/// readline is active on that pty, consumes the Tab and runs `echo ab` (measured
-/// 2026-11-24) — which is what the row is for: the provider is *not* consulted on the
-/// canonical path, because the editor is not on the tty read path until #643 wires the
-/// session. No `\x07` appears anywhere: bash's default `bell-style` is `none` and fdshell
-/// emits no bell byte (LESSONS: "The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)").
-/// The row ends with `exit`, so the exit is the event, and only the printed line and the
-/// bell are pinned — the echo tallies of this harness are load-dependent (the epic's D2).
+/// The pty boundary the editor sits on: the prompt session owns the terminal (task #643),
+/// so a typed Tab **is** the completion key — the editor asks its provider, and the provider
+/// this wiring hands it is the seam's null one, which answers no candidates and takes bash's
+/// measured no-op: no byte, no bell (`echo a<tab>b` runs as `echo ab`, printing `ab`) — the
+/// same answer bash gives on this pty (measured 2026-11-24). No `\x07` appears anywhere:
+/// bash's default `bell-style` is `none` and fdshell emits no bell byte
+/// (LESSONS: "The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)").
+/// The canonical side — the kernel expands the Tab, so the *printed* line is the only thing
+/// that can read `a b` — is what the path looks like with no editor on it at all, off a
+/// terminal. The row ends with `exit`, so the exit is the event, and only the printed line
+/// and the bell are pinned.
 #[test]
-fn a_typed_tab_on_a_cooked_pty_is_line_data_not_the_completion_key() {
+fn a_typed_tab_on_a_prompt_pty_is_the_completion_key() {
     let (tty, code, _) = run_tty("echo a\tb\nexit\n", Event::Exit);
     assert_eq!(code, Some(0), "pty: {tty:?}");
-    assert!(tty.contains("a b"), "the printed line: {tty:?}");
+    assert!(
+        tty.contains("echo ab\r\nab\r\n"),
+        "the Tab is consumed, so the line runs as `echo ab`: {tty:?}"
+    );
+    assert!(
+        !tty.contains("a b"),
+        "the kernel no longer expands the Tab on a prompt pty: {tty:?}"
+    );
     assert!(!tty.contains('\u{7}'), "no bell byte anywhere: {tty:?}");
+}
+
+/// The snapshot the termios rows are deltas against: `$(stty -g)` is a prompt-time
+/// expansion, and the expansion stage runs **before** the session enters raw mode (the plan's
+/// hook point — the same point `PROMPT_COMMAND` will use), so the string the prompt draws is
+/// the terminal state the session found. `stty -g` is coreutils' own string — the tool
+/// `safe/fdshell/tests/winsize.rs` already runs through the shell — and it is a delta
+/// against this snapshot, never an absolute flag number (LESSONS: "A pty's termios baseline
+/// is host state, so pins are deltas against a snapshot").
+const SNAPSHOT_PS1: &str = "$(stty -g)";
+
+/// The snapshot, taken by a run that does nothing else: its stream is the prompt's drawn
+/// baseline, the echo of the `exit`, and nothing more, so everything before the echo is the
+/// baseline string — one line, ASCII, and the same string every row below counts.
+fn snapshot() -> String {
+    let (tty, code) = run_tty_ps1(SNAPSHOT_PS1, "exit\n");
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    let drawn = tty.split("exit").next().unwrap_or_default().to_string();
+    assert!(!drawn.is_empty(), "the prompt is the snapshot: {tty:?}");
+    assert!(!drawn.contains('\r'), "one draw, one line: {tty:?}");
+    drawn
+}
+
+/// The row the epic asks for first: a prompt session enters raw mode at the prompt start and
+/// restores the snapshot **before the line is handed to the executor**, so the child the line
+/// runs sees exactly what the session found — the prompt's own snapshot, printed before the
+/// first key. Measured 2026-11-24: the snapshot, the echo of the typed line, the snapshot
+/// again as the child's answer.
+#[test]
+fn termios_is_the_baseline_after_a_line_that_runs_a_child() {
+    let snap = snapshot();
+    let (tty, code) = run_tty_ps1(SNAPSHOT_PS1, "stty -g\nexit\n");
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(
+        tty.contains(&format!("{snap}stty -g\r\n{snap}")),
+        "the prompt's snapshot, the editor's echo, then the child's answer: {tty:?}"
+    );
+}
+
+/// The `PS2` continuation is a prompt of its own, so it gets its own save/enter/restore
+/// cycle; the child runs after the whole construct is complete and answers the snapshot —
+/// every prompt in the loop wrote its own snapshot back (measured 2026-11-24: the snapshot,
+/// the echo, `PS2`, the echo, `PS2`, the echo of `fi`, then the answer).
+#[test]
+fn termios_is_the_baseline_after_a_ps2_continuation() {
+    let snap = snapshot();
+    let (tty, code) = run_tty_ps1(SNAPSHOT_PS1, "if true; then\nstty -g\nfi\nexit\n");
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(
+        tty.contains(&format!("{CONT}fi\r\n{snap}")),
+        "the last continuation prompt, the echo of `fi`, then the child's answer: {tty:?}"
+    );
+}
+
+/// The EOF exit restores before it answers, so the `ignoreeof` hint runs in the mode the
+/// shell found — and the next prompt's snapshot prints the same string it drew before the
+/// first key (measured 2026-11-24: the snapshot, the hint, the snapshot). The row feeds the
+/// Ctrl+`D` byte itself, which is the key the row is about: with the session owning the
+/// terminal, a harness that only closes stdin delivers no byte at all to a raw-mode reader
+/// (measured: `script -qec "bash -c 'stty raw; cat'"` on an empty input blocks).
+#[test]
+fn termios_is_the_baseline_after_an_eof_with_ignoreeof() {
+    let snap = snapshot();
+    let (tty, code, alive) = run_tty_ps1_event(SNAPSHOT_PS1, "\x04", Event::Seen(HINT));
+    assert!(alive, "the tty default is `ignoreeof`: {tty:?}");
+    assert_eq!(
+        code, None,
+        "the row's event is the hint, not an exit: {tty:?}"
+    );
+    assert_eq!(tty.matches(HINT).count(), 1, "the hint once: {tty:?}");
+    assert_eq!(
+        tty.matches(&snap).count(),
+        2,
+        "the prompt's snapshot before the first key, and after the EOF: {tty:?}"
+    );
+}
+
+/// `exec` replaces the shell, so what it prints **is** the terminal state at exec time, and
+/// it must be the snapshot the prompt drew before the first key — the epic's "including
+/// `exec`" row (measured 2026-11-24). The row's line ends the run, so the exit code is the
+/// child's own.
+#[test]
+fn termios_is_the_baseline_when_the_session_execs() {
+    let snap = snapshot();
+    let (tty, code) = run_tty_ps1(SNAPSHOT_PS1, "exec stty -g\n");
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(
+        tty.ends_with(&format!("{snap}exec stty -g\r\n{snap}\r\n")),
+        "the prompt's snapshot, the editor's echo, then what exec printed: {tty:?}"
+    );
+}
+
+/// The end-to-end row: an edited line runs the **edited** text. `echo on` is killed whole
+/// (`C-u`, the map binds it), `echo ok` is retyped, and what runs is what the buffer holds —
+/// so `ok` is printed and `on` never is (measured 2026-11-24; the editor's own golden rows
+/// pin the echo bytes this line leaves on the wire).
+#[test]
+fn an_edited_line_runs_the_edited_text() {
+    let (tty, code, _) = run_tty("echo on\x15echo ok\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(tty.contains("\r\nok\r\n"), "the edited line ran: {tty:?}");
+    assert!(
+        !tty.contains("\r\non\r\n"),
+        "the killed text did not run: {tty:?}"
+    );
+}
+
+/// The echo on a prompt pty is the **editor's** (task #643): raw mode took the kernel's, so
+/// the bytes on the wire for a typed and edited line are fdshell's own — the insert echo,
+/// the cursor primitive, the reprint of the tail — measured 2026-11-24 and pinned as one
+/// segment from the prompt to the printed line. bash is the layout oracle here, not the byte
+/// oracle (LESSONS: "The editor hardcodes its byte primitives because the crate has no
+/// terminfo, so bash is the layout oracle (task #642)"): its stream for the same typing
+/// carries its own optimizer's bytes. The line itself is the pin too — the left arrow the
+/// decoder answers for `ESC[D` moved the cursor, so `b` is what prints.
+#[test]
+fn the_echo_is_the_editors_on_a_tty() {
+    let (tty, code, _) = run_tty("echo ab\x1b[Dx\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(
+        tty,
+        format!("{PROMPT}echo ab\x08xb\x08\r\naxb\r\n{PROMPT}exit\r\n")
+    );
 }

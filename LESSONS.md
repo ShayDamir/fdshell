@@ -796,7 +796,18 @@ what lands **before** its bounded event, so a row whose pin is a prompt count
 ends with `exit` (the exit is the event), while an EOF row — the tty's
 `ignoreeof` keeps the loop reading past the event — pins `contains` plus the
 event and nothing past it (`safe/fdshell/tests/repl.rs::tally`,
-`safe/fdshell/tests/repl.rs::assert_buffered_until_eof`, task #615). A
+`safe/fdshell/tests/repl.rs::assert_buffered_until_eof`, task #615).
+
+A pty harness **paces its write at the first prompt** (task #643): the bytes it writes
+must land under the mode the row is about, and an unpaced write lands in the startup one —
+the kernel then echoes the input as well as the editor does, and every tally in the file is
+off by one echo. The wait is the event (the first output the child draws), never a sleep,
+and what it reads belongs to the observed stream. Two corollaries, both measured
+2026-11-24: closing the harness's stdin delivers a driver EOF **only while the pty is
+canonical** — a raw reader is not woken by the close — so a row that means EOF feeds the
+Ctrl+`D` byte itself (`safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`);
+and `script` forwards an input write only when there are bytes to forward, so "close stdin
+with nothing written" delivers nothing at all. A
 non-interactive shell drops `PS1` from its child's environment, so a row that
 pins an **inherited** variable sets it after the shell:
 `safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` runs
@@ -816,11 +827,13 @@ the one in `options/tests.rs` at
 `promptvars_is_on_by_default_and_shopt_turns_it_off` — so run the in-process
 option rows before the pty ones.
 
-A pty still **canonical** hands the app line data: a typed Tab is expanded by the kernel
-and word-split, so `echo a<tab>b` prints `a b`, and the editor's key rows stay in-process
-while its one pty row pins exactly that boundary
-(`safe/fdshell/tests/repl.rs::a_typed_tab_on_a_cooked_pty_is_line_data_not_the_completion_key`,
-task #647).
+A pty at the prompt is **not** canonical any more (task #643): the session holds it in raw
+mode for the length of the prompt, the kernel's echo is off, and a typed Tab is the editor's
+completion key — so `echo a<tab>b` runs as `echo ab` and the row that used to pin the
+canonical boundary is now
+`safe/fdshell/tests/repl.rs::a_typed_tab_on_a_prompt_pty_is_the_completion_key` (task #647,
+#643); the canonical shape — the kernel expanding the Tab so the printed line reads `a b` —
+is what the path looks like with no editor on it at all, off a terminal.
 
 ## `cargo mutants` runs only the mutated package's own tests unless `--test-workspace true`
 By default cargo-mutants runs only the test targets of the package being
@@ -12511,3 +12524,63 @@ Pins: `safe/fdshell/src/repl/line/editor/tests.rs::the_move_keys_emit_only_the_m
 `safe/fdshell/src/repl/line/editor/tests.rs::the_ring_holds_the_measured_ten_slots_and_drops_the_oldest`,
 `safe/fdshell/src/repl/line/editor/tests.rs::consecutive_kills_accumulate_newest_first_measured`,
 `safe/fdshell/src/repl/line/editor/tests.rs::a_movement_between_kills_starts_a_new_slot_measured`.
+
+## A prompt session owns raw mode, the echo and the poll — every exit restores (task #643)
+
+On a terminal the REPL's read is a **session**, and the session holds raw mode for the
+length of one prompt: `VMIN=1`/`VTIME=0`, no `ISIG`/`ICANON`/`IEXTEN`/`IXON`/`ECHO`, and
+`OPOST`/`ONLCR` deliberately untouched (the editor's primitives are measured bytes, LESSONS:
+"The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the
+layout oracle (task #642)"). Three consequences, each pinned:
+
+- **The echo is the shell's.** Raw mode switches the kernel's off, so every keystroke the
+  editor acts on is what the terminal sees, and the accept's newline is the session's own
+  byte, rendered as CRLF by `ONLCR`.
+- **Every exit restores before the answer is handed on** — the accept, the EOF, the degraded
+  path, the error. The mode the shell found is the mode a child sees, and it is the mode the
+  `ignoreeof` hint is printed in.
+- **`Ctrl+D` is a key, not an EOF.** `ICANON` off means the kernel no longer *generates* an
+  EOF from it; the byte is ordinary data, and the map binds it for the **empty** line alone —
+  the editor decides the emptiness, the session decides the EOF. A key the map leaves unbound
+  does nothing, and a line with text on it stays the caller's.
+
+Two harness facts follow, and both bit during this task: closing the harness's stdin delivers
+a driver EOF only while the pty is canonical (a raw reader is never woken by the close), and
+`script` forwards a write only when it has bytes to forward — so a row that means EOF feeds
+the `Ctrl+D` byte, and every pty harness that writes input paces the write at the first prompt
+it sees land (the event, never a sleep). Pins:
+`safe/fdshell/src/repl/line/session/tests.rs::raw_mode_is_entered_at_prompt_start_and_restored_on_accept`,
+`safe/fdshell/src/repl/line/session/tests.rs::the_accept_newline_is_the_sessions`,
+`safe/fdshell/src/repl/line/session/tests.rs::the_restore_happens_on_every_exit`,
+`safe/fdshell/src/repl/line/session/tests.rs::ctrl_d_on_an_empty_line_is_the_sessions_eof`,
+`safe/fdshell/src/repl/line/session/tests.rs::ctrl_d_on_a_line_with_text_is_still_a_noop`,
+`safe/fdshell/src/repl/line/editor/tests.rs::ctrl_d_on_an_empty_line_is_the_callers_eof`,
+`safe/fdshell/tests/repl.rs::the_echo_is_the_editors_on_a_tty`,
+`safe/fdshell/tests/repl.rs::termios_is_the_baseline_after_a_line_that_runs_a_child`,
+`safe/fdshell/tests/repl.rs::termios_is_the_baseline_when_the_session_execs`,
+`safe/fdshell/tests/repl.rs::an_edited_line_runs_the_edited_text`,
+`safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`.
+
+## Feed the decoder one byte at a time so the putback stays bytes (task #643)
+
+The session feeds the key decoder **one byte at a time**, and what the decoder hands back at
+a yield point goes back to the shared buffer. That is the join rule of task #630 (rule two)
+read literally: the putback is measured in *bytes*, so it must be the decoder's own pending
+bytes and never a key's payload — a key is a decision, and a decision cannot be re-input.
+Feeding per byte-group would also decide bytes that a later byte of the same group completes,
+which is the whole point of the decoder's pending state (LESSONS: "A chunked reader that can
+stop mid-chunk needs a putback buffer, keyed by source identity (task #609)").
+
+What the two layers promise each other, pinned: a run the grammar completes **inside one
+feed** is that feed's key; a run that reaches the end of the feed decides nothing and stays
+pending until the poll says nothing more is ready — and then only a run of nothing but the
+`ESC` has an answer, so `finish()` decides the lone `ESC` and the rest goes back
+(`safe/fdshell/src/repl/line/session/tests.rs::a_lone_escape_is_decided_when_the_poll_says_nothing_is_ready`);
+a sequence split across feeds **completes on the next feed**, which is why the session keeps
+feeding rather than answering (`safe/fdshell/src/repl/line/session/tests.rs::an_unterminated_escape_waits_for_the_next_read`);
+and a run cut short by a byte the grammar does not accept is decided as **unknown** — its own
+bytes, one key per byte — which is the boundary the two decoders agreed on (LESSONS: "The two
+escape decoders have different grammars, and the record keeps the boundary (task #616)"). The
+editor's buffer stores the decoder's key-units, so the putback is the only place raw bytes
+survive; nothing rests in the reader or the decoder at a yield point
+(`safe/fdshell/src/repl/line/session/tests.rs::nothing_rests_in_the_reader_or_the_decoder_at_a_yield_point`).

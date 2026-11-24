@@ -86,8 +86,21 @@ fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
     observed.append(&mut buf);
 }
 
+/// The pace before the input lands: wait for the child's first output — the first prompt,
+/// which the session draws after it has entered raw mode (task #643) — so the bytes the
+/// row writes arrive under the mode the row is about, not under the startup one. The wait
+/// is the event, never a sleep (the epic's D2), and what it reads is kept as part of the
+/// observed output.
+fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
+    let deadline = Instant::now() + SETTLE;
+    while observed.is_empty() && Instant::now() < deadline {
+        poll_into(child, observed);
+    }
+}
+
 /// The REPL under a pty (`script -qec <bin>`, so `isatty(0)` is true): write
-/// `input`, close the pty's stdin (that does deliver a pty EOF), wait for
+/// `input`, close the pty's stdin (a driver EOF, for as long as the pty is
+/// canonical — a session held in raw mode is not woken by it), wait for
 /// `event` — the child exiting or the hint landing on stdout, bounded by
 /// [`SETTLE`] — then `kill` a live child, then drain. Reports stdout, the exit
 /// code (`None` while the shell is alive) and whether it was.
@@ -111,7 +124,9 @@ fn run_tty(input: &str, event: Event) -> (String, Option<i32>, bool) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
     if !input.is_empty() {
+        pace_first_output(&mut child, &mut observed);
         child
             .stdin
             .as_mut()
@@ -120,7 +135,6 @@ fn run_tty(input: &str, event: Event) -> (String, Option<i32>, bool) {
             .unwrap();
     }
     drop(child.stdin.take().unwrap());
-    let mut observed: Vec<u8> = Vec::new();
     let deadline = Instant::now() + SETTLE;
     loop {
         if child.try_wait().unwrap().is_some() {
@@ -195,20 +209,25 @@ fn short_i_flag_turns_ignoreeof_on() {
 /// default there, from the tty seed) keeps the shell alive after one hint:
 /// the pinned output is the `PS1` default (`\s-\v\$ `, printed verbatim since
 /// epic #197) then `use \`exit' to leave\r\n` then that prompt again, and
-/// nothing more.
+/// nothing more. The row feeds the Ctrl+`D` byte itself: on a prompt the session
+/// holds in raw mode (task #643) a closed harness stdin delivers no driver EOF at
+/// all — a raw-mode reader is never woken by the close, it only blocks — so the row
+/// sends the key the shell now reads as EOF on an empty line.
 #[test]
 fn eof_on_terminal_keeps_shell_alive() {
-    let (out, code, alive) = run_tty("", Event::Hint);
+    let (out, code, alive) = run_tty("\x04", Event::Hint);
     assert!(alive, "shell exited at tty EOF with code {code:?}: {out:?}");
     assert_eq!(out.matches(HINT).count(), 1, "stdout: {out:?}");
 }
 
 /// The terminal arm of the `ignoreeof`-off row: `set +o ignoreeof` turns the
 /// tty default off and EOF exits (rc 0, `script` propagates the child's
-/// status), with no hint at all.
+/// status), with no hint at all. The Ctrl+`D` byte is the row's EOF, for the same
+/// reason as the row above, and both rows are paced so it lands on a prompt the
+/// session holds in raw mode.
 #[test]
 fn eof_off_on_terminal_exits() {
-    let (out, code, alive) = run_tty("set +o ignoreeof\n", Event::Exit);
+    let (out, code, alive) = run_tty("set +o ignoreeof\n\x04", Event::Exit);
     assert!(!alive, "shell alive at tty EOF with ignoreeof off: {out:?}");
     assert_eq!(code, Some(0), "stdout: {out:?}");
     assert_eq!(out.matches(HINT).count(), 0, "stdout: {out:?}");
