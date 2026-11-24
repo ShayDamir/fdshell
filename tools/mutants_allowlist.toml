@@ -118,3 +118,20 @@ The direction is only read inside the loop, and the loop runs `abs_diff(from.0, 
 to.0)` times — zero when the rows are equal, so the choice made at equality emits \
 no byte; when they differ both forms pick the same constant. Equivalent on all \
 inputs."""
+
+# Task #646: the SIGWINCH registration is real work, but nothing on this branch can see
+# its result — see the proof. It goes away with #643's live session and #648's row.
+[[allow]]
+file = "safe/fdshell/src/winsize.rs"
+line = 90
+column = 5
+mutant = "replace install_handler with ()"
+reason = """\
+The registration's only effect is the pending-mask flag that `run_pending` hands back \
+to `winsize::check`, and on `master` that answer has no consumer: the redraw it signals \
+belongs to the live session (#643, not on this branch), so the boundary simply drops the \
+bool. Nothing else observes SIGWINCH at all — the `trap` builtin's own registration is \
+what runs a `trap … WINCH` action, and the shell survives the signal either way because \
+this box gives SIGWINCH the default disposition `Ign` (measured 2026-11-24: `man 7 \
+signal` lists `SIGWINCH … Ign`, and `sh -c 'kill -WINCH $$; echo alive'` prints `alive`). \
+No test on this branch can observe a difference."""

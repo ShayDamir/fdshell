@@ -70,6 +70,7 @@ mod trap_exec;
 mod verbose;
 mod wait;
 mod warn;
+mod winsize;
 mod xtrace;
 
 #[cfg(test)]

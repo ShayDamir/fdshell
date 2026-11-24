@@ -114,6 +114,7 @@ pub(crate) fn build() -> ShellState {
         command_number: 0,
         options: crate::options::DEFAULTS,
         interactive: false,
+        winsize: sys::Winsize::default(),
         capture_limit: crate::cmd_subst::MAX_CAPTURED,
         hash_table: HashMap::new(),
         aliases: HashMap::new(),

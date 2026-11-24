@@ -65,6 +65,12 @@ fn seed_state(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
     // The `is_tty` syscall precedes the borrow: it is a syscall, and a held
     // `RefMut` poisons every nested borrow.
     let interactive = sys::IN.is_tty().change_context(AppError::Read)?;
+    // The `sigaction` syscall, like `is_tty`, precedes the borrow. Recording
+    // SIGWINCH is what keeps an interactive shell alive through a resize: the
+    // default disposition terminates it (bash installs its own handler here).
+    if interactive {
+        crate::winsize::install_handler();
+    }
     let mut state = cell.borrow_mut().change_context(AppError::Borrow)?;
     state.set_program_name(program);
     state.interactive = interactive;
@@ -75,6 +81,9 @@ fn seed_state(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
     if interactive {
         state.options |= IGNOREEOF;
     }
+    // `COLUMNS`/`LINES`: the session's one `TIOCGWINSZ`, cached in the state so
+    // every later read is data. `winsize` owns the rule and its invalidation.
+    crate::winsize::seed(&mut state, interactive);
     Ok(())
 }
 

@@ -4,9 +4,9 @@ use alloc::vec::Vec;
 use sys::ShortCStr;
 
 use super::{
-    DEFAULTS, DOTGLOB, ERREXIT, EXPAND_ALIASES, FAILGLOB, IGNOREEOF, NOCLOBBER, NOGLOB, NOUNSET,
-    NULLGLOB, OPTIONS, PROMPTVARS, STRICT, VERBOSITY, XTRACE, flag_lookup, flags, list, lookup,
-    name_of, set,
+    CHECKWINSIZE, DEFAULTS, DOTGLOB, ERREXIT, EXPAND_ALIASES, FAILGLOB, IGNOREEOF, NOCLOBBER,
+    NOGLOB, NOUNSET, NULLGLOB, OPTIONS, PROMPTVARS, STRICT, VERBOSITY, XTRACE, flag_lookup, flags,
+    list, lookup, name_of, set,
 };
 
 #[test]
@@ -25,6 +25,10 @@ fn lookup_known_names() {
     assert_eq!(lookup(&ShortCStr::from(c"noglob")), Some(NOGLOB));
     assert_eq!(lookup(&ShortCStr::from(c"verbose")), Some(VERBOSITY));
     assert_eq!(lookup(&ShortCStr::from(c"promptvars")), Some(PROMPTVARS));
+    assert_eq!(
+        lookup(&ShortCStr::from(c"checkwinsize")),
+        Some(CHECKWINSIZE)
+    );
 }
 
 #[test]
@@ -46,8 +50,10 @@ fn name_of_round_trips() {
     assert_eq!(name_of(NOGLOB), Some(b"noglob".as_slice()));
     assert_eq!(name_of(VERBOSITY), Some(b"verbose".as_slice()));
     assert_eq!(name_of(PROMPTVARS), Some(b"promptvars".as_slice()));
+    assert_eq!(name_of(CHECKWINSIZE), Some(b"checkwinsize".as_slice()));
     assert_eq!(name_of(0), None);
-    assert_eq!(name_of(1 << 14), None);
+    // One bit past the highest row in the table (`checkwinsize`, task #646).
+    assert_eq!(name_of(1 << 15), None);
 }
 
 #[test]
@@ -86,12 +92,40 @@ fn promptvars_is_on_by_default_and_shopt_turns_it_off() {
     // bash's default (`shopt promptvars` → `promptvars on`, measured 2026-11-18);
     // `shopt -u` goes through `set`, and the rest of the defaults stay put.
     assert_ne!(DEFAULTS & PROMPTVARS, 0);
-    assert_eq!(set(DEFAULTS, PROMPTVARS, false), EXPAND_ALIASES);
+    assert_eq!(
+        set(DEFAULTS, PROMPTVARS, false),
+        EXPAND_ALIASES + CHECKWINSIZE
+    );
     assert_eq!(
         set(set(DEFAULTS, PROMPTVARS, false), PROMPTVARS, true),
         DEFAULTS
     );
     assert_eq!(flag_lookup(b'p'), None);
+}
+
+#[test]
+fn checkwinsize_is_on_by_default_and_has_no_short_flag() {
+    // bash 5.3.9 measured 2026-11-24: `bash -c 'shopt checkwinsize'` answers
+    // `checkwinsize on` with no tty at all, and interactive bash on a pty agrees,
+    // so the default is the same in both modes. `shopt` is the whole interface:
+    // bash has no short flag for the option, so `$-` must not grow one.
+    assert_ne!(DEFAULTS & CHECKWINSIZE, 0);
+    assert_eq!(
+        set(DEFAULTS, CHECKWINSIZE, false),
+        EXPAND_ALIASES + PROMPTVARS
+    );
+    assert_eq!(
+        set(set(DEFAULTS, CHECKWINSIZE, false), CHECKWINSIZE, true),
+        DEFAULTS
+    );
+    assert_eq!(flags(CHECKWINSIZE), b"");
+    assert_eq!(flags(DEFAULTS), b"");
+    let on = list(DEFAULTS);
+    let text = core::str::from_utf8(&on).unwrap();
+    assert!(text.contains("checkwinsize on"), "{text}");
+    let off = list(DEFAULTS & !CHECKWINSIZE);
+    let text = core::str::from_utf8(&off).unwrap();
+    assert!(text.contains("checkwinsize off"), "{text}");
 }
 
 #[test]

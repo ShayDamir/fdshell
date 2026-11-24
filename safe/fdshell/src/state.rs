@@ -100,6 +100,13 @@ pub struct ShellState {
     /// "interactive shell"). Seeds the default `ignoreeof` and gates the EOF
     /// policy; false in `-c` and script-file modes.
     pub(crate) interactive: bool,
+    /// The last `TIOCGWINSZ` answer — bash's `lastrows`/`lastcols` pair, i.e. the
+    /// change-detector for `COLUMNS`/`LINES` (task #646). It owns only "what the
+    /// syscall last answered"; the *variables* live in the stores above (`strings`
+    /// and `exports`), so a user assignment reaches them the way bash's does. The
+    /// width math and the redraw read this field, never a syscall — `winsize` owns
+    /// the seed and the invalidation.
+    pub(crate) winsize: sys::Winsize,
     pub(crate) capture_limit: usize,
     pub(crate) hash_table: HashMap<ShortCStr, ShortCStr>,
     pub(crate) aliases: HashMap<ShortCStr, ShortCStr>,

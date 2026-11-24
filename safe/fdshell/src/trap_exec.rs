@@ -38,6 +38,11 @@ pub(crate) fn run_pending(
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     let mask = sys::signal::take_pending().change_context(CmdError::Never)?;
+    // The window-size half of the same boundary (bash's post-command check,
+    // task #646): the handler only flagged, the size is re-read here, and the
+    // editor's repaint signal leaves through the redraw path. The trap loop
+    // below is untouched, so a `trap … WINCH` action still runs.
+    crate::winsize::check(cell, crate::winsize::was_flagged(mask));
     let mut raised = None;
     for cond in 1..=64i32 {
         if mask & (1u64 << (cond - 1)) == 0 {

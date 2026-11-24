@@ -1,10 +1,11 @@
 use super::*;
+use crate::winsize::{check, was_flagged};
 use sys::SyscallError;
 use sys::errno;
 use sys::pipe::pipe2;
 use sys::siginfo::WaitStatus;
 use sys::signal::Action;
-use sys::signalfd::SIGUSR1;
+use sys::signalfd::{SIGUSR1, SIGWINCH};
 
 fn make_cell() -> ForkCell<ShellState> {
     ForkCell::new(ShellState::new())
@@ -179,4 +180,29 @@ fn the_exit_trap_runs_at_most_once_per_shell() {
         b"z",
         "the guard makes the second call a no-op"
     );
+}
+
+/// SIGWINCH at the command boundary (task #646): the handler only flags, and the
+/// boundary that consumes the mask hands the SIGWINCH bit to [`crate::winsize`] — the
+/// flag is seen, and the repaint decision follows it. Install, deliver and run all run
+/// in the forked child (see [`child_reports`]); the reported number is the two checks
+/// folded.
+///
+/// The decision is the flag's own here: the cached width has not moved, so the redraw is
+/// warranted by the signal alone. Everything the *answer* decides — a real size, a `0 x 0`
+/// answer, the option's gate — is pinned in-process by `winsize/tests.rs`, so this row
+/// holds only what needs a real delivery.
+#[test]
+fn a_sigwinch_flag_reaches_the_boundary_check() {
+    let cell = make_cell();
+    let report = child_reports(&cell, || {
+        sys::signal::set_action(SIGWINCH, Action::Record).unwrap();
+        let _ = sys::signal::kill(sys::env::getpid(), SIGWINCH);
+        // One syscall boundary makes the delivery definite (task #582's rule).
+        let _ = sys::env::getpid();
+        let mask = sys::signal::take_pending().unwrap();
+        let flagged = was_flagged(mask);
+        usize::from(flagged && check(&cell, flagged))
+    });
+    assert_eq!(report, 1, "the flag was seen and the decision follows it");
 }

@@ -16,6 +16,7 @@ pub const NOUNSET: u32 = 1024;
 pub const NOGLOB: u32 = 2048;
 pub const VERBOSITY: u32 = 4096;
 pub const PROMPTVARS: u32 = 8192;
+pub const CHECKWINSIZE: u32 = 16384;
 
 /// All shell options, bash-compatible names.
 ///
@@ -38,14 +39,19 @@ pub const OPTIONS: &[(&[u8], u32, u8)] = &[
     (b"noglob", NOGLOB, b'f'),
     (b"verbose", VERBOSITY, b'v'),
     (b"promptvars", PROMPTVARS, 0),
+    (b"checkwinsize", CHECKWINSIZE, 0),
 ];
 
 /// The options on by default (bash: `expand_aliases` is on in interactive shells,
 /// and so is `promptvars` — measured `shopt promptvars` → `promptvars on`).
-/// Summed, not `|`: the two operands are disjoint single bits, so a `|` here is
+/// `checkwinsize` is on in **both** modes here — measured 2026-11-24, bash 5.3.9:
+/// `bash -c 'shopt checkwinsize'` (no tty at all) and interactive bash on a pty
+/// both answer `checkwinsize on` — so it joins the defaults rather than the
+/// interactive-only seed in `repl/run.rs`.
+/// Summed, not `|`: the operands are disjoint single bits, so a `|` here is
 /// an identity mutant (`|` ≡ `^`), while `+`→`*` moves the value and the pins in
 /// `options/tests.rs` kill it (`+`→`-` is a const-eval overflow, unviable).
-pub const DEFAULTS: u32 = EXPAND_ALIASES + PROMPTVARS;
+pub const DEFAULTS: u32 = EXPAND_ALIASES + PROMPTVARS + CHECKWINSIZE;
 
 pub fn lookup(name: &ShortCStr) -> Option<u32> {
     OPTIONS
