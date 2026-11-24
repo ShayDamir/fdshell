@@ -35,12 +35,15 @@
 //! editor names only the trait and runs the policy the module documents.
 //!
 //! Out of scope here, and pinned as "the owner binds it" rather than as support:
-//! Ctrl+D, Ctrl+C, Ctrl+L (#645), Up/Down and the history (#644),
+//! Ctrl+C, Ctrl+L (#645), Up/Down and the history (#644),
 //! bracketed paste and mouse reporting (epic decision 9). Task #646 contributes the
 //! repaint on a width change — the width still arrives as data, never as a syscall
 //! here — and nothing else. Raw mode, the read loop and the poll policy are #643's;
 //! the accept-line newline is the session's, which is why accept-line itself
-//! emits no bytes.
+//! emits no bytes. Ctrl+`D` is bound **half** here for the same reason: the empty line
+//! answers "the caller's end of input" (a flag on the outcome, because the emptiness is
+//! the buffer's to know and the EOF is the session's to decide), and the non-empty
+//! line's `delete-char-or-eof` is #645's to bind.
 
 pub(crate) mod screen;
 
@@ -76,11 +79,14 @@ pub(crate) struct Editor {
 }
 
 /// What one key leaves behind: the bytes the terminal needs — empty when nothing
-/// moved — and the line when the key was accept-line. An empty line accepts as an
-/// empty line, which is how an empty Enter returns nothing.
+/// moved — the line when the key was accept-line, and the end-of-input flag the
+/// empty line's Ctrl+D answers (#643: the editor decides the emptiness, the session
+/// decides the EOF). An empty line accepts as an empty line, which is how an empty
+/// Enter returns nothing.
 pub(crate) struct Outcome {
     pub(crate) bytes: Vec<u8>,
     pub(crate) accepted: Option<Vec<u8>>,
+    pub(crate) eof: bool,
 }
 
 impl Editor {
@@ -134,11 +140,12 @@ impl Editor {
         )
     }
 
-    /// One key in, the bytes it leaves for the terminal out. The bytes an action adds
+    /// One key in, the bytes it leaves for the terminal out, and the two answers the
+    /// caller acts on: the accepted line, and the end of input. The bytes an action adds
     /// itself come **first**, then the redraw: an insert needs none of its own, because
     /// the redraw already reports it, and only the completion's list arm leaves any.
     pub(crate) fn handle(&mut self, key: Key) -> Outcome {
-        let (added, accepted) = self.apply(map::action_for(key), key);
+        let (added, accepted, eof) = self.apply(map::action_for(key), key);
         let mut bytes = added;
         bytes.extend(redraw::step(
             &mut self.shown,
@@ -147,7 +154,11 @@ impl Editor {
             &self.buffer,
             self.screen_width,
         ));
-        Outcome { bytes, accepted }
+        Outcome {
+            bytes,
+            accepted,
+            eof,
+        }
     }
 }
 

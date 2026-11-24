@@ -39,13 +39,18 @@ pub(crate) fn read_line(
     limit: usize,
     input: &mut LineReader,
 ) -> Result<bool, Report<AppError>> {
-    if is_tty(cell)? {
-        return session::tty::prompt_session(cell, input, prompt, prompt_width, buf, limit);
-    }
-    sys::OUT.write_all(prompt).change_context(AppError::Read)?;
-    if input.read_into(cell, buf, limit)? {
+    let line = if is_tty(cell)? {
+        session::tty::prompt_session(cell, input, prompt, prompt_width, buf, limit)?
+    } else {
+        sys::OUT.write_all(prompt).change_context(AppError::Read)?;
+        input.read_into(cell, buf, limit)?
+    };
+    if line {
         Ok(true)
     } else {
+        // End of input on either path, and the `ignoreeof` rule runs in the mode the
+        // shell found: the session has written its snapshot back before answering (the
+        // hint is printed cooked, and no child inherits raw mode).
         eof_continues(cell)
     }
 }

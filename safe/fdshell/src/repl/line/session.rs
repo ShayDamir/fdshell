@@ -12,9 +12,12 @@
 //! from here on the **shell** produces the echo (the editor's bytes), the accept
 //! newline (the session's own byte, rendered into `\r\n` by the terminal's `ONLCR`,
 //! which the raw mode leaves alone, so the wire stays what it is today) and the EOF
-//! answer (a read that answers nothing). Ctrl+`C`/`D`/`L`/`S`/`Q` stop being kernel
-//! events and become bytes the key map answers; the map's default is insert until
-//! their owners bind them (#645).
+//! answer (a read that answers nothing, or the **empty line's Ctrl+`D`** — the one
+//! Ctrl-key this session binds, because the `ignoreeof` policy is already live and the
+//! harnesses that "close stdin" deliver that byte, not an EOF). Ctrl+`C`/`L`/`S`/`Q`
+//! stop being kernel events and become bytes the key map answers; the map's default is
+//! insert until their owners bind them (#645), and so is Ctrl+`D` **on a line with
+//! text** — readline's `delete-char-or-eof` is that half, and it stays #645's.
 //!
 //! The two join rules of task #630 hold across an accept in the middle of a chunk —
 //! which is why the feed is **one byte at a time**: every undelivered byte stays a
@@ -23,6 +26,12 @@
 //! (in `canonical.rs`) is the case where the terminal mode is not the prompt's to
 //! take. `seams.rs` is the injected vocabulary the rules run on, `tty.rs` wires the
 //! real ones, `tests.rs` scripts them.
+//!
+//! The editor asks a **completion provider** when Tab lands, and the provider this
+//! session hands it is the seam's null one: Tab asks, gets no candidates, and bash's
+//! measured no-op adds no byte. The engine — the word lists, the longest common prefix,
+//! `menu-complete` — arrives as another provider under [`crate::completion`], which is
+//! the test of the seam, and the session's wiring does not move for it.
 //!
 //! The prompt-hook seam of epic #199 stays untouched and stays *outside* the session:
 //! a `$( … )` in `PS1` — and `PROMPT_COMMAND`, where #199 will put it — runs in the
@@ -37,14 +46,17 @@ mod poll;
 pub(crate) mod seams;
 pub(crate) mod tty;
 
+use alloc::boxed::Box;
 use alloc::slice;
 use alloc::vec::Vec;
 use error_stack::Report;
 
 use crate::app::AppError;
+use crate::completion::NoWords;
 use crate::repl::line::editor::Editor;
 use crate::repl::line::editor::screen;
 use crate::repl::line::keys::{Decoder, Key};
+use crate::repl::line::session::deliver::Ended;
 use crate::repl::line::session::seams::{Seams, TermiosOp};
 
 /// One prompt: raw mode in, the line out. `true` is a line in `buf`, `false` is end
@@ -63,16 +75,18 @@ pub(crate) fn read_line<'a>(
             prompt.to_vec(),
             prompt_width,
             screen::usable_width(seams.columns),
+            Box::new(NoWords),
         ),
         buf,
         limit,
         keys: Vec::new(),
         seams,
     };
-    match run.enter() {
-        Ok(()) => run.session(),
-        Err(reason) => canonical::degrade(&mut run, prompt, reason),
-    }
+    let ended = match run.enter() {
+        Ok(()) => run.session()?,
+        Err(reason) => canonical::degrade(&mut run, prompt, reason)?,
+    };
+    Ok(matches!(ended, Ended::Line))
 }
 
 /// The running state of one prompt: the decoder, the editor, the accumulator under
@@ -90,18 +104,18 @@ impl Run<'_> {
     /// The loop, raw mode on: draw the prompt — the editor's first draw, byte for
     /// byte what the canonical path writes for an empty buffer — then source, feed,
     /// decide, source.
-    fn session(&mut self) -> Result<bool, Report<AppError>> {
+    fn session(&mut self) -> Result<Ended, Report<AppError>> {
         let draw = self.editor.first_draw();
         (self.seams.write)(&draw)?;
         loop {
             let Some(chunk) = (self.seams.read)()? else {
-                return eof::eof(self);
+                return eof::at_end_of_input(self);
             };
-            if self.feed(&chunk)? {
-                return Ok(true);
+            if let Some(ended) = self.feed(&chunk)?.exit() {
+                return Ok(ended);
             }
-            if poll::decide(self)? {
-                return Ok(true);
+            if let Some(ended) = poll::decide(self)?.exit() {
+                return Ok(ended);
             }
         }
     }
@@ -110,15 +124,15 @@ impl Run<'_> {
     /// bytes a line did not take are still bytes for the buffer that will hold them
     /// (task #630's rule two, and the decoder's pending state across pushes is what
     /// assembles a sequence split across two reads — task #641 built both halves).
-    fn feed(&mut self, chunk: &[u8]) -> Result<bool, Report<AppError>> {
+    fn feed(&mut self, chunk: &[u8]) -> Result<Ended, Report<AppError>> {
         for (i, byte) in chunk.iter().enumerate() {
             self.decoder.push(slice::from_ref(byte), &mut self.keys);
-            if deliver::deliver(self)? {
+            if let Some(ended) = deliver::deliver(self)?.exit() {
                 (self.seams.put_back)(chunk.split_at(i + 1).1)?;
-                return Ok(true);
+                return Ok(ended);
             }
         }
-        Ok(false)
+        Ok(Ended::Keep)
     }
 
     /// Raw mode in: the snapshot first, then the editor's set on top of it — every

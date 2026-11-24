@@ -18,24 +18,25 @@ use error_stack::Report;
 use crate::app::AppError;
 use crate::repl::line::session::Run;
 use crate::repl::line::session::deliver;
+use crate::repl::line::session::deliver::Ended;
 use crate::repl::line::session::seams::NOTHING_READY;
 
-pub(crate) fn decide(run: &mut Run<'_>) -> Result<bool, Report<AppError>> {
+pub(crate) fn decide(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
     let undecided = run.decoder.take_pending();
     if undecided.is_empty() {
-        return Ok(false);
+        return Ok(Ended::Keep);
     }
     let ready = !matches!((run.seams.poll)()?, NOTHING_READY);
     // Ready: the bytes stay the machine's, and the next read's come after them.
     run.decoder.push(&undecided, &mut run.keys);
     if ready {
-        return Ok(false);
+        return Ok(Ended::Keep);
     }
     run.decoder.finish(&mut run.keys);
-    if deliver::deliver(run)? {
-        return Ok(true);
+    let ended = deliver::deliver(run)?;
+    if matches!(ended, Ended::Keep) {
+        let rest = run.decoder.take_pending();
+        (run.seams.put_back)(&rest)?;
     }
-    let rest = run.decoder.take_pending();
-    (run.seams.put_back)(&rest)?;
-    Ok(false)
+    Ok(ended)
 }

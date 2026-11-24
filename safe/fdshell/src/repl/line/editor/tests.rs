@@ -813,7 +813,8 @@ fn the_word_ends_at_the_cursor_and_the_tail_stays_measured() {
 #[test]
 fn a_key_the_owner_binds_does_nothing_here() {
     // Tab is not in this list any more: #647 bound it (`C-i` is Tab — the decoder reports
-    // the byte, which cannot tell the two apart), and its rows are the ones above.
+    // the byte, which cannot tell the two apart), and its rows are the ones above. `C-d`
+    // stays: these lines have text, and the empty line's half of Ctrl+D is the row below.
     for key in ["C-d", "C-l", "Up", "Down"] {
         let spec = format!("a b c {key}");
         assert_eq!(draw(&spec), b"p> abc", "{key} is its owner's to bind");
@@ -821,12 +822,32 @@ fn a_key_the_owner_binds_does_nothing_here() {
 }
 
 #[test]
+fn ctrl_d_on_an_empty_line_is_the_callers_eof() {
+    // The half #643 binds: the editor answers the emptiness it can see, and the flag is
+    // the session's EOF exit (the session's own row takes the flag through the loop). The
+    // key adds no byte of its own — nothing moved — and accepts nothing.
+    let mut ed = editor(WIDTH, COLS, Box::new(NoWords));
+    assert_eq!(ed.first_draw(), b"p> ");
+    let outcome = ed.handle(Key::Control(0x04));
+    assert!(outcome.eof, "an empty line's Ctrl+D is the caller's");
+    assert!(outcome.bytes.is_empty(), "the flag is the whole answer");
+    assert_eq!(outcome.accepted, None, "it is not an accept");
+    // The other half, and the reason the map's arm is a guard: once the line has text,
+    // Ctrl+D does nothing until #645 binds `delete-char-or-eof`.
+    ed.handle(Key::Char('a'));
+    let filled = ed.handle(Key::Control(0x04));
+    assert!(!filled.eof, "the line has text: that half is #645's");
+    assert_eq!(filled.bytes, Vec::new());
+    assert_eq!(filled.accepted, None);
+}
+
+#[test]
 fn the_map_names_the_keys_the_owner_binds() {
     // The row above cannot see this arm: `Insert` is a no-op for a key with no unit of
     // its own, so both answers draw the same stream. The arm is the map's own statement
-    // of who owns the key, so it is pinned at the map — as are its two Ctrl bindings.
+    // of who owns the key, so it is pinned at the map — as is its Ctrl binding. Ctrl+D
+    // left this list for #643: the empty line's answer is the row above.
     for key in [
-        Key::Control(0x04),
         Key::Control(0x0c),
         Key::Up,
         Key::Down,

@@ -12,34 +12,68 @@
 //! what the line did not take, so the two join rules of task #630 hold across an accept
 //! in the middle of a chunk and nothing rests in the decoder at the yield point. The
 //! cap rule is the reader's own `append_capped`, applied after the restore.
+//!
+//! Two keys end a prompt on their own terms, and both are the map's bindings: the accept
+//! (`C-m`/`C-j`, #642) and Ctrl+`D` on an **empty** line (#643) — the editor decides the
+//! emptiness, the session decides the EOF (in [`crate::repl::line::session::eof`]).
+//! Everything else the map leaves unbound inserts or does nothing, and the loop keeps
+//! sourcing.
 
 use error_stack::Report;
 
 use crate::app::AppError;
 use crate::repl::line::reader::append_capped;
 use crate::repl::line::session::Run;
+use crate::repl::line::session::eof;
 
-pub(crate) fn deliver(run: &mut Run<'_>) -> Result<bool, Report<AppError>> {
+/// What one step of the loop ends with: `Keep` is "nothing decided an exit, source
+/// again", the other two are the prompt's exits — the answer each hands on is
+/// `read_line`'s contract.
+pub(crate) enum Ended {
+    /// Keep sourcing: no exit yet.
+    Keep,
+    /// A line is in the accumulator: `read_line` answers `true`.
+    Line,
+    /// End of input: `read_line` answers `false`, and runs its own `ignoreeof` rule in
+    /// the restored mode.
+    Eof,
+}
+
+impl Ended {
+    /// How the loop reads one answer: `Some` is an exit to hand back, `None` is
+    /// "keep sourcing".
+    pub(crate) fn exit(self) -> Option<Self> {
+        match self {
+            Self::Keep => None,
+            other => Some(other),
+        }
+    }
+}
+
+pub(crate) fn deliver(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
     for key in core::mem::take(&mut run.keys) {
         let outcome = run.editor.handle(key);
         if !outcome.bytes.is_empty() {
             (run.seams.write)(&outcome.bytes)?;
         }
+        if outcome.eof {
+            return eof::exit(run);
+        }
         if let Some(line) = outcome.accepted {
-            return accept(run, &line);
+            accept(run, &line)?;
+            return Ok(Ended::Line);
         }
     }
-    Ok(false)
+    Ok(Ended::Keep)
 }
 
 /// The accept, in the order the rules need: the session's own newline on the wire
 /// while raw mode still owns the screen, the restore, the bytes the line did not take
 /// back to the buffer, and only then the line under the cap rule.
-fn accept(run: &mut Run<'_>, line: &[u8]) -> Result<bool, Report<AppError>> {
+fn accept(run: &mut Run<'_>, line: &[u8]) -> Result<(), Report<AppError>> {
     (run.seams.write)(b"\n")?;
     run.restore()?;
     let rest = run.decoder.take_pending();
     (run.seams.put_back)(&rest)?;
-    append_capped(run.buf, line, run.limit)?;
-    Ok(true)
+    append_capped(run.buf, line, run.limit)
 }

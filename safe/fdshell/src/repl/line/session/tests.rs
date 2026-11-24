@@ -194,6 +194,44 @@ fn the_restore_happens_on_every_exit() {
     assert_eq!(run(&degrade, b"", 0, 80).order, "save,write(),read:syscall");
 }
 
+/// Ctrl+`D` at the **empty** prompt: the byte is a key now (raw mode took the kernel's
+/// EOF away), and on an empty line the map binds it to this exit — the restore first, then
+/// the answer `read_line` runs its `ignoreeof` rule on. It is the road the pty harnesses
+/// take when they "close stdin": `script` delivers its own stdin EOF to the child as this
+/// byte, not as a read of 0, so without this binding a tty prompt never sees end of input.
+#[test]
+fn ctrl_d_on_an_empty_line_is_the_sessions_eof() {
+    let script = Script::new(vec![Some(vec![0x04])], vec![], b"");
+    let obs = run(&script, b"$ ", 2, 80);
+    // The two put-backs are the two places bytes can rest at a yield point — the decoder's
+    // pending, then the chunk's remainder past the key — and both are empty here because
+    // the key used the whole byte. The same pair the accept rows pin.
+    assert_eq!(
+        obs.order,
+        "save,enter,write($ ),read:syscall,restore,put_back(),put_back()"
+    );
+    assert!(!obs.result.unwrap());
+    assert!(
+        obs.buf.is_empty(),
+        "nothing was typed, so the line is nothing"
+    );
+}
+
+/// Ctrl+`D` on a line **with text** stays the map's no-op until #645 binds
+/// `delete-char-or-eof`: the loop keeps sourcing, and the EOF this row ends on is the
+/// plain end-of-input one, in the same order the row above pins.
+#[test]
+fn ctrl_d_on_a_line_with_text_is_still_a_noop() {
+    let script = Script::new(vec![Some(b"a\x04".to_vec()), None], vec![], b"");
+    let obs = run(&script, b"$ ", 2, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write($ ),read:syscall,write(a),read:syscall,restore,put_back()"
+    );
+    assert!(!obs.result.unwrap());
+    assert!(obs.buf.is_empty(), "a key that does nothing joins no line");
+}
+
 /// Rule two of task #630, across an accept in the middle of a chunk: what the line did
 /// not take is back in the shared buffer, for whoever reads next.
 #[test]

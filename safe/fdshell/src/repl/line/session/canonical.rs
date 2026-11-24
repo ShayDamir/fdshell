@@ -17,17 +17,18 @@ use error_stack::Report;
 use crate::app::AppError;
 use crate::repl::line::reader::append_capped;
 use crate::repl::line::session::Run;
+use crate::repl::line::session::deliver::Ended;
 
 pub(crate) fn degrade(
     run: &mut Run<'_>,
     prompt: &[u8],
     reason: Report<AppError>,
-) -> Result<bool, Report<AppError>> {
+) -> Result<Ended, Report<AppError>> {
     let _ = reason;
     (run.seams.write)(prompt)?;
     loop {
         let Some(chunk) = (run.seams.read)()? else {
-            return Ok(false);
+            return Ok(Ended::Eof);
         };
         match chunk.iter().position(|&b| b == b'\n') {
             Some(i) => {
@@ -35,7 +36,7 @@ pub(crate) fn degrade(
                 append_capped(run.buf, head, run.limit)?;
                 let tail = chunk.get(i + 1..).ok_or(AppError::Never)?;
                 (run.seams.put_back)(tail)?;
-                return Ok(true);
+                return Ok(Ended::Line);
             }
             None => append_capped(run.buf, &chunk, run.limit)?,
         }

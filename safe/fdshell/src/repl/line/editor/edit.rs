@@ -21,11 +21,13 @@ use crate::repl::line::keys::Key;
 use super::Editor;
 
 impl Editor {
-    /// The keymap's answer carried out: what the action leaves for the terminal, and the
-    /// line on the way out. The first half is the bytes the action adds **before** the
-    /// redraw — only the completion's list arm adds any — and the second is accept-line's
-    /// answer, empty for every other key.
-    pub(crate) fn apply(&mut self, action: Action, key: Key) -> (Vec<u8>, Option<Vec<u8>>) {
+    /// The keymap's answer carried out: what the action leaves for the terminal, the
+    /// line on the way out, and whether the key is the **caller's** end of input (the
+    /// empty line's Ctrl+D, #643 — the emptiness is the buffer's to answer, the EOF is
+    /// the session's to decide). The first half is the bytes the action adds **before**
+    /// the redraw — only the completion's list arm adds any — and the second is
+    /// accept-line's answer, empty for every other key.
+    pub(crate) fn apply(&mut self, action: Action, key: Key) -> (Vec<u8>, Option<Vec<u8>>, bool) {
         match action {
             Action::Insert => self.buffer.insert_key(key),
             Action::Rubout => self.buffer.rubout(),
@@ -38,11 +40,14 @@ impl Editor {
             Action::KillBackward => self.kill_backward(),
             Action::WordRubout => self.word_rubout(),
             Action::Yank => self.yank(),
-            Action::Complete => return (self.complete(), None),
-            Action::Accept => return (Vec::new(), Some(self.buffer.bytes_out())),
-            Action::Unbound => {}
+            Action::Complete => return (self.complete(), None, false),
+            Action::Accept => return (Vec::new(), Some(self.buffer.bytes_out()), false),
+            Action::EofOnEmptyLine if self.buffer.len() == 0 => {
+                return (Vec::new(), None, true);
+            }
+            Action::Unbound | Action::EofOnEmptyLine => {}
         }
-        (Vec::new(), None)
+        (Vec::new(), None, false)
     }
 
     /// Tab, the key #647 binds: the word under the cursor, the provider's answer for it,
