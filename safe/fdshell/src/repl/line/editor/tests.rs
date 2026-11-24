@@ -172,6 +172,13 @@ fn del_and_ctrl_h_are_the_two_spellings_of_one_action() {
 }
 
 #[test]
+fn rubout_at_the_start_of_the_line_does_nothing() {
+    // The cursor stops at the start of the line, so there is no unit to rub out and the
+    // redraw says nothing.
+    assert_eq!(draw("a b c C-a DEL"), stream(&[b"p> abc", b"\x08\x08\x08"]));
+}
+
+#[test]
 fn delete_char_mid_line_reprints_the_tail() {
     assert_eq!(
         draw("a b c C-a Delete"),
@@ -208,6 +215,20 @@ fn a_move_to_the_same_place_emits_nothing() {
     assert_eq!(
         draw("a b c Home Home"),
         stream(&[b"p> abc", b"\x08\x08\x08"])
+    );
+}
+
+#[test]
+fn the_moves_stop_at_the_ends_of_the_line() {
+    // Right at the end of the line and Left at its start: the cursor stops there, so
+    // neither key emits a byte. The keys between put the cursor at those two ends.
+    assert_eq!(
+        draw("a b c Right Home Left End"),
+        stream(&[
+            b"p> abc",
+            b"\x08\x08\x08",
+            b"\r\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C",
+        ])
     );
 }
 
@@ -450,9 +471,68 @@ fn a_zero_width_esc_unit_is_the_agreement_between_the_two_layers() {
 }
 
 #[test]
+fn the_erase_walks_the_row_the_old_display_filled_measured() {
+    // bash's row, measured: `\x1b[K` for the row the printing left, then `\r\n\r` and a
+    // second `\x1b[K` for the row below it that the old display filled, then back to the
+    // cursor. Here the first `\x1b[K` is the row the cursor sits on and the walk is
+    // `\r` + the row move down — the same rows erased, without bash's optimizer.
+    assert_eq!(
+        draw_at(WIDTH, COLS, &(typed("a", 45) + "C-a C-k")),
+        stream(&[
+            b"p> ",
+            &bytes_of(b'a', 45),
+            b"\x1b[A",
+            &bytes_of(8, 5),
+            b"\x1b[K\r\x1b[B\x1b[K",
+            b"\x1b[A\r\x1b[C\x1b[C\x1b[C",
+        ])
+    );
+}
+
+#[test]
+fn a_move_across_the_wrap_boundary_uses_the_row_move_down() {
+    // The buffer did not change, so the row is movement only — and the cursor crosses the
+    // wrap, so the row move is `ESC[B` on the way down as surely as on the way up.
+    assert_eq!(
+        draw_at(WIDTH, COLS, &(typed("a", 45) + "C-a End")),
+        stream(&[
+            b"p> ",
+            &bytes_of(b'a', 45),
+            b"\x1b[A",
+            &bytes_of(8, 5),
+            b"\x1b[B\r\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C",
+        ])
+    );
+}
+
+#[test]
 fn a_zero_size_terminal_is_the_measured_eighty_columns() {
     assert_eq!(usable_width(0), DEFAULT_COLS);
     assert_eq!(usable_width(40), 40);
+}
+
+#[test]
+fn the_screen_width_arrives_as_data_and_zero_is_the_fallback() {
+    // The same row as the 40-column one two rows above, but the width arrives through
+    // the setter #643 calls, answering the measured `0x0` pty: the layout is 80 columns
+    // wide, so nothing wraps and the movements are one long run of left-moves.
+    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, COLS);
+    editor.set_screen_width(0);
+    let mut out = editor.first_draw();
+    for key in script(&(typed("a", 45) + "C-a X")) {
+        out.extend(editor.handle(key).bytes);
+    }
+    assert_eq!(
+        out,
+        stream(&[
+            b"p> ",
+            &bytes_of(b'a', 45),
+            &bytes_of(8, 45),
+            b"X",
+            &bytes_of(b'a', 45),
+            &bytes_of(8, 45),
+        ])
+    );
 }
 
 // The prompt width changed, and the incremental update it must not be confused with.
