@@ -90,6 +90,15 @@ fn bytes_of(byte: u8, n: usize) -> Vec<u8> {
     out
 }
 
+/// `n` cursor-right primitives, as part of an expected stream.
+fn rights(n: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for _ in 0..n {
+        out.extend_from_slice(b"\x1b[C");
+    }
+    out
+}
+
 /// The é the measurement rows use, as its own bytes (the decoder's rule answers one
 /// codepoint for them).
 const E_ACUTE: &[u8] = "\u{e9}".as_bytes();
@@ -162,6 +171,13 @@ fn a_printable_key_at_the_end_is_echoed() {
 #[test]
 fn a_printable_key_mid_line_reprints_the_tail() {
     assert_eq!(draw("a b c C-a X"), b"p> abc\x08\x08\x08Xabc\x08\x08\x08");
+}
+
+#[test]
+fn typing_after_a_move_at_the_end_of_the_line_appends() {
+    // The cursor stops at the end of the line, so the typed key lands at the end: the
+    // move that has nowhere to go must not leave the cursor past the last unit.
+    assert_eq!(draw("a b c End Right X"), b"p> abcX");
 }
 
 // Backspace and delete: DEL and Ctrl+H are one action, Delete is its own.
@@ -314,6 +330,31 @@ fn word_rubout_all_the_way_to_the_start_of_the_line_measured() {
 #[test]
 fn word_rubout_with_nothing_before_the_cursor_does_nothing() {
     assert_eq!(draw("C-w"), b"p> ");
+}
+
+#[test]
+fn word_rubout_on_a_three_row_line_walks_the_row_it_emptied() {
+    // 3 + 80 columns at 40: the line is three rows tall and the kill empties the row
+    // below, so the erase answers the row the cursor sits on and then walks the leftover
+    // row whole — erase-eol answers only one row, which is why the walk is per row.
+    assert_eq!(
+        draw_at(
+            WIDTH,
+            COLS,
+            &(typed("a", 66) + "_ " + &typed("b", 13) + "C-w")
+        ),
+        stream(&[
+            b"p> ",
+            &bytes_of(b'a', 66),
+            b" ",
+            &bytes_of(b'b', 13),
+            b"\x1b[A\r",
+            &rights(30),
+            b"\x1b[K\r\x1b[B\x1b[K",
+            b"\x1b[A\r",
+            &rights(30),
+        ])
+    );
 }
 
 #[test]
