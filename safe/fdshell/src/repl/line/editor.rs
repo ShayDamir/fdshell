@@ -33,8 +33,9 @@
 //!
 //! Out of scope here, and pinned as "the owner binds it" rather than as support:
 //! Ctrl+D, Ctrl+C, Ctrl+L (#645), Up/Down and the history (#644), Tab (#647),
-//! `COLUMNS`/`checkwinsize`/SIGWINCH (#646), bracketed paste and mouse reporting
-//! (epic decision 9). Raw mode, the read loop and the poll policy are #643's;
+//! bracketed paste and mouse reporting (epic decision 9). Task #646 contributes the
+//! repaint on a width change — the width still arrives as data, never as a syscall
+//! here — and nothing else. Raw mode, the read loop and the poll policy are #643's;
 //! the accept-line newline is the session's, which is why accept-line itself
 //! emits no bytes.
 
@@ -84,7 +85,7 @@ impl Editor {
             screen_width,
             buffer: Buffer::new(),
             ring: KillRing::new(),
-            shown: Shown::new(prompt_width),
+            shown: Shown::new(prompt_width, screen_width),
         }
     }
 
@@ -96,7 +97,9 @@ impl Editor {
     }
 
     /// The screen width, from `TIOCGWINSZ`'s column count; a zero-size terminal
-    /// is [`screen`]'s 80-column fallback, measured against bash.
+    /// is [`screen`]'s 80-column fallback, measured against bash. The caller passes
+    /// it as data (task #646: [`crate::winsize`] owns the syscall and the cache), and
+    /// a change to it makes the next redraw a full repaint.
     pub(crate) fn set_screen_width(&mut self, columns: u16) {
         self.screen_width = screen::usable_width(columns);
     }

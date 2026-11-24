@@ -1,8 +1,9 @@
 // mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
 
 //! The byte emitter's three entry points: the first draw, the incremental update,
-//! and the full repaint when the prompt's display width changed. It never makes a
-//! syscall and never writes: it answers the bytes the caller flushes. The primitives
+//! and the full repaint when a fact the line was laid out against changed — the
+//! prompt's display width or the screen width. It never makes a syscall and never
+//! writes: it answers the bytes the caller flushes. The primitives
 //! they compose are in [`push`], the state as displayed — and the geometry of both
 //! the buffer and that state — in [`shown`].
 //!
@@ -40,12 +41,13 @@ pub(crate) fn first_draw(
         shown::position(buffer.units(), 0, prompt_width, screen_width),
         shown::position(buffer.units(), buffer.cursor(), prompt_width, screen_width),
     ));
-    shown::remember(shown, prompt_width, buffer);
+    shown::remember(shown, prompt_width, screen_width, buffer);
     out
 }
 
-/// One redraw: the full repaint when the prompt's display width changed — the
-/// layout the line was drawn into moved — and the incremental update otherwise.
+/// One redraw: the full repaint when the prompt's display width or the screen width
+/// changed — either one moves the layout the line was drawn into (task #646) — and the
+/// incremental update otherwise.
 pub(crate) fn step(
     shown: &mut Shown,
     prompt: &[u8],
@@ -53,7 +55,7 @@ pub(crate) fn step(
     buffer: &Buffer,
     screen_width: usize,
 ) -> Vec<u8> {
-    if prompt_width != shown.prompt_width() {
+    if prompt_width != shown.prompt_width() || screen_width != shown.screen_width() {
         return repaint(shown, prompt, prompt_width, buffer, screen_width);
     }
     let first = buffer.first_changed(shown.units());
@@ -72,7 +74,7 @@ pub(crate) fn step(
         at,
         shown::position(buffer.units(), buffer.cursor(), prompt_width, screen_width),
     ));
-    shown::remember(shown, prompt_width, buffer);
+    shown::remember(shown, prompt_width, screen_width, buffer);
     out
 }
 
@@ -92,6 +94,6 @@ fn repaint(
         shown::position(buffer.units(), buffer.len(), prompt_width, screen_width),
         shown::position(buffer.units(), buffer.cursor(), prompt_width, screen_width),
     ));
-    shown::remember(shown, prompt_width, buffer);
+    shown::remember(shown, prompt_width, screen_width, buffer);
     out
 }

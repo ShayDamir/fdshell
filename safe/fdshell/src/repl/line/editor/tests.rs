@@ -147,6 +147,20 @@ fn fed(bytes: &[u8], cols: usize) -> Vec<u8> {
     out
 }
 
+/// The screen width moves **between** keys, through the setter the session will call
+/// with #646's cached answer: `spec` is typed at `cols_before`, the width becomes
+/// `cols_after`, and `key` is the one key that follows the resize.
+fn resized(cols_before: usize, cols_after: u16, spec: &str, key: &str) -> Vec<u8> {
+    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, cols_before);
+    let mut out = editor.first_draw();
+    for token in script(spec) {
+        out.extend(editor.handle(token).bytes);
+    }
+    editor.set_screen_width(cols_after);
+    out.extend(editor.handle(script_key(key)).bytes);
+    out
+}
+
 // The first draw, and an empty line.
 
 #[test]
@@ -595,6 +609,38 @@ fn a_changed_prompt_width_repaints_the_whole_line() {
     editor.set_prompt(b"*p> ".to_vec(), 4);
     out.extend(editor.handle(Key::Char('d')).bytes);
     assert_eq!(out, b"p> abc\r*p> abcd");
+}
+
+// The screen width changed (task #646) — the pair that pins the new comparison.
+
+#[test]
+fn a_narrower_screen_repaints_the_whole_line() {
+    // The same edit as the row above at an unchanged width, and the same buffer laid
+    // out at the measured 80 with the width becoming 40: the whole line is repainted —
+    // `\r`, prompt, buffer, cursor — and that is what separates the two streams.
+    assert_eq!(
+        resized(DEFAULT_COLS, 40, "a b c", "d"),
+        stream(&[b"p> abc", b"\r", b"p> ", b"abcd"])
+    );
+}
+
+#[test]
+fn a_screen_width_that_does_not_change_adds_nothing() {
+    // The other half of the pair: the identical run at a width that stayed put, byte
+    // for byte the row three tests back produces.
+    assert_eq!(resized(DEFAULT_COLS, 80, "a b c", "d"), b"p> abcd");
+}
+
+#[test]
+fn a_resize_on_an_empty_buffer_is_a_prompt_only_repaint() {
+    // The first draw, then the repaint the resize warrants: prompt and `\r` and prompt,
+    // with nothing of the buffer to redraw. The same key at an unchanged width is the
+    // first draw alone (a move to the same place emits nothing).
+    assert_eq!(
+        resized(DEFAULT_COLS, 40, "", "C-a"),
+        stream(&[b"p> ", b"\r", b"p> "])
+    );
+    assert_eq!(resized(DEFAULT_COLS, 80, "", "C-a"), b"p> ");
 }
 
 // The decoder and the editor, end to end.
