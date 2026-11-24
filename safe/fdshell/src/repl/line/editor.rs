@@ -31,8 +31,11 @@
 //! through the decoder, so the units a yank inserts are the units the decoder
 //! answers for those bytes — one rule, no fourth copy of it.
 //!
+//! Tab (#647) **is** bound here, to the completion seam ([`crate::completion`]): the
+//! editor names only the trait and runs the policy the module documents.
+//!
 //! Out of scope here, and pinned as "the owner binds it" rather than as support:
-//! Ctrl+D, Ctrl+C, Ctrl+L (#645), Up/Down and the history (#644), Tab (#647),
+//! Ctrl+D, Ctrl+C, Ctrl+L (#645), Up/Down and the history (#644),
 //! bracketed paste and mouse reporting (epic decision 9). Task #646 contributes the
 //! repaint on a width change — the width still arrives as data, never as a syscall
 //! here — and nothing else. Raw mode, the read loop and the poll policy are #643's;
@@ -47,8 +50,9 @@ mod kill;
 mod map;
 mod redraw;
 
-use alloc::vec::Vec;
+use alloc::{boxed::Box, vec::Vec};
 
+use crate::completion::Provider;
 use crate::repl::line::keys::Key;
 
 use buffer::Buffer;
@@ -56,7 +60,7 @@ use kill::KillRing;
 use redraw::shown::Shown;
 
 /// The editor: the buffer with its cursor, the kill ring, the prompt and screen
-/// widths it lays out against, and the state as displayed.
+/// widths it lays out against, the state as displayed, and the completion seam.
 pub(crate) struct Editor {
     prompt: Vec<u8>,
     prompt_width: usize,
@@ -64,6 +68,11 @@ pub(crate) struct Editor {
     buffer: Buffer,
     ring: KillRing,
     shown: Shown,
+    provider: Box<dyn Provider>,
+    /// The word the previous Tab asked about — `None` when no Tab has been pressed yet,
+    /// which is what keeps the first Tab on an empty word from being the repeat
+    /// (measured: the first Tab adds nothing, the repeat lists).
+    last_word: Option<Vec<u8>>,
 }
 
 /// What one key leaves behind: the bytes the terminal needs — empty when nothing
@@ -77,8 +86,15 @@ pub(crate) struct Outcome {
 impl Editor {
     /// An editor that draws `prompt` — whose display width `prompt_width` is
     /// #640's answer for the rendered record — on a screen `screen_width` columns
-    /// wide, which #639's `TIOCGWINSZ` answers through [`screen`]'s rule.
-    pub(crate) fn new(prompt: Vec<u8>, prompt_width: usize, screen_width: usize) -> Self {
+    /// wide, which #639's `TIOCGWINSZ` answers through [`screen`]'s rule, and asks
+    /// `provider` about the word under the cursor when Tab is pressed. The editor
+    /// names only the trait; which provider answers is the seam's choice.
+    pub(crate) fn new(
+        prompt: Vec<u8>,
+        prompt_width: usize,
+        screen_width: usize,
+        provider: Box<dyn Provider>,
+    ) -> Self {
         Self {
             prompt,
             prompt_width,
@@ -86,6 +102,8 @@ impl Editor {
             buffer: Buffer::new(),
             ring: KillRing::new(),
             shown: Shown::new(prompt_width, screen_width),
+            provider,
+            last_word: None,
         }
     }
 
@@ -116,16 +134,19 @@ impl Editor {
         )
     }
 
-    /// One key in, the bytes it leaves for the terminal out.
+    /// One key in, the bytes it leaves for the terminal out. The bytes an action adds
+    /// itself come **first**, then the redraw: an insert needs none of its own, because
+    /// the redraw already reports it, and only the completion's list arm leaves any.
     pub(crate) fn handle(&mut self, key: Key) -> Outcome {
-        let accepted = self.apply(map::action_for(key), key);
-        let bytes = redraw::step(
+        let (added, accepted) = self.apply(map::action_for(key), key);
+        let mut bytes = added;
+        bytes.extend(redraw::step(
             &mut self.shown,
             &self.prompt,
             self.prompt_width,
             &self.buffer,
             self.screen_width,
-        );
+        ));
         Outcome { bytes, accepted }
     }
 }

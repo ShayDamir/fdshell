@@ -9,9 +9,11 @@
 //! `\r`-optimizer, or the documented divergence. The prompt is `p> ` (three
 //! columns), the pty is 40 columns, and the rows that measure say so.
 
-use alloc::{format, string::String, vec, vec::Vec};
+use alloc::{boxed::Box, format, string::String, vec, vec::Vec};
 
+use crate::completion::{NoWords, Provider};
 use crate::repl::line::editor::Editor;
+use crate::repl::line::editor::map::{Action, action_for};
 use crate::repl::line::editor::screen::usable_width;
 use crate::repl::line::keys::{Decoder, Key};
 
@@ -105,6 +107,35 @@ const E_ACUTE: &[u8] = "\u{e9}".as_bytes();
 const CJK: &[u8] = "\u{65e5}".as_bytes();
 const COMBINING_ACUTE: &[u8] = "\u{301}".as_bytes();
 
+/// An editor on the measurement prompt, asked to consult `provider`. The rows that pin
+/// the completion policy pass a stub; every other row passes the seam's null provider.
+fn editor(prompt_width: usize, cols: usize, provider: Box<dyn Provider>) -> Editor {
+    Editor::new(PROMPT.to_vec(), prompt_width, cols, provider)
+}
+
+/// The stub the completion rows use: it answers a fixed list, so a row pins the editor's
+/// policy on the answer. The provider's own matching is the engine's task, not this one.
+#[derive(Clone)]
+struct Stub {
+    answer: Vec<Vec<u8>>,
+}
+
+impl Provider for Stub {
+    fn candidates(&self, _buffer: &[u8], _cursor: usize, _word: &[u8]) -> Vec<Vec<u8>> {
+        self.answer.clone()
+    }
+}
+
+/// The same bytes as `draw`, with the editor consulting `provider`.
+fn draw_with(provider: Box<dyn Provider>, spec: &str) -> Vec<u8> {
+    let mut editor = editor(WIDTH, COLS, provider);
+    let mut out = editor.first_draw();
+    for key in script(spec) {
+        out.extend(editor.handle(key).bytes);
+    }
+    out
+}
+
 /// One key sequence on the measurement prompt: the bytes from the first draw on,
 /// and what each key accepted.
 fn run(spec: &str) -> (Vec<u8>, Vec<Option<Vec<u8>>>) {
@@ -112,7 +143,7 @@ fn run(spec: &str) -> (Vec<u8>, Vec<Option<Vec<u8>>>) {
 }
 
 fn run_at(prompt_width: usize, cols: usize, spec: &str) -> (Vec<u8>, Vec<Option<Vec<u8>>>) {
-    let mut editor = Editor::new(PROMPT.to_vec(), prompt_width, cols);
+    let mut editor = editor(prompt_width, cols, Box::new(NoWords));
     let mut bytes = editor.first_draw();
     let mut accepted = Vec::new();
     for key in script(spec) {
@@ -139,7 +170,7 @@ fn fed(bytes: &[u8], cols: usize) -> Vec<u8> {
     let mut keys = Vec::new();
     decoder.push(bytes, &mut keys);
     decoder.finish(&mut keys);
-    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, cols);
+    let mut editor = editor(WIDTH, cols, Box::new(NoWords));
     let mut out = editor.first_draw();
     for key in keys {
         out.extend(editor.handle(key).bytes);
@@ -151,7 +182,7 @@ fn fed(bytes: &[u8], cols: usize) -> Vec<u8> {
 /// with #646's cached answer: `spec` is typed at `cols_before`, the width becomes
 /// `cols_after`, and `key` is the one key that follows the resize.
 fn resized(cols_before: usize, cols_after: u16, spec: &str, key: &str) -> Vec<u8> {
-    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, cols_before);
+    let mut editor = editor(WIDTH, cols_before, Box::new(NoWords));
     let mut out = editor.first_draw();
     for token in script(spec) {
         out.extend(editor.handle(token).bytes);
@@ -427,7 +458,7 @@ fn the_ring_holds_the_measured_ten_slots_and_drops_the_oldest() {
     // own slot, then one yank and 65 `M-y` walks, cycle over exactly ten entries. Here
     // each kill is its own slot because a cursor movement separates it (measured), and
     // the eleventh drops the first.
-    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, COLS);
+    let mut editor = editor(WIDTH, COLS, Box::new(NoWords));
     for letter in b"abcdefghijk" {
         editor.handle(Key::Char(char::from(*letter)));
         editor.handle(Key::Control(0x15));
@@ -571,7 +602,7 @@ fn the_screen_width_arrives_as_data_and_zero_is_the_fallback() {
     // The same row as the 40-column one two rows above, but the width arrives through
     // the setter #643 calls, answering the measured `0x0` pty: the layout is 80 columns
     // wide, so nothing wraps and the movements are one long run of left-moves.
-    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, COLS);
+    let mut editor = editor(WIDTH, COLS, Box::new(NoWords));
     editor.set_screen_width(0);
     let mut out = editor.first_draw();
     for key in script(&(typed("a", 45) + "C-a X")) {
@@ -601,7 +632,7 @@ fn an_unchanged_prompt_width_updates_incrementally() {
 fn a_changed_prompt_width_repaints_the_whole_line() {
     // The same key as the row above, a prompt whose display width moved: the whole
     // line is repainted, and the two streams are different — which is the pin.
-    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, COLS);
+    let mut editor = editor(WIDTH, COLS, Box::new(NoWords));
     let mut out = editor.first_draw();
     for key in script("a b c") {
         out.extend(editor.handle(key).bytes);
@@ -669,14 +700,144 @@ fn accept_line_on_ctrl_j_and_a_nul_byte_survives() {
     assert_eq!(accepted, vec![None, None, None, Some(b"a\x00b".to_vec())]);
 }
 
+// Tab (#647): the completion seam's three arms, each measured against bash 5.3.9 on a real
+// pty (2026-11-24). The rows pin **fdshell's** stream; where bash's bytes differ it is its
+// cost optimizer, never the screen. bash's trailing space is the *provider's* append
+// character (`rl_completion_append_character` is the programmable completion's), so the
+// stubs below answer with it baked in — the editor inserts the answer verbatim.
+
+#[test]
+fn one_candidate_replaces_the_word_region() {
+    // bash's line becomes `f alpha ` (measured): the word `al` becomes the candidate whole,
+    // append character and all, the cursor lands at the end of what was inserted, and the
+    // redraw reports exactly the tail from the first column the two streams disagree about.
+    let stub = Stub {
+        answer: vec![b"alpha ".to_vec()],
+    };
+    assert_eq!(
+        draw_with(Box::new(stub), "f _ a l C-i"),
+        stream(&[b"p> f al", b"pha "])
+    );
+}
+
+#[test]
+fn a_word_that_is_the_whole_line_is_replaced_whole() {
+    // The walk back for the word reaches column 0 and stops there: the word is the whole
+    // buffer, so the region the candidate replaces starts at the start (bash measures the
+    // same: a bare word at column 0 completes as the whole word, append character included).
+    let stub = Stub {
+        answer: vec![b"alpha ".to_vec()],
+    };
+    assert_eq!(
+        draw_with(Box::new(stub), "a l C-i"),
+        stream(&[b"p> al", b"pha "])
+    );
+}
+
+#[test]
+fn several_candidates_list_on_the_repeat_tab() {
+    // Measured: the **first** Tab on a word adds nothing — there is nothing to insert — and
+    // the **second consecutive** Tab on the same word prints the list (each entry padded to
+    // the longest + 2, the list module's rule) and then redisplays prompt and line.
+    let stub = Stub {
+        answer: vec![b"beta".to_vec(), b"alpha".to_vec()],
+    };
+    assert_eq!(
+        draw_with(Box::new(stub.clone()), "f _ C-i"),
+        stream(&[b"p> ", b"f", b" "])
+    );
+    assert_eq!(
+        draw_with(Box::new(stub.clone()), "f _ C-i C-i"),
+        stream(&[
+            b"p> ",
+            b"f",
+            b" ",
+            b"beta   alpha  \r\n",
+            b"\r",
+            b"p> ",
+            b"f "
+        ])
+    );
+}
+
+#[test]
+fn no_candidate_adds_no_byte_at_all() {
+    // Measured, and measured again: bash's no-candidate answer adds no byte, because its
+    // default `bell-style` is `none` (`bind -v` on this box) — so the bell is not a byte
+    // the editor emits.
+    let stub = Stub { answer: Vec::new() };
+    assert_eq!(draw_with(Box::new(stub), "f _ a l C-i"), b"p> f al");
+}
+
+#[test]
+fn a_word_after_a_break_byte_is_the_word_measured() {
+    // bash completes `b`, not `a=b` — `=` is in readline's default break set — and its line
+    // becomes `f a=beta ` (measured). The provider is asked about `b`, and the word region
+    // alone is what the candidate replaces.
+    let stub = Stub {
+        answer: vec![b"beta ".to_vec()],
+    };
+    assert_eq!(
+        draw_with(Box::new(stub), "f _ a = b C-i"),
+        stream(&[b"p> f a=b", b"eta "])
+    );
+}
+
+#[test]
+fn the_word_ends_at_the_cursor_and_the_tail_stays_measured() {
+    // bash's measured row, and the same line `f betaeta`: the word is the run **ending at
+    // the cursor**, so only the `b` is replaced and the `eta` behind the cursor stays; the
+    // cursor ends up right after the inserted text. The first column the two streams
+    // disagree about is three columns right of where the cursor was displayed, and bash
+    // gets there with its optimizer (three `ESC[C`) while fdshell — which has none — goes
+    // `\r` and the rights to that column: nine of them, from the start of the row. The
+    // `eta` and the three lefts at the end are the same bytes in both.
+    let stub = Stub {
+        answer: vec![b"beta".to_vec()],
+    };
+    assert_eq!(
+        draw_with(Box::new(stub), "f _ b e t a C-b C-b C-b C-i"),
+        stream(&[
+            b"p> f beta",
+            b"\x08\x08\x08",
+            b"\r",
+            &rights(9),
+            b"eta",
+            b"\x08\x08\x08",
+        ])
+    );
+}
+
 // Keys #642 does not bind: pinned as "the owner binds it", not as support.
 
 #[test]
 fn a_key_the_owner_binds_does_nothing_here() {
-    // Tab reaches the editor as Ctrl+I — the decoder reports the byte, which cannot
-    // tell the two apart — so the row spells it `C-i`.
-    for key in ["C-i", "C-d", "C-l", "Up", "Down"] {
+    // Tab is not in this list any more: #647 bound it (`C-i` is Tab — the decoder reports
+    // the byte, which cannot tell the two apart), and its rows are the ones above.
+    for key in ["C-d", "C-l", "Up", "Down"] {
         let spec = format!("a b c {key}");
         assert_eq!(draw(&spec), b"p> abc", "{key} is its owner's to bind");
+    }
+}
+
+#[test]
+fn the_map_names_the_keys_the_owner_binds() {
+    // The row above cannot see this arm: `Insert` is a no-op for a key with no unit of
+    // its own, so both answers draw the same stream. The arm is the map's own statement
+    // of who owns the key, so it is pinned at the map — as are its two Ctrl bindings.
+    for key in [
+        Key::Control(0x04),
+        Key::Control(0x0c),
+        Key::Up,
+        Key::Down,
+        Key::PageUp,
+        Key::PageDown,
+        Key::Escape,
+    ] {
+        assert_eq!(
+            action_for(key),
+            Action::Unbound,
+            "{key:?} is its owner's to bind"
+        );
     }
 }

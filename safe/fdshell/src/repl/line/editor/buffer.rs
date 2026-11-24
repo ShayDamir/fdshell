@@ -83,6 +83,16 @@ impl Buffer {
         }
     }
 
+    /// Replace the units from `from` to the cursor with `bytes` — the completion's
+    /// answer, put back through the decoder exactly as a yank's are — and leave the
+    /// cursor at the end of what was inserted (measured). The kill ring is not
+    /// consulted: nothing here was killed.
+    pub(crate) fn replace_region(&mut self, from: usize, bytes: &[u8]) {
+        self.units.drain(from..self.cursor);
+        self.cursor = from;
+        self.insert_bytes(bytes);
+    }
+
     /// Backspace — DEL and Ctrl+H are the two spellings of one action: rub out the
     /// unit before the cursor.
     pub(crate) fn rubout(&mut self) {
@@ -120,6 +130,14 @@ impl Buffer {
             return Vec::new();
         };
         unit::units_bytes(rest)
+    }
+
+    /// The bytes of the units in `from..to` — the word the provider is asked about.
+    pub(crate) fn bytes_in(&self, from: usize, to: usize) -> Vec<u8> {
+        let Some(region) = self.units.get(from..to) else {
+            return Vec::new();
+        };
+        unit::units_bytes(region)
     }
 
     /// The line's bytes on the way out.

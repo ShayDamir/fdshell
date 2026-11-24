@@ -1,5 +1,10 @@
+// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+
 //! Completeness check for a REPL input buffer: is it a complete construct,
-//! or does it need more lines (continuation)?
+//! or does it need more lines (continuation)? The word is this module's for the
+//! question "is the construct closed"; what a word stands for is tab-completion's
+//! question, and its provider lives in [`crate::completion`] — the two features
+//! never merge (task #647).
 //!
 //! The check reuses the existing byte scanners verbatim (no parser changes):
 //! `scan_segments` reports open keyword/function blocks, closed group blocks

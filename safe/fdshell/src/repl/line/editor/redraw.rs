@@ -78,8 +78,10 @@ pub(crate) fn step(
     out
 }
 
-/// The repaint: `\r`, the prompt's bytes, the whole buffer, then the cursor.
-fn repaint(
+/// The repaint: `\r`, the prompt's bytes, the whole buffer, then the cursor. The
+/// completion's list arm composes it behind the block it printed; [`step`] reaches it
+/// whenever a layout fact moved.
+pub(crate) fn repaint(
     shown: &mut Shown,
     prompt: &[u8],
     prompt_width: usize,

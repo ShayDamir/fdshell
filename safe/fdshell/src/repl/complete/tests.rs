@@ -127,6 +127,20 @@ fn bare_chevron_in_closed_block_is_complete() {
     assert!(is_complete(b"if true; then cat <<; fi"));
 }
 
+/// The `;` that ends a here-doc's own command line is the window `cmd_line_end`
+/// has to report: it keeps the arm counting only the operator on that line, and
+/// the `<<` line sitting **inside** the first here-doc's body stays nobody's
+/// operator (a body is an opaque span). Letting the window run to the end of the
+/// buffer — the answer a separator search that never matches gives — swallows the
+/// literal line as a second operator whose delimiter never arrives, and holds the
+/// prompt open.
+#[test]
+fn separated_heredoc_command_line_keeps_its_own_window() {
+    assert!(is_complete(b"cat <<T; echo\ncat <<Z\nT"));
+    assert!(is_complete(b"cat <<T; echo\nT"));
+    assert!(!is_complete(b"cat <<T; echo"));
+}
+
 /// A here-doc at a closed block's *condition* position reads its body at the
 /// prompt (bash reads it; the script-mode condition-body execution is #138's
 /// rule, pinned in `tests/heredoc.rs`).

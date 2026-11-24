@@ -11,14 +11,21 @@
 
 use alloc::vec::Vec;
 
+use crate::completion::word::is_break;
+use crate::completion::{Decision, decide};
 use crate::repl::line::editor::buffer::Buffer;
 use crate::repl::line::editor::map::Action;
+use crate::repl::line::editor::redraw::repaint;
 use crate::repl::line::keys::Key;
 
 use super::Editor;
 
 impl Editor {
-    pub(crate) fn apply(&mut self, action: Action, key: Key) -> Option<Vec<u8>> {
+    /// The keymap's answer carried out: what the action leaves for the terminal, and the
+    /// line on the way out. The first half is the bytes the action adds **before** the
+    /// redraw — only the completion's list arm adds any — and the second is accept-line's
+    /// answer, empty for every other key.
+    pub(crate) fn apply(&mut self, action: Action, key: Key) -> (Vec<u8>, Option<Vec<u8>>) {
         match action {
             Action::Insert => self.buffer.insert_key(key),
             Action::Rubout => self.buffer.rubout(),
@@ -31,10 +38,47 @@ impl Editor {
             Action::KillBackward => self.kill_backward(),
             Action::WordRubout => self.word_rubout(),
             Action::Yank => self.yank(),
-            Action::Accept => return Some(self.buffer.bytes_out()),
+            Action::Complete => return (self.complete(), None),
+            Action::Accept => return (Vec::new(), Some(self.buffer.bytes_out())),
             Action::Unbound => {}
         }
-        None
+        (Vec::new(), None)
+    }
+
+    /// Tab, the key #647 binds: the word under the cursor, the provider's answer for it,
+    /// and the three arms the measurement pins. The insert is the buffer's own work, so
+    /// it adds no byte — the redraw reports it; the list is bytes, and it comes with the
+    /// repaint the redraw cannot produce for a buffer that did not change (measured: bash
+    /// prints the list, then redisplays prompt and line); the no-candidate arm adds
+    /// nothing at all.
+    fn complete(&mut self) -> Vec<u8> {
+        let (start, word) = self.buffer.word_at(is_break);
+        let decision = decide(
+            &*self.provider,
+            &self.buffer.bytes_out(),
+            self.buffer.cursor(),
+            &word,
+            self.last_word.as_deref(),
+            self.screen_width,
+        );
+        self.last_word = Some(word);
+        match decision {
+            Decision::Insert(text) => {
+                self.buffer.replace_region(start, &text);
+                Vec::new()
+            }
+            Decision::List(mut added) => {
+                added.extend(repaint(
+                    &mut self.shown,
+                    &self.prompt,
+                    self.prompt_width,
+                    &self.buffer,
+                    self.screen_width,
+                ));
+                added
+            }
+            Decision::Nothing => Vec::new(),
+        }
     }
 
     /// A movement: the cursor moves, and the kill chain ends with it (measured: a

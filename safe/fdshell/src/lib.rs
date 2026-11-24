@@ -19,6 +19,7 @@ mod cli;
 mod cmd_subst;
 mod command_word;
 mod comment;
+mod completion;
 mod cond;
 mod debug;
 mod depth;

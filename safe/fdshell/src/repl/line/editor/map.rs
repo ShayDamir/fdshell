@@ -2,14 +2,15 @@
 
 //! The keymap: the bindings task #642 names — printable insert, DEL and Ctrl+H,
 //! Delete, the four arrows and Home/End, Ctrl+A/B/E/F, Ctrl+K/U/W, Ctrl+Y, and
-//! Ctrl+M/Ctrl+J as accept-line — plus the answer for everything else.
+//! Ctrl+M/Ctrl+J as accept-line — plus Tab as the completion action (#647) and the
+//! answer for everything else.
 //!
 //! The default is insert, because that is readline's documented default for a key
 //! nothing is bound to (task #641's pass-through rule: an unknown sequence answers
-//! one key per byte, and an unbound byte inserts). The exceptions are the five keys
-//! whose owners bind them — Ctrl+D, Ctrl+L and Tab (#645 and #647), Up and Down
-//! (#644) — and the decoder's other named keys (PageUp, PageDown, a lone ESC): they
-//! do nothing here, and their rows pin "the owner binds it", not support.
+//! one key per byte, and an unbound byte inserts). The exceptions are the four keys
+//! whose owners bind them — Ctrl+D and Ctrl+L (#645), Up and Down (#644) — and the
+//! decoder's other named keys (PageUp, PageDown, a lone ESC): they do nothing here,
+//! and their rows pin "the owner binds it", not support.
 //!
 //! The byte values are the decoder's own names: the C0 band and DEL are reported as
 //! the byte, because the bytes cannot tell which key the user pressed (Tab is
@@ -45,6 +46,9 @@ pub(crate) enum Action {
     WordRubout,
     /// Ctrl+Y: insert the newest kill-ring slot at the cursor.
     Yank,
+    /// Tab (`0x09`, which is Ctrl+I): the completion seam's answer, carried out by the
+    /// policy in [`crate::completion`].
+    Complete,
     /// Ctrl+M and Ctrl+J: the line, on the way out.
     Accept,
     /// Not bound in #642: its owner binds it, and nothing happens until it does.
@@ -67,8 +71,9 @@ pub(crate) fn action_for(key: Key) -> Action {
         Key::Control(0x15) => Action::KillBackward,
         Key::Control(0x17) => Action::WordRubout,
         Key::Control(0x19) => Action::Yank,
+        Key::Control(0x09) => Action::Complete,
         Key::Control(0x0a) | Key::Control(0x0d) => Action::Accept,
-        Key::Control(0x04) | Key::Control(0x09) | Key::Control(0x0c) => Action::Unbound,
+        Key::Control(0x04) | Key::Control(0x0c) => Action::Unbound,
         Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Escape => Action::Unbound,
         _ => Action::Insert,
     }

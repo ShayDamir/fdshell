@@ -2152,3 +2152,22 @@ fn the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record() {
         "the drawn prompt: {tty:?}"
     );
 }
+
+/// The cooked-pty boundary, pinned for the day #643's raw mode moves it: while the pty is
+/// **canonical** a typed Tab is line data — the kernel expands it, the shell splits the
+/// words, and `echo a<tab>b` runs as `echo a b`, so the printed line is the only thing in
+/// the stream that can read `a b` (the echo of the input shows the tab itself). bash, whose
+/// readline is active on that pty, consumes the Tab and runs `echo ab` (measured
+/// 2026-11-24) — which is what the row is for: the provider is *not* consulted on the
+/// canonical path, because the editor is not on the tty read path until #643 wires the
+/// session. No `\x07` appears anywhere: bash's default `bell-style` is `none` and fdshell
+/// emits no bell byte (LESSONS: "The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)").
+/// The row ends with `exit`, so the exit is the event, and only the printed line and the
+/// bell are pinned — the echo tallies of this harness are load-dependent (the epic's D2).
+#[test]
+fn a_typed_tab_on_a_cooked_pty_is_line_data_not_the_completion_key() {
+    let (tty, code, _) = run_tty("echo a\tb\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(tty.contains("a b"), "the printed line: {tty:?}");
+    assert!(!tty.contains('\u{7}'), "no bell byte anywhere: {tty:?}");
+}
