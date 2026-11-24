@@ -12562,15 +12562,19 @@ it sees land (the event, never a sleep). Pins:
 `safe/fdshell/tests/repl.rs::an_edited_line_runs_the_edited_text`,
 `safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`.
 
-## Feed the decoder one byte at a time so the putback stays bytes (task #643)
+## The prompt session feeds whole reads to the decoder, so the putback stays bytes (task #643)
 
-The session feeds the key decoder **one byte at a time**, and what the decoder hands back at
-a yield point goes back to the shared buffer. That is the join rule of task #630 (rule two)
+The session hands the key decoder **one push per read**, and what the decoder has not decided
+at a yield point goes back to the shared buffer. That is the join rule of task #630 (rule two)
 read literally: the putback is measured in *bytes*, so it must be the decoder's own pending
-bytes and never a key's payload — a key is a decision, and a decision cannot be re-input.
-Feeding per byte-group would also decide bytes that a later byte of the same group completes,
-which is the whole point of the decoder's pending state (LESSONS: "A chunked reader that can
-stop mid-chunk needs a putback buffer, keyed by source identity (task #609)").
+bytes and never a key's payload — a key is a decision, and a decision cannot be re-input. The
+pending state is therefore the only place raw bytes survive, and it is what makes a sequence
+split across two reads complete (LESSONS: "A chunked reader that can stop mid-chunk needs a
+putback buffer, keyed by source identity (task #609)"). Two measured consequences, both pinned:
+a well-formed sequence that arrives **inside one read** is decided by that read — a named
+spelling as its key, an unnamed one as its own bytes, one key per byte — and a run that reaches
+the end of a feed decides nothing until the poll answers (LESSONS: "The two escape decoders
+have different grammars, and the record keeps the boundary (task #616)").
 
 What the two layers promise each other, pinned: a run the grammar completes **inside one
 feed** is that feed's key; a run that reaches the end of the feed decides nothing and stays
