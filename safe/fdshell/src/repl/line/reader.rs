@@ -15,7 +15,7 @@ use crate::app::AppError;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
-use shared::{drain_shared, put_back_shared};
+use shared::{drain_shared, put_back_shared, take_shared};
 
 /// Buffered stdin shared across `read_line` calls and, since task #630, with
 /// the `read` builtin's buffer through `shared`: a 4 KiB chunk can span two
@@ -65,6 +65,26 @@ impl LineReader {
         self.pos += n;
     }
 
+    /// One chunk for the prompt session (task #643): the shared buffer's answer
+    /// first — rule one, the buffer answers before any syscall — and otherwise
+    /// exactly one `read(2)`, so an empty answer is end of input, the only EOF
+    /// the session sees. What the session hands back goes to the shared buffer
+    /// through [`shared::put_back_shared`], never to a resting position here.
+    pub(crate) fn chunk(
+        &mut self,
+        cell: &ForkCell<ShellState>,
+    ) -> Result<Option<Vec<u8>>, Report<AppError>> {
+        let shared = take_shared(cell)?;
+        if !shared.is_empty() {
+            return Ok(Some(shared));
+        }
+        if !self.fill()? {
+            return Ok(None);
+        }
+        let taken = self.chunk.get(..self.len).ok_or(AppError::Never)?;
+        Ok(Some(taken.to_vec()))
+    }
+
     /// Read from stdin into `buf` up to, not including, the terminating
     /// `\n`: `true` when a line completed, `false` on end of input. Fails
     /// with [`AppError::LineTooLarge`] once `buf` would grow past `limit`.
@@ -105,8 +125,13 @@ impl LineReader {
 
 /// Extend `buf` with `take`, failing once the line would grow past `limit`
 /// bytes: a line of exactly `limit` bytes is allowed, the next one fails
-/// (same off-by-one convention as `cli::load_script`).
-fn append_capped(buf: &mut Vec<u8>, take: &[u8], limit: usize) -> Result<(), Report<AppError>> {
+/// (same off-by-one convention as `cli::load_script`). `pub(super)` so the
+/// prompt session applies the very same cap rule (task #643).
+pub(super) fn append_capped(
+    buf: &mut Vec<u8>,
+    take: &[u8],
+    limit: usize,
+) -> Result<(), Report<AppError>> {
     if buf.len() + take.len() > limit {
         bail!(AppError::LineTooLarge);
     }

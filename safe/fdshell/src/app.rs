@@ -29,11 +29,15 @@ pub enum AppError {
     MissingScriptPath,
     /// script file contains NUL bytes; strip them and run it again
     ScriptNul,
+    /// terminal mode could not be restored; check that stdin is a terminal
+    TerminalMode,
     /// impossible
     // Truly never: `cli.rs`'s `as_bytes()` is ShortCStr bookkeeping (only BadState) on
     // argv words, and `repl/line/reader.rs` keeps `pos <= len` by its own invariant, so
     // `get(pos..len)` and the `get(..i)` fed by `position()` on that same slice stay in
-    // range. Chore #516: excluded from later respawns.
+    // range — `chunk()`'s `get(..len)` is the same read, and `repl/line/session/canonical.rs`
+    // slices a chunk it just read, so the bounds are the reader's answer. Chore #516:
+    // excluded from later respawns.
     Never,
 }
 

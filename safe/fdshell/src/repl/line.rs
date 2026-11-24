@@ -5,6 +5,7 @@
 mod editor;
 mod keys;
 mod reader;
+mod session;
 
 pub(crate) use reader::LineReader;
 
@@ -23,19 +24,40 @@ use sys::fork_cell::ForkCell;
 /// [`AppError::LineTooLarge`] once `buf` would grow past `limit` bytes; the
 /// caller reuses `buf` across the continuation loop, so the cap also bounds
 /// the whole accumulated multi-line construct.
+///
+/// On a terminal the prompt session takes the line (task #643): raw mode for the
+/// duration of this prompt, the editor's echo, the accept newline, the poll policy,
+/// and the termios snapshot written back **before the line is handed here** — so no
+/// child and no hook ever inherits raw mode. Off a terminal nothing changes, byte for
+/// byte: `prompt_width` is the width of a prompt that is empty there, so it is 0 and
+/// the canonical reader below is the whole path.
 pub(crate) fn read_line(
     cell: &ForkCell<ShellState>,
     buf: &mut Vec<u8>,
     prompt: &[u8],
+    prompt_width: usize,
     limit: usize,
     input: &mut LineReader,
 ) -> Result<bool, Report<AppError>> {
+    if is_tty(cell)? {
+        return session::tty::prompt_session(cell, input, prompt, prompt_width, buf, limit);
+    }
     sys::OUT.write_all(prompt).change_context(AppError::Read)?;
     if input.read_into(cell, buf, limit)? {
         Ok(true)
     } else {
         eof_continues(cell)
     }
+}
+
+/// The cached interactive flag chooses the path (the prompt layer's existing gate and
+/// the LESSONS caching rule behind it); the session's own termios question is what
+/// decides the case where stdin was re-pointed under the flag (`exec 0<file`). The
+/// borrow ends inside this call, before the session's syscalls (LESSONS: never hold a
+/// `Ref` across a syscall).
+fn is_tty(cell: &ForkCell<ShellState>) -> Result<bool, Report<AppError>> {
+    let state = cell.borrow().change_context(AppError::Borrow)?;
+    Ok(state.interactive)
 }
 
 /// End of input: with `ignoreeof` on, hint how to leave, and keep the shell

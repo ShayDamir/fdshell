@@ -28,7 +28,7 @@ use error_stack::{Report, ResultExt};
 
 use super::decode::Markers;
 use super::render::PromptVars;
-use super::resolve_bytes;
+use super::sized::{flatten, resolve_record};
 
 use crate::app::AppError;
 use crate::options::PROMPTVARS;
@@ -36,11 +36,12 @@ use crate::state::ShellState;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-/// `PS0`'s bytes for one display, through the shared pipeline under the three
-/// rules named in the module doc. The two policies are read in a block so no
+/// `PS0`'s bytes for one display, through the shared pipeline (`sized.rs`) under the
+/// three rules named in the module doc. The two policies are read in a block so no
 /// borrow of the state is held across the expansion (LESSONS: "Never hold a
 /// ForkCell borrow across a recursive call that re-borrows"); the empty `default`
-/// is the whole point — there is no fallback string to fall back to.
+/// is the whole point — there is no fallback string to fall back to. The display is
+/// byte-only, so the record is flattened here and its width is never asked.
 fn resolve(cell: &ForkCell<ShellState>) -> Result<Vec<u8>, Report<AppError>> {
     let policy = {
         let state = cell.borrow().change_context(AppError::Borrow)?;
@@ -53,7 +54,8 @@ fn resolve(cell: &ForkCell<ShellState>) -> Result<Vec<u8>, Report<AppError>> {
             PromptVars::Off
         }
     };
-    resolve_bytes(cell, &ShortCStr::from(c"PS0"), b"", policy, Markers::Bytes)
+    let record = resolve_record(cell, &ShortCStr::from(c"PS0"), b"", policy, Markers::Bytes)?;
+    Ok(flatten(&record))
 }
 
 /// Display `PS0` for the input just read, before its command runs. A diagnostic

@@ -96,8 +96,15 @@ fn read_input(
 ) -> Result<Option<ScriptText>, Report<AppError>> {
     loop {
         let mut buf = Vec::new();
-        let bytes = prompt::resolve(cell, &ShortCStr::from(c"PS1"), PRIMARY_PROMPT)?;
-        if !line::read_line(cell, &mut buf, &bytes, MAX_CAPTURED, input)? {
+        let prompt = prompt::sized::resolve(cell, &ShortCStr::from(c"PS1"), PRIMARY_PROMPT)?;
+        if !line::read_line(
+            cell,
+            &mut buf,
+            &prompt.bytes,
+            prompt.width,
+            MAX_CAPTURED,
+            input,
+        )? {
             return Ok(None);
         }
         read_continuation(cell, &mut buf, input)?;
@@ -124,8 +131,8 @@ fn read_continuation(
 ) -> Result<(), Report<AppError>> {
     while !complete::is_complete(buf) {
         buf.push(b'\n');
-        let bytes = prompt::resolve(cell, &ShortCStr::from(c"PS2"), CONTINUATION_PROMPT)?;
-        if !line::read_line(cell, buf, &bytes, MAX_CAPTURED, input)? {
+        let prompt = prompt::sized::resolve(cell, &ShortCStr::from(c"PS2"), CONTINUATION_PROMPT)?;
+        if !line::read_line(cell, buf, &prompt.bytes, prompt.width, MAX_CAPTURED, input)? {
             break;
         }
     }
