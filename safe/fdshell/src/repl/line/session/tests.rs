@@ -1,0 +1,303 @@
+#![allow(clippy::unwrap_used)]
+
+//! The prompt session's rules, decided on scripted seams (task #643): every row here
+//! answers a rule of the parent module, and the answer is the **order** of the seam
+//! calls — raw mode before the first key, the restore before the line is handed on, the
+//! bytes a line did not take back to the shared buffer, the poll asked only at the
+//! decoder's undecided moment. The byte primitives themselves belong to the editor's own
+//! rows; the pty rows in `safe/fdshell/tests/repl.rs` pin the whole path against the
+//! host's terminal, and pin it *after* the session, so this file is the only place the
+//! order is visible. Order is asserted as one joined string, because the order *is* the
+//! rule and indexing the log would only hide it.
+
+use alloc::borrow::ToOwned;
+use alloc::collections::VecDeque;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+use core::cell::Cell;
+use core::cell::RefCell;
+
+use error_stack::Report;
+
+use super::seams::{Seams, TermiosOp};
+use crate::app::AppError;
+
+/// The scripted answers: the shared stdin buffer and the syscall behind it (rule one of
+/// task #630 lives in the seam the `LineReader` wires, so the harness models it — the
+/// session's own half of the rule is the put-back, and the rows pin that), the poll's
+/// answers, and the one termios call that fails. Every call is logged.
+struct Script {
+    shared: RefCell<Vec<u8>>,
+    syscall: RefCell<VecDeque<Option<Vec<u8>>>>,
+    polls: RefCell<VecDeque<usize>>,
+    log: RefCell<Vec<String>>,
+    written: RefCell<Vec<u8>>,
+    /// The termios call that fails, counting the calls from the first, and how many have
+    /// happened. The failure is reported as the variant a real one would be: the mode is
+    /// the terminal's, and `AppError::TerminalMode` is its actionable wording.
+    fails_at: Option<usize>,
+    termios_calls: Cell<usize>,
+}
+
+/// What one run left behind: the answer, the buffer, and the seam calls in the order
+/// they happened.
+struct Obs {
+    result: Result<bool, Report<AppError>>,
+    buf: Vec<u8>,
+    order: String,
+    written: Vec<u8>,
+}
+
+impl Script {
+    fn new(syscall: Vec<Option<Vec<u8>>>, polls: Vec<usize>, shared: &[u8]) -> Self {
+        Self::with_fails(syscall, polls, shared, None)
+    }
+
+    fn with_fails(
+        syscall: Vec<Option<Vec<u8>>>,
+        polls: Vec<usize>,
+        shared: &[u8],
+        fails_at: Option<usize>,
+    ) -> Self {
+        Self {
+            shared: RefCell::new(shared.to_vec()),
+            syscall: RefCell::new(syscall.into()),
+            polls: RefCell::new(polls.into()),
+            log: RefCell::new(Vec::new()),
+            written: RefCell::new(Vec::new()),
+            fails_at,
+            termios_calls: Cell::new(0),
+        }
+    }
+
+    fn note(&self, entry: String) {
+        self.log.borrow_mut().push(entry);
+    }
+
+    fn bytes(text: &[u8]) -> String {
+        String::from_utf8_lossy(text).into_owned()
+    }
+}
+
+/// One prompt, on the scripted world. The cap is never hit here, so every answer a row
+/// reads is the session's own.
+fn run(script: &Script, prompt: &[u8], prompt_width: usize, columns: u16) -> Obs {
+    let mut read = || -> Result<Option<Vec<u8>>, Report<AppError>> {
+        if !script.shared.borrow().is_empty() {
+            script.note("read:shared".to_owned());
+            return Ok(Some(core::mem::take(&mut *script.shared.borrow_mut())));
+        }
+        script.note("read:syscall".to_owned());
+        Ok(script.syscall.borrow_mut().pop_front().unwrap_or(None))
+    };
+    let mut put_back = |tail: &[u8]| -> Result<(), Report<AppError>> {
+        script.note(format!("put_back({})", Script::bytes(tail)));
+        script.shared.borrow_mut().extend_from_slice(tail);
+        Ok(())
+    };
+    let mut write = |bytes: &[u8]| -> Result<(), Report<AppError>> {
+        script.note(format!("write({})", Script::bytes(bytes)));
+        script.written.borrow_mut().extend_from_slice(bytes);
+        Ok(())
+    };
+    let mut termios = |op: TermiosOp| -> Result<(), Report<AppError>> {
+        let call = script.termios_calls.get();
+        script.termios_calls.set(call + 1);
+        script.note(match op {
+            TermiosOp::Save => "save".to_owned(),
+            TermiosOp::Enter => "enter".to_owned(),
+            TermiosOp::Restore => "restore".to_owned(),
+        });
+        if script.fails_at == Some(call) {
+            return Err(Report::new(AppError::TerminalMode));
+        }
+        Ok(())
+    };
+    let mut poll = || -> Result<usize, Report<AppError>> {
+        script.note("poll".to_owned());
+        Ok(script.polls.borrow_mut().pop_front().unwrap_or(0))
+    };
+    let mut buf = Vec::new();
+    let seams = Seams {
+        read: &mut read,
+        put_back: &mut put_back,
+        write: &mut write,
+        termios: &mut termios,
+        poll: &mut poll,
+        columns,
+    };
+    let result = super::read_line(prompt, prompt_width, &mut buf, usize::MAX, seams);
+    Obs {
+        result,
+        buf,
+        order: script.log.borrow().join(","),
+        written: core::mem::take(&mut *script.written.borrow_mut()),
+    }
+}
+
+/// The row the plan calls the point of the task: raw mode is the prompt's, entered before
+/// the first key is read and written back before the line is handed on.
+#[test]
+fn raw_mode_is_entered_at_prompt_start_and_restored_on_accept() {
+    let script = Script::new(vec![Some(b"a\r".to_vec())], vec![], b"");
+    let obs = run(&script, b"$ ", 2, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write($ ),read:syscall,write(a),write(\n),restore,put_back(),put_back()"
+    );
+    assert_eq!(obs.buf, b"a");
+    assert!(obs.result.unwrap());
+}
+
+/// The prompt is on the screen before the first key is asked for — the editor's draw for
+/// an empty buffer is byte for byte what the canonical path writes, so the order is the
+/// only difference, and the only one a human at the terminal would notice.
+#[test]
+fn the_prompt_is_drawn_before_the_first_key() {
+    let script = Script::new(vec![Some(b"a\r".to_vec())], vec![], b"");
+    let obs = run(&script, b"$ ", 2, 80);
+    assert!(obs.order.starts_with("save,enter,write($ ),read:syscall"));
+}
+
+/// The accept newline is the **session's** byte, and it goes out while raw mode still
+/// owns the screen; the terminal's `ONLCR` renders it as CRLF, which is what the kernel
+/// used to produce, so the wire is unchanged. The restore follows the newline, never
+/// precedes it.
+#[test]
+fn the_accept_newline_is_the_sessions() {
+    let script = Script::new(vec![Some(b"a\r".to_vec())], vec![], b"");
+    let obs = run(&script, b"$ ", 2, 80);
+    assert!(obs.order.contains("write(a),write(\n),restore"));
+    assert_eq!(obs.written, b"$ a\n");
+}
+
+/// Every exit writes the snapshot back: the accept, and the end of input — the only EOF
+/// raw mode leaves, since the kernel no longer generates one. The degrade is the one exit
+/// that does not, because it took nothing.
+#[test]
+fn the_restore_happens_on_every_exit() {
+    let accept = Script::new(vec![Some(b"a\r".to_vec())], vec![], b"");
+    assert_eq!(
+        run(&accept, b"", 0, 80).order,
+        "save,enter,write(),read:syscall,write(a),write(\n),restore,put_back(),put_back()"
+    );
+    let eof = Script::new(vec![None], vec![], b"");
+    let obs = run(&eof, b"", 0, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write(),read:syscall,restore,put_back()"
+    );
+    assert!(!obs.result.unwrap());
+    let degrade = Script::with_fails(vec![None], vec![], b"", Some(0));
+    assert_eq!(run(&degrade, b"", 0, 80).order, "save,write(),read:syscall");
+}
+
+/// Rule two of task #630, across an accept in the middle of a chunk: what the line did
+/// not take is back in the shared buffer, for whoever reads next.
+#[test]
+fn what_a_line_did_not_take_goes_back() {
+    let script = Script::new(vec![Some(b"ok\rrest".to_vec())], vec![], b"");
+    let obs = run(&script, b"", 0, 80);
+    assert_eq!(obs.buf, b"ok");
+    assert!(
+        obs.order.ends_with(",put_back(rest)"),
+        "the order was {order}",
+        order = obs.order
+    );
+}
+
+/// The feed is one byte at a time so the putback stays bytes: the accept lands before a
+/// multi-byte codepoint, and what goes back is that codepoint's **bytes** — a feed that
+/// took the whole chunk at once would have decoded past the accept and lost them.
+#[test]
+fn nothing_rests_in_the_reader_or_the_decoder_at_a_yield_point() {
+    let script = Script::new(vec![Some(vec![b'a', b'\r', 0xc3, 0xa9])], vec![], b"");
+    let obs = run(&script, b"", 0, 80);
+    assert_eq!(obs.buf, b"a");
+    assert!(obs.order.ends_with(",put_back(\u{e9})"));
+}
+
+/// Rule one, from the session's side: the shared buffer answers and no syscall is asked.
+/// The rule is the `LineReader`'s (task #630) and the harness models it, so what this row
+/// can pin is the session going through it.
+#[test]
+fn the_shared_buffer_answers_before_any_syscall() {
+    let script = Script::new(vec![], vec![], b"hi\r");
+    let obs = run(&script, b"", 0, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write(),read:shared,write(h),write(i),write(\n),restore,put_back(),put_back()"
+    );
+    assert_eq!(obs.buf, b"hi");
+}
+
+/// The poll is asked only at the decoder's undecided moment, and its answer decides:
+/// nothing is ready, so the lone `ESC` is decided from the bytes at hand and the loop
+/// moves to the next read.
+#[test]
+fn a_lone_escape_is_decided_when_the_poll_says_nothing_is_ready() {
+    let script = Script::new(vec![Some(vec![0x1b]), None], vec![0], b"");
+    let obs = run(&script, b"", 0, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write(),read:syscall,poll,put_back(),read:syscall,restore,put_back()"
+    );
+    assert!(!obs.result.unwrap());
+}
+
+/// The other answer: something is ready, so the decoder decides nothing on its own and
+/// the next read is asked — and the escape split across two reads completes there.
+#[test]
+fn an_unterminated_escape_waits_for_the_next_read() {
+    let script = Script::new(vec![Some(vec![0x1b]), Some(b"[A\r".to_vec())], vec![1], b"");
+    let obs = run(&script, b"", 0, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write(),read:syscall,poll,read:syscall,write(\n),restore,put_back(),put_back()"
+    );
+    assert!(obs.result.unwrap());
+    assert_eq!(obs.buf, b"");
+}
+
+/// A zero column count is the measured 80 (the editor's rule, measured against bash): the
+/// same input lays out identically at 0 and at 80, and differently where the line wraps.
+#[test]
+fn a_zero_column_count_is_the_measured_eighty() {
+    let input = vec![Some(b"abcd\x7f\r".to_vec())];
+    let at_zero = run(&Script::new(input.clone(), vec![], b""), b"", 0, 0);
+    let at_eighty = run(&Script::new(input.clone(), vec![], b""), b"", 0, 80);
+    let at_four = run(&Script::new(input, vec![], b""), b"", 0, 4);
+    assert_eq!(at_zero.written, at_eighty.written);
+    assert_ne!(at_zero.written, at_four.written);
+}
+
+/// The degrade: the termios question answers a failure — stdin was re-pointed under the
+/// cached interactive flag — and the canonical path is that case: no raw mode, no redraw,
+/// the prompt's bytes as they are, and nothing to restore.
+#[test]
+fn a_termios_read_failure_degrades_to_the_canonical_path() {
+    let script = Script::with_fails(vec![Some(b"ls -l\n".to_vec())], vec![], b"", Some(0));
+    let obs = run(&script, b"$ ", 2, 80);
+    assert_eq!(obs.order, "save,write($ ),read:syscall,put_back()");
+    assert_eq!(obs.buf, b"ls -l");
+    assert!(obs.result.unwrap());
+}
+
+/// A restore failure is reported, with the variant the plan asked for: the mode is the
+/// terminal's and the shell cannot fix it. The line is not delivered — the report is the
+/// answer.
+#[test]
+fn a_restore_failure_is_reported() {
+    let script = Script::with_fails(vec![Some(b"a\r".to_vec())], vec![], b"", Some(2));
+    let obs = run(&script, b"$ ", 2, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write($ ),read:syscall,write(a),write(\n),restore"
+    );
+    assert!(matches!(
+        obs.result.unwrap_err().current_context(),
+        AppError::TerminalMode
+    ));
+}
