@@ -287,3 +287,10 @@ keeps the reusable proof. A "registry" below means that allowlist.
      answers green from the outside. Measured on task #596: `poll_unready`'s
      EINTR guard in `intercept/read/io.rs` and the launch-classifier guard in
      `run/cmd.rs` became `if`s and both records retired with the suite green.
+31. **Probe the dispatch function when the observable layer normalizes the answer.** A
+     keymap arm whose action is a no-op downstream (`Insert` on a key with no unit of its
+     own) cannot be killed from the terminal stream — buffer, cursor and emitted bytes are
+     identical either way, which is why it lands in the registry. The arm is still a rule,
+     so pin the function's own answer over the keys it names (`action_for(key) == Unbound`);
+     the mutant dies on the table and the row that pins the behavior stays. Measured on task
+     #647: the arm #642 had accepted became killable this way and its entry retired.

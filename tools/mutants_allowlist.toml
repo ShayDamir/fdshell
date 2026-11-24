@@ -85,28 +85,20 @@ bits are zero, and the right side is `u32::from(tail & 0x3F)`, confined to \
 exactly those six bits. OR and XOR therefore compute the same value on every \
 input, at every step of the loop."""
 
-# Task #642: the keymap's two arms whose answer the default already gives, and the
-# direction test that only matters when the rows differ.
+# Task #642: the keymap arm whose answer the default already gives, and the direction
+# test that only matters when the rows differ. Task #647 moved the arm's coordinates (its
+# Tab binding went in above it); the proof is unchanged. The five-key arm #642 accepted
+# beside it is no longer equivalent-unkillable: #647 pins it with a direct probe of
+# `action_for`, so its entry retires here (rule 2's probe, CATCHING_MUTANTS.md).
 [[allow]]
 file = "safe/fdshell/src/repl/line/editor/map.rs"
-line = 59
+line = 63
 column = 9
 mutant = "delete match arm Key::Char(_) | Key::Byte(_) in action_for"
 reason = """\
 The match's default is `Action::Insert` — readline's documented default for a key \
 nothing is bound to — so deleting the arm that spells the same answer for the two \
 byte-carrying key kinds changes nothing on any input."""
-
-[[allow]]
-file = "safe/fdshell/src/repl/line/editor/map.rs"
-line = 72
-column = 9
-mutant = "delete match arm Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Escape in action_for"
-reason = """\
-The arm's answer is `Unbound` and the default is `Insert`, but a named key carries \
-no bytes of its own, so `Unit::from_key` answers `None` and the insert does nothing: \
-the buffer, the cursor and the emitted bytes are identical either way. Equivalent on \
-all inputs (the row that pins the five keys still pins the behavior)."""
 
 [[allow]]
 file = "safe/fdshell/src/repl/line/editor/redraw/push.rs"

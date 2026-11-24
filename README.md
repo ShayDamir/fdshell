@@ -2082,6 +2082,30 @@ pipe (its non-interactive `set -i` is a `set: -i: invalid option` error, so a
 bash script never reaches the policy); fdshell keeps the hint, the only
 observable that shows the option took effect.
 
+Tab is the completion key (task #647): the editor asks a **provider** — an object-safe
+seam whose signature is exactly the buffer, the cursor and the word under the cursor —
+and runs the policy on its answer. The three answers are measured against bash 5.3.9 on a
+real pty (2026-11-24): **one** candidate is inserted verbatim over the word region, the
+trailing space bash adds being the *provider's* append character; **several** add nothing
+on the first Tab and print as a list on the **repeat** Tab on the same word, each entry
+padded to the longest + 2 columns; **none** adds no byte at all, because bash's default
+`bell-style` is `none` — the bell is not a byte the editor emits. The word is the run
+**ending at the cursor**, broken by readline's default break set kept whole, so `f a=b` +
+Tab completes `b` and the line becomes `f a=beta ` (measured). The engine — matching a word
+against a source, the longest common prefix, `menu-complete`, epics #199/#200's daemon
+answer — plugs in as another provider under `src/completion/`, **without touching the
+editor**; `src/repl/complete.rs` is the input-**completeness** check (is the construct
+closed?), a different feature the two never merge with. The rows
+(`src/repl/line/editor/tests.rs::one_candidate_replaces_the_word_region`,
+`several_candidates_list_on_the_repeat_tab`, `no_candidate_adds_no_byte_at_all`,
+`a_word_after_a_break_byte_is_the_word_measured`,
+`the_word_ends_at_the_cursor_and_the_tail_stays_measured`) pin fdshell's stream; the seam's
+own shape is pinned by `src/completion/tests.rs`. On a pty that is still **canonical** —
+today's read path, until task #643's raw mode — a typed Tab is line data and
+`echo a<tab>b` runs as `echo a b`
+(`tests/repl.rs::a_typed_tab_on_a_cooked_pty_is_line_data_not_the_completion_key`), where
+bash's readline consumes the same Tab and prints `ab`.
+
 ### Prompt-time expansion
 
 A prompt is expanded **after** its escape decoding — bash's PROMPTING order — by
@@ -2278,9 +2302,9 @@ The kill ring holds **ten** slots, measured on this box on 2026-11-24
 consecutive kills accumulate into one slot, newest text first, and typing between
 kills does not end that — a cursor movement does
 (`src/repl/line/editor/tests.rs::consecutive_kills_accumulate_newest_first_measured`).
-Raw mode, the read loop and the poll policy are the session's (task #643); Ctrl+D,
-Ctrl+C, Ctrl+L, the history and Tab are their owners' bindings, and a key nothing is
-bound to here does nothing
+Raw mode, the read loop and the poll policy are the session's (task #643); Tab is bound
+here, to the completion seam (task #647, the paragraph above); Ctrl+D, Ctrl+C, Ctrl+L and
+the history are their owners' bindings, and a key nothing is bound to here does nothing
 (`src/repl/line/editor/tests.rs::a_key_the_owner_binds_does_nothing_here`).
 
 The size the shell **reports** is data as well: one `TIOCGWINSZ` answer, cached in

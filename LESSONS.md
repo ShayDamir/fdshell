@@ -816,6 +816,12 @@ the one in `options/tests.rs` at
 `promptvars_is_on_by_default_and_shopt_turns_it_off` — so run the in-process
 option rows before the pty ones.
 
+A pty still **canonical** hands the app line data: a typed Tab is expanded by the kernel
+and word-split, so `echo a<tab>b` prints `a b`, and the editor's key rows stay in-process
+while its one pty row pins exactly that boundary
+(`safe/fdshell/tests/repl.rs::a_typed_tab_on_a_cooked_pty_is_line_data_not_the_completion_key`,
+task #647).
+
 ## `cargo mutants` runs only the mutated package's own tests unless `--test-workspace true`
 By default cargo-mutants runs only the test targets of the package being
 mutated. This repo's `unsafe/sys` wrappers are exercised mostly through
@@ -12478,6 +12484,10 @@ row move; model it as the same row and every wrapped edit is off by one row. A t
 that answers `0` columns — a fresh pty's `TIOCGWINSZ`, LESSONS: "A pty's termios baseline
 is host state, so pins are deltas against a snapshot" — lays out at **80**, so a zero
 size is never a zero-width layout.
+
+And no primitive is a **bell**: bash's default `bell-style` is `none` (`bind -v` on this
+box, 2026-11-24, with `prefer-visible-bell on`), so the no-op answer — a completion with
+no candidates — adds no byte, and the editor emits none there (task #647).
 
 The buffer stores the decoder's **key-units**, not raw bytes, so no fourth copy of the
 UTF-8 rule exists: the cursor is a unit index, and the display width is the prompt
