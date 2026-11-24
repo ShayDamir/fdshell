@@ -803,11 +803,12 @@ must land under the mode the row is about, and an unpaced write lands in the sta
 the kernel then echoes the input as well as the editor does, and every tally in the file is
 off by one echo. The wait is the event (the first output the child draws), never a sleep,
 and what it reads belongs to the observed stream. Two corollaries, both measured
-2026-11-24: closing the harness's stdin delivers a driver EOF **only while the pty is
-canonical** — a raw reader is not woken by the close — so a row that means EOF feeds the
-Ctrl+`D` byte itself (`safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`);
-and `script` forwards an input write only when there are bytes to forward, so "close stdin
-with nothing written" delivers nothing at all. A
+2026-11-24: how many EOFs the harness's close of the pty's stdin delivers to a reader the
+session has put in raw mode is **host state** — one pty answers the close, another only the
+Ctrl+`D` byte written first, and a byte that lands in the startup mode is eaten by the
+cooked line discipline and generates an EOF of its own — so a pty row whose event is the
+`ignoreeof` hint pins the hint as a **lower bound** plus the alive flag, never an exact count
+(`safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`). A
 non-interactive shell drops `PS1` from its child's environment, so a row that
 pins an **inherited** variable sets it after the shell:
 `safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` runs
