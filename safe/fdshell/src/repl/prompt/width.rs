@@ -67,13 +67,17 @@ pub(crate) fn display_width(record: &[Segment]) -> usize {
     record
         .iter()
         .filter(|run| run.kind != SegmentKind::NonPrinting)
-        .map(|run| run_width(&run.bytes))
+        .map(|run| unit_width(&run.bytes))
         .sum()
 }
 
 /// Count one run's bytes: escape sequences first (they contribute 0), then
 /// well-formed codepoints through the two tables, then one column per byte.
-fn run_width(bytes: &[u8]) -> usize {
+/// Also the editor's per-key-unit answer (task #642 calls it through
+/// `pub(crate)`): one codepoint's bytes, or the one byte the byte-fallback rule
+/// answered, go through the same walk, so the prompt's width and the buffer's
+/// cursor geometry cannot disagree.
+pub(crate) fn unit_width(bytes: &[u8]) -> usize {
     let mut width = 0;
     let mut pos = 0;
     while let Some(&byte) = bytes.get(pos) {

@@ -25,7 +25,7 @@ pub(super) mod ps0;
 mod render;
 mod segment;
 mod value;
-mod width;
+pub(crate) mod width;
 
 use decode::{Markers, decode};
 use render::{PromptVars, render};

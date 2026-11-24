@@ -1,0 +1,515 @@
+#![allow(clippy::unwrap_used)]
+
+//! The epic's byte-level golden output lives here: every row feeds a scripted key
+//! sequence (or raw bytes through the decoder) and asserts the exact bytes the
+//! editor hands the terminal. The expectations are **fdshell's own** — the
+//! hardcoded primitives, one reprint algorithm — and each row says what bash 5.3.9
+//! measured on a real pty (the recipe in the task's plan): the layout agreement is
+//! the pin, and where the bytes differ it is bash's insert-char, its
+//! `\r`-optimizer, or the documented divergence. The prompt is `p> ` (three
+//! columns), the pty is 40 columns, and the rows that measure say so.
+
+use alloc::{format, string::String, vec, vec::Vec};
+
+use crate::repl::line::editor::Editor;
+use crate::repl::line::editor::screen::usable_width;
+use crate::repl::line::keys::{Decoder, Key};
+
+/// The measurement prompt: three columns, no escapes.
+const PROMPT: &[u8] = b"p> ";
+const WIDTH: usize = 3;
+/// The pty the measurement recipe sets up: 40 columns, and the size bash was
+/// measured against.
+const COLS: usize = 40;
+/// The size bash falls back to on a `0x0` pty, measured.
+const DEFAULT_COLS: usize = 80;
+
+/// A scripted key sequence: one space-separated token per key. A single character
+/// is its own key, `_` is the space, `C-x` is the control byte (so `C-@` is Ctrl+@
+/// and `C-m` is Enter), `DEL` is `0x7f`, and the rest are the decoder's named keys.
+fn script(spec: &str) -> Vec<Key> {
+    spec.split(' ')
+        .filter(|token| !token.is_empty())
+        .map(script_key)
+        .collect()
+}
+
+fn script_key(token: &str) -> Key {
+    let bytes = token.as_bytes();
+    if bytes.len() == 3 && bytes.first() == Some(&b'C') && bytes.get(1) == Some(&b'-') {
+        return Key::Control(*bytes.get(2).unwrap() & 0x1f);
+    }
+    match token {
+        "DEL" => Key::Control(0x7f),
+        "Up" => Key::Up,
+        "Down" => Key::Down,
+        "Left" => Key::Left,
+        "Right" => Key::Right,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        "Delete" => Key::Delete,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
+        "Esc" => Key::Escape,
+        "_" => Key::Char(' '),
+        other => {
+            let mut chars = other.chars();
+            let c = chars.next().unwrap();
+            assert!(chars.next().is_none(), "one key per token");
+            Key::Char(c)
+        }
+    }
+}
+
+/// The bytes of one row, from the first draw on: the parts of the stream, spelled
+/// out in order.
+fn stream(parts: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for part in parts {
+        out.extend_from_slice(part);
+    }
+    out
+}
+
+/// `token` typed `n` times, as a scripted sequence.
+fn typed(token: &str, n: usize) -> String {
+    let mut out = String::new();
+    for _ in 0..n {
+        out.push_str(token);
+        out.push(' ');
+    }
+    out
+}
+
+/// `byte` printed `n` times, as part of an expected stream.
+fn bytes_of(byte: u8, n: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for _ in 0..n {
+        out.push(byte);
+    }
+    out
+}
+
+/// The é the measurement rows use, as its own bytes (the decoder's rule answers one
+/// codepoint for them).
+const E_ACUTE: &[u8] = "\u{e9}".as_bytes();
+const CJK: &[u8] = "\u{65e5}".as_bytes();
+const COMBINING_ACUTE: &[u8] = "\u{301}".as_bytes();
+
+/// One key sequence on the measurement prompt: the bytes from the first draw on,
+/// and what each key accepted.
+fn run(spec: &str) -> (Vec<u8>, Vec<Option<Vec<u8>>>) {
+    run_at(WIDTH, COLS, spec)
+}
+
+fn run_at(prompt_width: usize, cols: usize, spec: &str) -> (Vec<u8>, Vec<Option<Vec<u8>>>) {
+    let mut editor = Editor::new(PROMPT.to_vec(), prompt_width, cols);
+    let mut bytes = editor.first_draw();
+    let mut accepted = Vec::new();
+    for key in script(spec) {
+        let outcome = editor.handle(key);
+        bytes.extend(outcome.bytes);
+        accepted.push(outcome.accepted);
+    }
+    (bytes, accepted)
+}
+
+/// The bytes only.
+fn draw(spec: &str) -> Vec<u8> {
+    run(spec).0
+}
+
+fn draw_at(prompt_width: usize, cols: usize, spec: &str) -> Vec<u8> {
+    run_at(prompt_width, cols, spec).0
+}
+
+/// The same, with raw bytes fed through the decoder instead of a scripted sequence:
+/// the rows that pin the two layers agreeing.
+fn fed(bytes: &[u8], cols: usize) -> Vec<u8> {
+    let mut decoder = Decoder::new();
+    let mut keys = Vec::new();
+    decoder.push(bytes, &mut keys);
+    decoder.finish(&mut keys);
+    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, cols);
+    let mut out = editor.first_draw();
+    for key in keys {
+        out.extend(editor.handle(key).bytes);
+    }
+    out
+}
+
+// The first draw, and an empty line.
+
+#[test]
+fn the_first_draw_is_the_prompt_bytes_and_the_empty_buffer() {
+    assert_eq!(draw(""), b"p> ");
+}
+
+#[test]
+fn an_empty_line_accepts_as_nothing() {
+    let (bytes, accepted) = run("C-m");
+    assert_eq!(bytes, b"p> ");
+    assert_eq!(accepted, vec![Some(Vec::new())]);
+}
+
+// Printable insert.
+
+#[test]
+fn a_printable_key_at_the_end_is_echoed() {
+    assert_eq!(draw("a b c"), b"p> abc");
+}
+
+#[test]
+fn a_printable_key_mid_line_reprints_the_tail() {
+    assert_eq!(draw("a b c C-a X"), b"p> abc\x08\x08\x08Xabc\x08\x08\x08");
+}
+
+// Backspace and delete: DEL and Ctrl+H are one action, Delete is its own.
+
+#[test]
+fn del_and_ctrl_h_are_the_two_spellings_of_one_action() {
+    assert_eq!(draw("a b DEL C-h"), b"p> ab\x08\x1b[K\x08\x1b[K");
+}
+
+#[test]
+fn delete_char_mid_line_reprints_the_tail() {
+    assert_eq!(
+        draw("a b c C-a Delete"),
+        b"p> abc\x08\x08\x08bc\x1b[K\x08\x08"
+    );
+}
+
+#[test]
+fn delete_char_at_the_end_of_the_line_does_nothing() {
+    assert_eq!(draw("a b c End Delete"), b"p> abc");
+}
+
+// The move keys: movement only, no reprint (the plan's measured row).
+
+#[test]
+fn the_move_keys_emit_only_the_movement() {
+    // Nothing is reprinted: no byte of the buffer changed. Rightward movement is `\r`
+    // and the rights (fdshell has no cost optimizer, so it is the same shape at every
+    // distance — bash's single `\x1b[C` on the measured row is its optimizer).
+    assert_eq!(
+        draw("a b c C-a Right Left Home End"),
+        stream(&[
+            b"p> abc",
+            b"\x08\x08\x08",
+            b"\r\x1b[C\x1b[C\x1b[C\x1b[C",
+            b"\x08",
+            b"\r\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C\x1b[C",
+        ])
+    );
+}
+
+#[test]
+fn a_move_to_the_same_place_emits_nothing() {
+    assert_eq!(
+        draw("a b c Home Home"),
+        stream(&[b"p> abc", b"\x08\x08\x08"])
+    );
+}
+
+// Kill, yank, the accumulation, the capacity.
+
+#[test]
+fn kill_forward_and_yank_after_a_move_measured() {
+    // bash runs the line as `aabbcc` (measured): the same buffer, the same cursor;
+    // its `\r` and the three rights are its optimizer, which fdshell lacks.
+    assert_eq!(
+        draw("a a b b c c C-a C-a C-a C-a C-k C-e C-y"),
+        stream(&[
+            b"p> aabbcc",
+            b"\x08\x08\x08\x08\x08\x08",
+            b"\x1b[K",
+            b"aabbcc",
+        ])
+    );
+}
+
+#[test]
+fn kill_backward_and_yank_measured() {
+    // Byte-identical to bash except for the optimizer's `\r` and rights on the move
+    // to the start of the line; the erase and the yank are the same bytes.
+    assert_eq!(
+        draw("a b c _ d e f C-u C-y"),
+        stream(&[
+            b"p> abc def",
+            b"\x08\x08\x08\x08\x08\x08\x08",
+            b"\x1b[K",
+            b"abc def",
+        ])
+    );
+}
+
+#[test]
+fn kill_forward_mid_line() {
+    // The cursor sits on the space, and the kill takes it and `def`: the first changed
+    // column is the cursor's own, so the erase happens where the cursor already is.
+    assert_eq!(
+        draw("a b c _ d e f C-b C-b C-b C-b C-k"),
+        stream(&[b"p> abc def", b"\x08\x08\x08\x08", b"\x1b[K"])
+    );
+}
+
+#[test]
+fn kill_forward_at_the_end_of_the_line_does_nothing() {
+    assert_eq!(draw("a b c C-k"), b"p> abc");
+}
+
+#[test]
+fn kill_backward_at_the_start_of_the_line_does_nothing() {
+    assert_eq!(draw("C-u"), b"p> ");
+}
+
+#[test]
+fn word_rubout_the_word_measured() {
+    // bash's bytes are identical, and it runs `abc` (the kept space is trimmed at
+    // execution, exactly as the buffer shows it).
+    assert_eq!(draw("a b c _ d e f C-w"), b"p> abc def\x08\x08\x08\x1b[K");
+}
+
+#[test]
+fn word_rubout_keeps_the_whitespace_before_the_word_measured() {
+    assert_eq!(draw("a a _ b b C-w"), b"p> aa bb\x08\x08\x1b[K");
+}
+
+#[test]
+fn word_rubout_back_over_trailing_whitespace_measured() {
+    assert_eq!(
+        draw("a a _ b b _ _ C-w"),
+        b"p> aa bb  \x08\x08\x08\x08\x1b[K"
+    );
+}
+
+#[test]
+fn word_rubout_all_the_way_to_the_start_of_the_line_measured() {
+    // bash gets to the start of the line with `\r` and the rights; the buffer is
+    // empty either way and nothing runs.
+    assert_eq!(draw("a a _ _ _ C-w"), b"p> aa   \x08\x08\x08\x08\x08\x1b[K");
+}
+
+#[test]
+fn word_rubout_with_nothing_before_the_cursor_does_nothing() {
+    assert_eq!(draw("C-w"), b"p> ");
+}
+
+#[test]
+fn consecutive_kills_accumulate_newest_first_measured() {
+    // bash answers `ccbbaa` to the yank (measured): typing between the kills does not
+    // end the accumulation, and each kill's text joins the front of the slot.
+    assert_eq!(
+        draw("a a C-u b b C-u c c C-u C-y"),
+        stream(&[
+            b"p> aa",
+            b"\x08\x08\x1b[K",
+            b"bb",
+            b"\x08\x08\x1b[K",
+            b"cc",
+            b"\x08\x08\x1b[K",
+            b"ccbbaa",
+        ])
+    );
+}
+
+#[test]
+fn a_movement_between_kills_starts_a_new_slot_measured() {
+    // bash answers `bb` to the yank (measured): the cursor move ended the chain, and
+    // the yank takes the newest slot.
+    assert_eq!(
+        draw("a a C-u C-a b b C-u C-y"),
+        stream(&[b"p> aa", b"\x08\x08\x1b[K", b"bb", b"\x08\x08\x1b[K", b"bb"])
+    );
+}
+
+#[test]
+fn yank_with_an_empty_ring_does_nothing() {
+    assert_eq!(draw("a b c C-y"), b"p> abc");
+}
+
+#[test]
+fn the_kill_ring_stores_bytes_and_the_yank_asks_the_decoder_again() {
+    // The yanked codepoint comes back as ONE unit, so the cursor moves one column per
+    // codepoint after it — the row that makes the choice visible.
+    assert_eq!(
+        draw("a \u{e9} C-u C-y C-a"),
+        stream(&[
+            b"p> a",
+            E_ACUTE,
+            b"\x08\x08\x1b[K",
+            b"a",
+            E_ACUTE,
+            b"\x08\x08"
+        ])
+    );
+}
+
+#[test]
+fn the_ring_holds_the_measured_ten_slots_and_drops_the_oldest() {
+    // bash's build default, measured on this box (2026-11-24): 66 kills each in their
+    // own slot, then one yank and 65 `M-y` walks, cycle over exactly ten entries. Here
+    // each kill is its own slot because a cursor movement separates it (measured), and
+    // the eleventh drops the first.
+    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, COLS);
+    for letter in b"abcdefghijk" {
+        editor.handle(Key::Char(char::from(*letter)));
+        editor.handle(Key::Control(0x15));
+        editor.handle(Key::Home);
+    }
+    assert_eq!(editor.ring.len(), 10);
+    assert_eq!(editor.ring.slot(0), Some(&[b'k'][..]));
+    assert_eq!(editor.ring.slot(9), Some(&[b'b'][..]));
+}
+
+// Wrapping, the wide and zero-width units, the screen width.
+
+#[test]
+fn an_edit_on_the_first_row_of_a_two_row_line_measured() {
+    // 45 columns of `a` at 40 columns: the line is two rows, so a mid-line edit
+    // reaches up a row. bash's row reaches the same layout with its own bytes.
+    assert_eq!(
+        draw_at(WIDTH, COLS, &(typed("a", 45) + "C-a X")),
+        stream(&[
+            b"p> ",
+            &bytes_of(b'a', 45),
+            b"\x1b[A\x08\x08\x08\x08\x08",
+            b"X",
+            &bytes_of(b'a', 45),
+            b"\x1b[A\x08\x08\x08\x08\x08",
+        ])
+    );
+}
+
+#[test]
+fn the_row_boundary_at_exactly_the_screen_width_is_the_pending_wrap_measured() {
+    // 3 + 77 = exactly 80 columns: the cursor is already on the next row, and the
+    // row moves say so.
+    assert_eq!(
+        draw_at(WIDTH, DEFAULT_COLS, &(typed("a", 77) + "C-a X")),
+        stream(&[
+            b"p> ",
+            &bytes_of(b'a', 77),
+            b"\x1b[A\r\x1b[C\x1b[C\x1b[C",
+            b"X",
+            &bytes_of(b'a', 77),
+            b"\x1b[A\r\x1b[C\x1b[C\x1b[C\x1b[C",
+        ])
+    );
+}
+
+#[test]
+fn one_column_under_the_boundary_the_cursor_is_still_on_the_first_row() {
+    // 3 + 76 columns: no wrap yet, so the movement to the start of the line is one
+    // long run of left-moves; inserting the `X` is what pushes the line over.
+    assert_eq!(
+        draw_at(WIDTH, DEFAULT_COLS, &(typed("a", 76) + "C-a X")),
+        stream(&[
+            b"p> ",
+            &bytes_of(b'a', 76),
+            &bytes_of(8, 76),
+            b"X",
+            &bytes_of(b'a', 76),
+            b"\x1b[A\r\x1b[C\x1b[C\x1b[C\x1b[C",
+        ])
+    );
+}
+
+#[test]
+fn a_wide_char_moves_the_cursor_two_columns() {
+    assert_eq!(
+        draw("\u{65e5} C-a X"),
+        stream(&[b"p> ", CJK, b"\x08\x08", b"X", CJK, b"\x08\x08"])
+    );
+}
+
+#[test]
+fn a_combining_mark_adds_no_width_and_its_own_key_unit() {
+    // Two key units, one column: the cursor index counts units, the geometry counts
+    // columns, and one left-move is the whole distance.
+    assert_eq!(
+        draw("a \u{301} C-a"),
+        stream(&[b"p> a", COMBINING_ACUTE, b"\x08"])
+    );
+}
+
+#[test]
+fn a_byte_fallback_unit_counts_one_column() {
+    assert_eq!(fed(b"\x80\x01", COLS), stream(&[b"p> ", b"\x80", b"\x08"]));
+}
+
+#[test]
+fn a_zero_width_esc_unit_is_the_agreement_between_the_two_layers() {
+    // The decoder passes an unknown escape sequence through as one key per byte; the
+    // ESC byte is a unit of its own that contributes nothing to the width, so moving
+    // back over `[Eb` is three columns for four units.
+    assert_eq!(
+        fed(b"\x1b[Eb\x01", COLS),
+        stream(&[b"p> ", b"\x1b[Eb", b"\x08\x08\x08"])
+    );
+}
+
+#[test]
+fn a_zero_size_terminal_is_the_measured_eighty_columns() {
+    assert_eq!(usable_width(0), DEFAULT_COLS);
+    assert_eq!(usable_width(40), 40);
+}
+
+// The prompt width changed, and the incremental update it must not be confused with.
+
+#[test]
+fn an_unchanged_prompt_width_updates_incrementally() {
+    assert_eq!(draw("a b c d"), b"p> abcd");
+}
+
+#[test]
+fn a_changed_prompt_width_repaints_the_whole_line() {
+    // The same key as the row above, a prompt whose display width moved: the whole
+    // line is repainted, and the two streams are different — which is the pin.
+    let mut editor = Editor::new(PROMPT.to_vec(), WIDTH, COLS);
+    let mut out = editor.first_draw();
+    for key in script("a b c") {
+        out.extend(editor.handle(key).bytes);
+    }
+    editor.set_prompt(b"*p> ".to_vec(), 4);
+    out.extend(editor.handle(Key::Char('d')).bytes);
+    assert_eq!(out, b"p> abc\r*p> abcd");
+}
+
+// The decoder and the editor, end to end.
+
+#[test]
+fn the_codepoint_the_decoder_hands_over_is_the_unit_the_cursor_uses() {
+    assert_eq!(
+        fed(b"a\xc3\xa9\x01X", COLS),
+        stream(&[b"p> a", E_ACUTE, b"\x08\x08", b"Xa", E_ACUTE, b"\x08\x08",])
+    );
+}
+
+// Accept-line.
+
+#[test]
+fn accept_line_returns_the_line_byte_exact() {
+    let (bytes, accepted) = run("a b c C-m");
+    assert_eq!(bytes, b"p> abc");
+    assert_eq!(accepted, vec![None, None, None, Some(b"abc".to_vec())]);
+}
+
+#[test]
+fn accept_line_on_ctrl_j_and_a_nul_byte_survives() {
+    let (bytes, accepted) = run("a C-@ b C-j");
+    assert_eq!(bytes, b"p> a\x00b");
+    assert_eq!(accepted, vec![None, None, None, Some(b"a\x00b".to_vec())]);
+}
+
+// Keys #642 does not bind: pinned as "the owner binds it", not as support.
+
+#[test]
+fn a_key_the_owner_binds_does_nothing_here() {
+    // Tab reaches the editor as Ctrl+I — the decoder reports the byte, which cannot
+    // tell the two apart — so the row spells it `C-i`.
+    for key in ["C-i", "C-d", "C-l", "Up", "Down"] {
+        let spec = format!("a b c {key}");
+        assert_eq!(draw(&spec), b"p> abc", "{key} is its owner's to bind");
+    }
+}

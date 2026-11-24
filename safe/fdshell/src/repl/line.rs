@@ -2,6 +2,7 @@
 
 //! Reading one line from the REPL's stdin, with the `ignoreeof` EOF policy.
 
+mod editor;
 mod keys;
 mod reader;
 

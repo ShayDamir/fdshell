@@ -2253,6 +2253,36 @@ the stdin buffer the line reader and the `read` builtin share
 `src/repl/line/keys/tests.rs::what_the_decoder_did_not_take_goes_back_to_the_buffer`,
 `src/repl/line/keys/tests.rs::nothing_rests_in_the_decoder_at_a_yield_point`).
 
+The editor core (task #642) is a **pure state machine — keys in, bytes out**: the
+buffer is the decoder's own key-units and the cursor is a **unit index**, so a
+movement never re-derives the UTF-8 rule and the geometry and the prompt width ask
+the width module the same question per unit — a wide codepoint moves the cursor two
+columns (`src/repl/line/editor/tests.rs::a_wide_char_moves_the_cursor_two_columns`),
+a byte-fallback byte one (`src/repl/line/editor/tests.rs::a_byte_fallback_unit_counts_one_column`).
+The primitives it emits are **hardcoded** — `\x08`, `\x1b[C`, `\x1b[A`/`\x1b[B`,
+`\r`, `\x1b[K` — because the crate is `no_std` and has no terminfo: those five are
+what bash emits on this host and every ANSI terminal understands them, `TERM=dumb`
+and the Linux console included. **Insert-char and delete-char are not** among them,
+being the pair a dumb terminal may lack, so every edit is one algorithm: move to the
+first changed column, reprint the tail, erase what the tail left, move to the cursor.
+bash's byte stream is therefore the *layout* oracle — where the cursor lands, where
+the line wraps — and never the byte oracle: where the streams differ it is bash's
+insert-char or its own cost optimizer. Two layout facts are measured, not inferred:
+a terminal that answers `0` columns lays out at **80**
+(`src/repl/line/editor/tests.rs::a_zero_size_terminal_is_the_measured_eighty_columns`),
+and the last column of a row is the **pending wrap** — the cursor is already on the
+next row
+(`src/repl/line/editor/tests.rs::the_row_boundary_at_exactly_the_screen_width_is_the_pending_wrap_measured`).
+The kill ring holds **ten** slots, measured on this box on 2026-11-24
+(`src/repl/line/editor/tests.rs::the_ring_holds_the_measured_ten_slots_and_drops_the_oldest`);
+consecutive kills accumulate into one slot, newest text first, and typing between
+kills does not end that — a cursor movement does
+(`src/repl/line/editor/tests.rs::consecutive_kills_accumulate_newest_first_measured`).
+Raw mode, the read loop and the poll policy are the session's (task #643); Ctrl+D,
+Ctrl+C, Ctrl+L, the history and Tab are their owners' bindings, and a key nothing is
+bound to here does nothing
+(`src/repl/line/editor/tests.rs::a_key_the_owner_binds_does_nothing_here`).
+
 ## Strict mode
 
 The `strict` shell option (off by default) turns fdshell into a capability

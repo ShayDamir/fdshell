@@ -1,0 +1,86 @@
+// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+
+//! The keymap's answer carried out: the dispatch from an [`Action`] to the buffer,
+//! the kill ring and the cursor — the insert, the two backspaces, delete-char, the
+//! moves, the three kills, the yank, and accept-line. Every action here is infallible:
+//! at the ends of the line the buffer's own operations do nothing (measured), so a key
+//! with nothing to do leaves no trace and the redraw says so.
+//!
+//! A movement is also what ends the kill chain (see [`crate::repl::line::editor::kill`],
+//! measured); an insertion is not.
+
+use alloc::vec::Vec;
+
+use crate::repl::line::editor::buffer::Buffer;
+use crate::repl::line::editor::map::Action;
+use crate::repl::line::keys::Key;
+
+use super::Editor;
+
+impl Editor {
+    pub(crate) fn apply(&mut self, action: Action, key: Key) -> Option<Vec<u8>> {
+        match action {
+            Action::Insert => self.buffer.insert_key(key),
+            Action::Rubout => self.buffer.rubout(),
+            Action::DeleteChar => self.buffer.delete_char(),
+            Action::Backward => self.moved(|buffer| buffer.backward()),
+            Action::Forward => self.moved(|buffer| buffer.forward()),
+            Action::Home => self.moved(|buffer| buffer.home()),
+            Action::End => self.moved(|buffer| buffer.end()),
+            Action::KillForward => self.kill_forward(),
+            Action::KillBackward => self.kill_backward(),
+            Action::WordRubout => self.word_rubout(),
+            Action::Yank => self.yank(),
+            Action::Accept => return Some(self.buffer.bytes_out()),
+            Action::Unbound => {}
+        }
+        None
+    }
+
+    /// A movement: the cursor moves, and the kill chain ends with it (measured: a
+    /// movement between two kills gives the yank a slot of its own).
+    fn moved(&mut self, what: impl FnOnce(&mut Buffer)) {
+        what(&mut self.buffer);
+        self.ring.note_movement();
+    }
+
+    /// Ctrl+K: from the cursor to the end of the line. At the end there is nothing
+    /// to kill, and nothing happens (measured, and pinned).
+    fn kill_forward(&mut self) {
+        let cursor = self.buffer.cursor();
+        self.kill(cursor, self.buffer.len());
+    }
+
+    /// Ctrl+U: back to the start of the line; at the start, the same no-op.
+    fn kill_backward(&mut self) {
+        let cursor = self.buffer.cursor();
+        self.kill(0, cursor);
+    }
+
+    /// Ctrl+W: the measured region — back over trailing whitespace and the word,
+    /// stopping at the whitespace before it, which stays.
+    fn word_rubout(&mut self) {
+        let Some(from) = self.buffer.word_region() else {
+            return;
+        };
+        let cursor = self.buffer.cursor();
+        self.kill(from, cursor);
+    }
+
+    /// One kill: the region's bytes go to the ring (which accumulates them per the
+    /// measured rule), the units leave the buffer, and the cursor lands at the
+    /// region's start.
+    fn kill(&mut self, from: usize, to: usize) {
+        let text = self.buffer.take_region(from, to);
+        self.ring.push(text);
+    }
+
+    /// Ctrl+Y: insert the newest slot at the cursor; an empty ring does nothing
+    /// (measured against bash).
+    fn yank(&mut self) {
+        let Some(bytes) = self.ring.yank() else {
+            return;
+        };
+        self.buffer.insert_bytes(bytes);
+    }
+}

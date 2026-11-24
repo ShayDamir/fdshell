@@ -12444,3 +12444,45 @@ Pins: `unsafe/sys/tests/tcgetattr.rs`
 Cross-reference (do not merge): LESSONS: "`|` on disjoint bit flags produces equivalent mutants"
 (and LESSONS: "`cargo mutants` runs only the mutated package's own tests unless `--test-workspace true`")
 — the first is why `enter_raw` clears bit by bit, the second why each wrapper is tested in its own binary.
+
+## The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)
+
+`no_std` means no terminfo, so the primitives are **hardcoded**: `\x08`, `\x1b[C`,
+`\x1b[A`/`\x1b[B`, `\r`, `\x1b[K` — each one the byte bash emits on this host, and
+each one every ANSI terminal understands, `TERM=dumb` and the Linux console included.
+**Insert-char and delete-char are deliberately absent** — the pair a dumb terminal may
+lack — so there is one algorithm for every edit (move to the first changed column,
+reprint the tail, erase what the tail left, move to the cursor), and it has no cost
+optimizer: a single column is the same shape as a hundred. That is why the golden rows
+pin **fdshell's** stream and bash 5.3.9 on a real pty (2026-11-24) is the *layout*
+oracle only — where the cursor lands and where the line wraps. Where the two streams
+differ it is bash's `ESC[1@` or its `\r`-optimizer, never a disagreement about the
+screen.
+
+Two layout facts are measured, not inferred, and both are load-bearing for the row
+count. The last column of a row is the **pending wrap**: at exactly the screen width the
+cursor is already on the row below, which is why a movement from there *begins* with a
+row move; model it as the same row and every wrapped edit is off by one row. A terminal
+that answers `0` columns — a fresh pty's `TIOCGWINSZ`, LESSONS: "A pty's termios baseline
+is host state, so pins are deltas against a snapshot" — lays out at **80**, so a zero
+size is never a zero-width layout.
+
+The buffer stores the decoder's **key-units**, not raw bytes, so no fourth copy of the
+UTF-8 rule exists: the cursor is a unit index, and the display width is the prompt
+width module's own per-unit answer, which is how the two layers provably agree about a
+column (a unit holding the ESC byte is zero-width, and a yanked codepoint comes back as
+one unit). The kill ring's capacity is what this box answers — **ten** slots, where the
+readline manual documents 64 and bash's own `bind -v` prints no `kill-ring-max` line —
+so the row pins the cap, not the number; consecutive kills accumulate into one slot
+newest-first (typing between them does not end the chain, a cursor movement does).
+
+Pins: `safe/fdshell/src/repl/line/editor/tests.rs::the_move_keys_emit_only_the_movement`,
+`safe/fdshell/src/repl/line/editor/tests.rs::a_changed_prompt_width_repaints_the_whole_line`,
+`safe/fdshell/src/repl/line/editor/tests.rs::a_zero_size_terminal_is_the_measured_eighty_columns`,
+`safe/fdshell/src/repl/line/editor/tests.rs::the_row_boundary_at_exactly_the_screen_width_is_the_pending_wrap_measured`,
+`safe/fdshell/src/repl/line/editor/tests.rs::one_column_under_the_boundary_the_cursor_is_still_on_the_first_row`,
+`safe/fdshell/src/repl/line/editor/tests.rs::the_codepoint_the_decoder_hands_over_is_the_unit_the_cursor_uses`,
+`safe/fdshell/src/repl/line/editor/tests.rs::a_zero_width_esc_unit_is_the_agreement_between_the_two_layers`,
+`safe/fdshell/src/repl/line/editor/tests.rs::the_ring_holds_the_measured_ten_slots_and_drops_the_oldest`,
+`safe/fdshell/src/repl/line/editor/tests.rs::consecutive_kills_accumulate_newest_first_measured`,
+`safe/fdshell/src/repl/line/editor/tests.rs::a_movement_between_kills_starts_a_new_slot_measured`.
