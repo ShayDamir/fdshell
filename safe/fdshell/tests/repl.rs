@@ -2260,9 +2260,11 @@ fn termios_is_the_baseline_after_a_ps2_continuation() {
 /// The EOF exit restores before it answers, so the `ignoreeof` hint runs in the mode the
 /// shell found — and the next prompt's snapshot prints the same string it drew before the
 /// first key (measured 2026-11-24: the snapshot, the hint, the snapshot). The row feeds the
-/// Ctrl+`D` byte itself, which is the key the row is about: with the session owning the
-/// terminal, a harness that only closes stdin delivers no byte at all to a raw-mode reader
-/// (measured: `script -qec "bash -c 'stty raw; cat'"` on an empty input blocks).
+/// Ctrl+`D` byte itself, the key the row is about. Both counts are **lower bounds**: how
+/// many EOFs the harness's closed stdin adds on top of the byte is pty state — this host
+/// answered one hint, the nix sandbox two (the byte eaten by a cooked line discipline, then
+/// the close) — and a harness that writes nothing at all may deliver no EOF to a raw reader
+/// and block (`script -qec "bash -c 'stty raw; cat'"` on an empty input, measured).
 #[test]
 fn termios_is_the_baseline_after_an_eof_with_ignoreeof() {
     let snap = snapshot();
@@ -2272,10 +2274,12 @@ fn termios_is_the_baseline_after_an_eof_with_ignoreeof() {
         code, None,
         "the row's event is the hint, not an exit: {tty:?}"
     );
-    assert_eq!(tty.matches(HINT).count(), 1, "the hint once: {tty:?}");
-    assert_eq!(
-        tty.matches(&snap).count(),
-        2,
+    assert!(
+        tty.matches(HINT).count() >= 1,
+        "the hint at least once (a second EOF from the harness's close is host state): {tty:?}"
+    );
+    assert!(
+        tty.matches(&snap).count() >= 2,
         "the prompt's snapshot before the first key, and after the EOF: {tty:?}"
     );
 }
