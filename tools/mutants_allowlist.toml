@@ -68,3 +68,17 @@ reason = """\
 The operands never share a bit: the left side is `cp << 6`, whose six lowest \
 bits are zero, and the right side is `tail & 0x3F`, confined to exactly those \
 six bits. OR and XOR therefore compute the same value on every input."""
+
+# Task #641: the key decoder's own accumulate step, the same bit-disjointness
+# proof as #640's above — the two decoders share the UTF-8 byte table, and the
+# accumulate step is the same expression in both.
+[[allow]]
+file = "safe/fdshell/src/repl/line/keys/byte.rs"
+line = 93
+column = 24
+mutant = "replace | with ^ in decode"
+reason = """\
+The operands never share a bit: the left side is `cp << 6`, whose six lowest \
+bits are zero, and the right side is `u32::from(tail & 0x3F)`, confined to \
+exactly those six bits. OR and XOR therefore compute the same value on every \
+input, at every step of the loop."""

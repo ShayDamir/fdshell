@@ -2213,6 +2213,46 @@ counted run counts **one** column
 (`src/repl/prompt/width/tests.rs::a_decoded_nul_in_a_visible_run_is_one`). Byte values
 the width math owns; the cursor unit and the redraw are #642's.
 
+The input side of epic #198 decodes the bytes a terminal sends, and a well-formed
+UTF-8 sequence is **one** key — the same unit the width math counts, so the two
+layers never disagree about where a character ends — while a byte that is not part
+of one is **its own** key, the byte-fallback rule above. The C0 band and DEL are
+reported **by byte value**: Tab is `Ctrl+I`, Enter is `Ctrl+M`, Backspace is `DEL`
+on most terminals and `Ctrl+H` on others, and `ESC` is `Ctrl+[`, so the bytes cannot
+tell which key was pressed and the policy layer binds byte values, exactly as
+readline builds its keymap
+(`src/repl/line/keys/tests.rs::tab_and_carriage_return_keep_their_byte_values`,
+`src/repl/line/keys/tests.rs::del_is_byte_named_and_the_byte_below_it_is_not`,
+`src/repl/line/keys/tests.rs::a_decoded_surrogate_is_not_a_character`). Named keys
+are only the exact spellings the decoder lists — the four arrows, `ESC [ H` and
+`ESC [ 1~` for Home, `ESC [ F` and `ESC [ 4~` for End, `ESC [ 3~`, `ESC [ 5~`,
+`ESC [ 6~`, and a lone `ESC`, decided when the source says nothing more is coming
+(`src/repl/line/keys/tests.rs::the_four_arrows_are_named`,
+`src/repl/line/keys/tests.rs::a_lone_escape_is_decided_at_the_end`,
+`src/repl/line/keys/tests.rs::an_escape_split_across_two_reads_completes_the_key`).
+**Everything else the escape grammar recognizes is unknown** and passes through as
+literal bytes, one key per byte — readline's documented default, since
+`skip-csi-sequence` is unbound by default and an unbound CSI inserts its stray
+characters into the editing buffer. Measured against bash 5.3.9 on 2026-11-24,
+bash *drops* an unknown `\e[E` because its own keymap binds the CSI prefix, inserts
+a mouse report's payload characters (`echo a\e[MABb` runs as `echo aABb`), and
+consumes a bracketed-paste marker to draw the paste in reverse video — those are
+bash's *bindings*, not its decoder's answer, and fdshell binds nothing yet, so
+`ESC [ 1;5D`, `ESC [ 2~`, `ESC [ 200~` and a mouse report each answer their own
+bytes (`src/repl/line/keys/tests.rs::a_modified_csi_is_unknown_to_the_named_table`,
+`src/repl/line/keys/tests.rs::a_bracketed_paste_marker_is_an_unknown_sequence`,
+`src/repl/line/keys/tests.rs::a_mouse_report_ends_at_the_final_byte`). Bracketed
+paste, mouse reporting and the string sequences (OSC/DCS/SOS/PM/APC) stay out of
+v1 for one reason: they need a payload or terminator state the v1 grammar does not
+have, and the pass-through rule already gives them an honest answer. A second `ESC`
+always starts a new sequence, so an incomplete run answers its own bytes first
+(`src/repl/line/keys/tests.rs::a_second_escape_starts_a_new_sequence`), and the
+decoder keeps nothing to itself across a read: the bytes it did not take go back to
+the stdin buffer the line reader and the `read` builtin share
+(`src/repl/line/keys/tests.rs::the_shared_buffer_answers_before_any_syscall`,
+`src/repl/line/keys/tests.rs::what_the_decoder_did_not_take_goes_back_to_the_buffer`,
+`src/repl/line/keys/tests.rs::nothing_rests_in_the_decoder_at_a_yield_point`).
+
 ## Strict mode
 
 The `strict` shell option (off by default) turns fdshell into a capability

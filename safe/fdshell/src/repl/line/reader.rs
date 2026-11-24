@@ -6,7 +6,7 @@
 //! [`shared`]: consult the buffer before any syscall, and yield what a line
 //! did not take to it.
 
-mod shared;
+pub(crate) mod shared;
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};

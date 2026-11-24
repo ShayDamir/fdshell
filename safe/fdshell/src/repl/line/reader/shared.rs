@@ -40,8 +40,10 @@ fn stdin_identity() -> Option<Identity> {
 }
 
 /// The shared buffer's bytes, **taken** from the state — one reader per
-/// buffer, empty when nothing is buffered.
-fn take_shared(cell: &ForkCell<ShellState>) -> Result<Vec<u8>, Report<AppError>> {
+/// buffer, empty when nothing is buffered. Two consumers reach it: the parse-side
+/// drain below, and the key decoder's rows (task #641), which feed the buffer's
+/// answer to the decoder instead of a syscall.
+pub(crate) fn take_shared(cell: &ForkCell<ShellState>) -> Result<Vec<u8>, Report<AppError>> {
     let key = stdin_key();
     Ok(cell
         .borrow_mut()

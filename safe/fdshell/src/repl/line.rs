@@ -2,6 +2,7 @@
 
 //! Reading one line from the REPL's stdin, with the `ignoreeof` EOF policy.
 
+mod keys;
 mod reader;
 
 pub(crate) use reader::LineReader;
