@@ -76,6 +76,7 @@ pub mod fork_pidfd;
 pub mod fsverity;
 pub mod getdents64;
 pub mod getpwuid;
+pub mod getrandom;
 pub mod getrusage;
 pub mod importedfd;
 pub mod importedfd_error;
