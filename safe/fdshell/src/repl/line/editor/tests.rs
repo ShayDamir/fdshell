@@ -10,6 +10,8 @@
 //! columns), the pty is 40 columns, and the rows that measure say so.
 
 use alloc::{boxed::Box, format, string::String, vec, vec::Vec};
+use core::ffi::CStr;
+use sys::ShortCStr;
 
 use crate::completion::{NoWords, Provider};
 use crate::repl::line::editor::Editor;
@@ -110,7 +112,19 @@ const COMBINING_ACUTE: &[u8] = "\u{301}".as_bytes();
 /// An editor on the measurement prompt, asked to consult `provider`. The rows that pin
 /// the completion policy pass a stub; every other row passes the seam's null provider.
 fn editor(prompt_width: usize, cols: usize, provider: Box<dyn Provider>) -> Editor {
-    Editor::new(PROMPT.to_vec(), prompt_width, cols, provider)
+    editor_with(prompt_width, cols, provider, Vec::new())
+}
+
+/// The same, with the history list injected as the **data** the recall walks (task #644):
+/// the recall rows script `Up`/`Down` keys against a snapshot, in-process, no tty — the
+/// LESSONS recipe. Every other row passes an empty list.
+fn editor_with(
+    prompt_width: usize,
+    cols: usize,
+    provider: Box<dyn Provider>,
+    history: Vec<ShortCStr>,
+) -> Editor {
+    Editor::new(PROMPT.to_vec(), prompt_width, cols, provider, history)
 }
 
 /// The stub the completion rows use: it answers a fixed list, so a row pins the editor's
@@ -815,7 +829,8 @@ fn a_key_the_owner_binds_does_nothing_here() {
     // Tab is not in this list any more: #647 bound it (`C-i` is Tab — the decoder reports
     // the byte, which cannot tell the two apart), and its rows are the ones above. `C-d`
     // stays: these lines have text, and the empty line's half of Ctrl+D is the row below.
-    for key in ["C-d", "C-l", "Up", "Down"] {
+    // Up and Down left for #644 — the recall rows are at the end of this file.
+    for key in ["C-d", "C-l"] {
         let spec = format!("a b c {key}");
         assert_eq!(draw(&spec), b"p> abc", "{key} is its owner's to bind");
     }
@@ -846,19 +861,105 @@ fn the_map_names_the_keys_the_owner_binds() {
     // The row above cannot see this arm: `Insert` is a no-op for a key with no unit of
     // its own, so both answers draw the same stream. The arm is the map's own statement
     // of who owns the key, so it is pinned at the map — as is its Ctrl binding. Ctrl+D
-    // left this list for #643: the empty line's answer is the row above.
-    for key in [
-        Key::Control(0x0c),
-        Key::Up,
-        Key::Down,
-        Key::PageUp,
-        Key::PageDown,
-        Key::Escape,
-    ] {
+    // left this list for #643: the empty line's answer is the row above, and Up/Down left
+    // for #644, whose rows are at the end of this file.
+    for key in [Key::Control(0x0c), Key::PageUp, Key::PageDown, Key::Escape] {
         assert_eq!(
             action_for(key),
             Action::Unbound,
             "{key:?} is its owner's to bind"
         );
     }
+}
+
+// The recall rows (task #644). The index rules these rows walk are pinned where they live,
+// in `history::policy::tests`; what these rows pin is the **buffer** and the byte stream the
+// redraw leaves, with the list injected as data — no tty, no syscall (the LESSONS recipe).
+// bash 5.3.9 on this host, 2026-11-25, is the layout oracle only: the streams are fdshell's.
+
+#[test]
+fn up_from_an_empty_prompt_shows_the_newest_entry() {
+    assert_eq!(
+        draw_history(&[c"echo one", c"echo two", c"echo three"], "Up"),
+        b"p> echo three"
+    );
+}
+
+#[test]
+fn each_up_walks_back_one_entry_and_past_the_top_the_key_does_nothing() {
+    assert_eq!(
+        draw_history(&[c"echo one", c"echo two", c"echo three"], "Up Up Up Up"),
+        b"p> echo three\x08\x08\x08\x08wo\x1b[K\x08\x08\x08one"
+    );
+}
+
+#[test]
+fn the_line_typed_before_the_first_up_comes_back_when_down_returns_to_the_bottom() {
+    assert_eq!(
+        draw_history(&[c"echo one", c"echo two"], "a Up Down"),
+        b"p> a\x08echo two\x08\x08\x08\x08\x08\x08\x08\x08a\x1b[K"
+    );
+}
+
+#[test]
+fn the_bottom_slot_includes_an_empty_line() {
+    assert_eq!(
+        draw_history(&[c"echo one"], "Up Down"),
+        b"p> echo one\x08\x08\x08\x08\x08\x08\x08\x08\x1b[K"
+    );
+}
+
+#[test]
+fn a_down_from_the_bottom_does_nothing() {
+    assert_eq!(draw_history(&[c"echo one", c"echo two"], "Down"), b"p> ");
+}
+
+#[test]
+fn an_empty_list_answers_nothing_to_either_key() {
+    assert_eq!(draw_history(&[], "Up"), b"p> ");
+    assert_eq!(draw_history(&[], "Down"), b"p> ");
+}
+
+#[test]
+fn one_entry_walked_up_returns_the_typed_line_on_the_way_down() {
+    assert_eq!(
+        draw_history(&[c"echo one"], "a Up Down"),
+        b"p> a\x08echo one\x08\x08\x08\x08\x08\x08\x08\x08a\x1b[K"
+    );
+}
+
+#[test]
+fn down_walks_back_up_the_list_one_entry_per_key_to_the_bottom_slot() {
+    assert_eq!(
+        draw_history(
+            &[c"echo one", c"echo two", c"echo three"],
+            "a Up Up Down Down"
+        ),
+        b"p> a\x08echo three\x08\x08\x08\x08wo\x1b[K\x08\x08hree\
+\x08\x08\x08\x08\x08\x08\x08\x08\x08\x08a\x1b[K"
+    );
+}
+
+#[test]
+fn a_second_down_past_the_bottom_slot_does_nothing() {
+    assert_eq!(
+        draw_history(&[c"echo one", c"echo two"], "a Up Down Down"),
+        b"p> a\x08echo two\x08\x08\x08\x08\x08\x08\x08\x08a\x1b[K"
+    );
+}
+
+/// The recall rows' harness: a scripted sequence on an editor whose list is the snapshot the
+/// session would hand it.
+fn draw_history(history: &[&'static CStr], spec: &str) -> Vec<u8> {
+    let mut editor = editor_with(
+        WIDTH,
+        COLS,
+        Box::new(NoWords),
+        history.iter().map(|w| ShortCStr::from(*w)).collect(),
+    );
+    let mut out = editor.first_draw();
+    for key in script(spec) {
+        out.extend(editor.handle(key).bytes);
+    }
+    out
 }

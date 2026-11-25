@@ -17,6 +17,8 @@ impl ShellState {
     /// the word's start. The sync serves a **user** assignment only: `getopts`
     /// writes its own counter and store row directly, and must not be routed
     /// through here (task #591 — `intercept/getopts/vars.rs`, the cursor trap).
+    /// `HISTSIZE` has a sync of its own (task #644): measured, an assignment trims the
+    /// list that is already there, not just the appends that follow.
     pub fn set_var(&mut self, name: ShortCStr, value: ImportedStr) {
         if name.eq_bytes(b"IFS") {
             self.ifs = value.value.clone();
@@ -25,7 +27,11 @@ impl ShellState {
             self.optind = crate::intercept::getopts::counter(&value.value, self.optind);
             self.optchar = 0;
         }
+        let history = name.eq_bytes(b"HISTSIZE");
         self.strings.insert(name, value);
+        if history {
+            crate::history::sync_bound(self);
+        }
     }
 
     /// Remove a **shell** variable from every store that holds it: the string

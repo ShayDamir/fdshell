@@ -55,6 +55,7 @@ pub(crate) fn prompt_session(
         termios: &mut termios,
         poll: &mut poll,
         columns,
+        history: crate::history::snapshot(cell),
     };
     read_line(prompt, prompt_width, buf, limit, seams)
 }

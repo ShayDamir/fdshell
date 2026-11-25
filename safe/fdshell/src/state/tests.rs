@@ -430,6 +430,28 @@ fn the_word_scratch_is_per_command() {
     assert_eq!(recorded(&cell), Some(0));
 }
 
+/// The setter's `HISTSIZE` hook (task #644, measured on bash 5.3.9 this host): an
+/// assignment trims the list that is **already there** — three entries, then `HISTSIZE=2`,
+/// leaves two — which is why the setter has a hook for this name while every other history
+/// name is read live and needs none.
+#[test]
+fn an_assignment_to_histsize_syncs_the_history_list() {
+    let mut state = ShellState::new();
+    for word in [c"one", c"two", c"three"] {
+        state.history.push(ShortCStr::from(word));
+    }
+    state.set_var(
+        ShortCStr::from(c"HISTSIZE"),
+        ImportedStr::shell(ShortCStr::from(c"2")),
+    );
+    assert_eq!(state.history.len(), 2, "the assignment trims what is there");
+    assert_eq!(
+        state.history.first().unwrap().as_bytes().unwrap(),
+        b"two",
+        "and it drops the oldest end"
+    );
+}
+
 fn recorded(cell: &ForkCell<ShellState>) -> Option<i32> {
     cell.borrow()
         .unwrap()

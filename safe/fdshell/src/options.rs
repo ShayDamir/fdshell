@@ -17,6 +17,10 @@ pub const NOGLOB: u32 = 2048;
 pub const VERBOSITY: u32 = 4096;
 pub const PROMPTVARS: u32 = 8192;
 pub const CHECKWINSIZE: u32 = 16384;
+/// `shopt histappend`: whether the exit write appends to `HISTFILE` or replaces it.
+/// Off by default in both modes — measured, `bash --norc` on a pty and `bash -c` both
+/// answer `histappend off` — so it is not in [`DEFAULTS`] (task #644).
+pub const HISTAPPEND: u32 = 32768;
 
 /// All shell options, bash-compatible names.
 ///
@@ -40,6 +44,7 @@ pub const OPTIONS: &[(&[u8], u32, u8)] = &[
     (b"verbose", VERBOSITY, b'v'),
     (b"promptvars", PROMPTVARS, 0),
     (b"checkwinsize", CHECKWINSIZE, 0),
+    (b"histappend", HISTAPPEND, 0),
 ];
 
 /// The options on by default (bash: `expand_aliases` is on in interactive shells,

@@ -127,6 +127,7 @@ fn run(script: &Script, prompt: &[u8], prompt_width: usize, columns: u16) -> Obs
         termios: &mut termios,
         poll: &mut poll,
         columns,
+        history: Vec::new(),
     };
     let result = super::read_line(prompt, prompt_width, &mut buf, usize::MAX, seams);
     Obs {

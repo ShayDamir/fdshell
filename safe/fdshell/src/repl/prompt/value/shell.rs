@@ -69,7 +69,13 @@ impl Values for ShellValues<'_> {
             ValueEscape::Jobs => self.answer_from_state(|state| {
                 Some(decimal(state.jobs.named_len() + state.jobs.anon_len()))
             }),
-            ValueEscape::History | ValueEscape::AlignedNumber => {
+            // The two counters split, measured (bash 5.3.9, this host, 2026-11-25): `\!`
+            // counts the **list** — a pre-loaded `HISTFILE` moves it — and `\#` counts the
+            // session's command number, so they diverge the moment the list is not empty.
+            ValueEscape::History => {
+                self.answer_from_state(|state| Some(decimal(state.history.len() + 1)))
+            }
+            ValueEscape::AlignedNumber => {
                 self.answer_from_state(|state| Some(decimal(state.command_number + 1)))
             }
             // #618's clock escapes and #619's working directory: no values yet,

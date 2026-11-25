@@ -175,10 +175,9 @@ fn j_is_the_count_of_both_task_maps() {
 
 #[test]
 fn the_counters_draw_the_number_the_command_gets() {
-    // Fresh state: the command about to be typed is number 1 (bash 5.3.9 measured:
-    // `[263|1]` at the first prompt of a session whose history file is not empty —
-    // `\!` counts that list, and fdshell has none yet, story #21, so both escapes
-    // are this one counter).
+    // Fresh state: the command about to be typed is number 1, and with an empty list the
+    // two answers still agree (bash 5.3.9 measured, 2026-11-25: `[263|1]` at the first
+    // prompt of a session whose history file is *empty*).
     let cell = cell(true);
     assert_eq!(
         provider(&cell).value(ValueEscape::History),
@@ -188,10 +187,26 @@ fn the_counters_draw_the_number_the_command_gets() {
         provider(&cell).value(ValueEscape::AlignedNumber),
         Some(b"1".to_vec())
     );
+    // The split (task #644): `\!` counts the list and `\#` counts the session's command
+    // number, so a command number of 5 with an empty list answers 1 and 6 — and one entry
+    // in the list answers 2 and 6. A pty row pins the same split with a real
+    // pre-loaded `HISTFILE` (`tests/history.rs`).
     cell.borrow_mut().unwrap().command_number = 5;
     assert_eq!(
         provider(&cell).value(ValueEscape::History),
+        Some(b"1".to_vec())
+    );
+    assert_eq!(
+        provider(&cell).value(ValueEscape::AlignedNumber),
         Some(b"6".to_vec())
+    );
+    cell.borrow_mut()
+        .unwrap()
+        .history
+        .push(ShortCStr::from(c"echo a"));
+    assert_eq!(
+        provider(&cell).value(ValueEscape::History),
+        Some(b"2".to_vec())
     );
     assert_eq!(
         provider(&cell).value(ValueEscape::AlignedNumber),

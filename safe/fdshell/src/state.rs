@@ -95,6 +95,15 @@ pub struct ShellState {
     /// moves once per non-blank input the REPL executes. The name stays neutral
     /// for the half the history list will own.
     pub(crate) command_number: u64,
+    /// The history list [`crate::history`] owns and story #21 reads: one entry per
+    /// submitted input, verbatim, in submission order (its module doc states the
+    /// contract). `history_read` counts the entries the startup read put here — the
+    /// point the `histappend` path appends from — and `history_at_startup` is whether a
+    /// `HISTFILE` was known then, which is the only file the default write touches
+    /// (measured, task #644).
+    pub(crate) history: Vec<ShortCStr>,
+    pub(crate) history_read: usize,
+    pub(crate) history_at_startup: bool,
     pub(crate) options: u32,
     /// The REPL's interactive flag: true when its stdin is a terminal (bash's
     /// "interactive shell"). Seeds the default `ignoreeof` and gates the EOF

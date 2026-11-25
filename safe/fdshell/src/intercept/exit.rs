@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -- -E 'binary(trap)'
+// mutants: -C --lib -C --test -C trap -C --test -C history -- -E 'binary(trap) | binary(history)'
 
 use error_stack::{Report, ResultExt, ensure};
 
@@ -30,5 +30,8 @@ pub(crate) fn run_exit(
     // (bash measured), so an `exit` raised from inside a trap action exits
     // with its status without re-entering the trap.
     crate::trap_exec::run_exit_trap(cell)?;
+    // The history file is written after the trap, on this path too — measured: the trap
+    // sees the old file, the write is the last thing the shell does (task #644).
+    crate::history::write_at_exit(cell);
     sys::exit(code);
 }

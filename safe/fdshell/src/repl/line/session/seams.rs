@@ -15,6 +15,8 @@
 use alloc::vec::Vec;
 use error_stack::Report;
 
+use sys::ShortCStr;
+
 use crate::app::AppError;
 
 /// The poll's answer when nothing is ready: a `poll(…, 0)` that saw no source. Read
@@ -58,4 +60,8 @@ pub(crate) struct Seams<'a> {
     /// editor's own rule (LESSONS: "A pty's termios baseline is host state, so pins
     /// are deltas against a snapshot" — bash wraps at 80 on a `0x0` pty).
     pub(crate) columns: u16,
+    /// The history list, as data (task #644): the snapshot the session hands the editor to
+    /// walk, so the editor stays the pure state machine #642 built — keys in, bytes out, no
+    /// borrow and no syscall inside it. `tty.rs` fills it from `crate::history`.
+    pub(crate) history: Vec<ShortCStr>,
 }

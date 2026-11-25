@@ -216,6 +216,19 @@ fn expand_aliases_on_by_default() {
 }
 
 #[test]
+fn histappend_is_off_by_default() {
+    // The option that decides the history file's shape (task #644), measured on bash 5.3.9
+    // on this host 2026-11-25: `bash -c 'shopt histappend'` and interactive bash on a pty
+    // both answer `histappend off`, so it joins the table but not the defaults; `shopt -s`
+    // turns it on, and the exit write appends instead of replacing (the pty rows in
+    // `tests/history.rs`).
+    let (_out, _err, code) = run("shopt -q histappend");
+    assert_eq!(code, 1);
+    let (_out, _err, code) = run("shopt -s histappend; shopt -q histappend");
+    assert_eq!(code, 0);
+}
+
+#[test]
 fn set_dash_o_toggles_option() {
     let (_out, _err, code) = run("set -o noclobber; shopt -q noclobber");
     assert_eq!(code, 0);

@@ -33,6 +33,7 @@ mod for_run;
 mod function_call;
 mod glob;
 mod group_exec;
+mod history;
 mod if_exec;
 mod init;
 mod intercept;

@@ -4,9 +4,9 @@ use alloc::vec::Vec;
 use sys::ShortCStr;
 
 use super::{
-    CHECKWINSIZE, DEFAULTS, DOTGLOB, ERREXIT, EXPAND_ALIASES, FAILGLOB, IGNOREEOF, NOCLOBBER,
-    NOGLOB, NOUNSET, NULLGLOB, OPTIONS, PROMPTVARS, STRICT, VERBOSITY, XTRACE, flag_lookup, flags,
-    list, lookup, name_of, set,
+    CHECKWINSIZE, DEFAULTS, DOTGLOB, ERREXIT, EXPAND_ALIASES, FAILGLOB, HISTAPPEND, IGNOREEOF,
+    NOCLOBBER, NOGLOB, NOUNSET, NULLGLOB, OPTIONS, PROMPTVARS, STRICT, VERBOSITY, XTRACE,
+    flag_lookup, flags, list, lookup, name_of, set,
 };
 
 #[test]
@@ -25,6 +25,7 @@ fn lookup_known_names() {
     assert_eq!(lookup(&ShortCStr::from(c"noglob")), Some(NOGLOB));
     assert_eq!(lookup(&ShortCStr::from(c"verbose")), Some(VERBOSITY));
     assert_eq!(lookup(&ShortCStr::from(c"promptvars")), Some(PROMPTVARS));
+    assert_eq!(lookup(&ShortCStr::from(c"histappend")), Some(HISTAPPEND));
     assert_eq!(
         lookup(&ShortCStr::from(c"checkwinsize")),
         Some(CHECKWINSIZE)
@@ -51,9 +52,10 @@ fn name_of_round_trips() {
     assert_eq!(name_of(VERBOSITY), Some(b"verbose".as_slice()));
     assert_eq!(name_of(PROMPTVARS), Some(b"promptvars".as_slice()));
     assert_eq!(name_of(CHECKWINSIZE), Some(b"checkwinsize".as_slice()));
+    assert_eq!(name_of(HISTAPPEND), Some(b"histappend".as_slice()));
     assert_eq!(name_of(0), None);
-    // One bit past the highest row in the table (`checkwinsize`, task #646).
-    assert_eq!(name_of(1 << 15), None);
+    // One bit past the highest row in the table (`histappend`, task #644).
+    assert_eq!(name_of(1 << 16), None);
 }
 
 #[test]
@@ -184,4 +186,19 @@ fn every_table_short_flag_is_accepted_and_unique() {
     }
     accepted.sort();
     assert_eq!(accepted, Vec::from(&b"Cefiuvx"[..]));
+}
+
+#[test]
+fn histappend_is_off_by_default_and_has_no_short_flag() {
+    // Measured on bash 5.3.9 on this host, 2026-11-25: `bash --norc` on a pty and `bash -c`
+    // both answer `histappend off`, so the name joins the table without joining the
+    // defaults — and `shopt -s histappend` is what turns it on (the pty rows in
+    // `tests/history.rs` pin what the flag does to the exit write).
+    assert_eq!(DEFAULTS & HISTAPPEND, 0);
+    assert_eq!(set(DEFAULTS, HISTAPPEND, true), DEFAULTS + HISTAPPEND);
+    assert_eq!(
+        set(set(DEFAULTS, HISTAPPEND, true), HISTAPPEND, false),
+        DEFAULTS
+    );
+    assert_eq!(flags(HISTAPPEND), b"");
 }

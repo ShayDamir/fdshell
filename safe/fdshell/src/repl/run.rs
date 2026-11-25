@@ -1,7 +1,10 @@
-// mutants: -C --lib -C --test -C repl -C --test -C trap -- -E 'binary(repl) | binary(trap)'
+// mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C history -- -E 'binary(repl) | binary(trap) | binary(history)'
 
 //! The interactive read-complete-execute loop: prompt, continuation buffering
-//! and dispatch, one logical input at a time.
+//! and dispatch, one logical input at a time. The end-of-input exit is `finish`'s (the
+//! `EXIT` trap, then the history write, in the measured order).
+
+mod finish;
 
 use alloc::vec::Vec;
 use core::fmt::Write;
@@ -28,15 +31,14 @@ const CONTINUATION_PROMPT: &[u8] = b"> ";
 /// Prompt, read and execute inputs until the end of input.
 pub fn run(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
     seed_state(cell)?;
+    crate::history::load_at_startup(cell);
     let mut input = LineReader::new();
     loop {
         let Some(text) = read_input(cell, &mut input)? else {
             // End of input ends the shell: the EXIT trap runs first, at most
             // once per shell, and its report is written here (the `Ok(())`
             // contract, the plan's decision for task #585).
-            if let Err(report) = crate::trap_exec::run_exit_trap(cell) {
-                let _ = writeln!(crate::io::Stderr, "{report:?}");
-            }
+            finish::finish(cell);
             return Ok(());
         };
         // `PS0`'s display (task #622) goes here, **before** the counter moves:
@@ -48,6 +50,7 @@ pub fn run(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
         // `command_number + 1` (bash's rule, measured): the input about to run is
         // the command the counter counts. Blank inputs never get here — bash
         // counts them in neither `\!` nor `\#`.
+        crate::history::record(cell, &text);
         cell.borrow_mut()
             .change_context(AppError::Borrow)?
             .command_number += 1;

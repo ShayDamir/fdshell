@@ -1449,12 +1449,14 @@ fn the_tty_escape_draws_the_last_component_of_its_path() {
     }
 }
 
-/// The command counter: `\!` and `\#` both draw the number the command **about to
-/// be typed** gets — `1` for the first input, `2` after one input ran, and the
-/// blank line consumes neither (bash 5.3.9 measured 2026-11-18: `[263|1]`,
-/// `[264|2]`, `[264|2]` — its `\!` counts the history file it loaded at startup,
-/// which fdshell has no list for yet, story #21; the `\#` numbers 1, 2, 2 are the
-/// rule both escapes share).
+/// The command counter: `\#` draws the number the command **about to be typed**
+/// gets — `1` for the first input, `2` after one input ran, and the blank line
+/// consumes neither (bash 5.3.9 measured 2026-11-18, the `\#` numbers 1, 2, 2).
+/// `\!` counts the **list** plus one, so with no `HISTFILE` for this row — an
+/// empty list — the two escapes agree; once the list is not empty they split
+/// (bash's numbers were `[263|1]` there because it had loaded its history file at
+/// startup), and the split is task #644's, pinned by its pty row and by
+/// `repl/prompt/value/shell/tests.rs`.
 #[test]
 fn the_command_counter_counts_commands_and_no_blank_line() {
     let (tty, code) = run_tty_ps1(r"[\!|\#]", "true\n\nexit\n");

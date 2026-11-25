@@ -40,11 +40,11 @@ impl Editor {
             Action::KillBackward => self.kill_backward(),
             Action::WordRubout => self.word_rubout(),
             Action::Yank => self.yank(),
+            Action::HistoryPrevious => self.recall_up(),
+            Action::HistoryNext => self.recall_down(),
             Action::Complete => return (self.complete(), None, false),
             Action::Accept => return (Vec::new(), Some(self.buffer.bytes_out()), false),
-            Action::EofOnEmptyLine if self.buffer.len() == 0 => {
-                return (Vec::new(), None, true);
-            }
+            Action::EofOnEmptyLine if self.buffer.len() == 0 => return (Vec::new(), None, true),
             Action::Unbound | Action::EofOnEmptyLine => {}
         }
         (Vec::new(), None, false)

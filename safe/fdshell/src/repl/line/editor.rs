@@ -35,7 +35,7 @@
 //! editor names only the trait and runs the policy the module documents.
 //!
 //! Out of scope here, and pinned as "the owner binds it" rather than as support:
-//! Ctrl+C, Ctrl+L (#645), Up/Down and the history (#644),
+//! Ctrl+C, Ctrl+L (#645),
 //! bracketed paste and mouse reporting (epic decision 9). Task #646 contributes the
 //! repaint on a width change — the width still arrives as data, never as a syscall
 //! here — and nothing else. Raw mode, the read loop and the poll policy are #643's;
@@ -51,15 +51,19 @@ mod buffer;
 mod edit;
 mod kill;
 mod map;
+mod recall;
 mod redraw;
 
 use alloc::{boxed::Box, vec::Vec};
+
+use sys::ShortCStr;
 
 use crate::completion::Provider;
 use crate::repl::line::keys::Key;
 
 use buffer::Buffer;
 use kill::KillRing;
+use recall::Recall;
 use redraw::shown::Shown;
 
 /// The editor: the buffer with its cursor, the kill ring, the prompt and screen
@@ -76,6 +80,13 @@ pub(crate) struct Editor {
     /// which is what keeps the first Tab on an empty word from being the repeat
     /// (measured: the first Tab adds nothing, the repeat lists).
     last_word: Option<Vec<u8>>,
+    /// The list, as **data**: the snapshot the session injected (#644). The editor never
+    /// borrows the state and never makes a syscall, which is what keeps its rows
+    /// in-process; the rules of the walk are `crate::history::policy`'s.
+    history: Vec<ShortCStr>,
+    /// The recall's own state, per prompt: a new prompt builds a new editor, so the walk
+    /// starts over by construction and needs no reset code.
+    recall: Recall,
 }
 
 /// What one key leaves behind: the bytes the terminal needs — empty when nothing
@@ -100,6 +111,7 @@ impl Editor {
         prompt_width: usize,
         screen_width: usize,
         provider: Box<dyn Provider>,
+        history: Vec<ShortCStr>,
     ) -> Self {
         Self {
             prompt,
@@ -110,6 +122,8 @@ impl Editor {
             shown: Shown::new(prompt_width, screen_width),
             provider,
             last_word: None,
+            history,
+            recall: Recall::new(),
         }
     }
 

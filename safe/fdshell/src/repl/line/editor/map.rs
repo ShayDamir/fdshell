@@ -3,12 +3,13 @@
 //! The keymap: the bindings task #642 names — printable insert, DEL and Ctrl+H,
 //! Delete, the four arrows and Home/End, Ctrl+A/B/E/F, Ctrl+K/U/W, Ctrl+Y, and
 //! Ctrl+M/Ctrl+J as accept-line — plus Tab as the completion action (#647), Ctrl+D as
-//! the empty line's end of input (#643), and the answer for everything else.
+//! the empty line's end of input (#643), Up/Down as the history recall (#644), and the
+//! answer for everything else.
 //!
 //! The default is insert, because that is readline's documented default for a key
 //! nothing is bound to (task #641's pass-through rule: an unknown sequence answers
 //! one key per byte, and an unbound byte inserts). The exceptions are the keys whose
-//! owners bind them — Ctrl+L, Up and Down (#645, #644) — and the decoder's other named
+//! owners bind them — Ctrl+L (#645) — and the decoder's other named
 //! keys (PageUp, PageDown, a lone ESC): they do nothing here, and their rows pin "the
 //! owner binds it", not support. Ctrl+`D` is bound **half** here: the empty line's
 //! answer is the session's end of input (#643); on a line with text, readline's
@@ -57,6 +58,11 @@ pub(crate) enum Action {
     /// restores the terminal mode and answers EOF. On a line with text it does nothing
     /// (readline's `delete-char-or-eof` is #645's).
     EofOnEmptyLine,
+    /// The two history keys (#644): the recall walk up the list and back down, the
+    /// measured rules of which are `crate::history::policy`'s and the buffer work of
+    /// which is [`crate::repl::line::editor::recall`]'s.
+    HistoryPrevious,
+    HistoryNext,
     /// Not bound in #642: its owner binds it, and nothing happens until it does.
     Unbound,
 }
@@ -81,7 +87,9 @@ pub(crate) fn action_for(key: Key) -> Action {
         Key::Control(0x0a) | Key::Control(0x0d) => Action::Accept,
         Key::Control(0x04) => Action::EofOnEmptyLine,
         Key::Control(0x0c) => Action::Unbound,
-        Key::Up | Key::Down | Key::PageUp | Key::PageDown | Key::Escape => Action::Unbound,
+        Key::Up => Action::HistoryPrevious,
+        Key::Down => Action::HistoryNext,
+        Key::PageUp | Key::PageDown | Key::Escape => Action::Unbound,
         _ => Action::Insert,
     }
 }
