@@ -6,15 +6,17 @@
 //! [`shared`]: consult the buffer before any syscall, and yield what a line
 //! did not take to it.
 
+pub(crate) mod cap;
 pub(crate) mod shared;
 
 use alloc::vec::Vec;
-use error_stack::{Report, ResultExt, bail};
+use error_stack::{Report, ResultExt};
 
 use crate::app::AppError;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
+use cap::append_capped;
 use shared::{drain_shared, put_back_shared, take_shared};
 
 /// Buffered stdin shared across `read_line` calls and, since task #630, with
@@ -39,15 +41,12 @@ impl LineReader {
         }
     }
 
-    /// Refill the chunk from stdin; `false` on end of input. The chunk is
-    /// empty on entry (task #630): a line's tail lives in the shared buffer,
-    /// never in this reader.
-    fn fill(&mut self) -> Result<bool, Report<AppError>> {
-        self.len = sys::IN
-            .read(&mut self.chunk)
-            .change_context(AppError::Read)?;
-        self.pos = 0;
-        Ok(self.len > 0)
+    /// Refill the chunk from stdin and answer what the read gave: the byte count is the
+    /// builtin's own `read_into`'s business (it keeps its own report for a failed errno —
+    /// task #585's per-site rule), while the prompt session's road reads at
+    /// [`LineReader::chunk`], where the interruption has an answer of its own (task #645).
+    fn fill(&mut self) -> Result<usize, Report<AppError>> {
+        sys::IN.read(&mut self.chunk).change_context(AppError::Read)
     }
 
     /// The unconsumed part of the chunk; `pos..len` is kept in range, so
@@ -70,6 +69,12 @@ impl LineReader {
     /// exactly one `read(2)`, so an empty answer is end of input, the only EOF
     /// the session sees. What the session hands back goes to the shared buffer
     /// through [`shared::put_back_shared`], never to a resting position here.
+    ///
+    /// The interruption is stated by this site, as task #585's rule demands (task #645 states
+    /// it here): a handled `SIGINT` answers `EINTR` — no `SA_RESTART` — and the answer is the
+    /// prompt policy and then the read again, so the prompt survives it (bash measures the
+    /// caret, the newline, the trap action and the shell alive — the pin is the pty row whose
+    /// bounded event is that action). Every other errno keeps this site's own report.
     pub(crate) fn chunk(
         &mut self,
         cell: &ForkCell<ShellState>,
@@ -78,11 +83,21 @@ impl LineReader {
         if !shared.is_empty() {
             return Ok(Some(shared));
         }
-        if !self.fill()? {
-            return Ok(None);
+        loop {
+            match sys::IN.read(&mut self.chunk) {
+                Ok(0) => return Ok(None),
+                Ok(n) => {
+                    self.pos = 0;
+                    self.len = n;
+                    let taken = self.chunk.get(..self.len).ok_or(AppError::Never)?;
+                    return Ok(Some(taken.to_vec()));
+                }
+                Err(err) if matches!(err.errno(), sys::errno::EINTR) => {
+                    crate::interrupt::at_prompt(cell)?
+                }
+                Err(err) => return Err(Report::new(err).change_context(AppError::Read)),
+            }
         }
-        let taken = self.chunk.get(..self.len).ok_or(AppError::Never)?;
-        Ok(Some(taken.to_vec()))
     }
 
     /// Read from stdin into `buf` up to, not including, the terminating
@@ -102,7 +117,10 @@ impl LineReader {
             return Ok(true);
         }
         loop {
-            if !self.fill()? {
+            let read = self.fill()?;
+            self.pos = 0;
+            self.len = read;
+            if self.len == 0 {
                 return Ok(false);
             }
             let avail = self.avail()?;
@@ -121,20 +139,4 @@ impl LineReader {
             }
         }
     }
-}
-
-/// Extend `buf` with `take`, failing once the line would grow past `limit`
-/// bytes: a line of exactly `limit` bytes is allowed, the next one fails
-/// (same off-by-one convention as `cli::load_script`). `pub(super)` so the
-/// prompt session applies the very same cap rule (task #643).
-pub(super) fn append_capped(
-    buf: &mut Vec<u8>,
-    take: &[u8],
-    limit: usize,
-) -> Result<(), Report<AppError>> {
-    if buf.len() + take.len() > limit {
-        bail!(AppError::LineTooLarge);
-    }
-    buf.extend_from_slice(take);
-    Ok(())
 }

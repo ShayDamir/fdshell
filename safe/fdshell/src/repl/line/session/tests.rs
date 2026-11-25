@@ -23,6 +23,7 @@ use error_stack::Report;
 
 use super::seams::{Seams, TermiosOp};
 use crate::app::AppError;
+use crate::interrupt::Decision;
 
 /// The scripted answers: the shared stdin buffer and the syscall behind it (rule one of
 /// task #630 lives in the seam the `LineReader` wires, so the harness models it — the
@@ -39,6 +40,10 @@ struct Script {
     /// the terminal's, and `AppError::TerminalMode` is its actionable wording.
     fails_at: Option<usize>,
     termios_calls: Cell<usize>,
+    /// The trap table's answer, scripted: the real wiring fills it from
+    /// `crate::interrupt::decision` before the prompt starts, so the rows decide it as data
+    /// (task #645).
+    decision: Decision,
 }
 
 /// What one run left behind: the answer, the buffer, and the seam calls in the order
@@ -69,7 +74,15 @@ impl Script {
             written: RefCell::new(Vec::new()),
             fails_at,
             termios_calls: Cell::new(0),
+            decision: Decision::Struck,
         }
+    }
+
+    /// The decision this row runs on. The default is the strike bash measures with no trap
+    /// registered; the silence is what `trap '' INT` measures (task #645).
+    fn decided(mut self, decision: Decision) -> Self {
+        self.decision = decision;
+        self
     }
 
     fn note(&self, entry: String) {
@@ -119,6 +132,10 @@ fn run(script: &Script, prompt: &[u8], prompt_width: usize, columns: u16) -> Obs
         script.note("poll".to_owned());
         Ok(script.polls.borrow_mut().pop_front().unwrap_or(0))
     };
+    let mut interrupt = |decision: Decision| -> Result<(), Report<AppError>> {
+        script.note(format!("policy({decision:?})"));
+        Ok(())
+    };
     let mut buf = Vec::new();
     let seams = Seams {
         read: &mut read,
@@ -126,8 +143,10 @@ fn run(script: &Script, prompt: &[u8], prompt_width: usize, columns: u16) -> Obs
         write: &mut write,
         termios: &mut termios,
         poll: &mut poll,
+        interrupt: &mut interrupt,
         columns,
         history: Vec::new(),
+        decision: script.decision,
     };
     let result = super::read_line(prompt, prompt_width, &mut buf, usize::MAX, seams);
     Obs {
@@ -361,4 +380,98 @@ fn a_restore_failure_is_reported() {
         obs.result.unwrap_err().current_context(),
         AppError::TerminalMode
     ));
+}
+
+/// Ctrl+`C`, the decision struck (no trap registered — bash measures caret, newline and `$?` 130,
+/// measured on this host 2026-11-25): the caret and the newline go out **while raw mode still owns
+/// the screen** (the accept newline's shape, and the reason the editor answers only a flag), then
+/// the restore, then the policy — never a trap child before the restore (LESSONS: "A prompt session
+/// owns raw mode, the echo and the poll — every exit restores (task #643)"). The prompt is over and
+/// the line it hands on is **empty**: the typed `a` is abandoned, so the caller prompts again
+/// (bash's measured answer, and the pty rows in `safe/fdshell/tests/repl.rs` pin the whole path).
+#[test]
+fn ctrl_c_ends_the_prompt_when_the_policy_answers_struck() {
+    let script = Script::new(vec![Some(b"a\x03".to_vec())], vec![], b"");
+    let obs = run(&script, b"$ ", 2, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write($ ),read:syscall,write(a),write(^C\n),restore,policy(Struck),put_back()"
+    );
+    assert!(obs.result.unwrap(), "the caller is asked to prompt again");
+    assert!(obs.buf.is_empty(), "the typed text is abandoned");
+}
+
+/// The same key with `trap '' INT` registered: bash measures **nothing at all** — no caret, no
+/// newline — and the line continues (measured 2026-11-25). The key is bound, so it adds no byte, and
+/// the policy is not asked; the row ends on the plain end-of-input read, in the order the row
+/// `ctrl_d_on_a_line_with_text_is_still_a_noop` pins for a key that does nothing.
+#[test]
+fn ctrl_c_is_silent_when_the_policy_answers_silence() {
+    let script =
+        Script::new(vec![Some(b"a\x03".to_vec()), None], vec![], b"").decided(Decision::Silent);
+    let obs = run(&script, b"$ ", 2, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write($ ),read:syscall,write(a),read:syscall,restore,put_back()"
+    );
+    assert!(!obs.result.unwrap(), "the row ends at end of input");
+    assert!(
+        obs.buf.is_empty(),
+        "a key answered with silence joins no line"
+    );
+}
+
+/// A bound key decided **behind a pending lead**: the feed pushes one byte at a time, the lone `ESC`
+/// stays pending, the next byte makes the decoder decide both at once — its own default (the `ESC`
+/// is the map's `Unbound`, so the byte rule's insert, and the editor's echo is that byte) and the
+/// bound Ctrl+`C`. So the interrupt's flag arm is reached from a decision that is not the first key
+/// of the feed, and the rule runs in its own order. The plan's §5.2 row 3 asked for the `finish()`
+/// moment; that moment answers only the map's `Unbound` keys (the `ESC`'s byte-rule insert — the
+/// write above is it), and those produce no bytes, so the proofs in `poll.rs` and `eof.rs` stay
+/// true and this row is the pin for the arm.
+#[test]
+fn a_bound_key_after_a_pending_lead_ends_the_prompt() {
+    let script = Script::new(vec![Some(vec![0x1b, 0x03])], vec![0], b"");
+    let obs = run(&script, b"$ ", 2, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write($ ),read:syscall,write(\u{1b}),write(^C\n),restore,policy(Struck),put_back()"
+    );
+    assert!(obs.result.unwrap(), "the caller is asked to prompt again");
+    assert!(
+        obs.buf.is_empty(),
+        "the line is abandoned, as the row above pins"
+    );
+}
+
+/// Ctrl+`L` is the editor's own answer (the clear primitives and the full repaint it already knew
+/// how to write), and its bytes reach the screen through the session's write seam; the restore is
+/// the accept's, at the end, as always. Bash's measured layout for this key — clear, then prompt,
+/// buffer and cursor, the buffer kept — is in `safe/fdshell/tests/repl.rs`; the byte streams are
+/// fdshell's (the editor's rows pin them exactly).
+#[test]
+fn ctrl_l_bytes_reach_the_wire_through_the_write_seam() {
+    let script = Script::new(vec![Some(b"a\x0c\r".to_vec())], vec![], b"");
+    let obs = run(&script, b"$ ", 2, 80);
+    assert!(
+        obs.order
+            .starts_with("save,enter,write($ ),read:syscall,write(a),write("),
+        "the order was {}",
+        obs.order
+    );
+    assert!(
+        obs.order
+            .ends_with(",write(\n),restore,put_back(),put_back()"),
+        "the order was {}",
+        obs.order
+    );
+    assert!(
+        obs.written
+            .windows(7)
+            .any(|w| w == b"\x1b[H\x1b[2J".as_slice()),
+        "the clear is on the wire: {:?}",
+        obs.written
+    );
+    assert_eq!(obs.buf, b"a", "the buffer is kept, as bash measures");
+    assert!(obs.result.unwrap());
 }

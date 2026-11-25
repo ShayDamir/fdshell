@@ -48,14 +48,18 @@ pub(crate) fn prompt_session(
     let mut write = |bytes: &[u8]| sys::OUT.write_all(bytes).change_context(AppError::Read);
     let mut termios = |op: TermiosOp| apply(&mut saved, op);
     let mut poll = || poll_now();
+    let mut interrupt = |decision| crate::interrupt::strike(cell, decision);
+    let decision = crate::interrupt::decision(cell);
     let seams = Seams {
         read: &mut read,
         put_back: &mut put_back,
         write: &mut write,
         termios: &mut termios,
         poll: &mut poll,
+        interrupt: &mut interrupt,
         columns,
         history: crate::history::snapshot(cell),
+        decision,
     };
     read_line(prompt, prompt_width, buf, limit, seams)
 }

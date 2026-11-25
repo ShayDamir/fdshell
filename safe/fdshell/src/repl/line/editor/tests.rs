@@ -9,7 +9,7 @@
 //! `\r`-optimizer, or the documented divergence. The prompt is `p> ` (three
 //! columns), the pty is 40 columns, and the rows that measure say so.
 
-use alloc::{boxed::Box, format, string::String, vec, vec::Vec};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::ffi::CStr;
 use sys::ShortCStr;
 
@@ -870,10 +870,7 @@ fn ctrl_d_deletes_the_unit_under_the_cursor() {
     // its own reprint — the same bytes the `Delete` key's row above pins, because the map
     // routes both to the same buffer operation. The layout is identical: ` b c` is what runs
     // in bash, and the buffer here holds exactly that.
-    assert_eq!(
-        draw("a b c C-a C-d"),
-        b"p> abc\x08\x08\x08bc\x1b[K\x08\x08"
-    );
+    assert_eq!(draw("a b c C-a C-d"), b"p> abc\x08\x08\x08bc\x1b[K\x08\x08");
 }
 
 #[test]
@@ -916,10 +913,8 @@ fn a_key_the_owner_binds_does_nothing_here() {
     // #645, whose rows are above. `C-d` stays for its own reason: the cursor is at the **end**
     // of this line, so there is no unit under it to delete, the buffer did not change, and
     // the redraw says nothing — and bash's bell is `none`, so the no-op adds no byte at all.
-    for key in ["C-d"] {
-        let spec = format!("a b c {key}");
-        assert_eq!(draw(&spec), b"p> abc", "{key} is its owner's to bind");
-    }
+    let spec = "a b c C-d";
+    assert_eq!(draw(spec), b"p> abc", "C-d is its owner's to bind");
 }
 
 #[test]
@@ -940,7 +935,10 @@ fn ctrl_d_on_an_empty_line_is_the_callers_eof() {
     // line for Enter. The mid-line half is `ctrl_d_deletes_the_unit_under_the_cursor`.
     ed.handle(Key::Char('a'));
     let filled = ed.handle(Key::Control(0x04));
-    assert!(!filled.eof, "the line has text, so it is not the end of input");
+    assert!(
+        !filled.eof,
+        "the line has text, so it is not the end of input"
+    );
     assert_eq!(filled.bytes, Vec::new());
     assert_eq!(filled.accepted, None);
 }

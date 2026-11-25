@@ -70,9 +70,13 @@ fn seed_state(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
     let interactive = sys::IN.is_tty().change_context(AppError::Read)?;
     // The `sigaction` syscall, like `is_tty`, precedes the borrow. Recording
     // SIGWINCH is what keeps an interactive shell alive through a resize: the
-    // default disposition terminates it (bash installs its own handler here).
+    // default disposition terminates it (bash installs its own handler here), and
+    // SIGINT is the interrupt the prompt session answers (task #645) — bash installs
+    // its handler for an interactive shell only, so a non-interactive one keeps the
+    // kernel's action and every existing `-c` row stays green.
     if interactive {
         crate::winsize::install_handler();
+        crate::interrupt::install_handler();
     }
     let mut state = cell.borrow_mut().change_context(AppError::Borrow)?;
     state.set_program_name(program);

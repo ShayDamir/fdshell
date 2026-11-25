@@ -4,7 +4,9 @@
 //! feed sees, because `ICANON` off means the kernel no longer *generates* one from
 //! Ctrl+`D` — that byte is now an ordinary key, and the map binds it for the **empty**
 //! line alone (the decision the plan asked for, and the harnesses that "close stdin"
-//! deliver that byte, not an EOF, once the session owns the terminal).
+//! deliver that byte, not an EOF, once the session owns the terminal). The other half of
+//! readline's `delete-char-or-eof` — a line with text, the unit under the cursor — is the
+//! editor's since task #645, and answers no exit at all.
 //!
 //! `finish()` decides what it can; what it cannot goes back to the shared buffer (task
 //! #630's rule two), and the restore comes **before** the answer, so `read_line`'s
@@ -34,9 +36,13 @@ pub(crate) fn exit(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
 pub(crate) fn at_end_of_input(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
     run.decoder.finish(&mut run.keys);
     match deliver::deliver(run)? {
-        // The only exit today: `finish()` answers lone-`ESC` and byte-rule keys and none
-        // has a terminal action on the map, so `deliver` answers `Keep` here too — the
-        // arm below wakes when a key's owner binds one (proof in `poll::decide`).
+        // The only exit today: `finish()` answers lone-`ESC` and byte-rule keys and none of
+        // *those* has a terminal action on the map, so `deliver` answers `Keep` here too. The keys
+        // task #645 bound (`C-d`, `C-l`, `C-c`) do have one, but a byte value is decided at its own
+        // push, never at this moment: `ctrl_d_on_an_empty_line_is_the_sessions_eof` pins the empty
+        // line's key on its own push, `a_lone_escape_is_decided_when_the_poll_says_nothing_is_ready`
+        // the answer here, and `ctrl_c_ends_the_prompt_when_the_policy_answers_struck` the arm that
+        // wakes for a bound key. The same proof covers `poll::decide`'s arm.
         Ended::Keep => exit(run),
         ended => Ok(ended),
     }

@@ -37,6 +37,7 @@ mod history;
 mod if_exec;
 mod init;
 mod intercept;
+mod interrupt;
 mod io;
 mod keywords;
 mod last_arg;

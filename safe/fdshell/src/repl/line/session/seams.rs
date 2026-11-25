@@ -18,6 +18,7 @@ use error_stack::Report;
 use sys::ShortCStr;
 
 use crate::app::AppError;
+use crate::interrupt::Decision;
 
 /// The poll's answer when nothing is ready: a `poll(…, 0)` that saw no source. Read
 /// as a pattern, because a comparison over a two-value domain is a mutant no row can
@@ -42,6 +43,7 @@ type PutBack<'a> = dyn FnMut(&[u8]) -> Result<(), Report<AppError>> + 'a;
 type Writer<'a> = dyn FnMut(&[u8]) -> Result<(), Report<AppError>> + 'a;
 type TermiosPolicy<'a> = dyn FnMut(TermiosOp) -> Result<(), Report<AppError>> + 'a;
 type Poller<'a> = dyn FnMut() -> Result<usize, Report<AppError>> + 'a;
+type InterruptPolicy<'a> = dyn FnMut(Decision) -> Result<(), Report<AppError>> + 'a;
 
 /// The session's whole world, injected.
 pub(crate) struct Seams<'a> {
@@ -54,8 +56,15 @@ pub(crate) struct Seams<'a> {
     pub(crate) write: &'a mut Writer<'a>,
     /// The termios policy: `Save` → `Enter` → … → `Restore`, once per prompt.
     pub(crate) termios: &'a mut TermiosPolicy<'a>,
-    /// The poll policy: how many sources are ready right now — never a sleep.
+    /// The poll policy: how many sources are ready right now — never a sleep. A poll that never
+    /// sleeps also never answers the interruption (a zero-timeout `poll` returns without waiting),
+    /// so the blocked read is the only road a delivered signal reaches (task #645).
     pub(crate) poll: &'a mut Poller<'a>,
+    /// The interrupt policy — the safe point, reached **after the restore** (LESSONS: "A prompt
+    /// session owns raw mode, the echo and the poll — every exit restores (task #643)"). It takes
+    /// the decision as its argument because the decision is the trap table's, and the table is
+    /// data the field below carries (task #645).
+    pub(crate) interrupt: &'a mut InterruptPolicy<'a>,
     /// The column count `TIOCGWINSZ` answers, raw; the zero-size answer is the
     /// editor's own rule (LESSONS: "A pty's termios baseline is host state, so pins
     /// are deltas against a snapshot" — bash wraps at 80 on a `0x0` pty).
@@ -64,4 +73,8 @@ pub(crate) struct Seams<'a> {
     /// walk, so the editor stays the pure state machine #642 built — keys in, bytes out, no
     /// borrow and no syscall inside it. `tty.rs` fills it from `crate::history`.
     pub(crate) history: Vec<ShortCStr>,
+    /// The trap table's answer for the interrupt, as data — read once per prompt by `tty.rs`,
+    /// before raw mode is entered, so the session decides on data alone (task #645). A trap typed
+    /// at the prompt takes effect from the next prompt on, which is when the table is read again.
+    pub(crate) decision: Decision,
 }

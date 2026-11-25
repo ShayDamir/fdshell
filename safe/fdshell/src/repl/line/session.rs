@@ -15,9 +15,13 @@
 //! answer (a read that answers nothing, or the **empty line's Ctrl+`D`** — the one
 //! Ctrl-key this session binds, because the `ignoreeof` policy is already live and the
 //! harnesses that "close stdin" deliver that byte, not an EOF). Ctrl+`C`/`L`/`S`/`Q`
-//! stop being kernel events and become bytes the key map answers; the map's default is
-//! insert until their owners bind them (#645), and so is Ctrl+`D` **on a line with
-//! text** — readline's `delete-char-or-eof` is that half, and it stays #645's.
+//! stop being kernel events and become bytes the key map answers, and task #645 bound
+//! two of them: Ctrl+`L` is the editor's own answer (the clear and the full repaint),
+//! Ctrl+`C` is the trap table's decision run by `interrupt.rs` — the caret and the
+//! newline the session's own bytes, because raw mode took the kernel's echo. The map's
+//! default is insert for what is left (`C-s`/`C-q`: flow control is off in the raw mode),
+//! and so is Ctrl+`D` **on a line with text**, whose half of
+//! `delete-char-or-eof` is the editor's since #645.
 //!
 //! The two join rules of task #630 hold across an accept in the middle of a chunk —
 //! which is why the feed is **one byte at a time**: every undelivered byte stays a
@@ -25,7 +29,8 @@
 //! answers the one question the decoder's `finish()` moment needs, and the degrade
 //! (in `canonical.rs`) is the case where the terminal mode is not the prompt's to
 //! take. `seams.rs` is the injected vocabulary the rules run on, `tty.rs` wires the
-//! real ones, `tests.rs` scripts them.
+//! real ones, `interrupt.rs` is the session's half of the interrupt (task #645), and
+//! `tests.rs` scripts them.
 //!
 //! The editor asks a **completion provider** when Tab lands, and the provider this
 //! session hands it is the seam's null one: Tab asks, gets no candidates, and bash's
@@ -42,6 +47,7 @@
 mod canonical;
 mod deliver;
 mod eof;
+mod interrupt;
 mod poll;
 pub(crate) mod seams;
 pub(crate) mod tty;
@@ -59,9 +65,10 @@ use crate::repl::line::keys::{Decoder, Key};
 use crate::repl::line::session::deliver::Ended;
 use crate::repl::line::session::seams::{Seams, TermiosOp};
 
-/// One prompt: raw mode in, the line out. `true` is a line in `buf`, `false` is end
-/// of input — answered after the restore, so `read_line`'s `ignoreeof` hint runs in
-/// the mode the shell found.
+/// One prompt: raw mode in, the line out. `true` is a line in `buf` — including the empty one the
+/// interrupt hands on (task #645), which is how bash's "abandon the line and re-prompt" reaches the
+/// caller — `false` is end of input, answered after the restore, so `read_line`'s `ignoreeof` hint
+/// runs in the mode the shell found.
 pub(crate) fn read_line<'a>(
     prompt: &[u8],
     prompt_width: usize,
@@ -87,7 +94,7 @@ pub(crate) fn read_line<'a>(
         Ok(()) => run.session()?,
         Err(reason) => canonical::degrade(&mut run, prompt, reason)?,
     };
-    Ok(matches!(ended, Ended::Line))
+    Ok(matches!(ended, Ended::Line | Ended::Interrupted))
 }
 
 /// The running state of one prompt: the decoder, the editor, the accumulator under

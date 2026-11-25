@@ -15,7 +15,7 @@
 use error_stack::Report;
 
 use crate::app::AppError;
-use crate::repl::line::reader::append_capped;
+use crate::repl::line::reader::cap::append_capped;
 use crate::repl::line::session::Run;
 use crate::repl::line::session::deliver::Ended;
 

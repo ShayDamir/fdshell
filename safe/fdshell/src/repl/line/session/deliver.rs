@@ -13,27 +13,33 @@
 //! in the middle of a chunk and nothing rests in the decoder at the yield point. The
 //! cap rule is the reader's own `append_capped`, applied after the restore.
 //!
-//! Two keys end a prompt on their own terms, and both are the map's bindings: the accept
-//! (`C-m`/`C-j`, #642) and Ctrl+`D` on an **empty** line (#643) — the editor decides the
-//! emptiness, the session decides the EOF (in [`crate::repl::line::session::eof`]).
-//! Everything else the map leaves unbound inserts or does nothing, and the loop keeps
-//! sourcing.
+//! Three keys end a prompt on their own terms, and all three are the map's bindings: the accept
+//! (`C-m`/`C-j`, #642), Ctrl+`D` on an **empty** line (#643) and Ctrl+`C` (#645) — the editor
+//! decides the emptiness and the flag, the session decides the EOF and the interrupt (in
+//! [`crate::repl::line::session::eof`] and [`crate::repl::line::session::interrupt`]). Everything
+//! else the map leaves unbound inserts or does nothing, and the loop keeps sourcing.
 
 use error_stack::Report;
 
 use crate::app::AppError;
-use crate::repl::line::reader::append_capped;
+use crate::repl::line::reader::cap::append_capped;
 use crate::repl::line::session::Run;
 use crate::repl::line::session::eof;
+use crate::repl::line::session::interrupt;
 
 /// What one step of the loop ends with: `Keep` is "nothing decided an exit, source
-/// again", the other two are the prompt's exits — the answer each hands on is
+/// again", the other three are the prompt's exits — the answer each hands on is
 /// `read_line`'s contract.
 pub(crate) enum Ended {
     /// Keep sourcing: no exit yet.
     Keep,
     /// A line is in the accumulator: `read_line` answers `true`.
     Line,
+    /// The interrupt (task #645): the prompt is over and the line it hands on is **empty** —
+    /// bash abandons the typed text and re-prompts, so `read_line` answers `true` with nothing in
+    /// the accumulator and `read_input` prompts again. Nothing was appended, so no cap question
+    /// arises.
+    Interrupted,
     /// End of input: `read_line` answers `false`, and runs its own `ignoreeof` rule in
     /// the restored mode.
     Eof,
@@ -58,6 +64,9 @@ pub(crate) fn deliver(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
         }
         if outcome.eof {
             return eof::exit(run);
+        }
+        if outcome.interrupted {
+            return interrupt::answer(run);
         }
         if let Some(line) = outcome.accepted {
             accept(run, &line)?;

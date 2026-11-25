@@ -18,7 +18,7 @@ use crate::state::ShellState;
 use crate::state::read_pending::{Identity, ReadKey};
 use sys::fork_cell::ForkCell;
 
-use super::append_capped;
+use super::cap::append_capped;
 
 /// The key of the shared stdin buffer — the fd number as the script spells
 /// stdin, exactly the one `intercept::read` uses, so `read x`, `read -u 0 x`

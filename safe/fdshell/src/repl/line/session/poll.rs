@@ -38,9 +38,13 @@ pub(crate) fn decide(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
     // `finish()`'s whole vocabulary is the lone `ESC` (a no-op on the map) and the
     // byte-rule keys of truncated leads (insertions), and none of them ends a prompt —
     // the ready-answer rows land on the next read's completion
-    // (`a_split_codepoint_completed_after_the_poll_s_yes_ends_the_prompt`). The arm wakes
-    // when a key's owner binds a `finish()`-answered key. The same proof covers the loop's
-    // return in the parent and `eof::at_end_of_input`'s arm.
+    // (`a_split_codepoint_completed_after_the_poll_s_yes_ends_the_prompt`). Task #645 did bind
+    // keys on byte values (`C-d`, `C-l`, `C-c`), and they do end a prompt — but a byte value is
+    // decided at its own push, so the keys `finish()` answers are still only the map's `Unbound`
+    // ones and this arm stays inert: `a_lone_escape_is_decided_when_the_poll_says_nothing_is_ready`
+    // pins the answer here, `ctrl_c_ends_the_prompt_when_the_policy_answers_struck` the arm that
+    // wakes for a bound key. The same proof covers the loop's return in the parent and
+    // `eof::at_end_of_input`'s arm.
     if matches!(ended, Ended::Keep) {
         let rest = run.decoder.take_pending();
         (run.seams.put_back)(&rest)?;
