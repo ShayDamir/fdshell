@@ -13,16 +13,23 @@
 //! The answer is the table's, read as **data** — the LESSONS recipe behind "the deferred trap
 //! executor is the only runner; handlers flag, tables store (task #585)": [`decision`] answers
 //! from `state.trap_at(SIGINT)` with no syscall, so every row of the table is pinnable
-//! in-process. [`echo`] is the same answer as the bytes owed: silence under `trap '' INT`, the
+//! in-process. [`echo`] is the answer as the bytes owed: silence under `trap '' INT`, the
 //! caret and the newline otherwise — the caret is the **shell's** echo because the prompt
 //! session's raw mode took the kernel's, and the newline is the session's own byte (task #643).
 //!
-//! [`strike`] is the safe point, and both roads reach it: the Ctrl+`C` byte, and a *delivered*
-//! signal whose handler flagged it and whose blocked read answered `EINTR` (no `SA_RESTART`, so
-//! the wiring resumes and asks here — the `read`/`poll` rule task #581 measured for the
-//! builtins). The raise goes through the handler, the deferred executor runs whatever the table
-//! holds, and only then is `$?` set — the runner restores the number it was invoked with (the
-//! existing rule), so the 130 belongs here and not in the trap layer. README owns the wording.
+//! [`strike`] is the safe point, reached by the one road this task builds: the Ctrl+`C` byte,
+//! decided and echoed by the prompt session through this module (the key's own file is
+//! `repl/line/session/interrupt.rs`). The raise goes through the handler, the deferred executor
+//! runs whatever the table holds, and only then is `$?` set — the runner restores the number it
+//! was invoked with (the existing rule), so the 130 belongs here and not in the trap layer.
+//! README owns the wording.
+//!
+//! A *delivered* `SIGINT` (a `kill`, not the byte) reaches the handler and stops there: the
+//! blocked prompt read is not interrupted — measured on this host 2026-11-25, with the disposition
+//! installed, no `EINTR` ever reaches the read site — so the action runs at the next command
+//! boundary (`run.rs`) and the typed line survives. That is a divergence from bash, which answers
+//! the delivered signal at the prompt with a caret, a newline and the action; it is recorded in
+//! `POSIX_COMPATIBILITY.md`, and no code here pretends the read answers `EINTR`.
 
 use core::fmt::Write;
 
@@ -101,20 +108,6 @@ pub(crate) fn strike(
             .set_last_exit(STRUCK_STATUS);
     }
     Ok(())
-}
-
-/// The road a *delivered* signal takes, run by the site whose syscall answered the interruption
-/// (task #585's rule: each site states its own policy, and the syscall site is the only place the
-/// errno is visible — the header cites the LESSONS entry). The same three steps as the prompt
-/// session's road in the same order, minus the restore that road asks for first: this one is still
-/// inside raw mode, and the session restores at its own end. Nothing is redrawn here — bash redraws
-/// its prompt, and the pin is the pty row's bounded action, not the layout.
-pub(crate) fn at_prompt(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
-    let decision = decision(cell);
-    sys::OUT
-        .write_all(echo(decision))
-        .change_context(AppError::Read)?;
-    strike(cell, decision)
 }
 
 /// The table's answer as a decision, so the mapping is pinnable in-process on data alone

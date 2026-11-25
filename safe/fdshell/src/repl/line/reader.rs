@@ -41,10 +41,10 @@ impl LineReader {
         }
     }
 
-    /// Refill the chunk from stdin and answer what the read gave: the byte count is the
-    /// builtin's own `read_into`'s business (it keeps its own report for a failed errno —
-    /// task #585's per-site rule), while the prompt session's road reads at
-    /// [`LineReader::chunk`], where the interruption has an answer of its own (task #645).
+    /// Refill the chunk from stdin and answer the byte count the read gave. The chunk is
+    /// empty on entry (task #630): a line's tail lives in the shared buffer, never in this
+    /// reader. Each caller keeps its own report for a failed errno (task #585's per-site
+    /// rule): `read_into` for the builtin, [`LineReader::chunk`] for the prompt session.
     fn fill(&mut self) -> Result<usize, Report<AppError>> {
         sys::IN.read(&mut self.chunk).change_context(AppError::Read)
     }
@@ -70,11 +70,12 @@ impl LineReader {
     /// the session sees. What the session hands back goes to the shared buffer
     /// through [`shared::put_back_shared`], never to a resting position here.
     ///
-    /// The interruption is stated by this site, as task #585's rule demands (task #645 states
-    /// it here): a handled `SIGINT` answers `EINTR` — no `SA_RESTART` — and the answer is the
-    /// prompt policy and then the read again, so the prompt survives it (bash measures the
-    /// caret, the newline, the trap action and the shell alive — the pin is the pty row whose
-    /// bounded event is that action). Every other errno keeps this site's own report.
+    /// Task #645 asks what a handled `SIGINT` (no `SA_RESTART`, so the machinery promises
+    /// `EINTR`) does to this read, and the measured answer on this host (2026-11-25) is that it
+    /// never answers one: a signal delivered while the prompt waits here leaves the read blocked,
+    /// and the trap runs at the next command boundary (`run.rs`'s existing rule) while the typed
+    /// line survives. `POSIX_COMPATIBILITY.md` records that divergence from bash, which does act
+    /// at the prompt; no row here asserts an interrupted read.
     pub(crate) fn chunk(
         &mut self,
         cell: &ForkCell<ShellState>,
@@ -83,21 +84,14 @@ impl LineReader {
         if !shared.is_empty() {
             return Ok(Some(shared));
         }
-        loop {
-            match sys::IN.read(&mut self.chunk) {
-                Ok(0) => return Ok(None),
-                Ok(n) => {
-                    self.pos = 0;
-                    self.len = n;
-                    let taken = self.chunk.get(..self.len).ok_or(AppError::Never)?;
-                    return Ok(Some(taken.to_vec()));
-                }
-                Err(err) if matches!(err.errno(), sys::errno::EINTR) => {
-                    crate::interrupt::at_prompt(cell)?
-                }
-                Err(err) => return Err(Report::new(err).change_context(AppError::Read)),
-            }
+        let read = self.fill()?;
+        self.pos = 0;
+        self.len = read;
+        if read == 0 {
+            return Ok(None);
         }
+        let taken = self.chunk.get(..self.len).ok_or(AppError::Never)?;
+        Ok(Some(taken.to_vec()))
     }
 
     /// Read from stdin into `buf` up to, not including, the terminating

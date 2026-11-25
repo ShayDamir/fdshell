@@ -10,10 +10,10 @@
 //! 2026-11-25), so `read_line` answers `true` with nothing in the accumulator and the caller prompts
 //! again.
 //!
-//! The other road — a *delivered* signal, whose blocked read answers the interruption — is run by
-//! the site that owns the syscall ([`crate::interrupt::at_prompt`]), the only place the errno is
-//! visible; it is the same three steps less the restore, and it does not end the prompt. Both roads
-//! read the decision from the same place, and the rows here pin the order of this one.
+//! The other road — a *delivered* signal — is not this file's: the blocked prompt read is not
+//! interrupted (measured on this host 2026-11-25), so the handler only flags and the action runs at
+//! the next command boundary, the typed line surviving. `POSIX_COMPATIBILITY.md` records that
+//! divergence from bash; the rows here pin the order of the road that does exist.
 
 use error_stack::Report;
 
