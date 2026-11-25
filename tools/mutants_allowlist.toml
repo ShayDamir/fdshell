@@ -91,16 +91,6 @@ input, at every step of the loop."""
 # beside it is no longer equivalent-unkillable: #647 pins it with a direct probe of
 # `action_for`, so its entry retires here (rule 2's probe, CATCHING_MUTANTS.md).
 [[allow]]
-file = "safe/fdshell/src/repl/line/editor/map.rs"
-line = 63
-column = 9
-mutant = "delete match arm Key::Char(_) | Key::Byte(_) in action_for"
-reason = """\
-The match's default is `Action::Insert` — readline's documented default for a key \
-nothing is bound to — so deleting the arm that spells the same answer for the two \
-byte-carrying key kinds changes nothing on any input."""
-
-[[allow]]
 file = "safe/fdshell/src/repl/line/editor/redraw/push.rs"
 line = 38
 column = 28
@@ -133,21 +123,8 @@ No test on this branch can observe a difference."""
 # name the rows that pin the behaviour they share.
 
 [[allow]]
-file = "safe/fdshell/src/repl/line/editor/map.rs"
-line = 69
-column = 9
-mutant = "delete match arm Key::Char(_) | Key::Byte(_) in action_for"
-reason = """\
-The arm and the catch-all `_ => Action::Insert` below it answer `Insert` for every \
-key in the arm's range, so deleting the arm cannot change any answer: the keys it \
-names (the decoder's codepoints and byte-fallback bytes) are the very keys the \
-default would catch. The arms that are NOT the default are pinned at the map by \
-`the_map_names_the_keys_the_owner_binds`; the insert path is pinned by the editor's \
-rows. Equivalent on all inputs."""
-
-[[allow]]
 file = "safe/fdshell/src/repl/line/session/tty.rs"
-line = 87
+line = 88
 column = 5
 mutant = "replace poll_now -> Result<usize, Report<AppError>> with Ok(0)"
 reason = """\
@@ -164,7 +141,7 @@ No row at this layer can observe the difference."""
 
 [[allow]]
 file = "safe/fdshell/src/repl/line/session/tty.rs"
-line = 87
+line = 88
 column = 5
 mutant = "replace poll_now -> Result<usize, Report<AppError>> with Ok(1)"
 reason = """\
@@ -174,3 +151,68 @@ reachable through a real pty; both of the policy's answers are pinned \
 in-process at the seam, and on a pty the poll is never asked with data \
 pending. The coverage report measures `poll_now` at 0 hits — the registry, \
 not a load-sensitive row, is the honest home for this coordinate."""
+
+# Task #644's history layer. Each entry is an exact equivalent: the proof names the input
+# that would have to reach a branch where the two spellings answer differently, and there is
+# none. `history::vars::tests::keeps_answers_the_number_the_boundary_needs` and the three
+# golden rows `repl/line/editor/tests.rs` added (the one-entry walk, the walk back down to
+# the bottom slot, the second `Down` past it) are the tests that catch the rest.
+
+[[allow]]
+file = "safe/fdshell/src/history.rs"
+line = 62
+column = 38
+mutant = "replace + with * in record"
+reason = """\
+The value is read nowhere but `shift_boundary(read, before, after)`, and the two spellings \
+can differ only when the list was empty at the record — where `+` gives 1 and `*` gives 0 \
+while `after` is 1 either way, so `before.saturating_sub(after)` is 0 for both and the \
+boundary is left where it was. On a non-empty list the spellings are the same number."""
+
+[[allow]]
+file = "safe/fdshell/src/history/file.rs"
+line = 129
+column = 34
+mutant = "replace + with * in read_all"
+reason = """\
+`O_RDONLY` is 0, so the sum is just `O_CLOEXEC` and the mutant is an open without that flag. \
+`O_CLOEXEC` is only observable across an `exec`, and this open is followed by reads to EOF and \
+a close in the same process — nothing execs between them — so no input can show the \
+difference. The layer's rows pin the read's answers, not its flags."""
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/editor/map.rs"
+line = 75
+column = 9
+mutant = "delete match arm Key::Char(_) | Key::Byte(_) in action_for"
+reason = """\
+The arm and the catch-all `_ => Action::Insert` below it answer `Insert` for every key in \
+the arm's range — the decoder's codepoints and byte-fallback bytes, readline's documented \
+default for a key nothing is bound to (task #641's pass-through rule) — so deleting the arm \
+cannot change any answer. The arms that are NOT the default are pinned at the map by \
+`the_map_names_the_keys_the_owner_binds`; the insert path is pinned by the editor's rows. \
+Equivalent on all inputs (the coordinate has moved here twice before; the proof is unchanged)."""
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/editor/recall.rs"
+line = 79
+column = 52
+mutant = "replace < with <= in Editor::landing"
+reason = """\
+The arm decides only the landing slot, and the one extra index `<=` can produce is `len` \
+itself — one past the list. The policy answers an out-of-range index with the saved line, \
+which is exactly what the bottom slot answers, and the saving happened on the first movement, \
+so every later key gives the same buffer and the same cursor from `None` and from `Some(len)`. \
+The rows that read those two states are `up_from_the_bottom_is_the_newest_entry` and \
+`down_walks_back_to_the_bottom_slot_and_past_it_does_nothing`."""
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/editor/recall.rs"
+line = 79
+column = 48
+mutant = "replace + with * in Editor::landing"
+reason = """\
+The two spellings differ only at `at == 0`, and there only for a one-entry list, where what \
+they differ about is the landing state alone: `None` and `Some(1)` both mean "no entry at \
+index 1", which the policy answers with the saved line, and its `Up` answer from each state is \
+entry 0. No key sequence can tell the two states apart."""
