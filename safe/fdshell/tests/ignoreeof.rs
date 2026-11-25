@@ -236,6 +236,31 @@ fn eof_off_on_terminal_exits() {
     assert_eq!(out.matches(HINT).count(), 0, "stdout: {out:?}");
 }
 
+/// The other half of Ctrl+`D` — the half that is **not** the EOF: with text on the line the key
+/// deletes the unit under the cursor, and here the cursor is past the last unit, so it does nothing
+/// at all — no bell (the editor's bell is off, LESSONS task #642), no glyph on the wire, and no
+/// hint: the option is fdshell's own and the hint belongs to the EOF, which this key did not
+/// produce. The line then runs as typed, and the row ends with the child's own `exit` (measured on
+/// this host 2026-11-25; bash's answer for the same shape is the same no-op plus Enter running
+/// `MARK`, its `bind -p` measuring `\C-d` as plain `delete-char`). The empty-line half — the key
+/// that *is* the EOF, with the hint and the shell alive — is
+/// [`eof_on_terminal_keeps_shell_alive`] above.
+#[test]
+fn ctrl_d_on_a_line_with_text_never_hints() {
+    let (out, code, alive) = run_tty("set -o ignoreeof\nabc\x04\nexit\n", Event::Exit);
+    assert!(!alive, "the row ends with the child's own `exit`: {out:?}");
+    // `exit` with no argument reports the last status, which is the failed `abc` — the row's own
+    // command, not the key: the key left no status of its own.
+    assert_eq!(code, Some(1), "stdout: {out:?}");
+    assert_eq!(
+        out.matches(HINT).count(),
+        0,
+        "the key is not the EOF for a line with text: {out:?}"
+    );
+    assert!(out.contains("abc\r\n"), "the line ran as typed: {out:?}");
+    assert!(out.contains("\"abc\" not found"), "and ran: {out:?}");
+}
+
 #[test]
 fn ignoreeof_defaults_on_when_stdin_is_a_tty() {
     // `script` (util-linux) attaches a pty, so fdshell's stdin is a terminal

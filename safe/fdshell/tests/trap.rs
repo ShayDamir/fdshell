@@ -1,11 +1,14 @@
 #![allow(clippy::unwrap_used)]
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::io::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::str;
+use std::time::{Duration, Instant};
 
 use sys::Pid;
+use sys::poll::{POLLIN, PollFd, poll};
 use sys::signalfd::{SIGINT, SIGTERM, SIGUSR1};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
@@ -384,11 +387,50 @@ fn run_repl(input: &str) -> (String, String, i32) {
     )
 }
 
-/// Spawn the REPL under a pty (`script -qec <bin>`, so `isatty(0)` is true),
-/// write `input`, close the pty's stdin (that does deliver a pty EOF), settle,
-/// and report stdout plus whether the shell was still alive (the shape of
-/// `tests/repl.rs::run_tty` — sleep, `try_wait`, `kill` a live child, drain;
-/// the pty echoes the input, so assertions `contains`, never exact equality).
+/// The event loop's bound and cadence, and the read size — the `tests/repl.rs`
+/// and `tests/ignoreeof.rs` numbers, so the pace behaves the same in all three.
+const SETTLE: Duration = Duration::from_secs(5);
+const POLL_STEP_MS: i32 = 50;
+const CHUNK: usize = 1024;
+
+/// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a poll-guarded
+/// read yields (the shared `tests/repl.rs` helper: readiness means data or EOF, so
+/// the read cannot block, and the fd is std's own pipe — STYLE §5.1).
+fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
+    let Some(pipe) = child.stdout.as_mut() else {
+        return;
+    };
+    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
+    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
+        return;
+    }
+    let mut buf = vec![0u8; CHUNK];
+    let read = pipe.read(&mut buf).unwrap();
+    buf.truncate(read);
+    observed.append(&mut buf);
+}
+
+/// Block until the child has produced **something** — the first prompt landing — or
+/// has exited, so the row's input is written only after the prompt session owns the
+/// terminal and the echo has exactly one producer, the editor (LESSONS: "Test
+/// tty-gated behavior from safe-crate integration tests via `script`"). Bytes read
+/// here belong to the row's stream.
+fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
+    loop {
+        poll_into(child, observed);
+        if !observed.is_empty() || child.try_wait().unwrap().is_some() {
+            return;
+        }
+    }
+}
+
+/// Spawn the REPL under a pty (`script -qec <bin>`, so `isatty(0)` is true), wait for
+/// its first output, write `input`, close the pty's stdin (that does deliver a pty EOF),
+/// wait for the child to exit (bounded by [`SETTLE`], the repo's event shape — the sleep
+/// this harness used to read is what made a row about a **key** load-flaky: the input landed
+/// in the startup mode and a killed `script` loses what its child had written), then `kill` a
+/// live child and drain. Reports stdout — the paced bytes first — and whether the shell was
+/// still alive. The pty echoes the input, so assertions `contains`, never exact equality.
 fn run_tty(input: &str) -> (String, bool) {
     let mut child = Command::new("script")
         .args(["-qec", BIN, "/dev/null"])
@@ -397,6 +439,8 @@ fn run_tty(input: &str) -> (String, bool) {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
     child
         .stdin
         .as_mut()
@@ -404,13 +448,17 @@ fn run_tty(input: &str) -> (String, bool) {
         .write_all(input.as_bytes())
         .unwrap();
     drop(child.stdin.take().unwrap());
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    let deadline = Instant::now() + SETTLE;
+    while Instant::now() < deadline && child.try_wait().unwrap().is_none() {
+        poll_into(&mut child, &mut observed);
+    }
     let alive = child.try_wait().unwrap().is_none();
     if alive {
         let _ = child.kill();
     }
     let output = child.wait_with_output().unwrap();
-    (str::from_utf8(&output.stdout).unwrap().to_string(), alive)
+    observed.extend_from_slice(&output.stdout);
+    (str::from_utf8(&observed).unwrap().to_string(), alive)
 }
 
 /// The `deliver` shape extended to report what the shell printed (the plan's
@@ -689,6 +737,42 @@ fn repl_eof_on_a_tty_runs_the_exit_trap() {
     assert!(
         out.contains("bye"),
         "the trap runs at the EOF exit: {out:?}"
+    );
+}
+
+/// Ctrl+`C` with an action registered for `INT`: the caret and the newline first (the prompt
+/// session's own bytes — raw mode took the kernel's echo, task #643), then the action, then the
+/// prompt back with the buffer abandoned (measured on this host 2026-11-25, bash 5.3.9 answers the
+/// same shape with caret + newline + `hit` + a fresh prompt and survives). The order of the caret
+/// line and the action is deterministic — both are written by the shell, in order — so the pinned
+/// segment is the plan's point: the action lands **between** the newline and the new prompt.
+#[test]
+fn a_trapped_ctrl_c_echoes_the_caret_then_runs_its_action() {
+    let (out, alive) = run_tty("trap 'echo hit' INT\necho MARK\x03\nexit\n");
+    assert!(!alive, "the row ends with `exit`: {out:?}");
+    assert!(
+        out.contains("^C\r\nhit\r\n"),
+        "the caret line, then the action, in that order: {out:?}"
+    );
+    assert!(
+        !out.contains("\r\nMARK\r\n"),
+        "the interrupted buffer is abandoned, `MARK` never runs: {out:?}"
+    );
+}
+
+/// Ctrl+`C` with `trap '' INT`: the answer is silence — no caret, no newline for the key — and the
+/// line **continues**: `abc` + Ctrl+`C` + `def` is one line, and it runs as `abcdef` (bash measures
+/// exactly this, 2026-11-25, and `$?` is left alone — the `Silent` decision is pinned in-process by
+/// `safe/fdshell/src/interrupt/tests.rs`). The pty echoes the line as one unit, which is the pin
+/// that the key added nothing to the buffer and consumed nothing from it.
+#[test]
+fn an_ignored_ctrl_c_adds_nothing_and_the_line_continues() {
+    let (out, alive) = run_tty("trap '' INT\nabc\x03def\nexit\n");
+    assert!(!alive, "the row ends with `exit`: {out:?}");
+    assert!(!out.contains("^C"), "silence is no byte at all: {out:?}");
+    assert!(
+        out.contains("abcdef\r\n"),
+        "the line continued and ran as one line: {out:?}"
     );
 }
 

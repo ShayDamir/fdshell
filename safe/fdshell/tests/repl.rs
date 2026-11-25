@@ -2377,3 +2377,114 @@ fn the_echo_is_the_editors_on_a_tty() {
         "the trailing prompt line, pinned on its own: {tty:?}"
     );
 }
+
+// ---- the key policy: Ctrl+D, Ctrl+C, Ctrl+L (task #645) ------------------------------
+
+/// Ctrl+`C` at an empty prompt with no trap registered: the caret and the newline are
+/// fdshell's **own** bytes (the prompt session's raw mode took the kernel's echo — LESSONS
+/// "A prompt session owns raw mode, the echo and the poll — every exit restores (task #643)"),
+/// the prompt comes back with an empty buffer, nothing typed runs, and `$?` is 128+`SIGINT`.
+/// Measured on this host 2026-11-25 against bash 5.3.9, which answers this shape byte for byte;
+/// bash's `bind -p` does not list `C-c` at all — readline handles the key itself — which is why
+/// fdshell's binding lives on the byte value in the map. The decision itself (the trap table's
+/// answer) is pinned in-process in `safe/fdshell/src/interrupt/tests.rs`.
+#[test]
+fn ctrl_c_at_an_empty_prompt_is_the_shells_answer() {
+    let (tty, code, _) = run_tty("\x03echo $?\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(
+        tty.contains(&format!("{PROMPT}^C\r\n{PROMPT}echo $?\r\n130\r\n")),
+        "the caret, the fresh prompt, and the number bash measures: {tty:?}"
+    );
+}
+
+/// Ctrl+`C` with text on the line: the caret lands on the interrupted line, the buffer is
+/// **abandoned** — `MARK` is echoed but never runs — and the prompt comes back empty (bash's
+/// measured answer, 2026-11-25, the same shape). Only the row's own `exit` runs after that.
+#[test]
+fn ctrl_c_mid_line_abandons_the_buffer() {
+    let (tty, code, _) = run_tty("echo MARK\x03exit\n", Event::Exit);
+    // The row's own `exit` reports the number the interrupt set — 128+`SIGINT` — so the exit code
+    // is the strike's answer reaching `$?` (bash's measured row for this shape says 130, and the
+    // row ends on the shell's own exit: the plan's "no exact stdout, and nothing past the event").
+    assert_eq!(code, Some(130), "pty: {tty:?}");
+    assert!(
+        tty.contains(&format!("{PROMPT}echo MARK^C\r\n{PROMPT}exit\r\n")),
+        "the caret on the interrupted line, an empty prompt, and nothing of the buffer runs: {tty:?}"
+    );
+}
+
+/// Ctrl+`L` clears and redraws: this box's terminfo `clear` answers `\E[H\E[2J` (both bytes
+/// ANSI-standard, so they are in the editor's hardcoded set — LESSONS "The editor hardcodes its
+/// byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)"),
+/// then the full repaint: prompt, the whole buffer, the cursor's movement. Measured 2026-11-25;
+/// bash's stream for the same typing is `p> abc` + the clear + its repaint, the same layout, and
+/// the line still runs afterwards (its `MARK` is the last thing the row sees before `exit`).
+#[test]
+fn ctrl_l_clears_and_repaints_the_prompt_and_buffer() {
+    let (tty, code, _) = run_tty("echo MARK\x0c\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(
+        tty.contains(&format!(
+            "{PROMPT}echo MARK\x1b[H\x1b[2J\r{PROMPT}echo MARK\r\nMARK\r\n{PROMPT}exit\r\n"
+        )),
+        "the clear, the repaint of prompt and buffer, then the line runs: {tty:?}"
+    );
+}
+
+/// Ctrl+`D` is `delete-char-or-eof`, and the pty rows pin both halves the editor's own golden
+/// rows only half-state: with the cursor **on** a unit, that unit is gone and Enter runs what is
+/// left (fdshell reprints the edited line — `\b`×10 home, the tail, the erase-to-EOL — and
+/// `cho` is what the shell then fails to resolve), and at the **end** of a line with text the key
+/// is a silent no-op: the cursor is past the last unit, nothing is deleted, no bell, and the line
+/// runs with `MARK` intact. Measured 2026-11-25; bash gets there with `\x1b[1P`/its own reprint,
+/// so the layout matches and the bytes are fdshell's (the layout-oracle LESSONS entry above). The
+/// empty-line half — the key that is the session's EOF — stays #643's, pinned by
+/// `termios_is_the_baseline_after_an_eof_with_ignoreeof` and `tests/ignoreeof.rs`.
+#[test]
+fn ctrl_d_deletes_the_unit_under_the_cursor_and_nothing_at_the_end() {
+    let (tty, code, _) = run_tty("echo a b c\x01\x04\necho MARK\x04\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(
+        tty.contains(&format!(
+            "{PROMPT}echo a b c{}cho a b c\x1b[K{}\r\n",
+            "\x08".repeat(10),
+            "\x08".repeat(9)
+        )),
+        "the cursor moved home, the unit under it is gone, the tail was reprinted: {tty:?}"
+    );
+    assert!(
+        tty.contains("\"cho\" not found"),
+        "what runs is the edited text: {tty:?}"
+    );
+    assert!(
+        tty.contains(&format!("{PROMPT}echo MARK\r\nMARK\r\n{PROMPT}exit\r\n")),
+        "at the end of a line with text the key adds nothing and the line runs: {tty:?}"
+    );
+}
+
+/// A `SIGINT` **delivered** to the shell while it waits at the prompt — not the byte, a `kill` —
+/// reaches the handler and stops there: the handler flags, and the action runs at the next command
+/// boundary (`run.rs`'s existing rule), so no caret is echoed for the signal and the typed line
+/// survives. The shell survives too, which is the half POSIX requires; bash answers at the prompt
+/// with a caret, a newline, the action and the job's `Done` notice, and that difference is the
+/// divergence recorded in `POSIX_COMPATIBILITY.md`. The order of the two lines is not pinned —
+/// which boundary runs the action depends on when the child lands — only that both happen and the
+/// shell is still reading in between. Measured 2026-11-25.
+#[test]
+fn a_delivered_signal_runs_the_action_at_a_boundary_and_leaves_the_shell_alive() {
+    let (tty, code, _) = run_tty(
+        "trap 'echo hit' INT\nsh -c 'sleep 0.5; kill -INT $PPID' &\nsleep 1\necho after\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(tty.contains("hit\r\n"), "the action ran: {tty:?}");
+    assert!(
+        tty.contains("\r\nafter\r\n"),
+        "the typed line survived the signal: {tty:?}"
+    );
+    assert!(
+        !tty.contains("^C"),
+        "the prompt echoed nothing for a signal it was not told to echo for: {tty:?}"
+    );
+}
