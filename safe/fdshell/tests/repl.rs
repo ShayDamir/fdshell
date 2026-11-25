@@ -2384,7 +2384,8 @@ fn the_echo_is_the_editors_on_a_tty() {
 /// fdshell's **own** bytes (the prompt session's raw mode took the kernel's echo — LESSONS
 /// "A prompt session owns raw mode, the echo and the poll — every exit restores (task #643)"),
 /// the prompt comes back with an empty buffer, nothing typed runs, and `$?` is 128+`SIGINT`.
-/// Measured on this host 2026-11-25 against bash 5.3.9, which answers this shape byte for byte;
+/// Measured on this host 2026-11-25 against bash 5.3.9, which answers this shape the same way —
+/// the caret, the newline, the fresh empty prompt, the 130 — only its own prompt string differs;
 /// bash's `bind -p` does not list `C-c` at all — readline handles the key itself — which is why
 /// fdshell's binding lives on the byte value in the map. The decision itself (the trap table's
 /// answer) is pinned in-process in `safe/fdshell/src/interrupt/tests.rs`.
@@ -2418,8 +2419,8 @@ fn ctrl_c_mid_line_abandons_the_buffer() {
 /// ANSI-standard, so they are in the editor's hardcoded set — LESSONS "The editor hardcodes its
 /// byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)"),
 /// then the full repaint: prompt, the whole buffer, the cursor's movement. Measured 2026-11-25;
-/// bash's stream for the same typing is `p> abc` + the clear + its repaint, the same layout, and
-/// the line still runs afterwards (its `MARK` is the last thing the row sees before `exit`).
+/// bash's stream for the same typing is its own prompt, the clear and its own repaint — the same
+/// layout, the bytes its optimizer's — and the line still runs afterwards.
 #[test]
 fn ctrl_l_clears_and_repaints_the_prompt_and_buffer() {
     let (tty, code, _) = run_tty("echo MARK\x0c\nexit\n", Event::Exit);

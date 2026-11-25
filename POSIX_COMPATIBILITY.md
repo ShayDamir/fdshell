@@ -897,6 +897,34 @@ interrupted by the signal — no `SA_RESTART`, so it answers `EINTR` — and the
 resumes and ends at the closed stdin, task #581), and the `wait` arm that runs the action
 twice, `the_wait_boundary_runs_the_pending_action`.
 
+## An interactive interrupt answers the key it is given
+
+An interactive shell installs its own `SIGINT` handler, and so does fdshell — on the interactive
+path only, because a `-c` shell keeps the kernel's own action (the `-c` rows in `tests/trap.rs` are
+that half, and the startup `seeded_ignored_on_entry` read still happens before any of this). The rule
+is the existing one — the handler flags, the table decides, the deferred executor is the only runner —
+and what the table decides is what the shell does with the **typed** Ctrl+`C`: the ignore form is
+silence, no caret and no newline for the key and the line continues, and the default or an action is
+the caret, a newline, the action and `$?` 130, with the buffer abandoned and the prompt redrawn empty.
+Measured against bash 5.3.9 on this host 2026-11-25, and for the key the two shells answer the same
+shape.
+
+The **delivered** signal is where they part ways. Bash answers a `kill -INT` that lands while it waits
+at the prompt with a caret, a newline, the trap action, the job's `Done` notice and the prompt back,
+and it survives. fdshell's blocked prompt read did not answer the interruption — measured on this host
+2026-11-25 with a probe at the read site, no `EINTR` arrived — so the handler only flags and the
+action runs at the next **command boundary**, while the typed line survives and the shell survives with it.
+Survival is the half POSIX actually asks about, and it holds; the missing half is the immediate answer
+at the prompt, and it stays open because the process-group work (story #18) is the layer that would
+put a child's signal where the prompt could act on it.
+
+Pinned in `safe/fdshell/tests/repl.rs`: `ctrl_c_at_an_empty_prompt_is_the_shells_answer`,
+`ctrl_c_mid_line_abandons_the_buffer` and
+`a_delivered_signal_runs_the_action_at_a_boundary_and_leaves_the_shell_alive`; in
+`safe/fdshell/tests/trap.rs`: `a_trapped_ctrl_c_echoes_the_caret_then_runs_its_action` and
+`an_ignored_ctrl_c_adds_nothing_and_the_line_continues`; and the decision as data in
+`safe/fdshell/src/interrupt/tests.rs`.
+
 ## `COLUMNS` and `LINES` reach a child's environment
 
 POSIX gives the two names no rule at all, and bash 5.3.9 on this box (measured

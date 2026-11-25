@@ -71,11 +71,11 @@ impl LineReader {
     /// through [`shared::put_back_shared`], never to a resting position here.
     ///
     /// Task #645 asks what a handled `SIGINT` (no `SA_RESTART`, so the machinery promises
-    /// `EINTR`) does to this read, and the measured answer on this host (2026-11-25) is that it
-    /// never answers one: a signal delivered while the prompt waits here leaves the read blocked,
-    /// and the trap runs at the next command boundary (`run.rs`'s existing rule) while the typed
-    /// line survives. `POSIX_COMPATIBILITY.md` records that divergence from bash, which does act
-    /// at the prompt; no row here asserts an interrupted read.
+    /// `EINTR`) does to this read, and the measured answer on this host (2026-11-25) is that it does
+    /// not answer one here: a signal delivered while the prompt waits left the read blocked, and the
+    /// trap ran at the next command boundary (`run.rs`'s existing rule) while the typed line survived.
+    /// `POSIX_COMPATIBILITY.md` records that divergence from bash, which does act at the prompt, and
+    /// no row here asserts an interrupted read.
     pub(crate) fn chunk(
         &mut self,
         cell: &ForkCell<ShellState>,

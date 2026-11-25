@@ -12485,7 +12485,10 @@ each one every ANSI terminal understands, `TERM=dumb` and the Linux console incl
 **Insert-char and delete-char are deliberately absent** — the pair a dumb terminal may
 lack — so there is one algorithm for every edit (move to the first changed column,
 reprint the tail, erase what the tail left, move to the cursor), and it has no cost
-optimizer: a single column is the same shape as a hundred. That is why the golden rows
+optimizer: a single column is the same shape as a hundred. The **clear** joined the set in
+task #645 — `\x1b[H\x1b[2J` is this box's terminfo `clear` and both primitives are
+ANSI-standard, so a dumb terminal understands them exactly as it understands the five — and
+Ctrl+`L` is the first key the map bound on a byte value. That is why the golden rows
 pin **fdshell's** stream and bash 5.3.9 on a real pty (2026-11-24) is the *layout*
 oracle only — where the cursor lands and where the line wraps. Where the two streams
 differ it is bash's `ESC[1@` or its `\r`-optimizer, never a disagreement about the
@@ -12524,7 +12527,9 @@ Pins: `safe/fdshell/src/repl/line/editor/tests.rs::the_move_keys_emit_only_the_m
 `safe/fdshell/src/repl/line/editor/tests.rs::a_zero_width_esc_unit_is_the_agreement_between_the_two_layers`,
 `safe/fdshell/src/repl/line/editor/tests.rs::the_ring_holds_the_measured_ten_slots_and_drops_the_oldest`,
 `safe/fdshell/src/repl/line/editor/tests.rs::consecutive_kills_accumulate_newest_first_measured`,
-`safe/fdshell/src/repl/line/editor/tests.rs::a_movement_between_kills_starts_a_new_slot_measured`.
+`safe/fdshell/src/repl/line/editor/tests.rs::a_movement_between_kills_starts_a_new_slot_measured`,
+`safe/fdshell/src/repl/line/editor/tests.rs::ctrl_l_clears_and_repaints_the_line`,
+`safe/fdshell/src/repl/line/editor/tests.rs::ctrl_l_with_the_cursor_mid_line_repaints_and_returns_to_it`.
 
 ## A prompt session owns raw mode, the echo and the poll — every exit restores (task #643)
 
@@ -12545,6 +12550,10 @@ layout oracle (task #642)"). Three consequences, each pinned:
   EOF from it; the byte is ordinary data, and the map binds it for the **empty** line alone —
   the editor decides the emptiness, the session decides the EOF. A key the map leaves unbound
   does nothing, and a line with text on it stays the caller's.
+- **A bound key can end a prompt from the `finish()` moment** (task #645): the arms #643 left
+  waiting at the poll and at the end of input now have their owner, and a key decided at its own
+  push is the one that reaches them. The interrupt's caret and newline are the session's own bytes,
+  written while raw mode still owns the screen, and the policy runs **after** the restore.
 
 Two harness facts follow, and both bit during this task: closing the harness's stdin delivers
 a driver EOF only while the pty is canonical (a raw reader is never woken by the close), and
@@ -12557,6 +12566,8 @@ it sees land (the event, never a sleep). Pins:
 `safe/fdshell/src/repl/line/session/tests.rs::ctrl_d_on_an_empty_line_is_the_sessions_eof`,
 `safe/fdshell/src/repl/line/session/tests.rs::ctrl_d_on_a_line_with_text_is_still_a_noop`,
 `safe/fdshell/src/repl/line/editor/tests.rs::ctrl_d_on_an_empty_line_is_the_callers_eof`,
+`safe/fdshell/src/repl/line/session/tests.rs::ctrl_c_ends_the_prompt_when_the_policy_answers_struck`,
+`safe/fdshell/src/repl/line/session/tests.rs::a_bound_key_after_a_pending_lead_ends_the_prompt`,
 `safe/fdshell/tests/repl.rs::the_echo_is_the_editors_on_a_tty`,
 `safe/fdshell/tests/repl.rs::termios_is_the_baseline_after_a_line_that_runs_a_child`,
 `safe/fdshell/tests/repl.rs::termios_is_the_baseline_when_the_session_execs`,
@@ -12611,3 +12622,35 @@ shell dies before its write. The fix is the event itself: end such a row by the 
 own exit, and keep the pty's input open until then, so nothing external kills the shell
 mid-write (`safe/fdshell/tests/history.rs::run_tty`,
 `safe/fdshell/tests/history.rs::end_of_input_writes_the_list_at_the_end`).
+
+## The map binds a key on its byte value; the trap table decides what Ctrl+C means (task #645)
+
+bash's `bind -p` has **no** `C-c` entry at all — readline answers the interrupt key itself —
+which is why fdshell's binding lives on the byte value in the map, and why the map's answer there
+is only a **flag**: the editor is a pure state machine and owns no policy. The decision is the
+**trap table's**, read as data, and the table answers three ways — the ignore form is silence (no
+caret, no newline for the key, and the line continues), the default and an action are a strike
+(caret, newline, the action, `$?` 128+`SIGINT`), with the buffer abandoned and a fresh empty prompt
+measured on this host 2026-11-25. The caret is the **shell's** echo because raw mode took the
+kernel's, the newline is the session's own byte, and the trap runs at the prompt's safe point
+**after** the restore — never a forked child inside raw mode. The self-`kill` inside the strike is
+not decoration: it is the one mechanism the sigaction machinery documents (LESSONS: "The deferred
+trap executor is the only runner; handlers flag, tables store"), and the answer under an ignore is a
+raise the kernel discards, which is exactly why `$?` survives it. A **delivered** signal is where
+the shells part ways: the blocked prompt read did not answer the interruption in the measured shape
+(measured 2026-11-25, with the disposition installed, and no code pretends it does), so the handler
+only flags and the action waits for the next command boundary while the typed line survives —
+`POSIX_COMPATIBILITY.md` owns that wording.
+
+Pins: `safe/fdshell/src/interrupt/tests.rs::the_table_answers_for_int_and_the_answer_is_the_decision`,
+`safe/fdshell/src/interrupt/tests.rs::the_struck_answer_sets_the_number_bash_measures`,
+`safe/fdshell/src/interrupt/tests.rs::the_raise_goes_through_the_handler`,
+`safe/fdshell/src/repl/line/editor/tests.rs::ctrl_c_is_the_sessions_answer_not_the_editors`,
+`safe/fdshell/src/repl/line/editor/tests.rs::the_map_names_the_keys_its_owners_bind`,
+`safe/fdshell/src/repl/line/session/tests.rs::ctrl_c_ends_the_prompt_when_the_policy_answers_struck`,
+`safe/fdshell/src/repl/line/session/tests.rs::ctrl_c_is_silent_when_the_policy_answers_silence`,
+`safe/fdshell/tests/repl.rs::ctrl_c_at_an_empty_prompt_is_the_shells_answer`,
+`safe/fdshell/tests/repl.rs::ctrl_c_mid_line_abandons_the_buffer`,
+`safe/fdshell/tests/repl.rs::a_delivered_signal_runs_the_action_at_a_boundary_and_leaves_the_shell_alive`,
+`safe/fdshell/tests/trap.rs::a_trapped_ctrl_c_echoes_the_caret_then_runs_its_action`,
+`safe/fdshell/tests/trap.rs::an_ignored_ctrl_c_adds_nothing_and_the_line_continues`.

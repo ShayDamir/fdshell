@@ -2302,14 +2302,52 @@ time** so the putback stays bytes; the poll is asked only when the decoder still
 undecided ones, and what it answers decides whether the feed continues or `finish()` speaks
 (`src/repl/line/session/tests.rs::a_lone_escape_is_decided_when_the_poll_says_nothing_is_ready`,
 `src/repl/line/session/tests.rs::an_unterminated_escape_waits_for_the_next_read`). The signal
-and flow-control keys are ordinary keys now that the driver no longer consumes them: Ctrl+`C`,
-Ctrl+`S` and Ctrl+`Q` reach the map's default — they are insert keys — Ctrl+`L` is `Unbound`
-until its owner binds it, and Ctrl+`D` is the one binding this task adds, for the **empty**
-line alone: the editor decides the emptiness, the session decides the EOF, and a line with
-text on it is still the caller's (`src/repl/line/editor/tests.rs::ctrl_d_on_an_empty_line_is_the_callers_eof`,
-`src/repl/line/session/tests.rs::ctrl_d_on_a_line_with_text_is_still_a_noop`). No session runs
-at a `read -p` prompt — nothing there takes raw mode — so the terminal `read -p` hands back is
-the terminal it found (`tests/read.rs::a_read_p_prompt_leaves_the_tty_cooked`).
+and flow-control keys are ordinary keys now that the driver no longer consumes them, and three
+of them are bound on their byte value, because bash binds them there too — its `bind -p` does not
+list `C-c` at all, readline answers that key itself. Ctrl+`D` is `delete-char-or-eof`: the
+**empty** line's EOF half came with #643 and has not moved (the editor decides the emptiness, the
+session decides the EOF), and the other half deletes the unit under the cursor — while at the end
+of a line with text there is nothing under it, so the key is silent, the editor's bell being off,
+and the line runs
+(`src/repl/line/editor/tests.rs::ctrl_d_on_an_empty_line_is_the_callers_eof`,
+`src/repl/line/editor/tests.rs::ctrl_d_on_a_line_with_text_is_still_a_noop`,
+`src/repl/line/editor/tests.rs::ctrl_d_deletes_the_unit_under_the_cursor`,
+`tests/repl.rs::ctrl_d_deletes_the_unit_under_the_cursor_and_nothing_at_the_end`). Ctrl+`L` clears
+with this box's terminfo `clear` — `\E[H\E[2J`, both ANSI-standard, so members of the hardcoded
+set — and repaints the prompt, the buffer and the cursor
+(`src/repl/line/editor/tests.rs::ctrl_l_clears_and_repaints_the_line`,
+`src/repl/line/editor/tests.rs::ctrl_l_with_the_cursor_mid_line_repaints_and_returns_to_it`,
+`tests/repl.rs::ctrl_l_clears_and_repaints_the_prompt_and_buffer`). Ctrl+`C` is the one key whose
+answer the editor does not own: it answers a **flag**
+(`src/repl/line/editor/tests.rs::ctrl_c_is_the_sessions_answer_not_the_editors`) and the **trap
+table** decides — the ignore form is silence and the line continues, the default and an action are
+the caret, the newline, the action and `$?` 130, with the buffer abandoned — measured against bash
+5.3.9 on this host 2026-11-25. The decision is pinned in-process
+(`src/interrupt/tests.rs::the_table_answers_for_int_and_the_answer_is_the_decision`,
+`src/interrupt/tests.rs::the_struck_answer_sets_the_number_bash_measures`,
+`src/interrupt/tests.rs::the_raise_goes_through_the_handler`), the order at the session
+(`src/repl/line/session/tests.rs::ctrl_c_ends_the_prompt_when_the_policy_answers_struck`,
+`src/repl/line/session/tests.rs::ctrl_c_is_silent_when_the_policy_answers_silence`,
+`src/repl/line/session/tests.rs::ctrl_l_bytes_reach_the_wire_through_the_write_seam`), and the
+whole shape on a real pty
+(`tests/repl.rs::ctrl_c_at_an_empty_prompt_is_the_shells_answer`,
+`tests/trap.rs::a_trapped_ctrl_c_echoes_the_caret_then_runs_its_action`,
+`tests/trap.rs::an_ignored_ctrl_c_adds_nothing_and_the_line_continues`). The caret and the newline
+are the session's own bytes, written while raw mode still owns the screen, and the trap runs
+**after** the restore: no forked child may inherit raw mode. Ctrl+`S` and Ctrl+`Q` stay at the
+map's insert default — flow control is off in raw mode, so those two bytes are only ever keys —
+and the binding table is pinned as a set
+(`src/repl/line/editor/tests.rs::the_map_names_the_keys_its_owners_bind`).
+
+What this layer does **not** do is put children in their own process group; that is story #18, and
+so a Ctrl+`C` during a child's run reaches only the shell, which flags the signal and runs the trap
+at the safe point. A `SIGINT` **delivered** while the shell waits at the prompt is where fdshell
+and bash part ways: the blocked read is not interrupted (measured 2026-11-25), the handler only
+flags, and the action runs at the next command boundary while the typed line survives — recorded in
+`POSIX_COMPATIBILITY.md`, and no row here asserts child-side signal delivery.
+
+No session runs at a `read -p` prompt — nothing there takes raw mode — so the terminal `read -p`
+hands back is the terminal it found (`tests/read.rs::a_read_p_prompt_leaves_the_tty_cooked`).
 
 The editor core (task #642) is a **pure state machine — keys in, bytes out**: the
 buffer is the decoder's own key-units and the cursor is a **unit index**, so a
