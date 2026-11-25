@@ -12571,6 +12571,7 @@ it sees land (the event, never a sleep). Pins:
 `safe/fdshell/tests/repl.rs::the_echo_is_the_editors_on_a_tty`,
 `safe/fdshell/tests/repl.rs::termios_is_the_baseline_after_a_line_that_runs_a_child`,
 `safe/fdshell/tests/repl.rs::termios_is_the_baseline_when_the_session_execs`,
+`safe/fdshell/tests/repl.rs::the_snapshot_is_the_baseline_after_a_ctrl_c_strike`,
 `safe/fdshell/tests/repl.rs::an_edited_line_runs_the_edited_text`,
 `safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`.
 
@@ -12654,3 +12655,35 @@ Pins: `safe/fdshell/src/interrupt/tests.rs::the_table_answers_for_int_and_the_an
 `safe/fdshell/tests/repl.rs::a_delivered_signal_runs_the_action_at_a_boundary_and_leaves_the_shell_alive`,
 `safe/fdshell/tests/trap.rs::a_trapped_ctrl_c_echoes_the_caret_then_runs_its_action`,
 `safe/fdshell/tests/trap.rs::an_ignored_ctrl_c_adds_nothing_and_the_line_continues`.
+
+## A pty golden row pins only what the row itself caused (task #648)
+
+A golden pty row asserts one `contains` on a segment that starts at a prompt its **own**
+settings produced. The harness paces its write at the first prompt (LESSONS: "Test tty-gated
+behavior from safe-crate integration tests via `script`"), so that prompt — and the echo of the
+row's own `stty rows/cols` line — sit at the seed layout, which is host state and never a
+baseline. The row's own size takes effect at the **next** prompt: the layout width is read per
+prompt at the session's seam (`src/repl/line/session/tty.rs`) while the `COLUMNS`/`LINES` cache
+refreshes at the command boundary (`src/winsize.rs`), so a resize is visible from the next
+prompt on. The row pins the wire, not which of the two sites answered.
+
+Inside the segment the **counts** are the pins, because they are arithmetic over the row's own
+prompt and the row's own width: the run of rights is the prompt's display width, a row move
+exists only if the line wraps at that width, and the erase walk covers every row the old display
+filled — the pending-wrap position counts as a row, so a line of exactly two widths erases
+three. Single-byte keys only (an escape-sequence key is safe only where the whole input lands
+in one read), and the row ends with `exit`, so the exit is the event.
+
+bash 5.3.9 stays the layout oracle, and its agreement has a measured edge: where a prompt's
+style sits **inside** a `\[…\]` region the two shells land the cursor on the same column
+(measured 2026-11-25), and where the prompt is plain text they walk the same rows; but a prompt
+escape **outside** the region is where the width rules part — bash counts the source characters
+of `\e[0m` (measured: `X\e[0m` puts bash's cursor at column 5 and fdshell's at 1, a
+region-only prompt puts both at 1), which is the rule fdshell's width module already pins
+(LESSONS: "The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)").
+So a golden row states what bash measures for the same layout, and pins fdshell's own counts.
+
+Pins: `safe/fdshell/tests/repl.rs::a_styled_prompt_an_edit_and_the_cursor_are_one_golden_stream`,
+`safe/fdshell/tests/repl.rs::a_non_printing_region_costs_no_columns_in_the_drawn_stream`,
+`safe/fdshell/tests/repl.rs::ctrl_l_at_a_row_set_width_repaints_the_wrapped_line`,
+`safe/fdshell/tests/winsize.rs::the_line_rewraps_at_the_width_the_row_set`.
