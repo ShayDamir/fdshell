@@ -12529,8 +12529,9 @@ Pins: `safe/fdshell/src/repl/line/editor/tests.rs::the_move_keys_emit_only_the_m
 ## A prompt session owns raw mode, the echo and the poll — every exit restores (task #643)
 
 On a terminal the REPL's read is a **session**, and the session holds raw mode for the
-length of one prompt: `VMIN=1`/`VTIME=0`, no `ISIG`/`ICANON`/`IEXTEN`/`IXON`/`ECHO`, and
-`OPOST`/`ONLCR` deliberately untouched (the editor's primitives are measured bytes, LESSONS:
+length of one prompt: `VMIN=1`/`VTIME=0`, no `ISIG`/`ICANON`/`IXON`/`ECHO`, and
+`OPOST`/`ONLCR`/`IEXTEN` deliberately untouched — `Ctrl+V` stays the driver's `VLNEXT` quote
+(the editor's primitives are measured bytes, LESSONS:
 "The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the
 layout oracle (task #642)"). Three consequences, each pinned:
 
@@ -12562,9 +12563,9 @@ it sees land (the event, never a sleep). Pins:
 `safe/fdshell/tests/repl.rs::an_edited_line_runs_the_edited_text`,
 `safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`.
 
-## The prompt session feeds whole reads to the decoder, so the putback stays bytes (task #643)
+## The prompt session feeds the decoder one byte at a time, so the putback stays bytes (task #643)
 
-The session hands the key decoder **one push per read**, and what the decoder has not decided
+The session hands the key decoder **one push per byte**, and what the decoder has not decided
 at a yield point goes back to the shared buffer. That is the join rule of task #630 (rule two)
 read literally: the putback is measured in *bytes*, so it must be the decoder's own pending
 bytes and never a key's payload — a key is a decision, and a decision cannot be re-input. The

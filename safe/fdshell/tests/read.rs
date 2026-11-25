@@ -525,9 +525,9 @@ fn prompt_is_drawn_when_stdin_is_a_tty() {
     );
 }
 
-/// Task #643: the prompt session owns raw mode for the length of one prompt and restores
-/// the terminal before the line is handed on, so the tty a `read -p` hands back to its
-/// caller is the tty it found — measured 2026-11-24, the `stty -g` string printed before
+/// Task #643: no session runs at a `read -p` prompt — nothing on this path takes raw
+/// mode — so the tty that `read -p` hands back to its caller is the tty it found —
+/// measured 2026-11-24, the `stty -g` string printed before
 /// the prompt is the same string printed after the read. `stty -g` is coreutils' own
 /// snapshot form and is pinned as a delta against itself, never as an absolute flag number
 /// (LESSONS: "A pty's termios baseline is host state, so pins are deltas against a

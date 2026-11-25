@@ -2281,13 +2281,17 @@ the stdin buffer the line reader and the `read` builtin share
 `src/repl/line/keys/tests.rs::nothing_rests_in_the_decoder_at_a_yield_point`).
 
 The prompt session (task #643) is what the REPL's read path is on a terminal. It enters raw
-mode at the **start of one prompt** — `VMIN=1`/`VTIME=0`, no `ISIG`/`ICANON`/`IEXTEN`/`IXON`,
-no `ECHO`, `OPOST`/`ONLCR` left alone — and restores the terminal **before the line is handed
+mode at the **start of one prompt** — `VMIN=1`/`VTIME=0`, no `ISIG`/`ICANON`/`IXON`,
+no `ECHO`, `OPOST`/`ONLCR`/`IEXTEN` left alone (`IEXTEN` keeps Ctrl+`V` working as the
+driver's `VLNEXT` quote) — and restores the terminal **before the line is handed
 on**, on every exit: the accept, the end of input, a degraded termios read, a failed restore,
 and the `exec` line that replaces the shell
 (`tests/repl.rs::termios_is_the_baseline_after_a_line_that_runs_a_child`,
 `tests/repl.rs::termios_is_the_baseline_when_the_session_execs`,
-`src/repl/line/session/tests.rs::the_restore_happens_on_every_exit`). From the first key the
+`src/repl/line/session/tests.rs::the_restore_happens_on_every_exit`). Everything the prompt
+layer forks — a command substitution in `PS1`, and `PROMPT_COMMAND` once epic #199 binds its
+seam — runs before raw mode is entered, so no forked child inherits it; if a hook ever moves
+inside the session it must restore first. From the first key the
 **editor owns the echo** — the kernel's is off — and the accept's newline is the session's own
 byte, rendered as CRLF by the terminal's `ONLCR`
 (`src/repl/line/session/tests.rs::the_accept_newline_is_the_sessions`,
@@ -2301,9 +2305,9 @@ Ctrl+`S` and Ctrl+`Q` reach the map's default — they are insert keys — Ctrl+
 until its owner binds it, and Ctrl+`D` is the one binding this task adds, for the **empty**
 line alone: the editor decides the emptiness, the session decides the EOF, and a line with
 text on it is still the caller's (`src/repl/line/editor/tests.rs::ctrl_d_on_an_empty_line_is_the_callers_eof`,
-`src/repl/line/session/tests.rs::ctrl_d_on_a_line_with_text_is_still_a_noop`). A `read -p`
-prompt is the same session's, so it hands back the terminal exactly as it found it
-(`tests/read.rs::a_read_p_prompt_leaves_the_tty_cooked`).
+`src/repl/line/session/tests.rs::ctrl_d_on_a_line_with_text_is_still_a_noop`). No session runs
+at a `read -p` prompt — nothing there takes raw mode — so the terminal `read -p` hands back is
+the terminal it found (`tests/read.rs::a_read_p_prompt_leaves_the_tty_cooked`).
 
 The editor core (task #642) is a **pure state machine — keys in, bytes out**: the
 buffer is the decoder's own key-units and the cursor is a **unit index**, so a
