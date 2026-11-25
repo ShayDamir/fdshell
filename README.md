@@ -2535,6 +2535,21 @@ With `--passcred` (sender) and `--cred CRED` (receiver), `recvmsg` also
 reports the peer's identity as `PID:UID:GID`. On EOF (the peer closed),
 `recvmsg` leaves `VAR` empty and exits 1.
 
+## Randomness
+
+The `sys` layer's entropy source is the `getrandom(2)` system call: it fills a
+buffer the caller supplies and creates no file descriptor. The flag argument is
+passed to the kernel as it is — flag `0` draws from the urandom source and may
+block until the entropy pool has been initialised, `GRND_NONBLOCK` answers
+`EAGAIN` instead of blocking, and an unknown flag answers `EINVAL`. A read of
+256 bytes or less from an initialised source always comes back full and is never
+interrupted by a signal, which is what the 16-character session key (the
+prompt-decorator runtime's starship `session` key) relies on; bigger reads can
+come back short, so the wrapper returns the number of bytes the kernel wrote.
+
+No shell surface consumes it yet: the `$RANDOM` work of epic #199 will be the
+first consumer, seeding the per-session key through this wrapper.
+
 ## Security
 
 Descriptors received from subprocesses are accepted with the
