@@ -822,15 +822,101 @@ fn the_word_ends_at_the_cursor_and_the_tail_stays_measured() {
     );
 }
 
+// The three keys task #645 binds on their byte values. bash 5.3.9 on this host
+// (2026-11-25, a real pty, `PS1='p> '`, 40 columns) is the **layout** oracle: where the
+// clear happens, what is repainted, where the cursor lands. The streams are fdshell's —
+// its own primitives, its own reprint algorithm, no cost optimizer.
+
+#[test]
+fn ctrl_l_clears_and_repaints_the_line() {
+    // bash: `p> abc` + `\E[H\E[2J` + `p> abc` — the full repaint: prompt, whole buffer, then
+    // the cursor, which is already at the end of the line so the repaint ends without a
+    // movement. fdshell's repaint opens with its `\r` (its `ROW_START` primitive), the one
+    // byte bash's optimizer skips; the layout is the same. The buffer is kept, so the next
+    // key still edits it.
+    assert_eq!(
+        draw("a b c C-l"),
+        stream(&[b"p> abc", b"\x1b[H\x1b[2J", b"\r", b"p> ", b"abc"])
+    );
+}
+
+#[test]
+fn ctrl_l_with_the_cursor_mid_line_repaints_and_returns_to_it() {
+    // 45 columns of `a` at 40 columns: two rows, so the cursor's own movement after the
+    // repaint is a row move — the proof that the clear precedes a repaint and not just a
+    // `\r`. The cursor is at the start of the line (Home), the display end is on the second
+    // row, and the repaint walks one row up and five columns left (fdshell has no optimizer,
+    // so it is the same shape at every distance — LESSONS: "The editor hardcodes its byte
+    // primitives because the crate has no terminfo, so bash is the layout oracle
+    // (task #642)").
+    assert_eq!(
+        draw_at(WIDTH, COLS, &(typed("a", 45) + "C-a C-l")),
+        stream(&[
+            b"p> ",
+            &bytes_of(b'a', 45),
+            b"\x1b[A\x08\x08\x08\x08\x08",
+            b"\x1b[H\x1b[2J",
+            b"\r",
+            b"p> ",
+            &bytes_of(b'a', 45),
+            b"\x1b[A\x08\x08\x08\x08\x08",
+        ])
+    );
+}
+
+#[test]
+fn ctrl_d_deletes_the_unit_under_the_cursor() {
+    // bash gets there with its `\x1b[1P` (delete-char, `dch`) and its optimizer; fdshell with
+    // its own reprint — the same bytes the `Delete` key's row above pins, because the map
+    // routes both to the same buffer operation. The layout is identical: ` b c` is what runs
+    // in bash, and the buffer here holds exactly that.
+    assert_eq!(
+        draw("a b c C-a C-d"),
+        b"p> abc\x08\x08\x08bc\x1b[K\x08\x08"
+    );
+}
+
+#[test]
+fn ctrl_c_is_the_sessions_answer_not_the_editors() {
+    // The editor answers only what it can see: the flag, no bytes, no accept. The decision of
+    // what an interrupt means is the trap table's, and the caret and the newline are the
+    // session's bytes (raw mode took the kernel's echo) — its rows are
+    // `session/tests.rs::ctrl_c_ends_the_prompt_when_the_policy_answers_struck`.
+    let mut ed = editor(WIDTH, COLS, Box::new(NoWords));
+    assert_eq!(ed.first_draw(), b"p> ");
+    ed.handle(Key::Char('a'));
+    let outcome = ed.handle(Key::Control(0x03));
+    assert!(outcome.interrupted, "the flag is the editor's whole answer");
+    assert!(outcome.bytes.is_empty(), "no byte of its own");
+    assert_eq!(outcome.accepted, None, "the typed text is not run");
+    assert!(!outcome.eof, "it is not the end of input");
+}
+
+#[test]
+fn the_map_names_the_keys_its_owners_bind() {
+    // The three byte values #645 binds, pinned at the map (the row below pins the keys that
+    // stay `Unbound`). bash's `bind -p` lists no `"\C-c"` entry at all — readline handles the
+    // interrupt key itself — which is why Ctrl+`C` is bound here on its byte value.
+    for (key, action) in [
+        (Key::Control(0x04), Action::DeleteCharOrEof),
+        (Key::Control(0x0c), Action::ClearScreen),
+        (Key::Control(0x03), Action::Interrupt),
+    ] {
+        assert_eq!(action_for(key), action, "{key:?} is bound by its owner");
+    }
+}
+
 // Keys #642 does not bind: pinned as "the owner binds it", not as support.
 
 #[test]
 fn a_key_the_owner_binds_does_nothing_here() {
     // Tab is not in this list any more: #647 bound it (`C-i` is Tab — the decoder reports
-    // the byte, which cannot tell the two apart), and its rows are the ones above. `C-d`
-    // stays: these lines have text, and the empty line's half of Ctrl+D is the row below.
-    // Up and Down left for #644 — the recall rows are at the end of this file.
-    for key in ["C-d", "C-l"] {
+    // the byte, which cannot tell the two apart), and its rows are the ones above. Up and
+    // Down left for #644 — the recall rows are at the end of this file — and `C-l` left for
+    // #645, whose rows are above. `C-d` stays for its own reason: the cursor is at the **end**
+    // of this line, so there is no unit under it to delete, the buffer did not change, and
+    // the redraw says nothing — and bash's bell is `none`, so the no-op adds no byte at all.
+    for key in ["C-d"] {
         let spec = format!("a b c {key}");
         assert_eq!(draw(&spec), b"p> abc", "{key} is its owner's to bind");
     }
@@ -847,11 +933,14 @@ fn ctrl_d_on_an_empty_line_is_the_callers_eof() {
     assert!(outcome.eof, "an empty line's Ctrl+D is the caller's");
     assert!(outcome.bytes.is_empty(), "the flag is the whole answer");
     assert_eq!(outcome.accepted, None, "it is not an accept");
-    // The other half, and the reason the map's arm is a guard: once the line has text,
-    // Ctrl+D does nothing until #645 binds `delete-char-or-eof`.
+    // The other half of the one byte value, and the reason the map's arm is a guard: with text
+    // on the line the key is `delete-char-or-eof`, and here the cursor sits at the **end** of
+    // the line — nothing is under it, so the delete is the buffer's own no-op and the redraw
+    // says nothing. bash measures the same (its `bell-style` is `none`), and its row keeps the
+    // line for Enter. The mid-line half is `ctrl_d_deletes_the_unit_under_the_cursor`.
     ed.handle(Key::Char('a'));
     let filled = ed.handle(Key::Control(0x04));
-    assert!(!filled.eof, "the line has text: that half is #645's");
+    assert!(!filled.eof, "the line has text, so it is not the end of input");
     assert_eq!(filled.bytes, Vec::new());
     assert_eq!(filled.accepted, None);
 }
@@ -861,9 +950,9 @@ fn the_map_names_the_keys_the_owner_binds() {
     // The row above cannot see this arm: `Insert` is a no-op for a key with no unit of
     // its own, so both answers draw the same stream. The arm is the map's own statement
     // of who owns the key, so it is pinned at the map — as is its Ctrl binding. Ctrl+D
-    // left this list for #643: the empty line's answer is the row above, and Up/Down left
+    // left this list for #643 and Ctrl+`L` for #645 (whose row is above); Up/Down left
     // for #644, whose rows are at the end of this file.
-    for key in [Key::Control(0x0c), Key::PageUp, Key::PageDown, Key::Escape] {
+    for key in [Key::PageUp, Key::PageDown, Key::Escape] {
         assert_eq!(
             action_for(key),
             Action::Unbound,

@@ -10,7 +10,10 @@
 //! Movement uses the row moves for the rows between (each keeps the column), then
 //! `\r` and the rights rightward and `\x08` leftward — bash's own shapes on this
 //! host, without its cost optimizer. The erase covers the leftover row by row,
-//! because erase-eol answers only one row.
+//! because erase-eol answers only one row. The clear is the one whole-screen
+//! primitive, and the redraw that follows it is the ordinary full repaint: the clear
+//! empties the screen, the repaint refills it with the prompt, the buffer and the
+//! cursor (task #645).
 
 use alloc::vec::Vec;
 
@@ -30,6 +33,12 @@ pub(crate) const DOWN: &[u8] = b"\x1b[B";
 pub(crate) const ROW_START: &[u8] = b"\r";
 /// Erase to the end of the row: bash's `dl`.
 pub(crate) const ERASE_EOL: &[u8] = b"\x1b[K";
+/// Clear the screen: this box's terminfo `clear` for `xterm-256color` answers exactly
+/// these two primitives — home the cursor, erase the whole screen — both ANSI-standard,
+/// which is why they join the hardcoded set (LESSONS: "The editor hardcodes its byte
+/// primitives because the crate has no terminfo, so bash is the layout oracle
+/// (task #642)"). bash emits the same two for Ctrl+`L` on this host, measured 2026-11-25.
+pub(crate) const CLEAR: &[u8] = b"\x1b[H\x1b[2J";
 
 /// Movement between two display positions: the rows between with the row moves,
 /// then the column — `\r` and the rights rightward, the lefts leftward.

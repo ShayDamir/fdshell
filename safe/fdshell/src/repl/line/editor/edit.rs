@@ -22,11 +22,13 @@ use super::Editor;
 
 impl Editor {
     /// The keymap's answer carried out: what the action leaves for the terminal, the
-    /// line on the way out, and whether the key is the **caller's** end of input (the
-    /// empty line's Ctrl+D, #643 — the emptiness is the buffer's to answer, the EOF is
-    /// the session's to decide). The first half is the bytes the action adds **before**
-    /// the redraw — only the completion's list arm adds any — and the second is
-    /// accept-line's answer, empty for every other key.
+    /// line on the way out, and whether the key is the **caller's** end of input. The
+    /// first half is the bytes the action adds **before** the redraw — only the
+    /// completion's list arm adds any — and the second is accept-line's answer, empty for
+    /// every other key. The three byte-value keys of task #645 are answered by
+    /// [`crate::repl::line::editor::policy`], which delegates the rest here; the Ctrl+`D`
+    /// guard it owns is the emptiness, and the delete it does itself is the arm below,
+    /// which adds no byte because the redraw reports it.
     pub(crate) fn apply(&mut self, action: Action, key: Key) -> (Vec<u8>, Option<Vec<u8>>, bool) {
         match action {
             Action::Insert => self.buffer.insert_key(key),
@@ -44,8 +46,9 @@ impl Editor {
             Action::HistoryNext => self.recall_down(),
             Action::Complete => return (self.complete(), None, false),
             Action::Accept => return (Vec::new(), Some(self.buffer.bytes_out()), false),
-            Action::EofOnEmptyLine if self.buffer.len() == 0 => return (Vec::new(), None, true),
-            Action::Unbound | Action::EofOnEmptyLine => {}
+            // The keys [`policy`] answers on its own, and `Unbound`: nothing to do here, no
+            // bytes, no accept, no end of input.
+            _ => {}
         }
         (Vec::new(), None, false)
     }

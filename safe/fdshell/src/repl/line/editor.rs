@@ -35,15 +35,17 @@
 //! editor names only the trait and runs the policy the module documents.
 //!
 //! Out of scope here, and pinned as "the owner binds it" rather than as support:
-//! Ctrl+C, Ctrl+L (#645),
-//! bracketed paste and mouse reporting (epic decision 9). Task #646 contributes the
+//! bracketed paste and mouse reporting (epic decision 9), and the decoder's PageUp,
+//! PageDown and lone-`ESC`. Task #646 contributes the
 //! repaint on a width change — the width still arrives as data, never as a syscall
 //! here — and nothing else. Raw mode, the read loop and the poll policy are #643's;
 //! the accept-line newline is the session's, which is why accept-line itself
-//! emits no bytes. Ctrl+`D` is bound **half** here for the same reason: the empty line
-//! answers "the caller's end of input" (a flag on the outcome, because the emptiness is
-//! the buffer's to know and the EOF is the session's to decide), and the non-empty
-//! line's `delete-char-or-eof` is #645's to bind.
+//! emits no bytes. Ctrl+`D` answers **both** its halves here (task #645's
+//! [`policy`]): the empty line answers "the caller's end of input" — a flag on the outcome,
+//! because the emptiness is the buffer's to know and the EOF is the session's to decide —
+//! and a line with text loses the unit under the cursor, which the redraw reports.
+//! Ctrl+`L` is the same shape: the clear and the repaint are the editor's bytes. Ctrl+`C`
+//! is not: it leaves only the flag, because the trap table decides what an interrupt means.
 
 pub(crate) mod screen;
 
@@ -51,6 +53,7 @@ mod buffer;
 mod edit;
 mod kill;
 mod map;
+mod policy;
 mod recall;
 mod redraw;
 
@@ -93,11 +96,14 @@ pub(crate) struct Editor {
 /// moved — the line when the key was accept-line, and the end-of-input flag the
 /// empty line's Ctrl+D answers (#643: the editor decides the emptiness, the session
 /// decides the EOF). An empty line accepts as an empty line, which is how an empty
-/// Enter returns nothing.
+/// Enter returns nothing. The interrupt flag (#645) is the editor's whole answer to
+/// Ctrl+`C`: it owns the buffer and the map, the trap table owns the decision, and the
+/// session owns the bytes — so the flag is the only thing the editor can say.
 pub(crate) struct Outcome {
     pub(crate) bytes: Vec<u8>,
     pub(crate) accepted: Option<Vec<u8>>,
     pub(crate) eof: bool,
+    pub(crate) interrupted: bool,
 }
 
 impl Editor {
@@ -154,25 +160,22 @@ impl Editor {
         )
     }
 
-    /// One key in, the bytes it leaves for the terminal out, and the two answers the
-    /// caller acts on: the accepted line, and the end of input. The bytes an action adds
-    /// itself come **first**, then the redraw: an insert needs none of its own, because
-    /// the redraw already reports it, and only the completion's list arm leaves any.
+    /// One key in, the bytes it leaves for the terminal out, and the answers the
+    /// caller acts on: the accepted line, the end of input, and the interrupt flag
+    /// (#645). [`policy`] answers the byte-value keys it owns and delegates every other
+    /// action to [`edit`]; the bytes an action adds itself come **first**, then the
+    /// redraw: an insert needs none of its own, because the redraw already reports it,
+    /// and only the completion's list arm and the clear leave any.
     pub(crate) fn handle(&mut self, key: Key) -> Outcome {
-        let (added, accepted, eof) = self.apply(map::action_for(key), key);
-        let mut bytes = added;
-        bytes.extend(redraw::step(
+        let mut outcome = self.policy(map::action_for(key), key);
+        outcome.bytes.extend(redraw::step(
             &mut self.shown,
             &self.prompt,
             self.prompt_width,
             &self.buffer,
             self.screen_width,
         ));
-        Outcome {
-            bytes,
-            accepted,
-            eof,
-        }
+        outcome
     }
 }
 

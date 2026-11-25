@@ -3,17 +3,20 @@
 //! The keymap: the bindings task #642 names — printable insert, DEL and Ctrl+H,
 //! Delete, the four arrows and Home/End, Ctrl+A/B/E/F, Ctrl+K/U/W, Ctrl+Y, and
 //! Ctrl+M/Ctrl+J as accept-line — plus Tab as the completion action (#647), Ctrl+D as
-//! the empty line's end of input (#643), Up/Down as the history recall (#644), and the
-//! answer for everything else.
+//! `delete-char-or-eof` (#645: the empty line's end of input, the character under the
+//! cursor otherwise), Ctrl+L as the clear-screen-and-redraw (#645), Up/Down as the
+//! history recall (#644), and the answer for everything else.
 //!
 //! The default is insert, because that is readline's documented default for a key
 //! nothing is bound to (task #641's pass-through rule: an unknown sequence answers
 //! one key per byte, and an unbound byte inserts). The exceptions are the keys whose
-//! owners bind them — Ctrl+L (#645) — and the decoder's other named
-//! keys (PageUp, PageDown, a lone ESC): they do nothing here, and their rows pin "the
-//! owner binds it", not support. Ctrl+`D` is bound **half** here: the empty line's
-//! answer is the session's end of input (#643); on a line with text, readline's
-//! `delete-char-or-eof` is #645's, and the row that feeds it says so.
+//! owners bind them — Ctrl+`D`, Ctrl+`L` and Ctrl+`C` (#645) — and the decoder's other
+//! named keys (PageUp, PageDown, a lone ESC): the three #645 keys answer their own
+//! action, and PageUp/PageDown/lone-`ESC` do nothing here, their rows pinning "the owner
+//! binds it", not support. Ctrl+`C` is bound here although bash's `bind -p` lists no
+//! `"\C-c"` keymap entry at all — readline handles the interrupt key itself — which is
+//! exactly why the binding lives on the byte value: the byte arrives, and the action says
+//! the answer is not the editor's ([`crate::repl::line::editor::policy`]).
 //!
 //! The byte values are the decoder's own names: the C0 band and DEL are reported as
 //! the byte, because the bytes cannot tell which key the user pressed (Tab is
@@ -54,10 +57,20 @@ pub(crate) enum Action {
     Complete,
     /// Ctrl+M and Ctrl+J: the line, on the way out.
     Accept,
-    /// Ctrl+D (`0x04`): on an **empty** line, the caller's end of input — the session
-    /// restores the terminal mode and answers EOF. On a line with text it does nothing
-    /// (readline's `delete-char-or-eof` is #645's).
-    EofOnEmptyLine,
+    /// Ctrl+D (`0x04`) — readline's `delete-char-or-eof`, both halves on one byte value.
+    /// On an **empty** line it is the caller's end of input: the session restores the
+    /// terminal mode and answers EOF (#643). On a line with text it deletes the unit
+    /// under the cursor (#645), and at the end of the line there is nothing under the
+    /// cursor, which the buffer already answers as a no-op.
+    DeleteCharOrEof,
+    /// Ctrl+L (`0x0c`): clear the screen and redraw the prompt, the buffer and the
+    /// cursor — bash's `clear-screen` on this host, measured 2026-11-25. The buffer is
+    /// kept, and the redraw is the ordinary full repaint the completion list arm uses.
+    ClearScreen,
+    /// Ctrl+C (`0x03`): the interrupt. The editor answers only a **flag** — the decision
+    /// of what an interrupt means belongs to the trap table, and the bytes it owes are the
+    /// session's ([`crate::repl::line::editor::policy`], task #645).
+    Interrupt,
     /// The two history keys (#644): the recall walk up the list and back down, the
     /// measured rules of which are `crate::history::policy`'s and the buffer work of
     /// which is [`crate::repl::line::editor::recall`]'s.
@@ -85,8 +98,9 @@ pub(crate) fn action_for(key: Key) -> Action {
         Key::Control(0x19) => Action::Yank,
         Key::Control(0x09) => Action::Complete,
         Key::Control(0x0a) | Key::Control(0x0d) => Action::Accept,
-        Key::Control(0x04) => Action::EofOnEmptyLine,
-        Key::Control(0x0c) => Action::Unbound,
+        Key::Control(0x04) => Action::DeleteCharOrEof,
+        Key::Control(0x0c) => Action::ClearScreen,
+        Key::Control(0x03) => Action::Interrupt,
         Key::Up => Action::HistoryPrevious,
         Key::Down => Action::HistoryNext,
         Key::PageUp | Key::PageDown | Key::Escape => Action::Unbound,
