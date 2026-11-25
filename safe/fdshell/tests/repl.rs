@@ -2214,6 +2214,17 @@ fn a_typed_tab_on_a_prompt_pty_is_the_completion_key() {
 /// `safe/fdshell/tests/winsize.rs` already runs through the shell — and it is a delta
 /// against this snapshot, never an absolute flag number (LESSONS: "A pty's termios baseline
 /// is host state, so pins are deltas against a snapshot").
+///
+/// The coverage map of the exit paths, one row each: **accept**
+/// [`termios_is_the_baseline_after_a_line_that_runs_a_child`], **`PS2`**
+/// [`termios_is_the_baseline_after_a_ps2_continuation`], **EOF + `ignoreeof`**
+/// [`termios_is_the_baseline_after_an_eof_with_ignoreeof`], **`exec`**
+/// [`termios_is_the_baseline_when_the_session_execs`], **degrade**
+/// [`termios_is_the_baseline_after_a_line_repoints_stdin`], **strike**
+/// [`the_snapshot_is_the_baseline_after_a_ctrl_c_strike`]. The **restore-failure** arm stays
+/// in-process (`src/repl/line/session/tests.rs::a_restore_failure_is_reported`): the harness
+/// cannot make `tcsetattr` fail on a real pty, so that arm is pinned at the layer that can
+/// force it.
 const SNAPSHOT_PS1: &str = "$(stty -g)";
 
 /// The snapshot, taken by a run that does nothing else: its stream is the prompt's drawn
@@ -2341,6 +2352,34 @@ fn termios_is_the_baseline_after_a_line_repoints_stdin() {
     );
 }
 
+/// The strike's exit, the last arm of the map above: the caret and the newline are the
+/// session's own bytes (raw mode still owned the screen — LESSONS: "A prompt session owns raw
+/// mode, the echo and the poll — every exit restores (task #643)"), the buffer is abandoned so
+/// `MARK` echoes but never runs, and the policy runs **after** the restore — so the next
+/// prompt's snapshot and the child's answer are the mode the shell found (measured
+/// 2026-11-25: the snapshot, the caret line, the snapshot, the echo of `stty -g`, the
+/// snapshot as the child's answer, the snapshot, the echo of `exit`). bash 5.3.9 answers this
+/// shape the same way (measured 2026-11-25, the layout oracle only — LESSONS: "The editor
+/// hardcodes its byte primitives because the crate has no terminfo, so bash is the layout
+/// oracle (task #642)"); the caret itself is already pinned by
+/// [`ctrl_c_mid_line_abandons_the_buffer`]).
+///
+/// The exit code is 0: the row's last command is a plain `stty -g` that succeeds, so `exit`
+/// answers it — unlike [`ctrl_c_mid_line_abandons_the_buffer`], whose `exit` **is** the
+/// strike's line and answers 130.
+#[test]
+fn the_snapshot_is_the_baseline_after_a_ctrl_c_strike() {
+    let snap = snapshot();
+    let (tty, code) = run_tty_ps1(SNAPSHOT_PS1, "echo MARK\x03stty -g\nexit\n");
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(
+        tty.contains(&format!(
+            "{snap}echo MARK^C\r\n{snap}stty -g\r\n{snap}\r\n{snap}exit\r\n"
+        )),
+        "the snapshot before the first key, the caret line, and the child's answer: {tty:?}"
+    );
+}
+
 /// The end-to-end row: an edited line runs the **edited** text. `echo on` is killed whole
 /// (`C-u`, the map binds it), `echo ok` is retyped, and what runs is what the buffer holds —
 /// so `ok` is printed and `on` never is (measured 2026-11-24; the editor's own golden rows
@@ -2375,6 +2414,95 @@ fn the_echo_is_the_editors_on_a_tty() {
     assert!(
         tty.ends_with(&format!("{PROMPT}exit\r\n")),
         "the trailing prompt line, pinned on its own: {tty:?}"
+    );
+}
+
+/// The headline golden row: a **styled** prompt — an SGR inside a visible run plus a
+/// `\[…\]` non-printing region — the edit's redraw and the cursor, pinned as one stream.
+/// The prompt draws `R\x1b[31mE\x1b[0mD> ` (14 bytes) at display width **5** — the region
+/// and the `\e[0m` outside it each cost nothing, the rule
+/// [`the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record`] pins — so
+/// 19 columns typed at the width this row sets make a **two-row** line and the cursor sits
+/// on row 1 when Ctrl+`U` lands. Measured 2026-11-25.
+///
+/// The five `\x1b[C` after each `\r` **are** the prompt's display width: the width math, the
+/// wrap, the erase walk and the cursor land in one assertion. Count the region's bytes and
+/// the prompt is 14 columns wide, the line is still two rows, and both `\x1b[C` runs become
+/// fourteen — the counts move, which is what makes the width the pin rather than the bytes.
+/// bash 5.3.9 on this pty (measured 2026-11-25, and it is the layout oracle only — LESSONS:
+/// "The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)")
+/// lays the same typing over the same two rows — one row up for the key's first move, the
+/// erase over the row the printing left plus the row below — then reaches the cursor with its
+/// own optimizer's bytes (a prompt reprint, `\r\n` for the row move, its bracketed-paste
+/// bytes) and ten `\x1b[C`, because it counts the `\e[0m` **outside** the region as five text
+/// columns: measured on `X\e[0m`, bash answers column 5 and fdshell column 1, while a
+/// `\[ … \]`-only prompt puts both at 1.
+///
+/// The row's own `stty` line is echoed at the seed layout — host state, so the pinned segment
+/// starts at the **next** prompt — and the row ends with `exit`, so the exit is the event
+/// (LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`"). Only
+/// single-byte keys sit inside the segment.
+#[test]
+fn a_styled_prompt_an_edit_and_the_cursor_are_one_golden_stream() {
+    const PS1: &str = r"R\[\e[31m\]E\e[0mD> ";
+    const DRAWN: &str = "R\x1b[31mE\x1b[0mD> ";
+    const WIDTH: usize = 5;
+    let (tty, code) = run_tty_ps1(
+        PS1,
+        "stty rows 10 cols 20\necho aaaaaaaaaaaaaa\x15echo ok\nexit\n",
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    let rights = "\x1b[C".repeat(WIDTH);
+    let segment = format!(
+        "{DRAWN}echo aaaaaaaaaaaaaa\x1b[A\r{rights}\x1b[K\r\x1b[B\x1b[K\x1b[A\r{rights}echo ok\r\nok\r\n"
+    );
+    assert!(
+        tty.contains(&segment),
+        "the segment from the second prompt's draw: {tty:?}"
+    );
+}
+
+/// The region costs no columns: two runs identical in every way — the width this row sets,
+/// the typed text, the keys, the `exit` — differing **only** in `PS1`: one prompt whose whole
+/// style lives inside a `\[…\]` region, one with no region at all, both a visible run of two
+/// columns (`> `). 26 columns typed at the row's 20 spills one row, Ctrl+`U` empties the line,
+/// and what the erase walks and where the cursor returns can only be the same in both streams
+/// if the region cost nothing: a width counting bytes would make the first prompt 27 columns
+/// wide and split the two streams. The shared suffix is the pin; the marker bytes themselves
+/// are already pinned by
+/// [`the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record`]. Measured
+/// 2026-11-25.
+///
+/// bash 5.3.9 on this pty (measured 2026-11-25) gives the same layout for the same typing and
+/// agrees on the cursor column here — the region is invisible to it too — its first move is
+/// one row up and the erase covers the same two rows; only its shapes are its own (`\r` + the
+/// rights where fdshell answers `\x08`×6, `\r\n` for the row move — LESSONS: "The editor
+/// hardcodes its byte primitives because the crate has no terminfo, so bash is the layout
+/// oracle (task #642)").
+#[test]
+fn a_non_printing_region_costs_no_columns_in_the_drawn_stream() {
+    const PS1_WITH_REGION: &str = r"\[\e[31m\e[48;5;196m\e[0m\]> ";
+    const DRAWN_WITH_REGION: &str = "\x1b[31m\x1b[48;5;196m\x1b[0m> ";
+    const PS1_WITHOUT_REGION: &str = "> ";
+    const DRAWN_WITHOUT_REGION: &str = "> ";
+    const INPUT: &str = "stty rows 10 cols 20\necho aaaaaaaaaaaaaaaaaaaaa\x15echo ok\nexit\n";
+    const SHARED: &str = concat!(
+        "echo aaaaaaaaaaaaaaaaaaaaa\x1b[A\x08\x08\x08\x08\x08\x08",
+        "\x1b[K\r\x1b[B\x1b[K\x1b[A\r\x1b[C\x1b[Cecho ok\r\nok\r\n",
+    );
+
+    let (with_region, code) = run_tty_ps1(PS1_WITH_REGION, INPUT);
+    assert_eq!(code, Some(0), "pty: {with_region:?}");
+    assert!(
+        with_region.contains(&format!("{DRAWN_WITH_REGION}{SHARED}")),
+        "the region's bytes, then the suffix the width decides: {with_region:?}"
+    );
+
+    let (without_region, code) = run_tty_ps1(PS1_WITHOUT_REGION, INPUT);
+    assert_eq!(code, Some(0), "pty: {without_region:?}");
+    assert!(
+        without_region.contains(&format!("{DRAWN_WITHOUT_REGION}{SHARED}")),
+        "the same prompt without the region, the same suffix: {without_region:?}"
     );
 }
 
@@ -2430,6 +2558,43 @@ fn ctrl_l_clears_and_repaints_the_prompt_and_buffer() {
             "{PROMPT}echo MARK\x1b[H\x1b[2J\r{PROMPT}echo MARK\r\nMARK\r\n{PROMPT}exit\r\n"
         )),
         "the clear, the repaint of prompt and buffer, then the line runs: {tty:?}"
+    );
+}
+
+/// Ctrl+`L` at a width the row sets: the clear, the full repaint and the walk back to the
+/// cursor, in one stream, on a line that is three rows tall at the row's own 20 columns — the
+/// pty twin of `src/repl/line/editor/tests.rs::ctrl_l_with_the_cursor_mid_line_repaints_and_returns_to_it`,
+/// whose cursor sits at buffer position 0 (`Ctrl+A`), so the movement before the clear and the
+/// one after the repaint are both two row moves and a run of rights [`PROMPT.len()`] long: the
+/// prompt's display width, and the row moves exist only at this width (at the seed 80 the line
+/// is one row and the same keys emit neither). The clear is the whole-screen primitive
+/// (`\x1b[H\x1b[2J`), the repaint refills it with prompt and buffer, and the cursor returns
+/// where it was — the three are pinned together. Measured 2026-11-25.
+///
+/// bash 5.3.9 on the same pty, the same prompt string, the same width and the same keys
+/// (measured 2026-11-25): two rows up for `Ctrl+A`, the cursor back at column 15 after the
+/// repaint — the same rows and the same column, reached with its own shapes (its rights need no
+/// `\r`, its accept is `\r\n\r\n\r\r\n`, bracketed-paste around every prompt) — the layout
+/// oracle, not the byte oracle (LESSONS: "The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)").
+/// The row ends with `exit`, so the exit is the event; the `stty` line's own echo is host-state
+/// layout and is not pinned.
+#[test]
+fn ctrl_l_at_a_row_set_width_repaints_the_wrapped_line() {
+    let (tty, code, _) = run_tty(
+        "stty rows 10 cols 20\necho aaaaaaaaaaaaaaaaaaaaa\x01\x0c\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    let rights = "\x1b[C".repeat(PROMPT.len());
+    let typed = "echo ".to_string() + &"a".repeat(21);
+    let segment = format!(
+        "{PROMPT}{typed}\x1b[A\x1b[A\r{rights}\x1b[H\x1b[2J\r{PROMPT}{typed}\x1b[A\x1b[A\r{rights}\
+         \r\n{}\r\n{PROMPT}exit\r\n",
+        "a".repeat(21)
+    );
+    assert!(
+        tty.contains(&segment),
+        "the clear, the repaint and the cursor, at the row's own width: {tty:?}"
     );
 }
 

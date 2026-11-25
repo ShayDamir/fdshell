@@ -11,9 +11,10 @@
 //! and a fresh pty's `TIOCGWINSZ` answers `0 x 0`, so nothing here may assume a size —
 //! LESSONS: "A pty's termios baseline is host state, so pins are deltas against a
 //! snapshot"). The one exception is the seed row, which pins the measured layout default
-//! a fresh pty produces. The end-to-end "the prompt re-wraps in front of me" row belongs
-//! to the live session (#643) and its test task #648; the editor's repaint-on-width-change
-//! is pinned in-process, at the editor.
+//! a fresh pty produces. The end-to-end "the prompt re-wraps in front of me" row is
+//! [`the_line_rewraps_at_the_width_the_row_set`] below, and it sets its own width before
+//! anything is pinned; the editor's repaint-on-width-change is pinned in-process, at the
+//! editor.
 
 use std::io::{Read, Write};
 use std::os::unix::io::AsRawFd;
@@ -44,6 +45,16 @@ const ROW_NUMBERS: &str = "[132-40]";
 /// The size the row two rows below sets **after** turning the option off: the numbers
 /// must stay at [`ROW_NUMBERS`].
 const LATER_SIZE: &str = "stty rows 30 cols 100";
+
+/// The prompt the REPL draws by default — the string `tests/repl.rs` pins byte for byte.
+/// The re-wrap row below derives its `\x1b[C` counts from this length, so a version bump
+/// cannot move the pin.
+const PROMPT: &str = concat!("fdshell-", env!("CARGO_PKG_VERSION"), "$ ");
+
+/// The size the re-wrap row sets for itself: 20 columns, so the line it types — the
+/// prompt's width plus 25 columns — is two rows tall where the seed 80 would keep it on
+/// one, and the erase walk is one row longer than the line looks.
+const WRAP_SIZE: &str = "stty rows 10 cols 20";
 
 /// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a poll-guarded read
 /// yields: readiness means data or EOF is available, so the read cannot block. Reads
@@ -217,5 +228,40 @@ fn a_denied_name_stays_out_of_the_child_env() {
     assert!(
         out.contains("LINES=40"),
         "the other name is still there: {out:?}"
+    );
+}
+
+/// The deferred row, on the wire: the line re-wraps at the width **this row** sets. Its own
+/// `stty` line is echoed at the seed layout — host state, nothing there is pinned — so the
+/// pinned segment starts at the next prompt. Which site supplies that width, the session's
+/// per-prompt `TIOCGWINSZ` (`src/repl/line/session/tty.rs`) or the command-boundary cache
+/// (`src/winsize.rs`), is an implementation detail: the resize is visible from the next prompt
+/// on either way, and the row pins the wire, not the mechanism.
+///
+/// The two row moves and the run of rights as long as [`PROMPT`] on each side of the erase
+/// are what only a 20-column layout can produce — at the seed 80 the same key emits no row
+/// move at all. The in-process twins
+/// `safe/fdshell/src/repl/line/editor/tests.rs::a_narrower_screen_repaints_the_whole_line` and
+/// `safe/fdshell/src/repl/line/editor/tests.rs::word_rubout_on_a_three_row_line_walks_the_row_it_emptied`
+/// pin the shape; this is the end-to-end wire. bash 5.3.9 on this pty (measured 2026-11-25, and
+/// it is the layout oracle only — LESSONS: "The editor hardcodes its byte primitives because the crate has no terminfo, so bash is the layout oracle (task #642)")
+/// walks the same rows for the same key — the erase covers the row the printing left and the two
+/// below it — and answers its own run of rights (sixteen), so the rows agree and the shapes are
+/// bash's.
+#[test]
+fn the_line_rewraps_at_the_width_the_row_set() {
+    let input = format!("{WRAP_SIZE}\necho aaaaaaaaaaaaaaaaaaaa\x15echo ok\nexit\n");
+    let (out, code, alive) = run_tty(&input);
+    assert!(!alive, "the row's own `exit` decided it: {out:?}");
+    assert_eq!(code, Some(0), "stdout: {out:?}");
+    let rights = "\x1b[C".repeat(PROMPT.len());
+    let segment = format!(
+        "{PROMPT}echo aaaaaaaaaaaaaaaaaaaa\x1b[A\x1b[A\r{rights}\
+         \x1b[K\r\x1b[B\x1b[K\r\x1b[B\x1b[K\x1b[A\x1b[A\r{rights}\
+         echo ok\r\nok\r\n"
+    );
+    assert!(
+        out.contains(&segment),
+        "the segment from the prompt the row's own width draws: {out:?}"
     );
 }
