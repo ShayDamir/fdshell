@@ -34,6 +34,9 @@ pub(crate) fn exit(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
 pub(crate) fn at_end_of_input(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
     run.decoder.finish(&mut run.keys);
     match deliver::deliver(run)? {
+        // The only exit today: `finish()` answers lone-`ESC` and byte-rule keys and none
+        // has a terminal action on the map, so `deliver` answers `Keep` here too — the
+        // arm below wakes when a key's owner binds one (proof in `poll::decide`).
         Ended::Keep => exit(run),
         ended => Ok(ended),
     }

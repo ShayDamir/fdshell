@@ -34,6 +34,13 @@ pub(crate) fn decide(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
     }
     run.decoder.finish(&mut run.keys);
     let ended = deliver::deliver(run)?;
+    // The answer below is `Keep` today, and the row that proves it is the feed's:
+    // `finish()`'s whole vocabulary is the lone `ESC` (a no-op on the map) and the
+    // byte-rule keys of truncated leads (insertions), and none of them ends a prompt —
+    // the ready-answer rows land on the next read's completion
+    // (`a_split_codepoint_completed_after_the_poll_s_yes_ends_the_prompt`). The arm wakes
+    // when a key's owner binds a `finish()`-answered key. The same proof covers the loop's
+    // return in the parent and `eof::at_end_of_input`'s arm.
     if matches!(ended, Ended::Keep) {
         let rest = run.decoder.take_pending();
         (run.seams.put_back)(&rest)?;

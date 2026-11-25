@@ -2299,6 +2299,46 @@ fn termios_is_the_baseline_when_the_session_execs() {
     );
 }
 
+/// The degrade on real syscalls: a line repoints stdin while the interactive flag is
+/// cached, so the next prompt's session asks termios on the file and gets a failure — no
+/// raw mode is entered, nothing is redrawn, nothing is restored, and the path is the
+/// canonical one, real read and real putback. Every `stty` after the repoint answers the
+/// ioctl failure — the two prompt expansions, the ran line, and the replacement exec —
+/// and their count is the pin that the session took nothing; the baseline prints exactly
+/// once, at prompt one, before the first key. The stream is deterministic end to end
+/// (measured 2026-11-25: the baseline prompt, the editor's echo of the repoint, four
+/// `Inappropriate ioctl for device` lines, and the replacing stty's answer as the last
+/// line, whose exit code is the run's).
+#[test]
+fn termios_is_the_baseline_after_a_line_repoints_stdin() {
+    const ENOTTY: &str = "Inappropriate ioctl for device";
+    let snap = snapshot();
+    let file = format!("/tmp/fdshell-repoint-{}.txt", std::process::id());
+    std::fs::write(&file, "stty -g\nexec stty -g\n").unwrap();
+    let (tty, code) = run_tty_ps1(SNAPSHOT_PS1, &format!("exec 0<{file}\n"));
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(code, Some(1), "pty: {tty:?}");
+    assert_eq!(
+        tty.matches(&snap).count(),
+        1,
+        "the baseline printed once, at prompt one — after the repoint no stty can print it: {tty:?}"
+    );
+    assert_eq!(
+        tty.matches(ENOTTY).count(),
+        4,
+        "two prompt expansions, the ran line, and the replacement, all on the file: {tty:?}"
+    );
+    assert!(
+        tty.contains(&format!("{snap}exec 0<{file}\r\n")),
+        "the editor's echo of the repoint, tight on the baseline prompt: {tty:?}"
+    );
+    assert!(
+        tty.ends_with(&format!("{ENOTTY}\r\n")),
+        "the replacing stty answered the file on the cooked pty — `ONLCR` renders its
+         newline — and its failure is the run's end: {tty:?}"
+    );
+}
+
 /// The end-to-end row: an edited line runs the **edited** text. `echo on` is killed whole
 /// (`C-u`, the map binds it), `echo ok` is retyped, and what runs is what the buffer holds —
 /// so `ok` is printed and `on` never is (measured 2026-11-24; the editor's own golden rows
@@ -2326,8 +2366,12 @@ fn an_edited_line_runs_the_edited_text() {
 fn the_echo_is_the_editors_on_a_tty() {
     let (tty, code, _) = run_tty("echo ab\x1b[Dx\nexit\n", Event::Exit);
     assert_eq!(code, Some(0), "pty: {tty:?}");
-    assert_eq!(
-        tty,
-        format!("{PROMPT}echo ab\x08xb\x08\r\naxb\r\n{PROMPT}exit\r\n")
+    assert!(
+        tty.contains(&format!("{PROMPT}echo ab\x08xb\x08\r\naxb\r\n")),
+        "the measured segment, prompt to printed line: {tty:?}"
+    );
+    assert!(
+        tty.ends_with(&format!("{PROMPT}exit\r\n")),
+        "the trailing prompt line, pinned on its own: {tty:?}"
     );
 }

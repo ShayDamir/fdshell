@@ -33,7 +33,6 @@ use super::value::shell::ShellValues;
 use super::width::display_width;
 
 /// The prompt to draw before one read: its bytes and the display width they occupy.
-#[derive(Debug, PartialEq)]
 pub(crate) struct Prompt {
     /// The bytes to write, record order, markers included (the drawer's own rule).
     pub(crate) bytes: Vec<u8>,

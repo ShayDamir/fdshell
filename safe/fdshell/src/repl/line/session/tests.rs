@@ -299,6 +299,28 @@ fn an_unterminated_escape_waits_for_the_next_read() {
     assert_eq!(obs.buf, b"");
 }
 
+/// The byte-rule half of the promise between the layers: a truncated lead byte at the end
+/// of a read is undecided, the poll answers READY and the bytes stay in the machine, and
+/// the next read's first byte completes the codepoint — its echo lands — and the accept
+/// that follows ends the prompt (the escape half is pinned by
+/// `an_unterminated_escape_waits_for_the_next_read`; LESSONS: "The prompt session feeds the
+/// decoder one byte at a time, so the putback stays bytes (task #643)").
+#[test]
+fn a_split_codepoint_completed_after_the_poll_s_yes_ends_the_prompt() {
+    let script = Script::new(
+        vec![Some(vec![b'a', 0xC3]), Some(vec![0xA9, b'\r'])],
+        vec![1],
+        b"",
+    );
+    let obs = run(&script, b"", 0, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write(),read:syscall,write(a),poll,read:syscall,write(é),write(\n),restore,put_back(),put_back()"
+    );
+    assert_eq!(obs.buf, b"a\xc3\xa9");
+    assert!(obs.result.unwrap());
+}
+
 /// A zero column count is the measured 80 (the editor's rule, measured against bash): the
 /// same input lays out identically at 0 and at 80, and differently where the line wraps.
 #[test]
