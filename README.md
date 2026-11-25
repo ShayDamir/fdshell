@@ -2203,9 +2203,11 @@ where bash draws `bash-5.3$ ` — `tests/repl.rs::default_prompt_is_drawn_on_a_t
 `src/repl/prompt/value/shell/tests.rs::v_and_full_version_draw_the_crates_own_version`);
 off a terminal `\l` draws its **escape text** where bash prints `tty`
 (`src/repl/prompt/value/shell/tests.rs::a_pipe_stdin_has_no_tty_name_so_the_escape_stays_literal`);
-`\!` counts **fdshell's own command counter** — there is no history list yet (story
-#21) — so it answers the same number as `\#`
-(`tests/repl.rs::the_command_counter_counts_commands_and_no_blank_line`); `\xHH` is
+`\!` counts the **history list** plus one and `\#` counts the commands this session ran,
+so the two answer the same number only while the list is empty — which is what the row
+pins, since it sets no `HISTFILE`; once the list is not empty they split, exactly as bash's
+numbers do (`tests/repl.rs::the_command_counter_counts_commands_and_no_blank_line`,
+`tests/history.rs::the_two_counters_split_once_the_list_is_not_empty`); `\xHH` is
 **fdshell's extension**, bash measuring `\x41` literal (task #616's decision D1,
 `tests/repl.rs::a_hex_escape_in_the_prompt_is_drawn_as_its_byte`); `\D{…}` is
 **unrecognised** here, so its escape text is drawn where bash renders its strftime
@@ -2361,6 +2363,66 @@ width that did not move is the pair that keeps it quiet
 SIGWINCH is **recorded**, not handled — the handler only flags, and the same consumed
 mask serves a `trap … WINCH` action and the shell's own re-read
 (`tests/winsize.rs::a_trap_on_sigwinch_and_the_shell_both_get_the_mask`).
+
+The **history list** (task #644) is the structure epic #198's prompt escape already
+reads. Every submitted logical input becomes **one entry**, kept verbatim and
+unexpanded, in submission order, oldest first, bounded by `HISTSIZE` — unset answers the
+compiled **500**, `0` records nothing at all, and a negative or unparseable value bounds
+nothing (`src/history/tests.rs::the_default_bound_keeps_the_newest_end`,
+`src/history/tests.rs::zero_records_nothing_and_a_bad_number_bounds_nothing`); an
+assignment made mid-session trims the list that is already there, keeping the newest end
+(`src/history/tests.rs::an_assignment_trims_the_list_that_is_already_there`). A blank
+input is recorded in neither the list nor the command counter, and a run whose stdin is
+not a terminal records nothing, as bash's does
+(`src/history/tests.rs::a_non_interactive_run_records_nothing`). `HISTCONTROL` is read
+live from the variable and its words are separated by **colons** only, unknown words
+inert: duplicates are recorded by default, `ignoredups` skips a line equal to the one
+**before** it, `ignorespace` skips a line starting with a space, and `ignoreboth` is the
+two together (`src/history/policy/tests.rs::duplicates_are_recorded_by_default`,
+`src/history/policy/tests.rs::the_table_reads_words_separated_by_colons_and_ignores_the_rest`,
+`src/history/policy/tests.rs::ignorespace_skips_a_line_that_starts_with_a_space`).
+`ignorespace` cannot fire on a single-line input here, because the REPL trims what it
+reads — the only accepted divergence the policy layer owns.
+
+`↑` is the newest entry and `↓` walks back down one entry per key, back to the **bottom
+slot**: the line that was there before the first movement, an empty one included, and
+Enter runs whatever the buffer holds then (both measured). The cursor lands at the end of
+a recalled line, so Enter submits the whole thing; at either edge the key does nothing
+(`src/history/policy/tests.rs::up_from_the_bottom_is_the_newest_entry`,
+`src/history/policy/tests.rs::down_walks_back_to_the_bottom_slot_and_past_it_does_nothing`,
+`tests/history.rs::recall_walks_the_list_and_the_run_is_recorded`).
+
+`HISTFILE` is read **once, at startup**, and written **once, at exit** — after the `EXIT`
+trap, whose own output saw the old file (measured) — and never per command. With
+`histappend` off, which is bash's default in both the interactive and the `bash -c` shape
+measured, the file is rewritten **from the list**, the startup read's own lines included;
+with it on the file keeps its content and gains only the entries added during the session
+(`src/history/file/tests.rs::the_default_replaces_the_content`,
+`src/history/file/tests.rs::histappend_appends_only_this_sessions_entries`). A file whose
+name was not `HISTFILE` at startup is left alone by the default and written by
+`histappend` (`src/history/file/tests.rs::a_file_it_did_not_know_at_startup_stays_and_nothing_to_write_stays_untouched`).
+`HISTFILESIZE` unset means no cap, `0` answers an empty file, and a number keeps its
+newest lines; the four names are never seeded, so `set` prints none of them until they are
+set — bash's bare startup `set` does print `HISTSIZE=500` (measured on bash 5.3.9 on this
+host 2026-11-25, and the divergence) — while the values themselves answer as measured
+(`src/history/vars/tests.rs::the_four_names_are_not_seeded`,
+`src/history/vars/tests.rs::histsize_answers_the_default_when_unset_and_the_number_otherwise`).
+A file fdshell creates gets mode `0600`, an existing file keeps its own mode, every entry
+line ends with a newline, and the cap counts **entries** where bash counts file **lines** —
+the two differ only for an entry holding a newline, since a multi-line input is stored
+**verbatim** where bash rewrites its newlines to `"; "` (measured; the other accepted
+divergence of this layer) — pinned by
+`src/history/file/tests.rs::every_entry_line_ends_with_a_newline_and_the_cap_keeps_the_newest`
+and `tests/history.rs::the_file_cap_keeps_the_newest_lines`. Bash is silent about every
+file failure — an unwritable file, a directory, a missing path — so fdshell is too: the
+write is best-effort and reports nothing
+(`src/history/file/tests.rs::the_policy_answers_through_the_file_layer_too`,
+`tests/history.rs::end_of_input_writes_the_list_at_the_end`).
+
+Two things epic #198 decided to leave out of this layer: `Ctrl+R` incremental search
+(decision 4) and the `history` builtin and `fc`, which consume the list and are task
+#649's.
+
 
 ## Strict mode
 

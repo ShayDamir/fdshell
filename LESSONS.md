@@ -12590,3 +12590,24 @@ escape decoders have different grammars, and the record keeps the boundary (task
 editor's buffer stores the decoder's key-units, so the putback is the only place raw bytes
 survive; nothing rests in the reader or the decoder at a yield point
 (`safe/fdshell/src/repl/line/session/tests.rs::nothing_rests_in_the_reader_or_the_decoder_at_a_yield_point`).
+
+## The history list has one owner, and its readers take data (task #644)
+
+The list lives in one `ShellState` field and only `safe/fdshell/src/history.rs` touches
+it; every other reader reaches it through that module and takes **data, not a borrow** —
+the editor walks a snapshot `Vec`, the prompt's `\!` reads the length, and the append
+path's boundary is a **count** of the entries the startup read put in, moved by the same
+trim that bounds the list, because a borrow cannot outlive a record. That is the
+general recipe (LESSONS: "Test tty-gated behavior from safe-crate integration tests via
+`script`") applied to a new subsystem: the state is data a unit test reaches in-process,
+so the policy rows need no tty and no filesystem
+(`safe/fdshell/src/history/tests.rs::the_snapshot_is_data_not_a_borrow`,
+`safe/fdshell/src/history/file/tests.rs::the_default_replaces_the_content`).
+
+The same entry's pty rule bit here in a new shape: a row may not assert on anything that
+lands **after** its bounded event, and a file the shell writes at exit is exactly that
+when the event is an EOF byte — closing the pty's input lets `script` leave first and the
+shell dies before its write. The fix is the event itself: end such a row by the child's
+own exit, and keep the pty's input open until then, so nothing external kills the shell
+mid-write (`safe/fdshell/tests/history.rs::run_tty`,
+`safe/fdshell/tests/history.rs::end_of_input_writes_the_list_at_the_end`).
