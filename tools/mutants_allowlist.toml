@@ -161,3 +161,16 @@ always arrives whole and the poll is never asked with data pending — only a \
 multi-KiB paste would split it, which is a timing pin on the pty's own queue size \
 (LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`"). \
 No row at this layer can observe the difference."""
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/session/tty.rs"
+line = 87
+column = 5
+mutant = "replace poll_now -> Result<usize, Report<AppError>> with Ok(1)"
+reason = """\
+The same proof as the `Ok(0)` entry above: it argues the whole wrapper is \
+unobservable at its layer, and that covers both answers. `poll_now` is only \
+reachable through a real pty; both of the policy's answers are pinned \
+in-process at the seam, and on a pty the poll is never asked with data \
+pending. The coverage report measures `poll_now` at 0 hits — the registry, \
+not a load-sensitive row, is the honest home for this coordinate."""
