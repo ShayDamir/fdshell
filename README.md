@@ -2585,6 +2585,73 @@ an `exit` inside it ends the shell, on both sides.
 a failing hook command, while an interactive fdshell prompts on, exactly as it prompts on after
 a failing typed line (`tests/repl.rs::a_failing_hook_command_under_errexit_keeps_prompting`).
 
+### The decorator's bounds: failure modes, the capture budget, the bound
+
+A prompt decorator — what a `$( … )` inside `PS1` runs — has five ways to end, and fdshell states
+what each one draws. The rules are the prompt layer's because the prompt layer is the layer that
+detects them; the pty rows in `tests/repl.rs` are the end-to-end pins and the layer-level facts they
+rest on are in `src/cmd_subst/tests.rs` and `src/repl/prompt/render/expand/tests.rs`.
+
+**A decorator that exits non-zero draws exactly what it printed**, empty output included, with no
+fallback to the default prompt and no keeping of the previous prompt, and nothing is reported: an
+exit code is the shell's convention, not an error (`dispatch_builtin`'s rule). The status lands in
+`$?` through the existing expansion-stage rule — `tests/repl.rs::a_decorator_that_exits_nonzero_draws_what_it_printed`
+pins the drawing and the silence, and the `$?`/`PIPESTATUS` ordering belongs to the hook section
+above (task #653). **An empty prompt is legal**: a decorator that prints nothing draws no bytes at
+all and the shell keeps prompting
+(`tests/repl.rs::a_decorator_that_prints_nothing_draws_an_empty_prompt`). bash agrees on both.
+
+**The budget is bytes** — the configured capture limit (`set --stdout-capture-limit`, default
+`MAX_CAPTURED` = 64 MiB) — not display columns: an ANSI-heavy decorator is long in bytes and short
+on screen, because the width math counts display while the cap counts bytes
+(`src/cmd_subst/tests.rs::max_captured_is_64_mib`). A decorator must stay inside the configured
+limit, and the over-cap rule stands as the prompt-time-expansion section states it — report, draw
+the prompt as the unexpanded text, keep prompting — on both paths: the `$( … )` in `PS1`
+(`tests/repl.rs::an_over_cap_command_substitution_keeps_the_shell`) and the same shape inside
+`PROMPT_COMMAND`, where the hook stops at the failing command
+(`tests/repl.rs::an_over_cap_capture_in_the_hook_is_reported_and_the_prompt_keeps_drawing`).
+
+**A decorator killed by a signal keeps the bytes it printed before it died, and its status carries
+the signal half** — `128 + n`, the rendering `$?` shows too
+(`src/state/shell_arrays/pipestatus/tests.rs::a_signal_death_renders_as_128_plus_n`). Here fdshell
+parts from bash, which is silent: the prompt layer **reports** the killed run, draws what the
+decorator printed and keeps prompting, because the detecting layer owns the message — the same shape
+as the set-`u`, unclosed and over-cap rows, and the report rides one error variant
+(`tests/repl.rs::a_decorator_killed_by_a_signal_is_reported_and_draws_what_it_printed`,
+`src/repl/prompt/render/expand/tests.rs::a_run_whose_substitution_was_killed_reports_the_variant`).
+The report is keyed on the *rendering*, so a decorator that exits with a number in the band is
+reported too — the layer cannot tell them apart and neither can `$?`
+(`src/repl/prompt/render/expand/tests.rs::only_the_band_and_the_bound_report`).
+
+**Completion waits for EOF from every holder of the capture pipe.** A decorator that leaves a holder
+open — its own background child, a forked probe — holds the prompt until that holder exits, and the
+straggler's own bytes join the answer: the order pins the gate, no wall clock
+(`tests/cmd_subst.rs::completion_waits_for_every_holder_of_the_capture_pipe`,
+`tests/repl.rs::a_decorator_that_leaves_a_holder_open_answers_after_it_exits`). So: **bound the
+decorator call.** `timeout` bounds the decorator *process*, and it kills only its direct child — a
+grandchild holder is not bounded by it — so a runtime that may leave holders open must not be
+captured synchronously: background it (`cmd &>&x;`) and bound the rounds with the `wait … after N`
+arm, the shape the event-case recipe above already prescribes
+(`tests/wait.rs::an_answered_decorator_that_wont_close_is_answered_by_the_after_arm`, with the arms
+in `src/wait/tests.rs::after_arm_fires_when_nothing_ready` and
+`src/wait/tests.rs::ready_fd_arm_suppresses_after`). The shell must not sit forever on a decorator
+that answered everything but will not close; task #28 owns making that stall cheap.
+
+**The bound itself:** a hung decorator bounded by `timeout` returns at the deadline and the shell
+keeps prompting (`tests/repl.rs::a_hung_decorator_bounded_by_timeout_keeps_prompting`), and a
+timeout-killed decorator is **reported**, like the signal death — the `timeout` builtin keeps
+coreutils silence (its contract; `tests/timeout.rs` pins rc only), so the report is the prompt
+layer's and covers the signal half and the bound's status together
+(`tests/repl.rs::the_timeout_bound_reports_the_decorator_it_killed`). Plain, non-prompt runs stay
+bash-silent on every one of these shapes, and the split is pinned by the `-c` rows
+`tests/cmd_subst.rs::a_signal_death_keeps_the_printed_bytes_and_the_signal_half` and
+`tests/cmd_subst.rs::the_timeout_bound_answers_124_through_the_capture`.
+
+One grammar trap shared by rows and decorators: inside a prompt `$( … )` quote characters are data
+and do not protect, so `$$` and `$PPID` there answer the **main shell's** values, not the
+substitution child's — a decorator that addresses a pid that way can kill the shell that is drawing
+it (`src/repl/prompt/render/expand.rs`'s module doc, the #620 grammar).
+
 ### Command duration: `$CMD_DURATION`
 
 fdshell records, in-process, the span of the input the REPL just ran: a start stamp

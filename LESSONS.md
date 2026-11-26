@@ -12881,3 +12881,58 @@ Pins: `safe/fdshell/src/repl/prompt/command/tests.rs` (`unset_answers_nothing`,
 Cross-reference (do not merge): LESSONS: "A pty's termios baseline is host state, so pins are deltas against a snapshot"
 (the snapshot the hook's own child answers) and LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`"
 (the pty rows above; the counts they document include the pty's echo of the typed line).
+
+## The prompt layer reports what it detects; the capture counts bytes and waits for every holder (task #655)
+
+A decorator run inside `PS1` has five ways to end and each draws something different, so the layer
+that runs it states the rules. A non-zero exit and an empty run are answers, not errors — the prompt
+draws exactly what the decorator printed (empty included), nothing is reported, and the status lands
+in `$?` through the existing expansion-stage rule; bash agrees on both halves. What bash leaves
+silent, fdshell does not: a run that ends on the **signal-death rendering** (`128 + n`) or on the
+`timeout` bound's status is **reported** and the prompt still draws what it printed and keeps
+prompting. The report lives at the prompt layer because that is the layer that detects it — the same
+reason the set-`u`, unclosed and over-cap rows report there — and it is keyed on the *rendering*,
+because the rendering is all this layer can see: `exit_code()` renders `128 + n` for a killed child,
+so a decorator that exits with a number in the band is reported too, and `$?` cannot tell them apart
+either. A plain exit code below the band stays unreported; the boundary of the band is its first
+number, so the comparison's equality case does something.
+
+The budget is **bytes**, the configured capture limit, not display columns: the width math counts
+display and the cap counts bytes, which is why an ANSI-heavy decorator can pass one and fail the
+other. Over cap keeps its rule on both paths — the `$( … )` in `PS1` and the same shape inside
+`PROMPT_COMMAND`, where the hook stops at the failing command.
+
+Completion is an **EOF gate**: it waits for every holder of the capture pipe, so any decorator that
+leaves a holder open — its own background child, a forked probe — holds the prompt until that holder
+exits, and the straggler's bytes join the answer. That is why a decorator must be bounded
+(`timeout` bounds its direct child only — a grandchild holder is not bounded by it) and why a runtime
+that may leave holders open must be backgrounded and bounded by the `wait … after N` arm instead of
+captured synchronously: the shell must not sit forever on a decorator that answered everything but
+will not close.
+
+Inside a prompt run the quote characters are data and do not protect, so a `$$` or `$PPID` anywhere
+in the run — including inside `$( … )` — is answered by the **main shell**, not by the substitution
+child; a row or decorator that addresses a pid that way can kill the shell drawing it. Address the
+intended pid explicitly, and prefer shell-internal means over an external `kill` (the nix sandbox
+PATH has no `/bin/kill`).
+
+Pins: `safe/fdshell/tests/repl.rs` (`a_decorator_that_exits_nonzero_draws_what_it_printed`,
+`a_decorator_that_prints_nothing_draws_an_empty_prompt`,
+`an_over_cap_capture_in_the_hook_is_reported_and_the_prompt_keeps_drawing`,
+`a_decorator_killed_by_a_signal_is_reported_and_draws_what_it_printed`,
+`a_decorator_that_leaves_a_holder_open_answers_after_it_exits`,
+`a_hung_decorator_bounded_by_timeout_keeps_prompting`,
+`the_timeout_bound_reports_the_decorator_it_killed`), `safe/fdshell/tests/cmd_subst.rs`
+(`a_signal_death_keeps_the_printed_bytes_and_the_signal_half`,
+`the_timeout_bound_answers_124_through_the_capture`,
+`completion_waits_for_every_holder_of_the_capture_pipe`),
+`safe/fdshell/tests/wait.rs::an_answered_decorator_that_wont_close_is_answered_by_the_after_arm`,
+`safe/fdshell/src/cmd_subst/tests.rs::a_killed_child_keeps_its_bytes_and_the_signal_half`, and
+`safe/fdshell/src/repl/prompt/render/expand/tests.rs`
+(`a_run_whose_substitution_was_killed_reports_the_variant`,
+`only_the_band_and_the_bound_report`, `a_carried_status_is_not_reported_twice`).
+
+Cross-reference (do not merge): LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`"
+(the pty rows above; the counts they document include the pty's echo of the typed line) and
+LESSONS: "Pre-writing more than 4 KiB into a fresh pipe can deadlock under system pipe-page pressure"
+(the capture pipe's own limits, which the byte budget and the EOF gate sit on).
