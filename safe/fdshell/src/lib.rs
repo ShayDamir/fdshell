@@ -16,6 +16,7 @@ mod case_exec;
 mod cd;
 mod child;
 mod cli;
+mod cmd_duration;
 mod cmd_subst;
 mod command_word;
 mod comment;
