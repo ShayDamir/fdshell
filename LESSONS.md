@@ -2620,7 +2620,7 @@ accepted) and assert only the *absence* of the size-limit error — under a
 `>=`/`==` mutant the child bails on the cap-th byte with the error and the
 test fails.
 
-Task #630 joins the **parse side** to the buffer: on a stdin-fed session the
+Task #630 joined the **parse side** to the buffer: on a stdin-fed session the
 parse layer reads stdin through this reader *and* the `read` builtin through
 the task #609 buffer, and bash answers both from one buffered reader, so they
 must share one buffer. Two rules join the reader to it — **consult the buffer
@@ -5999,9 +5999,9 @@ output are mutually exclusive.
 `substitute/tests.rs::percent_double_percent_keeps_the_quote_mask`.
 * The literal-`%` escape is the POSIX #4.1 pair **outside** quotes
   (`\%s` → `%s`, pinned by `percent_escaped_percent_with_bound_fd_is_literal`
-  and `tests/quotes.rs::percent_bytes_are_data_in_a_span`). Task #252 closed
-the
-  open decision: the `%` arm fires only on an **unquoted** trigger byte
+  and `tests/quotes.rs::percent_bytes_are_data_in_a_span`). The open decision
+is
+  closed: the `%` arm fires only on an **unquoted** trigger byte
   (`b'%' if !quoted` in `substitute/arg/arms.rs::dispatch`), so a quoted
   `%name` is an ordinary byte exactly as bash: with fd `s` bound
   `printf '%%s' x` prints `%s` at rc 0 and `printf "%s\n" hi` prints `hi` —
