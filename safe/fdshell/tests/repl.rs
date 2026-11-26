@@ -219,6 +219,19 @@ fn run_tty_ps1_event(ps1: &str, input: &str, event: Event) -> (String, Option<i3
     (String::from_utf8_lossy(&bytes).to_string(), code, alive)
 }
 
+/// [`run_tty_ps1`]'s shape with **both** prompt-time names in the environment, for the rows
+/// whose hook has to be in place before the run's first prompt: `env PS1=…
+/// PROMPT_COMMAND=… <bin>`. bash runs an inherited `PROMPT_COMMAND` before its first prompt
+/// and fdshell measures the same (2026-11-26). Same pacing, same event, same stream.
+fn run_tty_hook(ps1: &str, hook: &str, input: &str) -> (String, Option<i32>) {
+    let (bytes, code, _) = run_script(
+        &format!("env PS1='{ps1}' PROMPT_COMMAND='{hook}' {BIN}"),
+        input,
+        Event::Exit,
+    );
+    (String::from_utf8_lossy(&bytes).to_string(), code)
+}
+
 /// Spawn the REPL (no `-c`), pipe `input` to stdin, close it, and capture
 /// stdout/stderr/exit code. stdin is **not** a terminal, so no prompt is drawn
 /// (bash draws none off-terminal either) and stdout is the body alone — the pty
@@ -2159,6 +2172,271 @@ fn an_inherited_env_value_reaches_ps0() {
     );
 }
 
+// ——— `PROMPT_COMMAND` (task #653), the value bash **executes** just before it draws the
+// primary prompt. The rows below are the measurements (bash 5.3.9 and fdshell on this box,
+// 2026-11-26) through the pty harness of LESSONS: "Test tty-gated behavior from safe-crate
+// integration tests via `script`". Every row ends with `exit` (the exit is the bounded
+// event) and every needle is a byte stream the pty echo cannot produce — the typed line
+// keeps the raw `$?`, the raw `$( … )`, the raw `sees=$s` — except where a count says
+// otherwise. A count that includes the echo is documented as such. The rows fork
+// (`echo`/`printf`/`stty` are dispatched to children), so they stay few, and no hook
+// command ever reads stdin: the child would inherit the pty and eat the harness's typed
+// input. ———
+
+/// The ordering the task asks for first: the hook's printed line lands on the stream
+/// **before** the prompt it precedes, after the previous command's output — the hook is a
+/// run, not part of the prompt line it introduces (measured on both sides, the same shape).
+/// The count is 3 = the pty's echo of the typed assignment plus the two prompts the hook
+/// preceded (the read of `echo BODY` and the read of `exit`); the first prompt ran while
+/// the name was still unset, so it drew no hook line (measured, both sides).
+#[test]
+fn the_hooks_printed_line_lands_before_the_prompt_it_precedes() {
+    let (tty, code, _) = run_tty(
+        "PROMPT_COMMAND='echo hookline'\necho BODY\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(
+        tty.contains(&format!("BODY\r\nhookline\r\n{PROMPT}")),
+        "the previous command's output, the hook, then the prompt it precedes: {tty:?}"
+    );
+    assert_eq!(tty.matches("hookline").count(), 3, "pty: {tty:?}");
+}
+
+/// The array form, one element per command list, run in bash's numeric order (measured on
+/// both sides: one printed pair per prompt). The pair — both names on their own lines — is
+/// the pin, since the typed line's echo carries `e0` and `e1` too. The second half is
+/// task #422's one namespace reaching the hook: a scalar assignment is element 0, so
+/// `PROMPT_COMMAND='echo scalar0'` then `PROMPT_COMMAND[1]='echo e1'` prints the scalar
+/// first; the pair appears once, at the prompt after both assignments (the prompt before
+/// it drew `scalar0` alone, and the typed lines' echoes carry both names — measured).
+#[test]
+fn the_array_form_runs_its_elements_in_index_order() {
+    let (tty, code, _) = run_tty("PROMPT_COMMAND=('echo e0' 'echo e1')\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches("e0\r\ne1\r\n").count(), 1, "pty: {tty:?}");
+
+    let (tty, code, _) = run_tty(
+        "PROMPT_COMMAND='echo scalar0'\nPROMPT_COMMAND[1]='echo e1'\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches("scalar0\r\ne1\r\n").count(), 1, "pty: {tty:?}");
+    assert_eq!(tty.matches("scalar0\r\n").count(), 2, "pty: {tty:?}");
+}
+
+/// The printed-not-counted rule, from the record's side: the prompt the hook precedes is
+/// drawn with exactly its own bytes — the two-column `> ` the no-hook run of
+/// [`a_non_printing_region_costs_no_columns_in_the_drawn_stream`] draws — while the hook's
+/// output sits on a line of its own ahead of it, never inside it. `PS1` and the hook are both
+/// inherited here, so the run's **first** prompt already runs the hook (measured on both
+/// sides). The final read pins the order: the hook's line, then the prompt, then the echo of
+/// the `exit` that ended the run. The count is the three prompts the hook preceded; the typed
+/// text never spells `hh` (measured 2026-11-26, both prompts byte for byte).
+#[test]
+fn the_hooks_printed_bytes_never_join_the_prompt_record() {
+    let (tty, code) = run_tty_hook(
+        "> ",
+        "echo hh",
+        "stty rows 10 cols 20\necho aaaaaaaaaaaaaaaaaaaaa\x15echo ok\nexit\n",
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches("hh\r\n").count(), 3, "pty: {tty:?}");
+    assert!(
+        tty.ends_with("hh\r\n> exit\r\n"),
+        "the hook's own line, then the prompt on its own: {tty:?}"
+    );
+}
+
+/// The values the hook reports, measured on both sides 2026-11-26. The save-first idiom —
+/// `_status=$?` as the hook's first line, the reference decorator's shape — answers the
+/// *previous* command's status: `false`, then the next prompt's hook prints `1` here and on
+/// bash. `${PIPESTATUS[*]}` inside the hook answers the last pipeline, `true|false` → the two
+/// statuses in stage order, task #652's rule, identical on both sides. Where the two shells
+/// part is what `PS1`'s own expansion reports afterwards: fdshell answers what the **hook**
+/// left (`[>0] ` — the hook's last command succeeded), while bash puts both values back and
+/// draws `[>1] `/`[>0 1] ` (the README's divergence). The counts are the three prompts each
+/// run drew with the expansion on, and the two printed needles the echo cannot produce.
+#[test]
+fn the_hook_is_given_the_previous_command_s_status() {
+    let (tty, code, _) = run_tty(
+        "PS1='[>$?] '\nPROMPT_COMMAND='s=$?; echo sees=$s'\nfalse\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches("sees=1\r\n").count(), 1, "pty: {tty:?}");
+    assert_eq!(tty.matches("[>0] ").count(), 3, "pty: {tty:?}");
+
+    let (tty, code, _) = run_tty(
+        "PS1='[>${PIPESTATUS[*]}] '\nPROMPT_COMMAND='echo sees=${PIPESTATUS[*]}'\ntrue|false\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches("sees=0 1\r\n").count(), 1, "pty: {tty:?}");
+    assert_eq!(tty.matches("[>0] ").count(), 3, "pty: {tty:?}");
+}
+
+/// The interactive gate, both shapes: off a terminal the hook does not run, so the piped
+/// run's stdout is the body alone (bash's `bash -c` gives the same silence, measured — this
+/// is the pin the exact-stdout rows of this file rely on), and an inherited
+/// `PROMPT_COMMAND` in a `-c` run answers nothing on either stream.
+#[test]
+fn the_hook_runs_only_in_an_interactive_shell() {
+    let (out, err, code) = run_repl("PROMPT_COMMAND='echo hookline'\necho x\nexit\n");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(
+        out, "x\n",
+        "no prompt bytes and no hook off-terminal: {out:?}"
+    );
+    assert!(err.is_empty(), "stderr={err}");
+
+    let mut child = Command::new(BIN)
+        .args(["-c", "true"])
+        .env("PROMPT_COMMAND", "echo hookline")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdin.take().unwrap());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(
+        output.stdout.is_empty(),
+        "bash agrees: nothing runs: {output:?}"
+    );
+    assert!(output.stderr.is_empty(), "stderr: {output:?}");
+}
+
+/// A failing element is reported and the shell keeps prompting — "a prompt can never end a
+/// session", the expansion stage's rule the hook inherits — and the **next** element still
+/// runs: two reports (one per prompt the two-element array preceded, in fdshell's own report
+/// style — the row asserts printed text, never frames) and two prints. bash reports the same
+/// failure in its own words and runs on too (measured).
+///
+/// The second half is the failure this layer reports itself: a run whose **parse** fails hands
+/// the report back, and the hook's own report-and-continue prints it (a command failure is
+/// reported by the runner, so the first half does not reach it). fdshell names the construct,
+/// bash names the token and echoes the failing text, and both keep the prompt coming with the
+/// next element running (measured 2026-11-26). `2` = one report per prompt after the
+/// assignment; the two prints are the elements that ran after the failing one.
+#[test]
+fn a_failing_hook_is_reported_and_the_shell_keeps_prompting() {
+    let (tty, code, _) = run_tty(
+        "PROMPT_COMMAND=('nosuchcommand' 'echo second')\ntrue\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(
+        tty.matches("\"nosuchcommand\" not found").count(),
+        2,
+        "one report per prompt: {tty:?}"
+    );
+    assert_eq!(
+        tty.matches("\r\nsecond\r\n").count(),
+        2,
+        "the element after a failing one still runs: {tty:?}"
+    );
+    assert!(
+        tty.ends_with(&format!("{PROMPT}exit\r\n")),
+        "the shell kept prompting to the end: {tty:?}"
+    );
+
+    let (tty, code, _) = run_tty(
+        "PROMPT_COMMAND=('echo A ; ;' 'echo second')\ntrue\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches("stray ';;'").count(), 2, "pty: {tty:?}");
+    assert_eq!(tty.matches("\r\nsecond\r\n").count(), 2, "pty: {tty:?}");
+}
+
+/// `promptvars` off does not gate the hook — the hook is *executed*, not expanded, and only
+/// `PS1`'s expansion is gated (measured on both sides: the hook still runs while `PS1` draws
+/// its stored text). `5` = the pty's echo of the typed assignment plus the four prompts the
+/// hook preceded; `[V] ` is the one prompt drawn while the shopt was still on, `[$v] ` the
+/// one drawn after `shopt -u` (the second match is the echo of the typed `PS1` line).
+#[test]
+fn promptvars_off_does_not_gate_the_hook() {
+    let (tty, code, _) = run_tty(
+        "PROMPT_COMMAND='echo hookline'\nv=V\nPS1='[$v] '\nshopt -u promptvars\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches("hookline").count(), 5, "pty: {tty:?}");
+    assert_eq!(tty.matches("[V] ").count(), 1, "pty: {tty:?}");
+    assert_eq!(tty.matches("[$v] ").count(), 2, "pty: {tty:?}");
+}
+
+/// A blank line is skipped and the shell prompts again, and each prompt runs the hook —
+/// measured on both sides: three prompts after the name was set (the one the blank line
+/// lands on, the one `exit` lands on) plus the pty's echo of the assignment line.
+#[test]
+fn a_blank_line_gets_its_own_hook_run() {
+    let (tty, code, _) = run_tty("PROMPT_COMMAND='echo hookline'\n\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches("hookline").count(), 3, "pty: {tty:?}");
+}
+
+/// The hook belongs to the primary prompt alone: the two `PS2` prompts of a buffered
+/// construct draw with no run between them (measured on both sides), while the primary
+/// prompts before and after the construct each run it — `3` printed lines for the three
+/// primary prompts that ran it, and the two `PS2` draws (the echo of the typed `PS2=` line
+/// is the third `[P2] ` and is excluded by the leading newline of the needle).
+#[test]
+fn the_hook_does_not_run_before_the_continuation_prompt() {
+    let (tty, code, _) = run_tty(
+        "PROMPT_COMMAND='echo hookline'\nPS2='[P2] '\nif true; then\necho IN\nfi\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches("\r\n[P2] ").count(), 2, "pty: {tty:?}");
+    assert_eq!(tty.matches("hookline\r\n").count(), 3, "pty: {tty:?}");
+}
+
+/// The epic's "no forked child inherits raw mode", seen from the hook side: the hook's own
+/// command prints `stty -g` and its answer is the termios snapshot the prompt draws — the
+/// mode the session found, before it entered anything (measured 2026-11-26; `snapshot()` is
+/// the delta the LESSONS entry asks for). `PS1` is the snapshot string itself here, so the
+/// stream's two occurrences are the hook's answer — the first thing on the stream, ahead of
+/// every prompt — and the prompt drawing the same string under its own echo. The hook's child
+/// answered the pre-raw-mode mode, not a mode of its own.
+#[test]
+fn a_hook_child_answers_the_termios_snapshot_the_session_found() {
+    let snap = snapshot();
+    let (tty, code) = run_tty_hook(&snap, "stty -g", "exit\n");
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tty.matches(&snap).count(), 2, "pty: {tty:?}");
+    assert!(
+        tty.starts_with(&snap),
+        "the hook answers before any prompt: {tty:?}"
+    );
+    assert!(
+        tty.ends_with(&format!("{snap}exit\r\n")),
+        "the prompt draws the same string under its own echo: {tty:?}"
+    );
+}
+
+/// `set -e` and a failing hook command, measured on both sides 2026-11-26: bash ends the
+/// shell there with the failing command's status, while fdshell keeps prompting — the hook
+/// inherits the prompt layer's report-and-continue rule, and the interactive errexit that
+/// decides this is the existing layer's, unchanged here (a failing *typed* line keeps an
+/// interactive fdshell running too). The run still ends `1`, because the final `exit` answers
+/// the hook's failing status; the pin is the two prompts the shell drew in between.
+#[test]
+fn a_failing_hook_command_under_errexit_keeps_prompting() {
+    let (tty, code, _) = run_tty("set -e\nPROMPT_COMMAND='false'\ntrue\nexit\n", Event::Exit);
+    assert_eq!(
+        code,
+        Some(1),
+        "the run ends with `exit`, answering the hook's 1: {tty:?}"
+    );
+    assert!(
+        tty.contains(&format!("{PROMPT}true\r\n{PROMPT}exit\r\n")),
+        "the shell kept prompting through the failing hook: {tty:?}"
+    );
+}
+
 /// A starship-shaped prompt end to end, measured through fdshell's own pty on
 /// 2026-11-23: every region of the record in one drawn row — visible text, a
 /// `\[ … \]` region, a wide codepoint, a Latin-1 codepoint, a command
@@ -2208,8 +2486,8 @@ fn a_typed_tab_on_a_prompt_pty_is_the_completion_key() {
 }
 
 /// The snapshot the termios rows are deltas against: `$(stty -g)` is a prompt-time
-/// expansion, and the expansion stage runs **before** the session enters raw mode (the plan's
-/// hook point — the same point `PROMPT_COMMAND` will use), so the string the prompt draws is
+/// expansion, and the expansion stage runs **before** the session enters raw mode (the hook
+/// point — the same point `PROMPT_COMMAND` uses), so the string the prompt draws is
 /// the terminal state the session found. `stty -g` is coreutils' own string — the tool
 /// `safe/fdshell/tests/winsize.rs` already runs through the shell — and it is a delta
 /// against this snapshot, never an absolute flag number (LESSONS: "A pty's termios baseline
