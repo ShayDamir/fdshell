@@ -3607,10 +3607,7 @@ whose
    kills on the current body too). Coordinates drift as the file
    gains helpers and doc comments, so re-derive them from the loop rather than
    trusting line numbers. The `sites` list is `pub(crate)` and is reused
-   **unchanged** for the window-blind count in `scan/heredoc/opaque.rs`: a
-   recorded-equivalent mutant on a rewritten body is a **new** finding the
-next
-   sweep must re-prove by hand.
+   **unchanged** for the window-blind count in `scan/heredoc/opaque.rs`.
 2. `ops/pipe.rs::precedes_pipe`'s `while k > 0` → `k >= 0` (the walk back to
 the
    `|`) — the equivalence had been unproven since task #345 deleted the guard
