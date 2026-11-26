@@ -2352,9 +2352,9 @@ and the `exec` line that replaces the shell
 (`tests/repl.rs::termios_is_the_baseline_after_a_line_that_runs_a_child`,
 `tests/repl.rs::termios_is_the_baseline_when_the_session_execs`,
 `src/repl/line/session/tests.rs::the_restore_happens_on_every_exit`). Everything the prompt
-layer forks — a command substitution in `PS1`, and `PROMPT_COMMAND` once epic #199 binds its
-seam — runs before raw mode is entered, so no forked child inherits it; if a hook ever moves
-inside the session it must restore first. From the first key the
+layer forks — a command substitution in `PS1`, and `PROMPT_COMMAND` at the seam this
+section's last part binds — run before raw mode is entered, so no forked child inherits it;
+if a hook ever moves inside the session it must restore first. From the first key the
 **editor owns the echo** — the kernel's is off — and the accept's newline is the session's own
 byte, rendered as CRLF by the terminal's `ONLCR`
 (`src/repl/line/session/tests.rs::the_accept_newline_is_the_sessions`,
@@ -2522,6 +2522,68 @@ Two things epic #198 decided to leave out of this layer: `Ctrl+R` incremental se
 (decision 4) and the `history` builtin and `fc`, which consume the list and are task
 #649's.
 
+### The pre-prompt hook: `PROMPT_COMMAND`
+
+bash ≥ 5.1 runs the value of `PROMPT_COMMAND` as a **command list** just before it draws the
+primary prompt, and fdshell runs it the same way — the only name in the prompt-time namespace
+that is *executed*; `PS0` and the prompts are displayed (`PS0` is expanded and printed, never
+run, and LESSONS: "`PS0` is displayed, not executed, and its drawer answers are measured per
+stream"). The runner is the one a typed line uses, once per value, in bash's order: the array
+form's elements by numeric index, and the scalar as element 0 of the same variable
+(task #422's one namespace) — `PROMPT_COMMAND='echo scalar0'` then
+`PROMPT_COMMAND[1]='echo e1'` prints `scalar0` first
+(`tests/repl.rs::the_array_form_runs_its_elements_in_index_order`). A sparse store runs only
+the elements it has, and an empty element runs nothing
+(`src/repl/prompt/command/tests.rs::a_sparse_store_answers_only_its_elements`,
+`src/repl/prompt/command/tests.rs::an_empty_element_runs_nothing`). Unset answers nothing, and
+a value set to the empty string answers nothing and leaves `$?` alone — bash requires a
+non-null value — so no fork happens for it either
+(`src/repl/prompt/command/tests.rs::unset_answers_nothing`,
+`src/repl/prompt/command/tests.rs::a_set_empty_value_answers_nothing`).
+
+The gate is the prompt layer's own: the hook runs **only in an interactive shell**, in both
+shapes — off a terminal nothing runs, and an inherited value in a `bash -c` run answers
+silence on either stream, measured on both sides
+(`tests/repl.rs::the_hook_runs_only_in_an_interactive_shell`,
+`src/repl/prompt/command/tests.rs::the_gate_is_the_cached_interactive_flag`). The
+`promptvars` shopt gates the *expansion*, not the hook: with it off the hook still runs while
+`PS1` draws its stored text (`tests/repl.rs::promptvars_off_does_not_gate_the_hook`,
+`src/repl/prompt/command/tests.rs::promptvars_does_not_gate_the_hook`).
+
+The hook sits **ahead of** the byte pipeline, so nothing about the record changes. Everything
+the hook prints is on the stream, on a line of its own, after the previous command's output
+and immediately before the prompt it precedes — bash's layout measured identical — and those
+bytes are never counted in the prompt's width, while a `$( … )` inside `PS1` is
+(`tests/repl.rs::the_hooks_printed_line_lands_before_the_prompt_it_precedes`,
+`tests/repl.rs::the_hooks_printed_bytes_never_join_the_prompt_record`). A blank line is
+skipped and the shell prompts again, and that prompt runs the hook too; nothing runs before
+`PS2` (`tests/repl.rs::a_blank_line_gets_its_own_hook_run`,
+`tests/repl.rs::the_hook_does_not_run_before_the_continuation_prompt`). The hook runs in the
+expansion stage, before the prompt session enters raw mode, so no forked child inherits it: a
+hook that prints `stty -g` answers the termios snapshot the prompt draws
+(`tests/repl.rs::a_hook_child_answers_the_termios_snapshot_the_session_found`).
+
+What the hook is given is the previous command's status: at its first line `$?` and
+`${PIPESTATUS[*]}` answer the command and the pipeline that came before it — the save-first
+idiom the reference decorators use (`_status=$?` as the hook's first line) works on both
+shells (measured 2026-11-26; `tests/repl.rs::the_hook_is_given_the_previous_command_s_status`).
+Where the two part is what happens **after** the run: bash puts both values back, so its
+prompt's own expansion still reports the previous command, while fdshell lets the hook keep
+what it changed and `PS1`'s `$?` answers the hook's last command — the divergence, and the
+reason a decorator that needs the status must save it inside the hook instead of relying on
+the prompt.
+
+A failing element is reported and the shell keeps prompting — a prompt can never end a
+session — and the next element still runs; a failing command is reported by the runner and a
+failed parse by the hook's own report-and-continue, and bash tells the same story in its own
+words (it names the token and echoes the failing text) and runs on too
+(`tests/repl.rs::a_failing_hook_is_reported_and_the_shell_keeps_prompting`,
+`tests/repl.rs::a_failing_hook_command_under_errexit_keeps_prompting`). The hook is a run, so
+an `exit` inside it ends the shell, on both sides.
+
+`set -e` decides through the existing layer and this adds nothing to it: bash ends the shell at
+a failing hook command, while an interactive fdshell prompts on, exactly as it prompts on after
+a failing typed line (`tests/repl.rs::a_failing_hook_command_under_errexit_keeps_prompting`).
 
 ## Strict mode
 

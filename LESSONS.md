@@ -12814,3 +12814,56 @@ for the name. Pin the divergence rather than teaching `local` about special name
 the shadowing rule belongs to `local`, the name belongs to the store.
 
 Pins: `tests/pipestatus.rs::pinned_as_measured`.
+
+## The prompt-time namespace splits: prompt strings are displayed, `PROMPT_COMMAND` is executed (task #653)
+
+The names bash reads at prompt time fall on two sides of one line, and the side decides what
+a value *does*: `PS1`/`PS2`/`PS4`/`PS0` are **displayed** (the entry above owns that half, and
+`PS0`'s display is never a command), while `PROMPT_COMMAND` is a **command list the shell
+runs** — bash's `evalstring` at the top of the read loop — before it expands `PS1`. That
+difference is the whole mechanism: an executed value's own commands land in `$?` and
+`${PIPESTATUS[*]}` before the prompt is expanded, so a decorator that needs the previous
+status must save it inside the hook (`_status=$?` as its first line, the reference prompt
+decorators' shape), and the hook's printed bytes stay on the stream and never enter the prompt
+record, so they cost no columns in the width the record decides.
+
+The hook sits **ahead of** the byte pipeline, not inside it, so decoding, markers and width
+are untouched; it runs in the expansion stage, before the prompt session enters raw mode, so no
+hook child inherits raw mode (measured: a hook's `stty -g` answers the pre-session snapshot).
+Its gates are the drawer's, with one exception that follows from execution: the tty gate
+applies — bash runs the hook only in an interactive shell, and a `bash -c` run with the value
+in the environment answers silence — while the `promptvars` shopt does **not** gate the hook,
+because it gates the expansion and this value is executed. Unset answers nothing, and a value
+set empty answers nothing and leaves `$?` alone (bash requires a non-null value), so no fork
+happens for it either.
+
+bash's array form and the scalar are one namespace (task #422): elements run in numeric index
+order, the scalar is index 0, a sparse store runs only what it has, and an empty element runs
+nothing.
+
+The divergence is what happens **after** the run: bash puts `$?` and `${PIPESTATUS[*]}` back
+(measured 2026-11-26), fdshell lets the hook keep what it changed, so the prompt's own
+expansion reports what the hook left. A failing element is reported and the shell keeps
+prompting — a prompt can never end a session — and the next element still runs. `set -e` is the
+existing layer's rule and this adds nothing to it: bash ends the shell at a failing hook command
+where an interactive fdshell prompts on. Pins record fdshell's answer.
+
+Pins: `safe/fdshell/src/repl/prompt/command/tests.rs` (`unset_answers_nothing`,
+`a_set_empty_value_answers_nothing`, `the_scalar_form_is_the_plain_string`,
+`the_array_form_is_index_order`, `the_scalar_is_index_zero_of_the_array`,
+`a_sparse_store_answers_only_its_elements`, `an_empty_element_runs_nothing`,
+`the_gate_is_the_cached_interactive_flag`, `promptvars_does_not_gate_the_hook`), and the rows in
+`safe/fdshell/tests/repl.rs`: `the_hooks_printed_line_lands_before_the_prompt_it_precedes`,
+`the_array_form_runs_its_elements_in_index_order`,
+`the_hooks_printed_bytes_never_join_the_prompt_record`,
+`the_hook_is_given_the_previous_command_s_status`,
+`the_hook_runs_only_in_an_interactive_shell`,
+`a_failing_hook_is_reported_and_the_shell_keeps_prompting`,
+`promptvars_off_does_not_gate_the_hook`, `a_blank_line_gets_its_own_hook_run`,
+`the_hook_does_not_run_before_the_continuation_prompt`,
+`a_hook_child_answers_the_termios_snapshot_the_session_found`,
+`a_failing_hook_command_under_errexit_keeps_prompting`.
+
+Cross-reference (do not merge): LESSONS: "A pty's termios baseline is host state, so pins are deltas against a snapshot"
+(the snapshot the hook's own child answers) and LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`"
+(the pty rows above; the counts they document include the pty's echo of the typed line).
