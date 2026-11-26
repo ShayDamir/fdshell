@@ -873,36 +873,6 @@ Plain `cargo clippy -- -D warnings` does not lint `#[cfg(test)]` code, so a
 - Do not use unreachable!() (§4.10)
 - Use ensure!() / bail!() (§4.4, §4.5) -->
 
-## Redirect source fds must be allocated above the command's highest target
-`resolve_path`/`resolve_dup` cloned sources with `F_DUPFD_CLOEXEC(0)` (lowest
-free fd), which can land exactly on a redirect target. The
-`dup2(local, target)` then no-ops and the local's `Drop` closes the target fd
-— silent truncation (data to fd N is lost, targets closed, multi-redirect
-interleave clobbers the pre-opened `open_redirect_files` temp). Fix: compute
-`min_fd = max(export_to)` over the whole redirect list + 1, and allocate/clone
-open fds (`open.rs` re-home, `resolve.rs` path/dup/var arms) strictly above
-it. That arm list is not exhaustive: every source-allocating arm takes the
-same minimum, the `HereDoc`/`HereString` memfd arms included — see
-"A heredoc source must be allocated above every export target, the target included (task #276)".
-Empirical note: the same hazard in `pipeline/child.rs` pipe clones does NOT
-reproduce — children inherit the low pipe-fd numbers, so a clone never lands
-on a file target.
-
-**Saving a target fd is the same rule on the save side, `dup_cloexec` included.**
-It returns the **lowest** free fd, which can be a hole below a later target;
-the next `dup2` (e.g. `2>&1`) closes its target fd and clobbers the saved
-copy, so the restore resurrects the wrong fd. The fix is
-`try_dup_above(max_target + 1)`, the `resolve_redirects`' `min_fd` rule above.
-A closed target saves as `None`. Since task **#184** the minimum is
-`max(max_target + 1, 10)`: the floor swallows every target below fd 10, so the
-fold is only observable for a command that names an fd at or above it, and the
-pin for the fold is
-`redirect/scope/tests.rs::saved_copy_above_the_floor_survives_a_lower_target_dup2`
-(it fills the table below the floor with its own opens, so the hole the later
-`dup2` closes is the lowest free fd); the neighbouring
-`saved_copy_survives_a_later_dup2` now tests the floor, and
-`saved_copy_lands_above_the_shell_fd_floor` pins the floor alone.
-
 ## `readlinkat` empty path on a non-link fd is ENOENT, not EINVAL
 The path form of `readlinkat` fails with `EINVAL` on a non-symlink, but the fd
 form (empty path behind an open handle) fails with `ENOENT` — so
@@ -6180,64 +6150,6 @@ two paths share a helper, audit what each path's pinned rc is *before* moving
 the shared logic, and prefer the documented divergence over duplicating the
 parse.
 
-## The byte scan's "preceding token" test must mirror the token layer's `i != 0 && prev != |` (superseded by task #345: word 0 is a site)
-`scan/heredoc/ops.rs` counted a `<<` only after a *command word* (`seen_word`,
-set from `state.word_active`) while `parse/heredoc/operator.rs::is_operator`
-counts it whenever a **token** precedes it and that token is not a pipeline
-`|`. `is_word_break` ends a word at `>`, `<`, `|`, so a word-seen flag can
-*never* express the token rule: re-measured on master, `> <<EOF`,
-`>| <<EOF`, `>> <<EOF`, `>& <<EOF`, `<> <<EOF`, `< <<EOF`, `; <<EOF`,
-`& <<EOF`, `&& <<EOF`, `( <<EOF`, `>> >& <<EOF`, `> << EOF`, `> <<EOF <<B`
-(1/2) and `> <<EOF && cat <<A` (1/2) diverged (byte 0 / token 1 where not
-noted), while `<<EOF` (run start), `| <<EOF`, `> | <<EOF`, `>x<<EOF`,
-`><<EOF`, `> "<<EOF"`, `# x\n<<EOF`, `\< <<EOF`, `>>x <<EOF`, `cat ; > <<EOF`
-and the multi-statement forms `cat <<A ; <<B`, `cat <<A && <<B`,
-`cat <<A && cat <<B`, `cat <<A | tr <<B` agreed. The fix is a flag with the
-token layer's meaning (`seen_token`), not a wider word rule. The measured
-shape of the mirror:
-
-- `;`, `&&`, `&` and `(` **are** tokens for the tokenizer, so they set the
-flag: `; <<EOF` is 1 at both levels, `cat <<A ; <<B` is 2. A flag reset at
-`;`/`&&` was measured (task #185's planning worktree) and **rejected** — it
-re-diverges in the other direction (`; <<EOF` 0 vs 1, `cat <<A ; <<B` 1 vs 2).
-"Count agreement" pins must be measured against the token layer, never against
-intuition about what starts a statement.
-- A pipeline `|` never sets the flag; the `|` absorbed into a `>|` clobber is
-operator content of its word and is decided by
-`precedes_pipe`/`parse::redirect::clobber_pipe`, never by this flag.
-- The flag's byte is read **before** `state.advance`: the `\<`, `$(`, `((` and
-quoted-region arms jump 2+ bytes, so a post-jump read misses the token of a
-run that opens with an escape pair (`\< <<EOF` counts 1).
-- Do not derive the predicate from `scan::advance::is_word_break`: that list
-names bytes that *end* a word, and `;`/`&`/`<`/`>` are word-enders **and**
-tokens.
-- Whitespace never sets the flag, so the pins that kill the `is_token_byte`
-mutants are the **whitespace-leading runs**: `  <<EOF`, ` <<EOF`, `\t<<EOF`,
-`  <<EOF x`, `  <<-EOF`, `   | <<EOF` → 0 at both levels.
-**Task #345 inverted this row set**: a word break *and the run start* open a
-site, so all of them are **1/1** and their statements are redirections-only
-commands (rc 0); the kill pins for the byte set moved to the rows of
-`ops/tests.rs::word_break_bytes_and_the_run_start_open_the_operator`. Every
-other pin of this rule has a token between the run start and the `<<`, so its
-flag is already set by that token and a mutation that turns *every* byte into
-a token byte (`is_token_byte -> true`, `delete !`, `&& -> ||`) cannot be seen
-there. Pinned in
-`scan/heredoc/ops/tests.rs::redirect_operator_leading_run_counts_the_operator`
-and `parse/heredoc/tests.rs::operator_count_leading_operator_forms_agree`.
-
-Rule: when two layers count the same thing, write the predicate on the layer
-that owns the definition (the tokenizer here) and mirror it byte-wise; a
-*word*-shaped approximation is equal only on the lines that happen to carry a
-command word. The delta is pinned, not "fixed" silently: the line-level count
-claims the body region, so a token-leading line now consumes its body and
-reports its operator word (`> <<EOF` + body → rc 1 `">" not found`, `; <<EOF`
-+ body → rc 1, message `expected command before ';'` since task #487
-re-decided this row as the line-leading separator report (bash rc 2 names the
-`;` — the message matches exactly; the `">" not found` row stayed #185's own
-(both closed)) where master ran the body lines as commands; bash is a syntax
-error (rc 2) on all of them (task #185,
-`tests/heredoc.rs::heredoc_leading_*`).
-
 ## The pipeline-pipe test is the tokenizer's pipe token — unquoted, unescaped, not `>|`-absorbed; the arith region stays opaque to the byte scan
 The leading-redirect-operator class of the byte/token `<<`-count divergence
 (task #185) left four shape classes. The byte count is
@@ -8151,6 +8063,36 @@ to the very descriptor it was allocated on: `exec 3<<T` whose source lands on
 `cat <&3` prints nothing). `cat 3<<T 1>&3` and the unit test
 `numbered_here_doc_source_sits_above_the_export_targets` pin the same rule.
 Any new source-allocating redirect arm must take the same minimum.
+
+**Redirect source fds must be allocated above the command's highest target.**
+
+`resolve_path`/`resolve_dup` cloned sources with `F_DUPFD_CLOEXEC(0)` (lowest
+free fd), which can land exactly on a redirect target. The
+`dup2(local, target)` then no-ops and the local's `Drop` closes the target fd
+— silent truncation (data to fd N is lost, targets closed, multi-redirect
+interleave clobbers the pre-opened `open_redirect_files` temp). Fix: compute
+`min_fd = max(export_to)` over the whole redirect list + 1, and allocate/clone
+open fds (`open.rs` re-home, `resolve.rs` path/dup/var arms) strictly above
+it. That arm list is not exhaustive: every source-allocating arm takes the
+same minimum, the `HereDoc`/`HereString` memfd arms included (task #276).
+Empirical note: the same hazard in `pipeline/child.rs` pipe clones does NOT
+reproduce — children inherit the low pipe-fd numbers, so a clone never lands
+on a file target.
+
+**Saving a target fd is the same rule on the save side, `dup_cloexec` included.**
+It returns the **lowest** free fd, which can be a hole below a later target;
+the next `dup2` (e.g. `2>&1`) closes its target fd and clobbers the saved
+copy, so the restore resurrects the wrong fd. The fix is
+`try_dup_above(max_target + 1)`, the `resolve_redirects`' `min_fd` rule above.
+A closed target saves as `None`. Since task **#184** the minimum is
+`max(max_target + 1, 10)`: the floor swallows every target below fd 10, so the
+fold is only observable for a command that names an fd at or above it, and the
+pin for the fold is
+`redirect/scope/tests.rs::saved_copy_above_the_floor_survives_a_lower_target_dup2`
+(it fills the table below the floor with its own opens, so the hole the later
+`dup2` closes is the lowest free fd); the neighbouring
+`saved_copy_survives_a_later_dup2` now tests the floor, and
+`saved_copy_lands_above_the_shell_fd_floor` pins the floor alone.
 
 ## `operator_delims`' bound, backward-scan and comment-skip mutants are equivalent — scanner invariants close every probe (task #276)
 
@@ -10172,9 +10114,6 @@ report the **false** `here-doc: missing terminating delimiter line` — the body
   agreement for a part whose text begins with an io-number operator** — the
   glued-pair word-boundary cut changes nothing for this member.
 
-A new byte-level word test must be the tokenizer's separator arm byte-for-byte
-(the standing rule).
-
 **Measure a position-dependent shape with its real prefix.** The
 bare-separator scripts that read like the shape are bash syntax errors *for
 the separator*: `; <<EOF`, `&& <<EOF`, `| <<EOF`, `& <<EOF` as a script's
@@ -10226,6 +10165,65 @@ Deleting a helper (`is_token_byte`, `token_before`, `seen_token` — all folded
 into `opens_word` by this task) breaks the citations of records that
 *reasoned* about it, so add "task #N rewrote this body / renamed from X" to
 each record instead of rewriting its measurement.
+
+**The byte scan's "preceding token" test must mirror the token layer's `i != 0 && prev != |`.**
+
+`scan/heredoc/ops.rs` counted a `<<` only after a *command word* (`seen_word`,
+set from `state.word_active`) while `parse/heredoc/operator.rs::is_operator`
+counts it whenever a **token** precedes it and that token is not a pipeline
+`|`. `is_word_break` ends a word at `>`, `<`, `|`, so a word-seen flag can
+*never* express the token rule: re-measured on master, `> <<EOF`,
+`>| <<EOF`, `>> <<EOF`, `>& <<EOF`, `<> <<EOF`, `< <<EOF`, `; <<EOF`,
+`& <<EOF`, `&& <<EOF`, `( <<EOF`, `>> >& <<EOF`, `> << EOF`, `> <<EOF <<B`
+(1/2) and `> <<EOF && cat <<A` (1/2) diverged (byte 0 / token 1 where not
+noted), while `<<EOF` (run start), `| <<EOF`, `> | <<EOF`, `>x<<EOF`,
+`><<EOF`, `> "<<EOF"`, `# x\n<<EOF`, `\< <<EOF`, `>>x <<EOF`, `cat ; > <<EOF`
+and the multi-statement forms `cat <<A ; <<B`, `cat <<A && <<B`,
+`cat <<A && cat <<B`, `cat <<A | tr <<B` agreed. The fix is a flag with the
+token layer's meaning (`seen_token`), not a wider word rule. The measured
+shape of the mirror:
+
+- `;`, `&&`, `&` and `(` **are** tokens for the tokenizer, so they set the
+flag: `; <<EOF` is 1 at both levels, `cat <<A ; <<B` is 2. A flag reset at
+`;`/`&&` was measured (task #185's planning worktree) and **rejected** — it
+re-diverges in the other direction (`; <<EOF` 0 vs 1, `cat <<A ; <<B` 1 vs 2).
+"Count agreement" pins must be measured against the token layer, never against
+intuition about what starts a statement.
+- A pipeline `|` never sets the flag; the `|` absorbed into a `>|` clobber is
+operator content of its word and is decided by
+`precedes_pipe`/`parse::redirect::clobber_pipe`, never by this flag.
+- The flag's byte is read **before** `state.advance`: the `\<`, `$(`, `((` and
+quoted-region arms jump 2+ bytes, so a post-jump read misses the token of a
+run that opens with an escape pair (`\< <<EOF` counts 1).
+- Do not derive the predicate from `scan::advance::is_word_break`: that list
+names bytes that *end* a word, and `;`/`&`/`<`/`>` are word-enders **and**
+tokens.
+- Whitespace never sets the flag, so the pins that kill the `is_token_byte`
+mutants are the **whitespace-leading runs**: `  <<EOF`, ` <<EOF`, `\t<<EOF`,
+`  <<EOF x`, `  <<-EOF`, `   | <<EOF` → 0 at both levels.
+**Task #345 inverted this row set**: a word break *and the run start* open a
+site, so all of them are **1/1** and their statements are redirections-only
+commands (rc 0); the kill pins for the byte set moved to the rows of
+`ops/tests.rs::word_break_bytes_and_the_run_start_open_the_operator`. Every
+other pin of this rule has a token between the run start and the `<<`, so its
+flag is already set by that token and a mutation that turns *every* byte into
+a token byte (`is_token_byte -> true`, `delete !`, `&& -> ||`) cannot be seen
+there. Pinned in
+`scan/heredoc/ops/tests.rs::redirect_operator_leading_run_counts_the_operator`
+and `parse/heredoc/tests.rs::operator_count_leading_operator_forms_agree`.
+
+Rule: when two layers count the same thing, write the predicate on the layer
+that owns the definition (the tokenizer here) and mirror it byte-wise; a
+*word*-shaped approximation is equal only on the lines that happen to carry a
+command word. The delta is pinned, not "fixed" silently: the line-level count
+claims the body region, so a token-leading line now consumes its body and
+reports its operator word (`> <<EOF` + body → rc 1 `">" not found`, `; <<EOF`
++ body → rc 1, message `expected command before ';'` since task #487
+re-decided this row as the line-leading separator report (bash rc 2 names the
+`;` — the message matches exactly; the `">" not found` row stayed #185's own
+(both closed)) where master ran the body lines as commands; bash is a syntax
+error (rc 2) on all of them (task #185,
+`tests/heredoc.rs::heredoc_leading_*`).
 
 ## The delimiter word is structure for the byte walk too: its region is one unit, and the pair that differs only in quote bytes is the detector (task #372)
 
@@ -11424,8 +11422,7 @@ narrow: byte-gated on the real `;` (the newline's `;` and end of input keep
 their measured leniency — `echo a` + blank line + `b` is parity, and the
 `;\n;` spellings arrive at the top level as one ScriptText, so their `;` is
 mid-scan: measured divergences, the `&` owners' deferral precedent of
-#326/#468 — cross-ref LESSONS: "The byte scan's "preceding
-token" test must mirror the token layer's", and the `;\n;` delegation entry
+#326/#468 — cross-ref LESSONS: "A word-0 redirection operator is a **three-layer** rule", and the `;\n;` delegation entry
 above, whose reader must-not-fire pins across newlines stay true at both
 granularities); empty-run-gated at the scan-unit head (`x ; y`, `x;`, the `;;`
 pair's own single mark — `;; x`, `x ;; y` — stay their owners'); and
