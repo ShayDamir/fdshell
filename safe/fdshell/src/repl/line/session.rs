@@ -38,10 +38,10 @@
 //! `menu-complete` — arrives as another provider under [`crate::completion`], which is
 //! the test of the seam, and the session's wiring does not move for it.
 //!
-//! The prompt-hook seam of epic #199 stays untouched and stays *outside* the session:
-//! a `$( … )` in `PS1` — and `PROMPT_COMMAND`, where #199 will put it — runs in the
-//! expansion stage, before raw mode is entered, and `PS0` is displayed after the
-//! restore, so no hook child ever inherits raw mode. If #199 ever moves a hook
+//! The prompt-hook seam of epic #199 stays *outside* the session: a `$( … )` in `PS1` —
+//! and `PROMPT_COMMAND`, where #199 put it (task #653) — runs in the expansion stage, before
+//! raw mode is entered, and `PS0` is displayed after the
+//! restore, so no hook child ever inherits raw mode. If a hook ever moves
 //! *inside* the session, it must restore first (README owns the wording).
 
 mod canonical;

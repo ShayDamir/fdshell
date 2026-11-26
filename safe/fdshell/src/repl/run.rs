@@ -103,7 +103,7 @@ fn read_input(
 ) -> Result<Option<ScriptText>, Report<AppError>> {
     loop {
         let mut buf = Vec::new();
-        let prompt = prompt::sized::resolve(cell, &ShortCStr::from(c"PS1"), PRIMARY_PROMPT)?;
+        let prompt = prompt::primary(cell, PRIMARY_PROMPT)?;
         if !line::read_line(
             cell,
             &mut buf,

@@ -19,7 +19,14 @@
 //! `PS1`/`PS2` and the marker policy with them; its own rules (no default string, a
 //! stderr drawer, no trailing newline, the display placed before the command
 //! counter moves) are in `ps0.rs`.
+//!
+//! `PROMPT_COMMAND` (task #653) is epic #199's hook, and it sits **ahead of** this
+//! pipeline, not inside it: bash runs the value as a command list before it expands
+//! `PS1`, so the run happens before any of the decode/render/width work below. Only the
+//! primary drawer takes that step — `primary` is its entry, and `PS2` keeps calling the
+//! plain pipeline — and the gate, the order and the failure policy are `command.rs`'s.
 
+mod command;
 mod decode;
 pub(super) mod ps0;
 mod render;
@@ -40,6 +47,19 @@ use crate::options::PROMPTVARS;
 use crate::state::ShellState;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
+
+/// The primary prompt: the hook first, then the pipeline's answer for `PS1` — the
+/// drawer that runs `PROMPT_COMMAND` is this one alone (bash runs the value as a command
+/// list before it expands and draws `PS1`), and the read loop's `PS1` call site is its
+/// only caller. The gate, the order and the failure policy are `command.rs`'s; the
+/// pipeline below is untouched, so `PS2` draws without the hook.
+pub(crate) fn primary(
+    cell: &ForkCell<ShellState>,
+    default: &[u8],
+) -> Result<sized::Prompt, Report<AppError>> {
+    command::run(cell)?;
+    sized::resolve(cell, &ShortCStr::from(c"PS1"), default)
+}
 
 /// The bytes to draw before one read: `PS1`/`PS2`'s value when stdin is a
 /// terminal, and nothing off-terminal (bash draws no prompt there either). Both
