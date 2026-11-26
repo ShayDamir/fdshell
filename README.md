@@ -2585,6 +2585,66 @@ an `exit` inside it ends the shell, on both sides.
 a failing hook command, while an interactive fdshell prompts on, exactly as it prompts on after
 a failing typed line (`tests/repl.rs::a_failing_hook_command_under_errexit_keeps_prompting`).
 
+### Command duration: `$CMD_DURATION`
+
+fdshell records, in-process, the span of the input the REPL just ran: a start stamp
+taken when the run begins (after `PS0`'s display, where bash's `DEBUG` stamp lands too)
+and an end stamp when it finishes, whatever the run returned. That span is the number
+the decorator protocol consumes as `--cmd-duration=<ms>`, and it is answered as
+`$CMD_DURATION` — whole milliseconds, plain decimal, no sign. bash gets the same number
+from a `DEBUG` trap — or `PS0` plus `starship time` on ≥ 4.4 — because neither half can
+compute a span inside the shell, so the reference shape pays **two forks per prompt**
+plus an epoch start stamp in the environment (`STARSHIP_START_TIME`). fdshell pays two
+`clock_gettime` reads, and the init script that consumes this reads a variable.
+
+The name is fdshell's own — it spells the protocol flag, and fish already has this exact
+semantic — so no bash-compat claim is made for it. Both stamps come from the **monotonic**
+clock, which never runs backwards: a wall-clock jump cannot distort the number, and
+bash's realtime epoch-stamp shape has no second name here (the consumer reads a duration,
+not a stamp). The value reaches the prompt layer through the stores, so the existing
+expansion pipeline answers `$CMD_DURATION` in `PS1`/`PS2`/`PS4`/`PS0` for free, exactly
+as `COLUMNS`/`LINES` reach prompts.
+
+Where the mechanism parts with the trap shape is measured, not argued (2026-11-26):
+a **multi-command line is one span** (`sleep 0.1; sleep 0.1` answers the sum; bash's
+per-command trap re-stamps, so its number is the last command alone); **a blank line
+runs nothing**, so nothing is written and the name keeps the value the last real command
+left (bash's number grows by the idle time — its stamp is still the last command's
+start); and **the value is complete before `PROMPT_COMMAND` runs** — that is what makes
+it readable *by* the hook — while bash's number at hook time is time since the hook's
+own first command, because its `DEBUG` trap fires per command including the hook's.
+
+The empty cases, pinned: the **first prompt of a session** has nothing to show, so the
+name is unset and expands empty; under `nounset` the name is reported when a run
+references it as unset (the existing prompt rule — and once any run has happened, the
+window closes before the next prompt, so prompts draw the number that run left). A user
+assignment lands in the store like any other assignment and stays visible until the
+next run overwrites it; `unset CMD_DURATION` takes it away and the next run repopulates.
+The write is the store row only: `export -p` lists nothing for it and a child's
+environment has no row (the `PIPESTATUS` precedent — a consumer script passes the value
+as an argument). Non-interactive runs (`-c`, script files) never write it.
+
+The duration is the span **the shell waited**, and nothing about how the run ended moves
+it: a Ctrl+`C` during a command answers the window from stamp to the moment the shell
+noticed, exactly like a clean exit (bash reports `130` for the death; fdshell's status
+bookkeeping on that path is its own and the number does not care). A `&` job is the same
+rule at the other end: the shell did not wait, so the number is the fork, not the
+child's runtime. No row here asserts an exact millisecond — sub-millisecond runs answer
+`0` — and every window row blocks in a syscall, never a CPU burn.
+
+Pins: `src/cmd_duration/tests.rs` (`both_stamps_or_nothing`, `the_span_is_end_minus_start`,
+`the_answer_is_a_plain_decimal`, `the_write_lands_in_the_store_not_the_export`,
+`the_answer_does_not_care_how_the_run_ended`) and `tests/cmd_duration.rs`
+(`the_first_prompt_of_a_session_has_no_number`,
+`the_prompt_draws_the_number_the_last_command_left`,
+`a_blocked_syscall_lands_in_the_window`, `a_multi_command_line_is_one_span`,
+`a_blank_line_writes_nothing`, `the_hook_reads_the_span_of_the_command_before_it`,
+`a_signal_death_is_the_span_the_shell_waited`,
+`a_backgrounded_command_is_the_time_the_shell_waited`,
+`a_piped_repl_run_writes_and_a_c_run_never_does`,
+`nounset_reports_the_unset_name_and_the_prompt_keeps_drawing`). The init script that
+consumes the number is a separate story; this section is the mechanism.
+
 ## Strict mode
 
 The `strict` shell option (off by default) turns fdshell into a capability

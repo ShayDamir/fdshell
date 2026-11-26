@@ -4918,6 +4918,10 @@ that only checks the layout, and prints `real 0.00` for a 3-second sleep. The
 delta is `now - start`; with saturating subtraction the inverted order is
 invisible. Pin the direction with a lower bound on a sleeping statement
 (`time -p sleep 1` → `real >= 1.00`), not with a layout-only assertion.
+- **Where the decision takes stamps as data, pin the direction as data too**
+(task #654): only a pair with a **moving start** separates the subtraction
+from an addition — the zero-start boundary rows cannot — pin
+`safe/fdshell/src/cmd_duration/tests.rs::the_span_is_end_minus_start`.
 
 ## A CPU-burn timing test measures nothing in a release build
 `monotonic_advances_across_a_cpu_burn` (200M-iteration counting loop,
@@ -11390,6 +11394,16 @@ classified; it is also the acceptance bar, because a quiet solo run never
 shows the drift. Cross-ref: LESSONS: "A mutant" — a flaky row fakes a mutant
 kill at scale, so a load-flaky row is fixed before any sweep's verdict on its
 file is trusted.
+
+- **A value reported in whole milliseconds answers `0` for a sub-millisecond
+  run, so a lower bound is pinnable only well above that floor and the assertion
+  stays a window, never a number** (task #654). "Bigger than before" is
+  therefore only pinnable across a syscall that blocks; the shipped window
+  bounds a `sleep 0.2` at ≥ 100 ms (100× the floor) and < 2000 ms (10× the
+  sleep). Exact-value pins live in-process as data
+  (`safe/fdshell/src/cmd_duration/tests.rs::the_answer_is_a_plain_decimal`
+  pins the `0` answer itself); the window rows are
+  `safe/fdshell/tests/cmd_duration.rs`.
 
 
 ## A separator the splitter erases: the parse layer never sees a line-leading `;`
