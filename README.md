@@ -968,6 +968,7 @@ it). Pinned in `tests/getopts.rs` (`the_startup_optind_is_visible_in_shell`,
 | `${name[idx]}` | the element of a string array (a mere scalar answers index 0) |
 | `${name[@]}` / `${name[*]}` | the elements as separate words / joined with the first `IFS` byte |
 | `${#name[@]}` / `${#name[idx]}` | the element count / the length of one element |
+| `PIPESTATUS` | the last pipeline's statuses, one per stage — its rules are in "Pipelines and lists" below |
 
 The array reads obey the same two join rules as the positional ones (LESSONS:
 "$@ has two join rules, selected by the trigger byte's quote bit") — a fully
@@ -1939,6 +1940,36 @@ the pipeline's code only when the stage is its last one. What stays outside a st
 is what has no builtin at all — the parse-level commands of "Builtins" above — and
 the forked table answers `builtin` first, so `echo a | builtin cd sub` reports
 `"cd" is not a shell builtin` at rc 1.
+
+`PIPESTATUS` is the array of the last pipeline's statuses, one element per stage,
+in stage order — and a single command counts as a pipeline of one, so the array is
+**never** empty. It is set after **every** command, not only after a pipeline, so
+the read on the line below prints the status of whatever ran last:
+`true | false` then `printf "[%s]" "${PIPESTATUS[@]}"` prints `[0][1]`, `false`
+alone prints `[1]`, and a `:`, a `for` body, a `{ …; }` group, an `if`, an
+assignment or a command substitution give the one element of their own status. A
+signal death is `128 + signal`, so `true | bash -c 'kill -INT $$' | true` prints
+`[0][130][0]`. `$?` stays the **last** element, which is the reference decorator's
+shape: `--status=$? --pipestatus=${PIPESTATUS[*]}` prints
+`--status=1 --pipestatus=0 1` after `true | false`.
+
+The name is answered by the array store, so every read of "Parameter expansion"
+applies to it: `[idx]`, `[@]`/`[*]` with the **two join rules**
+(`"x${PIPESTATUS[*]}y"` is `[x0 1y]` with a space `IFS`, `[x0,1y]` with `IFS=,`
+and `[x01y]` with `IFS=`, while `"x${PIPESTATUS[@]}y"` is `[x0][1y]`), and
+`${#PIPESTATUS[@]}` counts the stages. It is **not** bash-readonly — `readonly -p`
+does not list the name — writes simply land nowhere, silently at rc 0
+(`PIPESTATUS=x`, `=(a b)`, `[0]=9`, `+=(7)`): the array is regenerated after the
+write command, and that is what makes a write unobservable. `unset` takes nothing
+away, `export` puts no `PIPESTATUS=` row in a child's environment, and `set -u`
+treats the name as always set — an unresolved `[idx]` still bails, naming the whole
+`PIPESTATUS[9]`. Four things diverge from bash: `local PIPESTATUS=q` wins inside a
+bash function; bash's `set` and its bare `export` list the name while fdshell's
+print the stores only (`export -p` agrees at nothing); and the arms that read the
+store rather than the parameter layer — the non-colon `${name+x}`/`${name-x}`
+family, the bare `${#PIPESTATUS}`, `$((PIPESTATUS))`, the indirect
+`${!PIPESTATUS}` and `${!name[@]}` — answer the store, which holds nothing for the
+name (the rule task #651 states for `RANDOM`). Pinned in `tests/pipestatus.rs`.
 
 A `#` at the start of a word comments out the rest of its **physical** line, so
 no `&&`/`||` written inside it splits a list: the rule reaches a keyword block's

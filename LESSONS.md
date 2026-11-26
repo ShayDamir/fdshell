@@ -12753,3 +12753,64 @@ Pins: `src/substitute/resolve/param_name/tests.rs::dollar_and_braced_reference_a
 `tests/random.rs::arithmetics_bare_name_answers_the_stored_value`,
 `tests/random.rs::the_indirect_arm_answers_the_stored_value`,
 `tests/random.rs::the_set_listing_answers_the_stored_value`.
+
+## bash regenerates `PIPESTATUS` after every command; a write is unobservable, not an error (task #652)
+
+The array is rebuilt after **every** command, not only after a pipeline: every
+status write in the shell — the pipeline reap, the single-command writers, the
+`wait` arms, the async-job writers — funnels through the two doors in
+`src/state/setters.rs` (`record_status` clears the prefix,
+`record_pipeline_statuses` splits it and keeps the last element as `last_status`).
+A write to the name is therefore invisible: `PIPESTATUS=x`, `=(a b)`, `[0]=9`,
+`+=(7)` and `unset` land nowhere, **silently at rc 0**. The store's writers drop
+the name; its readers answer it.
+
+The name is *not* bash-readonly — `readonly -p` does not list it; explicitly running
+`readonly PIPESTATUS` does turn a later assignment into a `readonly variable` report
+(fdshell has no `readonly` builtin, so that half stays unmeasurable). The task text
+called the assignment an error; the measurement says rc 0 and silence, and the pins
+follow the measurement (LESSONS: "Verify bash's real output before pinning a test, not the task text").
+
+Pins: `tests/pipestatus.rs::writes_land_nowhere_silently_at_rc_0`,
+`tests/pipestatus.rs::unset_takes_nothing_away`,
+`src/state/shell_arrays/pipestatus/tests.rs::the_single_status_door_empties_the_prefix`,
+`src/state/shell_arrays/pipestatus/tests.rs::the_readers_answer_the_name_and_the_writers_drop_it`.
+
+## A special array name is answered by the store layer, so the read arms come free (task #652)
+
+Every array read already funnels through two functions in
+`src/state/shell_arrays.rs` (`elements_of`, `holds_str_array`), so a new special
+name needs exactly one arm each — and the braced arms, the `${#…[@]}`, `[idx]` and
+colon-family arms then agree for free, including the two join rules
+(LESSONS: "`$@` has two join rules, selected by the trigger byte's quote bit") and
+`set -u`, which sees the name as always set while an unresolved `[idx]` still bails.
+The rules live in the submodule `src/state/shell_arrays/pipestatus.rs` (the
+`random.rs` shape), which renders each status through `exit_code()`.
+
+What the store cannot answer is what gets touched: the owned element
+(`src/substitute/array_fields.rs::element_value` routes through `elements_of` and
+`get`, never indexing) and the **bare name**, which needs an owned arm because the
+shared lookup returns owned values (LESSONS: "Special parameters render values, so the shared lookup returns owned `ShortCStr`s").
+Everything else that reads the store keeps answering the store, and the store holds
+nothing for a name that is only rendered — `${#PIPESTATUS}`, `$((PIPESTATUS))`, the
+indirect arm, the `set` listing, `export NAME` — so those are its divergences
+(LESSONS: "Every name the parameter gate claims inherits the store-reading arms").
+
+Pins: `src/state/shell_arrays/pipestatus/tests.rs::a_pipeline_renders_every_stage_in_order`,
+`src/state/shell_arrays/pipestatus/tests.rs::a_signal_death_renders_as_128_plus_n`,
+`src/substitute/array_fields/tests.rs::the_special_name_reads_through_the_same_arms`,
+`tests/pipestatus.rs::the_two_join_rules_hold_for_the_special_name`,
+`tests/pipestatus.rs::the_name_is_not_exported`,
+`tests/pipestatus.rs::pinned_as_measured`.
+
+## `local` shadows a special name in bash (task #652)
+
+Bash's special arrays are ordinary array variables with a generator attached, so a
+function's `local PIPESTATUS=q` wins and `f(){ local PIPESTATUS=q; echo
+"$PIPESTATUS"; }; f` prints `q`. Here the name is answered by the store layer's
+array arm, which is not scope-aware — `local` writes the scalar table, and
+`export NAME`/the `set` listing read that same table — so the local changes nothing
+for the name. Pin the divergence rather than teaching `local` about special names:
+the shadowing rule belongs to `local`, the name belongs to the store.
+
+Pins: `tests/pipestatus.rs::pinned_as_measured`.
