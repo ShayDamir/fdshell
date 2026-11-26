@@ -18,7 +18,11 @@ impl ShellState {
     /// writes its own counter and store row directly, and must not be routed
     /// through here (task #591 — `intercept/getopts/vars.rs`, the cursor trap).
     /// `HISTSIZE` has a sync of its own (task #644): measured, an assignment trims the
-    /// list that is already there, not just the appends that follow.
+    /// list that is already there, not just the appends that follow. `RANDOM` has a
+    /// sync of its own too (task #651, bash's assign hook): while the name is
+    /// registered, an assignment seeds the generator from the value's numeric value —
+    /// every write path lands here, and only an assignment does (an array-element
+    /// write goes through the array store and does not seed, measured).
     pub fn set_var(&mut self, name: ShortCStr, value: ImportedStr) {
         if name.eq_bytes(b"IFS") {
             self.ifs = value.value.clone();
@@ -26,6 +30,9 @@ impl ShellState {
         if name.eq_bytes(b"OPTIND") {
             self.optind = crate::intercept::getopts::counter(&value.value, self.optind);
             self.optchar = 0;
+        }
+        if name.eq_bytes(b"RANDOM") && self.random_registered.get() {
+            crate::random::assign_seed(self, &value);
         }
         let history = name.eq_bytes(b"HISTSIZE");
         self.strings.insert(name, value);
@@ -44,7 +51,11 @@ impl ShellState {
     /// the default split set, mirroring `set_var`'s sync, and `OPTIND` goes back to
     /// its default counter (task #589) — bash 5.3.9 measures an **unbound** name
     /// there (`unset OPTIND; echo "[$OPTIND]"` answers `[]`) while its scan still
-    /// starts at argument 1, so only the counter keeps its seed.
+    /// starts at argument 1, so only the counter keeps its seed. `RANDOM` has a sync
+    /// of its own (task #651): the first `unset RANDOM` ends bash's startup
+    /// registration — the name stops being special, and re-assigning does not restore
+    /// it (measured) — and the generator is reseeded from entropy, bash's detach
+    /// callback; a second `unset` is the silent no-op above.
     ///
     /// An unbound name is a silent no-op: bash validates no operand of `unset`
     /// at all (`unset 1abc`, `unset ""` are rc 0 with no effect). A plain
@@ -58,6 +69,9 @@ impl ShellState {
         if name.eq_bytes(b"OPTIND") {
             self.optind = crate::intercept::getopts::DEFAULT_OPTIND;
             self.optchar = 0;
+        }
+        if name.eq_bytes(b"RANDOM") && self.random_registered.get() {
+            crate::random::deregister(self);
         }
         let _ = self.strings.remove(name);
         self.remove_str_array(name);

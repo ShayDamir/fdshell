@@ -75,10 +75,12 @@ pub(super) fn seeded_ignored_on_entry() -> u64 {
 
 /// The seed of a fresh shell: every field of [`ShellState`] spelled out once.
 ///
-/// The three values that are not literals are read from the process, not from
+/// The four values that are not literals are read from the process, not from
 /// this file: `shell_pid` (`getpid`), `environ` (the environment snapshot,
-/// rewritten by [`seeded_environ`]) and [`seeded_ignored_on_entry`] (a
-/// `sigaction` query per signal). The three `IFS` seeds — `ifs`,
+/// rewritten by [`seeded_environ`]), [`seeded_ignored_on_entry`] (a
+/// `sigaction` query per signal) and `random_seed`
+/// ([`crate::random::startup_seed`]'s entropy draw, pid as the documented
+/// fallback — the seed of bash's startup registration, which starts **on**). The three `IFS` seeds — `ifs`,
 /// [`seeded_strings`] and the rewrite — are all [`ShellState::default_ifs`], the
 /// same value `unset IFS` restores. The two `OPTIND` seeds — the store row and the
 /// field — are both [`crate::intercept::getopts::DEFAULT_OPTIND`], the value
@@ -118,6 +120,8 @@ pub(crate) fn build() -> ShellState {
         options: crate::options::DEFAULTS,
         interactive: false,
         winsize: sys::Winsize::default(),
+        random_seed: crate::random::startup_seed().into(),
+        random_registered: true.into(),
         capture_limit: crate::cmd_subst::MAX_CAPTURED,
         hash_table: HashMap::new(),
         aliases: HashMap::new(),

@@ -1,6 +1,10 @@
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+
 //! The parameter names that are not variables: an ASCII digit run is a
 //! positional index (`0` is the program name), and the single bytes `#`, `?`,
-//! `$`, `@`, `*`, `-` are the shell's special parameters. The bare `$` path and
+//! `$`, `@`, `*`, `-` are the shell's special parameters. `RANDOM` is the first
+//! multi-byte name this gate claims, and only while its registration flag is on
+//! (task #651): the draw itself is [`crate::random`]'s. The bare `$` path and
 //! the braced path share the index map and the nounset rule through this file
 //! so the four expansion arms cannot drift (LESSONS: a positional parameter is
 //! a parameter, not a variable name).
@@ -29,6 +33,9 @@ impl ShellState {
     ) -> Result<Option<ShortCStr>, Report<ResolveError>> {
         if is_digit_run(name) {
             return self.positional_value(name, nounset);
+        }
+        if self.random_claimed(name) {
+            return crate::random::reference(self).map(Some);
         }
         match special_byte(name) {
             Some(byte) => self.special_value(byte).map(Some),
@@ -79,7 +86,15 @@ impl ShellState {
     /// special) rather than a variable? `:=` consults it before writing: a
     /// positional or special has no slot to write into.
     pub(crate) fn is_param_name(&self, name: &ShortCStr) -> bool {
-        is_digit_run(name) || special_byte(name).is_some()
+        is_digit_run(name) || special_byte(name).is_some() || self.random_claimed(name)
+    }
+
+    /// Does the gate claim `RANDOM`? Only while the registration flag is on —
+    /// bash's dynamic-variable registration: present from startup, ended by
+    /// `unset RANDOM`, not restored by re-assigning (measured, task #651). The
+    /// flag is data, so the gate consults it; the draw is [`crate::random`]'s.
+    fn random_claimed(&self, name: &ShortCStr) -> bool {
+        self.random_registered.get() && name.eq_bytes(b"RANDOM")
     }
 }
 
@@ -98,3 +113,6 @@ fn special_byte(name: &ShortCStr) -> Option<u8> {
     let byte = bytes.first().copied()?;
     (bytes.len() == 1 && SPECIALS.contains(&byte)).then_some(byte)
 }
+
+#[cfg(test)]
+mod tests;

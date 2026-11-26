@@ -29,6 +29,8 @@ pub(crate) fn run_and_capture(
         let (r, w) = sys::pipe::pipe2(0).change_context(CmdSubstError::Pipe)?;
         match cell.fork_pidfd().change_context(CmdSubstError::Fork)? {
             (_, None) => {
+                // bash reseeds its subshells; this fork does too (task #651).
+                crate::random::reseed_after_fork(cell);
                 // child stdout → pipe; failure means empty output
                 let _ = w.export_to(1);
                 // Inner scripts run standalone: state changes die with the child,

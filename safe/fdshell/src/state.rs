@@ -2,6 +2,7 @@
 
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
+use core::cell::Cell;
 use hashbrown::HashMap;
 
 use sys::ImportedStr;
@@ -116,6 +117,16 @@ pub struct ShellState {
     /// width math and the redraw read this field, never a syscall — `winsize` owns
     /// the seed and the invalidation.
     pub(crate) winsize: sys::Winsize,
+    /// `$RANDOM`'s generator state — bash's range, one draw per reference
+    /// (task #651). [`crate::random`] owns the rules; this field owns the seed.
+    /// It is a `Cell` because the reference path runs under a shared borrow of
+    /// the state, the way `param_name_value` already does.
+    pub(crate) random_seed: Cell<u64>,
+    /// Whether `RANDOM` is still bash's registered dynamic name: present at
+    /// startup, removed by `unset RANDOM`, **not** restored by re-assigning
+    /// (measured, task #651). The gate in `substitute/resolve/param_name.rs`
+    /// claims the name through this flag, so the flag is data, not a latch.
+    pub(crate) random_registered: Cell<bool>,
     pub(crate) capture_limit: usize,
     pub(crate) hash_table: HashMap<ShortCStr, ShortCStr>,
     pub(crate) aliases: HashMap<ShortCStr, ShortCStr>,

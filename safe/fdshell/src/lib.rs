@@ -53,6 +53,7 @@ mod paren_scan;
 mod parse;
 mod pipeline;
 mod postlaunch;
+mod random;
 mod redirect;
 mod region_scan;
 mod repl;

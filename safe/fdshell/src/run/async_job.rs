@@ -52,6 +52,8 @@ pub(crate) fn spawn(
 /// control raised in the child dies with the child, carrying the status it
 /// had reached.
 fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellState>) -> ! {
+    // bash reseeds its subshells; this fork does too (task #651).
+    crate::random::reseed_after_fork(cell);
     match crate::run::run_parsed(parsed, text, cell, false) {
         Ok(_) => sys::exit(last_status_code(cell)),
         Err(report) => {

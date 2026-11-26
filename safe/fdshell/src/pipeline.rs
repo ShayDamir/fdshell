@@ -48,6 +48,8 @@ pub fn launch_pipeline(
         let (child_pid, pidfd_opt) = cell.fork_pidfd().change_context(PipelineError::Pipeline)?;
         match pidfd_opt {
             None => {
+                // bash reseeds its subshells; this fork does too (task #651).
+                crate::random::reseed_after_fork(cell);
                 match child::run_child(i, &pipes, &mut capture_pairs, &children, stages, envs, cell)
                 {
                     Ok(code) => sys::exit(code),

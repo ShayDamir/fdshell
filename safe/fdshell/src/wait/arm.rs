@@ -32,6 +32,8 @@ pub(crate) fn dispatch(
     let (child_pid, pidfd_opt) = cell.fork_pidfd().change_context(WaitError::ArmFork)?;
     match pidfd_opt {
         None => {
+            // bash reseeds its subshells; this fork does too (task #651).
+            crate::random::reseed_after_fork(cell);
             let code = reap::child_main(arm, raw, child_end, cell);
             match code {
                 Ok(c) => sys::exit(c),
