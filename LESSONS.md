@@ -802,7 +802,7 @@ A pty harness **paces its write at the first prompt** (task #643): the bytes it 
 must land under the mode the row is about, and an unpaced write lands in the startup one —
 the kernel then echoes the input as well as the editor does, and every tally in the file is
 off by one echo. The wait is the event (the first output the child draws), never a sleep,
-and what it reads belongs to the observed stream. The consequence, measured 2026-11-24:
+and what it reads belongs to the observed stream. The consequence:
 how many EOFs the harness's close of the pty's stdin delivers to a reader the
 session has put in raw mode is **host state** — one pty answers the close, another only the
 Ctrl+`D` byte written first, and a byte that lands in the startup mode is eaten by the
@@ -2276,7 +2276,7 @@ change is 48 files and not the whole crate. So a `'…'` span is encoded as the
 text the **double-quote arms** of the word readers produce: `\` → `\\`, `$` →
 `\$`, `` ` `` → `` \` ``, every other byte verbatim, all with mask bits `true`
 (the ``
-` `` pair was added by task #216: the substitution pass reads an unescaped backtick as a command substitution, so the literal backtick of a `'…'` span must reach it in the same escape encoding `$` uses). Word text is read by exactly two layers, and both decode that encoding to the literal bytes: `substitute/arg.rs` (quoted arm, POSIX 2.2.2: `\$`→`$`, `\\`→`\`, `` \`
+` `` pair exists because the substitution pass reads an unescaped backtick as a command substitution, so the literal backtick of a `'…'` span must reach it in the same escape encoding `$` uses). Word text is read by exactly two layers, and both decode that encoding to the literal bytes: `substitute/arg.rs` (quoted arm, POSIX 2.2.2: `\$`→`$`, `\\`→`\`, `` \`
 ``→``
 ` ``, any other `\X` keeps the backslash) and `bytes/fold.rs::fold_mask` (the path for a word that never reaches substitution — a command name and a redirect target, each a *no-trigger* word since tasks #268 and #278 moved those two positions to substitution surfaces, and a `builtin`/`hash` name), whose quoted arm #141 aligned with `arg.rs` so one rule decides both. The encoding is **mask-independent**: `\$`/`\\` fold to the same literals under the POSIX 2.2.1 (unquoted) *and* 2.2.2 (quoted) arms, so an assignment value is right with and without the mask — the paths are `run_dispatch/assign_str.rs` and `run_env::expand_one` (mask-carrying since task #217, and pinned mask-independent by `tests/env_assign.rs::single_quoted_value_is_mask_independent`) and the empty-mask `case_exec` (task #269); that is why #141 needs nothing from #217. Consequences to remember when touching a scanner: (1) inside `'…'` there is **no escape pair** (POSIX 2.2.3) — every `in_single` test must precede the `\` arm, or a span's `\` swallows the next byte (`echo
 'a\'` → `a\`, `echo
@@ -2482,7 +2482,7 @@ LESSONS: "A region window and the skip derived from it are one pair")
 byte-identical: the accepted-equivalent mutants and their killers refer to
 that pair, not to the extraction's callers.
 
-**The split task #364 fixed, in one sentence: the allocator claims, the parse layer accepts.**
+**The split, in one sentence: the allocator claims, the parse layer accepts.**
 Claiming is the allocation's whole job — one entry per operator (found region,
 end-of-file claim, empty tail), so the window/skip/count arithmetic stays
 exact and the claimed body lines never run as commands. Accepting is the parse
@@ -4685,8 +4685,8 @@ eats the `fi` at depth — pinned by
 measured against bash. A clause-position-aware rule is a separate task.
 
 ## A group after `&&` is a cond part: skip its span, never flush the run before it
-Round 1 flushed the text before a mid-run group opener as a statement and
-pushed the group as its own `Segment::Block`. Both halves were wrong.
+Flushing the text before a mid-run group opener as a statement and
+pushing the group as its own `Segment::Block` were both wrong.
 `false && { echo g; }` ran the group (bash skips it, rc 1): the group left the
 cond list, so the short-circuit could not skip it. And the flushed run's
 offset was the *raw* run start, not the trimmed part's first byte, so a
@@ -12401,7 +12401,7 @@ a prompt, and the exit-status pin is what keeps `NEWS`'s wording from being read
 command — a real execution would fail it, and the row is the required one.
 
 Its drawer policy is three points the pipeline already had, measured per stream against
-bash 5.3.9 on 2026-11-20, and no new mechanism: the tty gate is `PS1`/`PS2`'s — nothing
+bash 5.3.9, and no new mechanism: the tty gate is `PS1`/`PS2`'s — nothing
 off a terminal, and bash forced interactive over a pipe *does* show it, so the gate is
 interactivity (bash additionally wants **stderr** a tty: redirecting bash's stderr
 silences its prompts and `PS0` alike — not implemented here, fdshell's whole gate is the
@@ -12503,7 +12503,7 @@ optimizer: a single column is the same shape as a hundred. The **clear** joined 
 task #645 — `\x1b[H\x1b[2J` is this box's terminfo `clear` and both primitives are
 ANSI-standard, so a dumb terminal understands them exactly as it understands the five — and
 Ctrl+`L` is the first key the map bound on a byte value. That is why the golden rows
-pin **fdshell's** stream and bash 5.3.9 on a real pty (2026-11-24) is the *layout*
+pin **fdshell's** stream and bash 5.3.9 on a real pty is the *layout*
 oracle only — where the cursor lands and where the line wraps. Where the two streams
 differ it is bash's `ESC[1@` or its `\r`-optimizer, never a disagreement about the
 screen.
@@ -12517,7 +12517,7 @@ is host state, so pins are deltas against a snapshot" — lays out at **80**, so
 size is never a zero-width layout.
 
 And no primitive is a **bell**: bash's default `bell-style` is `none` (`bind -v` on this
-box, 2026-11-24, with `prefer-visible-bell on`), so the no-op answer — a completion with
+box, with `prefer-visible-bell on`), so the no-op answer — a completion with
 no candidates — adds no byte, and the editor emits none there (task #647).
 
 The buffer stores the decoder's **key-units**, not raw bytes, so no fourth copy of the
@@ -12646,14 +12646,14 @@ is only a **flag**: the editor is a pure state machine and owns no policy. The d
 **trap table's**, read as data, and the table answers three ways — the ignore form is silence (no
 caret, no newline for the key, and the line continues), the default and an action are a strike
 (caret, newline, the action, `$?` 128+`SIGINT`), with the buffer abandoned and a fresh empty prompt
-measured on this host 2026-11-25. The caret is the **shell's** echo because raw mode took the
+measured on this host. The caret is the **shell's** echo because raw mode took the
 kernel's, the newline is the session's own byte, and the trap runs at the prompt's safe point
 **after** the restore — never a forked child inside raw mode. The self-`kill` inside the strike is
 not decoration: it is the one mechanism the sigaction machinery documents (LESSONS: "The deferred
 trap executor is the only runner; handlers flag, tables store"), and the answer under an ignore is a
 raise the kernel discards, which is exactly why `$?` survives it. A **delivered** signal is where
 the shells part ways: the blocked prompt read did not answer the interruption in the measured shape
-(measured 2026-11-25, with the disposition installed, and no code pretends it does), so the handler
+(measured, with the disposition installed, and no code pretends it does), so the handler
 only flags and the action waits for the next command boundary while the typed line survives —
 `POSIX_COMPATIBILITY.md` owns that wording.
 
@@ -12690,7 +12690,7 @@ in one read), and the row ends with `exit`, so the exit is the event.
 
 bash 5.3.9 stays the layout oracle, and its agreement has a measured edge: where a prompt's
 style sits **inside** a `\[…\]` region the two shells land the cursor on the same column
-(measured 2026-11-25), and where the prompt is plain text they walk the same rows; but a prompt
+(measured), and where the prompt is plain text they walk the same rows; but a prompt
 escape **outside** the region is where the width rules part — bash counts the source characters
 of `\e[0m` (measured: `X\e[0m` puts bash's cursor at column 5 and fdshell's at 1, a
 region-only prompt puts both at 1), which is the rule fdshell's width module already pins
@@ -12856,7 +12856,7 @@ order, the scalar is index 0, a sparse store runs only what it has, and an empty
 nothing.
 
 The divergence is what happens **after** the run: bash puts `$?` and `${PIPESTATUS[*]}` back
-(measured 2026-11-26), fdshell lets the hook keep what it changed, so the prompt's own
+(measured), fdshell lets the hook keep what it changed, so the prompt's own
 expansion reports what the hook left. A failing element is reported and the shell keeps
 prompting — a prompt can never end a session — and the next element still runs. `set -e` is the
 existing layer's rule and this adds nothing to it: bash ends the shell at a failing hook command
