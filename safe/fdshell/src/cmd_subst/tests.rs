@@ -82,3 +82,30 @@ fn the_reap_records_the_substitution_status() {
         );
     }
 }
+
+/// The data half of D-655-4 at the layer that does the work: a child killed by a signal
+/// leaves the bytes it printed before it died in the capture — the Ok path, the over-cap case
+/// is the `Err` path (`drain_over_cap_fails`) — and the reap carries the signal half through
+/// the rendering `exit_code()` renders. Reporting is the prompt layer's job (its variant pin
+/// is `src/repl/prompt/render/expand/tests.rs`), and the two reports never fire on one run:
+/// a run that fails the capture never reaches that stage's arm.
+#[test]
+fn a_killed_child_keeps_its_bytes_and_the_signal_half() {
+    let cell = ForkCell::new(ShellState::new());
+    let mut cache = HashMap::new();
+    let word = ShortCStr::from_vec(b"$(echo partial; sh -c 'kill -HUP $PPID')".to_vec()).unwrap();
+    let mask = vec![MaskBit::Unquoted; word.len()];
+    let (out, _) = substitute_arg(&word, &mask, &[], &mut cache, &cell).unwrap();
+    assert_eq!(
+        out.as_bytes().unwrap(),
+        b"partial".as_slice(),
+        "the bytes printed before the death"
+    );
+    let state = cell.borrow().unwrap();
+    assert_eq!(
+        state.last_substitution.as_ref().map(|s| s.exit_code()),
+        Some(129),
+        "the signal half renders 128 + n (the existing family)"
+    );
+    assert_eq!(state.last_status.exit_code(), 129);
+}

@@ -2932,3 +2932,130 @@ fn a_delivered_signal_runs_the_action_at_a_boundary_and_leaves_the_shell_alive()
         "the prompt echoed nothing for a signal it was not told to echo for: {tty:?}"
     );
 }
+
+// ——— The decorator's bounds: failure modes, the capture budget, the bound (task #655).
+// The prompt layer is the layer that detects a killed decorator run, so the prompt layer
+// reports it (the set-`u`/unclosed/over-cap family's shape: report, keep what it printed,
+// keep prompting). The decisions D-655-1..6 and the rules they rest on are in the README.
+
+/// D-655-1: a decorator that exits non-zero draws exactly what it printed — no fallback to
+/// the default, no keeping the previous prompt — and nothing is reported: an exit code is
+/// the shell's convention, not an error. The status lands in `$?` at the expansion stage
+/// (the rule #622/#653 pin), which is why the row's `exit` answers 1.
+#[test]
+fn a_decorator_that_exits_nonzero_draws_what_it_printed() {
+    let (tty, code) = run_tty_ps1("$(echo MARK; false)", "true\nexit\n");
+    assert_eq!(
+        tty.matches("MARK").count(),
+        2,
+        "one draw per prompt: {tty:?}"
+    );
+    assert_eq!(code, Some(1), "pty: {tty:?}");
+    assert!(
+        !tty.contains("killed by a signal or by its timeout"),
+        "silence pinned by absence of the report needle: {tty:?}"
+    );
+}
+
+/// D-655-2: a decorator that prints nothing draws an empty prompt, silently, and the shell
+/// keeps prompting. The default prompt draws for the line that sets `PS1`; the prompt for
+/// the next line draws no bytes at all, so the echoed line is followed straight by its
+/// answer — the stream shape this row caused is the pin.
+#[test]
+fn a_decorator_that_prints_nothing_draws_an_empty_prompt() {
+    let (tty, code, _) = run_tty("PS1='$(true)'\necho MARK\nexit\n", Event::Exit);
+    assert!(
+        tty.contains("echo MARK\r\nMARK\r\n"),
+        "no prompt bytes between the echoed line and its answer: {tty:?}"
+    );
+    assert_eq!(
+        tty.matches("MARK").count(),
+        2,
+        "the echo and the answer: {tty:?}"
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+}
+
+/// D-655-3 through the hook path: the budget is bytes — the configured capture limit — and
+/// the over-cap rule stands as written (report, draw the unexpanded text, keep prompting).
+/// The hook stops at the failing command, so the rest of the element never runs.
+/// `an_over_cap_command_substitution_keeps_the_shell` pins the `$( … )` path; this is the
+/// other half (task #653's family).
+#[test]
+fn an_over_cap_capture_in_the_hook_is_reported_and_the_prompt_keeps_drawing() {
+    let (tty, code) = run_tty_hook(
+        "[p] ",
+        "set --stdout-capture-limit 4; v=$(echo toolongword); echo hooked",
+        "exit\n",
+    );
+    assert_eq!(
+        tty.matches("capture limit").count(),
+        1,
+        "one report per prompt drawn: {tty:?}"
+    );
+    assert_eq!(tty.matches("[p] ").count(), 1, "{tty:?}");
+    assert!(
+        !tty.contains("hooked"),
+        "the hook stopped at the failing command: {tty:?}"
+    );
+    assert_eq!(
+        code,
+        Some(137),
+        "the over-cap producer is SIGKILLed: {tty:?}"
+    );
+}
+
+/// D-655-4 (fdshell's own rule — bash is silent here): a decorator killed by a signal keeps
+/// the bytes it printed before it died, the status carries the signal half, and the prompt
+/// layer reports it and keeps prompting. The rendering `128 + n` is what the layer sees, so
+/// the rule is stated on the rendering; the layer-level pin in
+/// `src/cmd_subst/tests.rs` puts a real signal death through the same path.
+#[test]
+fn a_decorator_killed_by_a_signal_is_reported_and_draws_what_it_printed() {
+    let (tty, code) = run_tty_ps1("[a$(echo partial; exit 143)b] ", "true\nexit\n");
+    assert_eq!(
+        tty.matches("killed by a signal or by its timeout").count(),
+        2,
+        "one report per prompt drawn: {tty:?}"
+    );
+    assert_eq!(tty.matches("[apartialb] ").count(), 2, "{tty:?}");
+    assert_eq!(code, Some(143), "pty: {tty:?}");
+}
+
+/// D-655-5: completion waits for EOF from every holder of the capture pipe — the answer
+/// lands in the prompt only after the straggler the decorator left behind exits. The
+/// straggler is bounded and only the row's own events are asserted (no wall clock); the
+/// `-c` row in `tests/cmd_subst.rs` pins the same gate by order, and the README prescribes
+/// bounding such a decorator (`cmd &>&x;` plus the `wait … after N` arm) instead of
+/// capturing it synchronously.
+#[test]
+fn a_decorator_that_leaves_a_holder_open_answers_after_it_exits() {
+    let (tty, code) = run_tty_ps1("[a$(echo ANSWER; sleep 0.4 &)b] ", "true\nexit\n");
+    assert_eq!(tty.matches("[aANSWERb] ").count(), 2, "{tty:?}");
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+}
+
+/// D-655-6: a hung decorator bounded by `timeout` returns at the deadline and the prompt
+/// returns and keeps coming (the bracket frame is the stable needle). The report it causes
+/// is the next row's; nothing beyond the bounded deadline is asserted.
+#[test]
+fn a_hung_decorator_bounded_by_timeout_keeps_prompting() {
+    let (tty, code) = run_tty_ps1("[a$(timeout 1 sleep 30)b] ", "true\nexit\n");
+    assert_eq!(tty.matches("[ab] ").count(), 2, "{tty:?}");
+    assert_eq!(code, Some(124), "pty: {tty:?}");
+}
+
+/// D-655-6's report arm: the bound's status arriving through a prompt-time substitution is
+/// reported, not silent. The `timeout` builtin itself keeps coreutils silence (its contract,
+/// `tests/timeout.rs` pins rc only), so the report belongs to the prompt layer — the layer
+/// that detects it. One report per prompt drawn.
+#[test]
+fn the_timeout_bound_reports_the_decorator_it_killed() {
+    let (tty, code) = run_tty_ps1("[a$(timeout 1 sleep 30)b] ", "true\nexit\n");
+    assert_eq!(
+        tty.matches("killed by a signal or by its timeout").count(),
+        2,
+        "one report per prompt drawn: {tty:?}"
+    );
+    assert_eq!(code, Some(124), "pty: {tty:?}");
+}

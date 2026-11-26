@@ -136,3 +136,35 @@ fn waitpid_records_the_reaped_status_for_the_array() {
     assert_eq!(str::from_utf8(&out.stdout).unwrap(), "[0]");
     assert_eq!(out.status.code(), Some(0));
 }
+
+/// The event-case bound shape at script level (the README's recipe, D-655-5): a decorator
+/// that answers on the pipe and then *stays alive* holding it — a synchronous capture would
+/// sit on that holder (the row in `tests/cmd_subst.rs` pins the gate) — is answered by its
+/// own arm, and the next round is answered by the `after N` arm, so the shell never sits.
+/// The arms themselves are pinned in `src/wait/tests.rs`
+/// (`after_arm_fires_when_nothing_ready`, `ready_fd_arm_suppresses_after`); what is new here
+/// is the end-to-end shape over a real pipe, bounded by the decorator's own `sleep` and
+/// reaped by `wait $!` (no wall-clock assertion).
+#[test]
+fn an_answered_decorator_that_wont_close_is_answered_by_the_after_arm() {
+    let out = run("builtin pipe %>%rd %>%wr\n\
+         sh -c 'echo ping; sleep 0.6; echo LATE' >&%wr &>&job\n\
+         wait\n\
+         \x20   readable %rd) read -u %? LINE; echo \"round1 got $LINE\" ;;\n\
+         \x20   after 200) echo round1 nothing ;;\n\
+         done\n\
+         wait\n\
+         \x20   readable %rd) read -u %? LINE; echo \"round2 got $LINE\" ;;\n\
+         \x20   after 200) echo round2 after-arm ;;\n\
+         done\n\
+         wait $!\n\
+         echo reaped=$?");
+    let stdout = str::from_utf8(&out.stdout).unwrap();
+    assert_eq!(
+        stdout,
+        "round1 got ping\nround2 after-arm\nreaped=0\n",
+        "stdout={stdout:?} stderr={:?}",
+        str::from_utf8(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0));
+}

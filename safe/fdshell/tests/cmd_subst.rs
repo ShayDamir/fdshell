@@ -1184,3 +1184,46 @@ fn strict_external_in_a_substitution_yields_an_empty_field() {
     assert_eq!(err, "", "stderr={err}");
     assert_eq!(&out, "hi\n");
 }
+
+// ——— The decorator's bounds, plain path (task #655). These rows pin the split the
+// README section states: the capture layer keeps what a killed decorator printed and
+// lets the status carry the signal half, and it says **nothing** — the report belongs
+// to the prompt layer (the pty rows in `tests/repl.rs` are that half). Bash is silent
+// on every shape below; `tests/timeout.rs` pins the `timeout` builtin's rc-only
+// contract, referenced not re-pinned.
+
+/// A decorator killed by a signal: the bytes it printed before it died are kept and
+/// the status carries the signal half — the rendering family pinned by
+/// `src/state/shell_arrays/pipestatus/tests.rs::a_signal_death_renders_as_128_plus_n`.
+/// Nothing is reported on a plain run.
+#[test]
+fn a_signal_death_keeps_the_printed_bytes_and_the_signal_half() {
+    let (out, err, rc) =
+        run("v=$(echo partial; sh -c \"kill -TERM \\$\\$\"); echo \"out=[$v] rc=$?\"");
+    assert_eq!(out, "out=[partial] rc=143\n");
+    assert_eq!(err, "", "a plain run keeps bash's silence");
+    assert_eq!(rc, 0);
+}
+
+/// The `timeout` bound seen through a capture: the decorator returns at the deadline
+/// with status 124 and no output, silently (coreutils parity is the builtin's
+/// contract; the prompt layer is what reports it — see the pty row).
+#[test]
+fn the_timeout_bound_answers_124_through_the_capture() {
+    let (out, err, rc) = run("v=$(timeout 1 sleep 30); echo \"out=[$v] rc=$?\"");
+    assert_eq!(out, "out=[] rc=124\n");
+    assert_eq!(err, "", "a plain run keeps bash's silence");
+    assert_eq!(rc, 0);
+}
+
+/// Completion waits for EOF from **every** holder of the capture pipe: a straggler
+/// the decorator left behind answers after the decorator itself is done, and its
+/// bytes join the answer. The order pins the EOF gate — no wall-clock assertion —
+/// and the row is bounded by the straggler's own `sleep`.
+#[test]
+fn completion_waits_for_every_holder_of_the_capture_pipe() {
+    let (out, err, rc) = run("v=$(echo A; sh -c \"sleep 0.3; echo LATE\" &); echo \"out=[$v]\"");
+    assert_eq!(out, "out=[A\nLATE]\n");
+    assert_eq!(err, "", "stderr={err}");
+    assert_eq!(rc, 0);
+}

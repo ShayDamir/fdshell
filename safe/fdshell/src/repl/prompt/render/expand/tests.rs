@@ -7,6 +7,8 @@ use sys::ImportedStr;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
+use sys::siginfo::WaitStatus;
+
 use crate::error::resolve::ResolveError;
 use crate::options::NOUNSET;
 use crate::state::{FdVar, ShellState};
@@ -138,4 +140,57 @@ fn nounset_reports_and_the_runner_keeps_the_literal_run() {
         report.current_context(),
         ResolveError::UnboundVariable { .. }
     ));
+}
+
+/// The report arm's variant pin (assert the variant, never a frame —
+/// `nounset_reports_and_the_runner_keeps_the_literal_run`'s shape). The run's substitution
+/// child dies by a real signal (`sh`'s own `kill` of its parent), so the reap carries the
+/// signal half and the bytes the child printed before it died are kept on the Ok path;
+/// `exit_code()` renders `128 + 1` = the first number of the band.
+#[test]
+fn a_run_whose_substitution_was_killed_reports_the_variant() {
+    let cell = cell();
+    let out = expand(b"[a$(echo partial; sh -c 'kill -HUP $PPID')b]", &cell);
+    assert_eq!(out, b"[apartialb]");
+    let report = super::killed_run_report(&cell, None).unwrap();
+    assert!(matches!(
+        report.current_context(),
+        ResolveError::PromptRunKilled
+    ));
+}
+
+/// The statuses the arm reports: the `timeout` bound's 124 and the rendered signal-death
+/// band from 129 up; everything below the band is the decorator's own answer and stays
+/// unreported (D-655-1). The boundary case is the band's first number, so the comparison's
+/// equality case does something (LESSONS).
+#[test]
+fn only_the_band_and_the_bound_report() {
+    for (code, want) in [
+        (0, false),
+        (1, false),
+        (123, false),
+        (124, true),
+        (128, false),
+        (129, true),
+        (143, true),
+        (200, true),
+    ] {
+        let cell = cell();
+        cell.borrow_mut().unwrap().last_substitution = Some(WaitStatus::Exited(code));
+        let reported = super::killed_run_report(&cell, None).is_some();
+        assert_eq!(reported, want, "rendered status {code}");
+    }
+}
+
+/// A status an earlier statement left behind is not this run's: the arm reports a status the
+/// run itself changed, so the same number carried into the run reports once, not twice. The
+/// over-cap run is the Err path (the renderer's own arm reports it), so this stage's arm is
+/// never reached for it — `src/cmd_subst/tests.rs::drain_over_cap_fails` pins the layer's Err
+/// answer, and the two reports never fire on one run.
+#[test]
+fn a_carried_status_is_not_reported_twice() {
+    let cell = cell();
+    cell.borrow_mut().unwrap().last_substitution = Some(WaitStatus::Exited(143));
+    assert!(super::killed_run_report(&cell, Some(143)).is_none());
+    assert!(super::killed_run_report(&cell, None).is_some());
 }
