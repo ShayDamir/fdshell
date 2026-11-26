@@ -17,6 +17,8 @@ pub(crate) enum ResolveError {
     CannotAssign { var: ShortCStr },
     /// NUL byte in variable name
     NulByte,
+    /// prompt command substitution was killed by a signal or by its timeout; the prompt drew what it printed
+    PromptRunKilled,
     /// unclosed subexpression parenthesis
     UnclosedParen,
     /// unclosed backtick command substitution
