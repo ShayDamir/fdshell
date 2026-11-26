@@ -122,3 +122,17 @@ fn builtin_waitpid_with_no_operands_is_the_intercept() {
     assert_eq!(str::from_utf8(&out.stderr).unwrap(), "");
     assert_eq!(out.status.code(), Some(0));
 }
+
+/// The `waitpid` arm **records** the status it reaped, on the way to its `Ok(true)`:
+/// the array of the last pipeline — bash's `PIPESTATUS` name, task #652 — shows the
+/// reaped child's exit code on the next statement. Without the record the status
+/// stays the launch command's 0, which is what the mutant answers.
+#[test]
+fn waitpid_records_the_reaped_status_for_the_array() {
+    let out = run("builtin false &>&j; waitpid &j; printf \"[%s]\" \"${PIPESTATUS[@]}\"");
+    assert_eq!(str::from_utf8(&out.stdout).unwrap(), "[1]");
+    assert_eq!(out.status.code(), Some(0));
+    let out = run("builtin true &>&j; waitpid &j; printf \"[%s]\" \"${PIPESTATUS[@]}\"");
+    assert_eq!(str::from_utf8(&out.stdout).unwrap(), "[0]");
+    assert_eq!(out.status.code(), Some(0));
+}

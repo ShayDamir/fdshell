@@ -15,8 +15,10 @@ use crate::mask::MaskBit::{Quoted, Unquoted};
 use crate::state::ShellState;
 use crate::substitute::origin::Origin;
 
+use sys::siginfo::WaitStatus;
+
 use super::braced_arm::adjacent;
-use super::{Shape, fields, join, len, shape, whole_word};
+use super::{Shape, element_value, fields, join, len, shape, whole_word};
 
 /// A word with one mask bit per byte, the shape the fast path claims.
 fn word(text: &[u8], bit: MaskBit) -> (ShortCStr, Vec<MaskBit>) {
@@ -44,6 +46,16 @@ fn cell_with(name: &[u8], elements: &[&[u8]]) -> ForkCell<ShellState> {
 fn bound_scalar(text: &[u8]) -> ForkCell<ShellState> {
     let cell = ForkCell::new(ShellState::new());
     cell.borrow_mut().unwrap().set_var(bytes(b"a"), shell(text));
+    cell
+}
+
+/// A state whose last pipeline is bash's `true | false` — the statuses `(0 1)`,
+/// recorded through the funnel (`state/setters.rs`, task #652).
+fn pipeline_of_two() -> ForkCell<ShellState> {
+    let cell = ForkCell::new(ShellState::new());
+    cell.borrow_mut()
+        .unwrap()
+        .record_pipeline_statuses(vec![WaitStatus::Exited(0), WaitStatus::Exited(1)]);
     cell
 }
 
@@ -285,4 +297,46 @@ fn nounset_bails_on_an_unresolved_element_only() {
         .unwrap()
         .is_empty()
     );
+}
+
+#[test]
+fn the_special_name_reads_through_the_same_arms() {
+    // bash: `true | false`, then `"${PIPESTATUS[@]}"` → one word per element,
+    // `"${PIPESTATUS[*]}"` → the two join rules (LESSONS), `"${PIPESTATUS[1]}"` →
+    // `1`, and `${#PIPESTATUS[@]}` → `2`. The words themselves are pinned in
+    // `tests/pipestatus.rs`; here the arms are (task #652).
+    let cell = pipeline_of_two();
+    let (w, mask) = word(b"${PIPESTATUS[@]}", Quoted);
+    assert_eq!(
+        fields_of(&w, &mask, true, &cell),
+        vec![bytes(b"0"), bytes(b"1")]
+    );
+    let (w, mask) = word(b"${PIPESTATUS[*]}", Quoted);
+    assert_eq!(fields_of(&w, &mask, true, &cell), vec![bytes(b"0 1")]);
+    let (w, mask) = word(b"${PIPESTATUS[1]}", Unquoted);
+    assert_eq!(fields_of(&w, &mask, false, &cell), vec![bytes(b"1")]);
+    assert_eq!(len(&bytes(b"PIPESTATUS[@]"), &cell).unwrap(), Some(2));
+    assert_eq!(len(&bytes(b"PIPESTATUS[1]"), &cell).unwrap(), Some(1));
+}
+
+#[test]
+fn the_special_name_element_answer_stays_in_range() {
+    // The store answers the name, so an in-range index answers and an
+    // out-of-range one stays `None` — the caller's nounset reading, which bash
+    // measures as `PIPESTATUS[9]: unbound variable`.
+    let cell = pipeline_of_two();
+    let state = cell.borrow().unwrap();
+    let name = bytes(b"PIPESTATUS");
+    assert_eq!(element_value(&name, 0, &state), Some(bytes(b"0")));
+    assert_eq!(element_value(&name, 1, &state), Some(bytes(b"1")));
+    assert_eq!(element_value(&name, 9, &state), None);
+    // A regular name keeps the store's own rule: its sparse element answers, and
+    // the scalar bridge answers index 0 of a plain variable (bash, task #422).
+    let regular = bytes(b"a");
+    let cell = cell_with(b"a", &[b"one", b"two"]);
+    let state = cell.borrow().unwrap();
+    assert_eq!(element_value(&regular, 1, &state), Some(bytes(b"two")));
+    let cell = bound_scalar(b"hello");
+    let state = cell.borrow().unwrap();
+    assert_eq!(element_value(&regular, 0, &state), Some(bytes(b"hello")));
 }
