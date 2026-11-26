@@ -1,0 +1,356 @@
+#![allow(clippy::unwrap_used)]
+
+//! `$RANDOM` — the bash special parameter, measured end to end (task #651).
+//!
+//! Nothing here pins a bash **number**: bash's generator is its own LCG and only
+//! determinism under a given seed is comparable, so every exact-byte pin seeds
+//! first, and the rows that cannot seed pin properties (the range, the format,
+//! "differs across runs"). Seed 5's own sequence is fdshell's:
+//! `14187 32549 29024 6841`.
+//!
+//! bash 5.3.9 rows this file mirrors (measured on this box, 2026-11-25): the range
+//! `0..=32767` decimal with no leading zeros, one draw per reference, an assignment
+//! seeding (every write path, an array-element write not), the name stopping being
+//! special after `unset RANDOM`, each subshell reseeding, and `set -u` never bailing
+//! while the name is registered.
+
+use std::process::{Command, Stdio};
+use std::str;
+
+const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
+
+/// Seed 5's first three draws, fdshell's own.
+const SEED5: [&str; 3] = ["14187", "32549", "29024"];
+
+fn run(script: &str) -> (String, String, i32) {
+    let output = Command::new(BIN)
+        .args(["-c", script])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    (
+        str::from_utf8(&output.stdout).unwrap().to_string(),
+        str::from_utf8(&output.stderr).unwrap().to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
+/// Run `content` as a **script file** (the mode this repo's rc family names:
+// LESSONS: "Bash's `-c` mode exits 127 on an unbound-variable expansion error;
+// script mode exits 1" — fdshell keeps its own rc 1 in both, pinned per mode).
+fn run_file(tag: &str, content: &str) -> (String, String, i32) {
+    let path = std::env::temp_dir().join(format!("fdshell-random-{tag}-{}.sh", std::process::id()));
+    std::fs::write(&path, content).unwrap();
+    let output = Command::new(BIN)
+        .arg(path.to_str().unwrap())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    std::fs::remove_file(&path).ok();
+    (
+        str::from_utf8(&output.stdout).unwrap().to_string(),
+        str::from_utf8(&output.stderr).unwrap().to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
+/// A `printf` of `n` references, one per line, inside a single command: the
+/// generator advances per reference (state does not travel across commands).
+fn draws_command(n: usize) -> String {
+    let refs = vec!["\"$RANDOM\""; n].join(" ");
+    format!("RANDOM=5; printf \"%s\\n\" {refs}")
+}
+
+// --- the range, the format, one draw per reference ---
+
+#[test]
+fn the_range_holds_over_two_hundred_draws() {
+    let (out, err, code) = run(&draws_command(200));
+    assert_eq!(code, 0, "stderr={err}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 200);
+    let nums: Vec<u32> = lines.iter().map(|l| l.parse::<u32>().unwrap()).collect();
+    assert!(
+        nums.iter().all(|n| *n <= 32767),
+        "bash's measured range is 0..=32767"
+    );
+    // fdshell's own pinned min/max of this seeded run (bash's are its LCG's).
+    assert_eq!(nums.iter().min().unwrap(), &190);
+    assert_eq!(nums.iter().max().unwrap(), &32640);
+}
+
+#[test]
+fn a_draw_is_decimal_and_has_no_leading_zero() {
+    let (out, err, code) = run(&draws_command(200));
+    assert_eq!(code, 0, "stderr={err}");
+    for line in out.lines() {
+        assert!(
+            !line.starts_with('0') || line == "0",
+            "no leading zeros: {line}"
+        );
+        assert!(line.bytes().all(|b| b.is_ascii_digit()), "{line}");
+    }
+    // The same seeded run is byte-identical twice — determinism, not a value.
+    assert_eq!(out, run(&draws_command(200)).0);
+}
+
+#[test]
+fn a_seeded_run_is_byte_identical_across_two_runs() {
+    let script = "RANDOM=5; printf \"[%s] [%s] [%s]\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"";
+    let first = run(script);
+    let second = run(script);
+    assert_eq!(first.1, "", "stderr={:?}", first.1);
+    assert_eq!(first, second, "the same seed answers the same bytes");
+    assert_eq!(
+        first.0,
+        format!("[{}] [{}] [{}]\n", SEED5[0], SEED5[1], SEED5[2])
+    );
+}
+
+#[test]
+fn two_references_in_one_word_are_two_draws() {
+    // bash: `"$RANDOM$RANDOM"` is two draws (the generator is not re-read once).
+    let (out, err, code) = run("RANDOM=5; printf \"[%s]\\n\" \"$RANDOM$RANDOM\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, format!("[{}{}]\n", SEED5[0], SEED5[1]));
+
+    // And each arm answers the same generator, so a pin of two references is two
+    // different numbers.
+    let (out, _, _) = run("RANDOM=5; printf \"[%s] [%s]\\n\" \"$RANDOM\" \"${RANDOM}\"");
+    assert_eq!(out, format!("[{}] [{}]\n", SEED5[0], SEED5[1]));
+}
+
+// --- the fork rule: bash reseeds each subshell, fdshell reseeds each of its own ---
+
+#[test]
+fn the_command_substitution_child_gets_its_own_seed() {
+    let script = "RANDOM=5; c=$(printf \"%s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"); \
+                  printf \"P %s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"; \
+                  printf \"C %s\\n\" \"$c\"";
+    let a = run(script);
+    let b = run(script);
+    assert_eq!(a.1, "", "stderr={:?}", a.1);
+    let parent = format!("P {} {} {}", SEED5[0], SEED5[1], SEED5[2]);
+    // The parent's seeded sequence is unchanged by what the child drew…
+    assert_eq!(a.0.lines().next().unwrap(), parent);
+    assert_eq!(b.0.lines().next().unwrap(), parent);
+    // …and the child drew from its own seed (three draws apart: 1 in 2^45).
+    assert_ne!(a.0.lines().nth(1).unwrap(), b.0.lines().nth(1).unwrap());
+}
+
+#[test]
+fn a_pipeline_stage_gets_its_own_seed() {
+    let script = "RANDOM=5; printf \"%s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\" | cat";
+    let a = run(script);
+    let b = run(script);
+    assert_eq!(a.1, "", "stderr={:?}", a.1);
+    assert_ne!(a.0, b.0, "the stage is a subshell, and a subshell reseeds");
+}
+
+#[test]
+fn a_background_job_gets_its_own_seed() {
+    let file = format!("/tmp/fdshell-random-job-{}.out", std::process::id());
+    let script = format!(
+        "RANDOM=5; printf \"%s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\" > {file} & wait; cat {file}"
+    );
+    let a = run(&script);
+    let b = run(&script);
+    assert_eq!(a.1, "", "stderr={:?}", a.1);
+    assert_eq!(a.2, 0);
+    assert_ne!(a.0, b.0, "a `&` job is a subshell, and a subshell reseeds");
+    std::fs::remove_file(&file).ok();
+}
+
+#[test]
+fn a_wait_arm_gets_its_own_seed() {
+    // The event-case `wait`: a ready descriptor's arm runs in a forked child, and
+    // the fork reseeds it — the arm's own three-draw line differs between two runs
+    // (1 in 2^45) while the parent's seeded tuples stay pinned on both sides of it.
+    let script = "RANDOM=5\nbuiltin pipe %>%rd %>%wr\necho ping >%wr\n\
+                  printf \"P %s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"\n\
+                  wait\n\treadable %rd)\n\t\tread -u %? LINE\n\t\t\
+                  printf \"%s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\" ;;\ndone\n\
+                  printf \"P2 %s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"\n";
+    let a = run_file("arm", script);
+    let b = run_file("arm", script);
+    assert_eq!(a.1, "", "stderr={:?}", a.1);
+    assert_eq!(a.2, 0);
+    let parent = format!("{} {} {}", SEED5[0], SEED5[1], SEED5[2]);
+    assert_eq!(a.0.lines().next().unwrap(), format!("P {parent}"));
+    assert_eq!(a.0.lines().last().unwrap(), format!("P2 {parent}"));
+    assert_eq!(b.0.lines().next().unwrap(), format!("P {parent}"));
+    assert_eq!(b.0.lines().last().unwrap(), format!("P2 {parent}"));
+    assert_ne!(a.0.lines().nth(1).unwrap(), b.0.lines().nth(1).unwrap());
+}
+
+// --- the seed rules ---
+
+#[test]
+fn every_write_path_seeds_through_the_setter() {
+    // bash: `let RANDOM=n` and `((RANDOM=n))` land on the same sequence as
+    // `RANDOM=n`; every fdshell write path reaches the one setter entry.
+    let plain = run("RANDOM=12345; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"");
+    for script in [
+        "let RANDOM=12345; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"",
+        "((RANDOM=12345)); printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"",
+        "export RANDOM=12345; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"",
+    ] {
+        let got = run(script);
+        assert_eq!(got.1, "", "stderr={:?}", got.1);
+        assert_eq!(got, plain, "{script}");
+    }
+    // A different seed answers a different sequence (fdshell's own numbers).
+    assert_ne!(
+        plain.0,
+        run("RANDOM=7; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"").0
+    );
+}
+
+#[test]
+fn a_non_numeric_seed_lands_where_an_unparseable_one_lands() {
+    // bash agrees on this one class: `RANDOM=abc` ≡ `RANDOM=0`.
+    let zero = run("RANDOM=0; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"");
+    assert_eq!(
+        run("RANDOM=abc; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\""),
+        zero
+    );
+    assert_eq!(
+        run("RANDOM=18446744073709551615; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\""),
+        zero
+    );
+}
+
+#[test]
+fn an_array_element_write_does_not_seed() {
+    // bash measures an array-element write as **not** the assign hook; fdshell's
+    // hook is the scalar setter, so the seeded sequence continues (pinned).
+    let (out, err, code) =
+        run("RANDOM=5; RANDOM[1]=x; printf \"[%s] [%s]\\n\" \"$RANDOM\" \"$RANDOM\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, format!("[{}] [{}]\n", SEED5[0], SEED5[1]));
+}
+
+#[test]
+fn the_inherited_environment_does_not_seed() {
+    // bash: `RANDOM=7 bash -c 'echo $RANDOM'` is not deterministic — an inherited
+    // env row registers the name at startup but never seeds the generator.
+    let script = "printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"";
+    for _ in 0..2 {
+        let a = Command::new(BIN)
+            .env("RANDOM", "7")
+            .args(["-c", script])
+            .output()
+            .unwrap();
+        let b = Command::new(BIN)
+            .env("RANDOM", "7")
+            .args(["-c", script])
+            .output()
+            .unwrap();
+        assert_ne!(a.stdout, b.stdout, "two runs of the same env row differ");
+    }
+}
+
+// --- `set -u`, `unset`, export ---
+
+#[test]
+fn set_u_never_bails_while_the_name_is_registered() {
+    let (out, err, code) = run("set -u; RANDOM=5; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(
+        out,
+        format!("[{}]\n", SEED5[0]),
+        "the reference is never unbound"
+    );
+}
+
+#[test]
+fn set_u_bails_after_unset_random_and_the_modes_keep_their_rc() {
+    // fdshell reports the read and keeps its own rc in **both** modes; the
+    // mode-dependent rc is bash's (1 from a script, 127 from `-c`).
+    let dash_c = run("set -u; RANDOM=7; unset RANDOM; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(dash_c.2, 1, "`-c` mode keeps fdshell's rc");
+    assert!(
+        dash_c.1.contains("RANDOM: unbound variable"),
+        "stderr={}",
+        dash_c.1
+    );
+
+    let script = run_file(
+        "nounset",
+        "set -u\nRANDOM=7\nunset RANDOM\nprintf \"[%s]\\n\" \"$RANDOM\"\n",
+    );
+    assert_eq!(script.2, 1, "script mode keeps fdshell's rc");
+    assert!(
+        script.1.contains("RANDOM: unbound variable"),
+        "stderr={}",
+        script.1
+    );
+}
+
+#[test]
+fn unset_random_stops_being_special() {
+    // The registration ends and the store row goes with it: empty at rc 0 (bash
+    // too), and a later assignment is an ordinary value — the literal `7`.
+    let (out, err, code) = run("RANDOM=7; unset RANDOM; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[]\n");
+
+    let (out, err, code) = run("RANDOM=7; unset RANDOM; RANDOM=7; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[7]\n", "bash prints `7` the same way");
+}
+
+#[test]
+fn random_stays_out_of_the_child_environment() {
+    let (out, _, _) = run("RANDOM=5; printenv RANDOM; printf \"rc=%s\\n\" $?");
+    assert_eq!(out, "rc=1\n", "not exported by default (bash agrees)");
+}
+
+#[test]
+fn an_explicit_export_exports_the_stored_value() {
+    // bash exports the value at export time — the draw the `export` reference
+    // produced (measured: `RANDOM=5; export RANDOM; printenv RANDOM` → 18498).
+    // fdshell's export reads the store, so it exports the assigned bytes.
+    let (out, err, code) = run("RANDOM=5; export RANDOM; printenv RANDOM");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "5\n");
+}
+
+// --- the store-reading arms (documented divergences: they read the store) ---
+
+#[test]
+fn the_length_arm_answers_the_stored_value() {
+    // bash: the length of the **drawn** number (measured `[5]` for seed 5).
+    let (out, err, code) = run("RANDOM=5; printf \"[%s]\\n\" \"${#RANDOM}\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[1]\n", "the length of the stored `5`");
+}
+
+#[test]
+fn arithmetics_bare_name_answers_the_stored_value() {
+    // bash: a draw (measured 29338 for seed 5, the second reference).
+    let (out, err, code) = run("RANDOM=5; printf \"[%s]\\n\" \"$((RANDOM))\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[5]\n");
+}
+
+#[test]
+fn the_indirect_arm_answers_the_stored_value() {
+    // bash: a draw (measured 18498 for seed 5). The indirect arm's
+    // no-special-target rule is task #260's accepted divergence.
+    let (out, err, code) = run("RANDOM=5; n=RANDOM; printf \"[%s]\\n\" \"${!n}\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[5]\n");
+}
+
+#[test]
+fn the_set_listing_answers_the_stored_value() {
+    // bash lists the assigned value and, after a read, the **drawn** number;
+    // fdshell's listing reads the store, so the assignment's bytes stay.
+    let (out, err, code) = run("RANDOM=5; printf \"[%s]\\n\" \"$RANDOM\"; set");
+    assert_eq!(code, 0, "stderr={err}");
+    assert!(out.contains("RANDOM=5"), "stdout={out}");
+    assert_eq!(err, "");
+}

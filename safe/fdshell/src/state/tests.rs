@@ -452,6 +452,85 @@ fn an_assignment_to_histsize_syncs_the_history_list() {
     );
 }
 
+/// `RANDOM` has a sync of its own in `setters/vars.rs` (task #651, bash's assign
+/// hook): the assignment seeds the generator from the value's numeric value. The
+/// sync runs on the **name**, so an ordinary assignment leaves the seed alone — the
+/// shape of the `IFS`/`OPTIND`/`HISTSIZE` syncs above — and the store keeps the
+/// assigned bytes, which is what the listing and the other store-reading arms show.
+#[test]
+fn only_a_random_assignment_seeds_the_generator() {
+    let mut state = ShellState::new();
+    assert!(
+        state.random_registered.get(),
+        "the name is registered from startup, as bash's is"
+    );
+    state.set_var(
+        ShortCStr::from(c"RANDOM"),
+        ImportedStr::shell(ShortCStr::from(c"5")),
+    );
+    assert_eq!(
+        state.random_seed.get(),
+        5,
+        "the value's numeric value becomes the seed"
+    );
+    state.set_var(
+        ShortCStr::from(c"other"),
+        ImportedStr::shell(ShortCStr::from(c"99")),
+    );
+    assert_eq!(
+        state.random_seed.get(),
+        5,
+        "an ordinary assignment never seeds"
+    );
+    state.set_var(
+        ShortCStr::from(c"RANDOM"),
+        ImportedStr::shell(ShortCStr::from(c"abc")),
+    );
+    assert_eq!(
+        state.random_seed.get(),
+        0,
+        "an unparseable value seeds 0, which is what bash measures"
+    );
+}
+
+/// The `unset RANDOM` sync (task #651): the first `unset RANDOM` ends bash's
+/// startup registration — the name stops being special and re-assigning does not
+/// restore it (measured) — and the generator is reseeded from entropy, bash's
+/// detach callback, whose number is never pinnable. The sync runs on the name, so
+/// unsetting an ordinary name leaves the flag alone; the seed's own rows live in
+/// `random/tests.rs`.
+#[test]
+fn only_a_random_unset_ends_the_registration() {
+    let mut state = ShellState::new();
+    state.unset_var(&ShortCStr::from(c"other"));
+    assert!(
+        state.random_registered.get(),
+        "an ordinary unset never deregisters"
+    );
+    state.unset_var(&ShortCStr::from(c"RANDOM"));
+    assert!(
+        !state.random_registered.get(),
+        "the name stops being special"
+    );
+    state.set_var(
+        ShortCStr::from(c"RANDOM"),
+        ImportedStr::shell(ShortCStr::from(c"7")),
+    );
+    assert!(
+        !state.random_registered.get(),
+        "re-assigning does not restore the registration"
+    );
+    assert!(
+        state
+            .strings
+            .get(&ShortCStr::from(c"RANDOM"))
+            .unwrap()
+            .value
+            .eq_bytes(b"7"),
+        "and the name reads as an ordinary variable from then on"
+    );
+}
+
 fn recorded(cell: &ForkCell<ShellState>) -> Option<i32> {
     cell.borrow()
         .unwrap()
