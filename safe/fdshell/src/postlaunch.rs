@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -- -E 'test(/^postlaunch::/) | binary(pipeline) | binary(pipestatus)'
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
@@ -63,15 +64,15 @@ pub fn run_pipeline(
     stages: &[ExpandedStage<'_>],
     cell: &ForkCell<ShellState>,
     envs: &[crate::run_env::EnvAssigns],
-) -> Result<WaitStatus, Report<PipelineError>> {
-    let (status, channels, times) = crate::pipeline::launch_pipeline(cell, stages, envs)?;
+) -> Result<Vec<WaitStatus>, Report<PipelineError>> {
+    let (statuses, channels, times) = crate::pipeline::launch_pipeline(cell, stages, envs)?;
     let mut state = cell.borrow_mut().change_context(PipelineError::Pipeline)?;
     state.add_child_times(times);
-    if let WaitStatus::Exited(0) = status {
+    if let Some(WaitStatus::Exited(0)) = statuses.last() {
         for ch in channels {
             apply_captures(ch.capture_fd, ch.child_pid, ch.captures, &mut state)
                 .change_context(PipelineError::Pipeline)?;
         }
     }
-    Ok(status)
+    Ok(statuses)
 }

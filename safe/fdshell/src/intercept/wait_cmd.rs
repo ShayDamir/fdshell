@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C wait -C --test -C pipestatus -- -E 'test(/^intercept::/) | test(/^task::/) | binary(wait) | binary(pipestatus)'
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
@@ -27,7 +28,8 @@ pub(crate) fn run_wait(
     )
     .change_context(CmdError::Resolve)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    state.last_status =
+    let status =
         crate::task::posix_wait(&substituted, &mut state).change_context(CmdError::Task)?;
+    state.record_status(status);
     Ok(Some(substituted))
 }

@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C positional -C --test -C pipestatus -- -E 'test(/^substitute::/) | binary(positional) | binary(pipestatus)'
 //! The **shell string array** reads (task #422): the array twin of
 //! `substitute/positional.rs` and `substitute/dollar/at_star.rs`. LESSONS
 //! "`$@` has two join rules" applies verbatim — the whole-word path
@@ -7,7 +8,9 @@
 //!
 //! The store is `ShellState::str_arrays` (`state/shell_arrays.rs`) and every read
 //! here goes through its `elements_of` — the one-namespace rule that puts the
-//! scalar at index 0 — so the spellings cannot drift. `[*]` joins the elements
+//! scalar at index 0 — so the spellings cannot drift. A name the store answers
+//! itself (`PIPESTATUS`, task #652) is answered by that same `elements_of`, so it
+//! needs one arm here and inherits every spelling below. `[*]` joins the elements
 //! with the first `IFS` byte, `[@]` keeps them apart: one protected field per
 //! element in a fully quoted word, each element split separately in an unquoted
 //! one, and the quoted arm recording a word boundary at the start of every
@@ -24,6 +27,7 @@ use sys::ShortCStr;
 use crate::error::resolve::ResolveError;
 use crate::parse::array_ref;
 use crate::state::ShellState;
+use crate::state::shell_arrays::pipestatus;
 
 pub(crate) mod braced_arm;
 pub(crate) mod fields_word;
@@ -66,6 +70,10 @@ pub(crate) fn element_value(
     index: usize,
     state: &ShellState,
 ) -> Option<ShortCStr> {
+    if pipestatus::claims(name) {
+        let elements = list(name, state);
+        return elements.get(index).cloned();
+    }
     state.str_element(name, index).cloned().or_else(|| {
         (index == 0)
             .then(|| state.scalar_value(name))

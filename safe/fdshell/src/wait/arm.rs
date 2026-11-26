@@ -69,6 +69,6 @@ fn reap_task(name: &ShortCStr, cell: &ForkCell<ShellState>) -> Result<(), Report
         crate::capture::capture_and_commit(capture_fd, task.child_pid, task.captures, &mut s)
             .change_context(WaitError::ArmCapture)?;
     }
-    s.last_status = status;
+    s.record_status(status);
     Ok(())
 }

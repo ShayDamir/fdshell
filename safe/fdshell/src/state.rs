@@ -37,6 +37,14 @@ pub struct ShellState {
     /// One frame per active function call: the `local` shadows to restore on return.
     pub(crate) frames: Vec<VarFrame>,
     pub(crate) last_status: WaitStatus,
+    /// The statuses of every stage of the last pipeline **except the last one**,
+    /// which is [`ShellState::last_status`] — bash's `PIPESTATUS` without its last
+    /// element, so no status is stored twice (task #652).
+    /// [`shell_arrays::pipestatus`] owns the array's rules and renders it; every
+    /// status write goes through [`ShellState::record_status`] or
+    /// [`ShellState::record_pipeline_statuses`], because bash regenerates the whole
+    /// array after every command — a single command is a one-element pipeline.
+    pub(crate) pipe_status_prefix: Vec<WaitStatus>,
     /// True when word 0's expansion produced **no field**, so the command name is
     /// omitted (POSIX #2.9.1) and the run side must not look anything up. Set by
     /// `command_word::with_fields`' zero-field arm — a *quoted* word that expands
@@ -182,7 +190,7 @@ pub(crate) mod jobs;
 mod options;
 pub(crate) mod read_pending;
 mod setters;
-mod shell_arrays;
+pub(crate) mod shell_arrays;
 mod traps;
 
 #[cfg(test)]

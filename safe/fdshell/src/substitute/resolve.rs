@@ -4,6 +4,7 @@ use error_stack::{Report, ResultExt};
 
 use crate::error::resolve::ResolveError;
 use crate::state::ShellState;
+use crate::state::shell_arrays::pipestatus;
 use sys::ShortCStr;
 
 mod param_name;
@@ -19,6 +20,23 @@ impl ShellState {
     pub(crate) fn var_value(&self, name: &ShortCStr) -> Option<&ShortCStr> {
         self.str_element(name, 0)
             .or_else(|| self.scalar_value(name))
+    }
+
+    /// The plain-name read as an **owned** value, for the paths that already own
+    /// their answer: the shared lookup this file's `param_value` delegates to, and
+    /// the bare-`$` arm that reaches it. The names the store answers itself
+    /// (`PIPESTATUS`, task #652) are answered there — bash's bare name is element 0
+    /// — and a rendered element has no home to borrow from, which is why this entry
+    /// exists next to [`ShellState::var_value`] rather than inside it (LESSONS:
+    /// "Special parameters render values, so the shared lookup returns owned
+    /// `ShortCStr`s"). Every other name is [`ShellState::var_value`]'s, cloned
+    /// (STYLE §6.3: `clone` is documented as very cheap).
+    pub(crate) fn plain_name_value(&self, name: &ShortCStr) -> Option<ShortCStr> {
+        if pipestatus::claims(name) {
+            let elements = self.elements_of(name);
+            return elements.first().cloned();
+        }
+        self.var_value(name).cloned()
     }
 
     /// The scalar lookup the array bridge reads through: the string store, then

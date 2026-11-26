@@ -3,6 +3,7 @@
 mod vars;
 
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 
 use sys::ImportedStr;
 use sys::LocalFd;
@@ -41,7 +42,30 @@ impl ShellState {
     }
 
     pub fn set_last_exit(&mut self, code: i32) {
-        self.last_status = WaitStatus::Exited(code);
+        self.record_status(WaitStatus::Exited(code));
+    }
+
+    /// The **one** door for a status write (task #652): `last_status` takes the
+    /// status and the `PIPESTATUS` prefix goes empty, because bash regenerates the
+    /// whole array after every command — so a single command is a one-element
+    /// pipeline, which is what its `PIPESTATUS` measures (`true` → `(0)`).
+    pub fn record_status(&mut self, status: WaitStatus) {
+        self.pipe_status_prefix.clear();
+        self.last_status = status;
+    }
+
+    /// The same door for a pipeline: one element per stage in stage order, the last
+    /// one being the pipeline's result and living in [`ShellState::last_status`]
+    /// (bash's rule, measured; [`ShellState::pipe_status_prefix`] keeps the rest).
+    /// The list is moved in: the field takes everything but the last element, which
+    /// `last_status` takes, so no status has two owners. An empty list records
+    /// nothing — no stage ran, so there is no status to record.
+    pub fn record_pipeline_statuses(&mut self, mut statuses: Vec<WaitStatus>) {
+        let last = statuses.pop();
+        self.pipe_status_prefix = statuses;
+        if let Some(last) = last {
+            self.last_status = last;
+        }
     }
 
     /// Fold a reaped child's CPU times (microseconds) into the shell's

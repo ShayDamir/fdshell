@@ -44,8 +44,8 @@ impl ShellState {
         if self.is_param_name(name) {
             return self.param_name_value(name, nounset);
         }
-        if let Some(val) = self.var_value(name) {
-            return Ok(Some(val.clone()));
+        if let Some(val) = self.plain_name_value(name) {
+            return Ok(Some(val));
         }
         if nounset {
             bail!(ResolveError::UnboundVariable { var: name.clone() });

@@ -24,7 +24,14 @@ pub fn launch_pipeline(
     cell: &ForkCell<ShellState>,
     stages: &[ExpandedStage<'_>],
     envs: &[crate::run_env::EnvAssigns],
-) -> Result<(WaitStatus, Vec<CaptureChannel>, sys::getrusage::CpuTimes), Report<PipelineError>> {
+) -> Result<
+    (
+        Vec<WaitStatus>,
+        Vec<CaptureChannel>,
+        sys::getrusage::CpuTimes,
+    ),
+    Report<PipelineError>,
+> {
     let n = stages.len();
 
     let pipes = core::iter::repeat_with(|| sys::pipe::pipe2(0))
@@ -78,7 +85,7 @@ pub fn launch_pipeline(
         })
         .collect();
 
-    let (last_status, times) = reap::reap_children(&children)?;
+    let (statuses, times) = reap::reap_children(&children)?;
 
-    Ok((last_status, channels, times))
+    Ok((statuses, channels, times))
 }

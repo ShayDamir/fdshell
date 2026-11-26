@@ -3,6 +3,8 @@
 
 // mutants: -C --lib -C --test -C times -- -E 'test(/^state::/) | test(/^exec::search::/) | test(/^substitute::pattern::/) | test(/^tests::/) | test(/^child::bind::/) | test(/^intercept::tests::/) | binary(times)'
 
+use crate::state::shell_arrays::pipestatus;
+
 use super::ShellState;
 use sys::ImportedStr;
 use sys::Origin;
@@ -22,8 +24,16 @@ impl ShellState {
     /// sync of its own too (task #651, bash's assign hook): while the name is
     /// registered, an assignment seeds the generator from the value's numeric value —
     /// every write path lands here, and only an assignment does (an array-element
-    /// write goes through the array store and does not seed, measured).
+    /// write goes through the array store and does not seed, measured). `PIPESTATUS`
+    /// has an **anti**-sync (task #652): every write to the name lands here and
+    /// stores nothing, because bash regenerates the array after every command.
     pub fn set_var(&mut self, name: ShortCStr, value: ImportedStr) {
+        // A write to `PIPESTATUS` lands nowhere, silently, at rc 0 (measured, task
+        // #652) — including `local`, which bash lets shadow the name (a pinned
+        // divergence). The array is rebuilt after every command anyway.
+        if pipestatus::claims(&name) {
+            return;
+        }
         if name.eq_bytes(b"IFS") {
             self.ifs = value.value.clone();
         }

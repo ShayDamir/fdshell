@@ -97,6 +97,7 @@ pub(crate) fn build() -> ShellState {
         program_name: ImportedStr::shell(ShortCStr::from(c"fdshell")),
         frames: Vec::new(),
         last_status: WaitStatus::Exited(0),
+        pipe_status_prefix: Vec::new(),
         word0_vanished: false,
         last_substitution: None,
         shell_pid: sys::env::getpid(),

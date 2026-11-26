@@ -42,7 +42,7 @@ pub(crate) fn spawn(
         captures: Vec::new(),
     });
     state.last_bg_pid = Some(child_pid);
-    state.last_status = sys::siginfo::WaitStatus::Exited(0);
+    state.record_status(sys::siginfo::WaitStatus::Exited(0));
     Ok(None)
 }
 

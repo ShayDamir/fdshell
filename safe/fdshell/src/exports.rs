@@ -1,5 +1,8 @@
+// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus)'
+
 use crate::error::exports::ExportError;
 use crate::state::ShellState;
+use crate::state::shell_arrays::pipestatus;
 use error_stack::{Report, ResultExt};
 
 use sys::ShortCStr;
@@ -16,6 +19,16 @@ pub fn handle_export(
             Ok(())
         }
         Some(arg) => {
+            // bash's `export PIPESTATUS` reports nothing and puts no row in a child
+            // environment, and so does the assignment form (measured, task #652): the
+            // name is answered by the store, and the store keeps nothing for it.
+            if pipestatus::claims(arg)
+                || arg
+                    .split_once_byte(b'=')
+                    .is_some_and(|(name, _)| pipestatus::claims(&name))
+            {
+                return Ok(());
+            }
             if let Some((name, value)) = arg.split_once_byte(b'=') {
                 state
                     .set_export(name, value, text)

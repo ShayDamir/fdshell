@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -- -E 'test(/^run::/) | binary(pipeline) | binary(pipestatus)'
 //! The pipeline path: expand every stage's word 0, then launch the whole
 //! pipeline (a pipeline is one launch, so its stages expand together).
 
@@ -18,9 +19,9 @@ pub(crate) fn run_pipeline(
     // in its child, after its args were split (as in the simple-command path).
     let stages = crate::command_word::expand_pipeline(pipeline, cell)?;
     let envs = crate::run_env::expand_pipeline(&stages, text, cell)?;
-    let status =
+    let statuses =
         crate::postlaunch::run_pipeline(&stages, cell, &envs).change_context(CmdError::Pipeline)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    state.last_status = status;
+    state.record_pipeline_statuses(statuses);
     Ok(None)
 }
