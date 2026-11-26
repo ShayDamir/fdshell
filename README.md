@@ -851,6 +851,30 @@ An unset variable expands to the empty string; `set -u` makes that an error
 instead. `local name=value` (inside a function) scopes a variable to the
 current call. `read name` reads a line from stdin into a variable.
 
+`$RANDOM` is the one name this layer answers with a pseudo-random number: bash's
+measured range `0..=32767`, decimal, no leading zeros, one fresh number per
+reference — `"$RANDOM $RANDOM"` is two numbers. The generator is fdshell's own, so
+its numbers are its own; what is comparable with bash is **determinism**: an
+assignment seeds it from the value's numeric value, so `RANDOM=5` answers the same
+sequence every run. Every write path seeds — `let`, `((RANDOM=…))`,
+`export RANDOM=…` — while an array-element write and an inherited environment row
+do not, which bash agrees with. `unset RANDOM` ends the name's specialness: it
+reads as an ordinary variable from then on (empty, and `set -u` reports it), and
+re-assigning does not restore it. Every fork that keeps running shell code —
+`$( … )`, a pipeline stage, a `&` job, a `wait` arm — reseeds its child as bash
+reseeds each of its subshells, and the parent's sequence continues unaffected. The
+arms that read the **store** — `${#RANDOM}`, `$((RANDOM))`, `${!n}`, `set`,
+`export RANDOM` — answer the stored value, not the draw; bash's numbers on those
+rows come from its own generator. Pinned in `tests/random.rs`
+(`a_seeded_run_is_byte_identical_across_two_runs`,
+`the_range_holds_over_two_hundred_draws`,
+`two_references_in_one_word_are_two_draws`,
+`the_command_substitution_child_gets_its_own_seed`,
+`an_array_element_write_does_not_seed`,
+`set_u_bails_after_unset_random_and_the_modes_keep_their_rc`,
+`the_length_arm_answers_the_stored_value`), in `src/random/tests.rs`, and in
+`src/state/tests.rs`.
+
 A `read` with **no variable name** fills `REPLY` with the line (a bash
 extension; POSIX requires at least one name). The value is the line as the
 reader produced it, raw — the edge trim and field splitting are named-target
@@ -976,7 +1000,13 @@ unquoted spelling matches bash. Pinned in `tests/unset_expand.rs`.
 
 The positional and special parameters are also available: `$1`, `$2`, … are
 the arguments, `$#` the argument count, `$0` the program name, `$?` the last
-status, `$$` the shell pid, `$!` the last background pid. `"$@"` expands to
+status, `$$` the shell pid, `$!` the last background pid, and `$RANDOM` the next
+pseudo-random number — the first multi-byte name the parameter layer claims, so the
+braced and bare arms agree and `set -u` never reports it (its rules are in
+*Variables*). The arms that reach the parameter layer see the draw
+(`${RANDOM:-word}`, `${RANDOM:+word}`, `${RANDOM#pat}`); the arms that read the
+store — `${#RANDOM}`, `$((RANDOM))`, `${!n}` — answer the stored value instead.
+`"$@"` expands to
 the arguments as separate words; `"$*"` joins them with the first `IFS` byte.
 
 A **bare** name — `$v`, `$1`, `%fd` — ends at the closing quote of the quote
@@ -2547,8 +2577,14 @@ interrupted by a signal, which is what the 16-character session key (the
 prompt-decorator runtime's starship `session` key) relies on; bigger reads can
 come back short, so the wrapper returns the number of bytes the kernel wrote.
 
-No shell surface consumes it yet: the `$RANDOM` work of epic #199 will be the
-first consumer, seeding the per-session key through this wrapper.
+`$RANDOM` is the first shell surface that consumes it: the generator is seeded
+through this wrapper at startup, on `unset RANDOM`, and in every fork that keeps
+running shell code. There the shell asks for `GRND_NONBLOCK` — bash's own startup
+seed is time+pid and never blocks, and a shell must not stop on an uninitialised
+pool — so a pool that is not ready answers `EAGAIN` and the seed falls back to the
+pid. Eight bytes from an initialised pool always come back full, which is what a
+seed needs; the per-shell numbers are fdshell's own and only their determinism under
+a given seed is comparable with bash (`tests/random.rs`).
 
 ## Security
 

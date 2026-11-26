@@ -12687,3 +12687,69 @@ Pins: `safe/fdshell/tests/repl.rs::a_styled_prompt_an_edit_and_the_cursor_are_on
 `safe/fdshell/tests/repl.rs::a_non_printing_region_costs_no_columns_in_the_drawn_stream`,
 `safe/fdshell/tests/repl.rs::ctrl_l_at_a_row_set_width_repaints_the_wrapped_line`,
 `safe/fdshell/tests/winsize.rs::the_line_rewraps_at_the_width_the_row_set`.
+
+## `$RANDOM` answers a draw only while the name is registered (task #651)
+
+The name is a **dynamic** one, and the registration is data on the state, not a
+latch: the shell starts with it on, `unset RANDOM` turns it off, and re-assigning
+does **not** turn it back on (measured: `RANDOM=7; unset RANDOM; RANDOM=7; echo
+$RANDOM` prints `7`, and `set -u` reports the read before that). While the flag is
+on, the parameter gate claims the name and every reference is a draw, so `set -u`
+has nothing to report; once it is off, the name is an ordinary variable and the
+store answers instead.
+
+`unset RANDOM` does **not** reseed *visibly*, which is the part a task text can get
+wrong: bash's detach callback does reseed its generator, and nothing observes it —
+the observable is the name stopping being special. A quotation from bash's source is
+not a measurement; pin what the shell prints (and name the mode when the rc is part
+of the row, per "Bash's `-c` mode exits 127 on an unbound-variable expansion error;
+script mode exits 1").
+
+Pins: `src/random/tests.rs::deregister_stops_the_gate_claiming_the_name`,
+`src/state/tests.rs::only_a_random_unset_ends_the_registration`,
+`src/substitute/resolve/param_name/tests.rs::the_gate_claims_the_name_only_while_registered`,
+`tests/random.rs::unset_random_stops_being_special`,
+`tests/random.rs::set_u_bails_after_unset_random_and_the_modes_keep_their_rc`.
+
+## Only a seeded generator has pinnable numbers (task #651)
+
+A row about a random source pins **properties** — the range, the format, "two runs
+of this differ" — and never a value, because the seed is the only state a test
+controls. The value pins seed first (`RANDOM=5` seeds; fdshell's own numbers are
+then stable across runs and processes), and a cross-process determinism row is the
+strongest form of the rule: the same seeded script, run twice, byte for byte.
+A determinism row and a randomness row must not be merged into one test: the first
+asserts equality and would pass for a generator that never advances, the second
+asserts difference and is luck on a single draw — pin a **tuple** of draws, so the
+collision odds are the product, and leave the single-draw coincidences to properties
+(LESSONS: "A mutant "caught" by a flaky test is a false kill — re-run the gate honestly after fixing the test").
+
+Pins: `src/random/tests.rs::seeded_determinism_pins_the_sequence`,
+`src/random/tests.rs::range_over_a_fixed_seed`,
+`src/random/tests.rs::the_entropy_path_is_fresh_each_call`,
+`tests/random.rs::a_seeded_run_is_byte_identical_across_two_runs`,
+`tests/random.rs::the_range_holds_over_two_hundred_draws`.
+
+## Every name the parameter gate claims inherits the store-reading arms (task #651)
+
+The gate in `src/substitute/resolve/param_name.rs` answers the plain-name
+reference paths — bare `$name`, `${name}`, the colon and pattern families — because
+those go through the shared lookup. The arms that read the **store** do not:
+`${#name}`, arithmetic's bare name, the indirect arm, the `set` listing and
+`export NAME` answer the stored value, and they keep doing so for a name the gate
+claims (`RANDOM` included). That is not drift, it is the shape of the two lookups:
+the shared one returns owned values because the specials render theirs, while
+`var_value` returns a borrow, and a rendered value has no home to borrow from.
+
+Consequence for the next name added to the gate: it inherits both halves, so its
+tests pin the gate arms as draws and the store arms as stored bytes, and the README
+says which is which — bash agrees with the store arms on nothing, since its numbers
+there come from its own generator. Cross-reference the mechanism entries:
+LESSONS: "Special parameters render values, so the shared lookup returns owned `ShortCStr`s"
+and LESSONS: "The nounset rule is operator-family-dependent, the indirect rule is not".
+
+Pins: `src/substitute/resolve/param_name/tests.rs::dollar_and_braced_reference_answer_the_seeded_draw`,
+`tests/random.rs::the_length_arm_answers_the_stored_value`,
+`tests/random.rs::arithmetics_bare_name_answers_the_stored_value`,
+`tests/random.rs::the_indirect_arm_answers_the_stored_value`,
+`tests/random.rs::the_set_listing_answers_the_stored_value`.
