@@ -3125,6 +3125,12 @@ fn scan_reads_both_spellings_of_the_four_arms() {
     assert_eq!(scan(c"a[-1]"), None);
     assert_eq!(scan(c"a[1-z"), None);
     assert_eq!(scan(c"a[1]-z"), Some((b(c"a[1]"), Default(Bare), b(c"z"))));
+    // An operator byte *inside* a subscript is the subscript's, not the scan's:
+    // the arm fires only on the one after the matching `]`.
+    assert_eq!(
+        scan(c"a[x-]-z"),
+        Some((b(c"a[x-]"), Default(Bare), b(c"z")))
+    );
     assert_eq!(
         scan(c"a[@]:-w"),
         Some((b(c"a[@]"), Default(Colon), b(c"w")))

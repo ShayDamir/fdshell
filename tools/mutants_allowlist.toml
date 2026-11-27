@@ -219,3 +219,42 @@ The two spellings differ only at `at == 0`, and there only for a one-entry list,
 they differ about is the landing state alone: `None` and `Some(1)` both mean "no entry at \
 index 1", which the policy answers with the saved line, and its `Up` answer from each state is \
 entry 0. No key sequence can tell the two states apart."""
+
+# Task #628: the three `+` of the subscript skip's resume index. Each `*` mutant
+# moves the resume index from the byte after the `]` to the `]` itself, and the
+# scan's walk steps over a `]` — no arm, no bracket, no pattern takes it — and
+# continues from the byte the unmutated code stops at, reaching the same first
+# operator, the same name and the same word. The `-` mutants at these coordinates
+# are killed by `scan_reads_both_spellings_of_the_four_arms`, whose `a[x-]-z` pin
+# puts an operator byte inside the subscript.
+[[allow]]
+file = "safe/fdshell/src/substitute/param_op/scan.rs"
+line = 93
+column = 15
+mutant = "replace + with * in past_subscript"
+reason = """\
+`open * 1 + depth + 1` is one less than the unmutated index, so the walk resumes \
+on the `]` that closes the subscript instead of after it. `]` matches no arm, opens \
+no bracket and starts no pattern, so the loop steps over it and continues from the \
+byte the unmutated code stops at; when the `]` closes the last subscript both \
+answers end the walk at `len`. Equivalent on all inputs."""
+
+[[allow]]
+file = "safe/fdshell/src/substitute/param_op/scan.rs"
+line = 93
+column = 19
+mutant = "replace + with * in past_subscript"
+reason = """\
+The same proof as the column-15 entry: `open + 1 * depth + 1` is one less than the \
+unmutated index, landing the resume on the inert `]`, and the walk steps over it to \
+the byte the unmutated code stops at. Equivalent on all inputs."""
+
+[[allow]]
+file = "safe/fdshell/src/substitute/param_op/scan.rs"
+line = 93
+column = 27
+mutant = "replace + with * in past_subscript"
+reason = """\
+The same proof as the column-15 entry: `open + 1 + depth * 1` is one less than the \
+unmutated index, landing the resume on the inert `]`, and the walk steps over it to \
+the byte the unmutated code stops at. Equivalent on all inputs."""
