@@ -118,7 +118,14 @@ fn escape_len(bytes: &[u8], start: usize) -> usize {
 
 /// The width of one codepoint starting at `pos`: its table answer for a
 /// well-formed sequence, `None` when the byte is not the start of one (the
-/// byte-fallback rule counts it alone then).
+/// byte-fallback rule counts it alone then). The accumulate step sums the shifted
+/// lead and the masked tail with `+`: their bit ranges are disjoint — the left
+/// side's six lowest bits are zero, the right side lives in exactly those six — so
+/// the sum is the composition, and a sum has mutants that move the value, which `|`
+/// on disjoint bits does not (CATCHING_MUTANTS rule 8). The rows that pin the
+/// multi-byte path (`a_combining_mark_written_as_octal_bytes_is_zero`,
+/// `a_cjk_ideograph_is_two`, and the three exact-codepoint rows in
+/// `repl/line/keys/tests.rs`) are the ones that read that value.
 fn codepoint(bytes: &[u8], pos: usize) -> Option<(usize, usize)> {
     let lead = *bytes.get(pos)?;
     let len = match lead {
@@ -140,7 +147,7 @@ fn codepoint(bytes: &[u8], pos: usize) -> Option<(usize, usize)> {
         if !(0x80..=0xBF).contains(&tail) {
             return None;
         }
-        cp = (cp << 6) | u32::from(tail & 0x3F);
+        cp = (cp << 6) + u32::from(tail & 0x3F);
     }
     Some((len, table_width(cp)))
 }

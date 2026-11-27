@@ -78,7 +78,12 @@ fn lead_len(lead: u8) -> Option<usize> {
 
 /// The codepoint of a whole sequence (`seq` is exactly `len` bytes, `lead` its first),
 /// `None` when a tail is not one or when the value is not a `char`. The mask is the
-/// lead's own payload width; each tail contributes six bits.
+/// lead's own payload width; each tail contributes six bits. The accumulate step sums
+/// the two with `+`: the operands' bit ranges are disjoint (the left side's six lowest
+/// bits are zero, the right side lives in exactly those six), so the sum is the
+/// composition — and a sum has mutants that move the value, which `|` on disjoint bits
+/// does not (CATCHING_MUTANTS rule 8). The exact-codepoint rows in
+/// `repl/line/keys/tests.rs` are the ones that read the value.
 fn decode(lead: u8, len: usize, seq: &[u8]) -> Option<char> {
     let mask = match len {
         2 => 0x1F,
@@ -90,7 +95,7 @@ fn decode(lead: u8, len: usize, seq: &[u8]) -> Option<char> {
         if !(0x80..=0xBF).contains(&tail) {
             return None;
         }
-        cp = (cp << 6) | u32::from(tail & 0x3F);
+        cp = (cp << 6) + u32::from(tail & 0x3F);
     }
     char::from_u32(cp)
 }
