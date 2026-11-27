@@ -8,6 +8,9 @@
 # Task #596 resolved the last five (the two position.rs quote-gate pins, the
 # options::DEFAULTS sum, the io.rs and cmd.rs guard folds — CATCHING_MUTANTS
 # rules 19, 8 and 30), so the registry is empty again.
+# Task #624 retired twelve records (rules 19, 2, 8, 24, 25, 31 for the six probes
+# and four rewrites, rules 16/30 and 6/11 for the two stretch rewrites); the pins
+# that catch them are named in the sources' doc comments and in CATCHING_MUTANTS.md.
 
 # Task #604: the two `<=` arms of the splitter's comparisons, proven equivalent
 # on every input. Task #623 moved the coordinates when it added the `-p` operand
@@ -35,24 +38,13 @@ empty line (start == len == 0), where the extra empty range lands in the pad as 
 an empty value or becomes the tail slice line.get(0..), which is also empty. \
 Equivalent on all inputs."""
 
-# Task #640: three sites in the prompt width module, proven equivalent on every
-# input the module can see (the record's rendered bytes). Task #642 moved the
-# coordinates when it made `run_width` the shared `unit_width`; the proofs are
-# unchanged.
+# Task #640: the prompt width module's mask arm — the one of its three records the
+# census keeps (rule 29: the equality class the proof names is the proof). Task #642
+# moved the coordinates when it made `run_width` the shared `unit_width`; task #624
+# moved it again when it grew the doc comment above it; the proof is unchanged.
 [[allow]]
 file = "safe/fdshell/src/repl/prompt/width.rs"
-line = 125
-column = 9
-mutant = "delete match arm 0x00..= 0x7F in codepoint"
-reason = """\
-An ASCII lead then falls to `_ => return None`, and the byte fallback counts it \
-as one column — but the arm's own path answers table_width(ascii cp) = 1 too, \
-because both tables start above 0x2FF. Every input takes the same branch to the \
-same number. Equivalent on all inputs."""
-
-[[allow]]
-file = "safe/fdshell/src/repl/prompt/width.rs"
-line = 133
+line = 140
 column = 13
 mutant = "delete match arm 1 in codepoint"
 reason = """\
@@ -61,49 +53,11 @@ The len-1 arm masks the lead with 0x7F; without it, ASCII leads mask through \
 (lead & 0x07, so 0x00–0x07) — sit below every table range, so both answer the \
 default one column. Equivalent on all inputs."""
 
-[[allow]]
-file = "safe/fdshell/src/repl/prompt/width.rs"
-line = 143
-column = 24
-mutant = "replace | with ^ in codepoint"
-reason = """\
-The operands never share a bit: the left side is `cp << 6`, whose six lowest \
-bits are zero, and the right side is `tail & 0x3F`, confined to exactly those \
-six bits. OR and XOR therefore compute the same value on every input."""
-
-# Task #641: the key decoder's own accumulate step, the same bit-disjointness
-# proof as #640's above — the two decoders share the UTF-8 byte table, and the
-# accumulate step is the same expression in both.
-[[allow]]
-file = "safe/fdshell/src/repl/line/keys/byte.rs"
-line = 93
-column = 24
-mutant = "replace | with ^ in decode"
-reason = """\
-The operands never share a bit: the left side is `cp << 6`, whose six lowest \
-bits are zero, and the right side is `u32::from(tail & 0x3F)`, confined to \
-exactly those six bits. OR and XOR therefore compute the same value on every \
-input, at every step of the loop."""
-
-# Task #642: the keymap arm whose answer the default already gives, and the direction
-# test that only matters when the rows differ. Task #647 moved the arm's coordinates (its
-# Tab binding went in above it); task #645 moved them again (the `CLEAR` constant went in
-# above it); the proof is unchanged. The five-key arm #642 accepted
-# beside it is no longer equivalent-unkillable: #647 pins it with a direct probe of
-# `action_for`, so its entry retires here (rule 2's probe, CATCHING_MUTANTS.md).
-[[allow]]
-file = "safe/fdshell/src/repl/line/editor/redraw/push.rs"
-line = 47
-column = 28
-mutant = "replace > with >= in movement"
-reason = """\
-The direction is only read inside the loop, and the loop runs `abs_diff(from.0, \
-to.0)` times — zero when the rows are equal, so the choice made at equality emits \
-no byte; when they differ both forms pick the same constant. Equivalent on all \
-inputs."""
-
 # Task #646: the SIGWINCH registration is real work, but nothing on this branch can see
 # its result — see the proof. It goes away with #643's live session and #648's row.
+# Task #624 re-proved it (rule 29's apply-the-mutant check): with the body emptied,
+# `tests/winsize.rs::a_trap_on_sigwinch_and_the_shell_both_get_the_mask` and
+# `the_line_rewraps_at_the_width_the_row_set` both stay green, so the record stands.
 [[allow]]
 file = "safe/fdshell/src/winsize.rs"
 line = 90
@@ -119,9 +73,10 @@ this box gives SIGWINCH the default disposition `Ign` (measured 2026-11-24: `man
 signal` lists `SIGWINCH … Ign`, and `sh -c 'kill -WINCH $$; echo alive'` prints `alive`). \
 No test on this branch can observe a difference."""
 
-# Task #643: the map's Insert arm for the decoder's own key shapes, and the poll
-# wrapper's answer. Both are equivalent-by-construction at their layer; the proofs
-# name the rows that pin the behaviour they share.
+# Task #643: the poll wrapper's answer. It is equivalent-by-construction at its layer;
+# the proofs name the rows that pin the behaviour it shares. (Task #643's other record —
+# the map's Insert arm for the decoder's own key shapes — was retired by task #647's
+# direct probe of `action_for`, then by task #624's deletion of the duplicate arm.)
 
 # Task #645 moved both coordinates below (the seams wiring grew above the wrapper).
 [[allow]]
@@ -153,108 +108,3 @@ reachable through a real pty; both of the policy's answers are pinned \
 in-process at the seam, and on a pty the poll is never asked with data \
 pending. The coverage report measures `poll_now` at 0 hits — the registry, \
 not a load-sensitive row, is the honest home for this coordinate."""
-
-# Task #644's history layer. Each entry is an exact equivalent: the proof names the input
-# that would have to reach a branch where the two spellings answer differently, and there is
-# none. `history::vars::tests::keeps_answers_the_number_the_boundary_needs` and the three
-# golden rows `repl/line/editor/tests.rs` added (the one-entry walk, the walk back down to
-# the bottom slot, the second `Down` past it) are the tests that catch the rest.
-
-[[allow]]
-file = "safe/fdshell/src/history.rs"
-line = 65
-column = 38
-mutant = "replace + with * in record"
-reason = """\
-The value is read nowhere but `shift_boundary(read, before, after)`, and the two spellings \
-can differ only when the list was empty at the record — where `+` gives 1 and `*` gives 0 \
-while `after` is 1 either way, so `before.saturating_sub(after)` is 0 for both and the \
-boundary is left where it was. On a non-empty list the spellings are the same number."""
-
-[[allow]]
-file = "safe/fdshell/src/history/file.rs"
-line = 129
-column = 34
-mutant = "replace + with * in read_all"
-reason = """\
-`O_RDONLY` is 0, so the sum is just `O_CLOEXEC` and the mutant is an open without that flag. \
-`O_CLOEXEC` is only observable across an `exec`, and this open is followed by reads to EOF and \
-a close in the same process — nothing execs between them — so no input can show the \
-difference. The layer's rows pin the read's answers, not its flags."""
-
-# Task #645 moved this coordinate (its three byte-value bindings went in below the arm).
-[[allow]]
-file = "safe/fdshell/src/repl/line/editor/map.rs"
-line = 88
-column = 9
-mutant = "delete match arm Key::Char(_) | Key::Byte(_) in action_for"
-reason = """\
-The arm and the catch-all `_ => Action::Insert` below it answer `Insert` for every key in \
-the arm's range — the decoder's codepoints and byte-fallback bytes, readline's documented \
-default for a key nothing is bound to (task #641's pass-through rule) — so deleting the arm \
-cannot change any answer. The arms that are NOT the default are pinned at the map by \
-`the_map_names_the_keys_the_owner_binds`; the insert path is pinned by the editor's rows. \
-Equivalent on all inputs (the coordinate has moved here twice before; the proof is unchanged)."""
-
-[[allow]]
-file = "safe/fdshell/src/repl/line/editor/recall.rs"
-line = 79
-column = 52
-mutant = "replace < with <= in Editor::landing"
-reason = """\
-The arm decides only the landing slot, and the one extra index `<=` can produce is `len` \
-itself — one past the list. The policy answers an out-of-range index with the saved line, \
-which is exactly what the bottom slot answers, and the saving happened on the first movement, \
-so every later key gives the same buffer and the same cursor from `None` and from `Some(len)`. \
-The rows that read those two states are `up_from_the_bottom_is_the_newest_entry` and \
-`down_walks_back_to_the_bottom_slot_and_past_it_does_nothing`."""
-
-[[allow]]
-file = "safe/fdshell/src/repl/line/editor/recall.rs"
-line = 79
-column = 48
-mutant = "replace + with * in Editor::landing"
-reason = """\
-The two spellings differ only at `at == 0`, and there only for a one-entry list, where what \
-they differ about is the landing state alone: `None` and `Some(1)` both mean "no entry at \
-index 1", which the policy answers with the saved line, and its `Up` answer from each state is \
-entry 0. No key sequence can tell the two states apart."""
-
-# Task #628: the three `+` of the subscript skip's resume index. Each `*` mutant
-# moves the resume index from the byte after the `]` to the `]` itself, and the
-# scan's walk steps over a `]` — no arm, no bracket, no pattern takes it — and
-# continues from the byte the unmutated code stops at, reaching the same first
-# operator, the same name and the same word. The `-` mutants at these coordinates
-# are killed by `scan_reads_both_spellings_of_the_four_arms`, whose `a[x-]-z` pin
-# puts an operator byte inside the subscript.
-[[allow]]
-file = "safe/fdshell/src/substitute/param_op/scan.rs"
-line = 93
-column = 15
-mutant = "replace + with * in past_subscript"
-reason = """\
-`open * 1 + depth + 1` is one less than the unmutated index, so the walk resumes \
-on the `]` that closes the subscript instead of after it. `]` matches no arm, opens \
-no bracket and starts no pattern, so the loop steps over it and continues from the \
-byte the unmutated code stops at; when the `]` closes the last subscript both \
-answers end the walk at `len`. Equivalent on all inputs."""
-
-[[allow]]
-file = "safe/fdshell/src/substitute/param_op/scan.rs"
-line = 93
-column = 19
-mutant = "replace + with * in past_subscript"
-reason = """\
-The same proof as the column-15 entry: `open + 1 * depth + 1` is one less than the \
-unmutated index, landing the resume on the inert `]`, and the walk steps over it to \
-the byte the unmutated code stops at. Equivalent on all inputs."""
-
-[[allow]]
-file = "safe/fdshell/src/substitute/param_op/scan.rs"
-line = 93
-column = 27
-mutant = "replace + with * in past_subscript"
-reason = """\
-The same proof as the column-15 entry: `open + 1 + depth * 1` is one less than the \
-unmutated index, landing the resume on the inert `]`, and the walk steps over it to \
-the byte the unmutated code stops at. Equivalent on all inputs."""
