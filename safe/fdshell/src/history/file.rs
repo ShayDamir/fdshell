@@ -29,7 +29,7 @@
 
 use alloc::vec::Vec;
 
-use sys::fcntl::{O_APPEND, O_CLOEXEC, O_CREAT, O_RDONLY, O_TRUNC, O_WRONLY};
+use sys::fcntl::{O_APPEND, O_CLOEXEC, O_CREAT, O_TRUNC, O_WRONLY};
 use sys::openat2::{OpenHow, open, openat2};
 use sys::{AtFd, ExportedCStr, ShortCStr};
 
@@ -124,9 +124,12 @@ pub(crate) fn write(path: &ExportedCStr, append: bool, payload: &[u8]) {
     let _ = fd.write_all(payload);
 }
 
-/// The read's syscalls: the whole file, or nothing at all.
+/// The read's syscalls: the whole file, or nothing at all. `O_CLOEXEC` is the only
+/// flag it needs (STYLE §5.2), so the call names it alone — summing it with the zero
+/// `O_RDONLY` is a `+` that carries no rule (LESSONS: "An `O_RDONLY` (== 0) flag is
+/// inert and makes a `|` flag expression unkillable").
 fn read_all(path: &ExportedCStr) -> Option<Vec<u8>> {
-    let fd = open(path, O_RDONLY + O_CLOEXEC).ok()?;
+    let fd = open(path, O_CLOEXEC).ok()?;
     let mut out = Vec::new();
     let mut buf = [0u8; CHUNK];
     loop {
