@@ -959,6 +959,41 @@ it). Pinned in `tests/getopts.rs` (`the_startup_optind_is_visible_in_shell`,
 `a_function_shares_optind_with_the_calling_shell`, and
 `local_optind_is_restored_when_the_call_returns` for the `local` half).
 
+Two names are **maintained by the shell itself**, because a decorator's init script
+exports them: `PWD` and `SHLVL`. Both live in the stores that already own visible
+names — one row in the variable store, one in the export table — so an ordinary
+assignment reaches them and `envfilter` decides per name what a child gets, exactly as
+the `COLUMNS`/`LINES` pair does. The seed runs **once at startup**, before the mode
+split, and `cd` refreshes the name after every move. `PWD`'s value is the printed
+path — `getcwd`, the same source `pwd` uses — never the cwd's recorded provenance,
+which stays the prompt's `\w` source (task #619); the two agree on every path `cd` can
+reach, because `cd` never follows a symlink. `SHLVL`'s rule is the startup rule: the
+shell parses the row it inherited as a strict base-10 decimal — bash's `010` is 11,
+measured — and takes `parsed + 1`, and nothing else ever moves it, so a `$( … )` child
+answers the same number and a nested shell process adds one. `unset NAME` takes both
+rows at once, so the name reads empty and the child row is gone; after a `cd`, `PWD`
+comes back into both stores here, where bash revalues the name without re-exporting it
+(measured, pinned divergence). Pinned in `tests/envvars.rs`
+(`the_startup_seed_answers_getcwd_and_one`, `a_cd_rewrites_the_printed_path_and_the_child_row`,
+`unset_pwd_leaves_nothing_and_a_cd_brings_it_back`,
+`export_pwd_of_a_name_with_no_row_ships_the_seeds_answer`,
+`a_nested_shell_adds_one_and_a_command_substitution_does_not`) and
+`src/envvars/tests.rs`.
+
+The names a decorator reads reach the child through the existing per-name filter:
+with no rules `PWD`, `TERM`, `HOME` and the decorator's own namespace
+(`STARSHIP_SHELL`, `STARSHIP_SESSION_KEY`) all ship, a `--deny` of one name drops that
+row alone, and an allowlist of `STARSHIP_*` keeps only that namespace. The filter is
+per **name**, never per value — which is what keeps `TERM=dumb` the **decorator's**
+rule rather than the shell's: starship's `get_prompt` checks `TERM == "dumb"`, logs,
+prints `Starship disabled due to TERM=dumb > ` and skips rendering (upstream issue
+#1588 / PR #1594), so the shell's only part in it is to deliver the value untouched.
+Pinned in `tests/envvars.rs` (`every_decorator_name_reaches_the_child`,
+`a_denied_name_is_the_only_one_that_goes`,
+`an_allowlist_keeps_only_the_namespace_it_names`,
+`the_filter_is_per_name_so_term_dumb_arrives_untouched`) beside the name-per-name
+precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
+
 ### Parameter expansion
 
 | Form | Result |

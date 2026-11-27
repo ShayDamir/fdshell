@@ -12950,3 +12950,70 @@ Pins: `safe/fdshell/tests/readme_example.rs`
 `exec_no_operands_lets_the_shell_continue`, and the `become` control
 `become_no_args`), and the redirect row
 `safe/fdshell/tests/redirect.rs::space_separated_redirect_after_exec`.
+
+## A maintained exported name writes both stores (task #656)
+
+`COLUMNS`/`LINES`, `PWD` and `SHLVL` are the same mechanism: the shell maintains a
+name and exports it, so it lives in **both** stores that own visible names — a row in
+the variable store and a row in the export table, written the way the `export` builtin
+writes one — and the existing child-environment path ships it through the per-name
+filter, with no new path and no second table (the shape `safe/fdshell/src/winsize.rs`
+documents: one fact, one owner). The **syscall stays out of the decision half**: the
+rule is a function that takes the answer as data, so every row of the measured table
+is pinnable in-process, and only the two call sites are allowed to run the syscall.
+
+The split behind `PWD` is three consumers and three sources, one writer each, and it
+must stay that way: the printed path is `getcwd`
+(LESSONS: "The cwd's printable path is `getcwd`, not its `Origin`"), the prompt's `\w`
+is provenance (LESSONS: "The prompt's directory display is provenance; the printed one is `getcwd`"),
+and the *variable* is `getcwd` at write time — the seed at startup and the refresh
+after every `cd`. They can only part on a path reached through a symlink hop, and
+`cd`'s `O_NOFOLLOW` open refuses one, so fdshell never takes such a hop and the two
+agree everywhere else; bash keeps the logical value it was handed, which is the pinned
+divergence.
+
+bash's measured asymmetry is the reason the refresh writes **both** rows and not just
+the value: `unset PWD` takes the name and its export attribute, and the next `cd`
+revalues it without re-exporting it (measured 2026-11-27 — the child row stays
+gone), while a name the row never set is already bound to `getcwd` by bash's own
+startup seed and ships normally. fdshell's rule has no such asymmetry, so the
+`unset`-then-`cd` child row is a pinned divergence and every other row of the table is
+byte-identical.
+
+Pins: `safe/fdshell/src/envvars/tests.rs`
+(`the_seed_writes_both_names_to_both_stores`,
+`unset_pwd_then_the_refresh_writes_both_rows_again`,
+`insert_cwd_seeds_both_names`) and `safe/fdshell/tests/envvars.rs`
+(`unset_pwd_leaves_nothing_and_a_cd_brings_it_back`,
+`export_pwd_of_a_name_with_no_row_ships_the_seeds_answer`,
+`an_inherited_logical_path_is_a_pinned_divergence`).
+
+## `SHLVL`'s increment is a startup rule, not a per-fork rule (task #656)
+
+The shell parses the row it **inherited** and takes `parsed + 1`, at startup only;
+nothing else ever moves the number. That is the same rule `FDSHELL_PID` and
+`FDSHELL_SOCKET` express for the child: the child shell is what increments, so a
+`$( … )` child — a fork that copies the state without an `exec` — answers the parent's
+number unchanged (measured in both shells), and only a nested shell process adds one.
+
+The parse is **strict base-10 decimal over the whole value**, and `parse_base0_int` /
+`parse_base0_uint` are the wrong helpers here: bash's `010` measures **11** (decimal,
+not octal) while its `0x10`, `3abc` and empty rows all answer `0 + 1`. A value bash
+reads and fdshell does not is a pinned divergence rather than a bug to chase —
+`INT_MAX` (bash 0, fdshell 2147483648), the negative rows, and the `+` /
+whitespace-padded rows — matching the `PROMPT_DIRTRIM`'s ellipsis has two thresholds
+precedent, which already refuses surrounding whitespace.
+
+The one row where the two shells genuinely part is the nested shell: bash hands a child
+**the row it inherited**, so a nested bash repeats its parent's number (measured:
+inherited 5 → own 6 → nested 6), while fdshell's export row carries its own number and
+the nested process adds one. bash's own shape when it has no inherited row — `1`, then
+`2` for the shell it starts — is the one the extension matches, and it is what the pty
+row pins.
+
+Pins: `safe/fdshell/src/envvars/tests.rs`
+(`the_level_is_the_parsed_number_plus_one`,
+`a_negative_row_answers_one`, `whitespace_and_a_plus_sign_answer_one`,
+`the_int_max_row_answers_the_next_number`) and the pty row
+`safe/fdshell/tests/envvars.rs::a_nested_shell_adds_one_and_a_command_substitution_does_not`
+(LESSONS: "A pty golden row pins only what the row itself caused").
