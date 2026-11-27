@@ -1004,6 +1004,73 @@ fn param_question_colon_unset_uses_default_message() {
     ));
 }
 
+/// The bare `?` arm's default message is its own: a null value is **set** for the
+/// bare spelling, so this arm can only report a name that is not set — bash's
+/// `u: parameter not set`, where the colon arm above says `null or not set`.
+#[test]
+fn param_question_bare_unset_uses_default_message() {
+    let cell = env_cell();
+    let arg = ShortCStr::from(c"${nope?}");
+    let mut cache = HashMap::new();
+    let err = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap_err();
+    assert!(matches!(
+        err.current_context(),
+        crate::error::resolve::ResolveError::ParamNullOrNotSet { word, .. }
+            if word.eq_bytes(b"parameter not set")
+    ));
+    // A null value is not unset for this arm, so the same row with `empty` set
+    // (to nothing) prints the value and reports nothing.
+    let cell = dummy_cell();
+    assert_eq!(expand(&cell, c"${empty?m}", &[]), b"");
+    // With a word, the bare arm reports the word — bash's `u: m`, the same report
+    // the colon arm's `param_question_colon_unset_errors_with_word` pins.
+    let cell = env_cell();
+    let mut cache = HashMap::new();
+    let err =
+        substitute_arg(&ShortCStr::from(c"${nope?m}"), &[], &[], &mut cache, &cell).unwrap_err();
+    assert!(matches!(
+        err.current_context(),
+        crate::error::resolve::ResolveError::ParamNullOrNotSet { word, .. }
+            if word.eq_bytes(b"m")
+    ));
+}
+
+/// One arm, two spellings: the arms are written once and the spelling answers the
+/// single bit `op.rs` keeps — whether a null value counts as unset. `var` is set
+/// non-empty, `empty` is set to nothing, `nope` is unset. Every row is bash 5.3.9's
+/// answer (`bash -c`, one process per row so no `=` write leaks between rows), and
+/// fdshell agrees on all of them.
+#[test]
+fn the_word_carrying_arms_answer_both_spellings() {
+    // The four arms × both spellings × the three name states, bail rows aside.
+    for (arg, want) in [
+        (c"${var:-alt}", b"value".as_slice()),
+        (c"${var:+alt}", b"alt".as_slice()),
+        (c"${var:=alt}", b"value".as_slice()),
+        (c"${var:?alt}", b"value".as_slice()),
+        (c"${var-alt}", b"value".as_slice()),
+        (c"${var+alt}", b"alt".as_slice()),
+        (c"${var=alt}", b"value".as_slice()),
+        (c"${var?alt}", b"value".as_slice()),
+        (c"${empty:-alt}", b"alt".as_slice()),
+        (c"${empty:+alt}", b"".as_slice()),
+        (c"${empty:=alt}", b"alt".as_slice()),
+        (c"${empty-alt}", b"".as_slice()),
+        (c"${empty+alt}", b"alt".as_slice()),
+        (c"${empty=alt}", b"".as_slice()),
+        (c"${empty?alt}", b"".as_slice()),
+        (c"${nope:-alt}", b"alt".as_slice()),
+        (c"${nope:+alt}", b"".as_slice()),
+        (c"${nope:=alt}", b"alt".as_slice()),
+        (c"${nope-alt}", b"alt".as_slice()),
+        (c"${nope+alt}", b"".as_slice()),
+        (c"${nope=alt}", b"alt".as_slice()),
+    ] {
+        let cell = env_cell();
+        assert_eq!(expand(&cell, arg, &[]), want, "{arg:?}");
+    }
+}
+
 #[test]
 fn param_operator_on_environ_var_counts_set() {
     let cell = env_cell();
@@ -2962,7 +3029,7 @@ fn a_quoted_percent_with_bound_fd_stays_literal() {
 
 // --- the `#`/`##`/`%`/`%%` pattern operators (task #106) ---
 
-use super::param_op::{ParamOp, split_operator};
+use super::param_op::{ParamOp, Spelling, split_operator};
 
 /// `split_operator` on a braced body, as bytes (the scan is positional).
 fn scan(body: &'static core::ffi::CStr) -> Option<(Vec<u8>, ParamOp, Vec<u8>)> {
@@ -2994,7 +3061,11 @@ fn bind(
 
 #[test]
 fn pattern_operator_scan_is_positional() {
-    use ParamOp::{Assign, Default, LongestPrefix, LongestSuffix, ShortestPrefix, ShortestSuffix};
+    use ParamOp::{
+        Alternate, Assign, Default, Error, LongestPrefix, LongestSuffix, ShortestPrefix,
+        ShortestSuffix,
+    };
+    use Spelling::{Bare, Colon};
     let b = |s: &'static core::ffi::CStr| ShortCStr::from(s).as_bytes().unwrap().to_vec();
     assert_eq!(scan(c"v#a"), Some((b(c"v"), ShortestPrefix, b(c"a"))));
     assert_eq!(scan(c"v##a"), Some((b(c"v"), LongestPrefix, b(c"a"))));
@@ -3004,24 +3075,60 @@ fn pattern_operator_scan_is_positional() {
     assert_eq!(scan(c"v#"), Some((b(c"v"), ShortestPrefix, b(c""))));
     // The first operator byte wins, so the colon after `#` is pattern content.
     assert_eq!(scan(c"v#a:"), Some((b(c"v"), ShortestPrefix, b(c"a:"))));
-    assert_eq!(scan(c"v:-x#y"), Some((b(c"v"), Default, b(c"x#y"))));
+    assert_eq!(scan(c"v:-x#y"), Some((b(c"v"), Default(Colon), b(c"x#y"))));
     // A colon that is not an operator byte does not stop the scan.
     assert_eq!(scan(c"v:a#b"), Some((b(c"v:a"), ShortestPrefix, b(c"b"))));
-    assert_eq!(scan(c"v:=a"), Some((b(c"v"), Assign, b(c"a"))));
-    // A single-char operator is not an operator (fdshell implements the colon
-    // forms only), so `+` stays inside the name.
-    assert_eq!(scan(c"v+a#y"), Some((b(c"v+a"), ShortestPrefix, b(c"y"))));
+    assert_eq!(scan(c"v:=a"), Some((b(c"v"), Assign(Colon), b(c"a"))));
+    // A bare operator byte wins over the `#` behind it: `${v+a#y}` is the `+`
+    // arm with the word `a#y` (bash), and the pattern bytes it eats are lost.
+    assert_eq!(scan(c"v+a#y"), Some((b(c"v"), Alternate(Bare), b(c"a#y"))));
     // A `#`/`%` at index 0 gives the empty name, and a lone `:` is no operator.
     // The empty scan name never reaches a dispatch: brace.rs resolves the whole
     // content as the parameter name (pinned by scan_empty_name_resolves_the_content).
     assert_eq!(scan(c"#x"), Some((b(c""), ShortestPrefix, b(c"x"))));
     assert_eq!(scan(c"%x"), Some((b(c""), ShortestSuffix, b(c"x"))));
     assert_eq!(scan(c"v:a"), None);
-    assert_eq!(scan(c"v:a:-w"), Some((b(c"v:a"), Default, b(c"w"))));
+    assert_eq!(scan(c"v:a:-w"), Some((b(c"v:a"), Default(Colon), b(c"w"))));
     // A `:` at index 0 has no name in front of it, so it opens no operator and
-    // the scan runs to the end and answers None: the guard is `i > 0`.
-    assert_eq!(scan(c":-x"), None);
-    assert_eq!(scan(c":?x"), None);
+    // the scan moves on — and one byte later both spellings catch it: `-` and `?`
+    // are the bare arms, so `:-x` and `:?x` read as the name `:` with a word
+    // (bash rejects that name outright: `bad substitution`, rc 1). The index-0
+    // guard itself is pinned in scan_reads_both_spellings_of_the_four_arms.
+    assert_eq!(scan(c":-x"), Some((b(c":"), Default(Bare), b(c"x"))));
+    assert_eq!(scan(c":?x"), Some((b(c":"), Error(Bare), b(c"x"))));
+}
+
+#[test]
+fn scan_reads_both_spellings_of_the_four_arms() {
+    // One table for the family: each arm appears twice, and the spelling decides
+    // only the operator's byte width (bash reads `${v-a}` as the name `v` with
+    // the `-` arm and the word `a`, exactly as it reads `${v:-a}`).
+    use ParamOp::{Alternate, Assign, Default, Error};
+    use Spelling::{Bare, Colon};
+    let b = |s: &'static core::ffi::CStr| ShortCStr::from(s).as_bytes().unwrap().to_vec();
+    assert_eq!(scan(c"v:-a"), Some((b(c"v"), Default(Colon), b(c"a"))));
+    assert_eq!(scan(c"v-a"), Some((b(c"v"), Default(Bare), b(c"a"))));
+    assert_eq!(scan(c"v:=a"), Some((b(c"v"), Assign(Colon), b(c"a"))));
+    assert_eq!(scan(c"v=a"), Some((b(c"v"), Assign(Bare), b(c"a"))));
+    assert_eq!(scan(c"v:+a"), Some((b(c"v"), Alternate(Colon), b(c"a"))));
+    assert_eq!(scan(c"v+a"), Some((b(c"v"), Alternate(Bare), b(c"a"))));
+    assert_eq!(scan(c"v:?a"), Some((b(c"v"), Error(Colon), b(c"a"))));
+    assert_eq!(scan(c"v?a"), Some((b(c"v"), Error(Bare), b(c"a"))));
+    // The index-0 guard, spelled twice: an operator byte with no name in front of
+    // it opens nothing, so the content stays a name (task #383's kill pin).
+    assert_eq!(scan(c"?x"), None);
+    assert_eq!(scan(c"-x"), None);
+    assert_eq!(scan(c"+x"), None);
+    assert_eq!(scan(c"=x"), None);
+    // A subscript's bytes belong to the name, so no operator hides inside one;
+    // the scan resumes after the matching `]`, and an unclosed `[` ends it.
+    assert_eq!(scan(c"a[-1]"), None);
+    assert_eq!(scan(c"a[1-z"), None);
+    assert_eq!(scan(c"a[1]-z"), Some((b(c"a[1]"), Default(Bare), b(c"z"))));
+    assert_eq!(
+        scan(c"a[@]:-w"),
+        Some((b(c"a[@]"), Default(Colon), b(c"w")))
+    );
 }
 
 #[test]

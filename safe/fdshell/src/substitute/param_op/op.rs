@@ -1,17 +1,67 @@
-//! The operator of a `${name<op>word}` braced expansion: the colon family takes
-//! a word, the pattern family a word pattern (`*`, `?`, `[...]`, `\X`, quoted
-//! bytes) matched against the parameter's value.
+//! The operator of a `${name<op>word}` braced expansion: the word-carrying family
+//! has **two spellings** — the colon form (`:-` `:=` `:+` `:?`) and the bare form
+//! (`-` `+` `=` `?`) — and the pattern family a word pattern (`*`, `?`, `[...]`,
+//! `\X`, quoted bytes) matched against the parameter's value.
+//!
+//! The arms are written once and the spelling is data on them: the four arms
+//! dispatch on their identity, and the spelling only answers its byte width and
+//! whether a null value counts as unset (bash: `v=; ${v+x}` prints `x` and
+//! `${v:+x}` prints nothing, because a null value **is** set for the bare form).
+
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+
+use core::ffi::CStr;
+
+/// One arm's two spellings. It carries exactly two facts, measured on bash 5.3.9:
+/// the operator's byte width, and whether a null value counts as unset for the
+/// arm's rule. Everything else about the arm is spelling-independent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::substitute) enum Spelling {
+    /// `:-` `:=` `:+` `:?` — a null value counts as unset.
+    Colon,
+    /// `-` `+` `=` `?` — a null value counts as **set**.
+    Bare,
+}
+
+impl Spelling {
+    /// The operator's byte count, which locates the word's mask slice: two bytes
+    /// for the colon spellings, one for the bare ones.
+    pub(in crate::substitute) fn word_offset(self) -> usize {
+        match self {
+            Self::Colon => 2,
+            Self::Bare => 1,
+        }
+    }
+
+    /// Whether a null value is the arm's "nothing to work with" — true for the
+    /// colon spellings, false for the bare ones (`v=; ${v+x}` takes the word,
+    /// `${v:+x}` does not; `v=; ${v-x}` prints nothing).
+    pub(in crate::substitute) fn null_counts_as_unset(self) -> bool {
+        matches!(self, Self::Colon)
+    }
+
+    /// The `?` arm's message when the arm has no word. Bash's default message
+    /// follows from the same bit: the colon arm says its value is null *or*
+    /// unset, the bare arm can only say it is not set.
+    pub(in crate::substitute) fn default_message(self) -> &'static CStr {
+        if self.null_counts_as_unset() {
+            c"parameter null or not set"
+        } else {
+            c"parameter not set"
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::substitute) enum ParamOp {
-    /// `:-` — the word when the parameter is unset or empty.
-    Default,
-    /// `:=` — the word, assigned to the parameter.
-    Assign,
-    /// `:+` — the word when the parameter is set and non-empty.
-    Alternate,
-    /// `:?` — bail with the word as the message.
-    Error,
+    /// `:-` / `-` — the word when the parameter has nothing for this arm.
+    Default(Spelling),
+    /// `:=` / `=` — the word, assigned to the parameter.
+    Assign(Spelling),
+    /// `:+` / `+` — the word when the parameter has a value for this arm.
+    Alternate(Spelling),
+    /// `:?` / `?` — bail with the word as the message.
+    Error(Spelling),
     /// `#` — strip the shortest matching prefix.
     ShortestPrefix,
     /// `##` — strip the longest matching prefix.
@@ -23,11 +73,34 @@ pub(in crate::substitute) enum ParamOp {
 }
 
 impl ParamOp {
-    /// The operator's byte count, which locates the pattern's mask slice.
+    /// The operator's byte count, which locates the word's mask slice.
     pub(in crate::substitute) fn word_offset(self) -> usize {
         match self {
+            Self::Default(s) | Self::Assign(s) | Self::Alternate(s) | Self::Error(s) => {
+                s.word_offset()
+            }
             Self::ShortestPrefix | Self::ShortestSuffix => 1,
             _ => 2,
+        }
+    }
+
+    /// Whether a null value is "nothing to work with" for this arm. Every
+    /// word-carrying arm asks; the pattern family has no word and its unset rule
+    /// is the shared lookup's, so its answer is the colon spelling's.
+    pub(in crate::substitute) fn null_counts_as_unset(self) -> bool {
+        match self {
+            Self::Default(s) | Self::Assign(s) | Self::Alternate(s) | Self::Error(s) => {
+                s.null_counts_as_unset()
+            }
+            _ => true,
+        }
+    }
+
+    /// The `?` arm's message when it has no word, spelled twice (`:?` and `?`).
+    pub(in crate::substitute) fn default_message(self) -> &'static CStr {
+        match self {
+            Self::Error(s) => s.default_message(),
+            _ => Spelling::Colon.default_message(),
         }
     }
 

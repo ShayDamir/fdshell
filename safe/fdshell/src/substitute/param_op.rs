@@ -14,7 +14,7 @@ mod op;
 mod scan;
 mod word;
 
-pub(in crate::substitute) use op::ParamOp;
+pub(in crate::substitute) use op::{ParamOp, Spelling};
 pub(super) use scan::split_operator;
 use word::Word;
 
@@ -24,11 +24,12 @@ pub(super) mod pattern;
 /// The join the operator word's `$@`/`$*` uses, per the rows measured in bash
 /// 5.3.9: `:=` stores the scalar it measured, so it joins into one text; `:?`
 /// reports a message, which always space-joins; `:-` and `:+` produce a value
-/// for the word surface, so they keep [`Join::Args`].
+/// for the word surface, so they keep [`Join::Args`]. Keyed on the arm identity,
+/// so both spellings of an arm join the same way.
 fn join_of(op: ParamOp) -> Join {
     match op {
-        ParamOp::Assign => Join::Assign,
-        ParamOp::Error => Join::Message,
+        ParamOp::Assign(_) => Join::Assign,
+        ParamOp::Error(_) => Join::Message,
         _ => Join::Args,
     }
 }
@@ -36,10 +37,11 @@ fn join_of(op: ParamOp) -> Join {
 /// Applies the operator, appending the expansion to `out`. `mask` is the word's
 /// quote mask, `spans` its zero-byte quote spans and `content_start` the word
 /// index of the first braced-content byte, so each arm can slice all three under
-/// its own bytes. The colon arms hand their word to `word.rs`, which runs it
-/// through the ordinary word pipeline first (task #561); the pattern arm keeps
-/// its own mask slice, since a pattern is never expanded. `origin` is the outer
-/// word's provenance, which replays a quoted `$@`'s boundaries.
+/// its own bytes. The word-carrying arms — both spellings of each — hand their
+/// word to `word.rs`, which runs it through the ordinary word pipeline first
+/// (task #561); the pattern arm keeps its own mask slice, since a pattern is
+/// never expanded. `origin` is the outer word's provenance, which replays a
+/// quoted `$@`'s boundaries.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_param_op(
     name: &ShortCStr,
@@ -59,13 +61,13 @@ pub(super) fn apply_param_op(
         spans,
         cell,
         join: join_of(op),
-        force_unquoted: op == ParamOp::Error,
+        force_unquoted: matches!(op, ParamOp::Error(_)),
     };
     match op {
-        ParamOp::Default | ParamOp::Alternate | ParamOp::Error => {
+        ParamOp::Default(_) | ParamOp::Alternate(_) | ParamOp::Error(_) => {
             colon::apply(name, op, &w, cell, out, origin)
         }
-        ParamOp::Assign => colon::assign(name, &w, cell, out, origin),
+        ParamOp::Assign(_) => colon::assign(name, op, &w, cell, out, origin),
         ParamOp::ShortestPrefix
         | ParamOp::LongestPrefix
         | ParamOp::ShortestSuffix

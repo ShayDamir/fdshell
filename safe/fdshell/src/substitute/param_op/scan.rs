@@ -1,17 +1,23 @@
 //! The positional scan of a braced body (`param_op.rs`), split out for the line
 //! budget: the operator precedence is positional, so the scan walks
-//! left-to-right and the first operator wins.
+//! left-to-right and the first operator wins. Both spellings of the
+//! word-carrying family are in that precedence — the colon spelling and the bare
+//! one (`${v+a#y}` is the `+` arm with the word `a#y`, as in bash) — and a
+//! subscript's bytes belong to the name, never to an operator.
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(arith) | binary(quotes)'
 
 use sys::ShortCStr;
 
-use super::op::ParamOp;
+use super::{ParamOp, Spelling};
 
 /// Splits `${name<op>word}` content at the first operator, scanned
 /// left-to-right so the precedence is positional: `${v#a:}` takes the pattern
 /// `a:` (bash), `${var:x:-w}` takes the colon word `w` (a lone `:` is no
 /// operator), and `${v:-x#y}` stops at the colon so `#` is part of its word.
+/// A word-carrying operator needs a name in front of it, so one at index 0 opens
+/// nothing (`${?}`, `${-}` and `${:-x}` keep reading as names/specials) and the
+/// scan moves on; `#`/`%` keep their own index-0 reading.
 pub(in crate::substitute) fn split_operator(
     content: &ShortCStr,
 ) -> Option<(ShortCStr, ParamOp, ShortCStr)> {
@@ -20,11 +26,15 @@ pub(in crate::substitute) fn split_operator(
     loop {
         let b0 = bytes.get(i).copied()?;
         let b1 = bytes.get(i + 1).copied();
-        if i > 0
-            && b0 == b':'
-            && let Some(op) = colon_op(b1)
-        {
-            return Some((content.get(0..i)?, op, content.get(i + 2..)?));
+        if i > 0 {
+            if let Some(op) = word_op(b0, b1) {
+                let skip = op.word_offset();
+                return Some((content.get(0..i)?, op, content.get(i + skip..)?));
+            }
+            if b0 == b'[' {
+                i = past_subscript(bytes, i)?;
+                continue;
+            }
         }
         if matches!(b0, b'#' | b'%') {
             let longest = b1 == Some(b0);
@@ -39,14 +49,26 @@ pub(in crate::substitute) fn split_operator(
     }
 }
 
-/// The byte after a `:` is a colon operator only when it is one of the four;
-/// a lone `:` (or `:x`) is no operator, so the scan continues.
-fn colon_op(op: Option<u8>) -> Option<ParamOp> {
+/// The word-carrying operator at the scan position: a `:` followed by one of the
+/// four bytes is the colon spelling, the bare byte on its own is the other. The
+/// arms are one table (`arm_op`); only the spelling differs. A lone `:` (or `:x`)
+/// is no operator, so the scan continues.
+fn word_op(op: u8, next: Option<u8>) -> Option<ParamOp> {
+    let (byte, spelling) = match op {
+        b':' => (next?, Spelling::Colon),
+        b'-' | b'+' | b'=' | b'?' => (op, Spelling::Bare),
+        _ => return None,
+    };
+    arm_op(byte, spelling)
+}
+
+/// The four arms, each spelled twice (`:-`/`-`, `:=`/`=`, `:+`/`+`, `:?`/`?`).
+fn arm_op(op: u8, spelling: Spelling) -> Option<ParamOp> {
     match op {
-        Some(b'-') => Some(ParamOp::Default),
-        Some(b'=') => Some(ParamOp::Assign),
-        Some(b'+') => Some(ParamOp::Alternate),
-        Some(b'?') => Some(ParamOp::Error),
+        b'-' => Some(ParamOp::Default(spelling)),
+        b'=' => Some(ParamOp::Assign(spelling)),
+        b'+' => Some(ParamOp::Alternate(spelling)),
+        b'?' => Some(ParamOp::Error(spelling)),
         _ => None,
     }
 }
@@ -59,4 +81,14 @@ fn pattern_op(op: u8, longest: bool) -> ParamOp {
         (b'%', false) => ParamOp::ShortestSuffix,
         _ => ParamOp::LongestSuffix,
     }
+}
+
+/// The index after a subscript: a `[` that opens the name's subscript keeps its
+/// bytes for the name (`${a[-1]-q}` is the array element `a[-1]` with the word
+/// `q`, not the name `a[` — bash keeps `name[…]` as the name). An unclosed `[`
+/// ends the scan, since no byte inside a subscript is an operator.
+fn past_subscript(bytes: &[u8], open: usize) -> Option<usize> {
+    let inner = bytes.get(open + 1..)?;
+    let depth = inner.iter().position(|&b| b == b']')?;
+    Some(open + 1 + depth + 1)
 }

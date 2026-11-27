@@ -24,11 +24,12 @@ impl ShellState {
         self.lookup(name, true)
     }
 
-    /// The colon operators' value (`:-` `:=` `:+` `:?`): the same `!name` rule,
-    /// nounset-exempt — their word supplies the value, so an unbound parameter
-    /// is `None` and never a bail. An unresolvable indirect reference still
-    /// bails: no word rescues a `!name` whose name is unbound or empty. The
-    /// empty indirect name (`${!:-z}`) is unset, as in bash.
+    /// The word-carrying family's value (`:-` `:=` `:+` `:?` and their bare
+    /// spellings `-` `+` `=` `?`): the same `!name` rule, nounset-exempt — every
+    /// arm carries its own word, so an unbound parameter is `None` and never a
+    /// bail. An unresolvable indirect reference still bails: no word rescues a
+    /// `!name` whose name is unbound or empty. The empty indirect name
+    /// (`${!:-z}`) is unset, as in bash.
     pub(crate) fn colon_value(
         &self,
         name: &ShortCStr,
@@ -39,9 +40,10 @@ impl ShellState {
         self.lookup(name, false)
     }
 
-    /// The parameter `:=` writes: a plain name writes itself, `!name` writes the
-    /// target its value names (bash assigns `${!v:=q}` to `x` when `v=x`), and
-    /// an unresolvable reference bails like the read path, leaving no write.
+    /// The parameter the assignment arm writes (`:=` and its bare spelling `=`):
+    /// a plain name writes itself, `!name` writes the target its value names (bash
+    /// assigns `${!v:=q}` to `x` when `v=x`), and an unresolvable reference bails
+    /// like the read path, leaving no write.
     pub(crate) fn colon_target(&self, name: &ShortCStr) -> Result<ShortCStr, Report<ResolveError>> {
         Ok(match name.strip_prefix(b"!") {
             Some(target_name) if !target_name.is_empty() => {
