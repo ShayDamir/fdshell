@@ -45,7 +45,7 @@ const MEASURED_DEFAULT: sys::Winsize = sys::Winsize {
     ypixel: 0,
 };
 
-/// The startup seed, at the site that already runs a syscall (`repl/run.rs`'s
+/// The startup seed, at the site that already runs a syscall (`repl/run/seed.rs`'s
 /// `seed_state`). A failing ioctl — stdin is not a terminal, the case bash is measured
 /// on — leaves the cache `Default` and both names unset; a `0 x 0` answer on an
 /// interactive session takes [`MEASURED_DEFAULT`].

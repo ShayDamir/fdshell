@@ -58,7 +58,7 @@ pub(crate) enum Decision {
 const STRUCK_STATUS: i32 = 128 + SIGINT;
 
 /// Install the disposition an interactive shell needs, at the site that already runs syscalls
-/// (`repl/run.rs`'s `seed_state`, beside [`crate::winsize`]'s install). Recording is what keeps
+/// (`repl/run/seed.rs`'s `seed_state`, beside [`crate::winsize`]'s install). Recording is what keeps
 /// the shell alive through a delivered `SIGINT`: the handler only flags, and the answer runs at
 /// the safe point (LESSONS: "A real signal handler relies on glibc's `sigaction` to fill the
 /// restorer (task #582)").

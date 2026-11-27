@@ -1,10 +1,12 @@
 // mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C history -- -E 'binary(repl) | binary(trap) | binary(history)'
 
 //! The interactive read-complete-execute loop: prompt, continuation buffering
-//! and dispatch, one logical input at a time. The end-of-input exit is `finish`'s (the
+//! and dispatch, one logical input at a time. The seed before the first prompt is
+//! `seed`'s, the end-of-input exit is `finish`'s (the
 //! `EXIT` trap, then the history write, in the measured order).
 
 mod finish;
+mod seed;
 
 use alloc::vec::Vec;
 use core::fmt::Write;
@@ -12,12 +14,11 @@ use error_stack::{Report, ResultExt};
 
 use crate::app::AppError;
 use crate::cmd_subst::MAX_CAPTURED;
-use crate::options::IGNOREEOF;
 use crate::repl::line::{self, LineReader};
 use crate::repl::{complete, handle, prompt};
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
-use sys::{ImportedStr, Origin, Position, ScriptText, ShortCStr};
+use sys::{Origin, Position, ScriptText, ShortCStr};
 
 /// The prompt variables' values are read per read through `repl::prompt`,
 /// decoded and rendered; these are the fallbacks when `PS1`/`PS2` are
@@ -30,7 +31,7 @@ const CONTINUATION_PROMPT: &[u8] = b"> ";
 
 /// Prompt, read and execute inputs until the end of input.
 pub fn run(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
-    seed_state(cell)?;
+    seed::seed_state(cell)?;
     crate::history::load_at_startup(cell);
     let mut input = LineReader::new();
     loop {
@@ -58,40 +59,6 @@ pub fn run(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
             let _ = writeln!(crate::io::Stderr, "{err:?}");
         }
     }
-}
-
-/// Seed `$0` with the invocation name and the interactive flag for the REPL.
-/// Only this path needs them: `-c` and script-file modes seed `$0` before
-/// dispatching and never enter the read loop.
-fn seed_state(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
-    let program = ImportedStr::shell(ShortCStr::from(c"fdshell"));
-    // The `is_tty` syscall precedes the borrow: it is a syscall, and a held
-    // `RefMut` poisons every nested borrow.
-    let interactive = sys::IN.is_tty().change_context(AppError::Read)?;
-    // The `sigaction` syscall, like `is_tty`, precedes the borrow. Recording
-    // SIGWINCH is what keeps an interactive shell alive through a resize: the
-    // default disposition terminates it (bash installs its own handler here), and
-    // SIGINT is the interrupt the prompt session answers (task #645) — bash installs
-    // its handler for an interactive shell only, so a non-interactive one keeps the
-    // kernel's action and every existing `-c` row stays green.
-    if interactive {
-        crate::winsize::install_handler();
-        crate::interrupt::install_handler();
-    }
-    let mut state = cell.borrow_mut().change_context(AppError::Borrow)?;
-    state.set_program_name(program);
-    state.interactive = interactive;
-    // Like bash, `ignoreeof` is on only when stdin is a terminal, so a stray
-    // Ctrl+D does not kill an interactive shell. The flag is cached because
-    // the EOF policy is the conjunction of the option bit and interactivity:
-    // a pipe's EOF is sticky, so ignoring it there livelocks (task #291).
-    if interactive {
-        state.options |= IGNOREEOF;
-    }
-    // `COLUMNS`/`LINES`: the session's one `TIOCGWINSZ`, cached in the state so
-    // every later read is data. `winsize` owns the rule and its invalidation.
-    crate::winsize::seed(&mut state, interactive);
-    Ok(())
 }
 
 /// One logical input: the primary line plus its continuation lines, trimmed.
