@@ -961,6 +961,10 @@ it). Pinned in `tests/getopts.rs` (`the_startup_optind_is_visible_in_shell`,
 | `${name:=word}` | assign `word` to `name` and print it |
 | `${name:+word}` | `word` when `name` is set and non-empty |
 | `${name:?word}` | fail with `word` as the message |
+| `${name-word}` | `word` when `name` is unset; an empty value is a value |
+| `${name=word}` | assign `word` to `name` and print it, when `name` is unset |
+| `${name+word}` | `word` when `name` is set, empty included |
+| `${name?word}` | fail with `word` as the message, when `name` is unset |
 | `${name#pat}` / `${name##pat}` | remove the shortest/longest matching prefix |
 | `${name%pat}` / `${name%%pat}` | remove the shortest/longest matching suffix |
 | `${#name}` | length of the value |
@@ -976,10 +980,18 @@ quoted `[@]` keeps every element a field of its own, a fully quoted `[*]` joins
 them into one, and an embedded arm agrees with the whole-word one; the empty
 array keeps the positional contract of task #219 (`"${a[@]}"` yields no field at
 all, `"${a[*]}"` one empty field). `[@]`/`[*]` never bail under `set -u` (an
-unset name gives nothing), an unresolved `[idx]` does. Pinned in
+unset name gives nothing), an unresolved `[idx]` does. A `[idx]` that stands alone
+is an array read (the arm above); a name with an operator on it goes through the
+parameter lookup, and that lookup does not consult the array store, so
+`${a[1]-z}` answers as an unset name — `z`, where bash has the element `2`. Pinned in
 `tests/arrays.rs`.
 
-The `word` of the four colon forms is a **word**: it goes through the ordinary
+The eight word-carrying forms — the four colon forms and their bare spellings
+`-` `+` `=` `?` — are one set of arms, and the spelling decides a single thing:
+whether an empty value counts as unset (the colon forms say yes, the bare forms
+say no — `v=; echo "${v+x}"` prints `x`, `"${v:+x}"` prints nothing) and with it
+the arm's default message, `parameter not set` for `${name?}` against `parameter
+null or not set` for `${name:?}`. The `word` of these forms is a **word**: it goes through the ordinary
 word pipeline before the arm uses it — tilde, `$name`, `$(…)`, `$((…))`,
 backticks, escape folding, quote removal — so `"${u:=$(echo hi)}"` prints `hi`,
 `"${u:=$v}"` prints the value, and `${u:=a\ b}` folds the escape. The word's own
@@ -1966,10 +1978,12 @@ treats the name as always set — an unresolved `[idx]` still bails, naming the 
 `PIPESTATUS[9]`. Four things diverge from bash: `local PIPESTATUS=q` wins inside a
 bash function; bash's `set` and its bare `export` list the name while fdshell's
 print the stores only (`export -p` agrees at nothing); and the arms that read the
-store rather than the parameter layer — the non-colon `${name+x}`/`${name-x}`
-family, the bare `${#PIPESTATUS}`, `$((PIPESTATUS))`, the indirect
-`${!PIPESTATUS}` and `${!name[@]}` — answer the store, which holds nothing for the
-name (the rule task #651 states for `RANDOM`). Pinned in `tests/pipestatus.rs`.
+store rather than the parameter layer — the bare `${#PIPESTATUS}`,
+`$((PIPESTATUS))`, the indirect `${!PIPESTATUS}` and `${!name[@]}` — answer the
+store, which holds nothing for the name (the rule task #651 states for `RANDOM`).
+The word-carrying forms answer through the shared lookup, both spellings, so the
+name is set for them and they print element 0 (or their word) at parity. Pinned in
+`tests/pipestatus.rs`.
 
 A `#` at the start of a word comments out the rest of its **physical** line, so
 no `&&`/`||` written inside it splits a list: the rule reaches a keyword block's

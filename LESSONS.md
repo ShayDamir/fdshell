@@ -3925,19 +3925,24 @@ unquoted"). `substitute_args` would glob `x=*` into a file list. Rule: any new
 assignment-shaped builtin expands its values with the bare-assignment path,
 not the command-argument path, and passes the value's own mask.
 
-## `${NAME+word}` is not expanded; write integration tests in supported syntax and verify against fdshell
+## Verify the syntax against fdshell itself before pinning a bash-verified expectation
 
-The `${NAME:+alt}` / `${NAME+alt}` alternate-value forms are **not** expanded:
-`echo "[${v+set}]"` prints `[${v+set}]` (the pin's own comment says it —
-`safe/fdshell/tests/local.rs`:
-"`${v+set}` is not fdshell syntax, so `${v:-unset}` shows the unset state").
-Write integration tests with double quotes and `${NAME:-alt}`, which are
-supported. **Rule:** verify the syntax against fdshell itself before pinning a
-bash-verified expectation, otherwise the test pins a limitation instead of the
-feature. (Single quotes are supported since task #141 — a `'…'` span strips
-both quote bytes and masks every byte in it, so integration tests may use them
-freely; `safe/fdshell/tests/quotes.rs` is the pinning file. This entry used to
-be about their absence.)
+The single-spelling families are where this bites. The braced word-carrying
+operators were implemented for the **colon** spelling only (`:-` `:=` `:+` `:?`), so
+`echo "[${v+set}]"` printed the literal and the pins wrote around it —
+`safe/fdshell/tests/local.rs` used to read "`${v+set}` is not fdshell syntax". Task
+#628 implemented the bare spellings (`-` `+` `=` `?`) as **the same arms**, the
+spelling reduced to the two facts the operator table answers: the operator's byte
+width, and whether a null value counts as unset (bash: `v=; ${v+x}` prints `x`,
+`${v:+x}` prints nothing). Writing the arms twice is what let one arm drift; one arm
+plus one bit of data is the shape that cannot. The rule that earned this entry its
+keep is unchanged: measure fdshell before pinning, because a pin written around a
+missing arm pins a limitation instead of the feature. The family's pins are now
+`safe/fdshell/tests/colon.rs` (both spellings, the `set -u` rows, the word pipeline)
+and `safe/fdshell/tests/local.rs`. (Single quotes are supported since task #141 — a
+`'…'` span strips both quote bytes and masks every byte in it, so integration tests
+may use them freely; `safe/fdshell/tests/quotes.rs` is the pinning file. This entry
+used to be about their absence.)
 
 ## Integration tests contribute **no** coverage — the fdshell child exits without flushing gcov data
 `nix build .#coverage` counts in-process hits only. An integration test spawns
@@ -4191,8 +4196,14 @@ bails before writing when the reference is unresolvable; and the degenerate
 empty indirect name is *unset* for the colon family (bash `${!:-z}` → `z` rc
 0) while the pattern family keeps master's rc-1 bail — the
 `target_name.is_empty()` guard is colon-local, because a new bail must not
-steal an accepted literal divergence (task #256 owns the pattern side). Verify
-every one of these against bash before pinning it.
+steal an accepted literal divergence (task #256 owns the pattern side). The
+exemption follows from the arm **carrying a word**, not from the spelling: the
+bare family is exempt exactly like the colon family (`set -u; ${undef-x}` prints
+`x`, `${undef+x}` prints nothing, `${undef=q}` assigns — all at rc 0), and its
+`?` arm bails only on an unset name, with bash's `parameter not set` as its
+default message where the colon arm says `parameter null or not set`. Verify
+every one of these against bash before pinning it; the rows live in
+`safe/fdshell/tests/colon.rs`.
 
 ## The pattern's quote mask is the word's mask slice
 The tokenizer strips `"` bytes from the word text, so a pattern byte is a
