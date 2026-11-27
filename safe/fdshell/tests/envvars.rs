@@ -8,7 +8,8 @@
 //! the harness, and the child rows come from the `env_print` helper.
 //!
 //! `SHLVL` — the startup rule is `parsed + 1`, the parse strict base-10 decimal;
-//! every row measured on bash 5.3.9 on this box (2026-11-27):
+//! every row measured on bash 5.3.9 on this box (2026-11-27), the two nested rows
+//! under the pty shape the test at the bottom of this file uses:
 //!
 //! ```text
 //!                                             bash own | bash child row | fdshell
@@ -20,7 +21,7 @@
 //! -2 (and -1, -5)                                  0 |  0               | 1 (divergence)
 //! " 3" / "3 " / +3                                 4 |  4               | 1 (divergence)
 //! a $( … ) child of a SHLVL=5 shell                6 |  —               | 6 ✓
-//! a nested shell from a SHLVL=5 shell              6 |  —               | 7 (divergence)
+//! a nested shell from a SHLVL=5 shell              6 |  7               | 7 ✓
 //! an interactive shell with no row, then a nested  1 → 2               | 1 → 2 ✓
 //! unset SHLVL, then a child         name unset, no row | name unset, no row | ✓
 //! ```
@@ -39,6 +40,8 @@
 //! unset PWD → $PWD / child row                                        empty, none | empty, none ✓
 //! unset PWD + cd sub → $PWD / child row                          recomputed, none | recomputed, present (divergence)
 //! export PWD of a name with no inherited row → child row              <cwd>  | <cwd> ✓
+//! child PWD: `cd sub` then `cd -`                       start dir   | start dir ✓
+//! child PWD: `cd %dir` from a captured fd            no fd variables | the printed path ✓
 //! set -u after unset PWD / unset SHLVL                        reported, rc 127 | reported, rc 1
 //! ```
 
@@ -243,6 +246,41 @@ fn a_cd_rewrites_the_printed_path_and_the_child_row() {
         child_row(&out, "SHLVL").as_deref(),
         Some("SHLVL=6"),
         "the seed's number is what a child gets, in bash too"
+    );
+}
+
+/// The two moves the task names as **provenance-only**: `cd -` (fdshell reads its
+/// `%OLDCWD` slot) and `cd %dir` from a captured fd, where the fd carries no path of its
+/// own. Both land on the same rule as a path `cd` — the printed path — and the child's
+/// row follows it. bash measures the `cd -` row identically (its `PWD`↔`OLDPWD` swap
+/// ships the directory it came back to, measured); the `%dir` row has no bash
+/// counterpart, since bash has no fd variables, so it pins fdshell's own rule. `OLDPWD`
+/// is task #666's name, so only `PWD` is pinned.
+#[test]
+fn a_provenance_only_move_writes_the_printed_path_too() {
+    let dir = scratch("prov");
+    std::fs::create_dir(dir.join("sub")).unwrap();
+
+    let (out, err, code) = run(&dir, &[], "cd sub; cd -; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "PWD").as_deref(),
+        Some(format!("PWD={}", printed(&dir)).as_str()),
+        "the directory the swap came back to; bash ships the same row"
+    );
+
+    // `mkdirat` is the sanctioned way to capture a directory fd (`tests/cd_expand.rs`),
+    // and it names the directory it creates.
+    let (out, err, code) = run(
+        &dir,
+        &[],
+        "builtin mkdirat --dirfd %CWD new %>%d; cd %d; env_print",
+    );
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "PWD").as_deref(),
+        Some(format!("PWD={}/new", printed(&dir)).as_str()),
+        "the fd has no path origin, so `getcwd` is all `PWD` has"
     );
 }
 
@@ -512,11 +550,11 @@ fn run_tty(shlvl: &str, input: &str) -> (String, Option<i32>, bool) {
 /// own answer is the seed's (`SHLVL=5` is the row's own cause), a `$( … )` child answers
 /// the **same** number — the seed ran once and the fork only copies the state — and a
 /// nested `fdshell -c` adds one, because the increment is that process's startup rule.
-/// bash 5.3.9 measured on this box: the first two rows the same (`6`, `6`); it answers
-/// `6` for the third as well, since the row it hands a child is the one it inherited
-/// (the shape it does show from a shell with no inherited row is `1 → 2`, the same as
-/// fdshell's). Every row ends by the child exiting; the pty echoes the input, so the
-/// assertions are `contains` only.
+/// bash 5.3.9 measured on this box under this shape (an interactive shell under a pty, a
+/// single-quoted child script) answers the **same three numbers** — `6`, `6`, `7` — and
+/// `1 → 2` from a shell with no inherited row, so every row here is parity and the
+/// assertions are fdshell's own. Every row ends by the child exiting; the pty echoes the
+/// input, so the assertions are `contains` only.
 #[test]
 fn a_nested_shell_adds_one_and_a_command_substitution_does_not() {
     let input = format!(

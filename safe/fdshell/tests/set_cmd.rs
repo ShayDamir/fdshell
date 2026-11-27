@@ -24,6 +24,11 @@ fn run(script: &str) -> (String, String, i32) {
 /// parsed as a strict base-10 decimal plus one. Both values are the harness's
 /// own, so the rows are computed here rather than spelled out.
 ///
+/// The helper's `u32::parse` stands in for that rule only because the harness's
+/// `SHLVL` is a plain decimal today: fdshell answers `1` for a `+`- or
+/// whitespace-padded row, and such a row would send both exact listings to
+/// naming their own numbers.
+///
 /// bash lists both rows too (`bash -c 'set'` prints `PWD=` and `SHLVL=` lines,
 /// measured 2026-11-27); its listing is the whole environment, while fdshell
 /// lists only names it owns — which is why these tests name the seed rows

@@ -74,8 +74,9 @@ fn printable(bytes: Result<Vec<u8>, SyscallError>) -> Option<ShortCStr> {
 
 /// Strict base-10 decimal over the **whole** value: `parse_base0_uint` is not
 /// the right helper here, because bash's `010` is 10 (measured 11) and its `0x10`
-/// is not a number at all. An unreadable value — including the empty one — is
-/// `None`, which the rule answers as `0 + 1`.
+/// is not a number at all. An unreadable value is `None`, which the rule answers as
+/// `0 + 1`; the empty value is **readable** — the loop does not run, so it returns
+/// `Some(0)` and its answer arrives through that path.
 fn parse_decimal(value: &ShortCStr) -> Option<u64> {
     let bytes = value.as_bytes().ok()?;
     let mut n: u64 = 0;

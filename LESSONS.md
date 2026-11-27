@@ -12986,6 +12986,7 @@ Pins: `safe/fdshell/src/envvars/tests.rs`
 `insert_cwd_seeds_both_names`) and `safe/fdshell/tests/envvars.rs`
 (`unset_pwd_leaves_nothing_and_a_cd_brings_it_back`,
 `export_pwd_of_a_name_with_no_row_ships_the_seeds_answer`,
+`a_provenance_only_move_writes_the_printed_path_too`,
 `an_inherited_logical_path_is_a_pinned_divergence`).
 
 ## `SHLVL`'s increment is a startup rule, not a per-fork rule (task #656)
@@ -13004,12 +13005,17 @@ reads and fdshell does not is a pinned divergence rather than a bug to chase —
 whitespace-padded rows — matching the `PROMPT_DIRTRIM`'s ellipsis has two thresholds
 precedent, which already refuses surrounding whitespace.
 
-The one row where the two shells genuinely part is the nested shell: bash hands a child
-**the row it inherited**, so a nested bash repeats its parent's number (measured:
-inherited 5 → own 6 → nested 6), while fdshell's export row carries its own number and
-the nested process adds one. bash's own shape when it has no inherited row — `1`, then
-`2` for the shell it starts — is the one the extension matches, and it is what the pty
-row pins.
+The nested shell is **parity**, not a divergence: under the recipe this entry's pty row
+uses — an interactive bash under a pty, a **single-quoted** child script, `SHLVL=5` —
+bash answers `6`, `6`, `7`: its own number, the `$( … )` fork's unchanged copy, and one
+more for the nested shell, exactly what fdshell pins. A shell with no inherited row gives
+`1`, then `2` for the shell it starts — the same in both shells, and it settles the point
+on its own: if bash handed a child the row it had inherited, the nested shell would answer
+`1` there. Re-measure with the recipe named here, because the shape is what decides the
+answer: a double-quoted child script has its `${SHLVL}` expanded by the *outer* shell
+before the child runs, and a run taken through a capture does not behave like a direct
+child — both said `6 / 6 / 6` here once, and that artifact is what had made this row look
+like a divergence.
 
 Pins: `safe/fdshell/src/envvars/tests.rs`
 (`the_level_is_the_parsed_number_plus_one`,
