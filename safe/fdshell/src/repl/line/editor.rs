@@ -50,6 +50,7 @@
 pub(crate) mod screen;
 
 mod buffer;
+mod complete;
 mod edit;
 mod kill;
 mod map;
