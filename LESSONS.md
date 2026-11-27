@@ -12927,3 +12927,26 @@ typed line) and
 LESSONS: "Pre-writing more than 4 KiB into a fresh pipe can deadlock under system pipe-page pressure"
 (the capture pipe's own limits, which the byte budget and the EOF gate sit
 on).
+
+## `exec`'s command-omitted rule does not require redirections, and an alias is no licence to drop an operand rule (task #625)
+
+`exec` with **no operands** — with or without redirections — is POSIX #2.9's
+command-omitted rule: the redirections are applied to the shell's own
+descriptors, the status is **0**, and the shell continues. Reading `exec` as
+merely an alias for `become` does not license handing back `become`'s
+missing-argument error: `become` is fdshell's own verb, has no POSIX
+counterpart and keeps it, while `exec` had the rule already — for the row
+*with* redirections. The guard that demanded a non-empty redirect list sent
+the no-operand, no-redirection row down the replace path, where every report
+is terminal because that path exists to replace the process image: the shell
+printed `missing argument`, exited **1**, and the rest of the script never
+ran. bash measures `exec; echo rc=$?` as `rc=0` with the script running, and
+`POSIX_COMPATIBILITY.md` keeps the rule that a gap merely not implemented is a
+bug, not a design divergence.
+
+Pins: `safe/fdshell/tests/readme_example.rs`
+(`exec_no_operands_is_a_no_op_at_status_zero`,
+`exec_no_operands_sets_the_status_to_zero_after_a_failure`,
+`exec_no_operands_lets_the_shell_continue`, and the `become` control
+`become_no_args`), and the redirect row
+`safe/fdshell/tests/redirect.rs::space_separated_redirect_after_exec`.

@@ -519,6 +519,13 @@ with one is in this family: `<<EOF` + body, `3<<EOF` + body, `cat | <<EOF` + bod
 feed the body to the empty command's stdin, print nothing and exit **0** (see
 *Here-documents*).
 
+`exec` with **no operands** is that same command-omitted rule, with or
+without redirections: the redirections apply and stay (as `exec >file` above),
+the status is **0**, and the shell continues — bash measures
+`exec; echo rc=$?` as `rc=0` and runs the rest of the script. `become` with no
+operands is fdshell's own verb with no POSIX counterpart, and keeps its
+`missing argument` error, as does `exec builtin` with no builtin name.
+
 A word 0 that **expands to no word at all** is the same command (POSIX #2.9.1,
 task #426): `$(true) >f`, `` `false` >f ``, `$unset >f` and `"$@" >f` with no
 positionals leave the shell with an omitted command name, so the redirections
