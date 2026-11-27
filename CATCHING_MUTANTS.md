@@ -53,9 +53,14 @@ keeps the reusable proof. A "registry" below means that allowlist.
    pin kills it. Measured both ways on task #554: the assign arm of
    `parse/umask_mode/symbolic.rs` sums two operands the callee's own mask keeps
    disjoint, so it is written `+` and its mutants die on the exact-mask pins;
-   the `|` inside an *accumulating* loop is the killable one — feed the loop
-   twice with the same bit (`a+rwr`, pinned in
-   `safe/fdshell/src/parse/umask_mode/symbolic/tests.rs`).
+    the `|` inside an *accumulating* loop is the killable one — feed the loop
+    twice with the same bit (`a+rwr`, pinned in
+    `safe/fdshell/src/parse/umask_mode/symbolic/tests.rs`). Measured again on task
+    #624: the two UTF-8 accumulate steps (`repl/prompt/width.rs` and
+    `repl/line/keys/byte.rs`) are this case, so both read `(cp << 6) + …` and their
+    family dies on the exact-codepoint rows that already existed; the `+` with a zero
+    `O_RDONLY` in `history/file.rs` took the other half of the rule — the flag is
+    dropped, so no operator is left.
 9. **Pin exact state, lists, and cursors.** End-to-end output hides
    index/cursor differences; assert exact token lists, window ends, and cursor
    values. The class-skip bug in rule 1 passed the whole suite because no pin
@@ -80,9 +85,12 @@ keeps the reusable proof. A "registry" below means that allowlist.
     it into the early return so each arm states only its own rule, and the
     per-arm `&&` site (with its `&&`→`||` family) disappears; the hoisted
     gate's mutants die on the arms' existing rows. Check the residue: an arm
-    whose one remaining test can only *block* a byte class the matcher
-    rejects anyway is observable in one direction — take it `with true`, watch
-    the suite stay green, and record that mutant (rule 6).
+     whose one remaining test can only *block* a byte class the matcher
+     rejects anyway is observable in one direction — take it `with true`, watch
+     the suite stay green, and record that mutant (rule 6). Measured again on task
+     #624: the keymap arm that restated the catch-all's `Insert`
+     (`repl/line/editor/map.rs::action_for`) was the plain duplicate case — the arm
+     went away, `action_for`'s doc keeps the sentence, and the record retired.
 12. **Clamps hide signs.** A `max(0)` on the closer does not make the opener's
     `+=`→`-=` equivalent; exercise nested opens, then a closer, then a
     boundary.
@@ -111,8 +119,11 @@ keeps the reusable proof. A "registry" below means that allowlist.
     set. Write `d.is_positive()`: an argument-less predicate method exposes no
     operator, so the family is absent from `--list` (measured on
     `parse/time_block.rs::inner_text`, the `keyword_delta` sign projection).
-    Keep the sentence naming the invariant that makes the comparison a
-    no-op-equivalent, plus the pin that notices if the invariant dies.
+     Keep the sentence naming the invariant that makes the comparison a
+     no-op-equivalent, plus the pin that notices if the invariant dies. Measured
+     again on task #624: `repl/line/editor/redraw/push.rs::movement`'s row direction is
+     now `to.0.cmp(&from.0).is_gt()` — the equality case is the zero-length walk — and
+     the whole family left `--list`.
 17. **Share the duplicated value with the load-bearing site.** A mutant
     survives because a sibling recomputes the same expression and converges:
     the star's resume `(pi + 1, ni)` was recorded *and* stepped forward, so
@@ -158,7 +169,10 @@ keeps the reusable proof. A "registry" below means that allowlist.
      feeds the helper exactly such a word (`x"fi ;`, `pos 2`) — the honest
      window end lets the backward walk cross the quote byte and answers the
      catch-all arm, each mutant moves the window before the keyword, alignment
-     fails, and the `fi` arm's suggestion shows. Both records retired.
+     fails, and the `fi` arm's suggestion shows. Both records retired. Measured
+     again on task #624: `substitute/param_op/scan.rs::past_subscript`'s three `+`
+     (recorded equivalent because the walk steps over a lone `]`) die on the direct
+     rows in `substitute/param_op/scan/tests.rs` that pin the resume index itself.
 20. **Make a size constant a type.** A size computed by arithmetic
     (`header + payload + pad`) is a `+`→`*` family that over-reserves
     *invisibly* — the kernel is told the *needed* length and writes only what the
@@ -220,9 +234,13 @@ keeps the reusable proof. A "registry" below means that allowlist.
     test". It is killable one level up: the test calls the function and asserts
     the exact count, on a nonzero offset (the difference) plus the zero row
     (rule 3). Measured on `copy_file_range.rs::remaining`: its whole `-` family
-    — `+` and `/` — now fails
-    `copy_file_range/tests.rs::remaining_counts_the_bytes_past_the_position`,
-    so the `/` mutant dies on arithmetic, not on a debug divide-by-zero.
+     — `+` and `/` — now fails
+     `copy_file_range/tests.rs::remaining_counts_the_bytes_past_the_position`,
+     so the `/` mutant dies on arithmetic, not on a debug divide-by-zero. Measured
+     again on task #624: `history.rs::record`'s `len() + 1` was equivalent only while
+     the append never trims; a row that records **into** a full `HISTSIZE`
+     (`history/tests.rs::a_record_that_trims_moves_the_boundary_by_the_entry_it_dropped`)
+     makes the count matter and the record retired.
 
 26. **A pin that asserts a whole vector — length included — kills mutants a
     slice-consuming consumer cannot see.** A consumer handed a *slice* never sees an
@@ -293,4 +311,9 @@ keeps the reusable proof. A "registry" below means that allowlist.
      identical either way, which is why it lands in the registry. The arm is still a rule,
      so pin the function's own answer over the keys it names (`action_for(key) == Unbound`);
      the mutant dies on the table and the row that pins the behavior stays. Measured on task
-     #647: the arm #642 had accepted became killable this way and its entry retired.
+      #647: the arm #642 had accepted became killable this way and its entry retired.
+      Measured again on task #624: `repl/prompt/width.rs`'s ASCII lead arm and
+      `repl/line/editor/recall.rs`'s down-from-an-entry arm each got a direct probe of
+      the helper's own answer (`width/tests.rs::the_ascii_lead_has_its_own_decode_answer`,
+      `editor/recall/tests.rs::down_from_the_only_entry_lands_on_the_bottom_slot`), and
+      both records retired.

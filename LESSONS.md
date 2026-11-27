@@ -300,6 +300,15 @@ mutants that move the significand, killed by the exact `%a` rows
 the subnormal `5e-324` row that pins the `expb == 0` arm — and
 `hex_float_precision_rounds_half_to_even`).
 
+Task #624 measured the same shape a third time, in the two UTF-8 decoders: the
+accumulate step `(cp << 6) + (tail & 0x3F)` in
+`safe/fdshell/src/repl/prompt/width.rs` and
+`safe/fdshell/src/repl/line/keys/byte.rs` sums a shifted nibble and a masked
+fraction, so it is written `+` and its `+`→`-`/`*` die on the
+exact-codepoint/exact-width rows that already existed
+(`repl/line/keys/tests.rs::a_four_byte_codepoint_is_one_key`,
+`repl/prompt/width/tests.rs::a_combining_mark_written_as_octal_bytes_is_zero`).
+
 ## An `O_RDONLY` (== 0) flag is inert and makes a `|` flag expression unkillable
 `O_RDONLY` is `0`, so `O_RDONLY | O_DIRECTORY` ≡ `O_DIRECTORY` but carries a
 mutable `|`: the `|`→`^` mutant is unkillable (disjoint bits, `0 ^ X` ≡ `0 |
@@ -309,7 +318,10 @@ passes the test. The fix is the same species as
 meaningful `O_DIRECTORY`. A single flag needs no operator, so there is no
 equivalent mutant to chase. If two *non-zero* flags must combine, sum them
 with `+` instead of `|` (LESSONS: "`|` on disjoint bit flags produces equivalent mutants") so the `+`→`-`/`*`
-mutants change the value and are killable.
+mutants change the value and are killable. Task #624 applied the rule to
+`safe/fdshell/src/history/file.rs`'s startup read — `open(path, O_CLOEXEC)`
+names the one flag the call needs, so the retired record's site left `--list`
+— and the `O_RDONLY + O_CLOEXEC` sum is gone from the tree.
 
 ## Redundant open flags on a just-created path: drop them
 In `mkdirat_exec`, the openat2 call that re-opens the just-created directory
