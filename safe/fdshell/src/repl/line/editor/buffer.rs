@@ -2,9 +2,9 @@
 
 //! The edit buffer: the list of [`Unit`]s and the cursor as a **unit index**, so
 //! movement never re-derives the UTF-8 rule (see [`unit`]). The cursor's own moves
-//! and the word-rubout region are in [`cursor`]; the insert and the removals are
-//! here, and so is the answer the redraw asks: the first unit that differs from the
-//! state as displayed, and the bytes of the tail from any index.
+//! and the word-rubout region are in [`cursor`]; the answers the redraw and the
+//! completion provider ask are in [`inspect`]. The inserts and the removals are
+//! here.
 //!
 //! The operations do nothing at the ends of the line (measured, and pinned in
 //! `editor/tests.rs`). The line's bytes on the way out are the units' bytes in
@@ -14,9 +14,9 @@
 use alloc::vec::Vec;
 
 use crate::repl::line::keys::{Decoder, Key};
-use crate::repl::prompt::width::unit_width;
 
 pub(crate) mod cursor;
+pub(crate) mod inspect;
 pub(crate) mod unit;
 
 pub(crate) use unit::Unit;
@@ -43,22 +43,6 @@ impl Buffer {
 
     pub(crate) fn len(&self) -> usize {
         self.units.len()
-    }
-
-    /// The line's display width: the sum of the width module's answer per unit.
-    pub(crate) fn display_width(&self) -> usize {
-        self.units.iter().map(|unit| unit_width(unit.bytes())).sum()
-    }
-
-    /// The cursor unit index of the first unit that differs from `shown` — the
-    /// column the redraw starts reprinting from, and the end of the line when the
-    /// buffer did not change (a move, then, is only a move).
-    pub(crate) fn first_changed(&self, shown: &[Unit]) -> usize {
-        let shared = self.units.len().min(shown.len());
-        match (0..shared).find(|i| self.units.get(*i) != shown.get(*i)) {
-            Some(i) => i,
-            None => shared,
-        }
     }
 
     /// Insert the key's unit at the cursor (the printable insert, and the bytes
@@ -121,27 +105,5 @@ impl Buffer {
         self.units.drain(from..to);
         self.cursor = from;
         bytes
-    }
-
-    /// The bytes of the units from `index` on — the tail the redraw prints from
-    /// the first changed column.
-    pub(crate) fn bytes_from(&self, index: usize) -> Vec<u8> {
-        let Some(rest) = self.units.get(index..) else {
-            return Vec::new();
-        };
-        unit::units_bytes(rest)
-    }
-
-    /// The bytes of the units in `from..to` — the word the provider is asked about.
-    pub(crate) fn bytes_in(&self, from: usize, to: usize) -> Vec<u8> {
-        let Some(region) = self.units.get(from..to) else {
-            return Vec::new();
-        };
-        unit::units_bytes(region)
-    }
-
-    /// The line's bytes on the way out.
-    pub(crate) fn bytes_out(&self) -> Vec<u8> {
-        self.bytes_from(0)
     }
 }
