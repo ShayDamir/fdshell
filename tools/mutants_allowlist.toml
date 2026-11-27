@@ -162,7 +162,7 @@ not a load-sensitive row, is the honest home for this coordinate."""
 
 [[allow]]
 file = "safe/fdshell/src/history.rs"
-line = 62
+line = 65
 column = 38
 mutant = "replace + with * in record"
 reason = """\

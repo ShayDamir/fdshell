@@ -12555,8 +12555,9 @@ survive; nothing rests in the reader or the decoder at a yield point
 
 ## The history list has one owner, and its readers take data (task #644)
 
-The list lives in one `ShellState` field and only `safe/fdshell/src/history.rs` touches
-it; every other reader reaches it through that module and takes **data, not a borrow** —
+The list lives in one `ShellState` field and only `safe/fdshell/src/history.rs` and its
+`safe/fdshell/src/history/persist.rs` touch it; every other reader reaches it through
+that module and takes **data, not a borrow** —
 the editor walks a snapshot `Vec`, the prompt's `\!` reads the length, and the append
 path's boundary is a **count** of the entries the startup read put in, moved by the same
 trim that bounds the list, because a borrow cannot outlive a record. That is the

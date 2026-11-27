@@ -2,8 +2,8 @@
 
 //! The history list epic #198 asked for, measured against bash 5.3.9 on this host
 //! (2026-11-25): the in-memory list of submitted lines, bounded by `HISTSIZE`, with the
-//! `HISTCONTROL` policy in `policy`, the names' numbers in `vars`, and the `HISTFILE`
-//! persistence in `file`.
+//! `HISTCONTROL` policy in `policy`, the names' numbers in `vars`, the `HISTFILE`
+//! persistence rules in `file`, and its entry points in `persist`.
 //!
 //! **The contract story #21 relies on** — this task owns the structure and #21 adds the
 //! expansion reader: this is *the* list, no second copy; one entry per submitted logical
@@ -28,6 +28,9 @@ pub(crate) mod policy;
 pub(crate) mod vars;
 
 mod file;
+mod persist;
+
+pub(crate) use persist::{load_at_startup, write_at_exit};
 
 use alloc::vec::Vec;
 
@@ -72,59 +75,6 @@ pub(crate) fn snapshot(cell: &ForkCell<ShellState>) -> Vec<ShortCStr> {
         return Vec::new();
     };
     state.history.clone()
-}
-
-/// The startup read: the file's lines arrive in submission order, so they come first
-/// (`file` owns the syscalls and the reading rules), and the count it put in is the
-/// boundary the append path writes from.
-pub(crate) fn load_at_startup(cell: &ForkCell<ShellState>) {
-    let (path, bound) = {
-        let Ok(state) = cell.borrow() else {
-            return;
-        };
-        let Some(path) = vars::histfile(&state) else {
-            return;
-        };
-        (path, vars::histsize(&state))
-    };
-    let list = file::read_lines(&path, &bound);
-    let Ok(mut state) = cell.borrow_mut() else {
-        return;
-    };
-    state.history = list;
-    state.history_read = state.history.len();
-    state.history_at_startup = true;
-}
-
-/// The exit write, called **after** the `EXIT` trap has run (measured: the trap's own
-/// `cat $HISTFILE` sees the old file) on both paths that end the shell — the REPL's end of
-/// input and the `exit` builtin. The borrow is released before the syscall (LESSONS).
-pub(crate) fn write_at_exit(cell: &ForkCell<ShellState>) {
-    let (path, append, payload) = {
-        let Ok(state) = cell.borrow() else {
-            return;
-        };
-        let Some(path) = vars::histfile(&state) else {
-            return;
-        };
-        let append = state.options & crate::options::HISTAPPEND != 0;
-        let lines = file::to_write(append, &state.history, state.history_read);
-        if !file::should_write(append, state.history_at_startup, lines) {
-            return;
-        }
-        (path, append, file::payload(&cap_of(&state), lines))
-    };
-    file::write(&path, append, &payload);
-}
-
-/// The cap the write runs under: `HISTFILESIZE` when that name answers anything, and —
-/// measured — the `HISTSIZE` bound when it does not (`HISTSIZE=1` with a pre-populated
-/// file left exactly one line).
-fn cap_of(state: &ShellState) -> policy::Bound {
-    match state.var_value(&ShortCStr::from(c"HISTFILESIZE")) {
-        None => vars::histsize(state),
-        Some(_) => vars::histfilesize(state),
-    }
 }
 
 /// The `HISTSIZE` sync the setter calls (the only assignment with a sync of its own —
