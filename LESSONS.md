@@ -12819,37 +12819,39 @@ Pins: `tests/pipestatus.rs::pinned_as_measured`.
 ## The prompt-time namespace splits: prompt strings are displayed, `PROMPT_COMMAND` is executed (task #653)
 
 The names bash reads at prompt time fall on two sides of one line, and the side decides what
-a value *does*: `PS1`/`PS2`/`PS4`/`PS0` are **displayed** (the entry above owns that half, and
+a value *does*: `PS1`/`PS2`/`PS4`/`PS0` are **displayed** (the entry above owns that half;
 `PS0`'s display is never a command), while `PROMPT_COMMAND` is a **command list the shell
 runs** — bash's `evalstring` at the top of the read loop — before it expands `PS1`. That
 difference is the whole mechanism: an executed value's own commands land in `$?` and
 `${PIPESTATUS[*]}` before the prompt is expanded, so a decorator that needs the previous
-status must save it inside the hook (`_status=$?` as its first line, the reference prompt
-decorators' shape), and the hook's printed bytes stay on the stream and never enter the prompt
-record, so they cost no columns in the width the record decides.
+status must save it inside the hook (`_status=$?` first, the reference decorators' shape),
+and the hook's printed bytes stay on the stream and never enter the prompt
+record, so they cost no columns in the width the record decides. The hook's own text is
+parser input, so the echo layers reach it too: with `set -v` on, the hook text is echoed and
+its printed line follows it, both ahead of the prompt — both shells identical (measured
+2026-11-27).
 
-The hook sits **ahead of** the byte pipeline, not inside it, so decoding,
+The hook sits **ahead of** the byte pipeline, so decoding,
 markers and width are untouched; it runs in the expansion stage, before the
 prompt session enters raw mode, so no hook child inherits raw mode (measured:
 a hook's `stty -g` answers the pre-session snapshot). Its gates are the
-drawer's, with one exception that follows from execution: the tty gate applies
+drawer's, with one execution-born exception: the tty gate applies
 — bash runs the hook only in an interactive shell, and a `bash -c` run with
 the value in the environment answers silence — while the `promptvars` shopt
-does **not** gate the hook, because it gates the expansion and this value is
-executed. Unset answers nothing, and a value set empty answers nothing and
-leaves `$?` alone (bash requires a non-null value), so no fork happens for it
-either.
+does **not** gate the hook, because it gates expansion, not execution.
+Unset answers nothing; a value set empty answers nothing and
+leaves `$?` alone (bash requires a non-null value), so no fork either.
 
 bash's array form and the scalar are one namespace (task #422): elements run
-in numeric index order, the scalar is index 0, a sparse store runs only what
+in index order, the scalar is index 0, a sparse store runs only what
 it has, and an empty element runs nothing.
 
 The divergence is what happens **after** the run: bash puts `$?` and
 `${PIPESTATUS[*]}` back (measured), fdshell lets the hook keep what it
 changed, so the prompt's own expansion reports what the hook left. A failing
-element is reported and the shell keeps prompting — a prompt can never end a
-session — and the next element still runs. `set -e` is the existing layer's
-rule and this adds nothing to it: bash ends the shell at a failing hook
+element is reported, the shell keeps prompting (a prompt can never end a
+session), and the **next** element runs. `set -e` is the existing layer's
+rule, unchanged: bash ends the shell at a failing hook
 command where an interactive fdshell prompts on. Pins record fdshell's answer.
 
 Pins: `safe/fdshell/src/repl/prompt/command/tests.rs`
@@ -12869,7 +12871,10 @@ Pins: `safe/fdshell/src/repl/prompt/command/tests.rs`
 `promptvars_off_does_not_gate_the_hook`, `a_blank_line_gets_its_own_hook_run`,
 `the_hook_does_not_run_before_the_continuation_prompt`,
 `a_hook_child_answers_the_termios_snapshot_the_session_found`,
-`a_failing_hook_command_under_errexit_keeps_prompting`.
+`a_failing_hook_command_under_errexit_keeps_prompting`,
+`the_hook_the_ps0_display_and_the_verbose_echo_are_one_command_s_chain`,
+`the_save_first_rule_answers_past_the_hook_s_own_failing_command`,
+`the_hook_line_costs_no_columns_in_the_editor_layout`.
 
 Cross-reference (do not merge): LESSONS: "A pty's termios baseline is host state, so pins are deltas against a snapshot"
 (the snapshot the hook's own child answers) and LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`"

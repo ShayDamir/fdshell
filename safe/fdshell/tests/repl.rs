@@ -3059,3 +3059,114 @@ fn the_timeout_bound_reports_the_decorator_it_killed() {
     );
     assert_eq!(code, Some(124), "pty: {tty:?}");
 }
+
+// ——— Cross-layer pre-prompt rows (task #658): the hook's order against the `PS0` display
+// and the verbose echo, a failing command inside the hook, and the editor's layout with the
+// hook on. Measured through the pty harness of LESSONS: "Test tty-gated behavior from
+// safe-crate integration tests via `script`", against bash 5.3.9 on this box with the same
+// input (`script -qec "bash --norc --noprofile" /dev/null`, 2026-11-27 — plain `bash -i`
+// execs fish here), and against fdshell on the current tree. When a row's first output is
+// the hook's own line, the harness's pacing writes the input before that first prompt is
+// drawn and the run's leading region is ordering-fragile, so those rows pin counts and tail
+// segments only; a chain whose prompts are drawn after the pace is deterministic end to end.
+// ———
+
+/// One command's chain with all three layers on one prompt: the hook's line lands ahead of
+/// the prompt that reads the line (its printed line, and its verbose echo once `set -v` is
+/// on — both shells print that pair identically), then the prompt, then the echo of the
+/// typed line, then `PS0`'s display, then the verbose echo, then the command's output.
+/// fdshell's measured chain is `HL` → prompt → echo → `p0` → verbose echo → `BODY`; bash's
+/// is `HL` → prompt → echo → verbose echo → `p0` → `BODY` (measured 2026-11-27): parity on
+/// hook-before-prompt, echo-after-prompt and display-before-output, and the
+/// `ps0_shows_before_the_verbose_echo` divergence sits inside this chain — fdshell's
+/// execution-time echo lands **between** the `PS0` display and the output where bash's
+/// read-time echo precedes the display. Neither shell echoes the `set -v` line itself.
+/// `HL` = 7: the pty echo of the typed assignment, four hook prints (one per prompt the
+/// hook preceded — the first prompt ran while the name was unset), and two verbose echoes
+/// of the hook text. `p0` = 4: displays for `set -v`, `echo BODY` and `exit` — the value
+/// held when each line was read — plus the pty echo of the typed `PS0='p0'`.
+#[test]
+fn the_hook_the_ps0_display_and_the_verbose_echo_are_one_command_s_chain() {
+    let (tty, code, _) = run_tty(
+        "PROMPT_COMMAND='echo HL'\nPS0='p0'\nset -v\necho BODY\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert!(
+        tty.contains(&format!(
+            "HL\r\n{PROMPT}echo BODY\r\np0echo BODY\r\nBODY\r\n"
+        )),
+        "the hook line, the prompt that read the line, its echo, the PS0 display, the
+         verbose echo, the output: {tty:?}"
+    );
+    assert_eq!(tty.matches("HL").count(), 7, "pty: {tty:?}");
+    assert_eq!(tty.matches("p0").count(), 4, "pty: {tty:?}");
+}
+
+/// The save-first rule measured **past the hook's own failing command**: the hook saves
+/// `$?` on its first line, runs a failing `false`, and the echo after it still answers the
+/// *previous* command — `false` typed at the prompt makes the next prompt's hook print
+/// `saw=1` on both sides (measured 2026-11-27; the hook's startup run answers 0 on both).
+/// Where they part is what the prompt's own `$?` expansion then draws: fdshell `[>0] ` — the
+/// hook keeps what it changed, its last command succeeded — while bash restores and draws
+/// `[>1] `; the rule #653 records, pinned here in the failing-command shape, and it shows in
+/// the exit code too: `exit` answers 0 here and 1 on bash (measured). The failing `false` is
+/// silent in both shells — an exit code is not a report — so the pinned tail segment has
+/// room for nothing between the hook's answer, its prompt and the `exit` echo. The counts
+/// carry the run: `saw=0` and `saw=1` once each, `[>0] ` twice (bash: one and one, `[>0] `
+/// plus `[>1] `); the leading region is the harness's pacing race (the first output is the
+/// hook's line), so no ordering is pinned before the tail.
+#[test]
+fn the_save_first_rule_answers_past_the_hook_s_own_failing_command() {
+    let (tty, code) = run_tty_hook("[>$?] ", "_s=$?; false; echo saw=$_s", "false\nexit\n");
+    assert_eq!(code, Some(0), "bash answers 1 here (measured): {tty:?}");
+    assert_eq!(tty.matches("saw=0\r\n").count(), 1, "pty: {tty:?}");
+    assert_eq!(tty.matches("saw=1\r\n").count(), 1, "pty: {tty:?}");
+    assert_eq!(tty.matches("[>0] ").count(), 2, "pty: {tty:?}");
+    assert!(
+        tty.ends_with("saw=1\r\n[>0] exit\r\n"),
+        "the hook's answer, then the prompt that draws what the hook left, then the exit:
+         {tty:?}"
+    );
+}
+
+/// The printed-not-counted rule from the editor's side: two runs identical in every way —
+/// the same inherited `PS1`, the same `stty rows 10 cols 20`, the same typed line at the
+/// row's width, the same single-byte keys, the same `exit` — differing **only** in
+/// `PROMPT_COMMAND='echo hh'` in the environment. The baseline lays the seed-layout echo,
+/// then the wrap, erase walk and rights-run of the prompt's display width — the segment
+/// [`a_non_printing_region_costs_no_columns_in_the_drawn_stream`] pins — and with the hook on
+/// every one of those layout decisions is untouched: the same prompt draws byte-identically,
+/// the same echo, and the hook's line sits on a line of its own ahead of it
+/// (`hh\r\n> echo ok\r\nok\r\nhh\r\n> exit\r\n`, the deterministic tail behind the harness's
+/// pacing race — the first output is the hook's line). The `hh\r\n` count is the three
+/// prompts the hook preceded, the typed text never spells `hh` (the rule of
+/// [`the_hooks_printed_bytes_never_join_the_prompt_record`]). bash 5.3.9, measured 2026-11-27
+/// on this pty with the same input (`script -qec "env PS1='> ' PROMPT_COMMAND='echo hh' bash
+/// --norc --noprofile" /dev/null` and without the hook), lays the same typing at the same
+/// counts in both states — the layout computed from the prompt string alone, the hook
+/// printed ahead of it, its own bytes its own (the layout oracle, not the byte oracle).
+#[test]
+fn the_hook_line_costs_no_columns_in_the_editor_layout() {
+    const INPUT: &str = "stty rows 10 cols 20\necho aaaaaaaaaaaaaaaaaaaaa\x15echo ok\nexit\n";
+    const SHARED: &str = concat!(
+        "echo aaaaaaaaaaaaaaaaaaaaa\x1b[A\x08\x08\x08\x08\x08\x08",
+        "\x1b[K\r\x1b[B\x1b[K\x1b[A\r\x1b[C\x1b[Cecho ok\r\nok\r\n",
+    );
+
+    let (baseline, code) = run_tty_ps1("> ", INPUT);
+    assert_eq!(code, Some(0), "pty: {baseline:?}");
+    assert!(
+        baseline.contains(&format!("> {SHARED}")),
+        "the baseline's layout segment, from the second prompt's draw: {baseline:?}"
+    );
+
+    let (hooked, code) = run_tty_hook("> ", "echo hh", INPUT);
+    assert_eq!(code, Some(0), "pty: {hooked:?}");
+    assert_eq!(hooked.matches("hh\r\n").count(), 3, "pty: {hooked:?}");
+    assert!(
+        hooked.ends_with("hh\r\n> echo ok\r\nok\r\nhh\r\n> exit\r\n"),
+        "the same prompt and echo as the baseline, the hook's line on its own ahead of
+         them: {hooked:?}"
+    );
+}
