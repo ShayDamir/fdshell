@@ -19,6 +19,22 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
+/// The two rows the startup seed writes into both stores, so a bare `set` lists
+/// them (task #656): `PWD` is the child's `getcwd`, `SHLVL` the row it inherited
+/// parsed as a strict base-10 decimal plus one. Both values are the harness's
+/// own, so the rows are computed here rather than spelled out.
+///
+/// bash lists both rows too (`bash -c 'set'` prints `PWD=` and `SHLVL=` lines,
+/// measured 2026-11-27); its listing is the whole environment, while fdshell
+/// lists only names it owns — which is why these tests name the seed rows
+/// explicitly and every other row is unchanged.
+fn seed_rows() -> (String, String) {
+    let cwd = std::env::current_dir().unwrap().display().to_string();
+    let inherited = std::env::var("SHLVL").ok().filter(|v| !v.is_empty());
+    let level = inherited.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) + 1;
+    (format!("PWD={cwd}"), format!("SHLVL={level}"))
+}
+
 #[test]
 fn bare_set_lists_positionals_and_variables() {
     let (out, err, code) = run("FOO=bar; set -- one two; set");
@@ -62,33 +78,55 @@ fn set_lists_variables_in_sorted_order() {
     // (bash 5.3.9 lists only variables and functions, no positionals at all —
     // accepted divergence).
     // IFS's default value is " \t\n", so its line is followed by a blank one.
-    // The other startup seed, `OPTIND=1`, is listed too (task #589).
+    // The other startup seed, `OPTIND=1`, is listed too (task #589), and so are
+    // the two names the shell maintains (task #656) — bash lists both as well,
+    // in these same sorted places.
+    let (pwd, shlvl) = seed_rows();
     assert_eq!(
         out.lines().collect::<Vec<_>>(),
         [
-            "ALPHA=2", "IFS= \t", "", "MID=9", "OPTIND=1", "ZED=1", "_=MID=9"
+            "ALPHA=2",
+            "IFS= \t",
+            "",
+            "MID=9",
+            "OPTIND=1",
+            pwd.as_str(),
+            shlvl.as_str(),
+            "ZED=1",
+            "_=MID=9"
         ]
     );
 }
 
 #[test]
 fn set_lists_ifs_exactly_once() {
+    let (pwd, shlvl) = seed_rows();
     let (out, err, code) = run("set");
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out.lines().collect::<Vec<_>>(), ["IFS= \t", "", "OPTIND=1"]);
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        ["IFS= \t", "", "OPTIND=1", pwd.as_str(), shlvl.as_str()]
+    );
     // IFS already assigned: still listed exactly once.
     let (out, err, code) = run("IFS=z; set");
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out.lines().collect::<Vec<_>>(), ["IFS=z", "OPTIND=1", "_="]);
+    assert_eq!(
+        out.lines().collect::<Vec<_>>(),
+        ["IFS=z", "OPTIND=1", pwd.as_str(), shlvl.as_str(), "_="]
+    );
     // Unbound: listed **zero** times. The startup seed made the general store
     // path the whole listing, so the unbound state lists nothing (task #511) —
     // bash 5.3.9 measures the same (measured 2026-11-12 on this branch:
     // `env -u IFS bash -c 'unset IFS; set'` prints no `IFS=` row and the `_`
-    // row `_=IFS`, the tracker left by the `unset` command).
+    // row `_=IFS`, the tracker left by the `unset` command). What is left to
+    // list is the `OPTIND` seed, the two maintained names, then the tracker row.
     let (out, err, code) = run("unset IFS; set");
     assert_eq!(code, 0, "stderr={err:?}");
-    // Only the `OPTIND` seed is left to list, then the tracker row `unset` left.
-    assert_eq!(out, "OPTIND=1\n_=IFS\n", "bash measures the same");
+    assert_eq!(
+        out,
+        format!("OPTIND=1\n{pwd}\n{shlvl}\n_=IFS\n"),
+        "bash measures the same"
+    );
     assert!(
         !out.lines().any(|l| l.starts_with("IFS=")),
         "stdout={out:?}"

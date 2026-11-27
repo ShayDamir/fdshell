@@ -115,7 +115,10 @@ fn scratch(tag: &str) -> Scratch {
 /// The seed's answer for a directory: `getcwd` is the printed, physical path, so a
 /// scratch dir reached through a symlink is pinned by its canonical name.
 fn printed(dir: &Path) -> String {
-    std::fs::canonicalize(dir).unwrap().to_string_lossy().into_owned()
+    std::fs::canonicalize(dir)
+        .unwrap()
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// `fdshell -c` in `dir`, with the control set applied first and `rows` on top of
@@ -157,13 +160,25 @@ fn the_startup_seed_answers_getcwd_and_one() {
 
     let (out, err, code) = run(&dir, &[], r#"builtin echo "[${PWD}][${SHLVL}]""#);
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, format!("[{}][1]\n", printed(&dir)), "bash measures the same");
+    assert_eq!(
+        out,
+        format!("[{}][1]\n", printed(&dir)),
+        "bash measures the same"
+    );
 
     // An inherited `SHLVL` row is the seed's only data: `parsed + 1`, and nothing
     // else ever moves it.
-    let (out, err, code) = run(&dir, &[("SHLVL", "5")], r#"builtin echo "[${PWD}][${SHLVL}]""#);
+    let (out, err, code) = run(
+        &dir,
+        &[("SHLVL", "5")],
+        r#"builtin echo "[${PWD}][${SHLVL}]""#,
+    );
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, format!("[{}][6]\n", printed(&dir)), "bash measures the same");
+    assert_eq!(
+        out,
+        format!("[{}][6]\n", printed(&dir)),
+        "bash measures the same"
+    );
 
     // A bogus inherited row is overwritten; bash validates the row it inherited and
     // falls back to `getcwd`, so the two land on the same bytes here.
@@ -173,7 +188,11 @@ fn the_startup_seed_answers_getcwd_and_one() {
         r#"builtin echo "[${PWD}][${SHLVL}]""#,
     );
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, format!("[{}][1]\n", printed(&dir)), "bash measures the same");
+    assert_eq!(
+        out,
+        format!("[{}][1]\n", printed(&dir)),
+        "bash measures the same"
+    );
 }
 
 /// An inherited `PWD` that names the cwd through a **symlink** hop: bash keeps the
@@ -188,7 +207,11 @@ fn an_inherited_logical_path_is_a_pinned_divergence() {
     std::os::unix::fs::symlink("d", dir.join("link")).unwrap();
     let logical = dir.join("link");
 
-    let (out, err, code) = run(&dir.join("d"), &[("PWD", logical.to_str().unwrap())], r#"builtin echo "[${PWD}]""#);
+    let (out, err, code) = run(
+        &dir.join("d"),
+        &[("PWD", logical.to_str().unwrap())],
+        r#"builtin echo "[${PWD}]""#,
+    );
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         out,
@@ -213,7 +236,7 @@ fn a_cd_rewrites_the_printed_path_and_the_child_row() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         child_row(&out, "PWD").as_deref(),
-        Some(sub.as_str()),
+        Some(format!("PWD={sub}").as_str()),
         "the child row after the `cd`; bash has it too"
     );
     assert_eq!(
@@ -249,7 +272,7 @@ fn unset_pwd_leaves_nothing_and_a_cd_brings_it_back() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         child_row(&out, "PWD").as_deref(),
-        Some(sub.as_str()),
+        Some(format!("PWD={sub}").as_str()),
         "fdshell writes both rows; bash's child row stays gone (measured)"
     );
 }
@@ -279,7 +302,10 @@ fn nounset_reports_both_names_after_an_unset() {
         let script = format!("set -u; unset {name}; builtin echo \"[${{{name}}}]\"");
         let (out, err, code) = run(&dir, &[], &script);
         assert_eq!(code, 1, "fdshell's rc; bash answers 127: {err:?}");
-        assert!(err.contains(name) && err.contains("unbound"), "stderr={err:?}");
+        assert!(
+            err.contains(name) && err.contains("unbound"),
+            "stderr={err:?}"
+        );
         assert_eq!(out, "", "nothing is printed: {out:?}");
     }
 }
@@ -371,7 +397,11 @@ fn an_allowlist_keeps_only_the_namespace_it_names() {
         Some(format!("STARSHIP_SESSION_KEY={SESSION_KEY}").as_str())
     );
     for name in ["PWD", "SHLVL", "TERM", "HOME"] {
-        assert_eq!(child_row(&out, name), None, "{name} is not in the namespace");
+        assert_eq!(
+            child_row(&out, name),
+            None,
+            "{name} is not in the namespace"
+        );
     }
 }
 
@@ -382,7 +412,11 @@ fn an_allowlist_keeps_only_the_namespace_it_names() {
 #[test]
 fn the_filter_is_per_name_so_term_dumb_arrives_untouched() {
     let dir = scratch("dumb");
-    let rows = [("SHLVL", "5"), ("TERM", "dumb"), ("HOME", "/somewhere/home")];
+    let rows = [
+        ("SHLVL", "5"),
+        ("TERM", "dumb"),
+        ("HOME", "/somewhere/home"),
+    ];
     let (out, err, code) = run(&dir, &rows, "envfilter --deny PWD; env_print");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
@@ -491,7 +525,10 @@ fn a_nested_shell_adds_one_and_a_command_substitution_does_not() {
     let (out, code, alive) = run_tty("5", &input);
     assert!(!alive, "the row's own `exit` decided it: {out:?}");
     assert_eq!(code, Some(0), "stdout: {out:?}");
-    assert!(out.contains("self=[6]"), "the session's own answer: {out:?}");
+    assert!(
+        out.contains("self=[6]"),
+        "the session's own answer: {out:?}"
+    );
     assert!(out.contains("sub=[6]"), "unchanged for the fork: {out:?}");
     assert!(out.contains("nested=[7]"), "the child's own seed: {out:?}");
 }
