@@ -2308,9 +2308,41 @@ the same rule, report and keep prompting.
 
 The cost is one **fork per prompt drawn** for every `$( … )` or backtick in a
 prompt — arithmetic and parameters stay in-process — so a prompt with a command
-substitution forks each time it is drawn. Keeping those resident is epic #199's
-question; epic #198's width math reads the **expanded** record, since the bytes
-drawn are the expanded ones.
+substitution forks each time it is drawn. Measured on this host 2026-11-27 (32
+cores, load 8–18 during the session): an in-process expansion — a parameter plus
+arithmetic — is **on the floor**, a prompt that forks costs **≈0.85 ms per
+prompt** and **≈1.8 ms** once a run is long enough for the harness to stop
+dominating it (1000–2000 prompts), and that is the fork **with the capture
+path**; execing a real program on top of the fork adds nothing measurable. A
+pre-prompt hook that runs a **builtin** is on the floor, the same hook running an
+external command — a fork and an exec with no capture — costs **≈0.3 ms** at 201
+prompts (**≈1.2 ms** at 2000), and the duration name's two clock reads are on the
+floor, exactly as its section says. Only the delta between two harness runs is
+pinnable — medians over 13 runs of 201 prompts through a pty harness, spreads in
+task #657's attachments, and the harness's own fixed cost is ~99% of a 201-prompt
+absolute; see LESSONS: "A test that measures wall-clock under load cannot pin the number"
+Keeping those resident is epic #199's question; epic #198's width math reads the
+**expanded** record, since the bytes drawn are the expanded ones.
+
+That question is answered **defer**, on criteria fixed before measuring: implement
+now only if the fork dominates what a real decorator pays per prompt, and it does
+not. A decorator that reads its config and scans the path on every call costs
+**≈22 ms per prompt** on this host, of which the fork-and-capture number above
+(~1.8 ms) is ~8% and its per-call config read ~3% — the sensitivity of the
+single-call floor to a default-sized config — so the resident shape saves the
+small part and pays only for a decorator that **caches state**, a different claim,
+one epic #200's fd contract would have to carry. The protocol itself is cheap: one
+`sendmsg` + `recvmsg` round trip measured **≈55 µs**, ~30× under the fork, and the
+`SCM_RIGHTS` fd attached to it is free within the spread. What the numbers add is
+the caveat: the readiness convention runs every ready arm in a **forked child**
+(≈330 µs per round trip, 6× the syscall pair), so only a server that blocks in
+`recvmsg` keeps the win. A daemon's costs are not per-prompt ones — lifecycle (a
+dead daemon answers *nothing*, where a killed fork keeps the bytes it printed), a
+protocol spec that does not exist yet while the primitives do, and the
+EOF-completion rule below, since a resident server is by definition a holder that
+never closes and prompt completion then leans on the task that owns making that
+stall cheap. The init script (epic #201 / #635) runs either way, and what would
+flip this record is a decorator that caches.
 
 fdshell's accepted divergences from bash for this layer, all owned by task #623,
 each pinned by the row named after it: the identity escapes `\s`, `\v`, `\V` and the

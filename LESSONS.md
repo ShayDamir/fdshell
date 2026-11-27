@@ -11361,6 +11361,18 @@ file is trusted.
   pins the `0` answer itself); the window rows are
   `safe/fdshell/tests/cmd_duration.rs`.
 
+- A measurement record pins the way a test does: **a delta between two harness runs**,
+  medians over runs with the spread, on a named machine, date and harness size
+  (task #657). The mechanism is the harness's own fixed cost — pty
+  setup plus process startup, ≈270 ms per run here — sitting *above* the quantity
+  being recorded (≈4–15 µs per prompt), so a 201-prompt absolute is ~99% harness and
+  only a difference of two runs on the same harness cancels it. The difference is
+  not scale-free either: the fork-per-prompt cost measured ≈0.85 ms at 201 prompts is
+  ≈1.8 ms at 1000–2000, so the record states its harness size or the number cannot
+  be re-read. Pins: the measured-cost paragraph under the prompt section in
+  `README.md` (measured on this host 2026-11-27), with the per-run tables in task
+  #657's attachments; the reproduced blocks are the proof, not any single run.
+
 
 ## A separator the splitter erases: the parse layer never sees a line-leading `;`
 
