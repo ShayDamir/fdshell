@@ -285,3 +285,15 @@ fn a_supplementary_codepoint_counts_as_one() {
     // README divergence; the full UAX#29 clustering stays the epic's.
     assert_eq!(run(&[vis(b"a\xf0\x9f\x98\x80b")]), 3);
 }
+
+#[test]
+fn the_ascii_lead_has_its_own_decode_answer() {
+    // Rule 2's probe of the helper, not of the consumer: `ascii_baseline` pins
+    // the width the walk reports (one column), and that number is shared with
+    // the byte fallback — which is why an old registry entry called the arm
+    // equivalent. The helper's own answer for an ASCII lead is the pair
+    // `(1 step, 1 column)`; deleting the arm answers `None`, and the band's top
+    // edge `0x7F` is the same shape.
+    assert_eq!(super::codepoint(b"A", 0), Some((1, 1)));
+    assert_eq!(super::codepoint(b"\x7f", 0), Some((1, 1)));
+}
