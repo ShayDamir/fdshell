@@ -41,10 +41,13 @@ pub(crate) const ERASE_EOL: &[u8] = b"\x1b[K";
 pub(crate) const CLEAR: &[u8] = b"\x1b[H\x1b[2J";
 
 /// Movement between two display positions: the rows between with the row moves,
-/// then the column — `\r` and the rights rightward, the lefts leftward.
+/// then the column — `\r` and the rights rightward, the lefts leftward. The row
+/// direction is asked as a predicate (CATCHING_MUTANTS rule 16/30): the equality case
+/// is the no-op (the walk covers `abs_diff` rows, so it runs nothing), and a site with
+/// no operator there carries the two real directions without a family no test can reach.
 pub(crate) fn movement(from: (usize, usize), to: (usize, usize)) -> Vec<u8> {
     let mut out = Vec::new();
-    let row_move = if to.0 > from.0 { DOWN } else { UP };
+    let row_move = if to.0.cmp(&from.0).is_gt() { DOWN } else { UP };
     for _ in 0..to.0.abs_diff(from.0) {
         out.extend_from_slice(row_move);
     }

@@ -82,10 +82,12 @@ pub(crate) enum Action {
 
 /// The binding of one key, for the keys task #642 names (Ctrl+A is the start of the
 /// line and Ctrl+E its end, as readline binds them; Ctrl+B/F are the single-step
-/// moves).
+/// moves). The decoder's codepoint and byte-fallback keys need no arm: the default is
+/// insert, so the catch-all below is their rule, and an arm that restates it is a
+/// duplicate (CATCHING_MUTANTS rule 6/11) — the arms that are NOT the default are the
+/// ones that belong here.
 pub(crate) fn action_for(key: Key) -> Action {
     match key {
-        Key::Char(_) | Key::Byte(_) => Action::Insert,
         Key::Control(0x08) | Key::Control(0x7f) => Action::Rubout,
         Key::Control(0x01) | Key::Home => Action::Home,
         Key::Control(0x05) | Key::End => Action::End,
