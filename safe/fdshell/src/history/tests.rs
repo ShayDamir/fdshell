@@ -157,6 +157,31 @@ fn an_assignment_trims_the_list_that_is_already_there() {
     );
 }
 
+/// The same boundary rule on the **record** path (the row above pins only the setter's
+/// sync): a list already at its bound, the read's count set to what the startup read put
+/// in, and a `record` that **trims**. One of the read's entries goes out with the trim, so
+/// the boundary moves down by exactly one; a spelling that keeps `before` at the pre-append
+/// length leaves it where it was.
+#[test]
+fn a_record_that_trims_moves_the_boundary_by_the_entry_it_dropped() {
+    let cell = fresh();
+    assign(&cell, c"HISTSIZE", c"2");
+    for line in ["one", "two"] {
+        record(&cell, &input(line));
+    }
+    cell.borrow_mut().unwrap().history_read = 2;
+    record(&cell, &input("three"));
+    assert_eq!(
+        bytes_of(&snapshot(&cell)),
+        vec![b"two".to_vec(), b"three".to_vec()]
+    );
+    assert_eq!(
+        cell.borrow().unwrap().history_read,
+        1,
+        "the trim dropped one of the read's two entries, so one survives"
+    );
+}
+
 /// An **interactive** state: the module records only for a shell whose stdin is a terminal
 /// (measured, bash records nothing for a piped run), so the rows below have to look like one.
 fn fresh() -> ForkCell<ShellState> {
