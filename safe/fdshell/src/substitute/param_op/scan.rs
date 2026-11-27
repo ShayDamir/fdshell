@@ -92,3 +92,6 @@ fn past_subscript(bytes: &[u8], open: usize) -> Option<usize> {
     let depth = inner.iter().position(|&b| b == b']')?;
     Some(open + 1 + depth + 1)
 }
+
+#[cfg(test)]
+mod tests;
