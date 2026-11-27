@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C readme_example -- -E 'test(/^intercept::become_cmd::/) | binary(readme_example)'
 use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
@@ -13,12 +14,17 @@ pub(crate) fn run_become(
     run_replace(line, cmdline, "become", cell)
 }
 
+/// `exec` with no operands is POSIX's command-omitted rule, with or without
+/// redirections: the redirections apply to the shell's own fds, the status is
+/// set to `0`, and the shell continues (bash measures `exec; echo rc=$?` as
+/// `rc=0` and runs the rest of the script). `become` is fdshell's own verb,
+/// with no POSIX counterpart, and keeps its missing-argument error.
 pub(crate) fn run_exec(
     line: &[u8],
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
-    if cmdline.args.is_empty() && !cmdline.redirects.is_empty() {
+    if cmdline.args.is_empty() {
         super::validation::check_captures_not_supported(line, "exec", &cmdline.captures)?;
         apply_redirects(cmdline, cell)?;
         let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
@@ -28,7 +34,7 @@ pub(crate) fn run_exec(
     run_replace(line, cmdline, "exec", cell)
 }
 
-/// `exec` with redirections and no command: apply them to the shell's own fds.
+/// `exec`'s redirections, applied to the shell's own fds; a no-op for an empty list.
 fn apply_redirects(
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,

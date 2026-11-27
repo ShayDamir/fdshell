@@ -260,11 +260,54 @@ fn become_external_echo() {
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "hello");
 }
 
+/// The control row for `exec` with no operands: `become` is fdshell's own verb,
+/// it has no POSIX counterpart, and it keeps its missing-argument error. The
+/// split with `exec_no_operands_is_a_no_op_at_status_zero` below is deliberate.
 #[test]
 fn become_no_args() {
     let dir = tmpdir();
     let output = run_c("become", &dir);
     assert!(!output.status.success(), "become with no args should fail");
+}
+
+/// POSIX's command-omitted rule for `exec` (not a README example; bash measured
+/// `rc=0`, rc 0): with no operands there is no command to run, so the status is
+/// **0**, nothing is reported, and the script continues.
+#[test]
+fn exec_no_operands_is_a_no_op_at_status_zero() {
+    let dir = tmpdir();
+    let output = run_c("exec; echo rc=$?", &dir);
+    assert_ok(&output, "exec_no_operands_is_a_no_op_at_status_zero");
+    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "rc=0\n");
+    assert_eq!(str::from_utf8(&output.stderr).unwrap(), "");
+}
+
+/// The row that pins the *body* of the no-operand `exec`: it **sets** the status
+/// to 0 even behind a failing command (bash measured `rc=0`, rc 0).
+#[test]
+fn exec_no_operands_sets_the_status_to_zero_after_a_failure() {
+    let dir = tmpdir();
+    let output = run_c("false; exec; echo rc=$?", &dir);
+    assert_ok(
+        &output,
+        "exec_no_operands_sets_the_status_to_zero_after_a_failure",
+    );
+    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "rc=0\n");
+}
+
+/// And the shell is not left: bash measured both lines and rc 0.
+#[test]
+fn exec_no_operands_lets_the_shell_continue() {
+    let dir = tmpdir();
+    let output = run_c("exec; echo rc=$?; echo more", &dir);
+    assert_ok(&output, "exec_no_operands_lets_the_shell_continue");
+    assert_eq!(
+        str::from_utf8(&output.stdout)
+            .unwrap()
+            .lines()
+            .collect::<Vec<_>>(),
+        ["rc=0", "more"]
+    );
 }
 
 #[test]
