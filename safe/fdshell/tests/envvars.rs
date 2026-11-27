@@ -1,0 +1,497 @@
+#![allow(clippy::unwrap_used)]
+
+//! `PWD` and `SHLVL`: the two names the shell maintains and exports for a
+//! decorator's init script, at the two sites that write them — the startup seed
+//! (`state/setters.rs::insert_cwd`) and the post-`cd` refresh (`cd.rs`) — plus the
+//! per-name `envfilter` that ships them. Every row **sets or removes** `PWD`,
+//! `SHLVL`, `TERM`, `HOME` and the `STARSHIP_*` names, so nothing is inherited from
+//! the harness, and the child rows come from the `env_print` helper.
+//!
+//! `SHLVL` — the startup rule is `parsed + 1`, the parse strict base-10 decimal;
+//! every row measured on bash 5.3.9 on this box (2026-11-27):
+//!
+//! ```text
+//!                                             bash own | bash child row | fdshell
+//! absent                                            1  |  1             | 1 ✓
+//! 1 / 5 / 99 / 0                                2/6/100/1|  same         | 2/6/100/1 ✓
+//! 010                                                11 |  11            | 11 ✓ (decimal)
+//! abc / 3abc / 0x10 / empty                        1 |  1               | 1 ✓
+//! 2147483647                                       0 |  0               | 2147483648 (divergence)
+//! -2 (and -1, -5)                                  0 |  0               | 1 (divergence)
+//! " 3" / "3 " / +3                                 4 |  4               | 1 (divergence)
+//! a $( … ) child of a SHLVL=5 shell                6 |  —               | 6 ✓
+//! a nested shell from a SHLVL=5 shell              6 |  —               | 7 (divergence)
+//! an interactive shell with no row, then a nested  1 → 2               | 1 → 2 ✓
+//! unset SHLVL, then a child         name unset, no row | name unset, no row | ✓
+//! ```
+//!
+//! `PWD` — the value is the **printed** path (`getcwd`), never the provenance
+//! `Origin`; the prompt's `\w` keeps its own source (task #619's pins):
+//!
+//! ```text
+//!                                                                     bash   fdshell
+//! $PWD, no inherited row (the seed)                                   getcwd | getcwd ✓
+//! $PWD, inherited row naming the cwd                                  kept   | getcwd ✓ (same bytes)
+//! $PWD, inherited row = a logical path through a symlink hop          kept   | getcwd (divergence)
+//! $PWD, inherited row bogus (/nonexistent)                            getcwd | getcwd ✓
+//! $PWD after cd sub                                                   physical+/sub | same ✓
+//! the child's PWD= row after that cd                                  present | present ✓
+//! unset PWD → $PWD / child row                                        empty, none | empty, none ✓
+//! unset PWD + cd sub → $PWD / child row                          recomputed, none | recomputed, present (divergence)
+//! export PWD of a name with no inherited row → child row              <cwd>  | <cwd> ✓
+//! set -u after unset PWD / unset SHLVL                        reported, rc 127 | reported, rc 1
+//! ```
+
+use std::io::{Read, Write};
+use std::os::unix::io::AsRawFd;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::str;
+use std::time::{Duration, Instant};
+
+use sys::poll::{POLLIN, PollFd, poll};
+
+const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
+const HELPER: &str = env!("ENV_PRINT_PATH");
+
+/// The names every row states for itself, so no expectation depends on the
+/// harness's environment (the `tests/ifs_startup.rs` shape). A `"\0"` value
+/// **removes** the name.
+const CONTROL: [(&str, &str); 6] = [
+    ("PWD", "\0"),
+    ("SHLVL", "\0"),
+    ("TERM", "\0"),
+    ("HOME", "\0"),
+    ("STARSHIP_SHELL", "\0"),
+    ("STARSHIP_SESSION_KEY", "\0"),
+];
+
+/// The decorator's own namespace, spelled by the rows that pin it.
+const SHELL_NAME: &str = "ship";
+const SESSION_KEY: &str = "key";
+
+/// The test's helper dir first, then the ambient `PATH` (NixOS has no `/usr/bin`),
+/// so the child-side `env_print` resolves (the `tests/cd_expand.rs` shape).
+fn test_path() -> String {
+    let path_dir = HELPER
+        .rsplit_once('/')
+        .map(|(d, _)| d)
+        .unwrap_or("/usr/bin");
+    let ambient = std::env::var("PATH").unwrap_or_default();
+    format!("{path_dir}:{ambient}")
+}
+
+static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A per-test scratch dir (pid + counter), removed on drop — pids are recycled, and
+/// a dir that outlives its process is a later run's inherited dir (LESSONS, task
+/// #255; sweep task #342). Removal is `.ok()`-tolerant, so teardown never panics.
+struct Scratch(std::path::PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+fn scratch(tag: &str) -> Scratch {
+    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "fdshell-envvars-{tag}-{}-{}",
+        std::process::id(),
+        c
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    Scratch(dir)
+}
+
+/// The seed's answer for a directory: `getcwd` is the printed, physical path, so a
+/// scratch dir reached through a symlink is pinned by its canonical name.
+fn printed(dir: &Path) -> String {
+    std::fs::canonicalize(dir).unwrap().to_string_lossy().into_owned()
+}
+
+/// `fdshell -c` in `dir`, with the control set applied first and `rows` on top of
+/// it, so every row states every name it pins.
+fn run(dir: &Path, rows: &[(&str, &str)], script: &str) -> (String, String, i32) {
+    let mut cmd = Command::new(BIN);
+    cmd.args(["-c", script])
+        .env("PATH", test_path())
+        .current_dir(dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (key, value) in CONTROL.iter().chain(rows.iter()) {
+        if *value == "\0" {
+            cmd.env_remove(key);
+        } else {
+            cmd.env(key, value);
+        }
+    }
+    let output = cmd.output().unwrap();
+    (
+        str::from_utf8(&output.stdout).unwrap().to_string(),
+        str::from_utf8(&output.stderr).unwrap().to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
+/// One row of a child environment, as the `env_print` helper printed it.
+fn child_row(out: &str, name: &str) -> Option<String> {
+    out.lines()
+        .find(|line| line.split_once('=').is_some_and(|(key, _)| key == name))
+        .map(str::to_string)
+}
+
+/// The startup seed, both names, with and without an inherited row — the rows bash
+/// measures identically, and the parse divergence in `SHLVL`'s table.
+#[test]
+fn the_startup_seed_answers_getcwd_and_one() {
+    let dir = scratch("seed");
+
+    let (out, err, code) = run(&dir, &[], r#"builtin echo "[${PWD}][${SHLVL}]""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, format!("[{}][1]\n", printed(&dir)), "bash measures the same");
+
+    // An inherited `SHLVL` row is the seed's only data: `parsed + 1`, and nothing
+    // else ever moves it.
+    let (out, err, code) = run(&dir, &[("SHLVL", "5")], r#"builtin echo "[${PWD}][${SHLVL}]""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, format!("[{}][6]\n", printed(&dir)), "bash measures the same");
+
+    // A bogus inherited row is overwritten; bash validates the row it inherited and
+    // falls back to `getcwd`, so the two land on the same bytes here.
+    let (out, err, code) = run(
+        &dir,
+        &[("PWD", "/nonexistent")],
+        r#"builtin echo "[${PWD}][${SHLVL}]""#,
+    );
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, format!("[{}][1]\n", printed(&dir)), "bash measures the same");
+}
+
+/// An inherited `PWD` that names the cwd through a **symlink** hop: bash keeps the
+/// logical value it was given, and fdshell answers `getcwd` — the shell's documented
+/// single source for the cwd's path (LESSONS: "The cwd's printable path is `getcwd`,
+/// not its `Origin`"). The pinned divergence of the plan's `PWD` table; `cd`'s
+/// `O_NOFOLLOW` open means fdshell never takes such a hop itself.
+#[test]
+fn an_inherited_logical_path_is_a_pinned_divergence() {
+    let dir = scratch("logical");
+    std::fs::create_dir(dir.join("d")).unwrap();
+    std::os::unix::fs::symlink("d", dir.join("link")).unwrap();
+    let logical = dir.join("link");
+
+    let (out, err, code) = run(&dir.join("d"), &[("PWD", logical.to_str().unwrap())], r#"builtin echo "[${PWD}]""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out,
+        format!("[{}]\n", printed(&dir.join("d"))),
+        "bash keeps the logical `{logical:?}` here (measured)"
+    );
+}
+
+/// `cd` recomputes the printed path, and the child's row follows it (bash's rows
+/// measured identically). `OLDPWD` is another task's name, so only `PWD` is pinned.
+#[test]
+fn a_cd_rewrites_the_printed_path_and_the_child_row() {
+    let dir = scratch("cd");
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    let sub = format!("{}/sub", printed(&dir));
+
+    let (out, err, code) = run(&dir, &[], r#"cd sub; builtin echo "[${PWD}]""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, format!("[{sub}]\n"), "bash measures the same");
+
+    let (out, err, code) = run(&dir, &[("SHLVL", "5")], "cd sub; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "PWD").as_deref(),
+        Some(sub.as_str()),
+        "the child row after the `cd`; bash has it too"
+    );
+    assert_eq!(
+        child_row(&out, "SHLVL").as_deref(),
+        Some("SHLVL=6"),
+        "the seed's number is what a child gets, in bash too"
+    );
+}
+
+/// `unset` takes both rows at once, so the name reads empty and the child row is
+/// gone — bash's answer too. After a `cd` both shells revalue the name; bash stops
+/// exporting it and fdshell writes both rows again (the `winsize.rs` shape), and that
+/// is the pinned divergence of the plan's table.
+#[test]
+fn unset_pwd_leaves_nothing_and_a_cd_brings_it_back() {
+    let dir = scratch("unset");
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    let sub = format!("{}/sub", printed(&dir));
+
+    let (out, err, code) = run(&dir, &[], r#"unset PWD; builtin echo "[${PWD}]""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[]\n", "bash measures the same");
+
+    let (out, err, code) = run(&dir, &[], "unset PWD; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(child_row(&out, "PWD"), None, "no row in either shell");
+
+    let (out, err, code) = run(&dir, &[], r#"unset PWD; cd sub; builtin echo "[${PWD}]""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, format!("[{sub}]\n"), "bash revalues the name too");
+
+    let (out, err, code) = run(&dir, &[], "unset PWD; cd sub; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "PWD").as_deref(),
+        Some(sub.as_str()),
+        "fdshell writes both rows; bash's child row stays gone (measured)"
+    );
+}
+
+/// `export PWD` of a name the row never set: bash's own startup seed has already
+/// bound it to `getcwd`, and so has fdshell's — so the child row is the seed's answer
+/// in both shells, and the existing `mark_exported` rule is what ships it.
+#[test]
+fn export_pwd_of_a_name_with_no_row_ships_the_seeds_answer() {
+    let dir = scratch("export");
+    let (out, err, code) = run(&dir, &[], "export PWD; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "PWD").as_deref(),
+        Some(format!("PWD={}", printed(&dir)).as_str()),
+        "bash measures the same bytes"
+    );
+}
+
+/// `set -u` reports both names once they are unset — the existing nounset rule, and
+/// fdshell's own rc 1 where bash's `-c` mode exits 127 (the rc-1-vs-2 family). One
+/// row so the divergence table is complete.
+#[test]
+fn nounset_reports_both_names_after_an_unset() {
+    for name in ["PWD", "SHLVL"] {
+        let dir = scratch("nounset");
+        let script = format!("set -u; unset {name}; builtin echo \"[${{{name}}}]\"");
+        let (out, err, code) = run(&dir, &[], &script);
+        assert_eq!(code, 1, "fdshell's rc; bash answers 127: {err:?}");
+        assert!(err.contains(name) && err.contains("unbound"), "stderr={err:?}");
+        assert_eq!(out, "", "nothing is printed: {out:?}");
+    }
+}
+
+/// No rules, so every name a decorator reads reaches the child: the two the shell
+/// maintains, plus `TERM`, `HOME` and the decorator's own namespace. The values are
+/// the row's own, so the rows pin the export path, not the harness.
+#[test]
+fn every_decorator_name_reaches_the_child() {
+    let dir = scratch("filter");
+    let rows = [
+        ("SHLVL", "5"),
+        ("TERM", "xterm"),
+        ("HOME", "/somewhere/home"),
+        ("STARSHIP_SHELL", SHELL_NAME),
+        ("STARSHIP_SESSION_KEY", SESSION_KEY),
+    ];
+    let (out, err, code) = run(&dir, &rows, "env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "PWD").as_deref(),
+        Some(format!("PWD={}", printed(&dir)).as_str())
+    );
+    assert_eq!(child_row(&out, "SHLVL").as_deref(), Some("SHLVL=6"));
+    assert_eq!(child_row(&out, "TERM").as_deref(), Some("TERM=xterm"));
+    assert_eq!(
+        child_row(&out, "HOME").as_deref(),
+        Some("HOME=/somewhere/home")
+    );
+    assert_eq!(
+        child_row(&out, "STARSHIP_SHELL").as_deref(),
+        Some(format!("STARSHIP_SHELL={SHELL_NAME}").as_str())
+    );
+    assert_eq!(
+        child_row(&out, "STARSHIP_SESSION_KEY").as_deref(),
+        Some(format!("STARSHIP_SESSION_KEY={SESSION_KEY}").as_str())
+    );
+}
+
+/// The filter is per name: denying `PWD` drops that row alone, and the names the
+/// decorator needs stay — the `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`
+/// precedent.
+#[test]
+fn a_denied_name_is_the_only_one_that_goes() {
+    let dir = scratch("deny");
+    let rows = [
+        ("SHLVL", "5"),
+        ("TERM", "xterm"),
+        ("HOME", "/somewhere/home"),
+        ("STARSHIP_SHELL", SHELL_NAME),
+        ("STARSHIP_SESSION_KEY", SESSION_KEY),
+    ];
+    let (out, err, code) = run(&dir, &rows, "envfilter --deny PWD; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(child_row(&out, "PWD"), None, "the denied name alone");
+    assert_eq!(child_row(&out, "SHLVL").as_deref(), Some("SHLVL=6"));
+    assert_eq!(child_row(&out, "TERM").as_deref(), Some("TERM=xterm"));
+    assert_eq!(
+        child_row(&out, "HOME").as_deref(),
+        Some("HOME=/somewhere/home")
+    );
+    assert_eq!(
+        child_row(&out, "STARSHIP_SHELL").as_deref(),
+        Some(format!("STARSHIP_SHELL={SHELL_NAME}").as_str())
+    );
+}
+
+/// An allowlist of the decorator's namespace leaves every other name out — including
+/// the two the shell maintains — because the filter decides per name
+/// (`safe/fdshell/src/envfilter.rs`).
+#[test]
+fn an_allowlist_keeps_only_the_namespace_it_names() {
+    let dir = scratch("allow");
+    let rows = [
+        ("SHLVL", "5"),
+        ("TERM", "xterm"),
+        ("HOME", "/somewhere/home"),
+        ("STARSHIP_SHELL", SHELL_NAME),
+        ("STARSHIP_SESSION_KEY", SESSION_KEY),
+    ];
+    let (out, err, code) = run(&dir, &rows, "envfilter --allow 'STARSHIP_*'; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "STARSHIP_SHELL").as_deref(),
+        Some(format!("STARSHIP_SHELL={SHELL_NAME}").as_str())
+    );
+    assert_eq!(
+        child_row(&out, "STARSHIP_SESSION_KEY").as_deref(),
+        Some(format!("STARSHIP_SESSION_KEY={SESSION_KEY}").as_str())
+    );
+    for name in ["PWD", "SHLVL", "TERM", "HOME"] {
+        assert_eq!(child_row(&out, name), None, "{name} is not in the namespace");
+    }
+}
+
+/// The `TERM=dumb` rule is the **decorator's** rule, not the shell's (starship's
+/// `get_prompt` checks it and prints `Starship disabled due to TERM=dumb`), and the
+/// shell's part in it is only this: the filter is per **name**, never per value, so
+/// the value arrives untouched.
+#[test]
+fn the_filter_is_per_name_so_term_dumb_arrives_untouched() {
+    let dir = scratch("dumb");
+    let rows = [("SHLVL", "5"), ("TERM", "dumb"), ("HOME", "/somewhere/home")];
+    let (out, err, code) = run(&dir, &rows, "envfilter --deny PWD; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "TERM").as_deref(),
+        Some("TERM=dumb"),
+        "the value is nobody's business but the decorator's"
+    );
+}
+
+// The nested-shell row, under the pty — the repo's own shape (a copy per test file:
+// `tests/history.rs`, `tests/repl.rs`, `tests/ignoreeof.rs`).
+
+/// The event loop's bound: strictly under nextest's 10 s slow-timeout, like the other
+/// bounded rows.
+const SETTLE: Duration = Duration::from_secs(5);
+
+/// The `poll` cadence, i.e. how often the loop checks for the event.
+const POLL_STEP_MS: i32 = 50;
+
+/// Bytes one poll-guarded read takes; pty lines are far shorter.
+const CHUNK: usize = 1024;
+
+fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
+    let Some(pipe) = child.stdout.as_mut() else {
+        return;
+    };
+    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
+    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
+        return;
+    }
+    let mut buf = vec![0u8; CHUNK];
+    let read = pipe.read(&mut buf).unwrap();
+    buf.truncate(read);
+    observed.append(&mut buf);
+}
+
+/// The pace before the input lands: wait for the child's first output — the first
+/// prompt — so the bytes the row writes arrive under the mode the row is about. The
+/// wait is the event, never a sleep, and what it reads is kept.
+fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
+    let deadline = Instant::now() + SETTLE;
+    while observed.is_empty() && Instant::now() < deadline {
+        poll_into(child, observed);
+    }
+}
+
+/// The REPL under a pty with `SHLVL` set by the row itself (the `tests/winsize.rs`
+/// shape): write `input`, close the pty's stdin, wait for the child to exit (bounded
+/// by [`SETTLE`]), `kill` it if it is still alive, then drain.
+fn run_tty(shlvl: &str, input: &str) -> (String, Option<i32>, bool) {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .env("SHLVL", shlvl)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    drop(child.stdin.take().unwrap());
+    let deadline = Instant::now() + SETTLE;
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        poll_into(&mut child, &mut observed);
+    }
+    let alive = child.try_wait().unwrap().is_none();
+    if alive {
+        let _ = child.kill();
+    }
+    let output = child.wait_with_output().unwrap();
+    let mut bytes = observed;
+    bytes.extend_from_slice(&output.stdout);
+    (
+        str::from_utf8(&bytes).unwrap().to_string(),
+        output.status.code(),
+        alive,
+    )
+}
+
+/// The nested-shell row, and the pty is what makes it a nested **shell**: the session's
+/// own answer is the seed's (`SHLVL=5` is the row's own cause), a `$( … )` child answers
+/// the **same** number — the seed ran once and the fork only copies the state — and a
+/// nested `fdshell -c` adds one, because the increment is that process's startup rule.
+/// bash 5.3.9 measured on this box: the first two rows the same (`6`, `6`); it answers
+/// `6` for the third as well, since the row it hands a child is the one it inherited
+/// (the shape it does show from a shell with no inherited row is `1 → 2`, the same as
+/// fdshell's). Every row ends by the child exiting; the pty echoes the input, so the
+/// assertions are `contains` only.
+#[test]
+fn a_nested_shell_adds_one_and_a_command_substitution_does_not() {
+    let input = format!(
+        "echo \"self=[${{SHLVL}}]\"\necho \"sub=$(echo \"[${{SHLVL}}]\")\"\n{BIN} -c 'echo \"nested=[${{SHLVL}}]\"'\nexit\n"
+    );
+    let (out, code, alive) = run_tty("5", &input);
+    assert!(!alive, "the row's own `exit` decided it: {out:?}");
+    assert_eq!(code, Some(0), "stdout: {out:?}");
+    assert!(out.contains("self=[6]"), "the session's own answer: {out:?}");
+    assert!(out.contains("sub=[6]"), "unchanged for the fork: {out:?}");
+    assert!(out.contains("nested=[7]"), "the child's own seed: {out:?}");
+}

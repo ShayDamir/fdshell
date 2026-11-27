@@ -25,6 +25,7 @@ mod cond;
 mod debug;
 mod depth;
 mod envfilter;
+mod envvars;
 mod error;
 mod exec;
 mod expand;

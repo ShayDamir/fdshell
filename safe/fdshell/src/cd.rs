@@ -1,5 +1,8 @@
+// mutants: -C --lib -C --test -C cd_expand -- -E 'test(/^cd::/) | binary(cd_expand)'
+
 use error_stack::{Report, ResultExt};
 
+use crate::envvars;
 use crate::error::cd::CdError;
 use crate::state::{FdVar, ShellState};
 use sys::fcntl::{O_DIRECTORY, O_NOFOLLOW};
@@ -40,6 +43,7 @@ pub(crate) fn cd(
     };
     new_fd.fchdir().change_context(CdError::CdPathOpen)?;
     state.move_cwd(new_fd, origin, set_at);
+    envvars::refresh_pwd(state);
     Ok(())
 }
 

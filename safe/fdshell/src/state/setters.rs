@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C times -- -E 'test(/^state::/) | test(/^exec::search::/) | test(/^substitute::pattern::/) | test(/^tests::/) | test(/^child::bind::/) | test(/^intercept::tests::/) | binary(times)'
+// mutants: -C --lib -C --test -C times -C --test -C envvars -- -E 'test(/^state::/) | test(/^exec::search::/) | test(/^substitute::pattern::/) | test(/^tests::/) | test(/^child::bind::/) | test(/^intercept::tests::/) | test(/^envvars::/) | binary(times)'
 
 mod vars;
 
@@ -21,6 +21,11 @@ impl ShellState {
         }
     }
 
+    /// Pin `%CWD` to the startup fd — and with it the two names the shell
+    /// maintains (`crate::envvars`'s seed): `PWD` from `getcwd`, `SHLVL` from the
+    /// inherited row. `main.rs` calls this for every entry path before the mode
+    /// split, so this is the one startup site and the seed rides the fd it already
+    /// pins; busybox mode exits with no shell state and needs no seed.
     pub fn insert_cwd(&mut self, cwd: LocalFd) {
         self.fds.insert(
             c"CWD".into(),
@@ -29,6 +34,7 @@ impl ShellState {
                 trace: Trace::boundary(Origin::Shell),
             },
         );
+        crate::envvars::seed(self);
     }
 
     pub fn set_positional(&mut self, positional: VecDeque<ImportedStr>) {
