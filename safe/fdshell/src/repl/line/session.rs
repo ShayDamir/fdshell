@@ -1,7 +1,7 @@
 // mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
 
-//! The prompt session (task #643): raw mode, the read loop and the poll policy —
-//! three things and nothing else. Raw mode is entered at the start of **one**
+//! The prompt session (task #643): the read loop, the raw-mode pair (`mode`) and the
+//! poll policy — three things and nothing else. Raw mode is entered at the start of **one**
 //! prompt (the termios snapshot is taken once per prompt) and restored at its end,
 //! *before the line is handed to the executor*, and therefore before any child is
 //! exec'd: bash's readline does exactly this, so its raw mode is invisible to the
@@ -48,12 +48,12 @@ mod canonical;
 mod deliver;
 mod eof;
 mod interrupt;
+mod mode;
 mod poll;
 pub(crate) mod seams;
 pub(crate) mod tty;
 
 use alloc::boxed::Box;
-use alloc::slice;
 use alloc::vec::Vec;
 use error_stack::Report;
 
@@ -63,7 +63,7 @@ use crate::repl::line::editor::Editor;
 use crate::repl::line::editor::screen;
 use crate::repl::line::keys::{Decoder, Key};
 use crate::repl::line::session::deliver::Ended;
-use crate::repl::line::session::seams::{Seams, TermiosOp};
+use crate::repl::line::session::seams::Seams;
 
 /// One prompt: raw mode in, the line out. `true` is a line in `buf` — including the empty one the
 /// interrupt hands on (task #645), which is how bash's "abandon the line and re-prompt" reaches the
@@ -126,33 +126,6 @@ impl Run<'_> {
                 return Ok(ended);
             }
         }
-    }
-
-    /// Feed one chunk **one byte at a time**: a feed cut short stays pending, so the
-    /// bytes a line did not take are still bytes for the buffer that will hold them
-    /// (task #630's rule two, and the decoder's pending state across pushes is what
-    /// assembles a sequence split across two reads — task #641 built both halves).
-    fn feed(&mut self, chunk: &[u8]) -> Result<Ended, Report<AppError>> {
-        for (i, byte) in chunk.iter().enumerate() {
-            self.decoder.push(slice::from_ref(byte), &mut self.keys);
-            if let Some(ended) = deliver::deliver(self)?.exit() {
-                (self.seams.put_back)(chunk.split_at(i + 1).1)?;
-                return Ok(ended);
-            }
-        }
-        Ok(Ended::Keep)
-    }
-
-    /// Raw mode in: the snapshot first, then the editor's set on top of it — every
-    /// other bit keeps the value the snapshot found.
-    fn enter(&mut self) -> Result<(), Report<AppError>> {
-        (self.seams.termios)(TermiosOp::Save)?;
-        (self.seams.termios)(TermiosOp::Enter)
-    }
-
-    /// The snapshot written back, on every exit, before the line is handed on.
-    pub(crate) fn restore(&mut self) -> Result<(), Report<AppError>> {
-        (self.seams.termios)(TermiosOp::Restore)
     }
 }
 

@@ -1,8 +1,9 @@
 // mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
 
-//! The editor's side of one prompt (task #643, the plan's §4.2): every key the
-//! decoder decided goes through the editor, and the bytes it produced go to the wire —
-//! the editor owns the echo now, because raw mode took the kernel's. An accept-line
+//! The editor's side of one prompt (task #643, the plan's §4.2): the feed — **one byte
+//! at a time** — and every key the decoder decided goes through the editor, and the
+//! bytes it produced go to the wire — the editor owns the echo now, because raw mode
+//! took the kernel's. An accept-line
 //! emits no bytes of its own (task #642 pinned that), so the newline on the wire is
 //! the **session's** byte: one `\n`, rendered as CRLF by the terminal's `ONLCR`, which
 //! the editor's raw mode deliberately leaves alone — the same bytes the kernel used to
@@ -18,6 +19,8 @@
 //! decides the emptiness and the flag, the session decides the EOF and the interrupt (in
 //! [`crate::repl::line::session::eof`] and [`crate::repl::line::session::interrupt`]). Everything
 //! else the map leaves unbound inserts or does nothing, and the loop keeps sourcing.
+
+use alloc::slice;
 
 use error_stack::Report;
 
@@ -53,6 +56,23 @@ impl Ended {
             Self::Keep => None,
             other => Some(other),
         }
+    }
+}
+
+impl Run<'_> {
+    /// Feed one chunk **one byte at a time**: a feed cut short stays pending, so the
+    /// bytes a line did not take are still bytes for the buffer that will hold them
+    /// (task #630's rule two, and the decoder's pending state across pushes is what
+    /// assembles a sequence split across two reads — task #641 built both halves).
+    pub(crate) fn feed(&mut self, chunk: &[u8]) -> Result<Ended, Report<AppError>> {
+        for (i, byte) in chunk.iter().enumerate() {
+            self.decoder.push(slice::from_ref(byte), &mut self.keys);
+            if let Some(ended) = deliver(self)?.exit() {
+                (self.seams.put_back)(chunk.split_at(i + 1).1)?;
+                return Ok(ended);
+            }
+        }
+        Ok(Ended::Keep)
     }
 }
 
