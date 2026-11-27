@@ -265,12 +265,16 @@ fn colon_and_pattern_operators_keep_their_positional_precedence() {
 
 #[test]
 fn single_char_operators_are_not_pattern_operators() {
-    // Accepted divergence: fdshell implements only the colon-prefixed operators,
-    // so `${v+a#y}` reads the name `v+a` (unset → empty) where bash has the `+`
-    // operator with the word `x#y` (`${v+x#y}` → `x#y`).
+    // The single-char spellings are the word-carrying family's, not the pattern
+    // family's: `${v+a#y}` is the `+` arm with the word `a#y` and `${v=a#b}` the
+    // `=` arm with `a#b`, both measured on bash 5.3.9 — and with `v` set
+    // non-empty the value wins the `=` arm, so it is `[abcabc]` there. The
+    // `${v:v}` row is the lone-`:` case (no operator): bash reads the whole
+    // content as the name `v`, so it answers `abcabc`, and fdshell reads it as
+    // the name `v:v` and answers empty (task #175 owns that).
     assert_eq!(
         strips("v=abcabc", &["${v+a#y}", "${v=a#b}", "${v:v}"]),
-        "[][][]"
+        "[a#y][abcabc][]"
     );
 }
 

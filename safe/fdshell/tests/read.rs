@@ -943,9 +943,10 @@ fn no_names_at_eof_clears_reply() {
 }
 
 /// The same EOF row under `set -u`: bash prints `[]` without an unbound report,
-/// because REPLY was assigned — the row pins the assignment, not the value
-/// (fdshell's `${NAME+word}` is not expanded, LESSONS, so the set-ness marker
-/// cannot be used at this level).
+/// because REPLY was assigned — the row pins the assignment, not the value (the
+/// set-ness marker `${NAME+set}` does work on both spellings now — a set-but-empty
+/// REPLY answers `[set]` in bash and in fdshell — so the row keeps reading `$REPLY`
+/// exactly as bash measures it).
 #[test]
 fn set_u_reports_nothing_for_a_reply_cleared_at_eof() {
     let dir = Scratch::new();

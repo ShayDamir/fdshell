@@ -335,10 +335,11 @@ fn set_u_treats_the_name_as_always_set() {
     }
 }
 
-/// The colon family consults the shared lookup, so it sees the name as set and
-/// answers element 0 — bash's answers, at parity.
+/// The word-carrying family consults the shared lookup, so it sees the name as
+/// set and answers element 0 — bash's answers, at parity, for both spellings of
+/// each arm.
 #[test]
-fn the_colon_family_answers_the_name() {
+fn the_word_carrying_family_answers_the_name() {
     check("true | false\necho \"${PIPESTATUS:-z}\"", "0\n");
     check("false | false\necho \"${PIPESTATUS:-z}\"", "1\n");
     check("true | false\necho \"${PIPESTATUS:+z}\"", "z\n");
@@ -349,6 +350,16 @@ fn the_colon_family_answers_the_name() {
     check(
         "true | false\necho \"${PIPESTATUS:=z}\"\nprintf \"[%s]\" \"${PIPESTATUS[@]}\"",
         "0\n[0]",
+    );
+    // The bare spellings answer the same, because the name is set for the lookup
+    // either way (the row lived in `pinned_as_measured` while the arms did not).
+    check(
+        "false | false\nprintf \"[%s]\" \"${PIPESTATUS+x}\" \"${PIPESTATUS-x}\"",
+        "[x][1]",
+    );
+    check(
+        "false | false\nprintf \"[%s]\" \"${PIPESTATUS=z}\" \"${PIPESTATUS?z}\"",
+        "[1][1]",
     );
 }
 
@@ -364,12 +375,6 @@ fn pinned_as_measured() {
     check("false | false\nprintf \"[%s]\" \"${#PIPESTATUS}\"", "[0]");
     // bash `1` — arithmetic's bare name reads the store the same way.
     check("false | false\nprintf \"[%s]\" \"$((PIPESTATUS))\"", "[0]");
-    // bash `[x][1]` — the non-colon `+`/`-` family answers empty for every name
-    // (a pre-existing gap: `v=7` gives bash `[x][7]`, fdshell `[][]`).
-    check(
-        "false | false\nprintf \"[%s]\" \"${PIPESTATUS+x}\" \"${PIPESTATUS-x}\"",
-        "[][]",
-    );
     // bash `bash` — the indirect arm's target is positional 0 for bash; here the
     // name is not in the store, so the arm reports its own message (task #260).
     check_report(

@@ -81,3 +81,154 @@ fn colon_with_command_prefix() {
     assert_eq!(code, 0);
     assert_eq!(out, "0\n");
 }
+
+// --- the word-carrying family, spelled twice (task #628) ---
+//
+// The arms are shared with the colon forms above; the rows below are the bare
+// spellings (`-` `+` `=` `?`), each measured on bash 5.3.9 and fdshell on this
+// branch before pinning. The spelling decides one bit: whether a null value
+// counts as unset.
+
+/// The family's table, both spellings, one row per name state: a set value wins
+/// the `-`/`?` arms and takes the word on `+`; a null value wins only where it is
+/// *set* — the bare spellings — and an unset name is nothing for either spelling
+/// (`printf` gets four arguments and prints the brackets itself).
+#[test]
+fn the_word_carrying_family_answers_both_spellings() {
+    for (script, want) in [
+        (
+            r#"v=7; printf "[%s][%s][%s][%s]" "${v+x}" "${v-x}" "${v=q}" "${v?m}""#,
+            "[x][7][7][7]",
+        ),
+        (
+            r#"v=; printf "[%s][%s][%s][%s]" "${v+x}" "${v-x}" "${v=q}" "${v?m}""#,
+            "[x][][][]",
+        ),
+        (
+            r#"printf "[%s][%s][%s][%s]" "${u+x}" "${u-x}" "${u=q}" "${u?m}""#,
+            "[][x][q][q]",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+}
+
+/// The family is nounset-exempt because every arm carries its own word — the
+/// exemption follows from the arm carrying a word, not from the spelling: with
+/// `set -u` the bare arms answer bash's values at rc 0 (LESSONS "The nounset rule
+/// is operator-family-dependent, the indirect rule is not").
+#[test]
+fn the_bare_family_is_nounset_exempt() {
+    for (script, want) in [
+        (
+            r#"set -u; v=7; printf "[%s][%s][%s][%s]" "${v+x}" "${v-x}" "${v=q}" "${v?m}""#,
+            "[x][7][7][7]",
+        ),
+        (r#"set -u; printf "[%s]" "${u-x}""#, "[x]"),
+        (r#"set -u; printf "[%s]" "${u+x}""#, "[]"),
+        (r#"set -u; printf "[%s]" "${u=q}""#, "[q]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+}
+
+/// The `?` arm's bail, both spellings, with and without a word. bash bails the
+/// script here (`-c` mode exits 127); fdshell reports its own chain and the child
+/// ends at rc 1 — the documented reporting layer — and the **message** is what the
+/// row pins: bash's `u: parameter not set` for the bare spelling (a null value is
+/// set for it, so it can only report an unset name) against the colon arm's
+/// `parameter null or not set`.
+#[test]
+fn the_question_arm_bails_with_its_message_spelled_twice() {
+    for (script, want) in [
+        (r#"printf "[%s]" "${u?}""#, "u: parameter not set"),
+        (r#"printf "[%s]" "${u:?}""#, "u: parameter null or not set"),
+        (r#"printf "[%s]" "${u?m}""#, "u: m"),
+        (r#"set -u; printf "[%s]" "${u?m}""#, "u: m"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err:?}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        assert!(err.contains(want), "{script:?} stderr={err:?}");
+    }
+    // And a null value is *set* for the bare arm, so the same row on `v=` reports
+    // nothing at rc 0 — the one bit, seen from the child.
+    let (out, err, code) = run(r#"v=; printf "[%s]" "${v?}""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(err, "", "bash too");
+    assert_eq!(out, "[]");
+}
+
+/// The word of a bare operator is a word (LESSONS "An operator word is a word"):
+/// the pipeline runs it before the arm uses it, so a command substitution runs, a
+/// tilde at its start expands, an escaped space inside quotes stays literal, and
+/// an unquoted word splits and globs exactly as the colon arm's word does. Every
+/// row is bash's answer; the glob row runs in a scratch dir both shells create.
+#[test]
+fn the_word_of_a_bare_operator_is_a_word() {
+    for (script, want) in [
+        (
+            r#"v=7; for w in "${v+$(echo a b)}"; do printf "[%s]" "$w"; done; echo"#,
+            "[a b]\n",
+        ),
+        (
+            r#"v=7; for w in ${v+$(echo a b)}; do printf "[%s]" "$w"; done; echo"#,
+            "[a][b]\n",
+        ),
+        (r#"v=7; printf "[%s]" "${v+a\ b}""#, "[a\\ b]"),
+        (r#"v=7; [ ${v+~} = "$HOME" ] && echo same"#, "same\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+    let dir = std::env::temp_dir().join(format!("fdshell-colon-glob-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["aa.txt", "bb.txt"] {
+        std::fs::write(dir.join(name), b"").unwrap();
+    }
+    let output = Command::new(BIN)
+        .current_dir(&dir)
+        .args([
+            "-c",
+            r#"v=7; for w in ${v+*.txt}; do printf "[%s]" "$w"; done; echo"#,
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(output.status.code().unwrap_or(-1), 0);
+    assert_eq!(str::from_utf8(&output.stderr).unwrap(), "");
+    assert_eq!(
+        str::from_utf8(&output.stdout).unwrap(),
+        "[aa.txt][bb.txt]\n"
+    );
+}
+
+/// Names that are not names: bash reads the operator byte inside them (task #166
+/// owns the name rule), and fdshell now reads the same operator — `${a+b}` is the
+/// `+` arm on the unset name `a` (nothing), and `${my-var}` the `-` arm on the
+/// unset name `my` with the word `var`. bash measures `[var]` and `[]`; the
+/// assignment in front of each row is what differs between the shells (bash
+/// rejects those names as assignments, fdshell takes `myvar=`/`ab=`), so both
+/// rows are pinned through names that are names everywhere.
+#[test]
+fn the_operator_reading_wins_over_a_name_that_is_not_one() {
+    for (script, want) in [
+        (r#"ab=hi; printf "[%s]" "${a+b}""#, "[]"),
+        (r#"myvar=hi; printf "[%s]" "${my-var}""#, "[var]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+}

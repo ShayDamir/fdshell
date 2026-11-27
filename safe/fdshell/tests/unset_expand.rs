@@ -442,14 +442,15 @@ fn degenerate_empty_indirect_name_with_colon_operators() {
     }
     // Accepted divergence: bash rejects the whole form (`${!?m}: bad
     // substitution`, rc 1; `$!: cannot assign in this way`, rc 1). fdshell
-    // keeps the rc for `:?` and assigns at rc 0 for `:=`.
+    // keeps the rc for `:?` and assigns at rc 0 for `:=`. The `?` row is the bare
+    // spelling now: the scan reads `!?m` as the name `!` with the `?` arm and the
+    // word `m`, so the bail names `!` and reports the word — the degenerate empty
+    // indirect name stays unset for the family, and the arm's message is the word,
+    // not bash's `bad substitution`.
     let (out, err, code) = run(r#"printf "[%s]" "${!?m}""#);
     assert_eq!(code, 1, "stderr={err}");
     assert_eq!(out, "");
-    assert!(
-        err.contains("?m: invalid indirect expansion"),
-        "stderr={err}"
-    );
+    assert!(err.contains("!: m"), "stderr={err}");
     let (out, err, code) = run(r#"r=${!:=z}; printf "[%s]" "$r""#);
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "[z]");

@@ -547,9 +547,9 @@ fn the_usage_line_has_no_shell_prefix_and_exits_two() {
 
 /// `OPTARG` is set **only** when an option-argument was found: the README
 /// §Variables probe — `set -- -a; getopts "ab:c" o` answers empty for
-/// `${OPTARG+set}` — agrees in both shells (fdshell's `+` arm is not its
-/// syntax, so it answers empty for every name — the parity is the claim, not
-/// the mechanism). The `set -u` rows carry the actual distinction: an `OPTARG`
+/// `${OPTARG+set}` — agrees in both shells, and since task #628 the mechanism is
+/// the same one too: the name is genuinely unbound and the arm answers nothing for
+/// an unset name. The `set -u` rows carry the actual distinction: an `OPTARG`
 /// the silent scan **set** reads as usual at full parity, while reading the
 /// unbound one after a flag is an **error** in both shells — bash reports its
 /// message and aborts the script (rc 127 measured), fdshell reports its chain

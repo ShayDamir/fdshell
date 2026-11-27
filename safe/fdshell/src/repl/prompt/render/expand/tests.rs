@@ -37,12 +37,13 @@ fn the_three_expansions_fire_on_a_prompt_run() {
     // The bash-measured rows: the plain and braced name forms and arithmetic
     // (`$( … )` and the backtick would need `substitute/tests.rs`'s `in_child`
     // shape, so those two live in the pty rows). The bash table's `${nope-x}` row
-    // is not pinned here: fdshell's colon-less `-${word}` arm is a pre-existing
-    // gap that answers empty on every surface, prompt included.
+    // is pinned here now that the bare spelling has its arm: the unset name is
+    // nothing to work with, so the arm answers its word — `[x]` in bash, and here.
     let cell = cell();
     assert_eq!(expand(b"[$v|${v}|${hello}]", &cell), b"[V|V|world]");
     assert_eq!(expand(b"[a$((1+1))b]", &cell), b"[a2b]");
     assert_eq!(expand(b"[$hello]", &cell), b"[world]");
+    assert_eq!(expand(b"[${nope-x}]", &cell), b"[x]");
 }
 
 #[test]

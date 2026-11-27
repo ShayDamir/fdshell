@@ -274,6 +274,14 @@ fn nounset_keeps_the_list_reads_and_bails_on_an_element() {
 fn pinned_as_measured() {
     // bash `x2` — negative indices are the follow-up task's.
     check(r#"a=(1 2); echo "x${a[-1]}";"#, "x\n");
+    // bash `x2` / `xz` / `xz` — the word-carrying arms answer the **store**
+    // (LESSONS "Every name the parameter gate claims inherits the store-reading
+    // arms"), and the store keeps nothing for `a[1]`/`a[5]` as far as the lookup is
+    // concerned: the arm sees an unset name, so `-` takes the word and `+` takes
+    // nothing. bash has the element (or the word, for the out-of-range index).
+    check(r#"a=(1 2); echo "x${a[1]-z}";"#, "xz\n");
+    check(r#"a=(1 2); echo "x${a[1]+z}";"#, "x\n");
+    check(r#"a=(1 2); echo "x${a[5]-z}";"#, "xz\n");
     // bash `[2]` — slices too.
     check(r#"a=(1 2); echo "[${a[@]:1:1}]";"#, "[]\n");
     // bash `1 2` — word ops on the whole list as well.

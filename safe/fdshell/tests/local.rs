@@ -55,7 +55,8 @@ fn local_is_visible_inside_the_call_and_restored_after() {
 
 #[test]
 fn declare_form_leaves_the_variable_unset_for_the_call() {
-    // `${v+set}` is not fdshell syntax, so `${v:-unset}` shows the unset state.
+    // `${v+set}` is fdshell syntax now (it answers empty for an unset name, as
+    // bash does), and the row keeps reading the state through `${v:-unset}`.
     let (out, err, code) = run("v=pre; f(){ local v; echo \"${v:-unset}\"; }; f; echo $v");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "unset\npre\n");
