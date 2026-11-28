@@ -13040,3 +13040,32 @@ Pins: `safe/fdshell/src/envvars/tests.rs`
 `the_int_max_row_answers_the_next_number`) and the pty row
 `safe/fdshell/tests/envvars.rs::a_nested_shell_adds_one_and_a_command_substitution_does_not`
 (LESSONS: "A pty golden row pins only what the row itself caused").
+
+## `export` hands its words to the store raw, so a ported bash init must assign, then export (task #635)
+
+`export x="$(echo OUT)"` stores the **literal** text `$(echo OUT)` (quoted and
+unquoted alike), while a plain `x="$(echo OUT)"` assignment runs the substitution
+and stores `OUT` — bash runs it in both shapes (measured against bash 5.3.9 on
+this box, 2026-11-28). The mechanism is which intercepts own a substitution pass:
+`hash`, `cd`, `source`, `set --` and `local` each call `substitute_args` (or their
+own `expand::expand_words`, in `local`'s case) before touching the store, and
+`exports.rs::handle_export` does not — it splits `cmdline.args` on the first `=`
+and stores the raw word. `declare`/`readonly` are not intercepts at all, so they
+fall through to `$PATH` and answer `not found`.
+
+Nothing noticed for two years because the only existing pin of this shape
+(`safe/fdshell/tests/cmd_subst.rs::…`, the `export x=$(false); echo rc=$?` row)
+asserts the **exit code**, and a substitution that never runs also leaves `rc 0` —
+the rc cannot tell the two behaviors apart, so the value needs its own row.
+
+The consequence is not cosmetic: every bash init script in the wild writes
+`export STARSHIP_SESSION_KEY=$(starship session)`, and here that exports the call,
+not the key. The script under test writes the two-statement shape
+(assign, then `export NAME`) and its pin is the reproduction; task #667 owns
+deciding whether this becomes a fix or a documented divergence, and that pin must
+be updated when it does.
+
+Pins: `safe/fdshell/tests/starship_init.rs::the_session_key_comes_from_starship_session`
+(the stub answers `session`, and only the expanded value reaches the child's
+environment) beside
+`safe/fdshell/tests/starship_init.rs::an_inherited_session_key_is_kept`.
