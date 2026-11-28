@@ -13163,3 +13163,40 @@ Pins: `safe/fdshell/tests/envvars.rs`
 `exec_without_a_fork_hands_over_nothing`) and the rows in
 `safe/fdshell/src/exec/environ/tests.rs` for the exclusion, the filter and
 the number it is given.
+
+## A script decorator adopts a handed fd by a relative `openat2`, not by `import_fd` (task #671)
+
+`import_fd` is the **parent-side** intake: it converts the number it is given and
+*sends* the fd to the parent over the shellfd socket, so it never binds a name in
+the caller. Inside a forked decorator it does not even reach the send: the number
+names the fork-window `dup`, which does not carry `CLOEXEC` (STYLE §5.12), so
+`ImportedFd::try_into_local()` refuses it and the builtin answers `EINVAL` —
+measured rc 22, the variable stays unset. A script gets its fd variable the way the
+contract says: a `*at` open relative to the handed number, with the contract's
+resolve flags — that produces a `LocalFd` and binds `%name` in the script's own
+process (STYLE §5.3, §5.14), and the rows show it (`fdexplain` answers the tag).
+
+The same fork boundary decides the *shape* of the render: capturing a builtin's
+output in a script costs a second fork per mechanism (a `$( … )`), so the reference
+decorator prints one labelled line per mechanism — `ino`, `ent`, `link`, `path`,
+`up` — through its own stdout, and each row pins its own contribution. Pin the
+`ent` block as a **set**: `getdents64` order is filesystem-dependent, and the label
+is glued to whichever name the kernel lists first. Nothing pins `size=`/`mtime=`:
+both move when the directory is unlinked.
+
+Harness half of the rule, seen from the other side: an in-session
+`export PATH=…` does not move the shell's own program lookup (`hash -r` included),
+so a row that needs a tool hands it to the harness's own environment —
+`Command::env` on the `script` child — and the shell ships it.
+
+Pins: `safe/fdshell/tests/prompt_decorator_pty.rs`
+(`a_directory_reached_by_cd_draws_the_expected_line`,
+`a_path_that_no_longer_resolves_still_draws_the_line`,
+`the_argv_word_hand_off_gives_the_same_line`,
+`the_env_name_hand_off_gives_the_same_line`,
+`the_same_line_under_shopt_s_strict`,
+`a_directory_with_no_path_origin_answers_the_escape_text`,
+`a_captured_fd_origin_names_the_tag_it_arrived_under`,
+`with_no_decorator_installed_none_of_the_labels_appear`), the script
+`safe/fdshell/init/prompt-decorator.fdshell`, and README "The fd hand-off contract
+for prompt decorators".
