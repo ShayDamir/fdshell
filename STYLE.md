@@ -48,6 +48,8 @@
 
 ## 5 File descriptor types
 
+The rules below own the fd *types* the prompt-decorator hand-off runs under; the hand-off itself — its forms, the decorator's bounds, strict mode and the display path — is [README's fd hand-off contract for prompt decorators](README.md#the-fd-hand-off-contract-for-prompt-decorators), which points back here for the types. Neither file paraphrases the other, so they cannot drift.
+
 5.1 Raw file descriptors (`i32`) are only allowed in `unsafe/sys` crate. All other crates should use specific Fd types.
 5.2 `LocalFd` is an owned (`close` on `Drop`) file descriptor with `CLOEXEC` flag set on.
 5.3 All file descriptors that fdshell produces (except exporting to ExportFd) must be of type `LocalFd`.
@@ -58,6 +60,11 @@
 5.8 I/O operations are only possible on `LocalFd` and `ImportedFd`.
 5.9 Only `LocalFd` can be closed by dropping it.
 5.10 Some syscalls in *at family (`openat`, `execveat`) require a special file descriptor type `AtFd`, which is a borrowed view into `LocalFd`.
+5.11 The `ExportedFd` a child owns is created by the `dup`/`dup2` of 5.6 — `LocalFd::export()` and `LocalFd::export_to()` in `unsafe/sys/src/localfd.rs` — inside the fork window, and the number the child reads, in an argv word or an environment name, is that dup's number and never the shell's. Nothing created in the shell process itself qualifies: the shell's fd-variable descriptor is `CLOEXEC` (5.2) and never crosses an `exec()`, so a process that is not forked hands over no descriptor — `exec`/`become` are exactly that case (`safe/fdshell/src/replacer/external.rs` passes no socket fd), README ["Passing file descriptors to a subprocess"](README.md#passing-file-descriptors-to-a-subprocess) owns the no-fork case, and LESSONS: "An export dup is only ever created in a forked child (task #503)" owns the code side (`safe/fdshell/src/substitute/percent.rs`).
+5.12 The hand-off is the one case where stripping `CLOEXEC` is the point rather than the exception: what is handed over has to survive the child's `exec()`, and the plain `dup`/`dup2` of 5.6 does not carry the bit. The existing proof is `safe/fdshell/src/exec.rs`, which dups the shellfd socket in the forked child, and `safe/fdshell/src/exec/environ.rs`, which renders the number that dup names — `FDSHELL_SOCKET` today, and the contract's env name when #670 lands, under this same rule. Received descriptors keep the bit: `MSG_CMSG_CLOEXEC` in `unsafe/sys/src/net/recvmsg.rs` and `unsafe/sys/src/shellfd/recv_fd.rs` is what lets them enter `LocalFd` (`unsafe/sys/src/net/cmsg.rs`), and LESSONS: "A received `SCM_RIGHTS` fd is always `CLOEXEC`".
+5.13 Ownership transfers to the child (5.6): it owns the descriptor it receives and may close it, while the shell's own fd variable and its `CLOEXEC` descriptor stay untouched because the dup is a separate fd-table entry. The shell never assumes the child kept the fd open for the shell's lifetime. A decorator that *is* fdshell takes the handed number as its own: it parses it into `ImportedFd` (5.5) and takes ownership by converting it to `LocalFd` (`ImportedFd::try_into_local()` in `unsafe/sys/src/importedfd.rs`, reached from `import_fd` in `safe/fdshell/src/child/fdpass.rs`).
+5.14 No raw fd number outside `unsafe/sys` (5.1): a decorator that is a script reaches the handed-off fd through the shell's own builtins — `statx`, `ls` (`getdents64`), `readlink` and `fdexplain` in `safe/fdshell/src/child/` — or through the socket, and only a decorator that is itself fdshell touches the number, and then only through the `sys` fd types (5.5).
+5.15 Everything done with a handed-off fd is `*at` work relative to it: the fd enters the syscall as `AtFd` (5.10), the name argument is relative and short (6.3, exported per 6.6 at the syscall edge), and an omitted/`AT_FDCWD` dirfd plus absolute names are banned under `shopt -s strict` (`safe/builtins/src/strict.rs`). The contract's own rules — `RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS`, parsed by `safe/builtins/src/resolve.rs`, and `..` walked as a relative open — are the rules the `*at` builtins already follow; README states them and #672 pins them.
 
 ## 6 String types
 
