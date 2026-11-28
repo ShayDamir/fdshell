@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C envvars -- -E 'test(/^exec::environ::/) | test(/^envvars::/) | binary(envvars)'
 use alloc::vec::Vec;
 use hashbrown::HashMap;
 
@@ -8,6 +9,7 @@ use crate::envfilter::EnvFilter;
 fn export_entry(k: &ShortCStr, v: &ShortCStr, env_filter: &EnvFilter) -> Option<ExportedCStr> {
     (!k.eq_bytes(b"FDSHELL_PID")).then_some(())?;
     (!k.eq_bytes(b"FDSHELL_SOCKET")).then_some(())?;
+    (!k.eq_bytes(b"FDSHELL_DIRFD")).then_some(())?;
     env_filter.is_allowed(k).then_some(())?;
     Some(ExportedCStr::from(ShortCStr::concat(&[k, &c"=".into(), v])))
 }
@@ -18,6 +20,7 @@ pub(crate) fn get_environ(
     exports: &HashMap<ShortCStr, ImportedStr>,
     env_filter: &EnvFilter,
     exec_sock: Option<&ExportedFd>,
+    exec_dirfd: Option<&ExportedFd>,
 ) -> Vec<ExportedCStr> {
     let mut seen = exports.keys().cloned().collect::<hashbrown::HashSet<_>>();
 
@@ -39,10 +42,20 @@ pub(crate) fn get_environ(
             .ok()
     });
 
+    let dirfd_name: ShortCStr = c"FDSHELL_DIRFD".into();
+    let dirfd_entry = exec_dirfd
+        .filter(|_| env_filter.is_allowed(&dirfd_name))
+        .and_then(|d| {
+            sys::format!("FDSHELL_DIRFD={d}")
+                .map(ExportedCStr::from)
+                .ok()
+        });
+
     env_iter
         .chain(exports_iter)
         .chain(pid_entry)
         .chain(sock_entry)
+        .chain(dirfd_entry)
         .collect()
 }
 

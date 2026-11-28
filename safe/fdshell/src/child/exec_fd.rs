@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C envvars -C --test -C readme_example -C --test -C busybox -- -E 'binary(envvars) | binary(readme_example) | binary(busybox)'
 use alloc::vec::Vec;
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
@@ -34,6 +35,7 @@ pub(super) fn handle_exec_fd(ctx: &Ctx) -> Result<i32, Report<builtins::error::B
         &ctx.state.exports,
         &ctx.state.env_filter,
         ctx.state.shell_sock.as_ref(),
+        ctx.state.cwd_fd(),
     ) {
         Ok(()) => Ok(0),
         Err(report) => Ok(report.current_context().exit_code()),
@@ -67,6 +69,7 @@ pub(super) fn handle_exec_at(ctx: &Ctx) -> Result<i32, Report<builtins::error::B
         &ctx.state.exports,
         &ctx.state.env_filter,
         ctx.state.shell_sock.as_ref(),
+        ctx.state.cwd_fd(),
     ) {
         Ok(()) => Ok(0),
         Err(report) => Ok(report.current_context().exit_code()),

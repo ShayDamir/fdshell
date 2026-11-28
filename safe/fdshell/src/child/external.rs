@@ -1,3 +1,4 @@
+// mutants: -C --test -C envvars -C --test -C cmd_subst -C --test -C pipeline -- -E 'binary(envvars) | binary(cmd_subst) | binary(pipeline)'
 use crate::child::Command;
 use crate::error::child_process::ChildProcessError;
 use crate::exec;
@@ -37,6 +38,7 @@ pub(super) fn run_external(
         &state.exports,
         &state.env_filter,
         state.shell_sock.as_ref(),
+        state.cwd_fd(),
     ) {
         Ok(()) => Ok(0),
         Err(report) => Err(report.change_context(ChildProcessError::ExecFailed)),

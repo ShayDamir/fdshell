@@ -92,6 +92,7 @@ pub(super) fn run(
         &state.exports,
         &state.env_filter,
         None,
+        None,
     ) {
         Ok(()) => Ok(0),
         Err(report) => Err(report),
