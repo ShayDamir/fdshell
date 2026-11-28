@@ -4,8 +4,16 @@
 //! decorator's init script, at the two sites that write them — the startup seed
 //! (`state/setters.rs::insert_cwd`) and the post-`cd` refresh (`cd.rs`) — plus the
 //! per-name `envfilter` that ships them. Every row **sets or removes** `PWD`,
-//! `SHLVL`, `TERM`, `HOME` and the `STARSHIP_*` names, so nothing is inherited from
-//! the harness, and the child rows come from the `env_print` helper.
+//! `SHLVL`, `TERM`, `HOME` and the `STARSHIP_*` names (and, in the rows that pin
+//! the third injected name, that name too), so nothing is inherited from the
+//! harness, and the child rows come from the `env_print` helper.
+//!
+//! `FDSHELL_DIRFD` — the env form of the fd hand-off contract (README): the value
+//! is the **number the child sees**, i.e. the fork-window export number, so every
+//! row asserts a decimal plus filesystem facts and never a number. The rows pin
+//! the name's shape (its own dup's number, and `cd`'s and a captured fd's number
+//! too), the no-fork rule, the per-name exclusion and filter, what a nested shell
+//! reports, and that a denied name loses its row and the hand-off with it.
 //!
 //! `SHLVL` — the startup rule is `parsed + 1`, the parse strict base-10 decimal;
 //! every row measured on bash 5.3.9 on this box (2026-11-27), the two nested rows
@@ -46,6 +54,7 @@
 //! ```
 
 use std::io::{Read, Write};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -153,6 +162,279 @@ fn child_row(out: &str, name: &str) -> Option<String> {
     out.lines()
         .find(|line| line.split_once('=').is_some_and(|(key, _)| key == name))
         .map(str::to_string)
+}
+
+/// The **value** of one row of a child environment.
+fn row_value(out: &str, name: &str) -> Option<String> {
+    out.lines().find_map(|line| {
+        line.split_once('=')
+            .filter(|(key, _)| *key == name)
+            .map(|(_, value)| value.to_string())
+    })
+}
+
+/// A dup's number: decimal, and never a hardcoded one — the fd table at fork
+/// time decides it (a redirect `dup2`s before `exec`, so the numbers shift),
+/// which is why every `FDSHELL_DIRFD` row here asserts shape and filesystem
+/// facts, never a number.
+fn is_decimal(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The value the row itself printed as `[<number>]`.
+fn printed_in_brackets(out: &str, prefix: &str) -> String {
+    out.lines()
+        .find_map(|line| line.strip_prefix(prefix))
+        .unwrap_or_default()
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_string()
+}
+
+/// The child of a fork that execs gets **its own** number for the pinned `%CWD`
+/// descriptor — the fork-window `dup` (`LocalFd::export()`, STYLE §5.6/§5.12),
+/// never the shell's — and the number is a live dirfd for the pinned directory,
+/// reached without a path lookup. `symlinkat` is the delegated builtin that takes
+/// a *number* as `--dirfd` and needs no socket; the read-side `ls`/`statx`
+/// builtins only take fd variables, so the write side is the honest pin here.
+#[test]
+fn the_child_gets_its_own_number_and_can_work_relative_to_it() {
+    let dir = scratch("dirfd-child");
+    std::fs::write(dir.join("target"), b"").unwrap();
+
+    let script = format!(
+        r#""{BIN}" -c 'builtin echo "[${{FDSHELL_DIRFD}}]"; builtin symlinkat target --dirfd "$FDSHELL_DIRFD" made-by-child'"#
+    );
+    let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], &script);
+    assert_eq!(code, 0, "stderr={err:?} stdout={out:?}");
+    assert!(
+        is_decimal(&printed_in_brackets(&out, "")),
+        "the number the child prints is its own dup's: {out:?}"
+    );
+    assert!(
+        std::fs::symlink_metadata(dir.join("made-by-child")).is_ok(),
+        "the row names the pinned directory, and the child worked relative to it"
+    );
+}
+
+/// `cd` re-points the fd and the row follows it — that is the whole point of the
+/// contract, so the number the child gets is the *new* directory's number. Nothing
+/// re-resolves: the link lands in `sub`.
+#[test]
+fn a_cd_rewrites_the_number_the_child_gets() {
+    let dir = scratch("dirfd-cd");
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("sub/t"), b"").unwrap();
+
+    let script =
+        format!(r#"cd sub; "{BIN}" -c 'builtin symlinkat t --dirfd "$FDSHELL_DIRFD" made'"#);
+    let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], &script);
+    assert_eq!(code, 0, "stderr={err:?} stdout={out:?}");
+    assert!(
+        std::fs::symlink_metadata(dir.join("sub/made")).is_ok(),
+        "the row named `sub`, not the startup directory"
+    );
+}
+
+/// The row is the number whatever the fd's origin is: a directory captured by
+/// `mkdirat` (`Origin::Captured`, which names no path at all) answers a number
+/// too, and the link lands in the captured directory.
+#[test]
+fn a_number_from_a_captured_fd_dir_is_the_number_too() {
+    let dir = scratch("dirfd-captured");
+
+    let script = format!(
+        "builtin mkdirat --dirfd %CWD captured %>%d; cd %d; \"{BIN}\" -c 'builtin symlinkat t --dirfd \"$FDSHELL_DIRFD\" made'"
+    );
+    let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], &script);
+    assert_eq!(code, 0, "stderr={err:?} stdout={out:?}");
+    assert!(
+        std::fs::symlink_metadata(dir.join("captured/made")).is_ok(),
+        "the captured fd's number is the number the child gets"
+    );
+}
+
+/// Both halves of the no-fork rule (README "Passing file descriptors to a
+/// subprocess"): the shell never injects the name into itself, and a `$( … )`
+/// child that only *runs shell code* is never `exec`ed, so no `envp` is built for
+/// it and no row is injected. A child that execs a program — the helper in the
+/// same row — does get the row.
+#[test]
+fn a_shell_code_child_gets_no_row_and_the_shell_gets_no_row() {
+    let dir = scratch("dirfd-no-fork");
+
+    let script = concat!(
+        r#"builtin echo "self=[${FDSHELL_DIRFD:-none}]"; "#,
+        r#"x=$(builtin echo "sub=[${FDSHELL_DIRFD:-none}]"); builtin echo "$x"; "#,
+        "env_print",
+    );
+    let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], script);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        printed_in_brackets(&out, "self=").as_str(),
+        "none",
+        "the shell does not inject into itself: {out:?}"
+    );
+    assert_eq!(
+        printed_in_brackets(&out, "sub=").as_str(),
+        "none",
+        "a `$( … )` child that runs shell code has no dup to name: {out:?}"
+    );
+    assert!(
+        row_value(&out, "FDSHELL_DIRFD").is_some_and(|value| is_decimal(&value)),
+        "the child that execs a program gets the row: {out:?}"
+    );
+}
+
+/// An inherited copy of the name is stripped and the shell's own value ships, and
+/// an ordinary `export` of the name cannot shadow it — the name is on the
+/// exclusion list, exactly like the other two.
+#[test]
+fn an_inherited_row_is_stripped_and_the_shells_own_ships() {
+    let dir = scratch("dirfd-inherited");
+
+    let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "inherited")], "env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        is_decimal(&row_value(&out, "FDSHELL_DIRFD").unwrap_or_default()),
+        "the inherited row is stripped, the shell's own ships: {out:?}"
+    );
+
+    let (out, err, code) = run(
+        &dir,
+        &[("FDSHELL_DIRFD", "\0")],
+        "export FDSHELL_DIRFD=exported; env_print",
+    );
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        is_decimal(&row_value(&out, "FDSHELL_DIRFD").unwrap_or_default()),
+        "a user `export` of the name cannot shadow the injection: {out:?}"
+    );
+}
+
+/// A nested shell is an *exec'd program*, so the row it is exec'd with names its
+/// own fd table, and it reads that number as its own (STYLE §5.5/§5.13). The row
+/// it ships to *its* child is its own dup's number, never the inherited one, and
+/// the two cannot be equal: the inherited number is a live entry in the nested
+/// shell's fd table, so its dup must answer a different number. Plain `-c`:
+/// nothing here is tty-gated.
+#[test]
+fn a_nested_shell_reports_its_own_number() {
+    let dir = scratch("dirfd-nested");
+
+    let script = format!(r#""{BIN}" -c 'builtin echo "self=[${{FDSHELL_DIRFD}}]"; env_print'"#);
+    let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], &script);
+    assert_eq!(code, 0, "stderr={err:?}");
+    let seen = printed_in_brackets(&out, "self=");
+    let shipped = row_value(&out, "FDSHELL_DIRFD").unwrap_or_default();
+    assert!(
+        is_decimal(&seen),
+        "what the nested shell itself sees: {out:?}"
+    );
+    assert!(is_decimal(&shipped), "what the nested shell ships: {out:?}");
+    assert_ne!(
+        seen, shipped,
+        "the inherited number is a live fd, so the nested shell's own dup answers a different number: {out:?}"
+    );
+}
+
+/// A denied name means the row is gone, and with it the hand-off — the dup is not
+/// created either (`exec.rs` owns the fd side of the rule, `environ.rs` the name
+/// side). The shell keeps working: every other name still ships, and its own
+/// `%CWD` is intact — the dup would have been a separate fd-table entry (STYLE
+/// §5.13), so the pinned directory answers with its own inode.
+#[test]
+fn a_denied_name_is_not_handed_over_and_the_shell_keeps_working() {
+    let dir = scratch("dirfd-denied");
+
+    let (out, err, code) = run(
+        &dir,
+        &[("FDSHELL_DIRFD", "\0")],
+        "envfilter --deny FDSHELL_DIRFD; env_print; builtin statx .",
+    );
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        row_value(&out, "FDSHELL_DIRFD"),
+        None,
+        "the denied name loses its row, and no fd is handed over"
+    );
+    assert_eq!(
+        row_value(&out, "PWD").as_deref(),
+        Some(printed(&dir).as_str()),
+        "the filter is per name, never per value"
+    );
+    assert_eq!(
+        row_value(&out, "SHLVL").as_deref(),
+        Some("1"),
+        "as is every other name"
+    );
+    let ino = std::fs::metadata(&*dir).unwrap().ino();
+    assert!(
+        out.contains(&format!("ino={ino}")),
+        "the shell's own %CWD is untouched: {out:?}"
+    );
+}
+
+/// `unset` removes the name from the stores, so it decides **the user's row**;
+/// there is no tombstone machinery for these names, so the shell's own injected
+/// row still ships — the same behaviour `unset FDSHELL_PID` has today.
+#[test]
+fn unset_loses_the_users_row_but_keeps_the_shells_own() {
+    let dir = scratch("dirfd-unset");
+
+    let (out, err, code) = run(
+        &dir,
+        &[("FDSHELL_DIRFD", "inherited")],
+        "unset FDSHELL_DIRFD; env_print",
+    );
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        is_decimal(&row_value(&out, "FDSHELL_DIRFD").unwrap_or_default()),
+        "the user's row is gone, the shell's own still ships: {out:?}"
+    );
+}
+
+/// The `exec_fd`/`exec_at` builtins ride the same plumbing as the forked child:
+/// whatever a call site passes for `shell_sock` it passes for the pinned `%CWD`
+/// fd, so the program the builtin execs gets the row (the helper itself is the
+/// executable here, and it prints its own environment).
+#[test]
+fn the_exec_builtin_hands_the_same_number_to_the_program() {
+    let dir = scratch("dirfd-exec-builtin");
+
+    let script =
+        format!("builtin openat2 --flags O_RDONLY {HELPER} %>%exe; builtin exec_fd %exe env_print");
+    let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], &script);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        is_decimal(&row_value(&out, "FDSHELL_DIRFD").unwrap_or_default()),
+        "the exec builtins name a number too: {out:?}"
+    );
+}
+
+/// `exec`/`become` replace the shell **without** a fork, so they hand over
+/// nothing: neither the dirfd nor the socket row is there, while the `FDSHELL_PID`
+/// row is — the row names the exec'd image's own pid, which is also the proof the
+/// printed rows are its own (README "Passing file descriptors to a subprocess").
+#[test]
+fn exec_without_a_fork_hands_over_nothing() {
+    let dir = scratch("dirfd-exec-nothing");
+
+    let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], "exec env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        row_value(&out, "FDSHELL_DIRFD"),
+        None,
+        "no fork, so no dup, so no row"
+    );
+    assert_eq!(
+        row_value(&out, "FDSHELL_SOCKET"),
+        None,
+        "the same no-fork rule"
+    );
+    assert!(
+        is_decimal(&row_value(&out, "FDSHELL_PID").unwrap_or_default()),
+        "the pid row is the exec'd image's own: {out:?}"
+    );
 }
 
 /// The startup seed, both names, with and without an inherited row — the rows bash

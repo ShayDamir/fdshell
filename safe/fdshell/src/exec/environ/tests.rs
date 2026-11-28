@@ -1,4 +1,5 @@
 use super::*;
+use alloc::format;
 use alloc::vec;
 use hashbrown::HashMap;
 
@@ -30,7 +31,14 @@ fn find_entry<'a>(entries: &'a [ExportedCStr], prefix: &[u8]) -> Option<&'a str>
 fn get_environ_includes_pid() {
     let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
     let filter = EnvFilter::new();
-    let result = get_environ(sys::Pid::from_raw(12345), &[], &exports, &filter, None);
+    let result = get_environ(
+        sys::Pid::from_raw(12345),
+        &[],
+        &exports,
+        &filter,
+        None,
+        None,
+    );
 
     assert!(
         entry_has_prefix(&result, b"FDSHELL_PID="),
@@ -44,7 +52,7 @@ fn get_environ_includes_pid() {
 fn get_environ_excludes_socket_when_none() {
     let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
     let filter = EnvFilter::new();
-    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None);
+    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
 
     assert!(
         !entry_has_prefix(&result, b"FDSHELL_SOCKET="),
@@ -58,7 +66,7 @@ fn get_environ_merges_exports() {
     exports.insert(c"MY_VAR".into(), is_(c"my_value"));
     exports.insert(c"OTHER_VAR".into(), is_(c"other_value"));
     let filter = EnvFilter::new();
-    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None);
+    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
 
     assert!(entry_has_prefix(&result, b"MY_VAR="));
     assert!(entry_has_prefix(&result, b"OTHER_VAR="));
@@ -78,7 +86,7 @@ fn get_environ_filters_exports_by_deny() {
     let mut filter = EnvFilter::new();
     filter.deny.push(c"DENIED".into());
 
-    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None);
+    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
 
     assert!(entry_has_prefix(&result, b"ALLOWED="));
     assert!(
@@ -96,7 +104,7 @@ fn get_environ_filters_exports_by_allow() {
     let mut filter = EnvFilter::new();
     filter.allow.push(c"ALLOWED".into());
 
-    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None);
+    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
 
     assert!(entry_has_prefix(&result, b"ALLOWED="));
     assert!(
@@ -111,7 +119,7 @@ fn get_environ_excludes_fdshell_vars_from_environ() {
     // (they shouldn't be in test env, but verify the function handles them)
     let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
     let filter = EnvFilter::new();
-    let result = get_environ(sys::Pid::from_raw(999), &[], &exports, &filter, None);
+    let result = get_environ(sys::Pid::from_raw(999), &[], &exports, &filter, None, None);
 
     // Should have exactly one FDSHELL_PID (added by function)
     assert_eq!(count_prefix(&result, b"FDSHELL_PID="), 1);
@@ -121,7 +129,7 @@ fn get_environ_excludes_fdshell_vars_from_environ() {
 fn get_environ_empty_exports() {
     let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
     let filter = EnvFilter::new();
-    let result = get_environ(sys::Pid::from_raw(42), &[], &exports, &filter, None);
+    let result = get_environ(sys::Pid::from_raw(42), &[], &exports, &filter, None, None);
 
     assert_eq!(count_prefix(&result, b"FDSHELL_PID="), 1);
     assert!(!entry_has_prefix(&result, b"FDSHELL_SOCKET="));
@@ -135,7 +143,14 @@ fn get_environ_exports_override_inherited() {
     exports.insert(c"MY_VAR".into(), is_(c"overridden"));
 
     let filter = EnvFilter::new();
-    let result = get_environ(sys::Pid::from_raw(1), &environ, &exports, &filter, None);
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &environ,
+        &exports,
+        &filter,
+        None,
+        None,
+    );
 
     assert_eq!(count_prefix(&result, b"MY_VAR="), 1);
     assert_eq!(
@@ -152,10 +167,169 @@ fn get_environ_keeps_unique_inherited_when_not_exported() {
     exports.insert(c"EXPORTED".into(), is_(c"val2"));
 
     let filter = EnvFilter::new();
-    let result = get_environ(sys::Pid::from_raw(1), &environ, &exports, &filter, None);
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &environ,
+        &exports,
+        &filter,
+        None,
+        None,
+    );
 
     assert!(entry_has_prefix(&result, b"INHERITED="));
     assert_eq!(find_entry(&result, b"INHERITED=").unwrap(), "INHERITED=val");
     assert!(entry_has_prefix(&result, b"EXPORTED="));
     assert_eq!(find_entry(&result, b"EXPORTED=").unwrap(), "EXPORTED=val2");
+}
+
+/// A dirfd built for real: `open(".")` → `LocalFd` → `export()` → `ExportedFd`
+/// (STYLE §5.6), so every expected row is this value's own `Display` and no pin
+/// hardcodes a number — the fd table at fork time decides it.
+fn dirfd() -> ExportedFd {
+    let fd = sys::openat2::open(c".", sys::fcntl::O_DIRECTORY).unwrap();
+    fd.export().unwrap()
+}
+
+#[test]
+fn the_dirfd_row_names_the_number_it_is_given() {
+    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let filter = EnvFilter::new();
+    let dirfd = dirfd();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &[],
+        &exports,
+        &filter,
+        None,
+        Some(&dirfd),
+    );
+
+    assert_eq!(count_prefix(&result, b"FDSHELL_DIRFD="), 1);
+    assert_eq!(
+        find_entry(&result, b"FDSHELL_DIRFD=").unwrap(),
+        format!("FDSHELL_DIRFD={dirfd}")
+    );
+}
+
+#[test]
+fn no_dirfd_means_no_row() {
+    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let filter = EnvFilter::new();
+    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
+
+    assert!(!entry_has_prefix(&result, b"FDSHELL_DIRFD="));
+    assert_eq!(count_prefix(&result, b"FDSHELL_PID="), 1);
+    assert!(!entry_has_prefix(&result, b"FDSHELL_SOCKET="));
+}
+
+#[test]
+fn a_user_export_of_the_dirfd_name_cannot_shadow_the_injected_row() {
+    let mut exports = HashMap::new();
+    exports.insert(c"FDSHELL_DIRFD".into(), is_(c"user"));
+    let filter = EnvFilter::new();
+    let dirfd = dirfd();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &[],
+        &exports,
+        &filter,
+        None,
+        Some(&dirfd),
+    );
+
+    assert_eq!(count_prefix(&result, b"FDSHELL_DIRFD="), 1);
+    assert_eq!(
+        find_entry(&result, b"FDSHELL_DIRFD=").unwrap(),
+        format!("FDSHELL_DIRFD={dirfd}"),
+        "the name is on the exclusion list, like the other two"
+    );
+}
+
+#[test]
+fn an_inherited_dirfd_row_is_stripped() {
+    let environ = vec![(c"FDSHELL_DIRFD".into(), c"inherited".into())];
+    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let filter = EnvFilter::new();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &environ,
+        &exports,
+        &filter,
+        None,
+        None,
+    );
+
+    assert_eq!(
+        count_prefix(&result, b"FDSHELL_DIRFD="),
+        0,
+        "stripped, and with no fd to name there is no row at all"
+    );
+}
+
+#[test]
+fn the_dirfd_row_respects_a_denied_name() {
+    let mut filter = EnvFilter::new();
+    filter.deny.push(c"FDSHELL_DIRFD".into());
+    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let dirfd = dirfd();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &[],
+        &exports,
+        &filter,
+        None,
+        Some(&dirfd),
+    );
+
+    assert!(
+        !entry_has_prefix(&result, b"FDSHELL_DIRFD="),
+        "the filter decides this name"
+    );
+    assert!(
+        entry_has_prefix(&result, b"FDSHELL_PID="),
+        "the two unconditional injections stay"
+    );
+}
+
+#[test]
+fn the_dirfd_row_survives_an_allowlist_that_names_it() {
+    let mut filter = EnvFilter::new();
+    filter.allow.push(c"FDSHELL_DIRFD".into());
+    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let dirfd = dirfd();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &[],
+        &exports,
+        &filter,
+        None,
+        Some(&dirfd),
+    );
+
+    assert_eq!(
+        find_entry(&result, b"FDSHELL_DIRFD=").unwrap(),
+        format!("FDSHELL_DIRFD={dirfd}"),
+        "the filter is per name, never per value"
+    );
+}
+
+#[test]
+fn the_dirfd_row_is_dropped_by_an_allowlist_that_does_not_name_it() {
+    let mut filter = EnvFilter::new();
+    filter.allow.push(c"OTHER_NAME".into());
+    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let dirfd = dirfd();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &[],
+        &exports,
+        &filter,
+        None,
+        Some(&dirfd),
+    );
+
+    assert!(
+        !entry_has_prefix(&result, b"FDSHELL_DIRFD="),
+        "an allowlist that does not name the name drops the row"
+    );
 }

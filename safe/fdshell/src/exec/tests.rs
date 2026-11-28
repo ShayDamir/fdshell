@@ -104,12 +104,20 @@ fn exec_fd_with_exports() {
         c"EXPORTED_VAR".into(),
         ImportedStr::shell(c"hello_world".into()),
     );
-    exec_child(
-        || match exec_fd(&fd, &[&abs], &[], &exports_map, &Default::default(), None) {
+    exec_child(|| {
+        match exec_fd(
+            &fd,
+            &[&abs],
+            &[],
+            &exports_map,
+            &Default::default(),
+            None,
+            None,
+        ) {
             Ok(()) => {}
             Err(report) => sys::exit(report.current_context().exit_code()),
-        },
-    );
+        }
+    });
 }
 
 #[test]
@@ -179,6 +187,7 @@ fn exec_with_paths() {
             &HashMap::new(),
             &Default::default(),
             None,
+            None,
         ) {
             Ok(()) => {}
             Err(report) => sys::exit(report.current_context().exit_code()),
@@ -195,6 +204,7 @@ fn exec_with_paths() {
             &[],
             &HashMap::new(),
             &Default::default(),
+            None,
             None,
         ) {
             Ok(()) => {}
@@ -226,6 +236,7 @@ fn exec_script_via_resolve_fd() {
             &[],
             &HashMap::new(),
             &Default::default(),
+            None,
             None,
         ) {
             Ok(()) => {}
