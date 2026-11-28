@@ -3135,17 +3135,20 @@ fn the_save_first_rule_answers_past_the_hook_s_own_failing_command() {
 /// row's width, the same single-byte keys, the same `exit` — differing **only** in
 /// `PROMPT_COMMAND='echo hh'` in the environment. The baseline lays the seed-layout echo,
 /// then the wrap, erase walk and rights-run of the prompt's display width — the segment
-/// [`a_non_printing_region_costs_no_columns_in_the_drawn_stream`] pins. With the hook on, the
-/// same prompt draws byte-identically and the layout behind it is the baseline's own — the same
-/// echo, the same walk — the hook's printed bytes having cost no columns, whenever the resize
-/// reaches the editor in time; at the seed 80, where the typed line never wraps, the same prompt
-/// is followed straight by the echo of the line it read. Which of the two shapes the hooked run
-/// answers is the harness's pacing (idle settles on the seed width, load mostly on the row's
-/// own, and the hook's fork moves that boundary), so the row accepts both and pins what both
-/// agree on: the `hh\r\n` count of the three prompts the hook preceded — the typed text never
-/// spells `hh` (the rule of [`the_hooks_printed_bytes_never_join_the_prompt_record`]) — and that
-/// pin's tail, the prompt drawing on its own after the hook's line. The run's leading region
-/// stays the pacing race the section header names, so no order is pinned inside it.
+/// [`a_non_printing_region_costs_no_columns_in_the_drawn_stream`] pins. With the hook on the
+/// same prompt draws byte-identically and, when the resize reaches the editor in time, the
+/// layout behind it is the baseline's own segment byte for byte — the hook's printed bytes cost
+/// no columns. The hook's extra fork moves the race the section header names, so which layout is
+/// in time is not a rule: at rest this box answers the seed 80, where the typed line never wraps
+/// and the prompt is followed straight by the echo of the line it read, and under 32 CPU burners
+/// its own 20 columns win some runs and lose others (measured on this box 2026-11-28), so the
+/// layout is pinned as a disjunction: the same prompt with the baseline's own segment behind it,
+/// or the same prompt with the echo following it at the seed width. What both shapes agree on is
+/// what the row pins outright: the `hh\r\n` count of the three prompts the hook preceded — the
+/// typed text never spells `hh` (the rule of
+/// [`the_hooks_printed_bytes_never_join_the_prompt_record`]) — and that pin's tail, the prompt
+/// drawing on its own after the hook's line; the run's leading region stays the pacing race, so
+/// no order is pinned inside it.
 /// bash 5.3.9, measured 2026-11-27 on this pty with the same input (`script -qec "env PS1='> '
 /// PROMPT_COMMAND='echo hh' bash --norc --noprofile" /dev/null` and without the hook), lays the
 /// same typing at the same counts in both states — the layout computed from the prompt string
