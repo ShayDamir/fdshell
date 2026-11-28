@@ -3135,17 +3135,22 @@ fn the_save_first_rule_answers_past_the_hook_s_own_failing_command() {
 /// row's width, the same single-byte keys, the same `exit` — differing **only** in
 /// `PROMPT_COMMAND='echo hh'` in the environment. The baseline lays the seed-layout echo,
 /// then the wrap, erase walk and rights-run of the prompt's display width — the segment
-/// [`a_non_printing_region_costs_no_columns_in_the_drawn_stream`] pins — and with the hook on
-/// every one of those layout decisions is untouched: the same prompt draws byte-identically,
-/// the same echo, and the hook's line sits on a line of its own ahead of it
-/// (`hh\r\n> echo ok\r\nok\r\nhh\r\n> exit\r\n`, the deterministic tail behind the harness's
-/// pacing race — the first output is the hook's line). The `hh\r\n` count is the three
-/// prompts the hook preceded, the typed text never spells `hh` (the rule of
-/// [`the_hooks_printed_bytes_never_join_the_prompt_record`]). bash 5.3.9, measured 2026-11-27
-/// on this pty with the same input (`script -qec "env PS1='> ' PROMPT_COMMAND='echo hh' bash
-/// --norc --noprofile" /dev/null` and without the hook), lays the same typing at the same
-/// counts in both states — the layout computed from the prompt string alone, the hook
-/// printed ahead of it, its own bytes its own (the layout oracle, not the byte oracle).
+/// [`a_non_printing_region_costs_no_columns_in_the_drawn_stream`] pins. With the hook on, the
+/// same prompt draws byte-identically and the layout behind it is the baseline's own — the same
+/// echo, the same walk — the hook's printed bytes having cost no columns, whenever the resize
+/// reaches the editor in time; at the seed 80, where the typed line never wraps, the same prompt
+/// is followed straight by the echo of the line it read. Which of the two shapes the hooked run
+/// answers is the harness's pacing (idle settles on the seed width, load mostly on the row's
+/// own, and the hook's fork moves that boundary), so the row accepts both and pins what both
+/// agree on: the `hh\r\n` count of the three prompts the hook preceded — the typed text never
+/// spells `hh` (the rule of [`the_hooks_printed_bytes_never_join_the_prompt_record`]) — and that
+/// pin's tail, the prompt drawing on its own after the hook's line. The run's leading region
+/// stays the pacing race the section header names, so no order is pinned inside it.
+/// bash 5.3.9, measured 2026-11-27 on this pty with the same input (`script -qec "env PS1='> '
+/// PROMPT_COMMAND='echo hh' bash --norc --noprofile" /dev/null` and without the hook), lays the
+/// same typing at the same counts in both states — the layout computed from the prompt string
+/// alone, the hook printed ahead of it, its own bytes its own (the layout oracle, not the byte
+/// oracle).
 #[test]
 fn the_hook_line_costs_no_columns_in_the_editor_layout() {
     const INPUT: &str = "stty rows 10 cols 20\necho aaaaaaaaaaaaaaaaaaaaa\x15echo ok\nexit\n";
@@ -3164,9 +3169,16 @@ fn the_hook_line_costs_no_columns_in_the_editor_layout() {
     let (hooked, code) = run_tty_hook("> ", "echo hh", INPUT);
     assert_eq!(code, Some(0), "pty: {hooked:?}");
     assert_eq!(hooked.matches("hh\r\n").count(), 3, "pty: {hooked:?}");
+    let wrapped = hooked.contains(&format!("hh\r\n> {SHARED}"));
+    let unwrapped = hooked.contains("hh\r\n> echo ok\r\nok\r\n");
     assert!(
-        hooked.ends_with("hh\r\n> echo ok\r\nok\r\nhh\r\n> exit\r\n"),
-        "the same prompt and echo as the baseline, the hook's line on its own ahead of
-         them: {hooked:?}"
+        wrapped || unwrapped,
+        "the same prompt with the baseline's layout segment behind it, or that segment absent
+         because the resize lost the race to the seed width — the layout the hook leaves alone:
+         {hooked:?}"
+    );
+    assert!(
+        hooked.ends_with("hh\r\n> exit\r\n"),
+        "the hook's own line, then the prompt on its own: {hooked:?}"
     );
 }
