@@ -1,0 +1,690 @@
+#![allow(clippy::unwrap_used)]
+
+//! The epic #201 end-to-end harness: the starship init script
+//! (`init/starship.fdshell`, task #635) driven under a real pty with a **real starship
+//! installed**, so the prompt that reaches the wire is the decorator's own answer — the
+//! behaviour #197 (PS1/PS2 and the escape/promptvars pipeline), #198 (ANSI width, redraw)
+//! and #199 (the pre-prompt hook, the capture and timeout bounds) build on.
+//!
+//! The shape is LESSONS: "Test tty-gated behavior from safe-crate integration tests via
+//! `script`": `script -qec <bin> /dev/null` with piped stdin, the write paced at the first
+//! prompt, every row ending with `exit` so the child's exit is the event, and
+//! `contains`/count assertions because the pty carries `\r\n` plus the echoed input. A row
+//! that pins an **inherited** name states it itself (the `tests/envvars.rs` control set),
+//! and `script` runs its command through the *user's* shell — the repo's quoted `env NAME=…
+//! <bin>` form — so nothing exotic goes into the command line: values with an `ESC` byte in
+//! them are handed to the harness's own environment and reach the decorator as names the
+//! shell ships.
+//!
+//! **The rows pin facts, not the whole render.** Only two rows quote starship's own default
+//! strings, and both are rows whose point *is* the real default: `TERM=dumb`'s answer and
+//! the built-in continuation render. Everything else is driven through a controlled config,
+//! written into the row's own scratch dir and named by the row, because `STARSHIP_CONFIG`
+//! *is* one of the names the shell ships to a child (measured 2026-11-28, README "The names
+//! a decorator reads reach the child") — an ambient one would win. The controlled configs
+//! drive only modules starship answers **by itself**: under a pty a real starship answers its
+//! shell-exec modules (custom commands) empty even as a child of the shell, so a
+//! custom-command marker here would pin starship's exec path, not fdshell's behaviour.
+//!
+//! What lives elsewhere: the usage line and the divergence table (#638), the in-process
+//! width rules (`src/repl/prompt/width/tests.rs`), the stored prompt text and the hook
+//! installation (`tests/starship_init.rs`), the envfilter delivery name by name
+//! (`tests/envvars.rs`), the hook given the previous command's status
+//! (`tests/repl.rs::the_hook_is_given_the_previous_command_s_status`), and the
+//! decorator-failure mechanisms at the prompt layer (`tests/repl.rs`:
+//! `a_decorator_that_exits_nonzero_draws_what_it_printed` — a real starship cannot be forced
+//! to exit non-zero without a stub, so no row here — and
+//! `a_decorator_that_prints_nothing_draws_an_empty_prompt`, whose real-decorator twin is the
+//! silent row below).
+//!
+//! **No right-prompt row:** the recorded decision (task #634's `decision.md` §4.3) puts the
+//! right prompt after #198's redraw and keeps it on the user-sign-off list, and the init
+//! script installs no `RPROMPT`, so there is nothing new to pin.
+
+use std::io::{Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::io::AsRawFd;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use sys::poll::{POLLIN, PollFd, poll};
+
+const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
+const INIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/init/starship.fdshell");
+
+/// The prompt the REPL draws on a terminal — the bash default `PS1` string, pinned
+/// byte-for-byte by `tests/repl.rs`, so a version bump cannot move the rows below.
+const PROMPT: &str = concat!("fdshell-", env!("CARGO_PKG_VERSION"), "$ ");
+
+/// The event loop's bound — the repo's documented one (`tests/repl.rs`,
+/// `tests/winsize.rs`): strictly under nextest's 10 s slow-timeout.
+const SETTLE: Duration = Duration::from_secs(5);
+
+/// The `poll` cadence, i.e. how often the loop checks for the event.
+const POLL_STEP_MS: i32 = 50;
+
+/// Bytes one poll-guarded read takes; pty lines are far shorter.
+const CHUNK: usize = 1024;
+
+/// One `env_var` module, so the drawn prompt is starship's own default module render of the
+/// value the row states through a name the shell ships to the decorator.
+const CONFIG_ENVVAR: &str = "add_newline = false\nformat = \"$env_var\"\n\n[env_var.PTYMARK]\nvariable = \"STARSHIP_SESSION_KEY\"\n";
+
+/// The value of that module, carrying the non-SGR CSI (`ESC [ K`) whose display width the
+/// geometry row measures — the issue-#7435 class, end to end.
+const MARKER: &str = "AAA\u{1b}[KY";
+
+/// The render that config produces, measured on this box (starship 1.25.1, 2026-11-28):
+/// starship's own style bytes around the value, kept byte-exact only where a row's point is
+/// the real decorator's answer.
+const DRAWN: &str = "with \u{1b}[1;2;30mAAA\u{1b}[KY\u{1b}[0m ";
+
+/// That prompt's **display** width: `with ` + `AAA` + `Y` + the trailing space = 10
+/// printable, the CSI contributing 0. Counting the CSI's three bytes would answer 13, and
+/// counting every byte of the render 26; the erase walk answers 10.
+const DRAWN_WIDTH: usize = 10;
+
+/// The size the geometry row sets for itself, before anything is pinned
+/// (`tests/winsize.rs`): the line it types is 25 columns, so it lands on the second row and
+/// the erase walk covers the rows it empties.
+const ROW_SIZE: &str = "stty rows 10 cols 20";
+
+/// The line the geometry row types, the key that kills it, and the line that runs after it.
+/// The kill key is consumed by the editor and never echoed, so the pinned segment runs the
+/// echoed text straight into the redraw.
+const TYPED: &str = "echo aaaaaaaaaaaaaaaaaaaa";
+const KILL: &str = "\u{15}";
+
+/// The erase walk measured on this box (2026-11-28) for a prompt ten columns wide: up to
+/// the row the killed text starts on, back to its first column, erase down through the rows
+/// it emptied, back to the prompt's end — the run of rights is the prompt's display width.
+fn walk() -> String {
+    format!(
+        "\u{1b}[A\u{8}\u{8}\u{8}\u{8}\u{8}\u{1b}[K\r\u{1b}[B\u{1b}[K\u{1b}[A\r{}",
+        "\u{1b}[C".repeat(DRAWN_WIDTH)
+    )
+}
+
+/// starship's built-in continuation render, measured on this box (2026-11-28). The row that
+/// pins it is about exactly that: the shell draws the decorator's continuation, not its own
+/// `> `.
+const CONTINUATION: &str = "\u{1b}[90m\u{2219}\u{1b}[0m ";
+
+/// The render of one `env_var` module — starship's module default, measured on this box —
+/// so a row can name the value it expects to see.
+fn rendered(value: &str) -> String {
+    format!("with \u{1b}[1;2;30m{value}\u{1b}[0m ")
+}
+
+/// A row's environment: the control set (`None` **removes** the name), so no expectation
+/// depends on the harness, with the row's own names applied on top.
+fn control(rows: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
+    let mut out: Vec<(String, Option<String>)> = CONTROL_NAMES
+        .iter()
+        .map(|name| (name.to_string(), None))
+        .collect();
+    for (key, value) in rows {
+        match out.iter_mut().find(|(name, _)| name == key) {
+            Some(slot) => slot.1 = value.map(str::to_string),
+            None => out.push((key.to_string(), value.map(str::to_string))),
+        }
+    }
+    out
+}
+
+/// The names every row states for itself (`tests/envvars.rs`'s set, plus
+/// `STARSHIP_CONFIG`, which is shipped to a child here), so no expectation depends on the
+/// harness's environment. A row's `None` removes the name.
+const CONTROL_NAMES: [&str; 7] = [
+    "PWD",
+    "SHLVL",
+    "TERM",
+    "HOME",
+    "STARSHIP_SHELL",
+    "STARSHIP_SESSION_KEY",
+    "STARSHIP_CONFIG",
+];
+
+static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A per-test scratch dir (pid + counter), removed on drop — pids are recycled, so a dir
+/// that outlives its process is a later run's inherited dir (LESSONS task #255). Allocation
+/// is exclusive, and teardown never panics.
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+fn scratch(tag: &str) -> Scratch {
+    for _ in 0..64 {
+        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "fdshell-starship-pty-{tag}-{}-{c}",
+            std::process::id()
+        ));
+        match std::fs::create_dir(&dir) {
+            Ok(()) => return Scratch(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => panic!("scratch {}: {e}", dir.display()),
+        }
+    }
+    panic!("no scratch dir for {tag}");
+}
+
+/// The row's starship config, at `<scratch>/.config/starship.toml`. Both channels are named
+/// by the row — `HOME` discovery and `STARSHIP_CONFIG` — since the shell ships both names to
+/// the decorator and an ambient one would decide the render.
+fn write_config(dir: &Path, text: &str) -> PathBuf {
+    let conf = dir.join(".config");
+    std::fs::create_dir(&conf).unwrap();
+    let path = conf.join("starship.toml");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+/// An executable file of the row's scratch dir — the `#!/bin/sh` stub shape
+/// `tests/starship_init.rs` established for the stub `starship`.
+fn write_exec(dir: &Path, name: &str, body: &str) {
+    let path = dir.join(name);
+    std::fs::write(&path, body).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// A tool from the **inherited** `PATH`: the harness's own pty tool (two rows name their own
+/// `PATH`), and the tools a row reaches only through an absolute path for the same reason.
+fn tool(name: &str) -> Option<PathBuf> {
+    let path = std::env::var("PATH").ok()?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+}
+
+/// The rows that need the installed starship probe it first, so a plain `cargo nextest run`
+/// stays green on a box without it; the nix flake check, which wires starship into the test
+/// environment, is the enforcement point (the environment-gated rows of `tests/redirect.rs`
+/// and `tests/openat2_path.rs` skip the same way).
+fn have_starship() -> bool {
+    let answered = tool("starship").is_some_and(|bin| {
+        Command::new(bin)
+            .arg("--version")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    });
+    if !answered {
+        eprintln!("skipped: no starship answering `--version` on the inherited PATH");
+    }
+    answered
+}
+
+/// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a poll-guarded read
+/// yields: readiness means data or EOF is available, so the read cannot block, and nothing is
+/// read after the event. The fd is std's own pipe, borrowed for one `poll`, so no fd-type
+/// rule is bent (STYLE §5.1).
+fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
+    let Some(pipe) = child.stdout.as_mut() else {
+        return;
+    };
+    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
+    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
+        return;
+    }
+    let mut buf = vec![0u8; CHUNK];
+    let read = pipe.read(&mut buf).unwrap();
+    buf.truncate(read);
+    observed.append(&mut buf);
+}
+
+/// The pace before the input lands: wait for the child's first output — the first prompt,
+/// drawn after the session has entered raw mode — so the bytes the rows write land under the
+/// mode the rows are about. The wait is the event, never a sleep, and what it reads belongs
+/// to the observed stream.
+fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
+    let deadline = Instant::now() + SETTLE;
+    while observed.is_empty() && Instant::now() < deadline {
+        poll_into(child, observed);
+    }
+}
+
+/// The pty run every row shares: `script` — resolved from the inherited `PATH`, because two
+/// rows name their own — runs `command`; the input goes in once the first prompt has landed;
+/// the pty's stdin is closed; and the row's event is the child's own `exit`, whose exit
+/// closes the pipes, so the drain itself is the event. No stdout read loop, and the window
+/// is bounded by [`SETTLE`].
+///
+/// `cwd` and `env` are stated per row; a `None` env value removes the name. The returned
+/// stream is the pty's bytes: the pty echoes the input and inserts `\r\n`, so assert
+/// `contains` and count matches, never exact equality.
+fn run_tty(
+    command: &str,
+    input: &str,
+    cwd: Option<&Path>,
+    env: &[(String, Option<String>)],
+) -> (String, Option<i32>) {
+    let script = tool("script").unwrap_or_else(|| PathBuf::from("script"));
+    let mut cmd = Command::new(script);
+    cmd.args(["-qec", command, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    for (key, value) in env {
+        match value {
+            Some(value) => {
+                cmd.env(key, value);
+            }
+            None => {
+                cmd.env_remove(key);
+            }
+        }
+    }
+    let mut child = cmd.spawn().unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    write_and_close(&mut child, input);
+    let deadline = Instant::now() + SETTLE;
+    loop {
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        poll_into(&mut child, &mut observed);
+    }
+    let alive = child.try_wait().unwrap().is_none();
+    if alive {
+        let _ = child.kill();
+    }
+    let output = child.wait_with_output().unwrap();
+    let mut bytes = observed;
+    bytes.extend_from_slice(&output.stdout);
+    (
+        String::from_utf8_lossy(&bytes).to_string(),
+        output.status.code(),
+    )
+}
+
+/// Write `input`, then close the pty's stdin: the close is what delivers the pty's end of
+/// input, and on a prompt session it arrives as the Ctrl+`D` byte, since raw mode took the
+/// kernel's EOF away.
+fn write_and_close(child: &mut Child, input: &str) {
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    drop(child.stdin.take().unwrap());
+}
+
+/// The input, one line per line, as the pty sees it.
+fn typed(lines: &[&str]) -> String {
+    lines.iter().fold(String::new(), |mut acc, line| {
+        acc.push_str(line);
+        acc.push('\n');
+        acc
+    })
+}
+
+/// `source <init>`, the first input line of every row that installs the script.
+fn source_line() -> String {
+    format!("source {INIT}")
+}
+
+/// The row the epic asks for first: the starship prompt is **drawn** under a pty, and it is
+/// drawn as raw ANSI — the marker's bytes reach the wire verbatim, non-SGR CSI included, and
+/// no `\[…\]`/`%{…%}` delimiter appears anywhere on the stream. The init script writes no
+/// delimiters (#635 pins the stored text); this is the drawing.
+#[test]
+fn the_drawn_prompt_carries_the_decorators_raw_ansi() {
+    if !have_starship() {
+        return;
+    }
+    let dir = scratch("raw-ansi");
+    let config = write_config(&dir, CONFIG_ENVVAR);
+    let env = control(&[
+        ("HOME", Some(dir.to_str().unwrap())),
+        ("STARSHIP_CONFIG", Some(config.to_str().unwrap())),
+        ("STARSHIP_SESSION_KEY", Some(MARKER)),
+    ]);
+    let (out, code) = run_tty(BIN, &typed(&[&source_line(), "exit"]), None, &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    assert!(out.contains(DRAWN), "the drawn prompt, raw: {out:?}");
+    assert_eq!(
+        out.matches(MARKER).count(),
+        1,
+        "one draw, for the row's own `exit`: {out:?}"
+    );
+    for delimiter in ["\\[", "\\]", "%{", "%}"] {
+        assert!(
+            !out.contains(delimiter),
+            "no {delimiter} delimiter on the wire: {out:?}"
+        );
+    }
+}
+
+/// The same prompt, now the geometry: the display width the editor edits with is computed
+/// from the raw ANSI, so the non-SGR CSI in the drawn prompt costs **no** columns — the erase
+/// walk's run of rights is the printable count ([`DRAWN_WIDTH`]), where counting the CSI's
+/// three bytes would answer 13 and counting every byte 26. The pinned segment starts at the
+/// echo of the line the row types (`tests/winsize.rs::the_line_rewraps_at_the_width_the_row_set`
+/// is the shape); the in-process rule lives in
+/// `src/repl/prompt/width/tests.rs::an_sgr_sequence_is_zero` and its neighbours, and
+/// `tests/repl.rs::the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record`
+/// pins the mechanism with a shaped prompt — this row is the first one with the real thing.
+#[test]
+fn a_non_sgr_csi_in_the_drawn_prompt_costs_no_width() {
+    if !have_starship() {
+        return;
+    }
+    let dir = scratch("csi-width");
+    let config = write_config(&dir, CONFIG_ENVVAR);
+    let env = control(&[
+        ("HOME", Some(dir.to_str().unwrap())),
+        ("STARSHIP_CONFIG", Some(config.to_str().unwrap())),
+        ("STARSHIP_SESSION_KEY", Some(MARKER)),
+    ]);
+    let input = typed(&[
+        &source_line(),
+        ROW_SIZE,
+        &format!("{TYPED}{KILL}echo ok"),
+        "exit",
+    ]);
+    let (out, code) = run_tty(BIN, &input, None, &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    let segment = format!("{TYPED}{}echo ok\r\nok\r\n", walk());
+    assert!(
+        out.contains(&segment),
+        "the erase walk from the prompt the row's own width draws: {out:?}"
+    );
+}
+
+/// The names a decorator reads reach the `starship prompt` child through `envfilter`: `PWD`
+/// (the name the shell maintains, so the row sets its own directory) and the decorator's own
+/// namespace. The shell name is pinned through a decoy — a host's fish leaves
+/// `STARSHIP_SHELL=fish` in the environment, the row states the decoy, and the prompt answers
+/// `fdshell`, which is exactly bash's init behaviour. The session key is pinned through a
+/// value the row states, so the render proves arrival and the script's keep-the-inherited-key
+/// rule at once (the rule itself is unit-pinned by #635, not re-implemented here).
+#[test]
+fn the_names_a_decorator_reads_reach_the_child() {
+    if !have_starship() {
+        return;
+    }
+    let dir = scratch("names");
+    let config = write_config(
+        &dir,
+        "add_newline = false\nformat = \"$env_var\"\n\n[env_var.SHNAME]\nvariable = \"STARSHIP_SHELL\"\n\n[env_var.SKEY]\nvariable = \"STARSHIP_SESSION_KEY\"\n",
+    );
+    let env = control(&[
+        ("HOME", Some(dir.to_str().unwrap())),
+        ("STARSHIP_CONFIG", Some(config.to_str().unwrap())),
+        ("STARSHIP_SHELL", Some("fish")),
+        ("STARSHIP_SESSION_KEY", Some("keymark")),
+    ]);
+    let (out, code) = run_tty(BIN, &typed(&[&source_line(), "exit"]), None, &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    assert_eq!(
+        out.matches(&rendered("fdshell")).count(),
+        1,
+        "the script's own name, not the inherited decoy: {out:?}"
+    );
+    assert_eq!(
+        out.matches(&rendered("keymark")).count(),
+        1,
+        "the inherited key reaches the child untouched: {out:?}"
+    );
+    assert_eq!(out.matches("fish").count(), 0, "the decoy is gone: {out:?}");
+}
+
+/// The same row's `PWD` half, kept separate because its pin is a path the harness chose: the
+/// shell's own `PWD` — the printed path from the startup seed, refreshed by `cd`
+/// (`tests/envvars.rs::the_startup_seed_answers_getcwd_and_one`) — reaches the decorator,
+/// and the row's cwd is the name the module renders.
+#[test]
+fn the_printed_path_reaches_the_child() {
+    if !have_starship() {
+        return;
+    }
+    let dir = scratch("pwd");
+    let config = write_config(
+        &dir,
+        "add_newline = false\nformat = \"$env_var\"\n\n[env_var.PWDN]\nvariable = \"PWD\"\n",
+    );
+    let env = control(&[
+        ("HOME", Some(dir.to_str().unwrap())),
+        ("STARSHIP_CONFIG", Some(config.to_str().unwrap())),
+    ]);
+    let (out, code) = run_tty(BIN, &typed(&[&source_line(), "exit"]), Some(&dir), &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    assert_eq!(
+        out.matches(&rendered(dir.to_str().unwrap())).count(),
+        1,
+        "the name the shell maintains reaches the child: {out:?}"
+    );
+}
+
+/// `TERM=dumb` leaves the decorator's own answer: the shell's only part is to deliver the
+/// value untouched (README envvars section; `tests/envvars.rs::
+/// the_filter_is_per_name_so_term_dumb_arrives_untouched` pins the delivery in-process), and
+/// starship's `get_prompt` answers with its own line. The row states `TERM` **after** the
+/// shell — `script` may run the command through a shell, and the direct-exec form would
+/// measure that shell's startup environment — and states the config names too, since the
+/// answer is what starship gives with no config of its own. The log line starship writes to
+/// stderr rides the same pty stream and is not pinned.
+#[test]
+fn term_dumb_leaves_the_decorators_own_answer() {
+    if !have_starship() {
+        return;
+    }
+    let env = control(&[]);
+    let (out, code) = run_tty(
+        &format!("env TERM=dumb {BIN}"),
+        &typed(&[&source_line(), "exit"]),
+        None,
+        &env,
+    );
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    assert!(
+        out.contains("Starship disabled due to TERM=dumb > "),
+        "the decorator's own answer, delivered: {out:?}"
+    );
+}
+
+/// The continuation prompt renders for a wrapped line: after sourcing, an unterminated `"`
+/// buffers, and the drawn `PS2` is **starship's** built-in render; fdshell's own `> ` is gone
+/// from the stream entirely, which is the pin that the script's `PS2` is in charge. The row
+/// ends with `exit`, so only what lands before the exit is counted (the LESSONS pacing rule
+/// above), and the primary prompts are a controlled marker so the only default bytes pinned
+/// here are the continuation's.
+#[test]
+fn the_continuation_prompt_renders_for_a_wrapped_line() {
+    if !have_starship() {
+        return;
+    }
+    let dir = scratch("continuation");
+    let config = write_config(&dir, CONFIG_ENVVAR);
+    let env = control(&[
+        ("HOME", Some(dir.to_str().unwrap())),
+        ("STARSHIP_CONFIG", Some(config.to_str().unwrap())),
+        ("STARSHIP_SESSION_KEY", Some("PTMARK")),
+    ]);
+    let input = typed(&[&source_line(), "echo \"unterminated", "\"", "exit"]);
+    let (out, code) = run_tty(BIN, &input, None, &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    assert_eq!(
+        out.matches(&rendered("PTMARK")).count(),
+        2,
+        "the primary prompt is drawn twice: {out:?}"
+    );
+    assert_eq!(
+        out.matches(CONTINUATION).count(),
+        1,
+        "the continuation prompt, once, for the buffered line: {out:?}"
+    );
+    assert_eq!(
+        out.matches("> ").count(),
+        0,
+        "fdshell's own PS2 is not drawn: {out:?}"
+    );
+    assert!(
+        out.contains("unterminated\r\n"),
+        "the buffered line ran when the quote closed: {out:?}"
+    );
+}
+
+/// `$?` and the pipestatus survive the pre-prompt hook into the `--status`/`--pipestatus`
+/// arguments: the user hook runs *after* the script's save-first line, so the prompt answers
+/// the **user command's** statuses — `false | true` is `1 0`, and had the hook's own status
+/// decided, the prompt would show nothing at all (starship's status module skips a zero
+/// status, which is what makes the render an unambiguous pin). What the hook is *given* at its
+/// first line is pinned by `tests/repl.rs::the_hook_is_given_the_previous_command_s_status`
+/// (#658); this is the real decorator reading the arguments it was handed.
+#[test]
+fn the_status_and_pipestatus_survive_the_pre_prompt_hook() {
+    if !have_starship() {
+        return;
+    }
+    let dir = scratch("status");
+    let config = write_config(
+        &dir,
+        "add_newline = false\nformat = \"$status\"\n\n[status]\ndisabled = false\npipestatus = true\n",
+    );
+    let env = control(&[
+        ("HOME", Some(dir.to_str().unwrap())),
+        ("STARSHIP_CONFIG", Some(config.to_str().unwrap())),
+    ]);
+    let input = typed(&[
+        "PROMPT_COMMAND=true",
+        &source_line(),
+        "false | true",
+        "exit",
+    ]);
+    let (out, code) = run_tty(BIN, &input, None, &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    let drawn =
+        "[\u{1b}[1;31m\u{274c}1\u{1b}[0m |\u{1b}[1;31m0\u{1b}[0m ] => \u{1b}[1;31m\u{1b}[0m ";
+    assert_eq!(
+        out.matches(drawn).count(),
+        1,
+        "the pipeline's own statuses, in the prompt before `exit`: {out:?}"
+    );
+    assert!(
+        !out.contains("\u{274c}0"),
+        "the hook's own status never reached the arguments: {out:?}"
+    );
+}
+
+/// The fallback family, first member: no decorator to talk to. The row names its own `PATH`
+/// — a scratch dir with no `starship` in it, and the shell by absolute path — and the guard
+/// leaves the shell exactly as it was: sourcing prints nothing, every prompt is the default
+/// one, and the run ends normally. The guard itself is unit-pinned by #635
+/// (`tests/starship_init.rs::the_guard_leaves_the_shell_alone_without_starship`); this is its
+/// pty twin.
+#[test]
+fn the_guard_leaves_the_default_prompt_under_a_pty() {
+    let dir = scratch("guard");
+    let env = control(&[
+        ("PATH", Some(dir.to_str().unwrap())),
+        ("SHELL", Some("/bin/sh")),
+    ]);
+    let input = typed(&[&source_line(), "builtin echo tail", "exit"]);
+    let (out, code) = run_tty(BIN, &input, None, &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    let shape =
+        format!("{PROMPT}source {INIT}\r\n{PROMPT}builtin echo tail\r\ntail\r\n{PROMPT}exit\r\n");
+    assert!(
+        out.contains(&shape),
+        "sourcing changed nothing a bare shell did not do: {out:?}"
+    );
+}
+
+/// The silent member of the fallback family: a controlled config renders nothing, and an empty
+/// prompt is legal — drawn as nothing, silently, and the shell keeps prompting (the documented
+/// rule; `tests/repl.rs::a_decorator_that_prints_nothing_draws_an_empty_prompt` pins the
+/// mechanism with a shaped decorator, this is the real-decorator twin).
+#[test]
+fn a_silent_decorator_draws_nothing_and_the_shell_keeps_prompting() {
+    if !have_starship() {
+        return;
+    }
+    let dir = scratch("silent");
+    let config = write_config(&dir, "add_newline = false\nformat = \"\"\n");
+    let env = control(&[
+        ("HOME", Some(dir.to_str().unwrap())),
+        ("STARSHIP_CONFIG", Some(config.to_str().unwrap())),
+    ]);
+    let input = typed(&[&source_line(), "builtin echo MARK", "exit"]);
+    let (out, code) = run_tty(BIN, &input, None, &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    assert_eq!(
+        out.matches("MARK").count(),
+        2,
+        "the echo and the answer: {out:?}"
+    );
+    assert!(
+        out.contains("builtin echo MARK\r\nMARK\r\nexit\r\n"),
+        "no prompt bytes between the echoed line, its answer, and the row's exit: {out:?}"
+    );
+}
+
+/// The killed member: a decorator that sleeps past the script's 2 s bound. A real starship
+/// cannot be made to overrun — its own command timeout answers first, and under a pty it does
+/// not even run the command — so this row runs the `#!/bin/sh` stub shape
+/// `tests/starship_init.rs` established: the stub answers `session` and then sleeps past the
+/// bound, on a `PATH` the row names (its `timeout` is the shell's own builtin). What the row
+/// pins is the documented rule end to end: the run is bounded by the script's `timeout`, the
+/// prompt draws the bytes the decorator printed before it died, nothing is torn, the shell
+/// keeps prompting, and the run ends on the bound's status. The mechanism is pinned at the
+/// prompt layer by `tests/repl.rs::a_decorator_killed_by_a_signal_is_reported_and_draws_what_it_printed`
+/// (task #655); this is the real shape around it.
+#[test]
+fn a_decorator_killed_by_the_scripts_bound_draws_what_it_printed() {
+    let Some(sleep) = tool("sleep") else {
+        eprintln!("skipped: no coreutils sleep on the inherited PATH");
+        return;
+    };
+    let dir = scratch("killed");
+    write_exec(
+        &dir,
+        "starship",
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = session ]; then echo key; exit 0; fi\nprintf STUBMARK\n{} 3\n",
+            sleep.display()
+        ),
+    );
+    let env = control(&[
+        ("PATH", Some(dir.to_str().unwrap())),
+        ("SHELL", Some("/bin/sh")),
+    ]);
+    let (out, code) = run_tty(BIN, &typed(&[&source_line(), "exit"]), None, &env);
+    assert_eq!(
+        out.matches("killed by a signal or by its timeout").count(),
+        1,
+        "one report, for the one prompt drawn: {out:?}"
+    );
+    assert!(
+        out.contains("STUBMARKexit\r\n"),
+        "the prompt drew what the decorator printed before it died: {out:?}"
+    );
+    assert_eq!(
+        code,
+        Some(124),
+        "the run ended on the bound's status, at the row's own `exit`: {out:?}"
+    );
+}
