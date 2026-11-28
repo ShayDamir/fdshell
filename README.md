@@ -120,10 +120,10 @@ injected ones. A decorator must not assume the name is present unless the shell
 put it there.
 
 **Fd over the shellfd socket**, with the `dirfd` tag. What exists today is the
-`send_fd`/`recv_fd` pair — a received fd is `CLOEXEC` (LESSONS: "A received `SCM_RIGHTS` fd is always `CLOEXEC`")
-— and tags that are per-builtin constants, where `dirfd` is `mkdirat`'s constant
-(`safe/builtins/src/mkdirat.rs`), so a
-decorator convention must not silently reuse it. Every production sender today
+`send_fd`/`recv_fd` pair, and what is received is `CLOEXEC`
+(LESSONS: "A received `SCM_RIGHTS` fd is always `CLOEXEC`"); tags are per-builtin
+constants, and `dirfd` is `mkdirat`'s constant (`safe/builtins/src/mkdirat.rs`), so
+a decorator convention must not silently reuse it. Every production sender today
 runs in the *child*; the shell-side direction is a test path, so a push *to* a
 decorator is protocol work: the spec and its versioning are #32's, the structured
 payload #53, the readiness convention #35, `fdsend` #33, the broker #60 —
