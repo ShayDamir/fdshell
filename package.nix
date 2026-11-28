@@ -36,7 +36,8 @@
       ++ lib.optionals doLessons [pkgs.python3]
       ++ lib.optionals doFmt [rustfmt]
       # prlimit: nextest wrapper script (.config/nextest.toml) caps test VA
-      ++ lib.optionals (doTests || doCoverage) [pkgs.util-linux]
+      # starship: the installed decorator the pty rows of tests/starship_pty.rs run against
+      ++ lib.optionals (doTests || doCoverage) [pkgs.util-linux pkgs.starship]
       ++ lib.optionals doCoverage [cargo-llvm-cov cargo-nextest];
     preCheck =
       lib.optionalString doFmt ''
