@@ -1,0 +1,51 @@
+# starship init for fdshell — the fdshell-syntax shape of
+# `starship init bash --print-full-init` (the reference protocol), and the file
+# that moves upstream as `src/init/starship.fdshell` if that path is taken; only
+# the wrapping rule and the `--dirfd` hand-off differ there. Load it from an rc
+# file with `source` (or `eval`).
+#
+# The prompt arrives as raw ANSI, so nothing here wraps or rewrites it — the
+# zero-width rule for every CSI/OSC belongs to fdshell's own width computation.
+# `PWD`, `SHLVL` and `CMD_DURATION` are names the shell already maintains, and
+# `$?`/`${PIPESTATUS[*]}` are the caller's values on a function's first line,
+# which is exactly why the hook saves them first. `--jobs` and `--keymap` have no
+# fdshell supplier yet, so they are omitted; starship's defaults render nothing.
+
+# No decorator to talk to: leave the shell exactly as it was.
+if hash starship >/dev/null 2>&1; then
+    export STARSHIP_SHELL=fdshell
+
+    # Only when unset, so nested shells keep sharing one session key. Assigned
+    # first, then exported: an `export NAME="$( … )"` declaration stores the
+    # substitution literally here, while a plain assignment runs it.
+    if [ -z "${STARSHIP_SESSION_KEY:-}" ]; then
+        STARSHIP_SESSION_KEY="$(starship session)"
+        export STARSHIP_SESSION_KEY
+    fi
+
+    starship_precmd() {
+        STARSHIP_CMD_STATUS=$? STARSHIP_PIPE_STATUS="${PIPESTATUS[*]}"
+        STARSHIP_CD=""
+        if [ -n "${CMD_DURATION:-}" ]; then STARSHIP_CD="--cmd-duration=$CMD_DURATION"; fi
+        if [ -n "${STARSHIP_PROMPT_COMMAND:-}" ]; then eval "$STARSHIP_PROMPT_COMMAND"; fi
+        :
+    }
+
+    case "${PROMPT_COMMAND:-}" in
+        *starship_precmd*) : ;;
+        *)
+            if [ -z "${PROMPT_COMMAND:-}" ]; then
+                PROMPT_COMMAND='starship_precmd'
+            else
+                STARSHIP_PROMPT_COMMAND="$PROMPT_COMMAND"
+                PROMPT_COMMAND='starship_precmd'
+            fi
+            ;;
+    esac
+
+    # One fork per draw. The bound is policy, not measurement: 2 s is ~100x the
+    # measured p95 (18-20 ms) and keeps a hung decorator off the prompt. It stays
+    # a single literal in both places.
+    PS1='$(timeout 2 starship prompt --terminal-width=$COLUMNS --status=$STARSHIP_CMD_STATUS --pipestatus="$STARSHIP_PIPE_STATUS" --shlvl=$SHLVL $STARSHIP_CD)'
+    PS2='$(timeout 2 starship prompt --continuation)'
+fi
