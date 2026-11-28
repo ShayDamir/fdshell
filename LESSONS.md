@@ -849,6 +849,15 @@ and a typed Tab is the editor's completion key — so `echo a<tab>b` runs as
 #643); the canonical shape — the kernel expanding the Tab so the printed line reads `a b` —
 is what the path looks like with no editor on it at all, off a terminal.
 
+`script -qec CMD` runs `CMD` **through the user's `$SHELL`** (task #636) — the quoted
+`script -qec "env NAME=… <bin>"` form above is a shell command line, so the direct form's
+`env` measures that shell's own startup environment, and a value carrying an `ESC` byte has no
+business on a command line at all. What a row cannot say on the command line goes through the
+harness's own environment — `Command::env` / `env_remove` on the `script` child — and reaches
+the program as a name the shell ships. `safe/fdshell/tests/starship_pty.rs` is the shape
+(task #636); `safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` is the
+`env`-form half.
+
 ## `cargo mutants` runs only the mutated package's own tests unless `--test-workspace true`
 By default cargo-mutants runs only the test targets of the package being
 mutated. This repo's `unsafe/sys` wrappers are exercised mostly through
@@ -13069,3 +13078,36 @@ Pins: `safe/fdshell/tests/starship_init.rs::the_session_key_comes_from_starship_
 (the stub answers `session`, and only the expanded value reaches the child's
 environment) beside
 `safe/fdshell/tests/starship_init.rs::an_inherited_session_key_is_kept`.
+
+## A real decorator answers through host channels, so a pty row states every one it depends on (task #636)
+
+`safe/fdshell/tests/starship_pty.rs` is the first pty suite that drives the **installed**
+decorator rather than a shaped one, and the decorator's answers arrive through channels the
+harness owns. Config comes by two of them — `$HOME` discovery and `STARSHIP_CONFIG` — and both
+are names the shell ships to a child (measured 2026-11-28, README "The names a decorator reads
+reach the child"), so an ambient one silently outranks the row's scratch config: a row that
+wants a controlled render states **both** names, pointing at the same scratch file. The other
+channel is starship's own shell-exec (`custom`) modules: under a pty a real starship answers
+them **empty** — it does not run the command even as a child of the shell — so a controlled
+render drives only modules starship answers by itself (`env_var`, `format` text, `status`). A
+marker fed through a custom command would pin starship's exec path, not fdshell's behaviour.
+
+From that, the pinning rule the file follows: **pin facts, not whole renders.** Starship's own
+default strings are quoted only where the row's point *is* the real default — `TERM=dumb`'s
+answer and the built-in continuation render — and everything else runs through a controlled
+config, so a starship version bump can move one row and not all ten.
+
+And the install gate: a row that needs a third-party tool **probes** it (`--version`) and skips
+with an `eprintln!`, so a plain `cargo nextest run` stays green on a box without it; wiring the
+tool into `nativeBuildInputs` (`package.nix`, the `doTests || doCoverage` line) is what makes
+`nix flake check --build-all` the enforcement point. The skip idiom is
+`safe/fdshell/tests/redirect.rs` and `safe/fdshell/tests/openat2_path.rs` are the precedent; the
+harness's own tool lookup goes through the inherited `PATH` because two rows name their own.
+
+Pins: `safe/fdshell/tests/starship_pty.rs` (`the_drawn_prompt_carries_the_decorators_raw_ansi`,
+`the_names_a_decorator_reads_reach_the_child`,
+`the_status_and_pipestatus_survive_the_pre_prompt_hook`,
+`a_decorator_killed_by_the_scripts_bound_draws_what_it_printed`) beside the in-process layers it
+cross-references: `safe/fdshell/tests/starship_init.rs`, `safe/fdshell/tests/envvars.rs`,
+`safe/fdshell/tests/repl.rs`, and LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`",
+"A pty golden row pins only what the row itself caused".
