@@ -1,0 +1,38 @@
+#!/usr/bin/env fdshell
+# Reference fd-aware prompt decorator: the executable proof of the fd hand-off
+# contract (README "The fd hand-off contract for prompt decorators"). It renders
+# its line from the handed directory fd and never resolves a path.
+#
+# Forms it reads: the argv word `--dirfd=<n>` / `--fd=<n>` — the glued word
+# becomes the number of the dup made for this child — and the env name
+# `FDSHELL_DIRFD`, the name the shell injects in the fork that execs. The socket
+# form is reference-only here: its protocol is #32's and #672 pins it.
+#
+# Nothing here calls getcwd, opens /proc/self/fd/N, or re-resolves a name read off
+# the fd, and no statement carries an absolute path, so the whole render is
+# expressible under `shopt -s strict`. A script adopts the handed number with a
+# relative `*at` open, never with `import_fd` — `import_fd` is the parent-side
+# intake: it converts the number and *sends* it, and the number handed to a forked
+# child names a dup with no `CLOEXEC`, so it is refused (rc 22, the variable stays
+# unset). Capturing a builtin's output would cost a second fork per mechanism (a
+# `$( … )`), so each mechanism prints its own labelled line through this process's
+# own stdout. The rows are
+# `safe/fdshell/tests/prompt_decorator_pty.rs`.
+
+# The number we were handed, in the documented order: argv first, then the name.
+FD="${1-}"
+case "$FD" in
+    --dirfd=*) FD="${FD#--dirfd=}" ;;
+    --fd=*) FD="${FD#--fd=}" ;;
+    *) FD="${FDSHELL_DIRFD-}" ;;
+esac
+
+# The number names this child's own dup (STYLE §5.5), so it enters the contract's
+# relative open and comes back as an fd variable (STYLE §5.14).
+builtin openat2 --dirfd "$FD" --resolve RESOLVE_NO_SYMLINKS --flags O_DIRECTORY . %>%d
+
+printf 'ino '; builtin statx %d
+printf 'ent '; builtin ls %d
+printf 'link '; builtin readlink link --dir %d
+printf 'path '; builtin fdexplain %CWD
+printf 'up '; if builtin openat2 --dirfd %d --resolve RESOLVE_BENEATH .. %>%up; then printf 'ok\n'; else printf 'exdev\n'; fi
