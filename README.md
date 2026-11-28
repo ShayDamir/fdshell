@@ -115,9 +115,11 @@ name is injected on a fork that *execs* a program, and a `$( … )` child that r
 shell code has no dup to name, so the name is absent there — the no-fork rule
 above. It is ambient like the existing two, not opt-in, and `exec/environ.rs`
 treats it per name exactly as it treats them: an inherited copy is stripped and
-the shell's own value ships, so `envfilter` decides inherited names and never the
-injected ones. A decorator must not assume the name is present unless the shell
-put it there.
+the shell's own value ships — and, unlike the other two, the name is decided per
+name by `envfilter`, so a denied name ships no row and hands over no fd
+(`FDSHELL_PID` and `FDSHELL_SOCKET` stay unconditional; see
+LESSONS: "The env form of the hand-off names the child's own dup, and a denied name means no dup (task #670)").
+A decorator must not assume the name is present unless the shell put it there.
 
 **Fd over the shellfd socket**, with the `dirfd` tag. What exists today is the
 `send_fd`/`recv_fd` pair, and what is received is `CLOEXEC`
