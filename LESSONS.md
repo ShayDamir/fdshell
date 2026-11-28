@@ -13111,3 +13111,103 @@ Pins: `safe/fdshell/tests/starship_pty.rs` (`the_drawn_prompt_carries_the_decora
 cross-references: `safe/fdshell/tests/starship_init.rs`, `safe/fdshell/tests/envvars.rs`,
 `safe/fdshell/tests/repl.rs`, and LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`",
 "A pty golden row pins only what the row itself caused".
+
+## The env form of the hand-off names the child's own dup, and a denied name means no dup (task #670)
+
+`FDSHELL_DIRFD` is the env form of the fd hand-off (README), and like the
+two injections beside it its value is the number **the receiver** holds:
+the `dup` created in the after-fork, pre-`exec` window (STYLE §5.6/§5.12),
+never the shell's own — the shell's `%CWD` descriptor is `CLOEXEC` and would
+not survive the child's `exec()` at all. So the row rides exactly on the
+socket plumbing: a call site that passes no socket passes no dirfd either,
+and `exec`/`become` are that no-fork case (README "Passing file descriptors
+to a subprocess"; LESSONS: "An export dup is only ever created in a forked child (task #503)").
+A `$( … )` child that only runs shell code is never `exec`ed, so no `envp`
+is built for it and no row exists. The number's liveness is observable
+through `symlinkat` — the delegated builtin that takes a *number* as
+`--dirfd` and needs no socket — because the read-side `ls`/`statx` builtins
+take fd variables only.
+
+The name is on the exclusion list, so an ordinary `export FDSHELL_DIRFD=…`
+cannot shadow the injection and an inherited copy is stripped, the treatment
+`FDSHELL_PID`/`FDSHELL_SOCKET` already get. `unset` decides only **the user's
+row**: the injections have no tombstone machinery, so the shell's own row
+still ships, exactly as `unset FDSHELL_PID` does today.
+
+The filter is per name, never per value, and this name is the one injected
+name it decides: a denied name loses its row **and the hand-off**, because
+the fd side of the rule lives in `safe/fdshell/src/exec.rs` (no `dup` when
+the name is not allowed) while the name side lives in
+`safe/fdshell/src/exec/environ.rs` (no row) — one check per file, each pinned
+separately, so a mutant on either side flips an observable. `PID`/`SOCKET`
+keep their unconditional append, and README's env-form paragraph carries that
+one-clause amendment so the two files cannot drift.
+
+A nested fdshell is an *exec'd program* of its parent, so the row it is
+exec'd with names its own fd table and it reads that number as its own (STYLE
+§5.5). The row it ships is its own dup's number, never the inherited one,
+and the two cannot be equal: the inherited number is a live entry in the
+nested shell's fd table — that is what stripping `CLOEXEC` is for — so its
+`dup` must answer a different number.
+
+Pins: `safe/fdshell/tests/envvars.rs`
+(`the_child_gets_its_own_number_and_can_work_relative_to_it`,
+`a_cd_rewrites_the_number_the_child_gets`,
+`a_number_from_a_captured_fd_dir_is_the_number_too`,
+`a_shell_code_child_gets_no_row_and_the_shell_gets_no_row`,
+`an_inherited_row_is_stripped_and_the_shells_own_ships`,
+`a_nested_shell_reports_its_own_number`,
+`a_denied_name_is_not_handed_over_and_the_shell_keeps_working`,
+`unset_loses_the_users_row_but_keeps_the_shells_own`,
+`the_exec_builtin_hands_the_same_number_to_the_program`,
+`exec_without_a_fork_hands_over_nothing`) and the rows in
+`safe/fdshell/src/exec/environ/tests.rs` for the exclusion, the filter and
+the number it is given.
+
+`FDSHELL_DIRFD` is the env form of the fd hand-off (README), and like the two
+injections beside it its value is the number **the receiver** holds: the `dup`
+created in the after-fork, pre-`exec` window (STYLE §5.6/§5.12), never the
+shell's own — the shell's `%CWD` descriptor is `CLOEXEC` and would not survive the
+child's `exec()` at all. So the row rides exactly on the socket plumbing: a call
+site that passes no socket passes no dirfd either, and `exec`/`become` are that
+no-fork case (README "Passing file descriptors to a subprocess"; LESSONS: "An export dup is only ever created in a forked child (task #503)").
+A `$( … )` child that only
+runs shell code is never `exec`ed, so no `envp` is built for it and no row exists.
+The number's liveness is observable through `symlinkat` — the delegated builtin
+that takes a *number* as `--dirfd` and needs no socket — because the read-side
+`ls`/`statx` builtins take fd variables only.
+
+The name is on the exclusion list, so an ordinary `export FDSHELL_DIRFD=…` cannot
+shadow the injection and an inherited copy is stripped, the treatment
+`FDSHELL_PID`/`FDSHELL_SOCKET` already get. `unset` decides only **the user's
+row**: the injections have no tombstone machinery, so the shell's own row still
+ships, exactly as `unset FDSHELL_PID` does today.
+
+The filter is per name, never per value, and this name is the one injected name it
+decides: a denied name loses its row **and the hand-off**, because the fd side of
+the rule lives in `safe/fdshell/src/exec.rs` (no `dup` when the name is not
+allowed) while the name side lives in `safe/fdshell/src/exec/environ.rs` (no row)
+— one check per file, each pinned separately, so a mutant on either side flips an
+observable. `PID`/`SOCKET` keep their unconditional append, and README's env-form
+paragraph carries that one-clause amendment so the two files cannot drift.
+
+A nested fdshell is an *exec'd program* of its parent, so the row it is exec'd
+with names its own fd table and it reads that number as its own (STYLE §5.5). The
+row it ships is its own dup's number, never the inherited one, and the two cannot
+be equal: the inherited number is a live entry in the nested shell's fd table —
+that is what stripping `CLOEXEC` is for — so its `dup` must answer a different
+number.
+
+Pins: `safe/fdshell/tests/envvars.rs`
+(`the_child_gets_its_own_number_and_can_work_relative_to_it`,
+`a_cd_rewrites_the_number_the_child_gets`,
+`a_number_from_a_captured_fd_dir_is_the_number_too`,
+`a_shell_code_child_gets_no_row_and_the_shell_gets_no_row`,
+`an_inherited_row_is_stripped_and_the_shells_own_ships`,
+`a_nested_shell_reports_its_own_number`,
+`a_denied_name_is_not_handed_over_and_the_shell_keeps_working`,
+`unset_loses_the_users_row_but_keeps_the_shells_own`,
+`the_exec_builtin_hands_the_same_number_to_the_program`,
+`exec_without_a_fork_hands_over_nothing`) and the rows in
+`safe/fdshell/src/exec/environ/tests.rs` for the exclusion, the filter and the
+number it is given.
