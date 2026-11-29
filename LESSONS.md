@@ -13252,14 +13252,30 @@ Pins: `state/jobs/list/tests.rs` — the pidfd poll probed on both sides (an exi
 child stays readable after the reap; a live one answers the zero-timeout poll as
 not-ready) — `task/tests.rs::reap_reported_reaps_the_reported_child`, and
 `safe/fdshell/tests/jobs.rs`, where a reported job is gone from the next listing.
+The flag shapes pin themselves in the same file:
+`the_pid_column_reports_and_forgets`, `the_pid_list_does_not_consume`,
+`the_last_flag_of_a_cluster_picks_the_shape`,
+`the_last_flag_across_words_picks_the_shape` and
+`wait_drains_the_table_the_pid_list_just_printed`; the pure flag matrix is
+`intercept/jobs_cmd/format/tests.rs`, and the column and the pid list each get
+their own forked-child row in `intercept/jobs_cmd/tests.rs`.
 
 Measured against bash 5.3.9 (`bash -c`, 2026-11-29) for the flag tasks: `-l`
 reports (the state word is present) ⇒ it **also** reports-then-forgets; `-p`
 prints pids only (even for terminated jobs) and **does not** forget, so the
-following default `jobs` still reports and forgets. A single job carries `+`, the
-previous launch `-`, older rows a plain space; ascending launch order; an empty
-table is silent at rc 0. fdshell's state word is the epic's one-word
-`Running`/`Terminated` (a pidfd poll sees "exited", not the status) where bash
-says `Done`/`Exit n`/`Terminated <sig>`, the command column is the stored text
-verbatim where bash appends ` &` to running rows, and a failed write to stdout is
-reported at rc 1 where bash is silent at rc 0. README task #677 records all three.
+following default `jobs` still reports and forgets. The **last** flag seen picks
+the shape, inside a cluster or across words — `-pl` and `-p -l` are the report with
+the column and consume, `-lp` and `-l -p` are pid lines and do not — so
+consumption follows the shape and is not a property of one flag. The column `-l`
+adds prints the pid, because fdshell has no process groups. A single job carries
+`+`, the previous launch `-`, older rows a plain space; ascending launch order; an
+empty table is silent at rc 0. `-p` then `wait`: the pid is printed, `wait` reaps
+it silently, and bash's next default listing **still reports** the termination,
+because its `wait` leaves the job in the list — fdshell's is silent, because
+`wait` drains both tables (LESSONS: "POSIX `wait` with no operands returns 0, whatever the reaped jobs exited with").
+fdshell's state word is the epic's one-word `Running`/`Terminated` (a pidfd poll
+sees "exited", not the status) where bash says `Done`/`Exit n`/`Terminated <sig>`,
+the command column is the stored text verbatim where bash appends ` &` to running
+rows, a failed write to stdout is reported at rc 1 where bash is silent at rc 0,
+and bash accepts as no-ops the words fdshell rejects (`%1`, `-x`, `--`, the bare
+`-`). README task #677 records these.
