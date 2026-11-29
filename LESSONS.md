@@ -13233,3 +13233,33 @@ sleeps: every answer here is a completed process.
 Pins: `safe/fdshell/tests/fdcontract.rs`
 (`the_fd_handle_keeps_answering_its_inode_after_the_unlink_and_the_path_form_stops_listing`,
 `a_resolve_that_refuses_magiclinks_cannot_consume_the_fallback`).
+
+## Report-then-forget removal must reap — dropping a Task without reaping leaks the child
+
+The `jobs` listing prints a job's state and, for a termination it has reported,
+removes the job from the table (POSIX: it "removes the job's pid from the list
+known in the current shell execution environment"). Removal hands back a `Task`,
+and the only exit for one of those is the reap: dropping it closes the pidfd, the
+child stays a zombie of the shell, and its CPU time never reaches
+`add_child_times`, so `times` loses it and a clean exit's capture-commit never
+runs. So the listing removes **and** reaps, through `task.rs`'s `reap_reported` —
+the widened door beside `task::reap`, which stays private to `task.rs` because
+§2.2 keeps the builtin in its own file. What gets reaped stays the listing's own
+business: `jobs` answers rc 0 whatever it reaps, the way the no-operand `wait`
+form does.
+
+Pins: `state/jobs/list/tests.rs` — the pidfd poll probed on both sides (an exited
+child stays readable after the reap; a live one answers the zero-timeout poll as
+not-ready) — `task/tests.rs::reap_reported_reaps_the_reported_child`, and
+`safe/fdshell/tests/jobs.rs`, where a reported job is gone from the next listing.
+
+Measured against bash 5.3.9 (`bash -c`, 2026-11-29) for the flag tasks: `-l`
+reports (the state word is present) ⇒ it **also** reports-then-forgets; `-p`
+prints pids only (even for terminated jobs) and **does not** forget, so the
+following default `jobs` still reports and forgets. A single job carries `+`, the
+previous launch `-`, older rows a plain space; ascending launch order; an empty
+table is silent at rc 0. fdshell's state word is the epic's one-word
+`Running`/`Terminated` (a pidfd poll sees "exited", not the status) where bash
+says `Done`/`Exit n`/`Terminated <sig>`, the command column is the stored text
+verbatim where bash appends ` &` to running rows, and a failed write to stdout is
+reported at rc 1 where bash is silent at rc 0. README task #677 records all three.
