@@ -65,22 +65,37 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 /// A row's scratch root — the process `cwd`, so it is also the shell's pinned `%CWD` at startup
 /// (the thing the contract is about), with its inode recorded as created. The dir is pid + counter
 /// and dies with the test (LESSONS: "pid + counter is collision-free only if the dir dies with its
-/// process"); teardown is `.ok()`-tolerant and never panics.
+/// process"); teardown is `.ok()`-tolerant and never panics. The name is allocated **exclusively**
+/// — `create_dir`, bumping the counter on `AlreadyExists` (same entry, Corollary 2) — so a dir
+/// inherited from a killed run is never treated as this row's.
 struct Row {
     root: PathBuf,
     root_ino: u64,
 }
 
+impl Drop for Row {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.root).ok();
+    }
+}
+
 fn layout(tag: &str) -> Row {
-    let root = std::env::temp_dir().join(format!(
-        "fdshell-fdcontract-{}-{}-{}",
-        tag,
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::SeqCst)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    let root_ino = std::fs::metadata(&root).unwrap().ino();
-    Row { root, root_ino }
+    loop {
+        let root = std::env::temp_dir().join(format!(
+            "fdshell-fdcontract-{}-{}-{}",
+            tag,
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst)
+        ));
+        match std::fs::create_dir(&root) {
+            Ok(()) => {
+                let root_ino = std::fs::metadata(&root).unwrap().ino();
+                return Row { root, root_ino };
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => panic!("create_dir {}: {err}", root.display()),
+        }
+    }
 }
 
 fn mkdir(dir: &Path, name: &str) -> PathBuf {
@@ -149,6 +164,13 @@ fn lines_eq(out: &str, want: &str) -> usize {
 
 fn lines_with(out: &str, prefix: &str) -> usize {
     out.lines().filter(|l| l.starts_with(prefix)).count()
+}
+
+/// Lines of stdout containing `needle` **anywhere**: a field in the middle of a line, such as
+/// `fdexplain`'s tag — its column is never pinned in this file (the pty rows own it), so a row
+/// that wants the tag cannot spell the whole line.
+fn lines_containing(out: &str, needle: &str) -> usize {
+    out.lines().filter(|l| l.contains(needle)).count()
 }
 
 /// The text after `prefix` on the first line carrying it; the child's labels and the shell's
@@ -269,9 +291,10 @@ fn the_argv_word_arrives_verbatim_as_a_number_and_work_relative_to_it_lands_on_t
         "the entry set, from the first reader"
     );
     assert_eq!(
-        lines_eq(&out, "ent decoy"),
+        lines_eq(&out, "ent other"),
         0,
-        "the decoy directory is not the one named"
+        "no entry names the decoy: had the number landed on the row root, whose entry set holds
+         `other`, the set above would say so (a listing of the decoy itself has no `marker`)"
     );
 }
 
@@ -522,13 +545,19 @@ fn a_resolve_that_refuses_magiclinks_cannot_consume_the_fallback() {
         "the refused capture never committed, so the variable is still unset: {out:?}"
     );
     assert_eq!(
-        lines_with(&out, "%y (set on line 1, column 150, from tag openat2"),
+        lines_with(&out, "%y (set on line 1, column "),
         1,
-        "the plain one committed and names the tag it arrived under"
+        "the plain one committed (its column is not pinned — the pty rows own it)"
     );
     assert_eq!(
-        lines_with(&out, "%z (set on line 1, column 227, from tag openat2"),
-        1
+        lines_with(&out, "%z (set on line 1, column "),
+        1,
+        "the flag on a real relative path committed too"
+    );
+    assert_eq!(
+        lines_containing(&out, "from tag openat2"),
+        2,
+        "both committed captures name the tag they arrived under; the refused one has no line"
     );
     let inode = ino(&real).to_string();
     let inos = statx_inos(&out);
@@ -773,6 +802,12 @@ fn the_child_may_close_the_fd_it_received_and_the_shell_variable_is_unaffected()
         lines_with(&out, "kind="),
         1,
         "the shell's variable answered once, before the unset"
+    );
+    assert_eq!(
+        statx_inos(&out),
+        vec![row.root_ino.to_string()],
+        "and it answered with the inode the harness created: the shell's own fd variable survived
+         the child closing its copy"
     );
 }
 
