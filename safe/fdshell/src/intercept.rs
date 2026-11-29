@@ -64,6 +64,7 @@ mod export_fd;
 mod exports;
 pub(crate) mod getopts;
 mod hash_cmd;
+mod jobs_cmd;
 mod last_arg_frame;
 mod let_cmd;
 mod local;

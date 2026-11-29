@@ -19,6 +19,7 @@ pub(crate) const INTERCEPTED_COMMANDS: &[&[u8]] = &[
     b"export_fd",
     b"getopts",
     b"hash",
+    b"jobs",
     b"let",
     b"local",
     b"read",

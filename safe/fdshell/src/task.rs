@@ -66,5 +66,16 @@ pub fn posix_wait(
     Ok(last)
 }
 
+/// The door the `jobs` listing knocks on after it has reported a terminated
+/// job (task #675): removal from either table hands back a `Task`, and the only
+/// exit for one is a reap — dropping it would close the pidfd and leave the
+/// child unreaped (LESSONS: "Report-then-forget removal must reap"). The reaped
+/// status stays here: `jobs` answers its own rc whatever it reaps, the way the
+/// no-operand `wait` form does.
+pub(crate) fn reap_reported(task: Task, state: &mut ShellState) -> Result<(), Report<TaskError>> {
+    reap::reap(task, state)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

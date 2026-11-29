@@ -100,6 +100,8 @@ pub enum CmdError {
     HashUsage,
     /// hash: failed to write to standard output
     HashWriteFailed,
+    /// jobs: failed to write to standard output
+    JobsWriteFailed,
     /// let: expression expected
     LetExpressionExpected,
     /// local: can only be used in a function
