@@ -137,7 +137,7 @@ referenced, not settled. The one socket shape a script can use today is
 not exist yet; the magic path itself is already accepted as a redirect target and is
 **opened** as the redirection runs ([Redirection](#redirection)), pinned by
 `safe/fdshell/tests/fdpath.rs`. The caveat on it, in full — this section owns the
-statement, #638's starship prose summarises it: the guidance this project follows is to
+statement, #638's [starship prose](#starship-integration) summarises it: the guidance this project follows is to
 *pass the descriptor directly, or use an API designed to consume descriptors*, and that
 *if a tool requires a pathname, the security boundary has changed*. The fallback names
 the pinned directory only at the moment of the hand-off; every lookup the decorator
@@ -192,7 +192,7 @@ protocol is #32's and is not settled here. The reference decorator (#671) demos 
 #635 is the precedent — because it must demonstrate the contract through public surface
 only. A third-party decorator (starship's `--dirfd=N`, epic #201 / task #637) is expected
 to consume the **env** form; the upstream-facing proposal itself belongs to #201 and the
-starship-facing prose to #638, so both take the caveat above as given and link here.
+starship-facing [prose](#starship-integration) to #638, so both take the caveat above as given and link here.
 
 Referenced, not settled here: #32, #53, #35, #33, #60, #58, #61, #70, #201. This task
 adds no tests: the facts it states are pinned by #672, and the ones already true are
@@ -2913,6 +2913,169 @@ Pins: `src/cmd_duration/tests.rs` (`both_stamps_or_nothing`, `the_span_is_end_mi
 `a_piped_repl_run_writes_and_a_c_run_never_does`,
 `nounset_reports_the_unset_name_and_the_prompt_keeps_drawing`). The init script that
 consumes the number is a separate story; this section is the mechanism.
+
+## Starship integration
+
+Path 1, as delivered: a hand-written init script in fdshell syntax,
+`safe/fdshell/init/starship.fdshell` (task #635) — because `starship init
+fdshell` refuses today, "fdshell is not yet supported by starship" (task
+#634's measurement, re-confirmed 2026-11-29 by
+[STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §6). That file holds the upstream
+ask — `Shell::Fdshell`, the embedded `src/init/starship.fdshell`, the
+width-wrapping rule, `--dirfd=N`, the two documented shell lists — and it is a
+change list in starship's tree, not work in this repo. This section is the
+index and the user-facing summary: every mechanism claim has an owning
+paragraph, linked below, and every measurement is task #634's record, consumed
+rather than re-run.
+
+### Loading the init script
+
+`source safe/fdshell/init/starship.fdshell` from the startup file the user
+already runs — fdshell reads no rc file of its own, so that script is the
+loader. `eval` is the framed builtin beside `source`, and it is the shape
+starship's own init stub prints,
+`eval "$(starship init fdshell --print-full-init)"`
+([STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.2): today `source` the file,
+and that line is what the `eval` bootstrap prints once the upstream arm lands.
+
+With no `starship` to resolve, sourcing changes nothing
+(`tests/starship_init.rs::the_guard_leaves_the_shell_alone_without_starship`);
+sourcing twice installs the hook once
+(`::sourcing_twice_installs_the_hook_once`); a pre-existing `PROMPT_COMMAND`
+is preserved, moved to `STARSHIP_PROMPT_COMMAND`
+(`::a_pre_existing_hook_is_preserved`). One script-level constraint is the
+user's business: `export NAME="$( … )"` stores the substitution **literally**
+here (bug #667, still open), which is why the script assigns and then exports
+(`tests/starship_init.rs::the_session_key_comes_from_starship_session`;
+LESSONS: "`export` hands its words to the store raw, so a ported bash init
+must assign, then export (task #635)").
+
+The starship version and config assumptions the user is buying, from task
+#634's record on 1.25.1: `starship.toml` is read on **every** `prompt` call,
+and `scan_timeout` and `command_timeout` bound starship's own directory scans
+and its external-command path; `add_newline` is pure config, with no shell
+input. Config reaches starship by `$HOME` discovery or `STARSHIP_CONFIG`, both
+names the shell ships to a child — a real decorator answers through host
+channels, so every pty row states the ones it depends on (LESSONS: "A real
+decorator answers through host channels, so a pty row states every one it
+depends on"). The cost, stated once: **one fork per prompt draw**, plus the
+per-call config read — measured median 16 ms / p95 18 ms on the measuring host
+— which is why the answer to the resident-daemon question is "per-prompt fork
+first". The script's own bound is `timeout 2` on both prompt lines: policy,
+~100× the measured p95
+(pins `tests/starship_pty.rs::a_decorator_killed_by_the_scripts_bound_draws_what_it_printed`
+and `::a_silent_decorator_draws_nothing_and_the_shell_keeps_prompting`).
+
+### The environment fdshell exports
+
+`STARSHIP_SHELL=fdshell` — exported so the decorator knows whose answer it is
+rendering, and the script's value overrides an inherited one
+(`tests/starship_init.rs::the_shell_name_reaches_the_child_as_fdshell`).
+Upstream still collapses the name to `Shell::Unknown`, and the only behaviour
+fdshell needs the variant for is the delimiter rule
+([STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.1).
+
+`STARSHIP_SESSION_KEY` — from `starship session`, set once per session, and
+only when unset, so nested shells keep sharing one key
+(`tests/starship_init.rs::the_session_key_comes_from_starship_session`,
+`::an_inherited_session_key_is_kept`).
+
+`PWD` — kept current by the shell, and the value is the printed path from
+`getcwd`; the prompt's `\w` stays the fd's provenance, never a lookup, and the
+two agree on every path `cd` can reach. [Variables](#variables) owns the whole
+seed rule, and the delivery through a real decorator is pinned by
+`tests/starship_pty.rs::the_printed_path_reaches_the_child`.
+
+`SHLVL` — the startup rule owns it: the inherited value parsed as a strict
+base-10 decimal, plus one, and nothing else moves it, so a `$( … )` child
+answers the same number and a nested shell adds one
+([Variables](#variables); `tests/envvars.rs::the_startup_seed_answers_getcwd_and_one`).
+
+The `envfilter` rule — with no rules, `PWD`, `TERM`, `HOME`,
+`STARSHIP_SHELL` and `STARSHIP_SESSION_KEY` reach the decorator; the filter is
+per **name**, never per value, which is exactly what keeps `TERM=dumb` the
+decorator's own rule ([Variables](#variables)).
+
+`TERM=dumb` does **not** silence the prompt, as measured: starship prints its
+own placeholder `Starship disabled due to TERM=dumb > ` at exit 0, and the
+check is case-sensitive — `TERM=DUMB` renders full ANSI (task #634's record,
+corrected by [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §6). Pinned by
+`tests/starship_pty.rs::term_dumb_leaves_the_decorators_own_answer` beside the
+delivery pins `tests/envvars.rs::the_filter_is_per_name_so_term_dumb_arrives_untouched`
+and `tests/starship_pty.rs::the_names_a_decorator_reads_reach_the_child` /
+`::the_printed_path_reaches_the_child`.
+
+### Supported features
+
+The measured mapping (task #634's), written as it stands today; each row names
+its owner rather than re-arguing.
+
+| starship feature | status | owner / pin |
+|---|---|---|
+| `directory` | works through the documented path chain (`$PWD` beats the real cwd, then canonicalize); the fd form is the upstream `--dirfd=N` ask, the `/proc/self/fd/N` form is the fallback **with the caveat** | [The fd hand-off contract for prompt decorators](#the-fd-hand-off-contract-for-prompt-decorators) (#200), [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.4 |
+| `git_branch` / `git_status` | works, path-based end to end (`command_timeout` bounds the external command) | [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.4, #200 |
+| `cmd_duration` | works — fdshell computes the span in-process and the script passes `--cmd-duration` through `$CMD_DURATION`; the divergences belong to the owning subsection | [Command duration: `$CMD_DURATION`](#command-duration-cmd_duration) (#199) |
+| `status` / pipestatus | works — the hook saves `$?` and `${PIPESTATUS[*}]` first, because fdshell lets the hook keep what it changed | `tests/starship_pty.rs::the_status_and_pipestatus_survive_the_pre_prompt_hook`, [The pre-prompt hook: `PROMPT_COMMAND`](#the-pre-prompt-hook-prompt_command) |
+| `jobs` | **partial** — the task map exists, but no supplier is wired: the script feeds no `--jobs`, so the module renders its default | init script #635, #199 |
+| `shell` | **divergent** — the name is exported, upstream collapses it to `Shell::Unknown`, and the module renders nothing | [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.1, #634 |
+| `character` | works (`--status` green/red) | #199, #634 |
+| `shlvl` | works (module disabled by default; `SHLVL` maintained by the startup rule) | [Variables](#variables), #199 |
+| `fill` (needs `--terminal-width`) | works, and fdshell's own width math zeroes **every** CSI — the #7435 class | [Prompt-time expansion](#prompt-time-expansion), #640; `tests/starship_pty.rs::the_drawn_prompt_carries_the_decorators_raw_ansi` and `::a_non_sgr_csi_in_the_drawn_prompt_costs_no_width` |
+| `add_newline` | works (pure config) | — |
+| right prompt | **partial / not targeted today** — the flag works standalone, the redraw exists (#642), the init script installs no `RPROMPT`; the documented shell list is a sign-off item | [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.5, task #634's decision item 3 |
+| continuation prompt | **works** — `PS2` from `starship prompt --continuation` | `tests/starship_pty.rs::the_continuation_prompt_renders_for_a_wrapped_line`, #197, #635 |
+| `--keymap` | **no supplier** — the line editor binds nothing, #673 open; upstream parses the flag with no consumer on `main` | #673, [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.5 |
+
+The module breadth behind the table — the ~104-106 callable modules, both
+counts, that [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §3 quotes — is the
+reason the fork option is not the recommendation.
+
+### Accepted divergences from bash
+
+Only the divergences this integration inherits, each pointing at its owner.
+
+- The right prompt and the continuation prompt are documented upstream for a
+  **fixed shell list** — seven shells for the right prompt plus the
+  ble.sh/Flyline note, four for the continuation, as
+  [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.5 re-read them — and bash's
+  own right prompt needs ble.sh.
+- `Shell::Unknown` gives raw ANSI, so **fdshell owns the width math**: every
+  CSI zero, per-codepoint tables, recorded `\[…\]` regions — starship issue
+  **#7435** is the same defect class upstream. [Prompt-time
+  expansion](#prompt-time-expansion) owns the rule;
+  [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.3 owns the argument.
+- The **per-prompt fork plus config read** — the cost stated in
+  [Loading the init script](#loading-the-init-script).
+- The **two-statement export shape** while **#667** stands.
+
+Language-level bash divergences this section merely leans on — `COLUMNS`/`LINES`
+reaching a child, `PS0` displayed-not-executed, quoted keywords — stay where
+they are, in [POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md) and the LESSONS
+headings, linked and not copied; that is why this section edits no
+compatibility document.
+
+### The recorded decision
+
+Summarised, not re-decided, and the source is named: task #634's `decision.md`,
+whose recommendations were answered at its review round and built through epics
+#197-#200. **Path 1** — the hand-written init script — was chosen; the script
+doubles as Path 2's `src/init/starship.fdshell` content. **Fork or patch:**
+ship the **path hand-off** (it works today) with the security caveat attached,
+pursue upstream **`--dirfd=N`** as the way to regain the guarantee, and **do
+not fork**. **Per-prompt fork first**, resident daemon as the upgrade path
+(protocol home #199/#200). The **non-printing delimiter** recommendation is
+bash's `\[…\]`, carried by task #634's decision and
+[STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.3 — the sign-off list belongs
+to the user, and fdshell is served by all three shapes it can be handed: raw,
+SGR-wrapped, all-CSI-wrapped.
+
+The caveat in one sentence, with its owner: a hand-off through a **pathname**
+gives up the guarantee — *if a tool requires a pathname, understand that the
+security boundary has changed* (the guidance is this project's, not the
+`openat2(2)` manual page's; [The fd hand-off contract for prompt
+decorators](#the-fd-hand-off-contract-for-prompt-decorators) owns the full
+statement) — and the magic-link proof stands: a decorator resolving with
+`RESOLVE_NO_MAGICLINKS` cannot consume the `/proc/self/fd/N` fallback at all.
 
 ## Strict mode
 
