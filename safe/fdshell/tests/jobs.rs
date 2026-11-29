@@ -22,6 +22,13 @@
 //! consumption follows the format, so the pid list leaves the table alone. The
 //! pids themselves stay unpinned (they are children); what is pinned is which
 //! listing each shape produces and what it leaves behind.
+//!
+//! Task #677 adds the cross-cutting rows: a listing whose markers move across a
+//! removal over **both** tables, and what `wait` and `waitpid` answer for a job an
+//! earlier listing reported and forgot. All three were measured against bash 5.3.9
+//! before pinning, and where the models part — the job slot, and the answer `wait`
+//! gives for a job its own listing already reported — the row pins fdshell's answer
+//! and says which measurement it came from.
 
 use std::process::Command;
 use std::str;
@@ -385,4 +392,100 @@ fn wait_drains_the_table_the_pid_list_just_printed() {
     let lines = rows(&out);
     assert_eq!(lines.len(), 1, "the pid is the last thing said: {lines:?}");
     assert!(is_pid(&lines[0]), "the pid line: {:?}", lines[0]);
+}
+
+/// Marker movement across a removal, over **both** tables at once. Launch order:
+/// the named survivor `sleep 2 &>&keep` (oldest, so the plain space), the anon
+/// `sleep 0.3 &` (`-`), the named `true &>&drop` (`+`). The first listing reports
+/// all three and forgets only the two terminations it reported; the second is the
+/// survivor alone, and alone it carries `+` — the markers moved with the removal.
+/// bash 5.3.9 measures exactly this shape (its `[1]  Running` row becomes `[1]+
+/// Running` after the two `Done` rows `-`/`+` are reported and forgotten), its
+/// numbered slots, padded columns and `Done` naming aside. `waitpid &keep` reaps
+/// the survivor as the script's last act.
+#[test]
+fn markers_move_across_a_removal_over_both_tables() {
+    let out =
+        run("sleep 2 &>&keep\nsleep 0.3 &\ntrue &>&drop\nsleep 0.9\njobs\njobs\nwaitpid &keep\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(
+        lines.len(),
+        4,
+        "three rows, then the survivor alone: {lines:?}"
+    );
+    assert_eq!(
+        lines[0], "[keep]   Running sleep 2 &>&keep",
+        "the oldest row gets the plain space"
+    );
+    let middle = parse(&lines[1]);
+    assert!(
+        middle.slot.chars().all(|c| c.is_ascii_digit()),
+        "the anon slot is the pid: {middle:?}"
+    );
+    assert_eq!(
+        (middle.marker, middle.state.as_str(), middle.cmd.as_str()),
+        ('-', "Terminated", "sleep 0.3")
+    );
+    assert_eq!(lines[2], "[drop] + Terminated true &>&drop");
+    assert_eq!(
+        lines[3], "[keep] + Running sleep 2 &>&keep",
+        "the survivor took the marker of the newest remaining launch"
+    );
+}
+
+/// What `wait` answers for a job an earlier listing reported and forgot: the
+/// report removed it from the table **and** reaped it, so `wait` falls to its
+/// not-found rule — rc 1 and the variant's own text (`wait_unknown_pid_errors`) —
+/// even though `$!` still holds the pid. bash 5.3.9 agrees the job has left the
+/// listing, but its `wait $!` answers the **child's status** (measured: `0` for a
+/// clean exit, `3` for `exit 3`), because its pid list keeps the children it forked;
+/// only a pid it never forked gets bash's `wait: pid N is not a child of this
+/// shell` at 127. The models part on this answer, so the row pins fdshell's rule and
+/// README records the measurement.
+#[test]
+fn wait_can_no_longer_see_the_job_jobs_forgave() {
+    let out = run("sleep 0.3 &\nsleep 0.7\njobs\nwait $!\n");
+    assert_eq!(rc(&out), 1, "the forgotten job is not there to wait for");
+    assert!(
+        stderr(&out).contains("task not found"),
+        "the variant's own text: {}",
+        stderr(&out)
+    );
+    let lines = rows(&out);
+    assert_eq!(
+        lines.len(),
+        1,
+        "the report is the last thing said: {lines:?}"
+    );
+    let row = parse(&lines[0]);
+    assert_eq!(
+        (row.marker, row.state.as_str(), row.cmd.as_str()),
+        ('+', "Terminated", "sleep 0.3")
+    );
+}
+
+/// The same table consistency through the **name** handle: the listing reports
+/// `[j] + Terminated true &>&j`, forgets it through the reap, and `waitpid &j` —
+/// the handle that named the job — answers rc 1 with the "task not found" text
+/// (`TaskError::NotFound`, the `waitpid &nope` rule). bash 5.3.9 measures the
+/// agreement point the same way: once a report has forgotten a job, waiting for it
+/// fails — its `wait %1` says `no such job` at 127. The name handle is fdshell's
+/// own, and so is the rc its error rule gives.
+#[test]
+fn waitpid_answers_not_found_for_a_job_jobs_forgave() {
+    let out = run("true &>&j\nsleep 0.5\njobs\nwaitpid &j\n");
+    assert_eq!(rc(&out), 1, "the forgotten task is not there to wait for");
+    assert!(
+        stderr(&out).contains("task not found"),
+        "the variant's own text: {}",
+        stderr(&out)
+    );
+    let lines = rows(&out);
+    assert_eq!(
+        lines.len(),
+        1,
+        "the report is the last thing said: {lines:?}"
+    );
+    assert_eq!(lines[0], "[j] + Terminated true &>&j");
 }
