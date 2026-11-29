@@ -763,6 +763,12 @@ shared through the open file description, so the reader starts at EOF. The
 receiver must `lseek(fd, 0, SEEK_SET)` before reading. Any string-via-memfd
 channel needs the same seek.
 
+The rule is the open file description's, not SCM_RIGHTS': a plain `dup` shares the offset the
+same way, so in a test the **first** reader of a handed or dup'ed directory fd owns its entry set
+and the second finds the offset at the end (measured: an empty read).
+
+Pins: `safe/fdshell/tests/fdcontract.rs::the_glued_dirfd_spelling_arrives_verbatim_and_answers_the_same`.
+
 ## Shadowing a Ref guard does not drop it — scope it in a block
 `let state = cell.borrow(); …use…; let mut state = cell.borrow_mut()…` failed
 at runtime with "cannot borrow mutably – shared borrows are active": the
@@ -2152,6 +2158,10 @@ the object and checks the invariant (`LocalFd::verify()`, a successful
 their own `unsafe/sys/tests/` coverage. See
 `create_flags_yield_a_cloexec_sealable_memfd` (unit) and
 `memfd_exec_seals_before_exporting_the_handle` (builtins integration).
+
+Pins: `safe/fdshell/tests/fdcontract.rs::a_received_descriptor_arrives_close_on_exec` (the
+hand-off's two shapes: the fork window's dup arrives with the bit clear and does work relative to
+the number; the no-fork `exec` hands over the number and the exec'd image keeps nothing).
 
 ## `connect` returns once the peer is queued in the listen backlog — it does not wait for the peer's `accept`
 For both AF_UNIX and AF_INET stream sockets, `connect()` completes the
@@ -11504,7 +11514,11 @@ branch, hence that pin builds its state in the parent and asserts in the
 child), `tests/run.rs::a_shell_side_percent_evaluation_opens_no_descriptor`,
 `tests/pipeline.rs::a_shell_side_fd_evaluation_is_not_inherited_by_an_exec`
 (compare fd-number listings, not inode numbers), and
-`tests/fddup.rs::exec_hands_over_no_descriptor_for_a_shell_side_fd_number`.
+`tests/fddup.rs::exec_hands_over_no_descriptor_for_a_shell_side_fd_number`, and
+`safe/fdshell/tests/fdcontract.rs::a_number_rendered_in_the_shell_is_only_a_number_to_the_child`
+(the receiver's answer for both shapes; note that the assignment surface renders the fork
+window's number, and that two variables' renders can **coincide** — measured — so a number
+carries no identity, only the object it names does).
 
 ## A listing reads the store that owns the value; a sync mirror must not resurrect a name (task #511)
 
@@ -13162,7 +13176,9 @@ Pins: `safe/fdshell/tests/envvars.rs`
 `the_exec_builtin_hands_the_same_number_to_the_program`,
 `exec_without_a_fork_hands_over_nothing`) and the rows in
 `safe/fdshell/src/exec/environ/tests.rs` for the exclusion, the filter and
-the number it is given.
+the number it is given, and `safe/fdshell/tests/fdcontract.rs::the_env_form_works_under_strict`
+(the receiver's side: the injected name read in the child, the number live in its own table with
+the bit clear, and strict mode silent because a name is not a path).
 
 ## A script decorator adopts a handed fd by a relative `openat2`, not by `import_fd` (task #671)
 
@@ -13199,4 +13215,21 @@ Pins: `safe/fdshell/tests/prompt_decorator_pty.rs`
 `a_captured_fd_origin_names_the_tag_it_arrived_under`,
 `with_no_decorator_installed_none_of_the_labels_appear`), the script
 `safe/fdshell/init/prompt-decorator.fdshell`, and README "The fd hand-off contract
-for prompt decorators".
+for prompt decorators", plus
+`safe/fdshell/tests/fdcontract.rs::a_resolve_that_refuses_magiclinks_cannot_consume_the_fallback`
+and `safe/fdshell/tests/fdcontract.rs::the_fd_handle_keeps_answering_its_inode_after_the_unlink_and_the_path_form_stops_listing`
+(the magic link is refused by a resolve that refuses magic links, and after the unlink the handle
+keeps answering its inode while a *listing* fails through either route).
+
+## Answering builtins run in forked children, so their output reaches the pipe in completion order
+
+A row that pipes `-c` output and anchors a listing to the marker line the shell echoed before it
+passes by hand and fails under nextest: `ls`, `statx`, `openat2`, `mkdirat` and friends answer from
+a **forked child**, while `builtin echo` answers in process, so the two writers interleave and a
+block boundary is not a fact. Assert entry **sets** and per-name **counts** over the whole stdout,
+never a block delimited by markers, and let a marker line carry only the shell's own `$?`. No
+sleeps: every answer here is a completed process.
+
+Pins: `safe/fdshell/tests/fdcontract.rs`
+(`the_fd_handle_keeps_answering_its_inode_after_the_unlink_and_the_path_form_stops_listing`,
+`a_resolve_that_refuses_magiclinks_cannot_consume_the_fallback`).
