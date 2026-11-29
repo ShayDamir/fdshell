@@ -50,6 +50,8 @@ fn number(word: &str) -> Option<i32> {
 /// uses; records are delimited by each record's own `d_reclen`.
 fn list(n: i32) {
     let mut buf = vec![0u8; 8192];
+    // SAFETY: `buf` is writable memory of exactly the length passed to it; a bad fd
+    // answers -1/EBADF, which the `len <= 0` arm reports.
     let len = unsafe { getdents64(n, buf.as_mut_ptr(), buf.len()) };
     if len <= 0 {
         println!("getdents64 {len}");
@@ -58,7 +60,10 @@ fn list(n: i32) {
     let mut off = 0usize;
     while off + 19 <= len as usize {
         let reclen = u16::from_ne_bytes([buf[off + 16], buf[off + 17]]) as usize;
-        if reclen == 0 {
+        // `d_name` starts at 19, so a record shorter than the fixed fields cannot be read;
+        // the guard is what makes the slice below provably in bounds (`reclen == 0`, the end
+        // of the scan, is one of its cases).
+        if reclen < 19 {
             break;
         }
         let end = off + reclen;
@@ -76,6 +81,8 @@ fn list(n: i32) {
 /// `fcntl` answers `EBADF` for a number that never crossed the `exec()`, and `fstat`
 /// and `getdents64` are work done **relative to** the number.
 fn report(n: i32) {
+    // SAFETY: `F_GETFD` takes no argument pointer; a number that is not a descriptor in
+    // this process answers -1/EBADF, which the `flags < 0` arm reports.
     let flags = unsafe { fcntl(n, F_GETFD) };
     if flags < 0 {
         println!("fd {n} ebadf");
@@ -86,6 +93,8 @@ fn report(n: i32) {
         "cloexec {}",
         if flags & FD_CLOEXEC != 0 { "yes" } else { "no" }
     );
+    // SAFETY: the fd is live here (`fcntl` answered above) and is *not* owned by the
+    // helper — the `mem::forget` below keeps `File`'s drop from closing it.
     let owned = unsafe { File::from_raw_fd(n) };
     if let Ok(md) = owned.metadata() {
         println!("ino {}", md.ino());
@@ -97,6 +106,9 @@ fn report(n: i32) {
 /// The descriptor the child was **handed** by a redirection: what a policed redirect
 /// target lands on, seen from inside the child. `err` when fd 0 is not stat-able.
 fn fd0() {
+    // SAFETY: fd 0 is *not* owned by the helper — the `mem::forget` below keeps `File`'s
+    // drop from closing it; a number that is not a descriptor only makes `metadata()`
+    // answer `Err`, which the `err` arm reports.
     let owned = unsafe { File::from_raw_fd(0) };
     match owned.metadata() {
         Ok(md) => println!("fd0 {}", md.ino()),
@@ -112,7 +124,10 @@ fn main() {
     }
     let n = match args.first().map(String::as_str).and_then(number) {
         Some(n) => n,
-        None => match std::env::var("FDSHELL_DIRFD").ok().and_then(|v| v.parse().ok()) {
+        None => match std::env::var("FDSHELL_DIRFD")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
             Some(n) => {
                 println!("env {n}");
                 n
@@ -124,6 +139,9 @@ fn main() {
     fd0();
     std::io::stdout().flush().ok();
     if args.iter().any(|a| a == "close") {
+        // SAFETY: the receiver owns the descriptor it was handed (STYLE §5.13), so closing
+        // it is this process's business; a number that is not one of its own descriptors
+        // safely answers -1/EBADF, which is what the printed number reports.
         println!("closed {}", unsafe { close(n) });
         std::io::stdout().flush().ok();
     }
