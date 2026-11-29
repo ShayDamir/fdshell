@@ -334,6 +334,95 @@ echo hi &
 wait $!            # reap a nameless job by pid; $? is its exit status
 ```
 
+### The jobs listing
+
+`jobs` lists every background job of the current shell execution environment —
+**both** tables, the named `&>&name` tasks and the plain-`&` nameless jobs — in
+ascending launch order, one line per job, `[<job>] <marker> <state> <command>`:
+
+```shell
+sleep 3 &                # nameless job: the slot holds its pid
+sleep 2 &>&db            # named job: the slot holds its task name
+true &>&report           # finished before the listing runs
+sleep 1                  # let it finish
+jobs                     # [24913]   Running sleep 3
+                         # [db] - Running sleep 2 &>&db
+                         # [report] + Terminated true &>&report
+jobs                     # [24913] - Running sleep 3
+                         # [db] + Running sleep 2 &>&db   (the reported row is gone)
+wait                     # both tables drained, nothing left to list
+```
+
+The listing is single-spaced where bash pads its columns, and its command column
+is the text the launch stored, verbatim — bash appends ` &` to a running row.
+Pins: `safe/fdshell/tests/jobs.rs::markers_and_forgetting_cover_both_tables` and
+`::a_running_job_is_listed_twice_and_kept`, with the order stamped by
+`safe/fdshell/src/state/jobs/list/tests.rs::list_sorts_both_tables_by_launch_order`.
+
+- **The numeric job model.** bash's `[%d]` slot is a job number; fdshell has no
+  job numbers, so the slot carries the **task name** of a named job and the **pid**
+  of a nameless one — the launch order, the markers and the removal rules are
+  bash's. The other half of the model, job-spec **operands**, stays rejected (an
+  epic non-goal): `jobs` takes only `-p` and `-l`, whole or inside a cluster, and
+  `builtin jobs`; bash answers as no-ops the words fdshell reports
+  (`%1`, `-x`, `--`, the bare `-`), while `foo` is rejected by both. Pins:
+  `safe/fdshell/src/intercept/jobs_cmd/tests.rs::every_argument_is_rejected`,
+  `::builtin_prefix_is_accepted` and
+  `safe/fdshell/src/intercept/jobs_cmd/format/tests.rs::every_word_that_is_not_one_of_the_two_flags_is_rejected`.
+- **The markers.** `+` on the most recent launch, `-` on the launch before it, a
+  plain space on every older row — counted over the whole snapshot **before** any
+  removal this run performs, so markers move as launches and removals move (bash
+  measures the same movement, its padded columns aside). Pins:
+  `safe/fdshell/src/intercept/jobs_cmd/format/tests.rs::the_last_two_launches_carry_the_markers`,
+  `safe/fdshell/tests/jobs.rs::markers_and_forgetting_cover_both_tables` and
+  `::markers_move_across_a_removal_over_both_tables`.
+- **The state words are computed at list time** by the zero-timeout pidfd poll,
+  never a stored bit — so the states fdshell has not built yet stay cheap to add,
+  and `Stopped …` arrives with task **#18**'s job control. `Running` and
+  `Terminated` are fdshell's two words; the poll sees "exited", not an exit status,
+  so **one** word covers every termination where bash splits
+  `Done` / `Exit n` / `Terminated <sig>`. Pins:
+  `safe/fdshell/src/state/jobs/list/tests.rs::an_exited_child_lists_as_terminated`
+  and `::a_live_child_lists_as_running`.
+- **Report-then-forget.** The two report formats — the default line and `-l` —
+  remove the terminations they report from the table, through `wait`'s own removal
+  and the reap, so `wait`, `waitpid` and the accumulated child times keep seeing
+  one table (LESSONS: "Report-then-forget removal must reap"); `jobs` answers rc 0
+  whatever it reaps. `-p` prints one pid per line for every job of both tables,
+  running and terminated alike, and consumes nothing: it prints no state word, so it
+  reports nothing. **Consumption follows the format, and the last flag seen picks
+  it**, inside a cluster or across words: `-pl` and `-p -l` are reports and consume,
+  `-lp` and `-l -p` are pid lines and do not. Pins:
+  `safe/fdshell/tests/jobs.rs::a_reported_termination_is_the_last_thing_said_about_a_job`,
+  `::the_pid_column_reports_and_forgets`, `::the_pid_list_does_not_consume`,
+  `::the_last_flag_of_a_cluster_picks_the_shape`,
+  `::the_last_flag_across_words_picks_the_shape`, and the pid-list row of
+  `safe/fdshell/src/intercept/jobs_cmd/tests.rs::the_pid_list_reports_nothing_and_keeps_the_job`.
+- **`-l`'s process-group column prints the pid**, because fdshell has no process
+  groups — the documented divergence, pinned by
+  `safe/fdshell/src/intercept/jobs_cmd/format/tests.rs::the_pid_column_prints_the_pid_and_keeps_the_name_in_the_slot`
+  and `safe/fdshell/tests/jobs.rs::the_pid_column_reports_and_forgets`.
+- **One table for `jobs`, `wait` and `waitpid`.** Once a report format has
+  reported-and-forgotten a job, `wait <pid>` and `waitpid &name` answer their
+  not-found rules for it — rc 1 and the variant's own text — even though `$!` still
+  holds the pid of the job the listing just reported. That is fdshell's rule. bash
+  agrees the job has left the *listing*, and its wait then answers from its own pid
+  list (measured against bash 5.3.9: `wait $!` → the child's status, `wait %1` →
+  `no such job` at 127). Pins:
+  `safe/fdshell/tests/jobs.rs::wait_can_no_longer_see_the_job_jobs_forgave`
+  and `::waitpid_answers_not_found_for_a_job_jobs_forgave`. And because `wait` drains
+  both tables, a listing after a `wait` is silent — bash's `wait` leaves the job in
+  the list, so its next `jobs` still reports (pinned by
+  `safe/fdshell/tests/jobs.rs::wait_drains_the_table_the_pid_list_just_printed`).
+- **A failing write to stdout is a domain error the user can act on** (the `hash`
+  precedent, "Command lookup table (`hash`)"), so `jobs` reports it and the run
+  aborts at rc 1 — where bash is silent at rc 0. Pins:
+  `safe/fdshell/tests/jobs.rs::a_failing_write_is_reported` and
+  `::a_failing_write_on_the_pid_list_is_reported`.
+- **An empty table is silent at rc 0**, for the bare `jobs` and for both flags —
+  as bash is (`safe/fdshell/tests/jobs.rs::an_empty_table_prints_nothing`,
+  `::an_empty_table_stays_silent_for_both_flags`).
+
 ### Event-case `wait`
 
 `wait` also runs one poll round over the shell's fd variables. Every ready
