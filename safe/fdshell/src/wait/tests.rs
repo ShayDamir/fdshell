@@ -225,6 +225,8 @@ fn finished_task_preloads_status_and_reaps() {
                     capture_fd: None,
                     child_pid,
                     captures: vec![],
+                    cmd: ShortCStr::from(c""),
+                    launch_seq: 0,
                 },
             );
         }

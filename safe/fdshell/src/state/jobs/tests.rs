@@ -14,6 +14,8 @@ fn child_task() -> Task {
             capture_fd: None,
             child_pid: pid,
             captures: Vec::new(),
+            cmd: ShortCStr::from(c""),
+            launch_seq: 0,
         },
     }
 }
@@ -109,4 +111,114 @@ fn anon_deque_is_untouched_by_removal_of_a_name() {
     assert_eq!(jobs.anon_len(), 1);
     assert_eq!(jobs.anon_pids(), vec![pid]);
     reap(jobs.drain_anon());
+}
+
+/// The launch order is one sequence across **both** tables: `Jobs` stamps it at
+/// insert, so the named table's `HashMap` order never leaks into it. The values
+/// are exact from a fresh `Jobs::new()`, and a re-insert under an existing name
+/// is a new launch — it gets a new number, so the newest launch owns `+`.
+#[test]
+fn insert_and_push_stamp_a_monotonic_launch_seq_across_both_tables() {
+    let mut jobs = Jobs::new();
+    let name = ShortCStr::from(c"job");
+    let (first, second) = (child_task(), child_task());
+    let (pfirst, psecond) = (first.child_pid, second.child_pid);
+    jobs.push_anon(first);
+    jobs.insert_named(name.clone(), child_task());
+    jobs.push_anon(second);
+    assert_eq!(jobs.get_named(&name).unwrap().launch_seq, 1);
+    let anon: Vec<Task> = jobs.drain_anon().into_iter().collect();
+    assert_eq!(
+        anon.iter().map(|t| t.launch_seq).collect::<Vec<_>>(),
+        vec![0, 2],
+        "the deque keeps launch order, so its stamps do too"
+    );
+    assert_eq!(
+        anon.iter().map(|t| t.child_pid).collect::<Vec<_>>(),
+        vec![pfirst, psecond]
+    );
+    reap(anon);
+    // The entry about to be replaced is reaped here: the replace drops its
+    // pidfd, so the test must have waited for its child already.
+    let replaced = jobs.get_named(&name).unwrap();
+    let _ = replaced.pidfd.wait_pidfd_rusage();
+    jobs.insert_named(name.clone(), child_task());
+    assert_eq!(jobs.get_named(&name).unwrap().launch_seq, 3);
+    assert_eq!(jobs.named_len(), 1);
+    reap(jobs.drain_named());
+}
+
+/// Removal from either table leaves every survivor with its own number, so the
+/// launch order they spell out is intact — the POSIX `+`/`-` markers the `jobs`
+/// builtin prints are the last two of that order, across both tables.
+#[test]
+fn stamped_order_survives_removal_from_either_table() {
+    let mut jobs = Jobs::new();
+    let (a, b, c) = (child_task(), child_task(), child_task());
+    let (n1, n2, n3) = (child_task(), child_task(), child_task());
+    let (pa, pb, pc) = (a.child_pid, b.child_pid, c.child_pid);
+    let (pn1, pn3) = (n1.child_pid, n3.child_pid);
+    jobs.push_anon(a);
+    jobs.insert_named(ShortCStr::from(c"n1"), n1);
+    jobs.push_anon(b);
+    jobs.insert_named(ShortCStr::from(c"n2"), n2);
+    jobs.push_anon(c);
+    jobs.insert_named(ShortCStr::from(c"n3"), n3);
+    let gone = jobs.remove_named(&ShortCStr::from(c"n2")).unwrap();
+    assert_eq!(gone.launch_seq, 3);
+    reap([gone]);
+    let gone = jobs.remove_by_pid(pb).unwrap();
+    assert_eq!(gone.launch_seq, 2);
+    reap([gone]);
+    let anon = jobs.drain_anon();
+    let named = jobs.drain_named();
+    let mut order: Vec<(sys::Pid, u64)> = anon
+        .iter()
+        .chain(named.iter())
+        .map(|t| (t.child_pid, t.launch_seq))
+        .collect();
+    order.sort_by_key(|(_, seq)| *seq);
+    assert_eq!(order, vec![(pa, 0), (pn1, 1), (pc, 4), (pn3, 5)]);
+    assert_eq!(order.last().unwrap().0, pn3, "the surviving `+` job");
+    assert_eq!(order.get(order.len() - 2).unwrap().0, pc, "the `-` job");
+    reap(anon);
+    reap(named);
+}
+
+/// The `cmd` a creation site records is kept byte for byte in either table —
+/// nothing here trims or re-quotes it (the named site's text still carries the
+/// `&>&name`, the anon site's has already lost its `&`).
+#[test]
+fn cmd_is_kept_as_the_caller_set_it() {
+    let mut jobs = Jobs::new();
+    let mut anon = child_task();
+    anon.cmd = ShortCStr::from(c"echo a b &");
+    let panon = anon.child_pid;
+    let mut named = child_task();
+    named.cmd = ShortCStr::from(c"echo c &>&job");
+    let mut other = child_task();
+    other.cmd = ShortCStr::from(c"builtin true &>&job2");
+    jobs.push_anon(anon);
+    jobs.insert_named(ShortCStr::from(c"job"), named);
+    jobs.insert_named(ShortCStr::from(c"job2"), other);
+    assert_eq!(jobs.anon_len(), 1);
+    assert_eq!(
+        jobs.named_len(),
+        2,
+        "both named jobs are still in the table"
+    );
+    assert_eq!(
+        jobs.get_named(&ShortCStr::from(c"job")).unwrap().cmd,
+        ShortCStr::from(c"echo c &>&job")
+    );
+    assert_eq!(
+        jobs.get_named(&ShortCStr::from(c"job2")).unwrap().cmd,
+        ShortCStr::from(c"builtin true &>&job2")
+    );
+    let drained = jobs.drain_anon();
+    assert_eq!(drained.front().unwrap().child_pid, panon);
+    assert_eq!(drained.front().unwrap().cmd, ShortCStr::from(c"echo a b &"));
+    reap(drained);
+    reap(jobs.drain_named());
+    assert!(jobs.is_empty());
 }

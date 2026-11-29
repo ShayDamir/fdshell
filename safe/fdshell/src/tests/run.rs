@@ -199,6 +199,8 @@ fn waitpid_one_task() {
                         capture_fd: None,
                         child_pid: ret,
                         captures: Vec::new(),
+                        cmd: ShortCStr::from(c""),
+                        launch_seq: 0,
                     },
                 );
             }
@@ -234,6 +236,8 @@ fn waitpid_all_tasks_returns_zero() {
                 capture_fd: None,
                 child_pid: ret1,
                 captures: Vec::new(),
+                cmd: ShortCStr::from(c""),
+                launch_seq: 0,
             },
         );
         state.jobs.insert_named(
@@ -243,6 +247,8 @@ fn waitpid_all_tasks_returns_zero() {
                 capture_fd: None,
                 child_pid: ret2,
                 captures: Vec::new(),
+                cmd: ShortCStr::from(c""),
+                launch_seq: 0,
             },
         );
     }
@@ -1277,7 +1283,7 @@ fn last_bg_pid_set_on_background_task() {
         Some(pidfd) => {
             use crate::launch::LaunchOutcome;
             use crate::parse::ParsedLine;
-            let mut cmdline = match crate::parse::parse(&st(b"echo")).unwrap() {
+            let mut cmdline = match crate::parse::parse(&st(b"echo hi")).unwrap() {
                 ParsedLine::Cmd(cmd) => cmd,
                 _ => panic!("expected Cmd for echo"),
             };
@@ -1290,9 +1296,21 @@ fn last_bg_pid_set_on_background_task() {
             };
             {
                 let mut state = borrow_state_mut(&cell);
-                let status = crate::postlaunch::finish_cmd(cmdline, outcome, &mut state).unwrap();
+                let text = st(b"echo hi &>&bg");
+                let status =
+                    crate::postlaunch::finish_cmd(cmdline, outcome, &text, &mut state).unwrap();
                 assert!(matches!(status, WaitStatus::Exited(0)));
                 assert_eq!(state.last_bg_pid, Some(ret));
+                // The named creation path records the statement text it was
+                // handed — the `&>&name` is still in it — as the job's command
+                // line, and `Jobs` stamps the launch number; the two feeds the
+                // `jobs` builtin cannot recompute.
+                let job = state.jobs.get_named(&ShortCStr::from(c"bg")).unwrap();
+                assert_eq!(
+                    job.cmd,
+                    ShortCStr::from_vec(b"echo hi &>&bg".to_vec()).unwrap()
+                );
+                assert_eq!(job.launch_seq, 0, "the first launch of a fresh shell");
             }
         }
     }

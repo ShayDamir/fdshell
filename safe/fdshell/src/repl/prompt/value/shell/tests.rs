@@ -43,6 +43,8 @@ fn child_task() -> Task {
             capture_fd: None,
             child_pid: pid,
             captures: Vec::new(),
+            cmd: ShortCStr::from(c""),
+            launch_seq: 0,
         },
     }
 }

@@ -182,3 +182,28 @@ fn a_heredoc_statement_spawns_a_job_and_is_reaped() {
         "the job exits 0 (its `echo` ran)"
     );
 }
+
+/// The plain-`&` creation path records the two things the `jobs` builtin cannot
+/// recompute: the statement text it was handed (the splitter already consumed
+/// the `&`) as the job's command line, and the launch number `Jobs` stamps —
+/// the first stamp of a fresh shell.
+#[test]
+fn spawn_records_the_command_line_and_launch_seq() {
+    let cell = cell();
+    let text = st(b"builtin echo hi");
+    let parsed = parse(&text).unwrap();
+    spawn(&parsed, &text, &cell).unwrap();
+    let mut state = cell.borrow_mut().unwrap();
+    let mut recorded = state.jobs.drain_anon();
+    let job = recorded.pop_front().unwrap();
+    assert_eq!(
+        job.cmd,
+        ShortCStr::from_vec(b"builtin echo hi".to_vec()).unwrap()
+    );
+    assert_eq!(job.launch_seq, 0, "the first launch of a fresh shell");
+    // Hermeticity: the child is reaped in-test, and it is the same job the
+    // fields were read from.
+    let (status, _) = job.pidfd.wait_pidfd_rusage().unwrap();
+    assert!(exited(status));
+    assert!(recorded.is_empty());
+}
