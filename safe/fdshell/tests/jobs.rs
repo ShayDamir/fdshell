@@ -15,6 +15,13 @@
 //! Anon rows are parsed, never compared byte for byte: their job slot is the
 //! child pid, and pids are not deterministic in a test. Named rows keep their
 //! task name in that slot, so those lines are exact.
+//!
+//! Task #676 added the two options: `-p` prints one pid per line for every job of
+//! both tables and consumes nothing, `-l` is the report line with the process-group
+//! column — which prints the pid, since fdshell has no process groups — and
+//! consumption follows the format, so the pid list leaves the table alone. The
+//! pids themselves stay unpinned (they are children); what is pinned is which
+//! listing each shape produces and what it leaves behind.
 
 use std::process::Command;
 use std::str;
@@ -37,13 +44,15 @@ fn stderr(out: &std::process::Output) -> String {
     str::from_utf8(&out.stderr).unwrap().to_string()
 }
 
-/// The four fields of one printed line: the job slot (a task name or a pid), the
+/// The fields of one printed line: the job slot (a task name or a pid), the
 /// marker (`+`, `-`, or the plain space the template gives an older row), the
-/// state word and the command column.
+/// process-group column (`-l` only, empty on the plain template — fdshell prints
+/// the pid there), the state word and the command column.
 #[derive(Debug)]
 struct Row {
     slot: String,
     marker: char,
+    pgid: String,
     state: String,
     cmd: String,
 }
@@ -53,18 +62,34 @@ fn parse(line: &str) -> Row {
     let close = bytes.iter().position(|b| *b == b']').unwrap();
     let marker = bytes[close + 2] as char;
     let tail = &line[close + 4..];
-    let (state, cmd) = tail.split_once(' ').unwrap();
+    // The state word tells the two shapes apart: only `-l` puts the pid column in
+    // front of it, and the command column is the rest of the line either way.
+    let (pgid, rest) = match tail.split_once(' ') {
+        Some((field, rest)) if !is_state(field) => (field.to_string(), rest),
+        _ => (String::new(), tail),
+    };
+    let (state, cmd) = rest.split_once(' ').unwrap();
     Row {
         slot: line[..close].trim_start_matches('[').to_string(),
         marker,
+        pgid,
         state: state.to_string(),
         cmd: cmd.to_string(),
     }
 }
 
+fn is_state(field: &str) -> bool {
+    field == "Running" || field == "Terminated"
+}
+
 /// The printed lines, in the order they came (the listing is deterministic).
 fn rows(out: &std::process::Output) -> Vec<String> {
     stdout(out).lines().map(str::to_string).collect()
+}
+
+/// A line of the pid-list shape: the pid alone, nothing else.
+fn is_pid(line: &str) -> bool {
+    !line.is_empty() && line.chars().all(|c| c.is_ascii_digit())
 }
 
 /// An empty table prints nothing and succeeds (bash does the same).
@@ -178,4 +203,186 @@ fn a_failing_write_is_reported() {
         stderr(&out)
     );
     assert_eq!(stdout(&out), "", "nothing reaches stdout");
+}
+
+/// The same write failure on the `-p` path: one write site, one error, one rc —
+/// the shape of the line does not soften a failed write (and this row is the pin
+/// that kills the mutant of the pid list's own write).
+#[test]
+fn a_failing_write_on_the_pid_list_is_reported() {
+    let out = run("sleep 0.3 &\nsleep 0.8\njobs -p >/dev/full\n");
+    assert_eq!(
+        rc(&out),
+        1,
+        "the write failure is reported, stdout={}",
+        stdout(&out)
+    );
+    assert!(
+        stderr(&out).contains("jobs: failed to write to standard output"),
+        "the variant's own text: {}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "", "nothing reaches stdout");
+}
+
+/// `-p` covers **both** tables, running and terminated jobs alike, one pid per
+/// line, in the launch order — POSIX's only portable use for finding a job's
+/// process group. The follow-up `-l` report names each pid's job through its own
+/// command column, so the order is pinned without pinning a pid value (bash
+/// measures the same shape, its padded columns aside — README task #677); `wait;`
+/// reaps the job that is still running at list time.
+#[test]
+fn the_pid_list_covers_both_tables_in_launch_order() {
+    let out = run("sleep 2 &\ntrue &>&n1\nsleep 0.4 &\nsleep 0.9\njobs -p\njobs -l\nwait;\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 6, "three pids, then the report: {lines:?}");
+    for line in lines.iter().take(3) {
+        assert!(is_pid(line), "one pid per line: {line:?}");
+    }
+    let running = parse(&lines[3]);
+    assert_eq!((running.marker, running.state.as_str()), (' ', "Running"));
+    assert_eq!(running.cmd, "sleep 2");
+    let named = parse(&lines[4]);
+    assert_eq!((named.marker, named.state.as_str()), ('-', "Terminated"));
+    assert_eq!(named.slot, "n1", "the slot keeps the task name");
+    assert_eq!(named.cmd, "true &>&n1");
+    let last = parse(&lines[5]);
+    assert_eq!((last.marker, last.state.as_str()), ('+', "Terminated"));
+    assert_eq!(last.cmd, "sleep 0.4");
+    assert!(is_pid(&last.slot), "a nameless slot is the pid");
+    // The column prints the pid of the job the line names, and it is exactly what
+    // `-p` printed for it — the same three pids, in the same order.
+    assert_eq!(
+        (
+            running.pgid.as_str(),
+            named.pgid.as_str(),
+            last.pgid.as_str()
+        ),
+        (lines[0].as_str(), lines[1].as_str(), lines[2].as_str())
+    );
+    assert_eq!(running.slot, lines[0], "slot and column agree on a pid");
+    assert_eq!(last.slot, lines[2]);
+}
+
+/// `-p` does not consume: bash measures the following default listing still
+/// reporting (and then forgetting) the same job, and fdshell follows — the pid list
+/// prints no state word, so it reports nothing and the report format is the only
+/// one that forgets.
+#[test]
+fn the_pid_list_does_not_consume() {
+    let out = run("sleep 0.3 &\nsleep 0.7\njobs -p\njobs\njobs\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(
+        lines.len(),
+        2,
+        "the pid, the report, then silence: {lines:?}"
+    );
+    assert!(is_pid(&lines[0]), "the pid line: {:?}", lines[0]);
+    let row = parse(&lines[1]);
+    assert_eq!(row.marker, '+');
+    assert_eq!(row.state, "Terminated");
+    assert_eq!(row.cmd, "sleep 0.3");
+    assert_eq!(row.pgid, "", "the default template has no column");
+    assert_eq!(row.slot, lines[0], "the anon slot is that same pid");
+}
+
+/// `-l` prints the state word, so it **is** a report and it reports-then-forgets
+/// (measured against bash). The named row keeps its task name in the job slot and
+/// carries the pid in the process-group column, because fdshell has no process
+/// groups — the documented divergence README task #677 records.
+#[test]
+fn the_pid_column_reports_and_forgets() {
+    let out = run("true &>&job\nsleep 0.5\njobs -l\njobs\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 1, "the report, then silence: {lines:?}");
+    let row = parse(&lines[0]);
+    assert_eq!(row.slot, "job");
+    assert_eq!(row.marker, '+');
+    assert!(is_pid(&row.pgid), "the column prints the pid: {row:?}");
+    assert_eq!(row.state, "Terminated");
+    assert_eq!(row.cmd, "true &>&job");
+}
+
+/// Inside a cluster the **last** flag seen still picks the shape, and consumption
+/// follows the shape (both cells measured against bash): `-pl` is the report with
+/// the column and it consumes, `-lp` is a pid line and it does not.
+#[test]
+fn the_last_flag_of_a_cluster_picks_the_shape() {
+    let out = run("sleep 0.3 &\nsleep 0.7\njobs -pl\njobs\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 1, "the report, then silence: {lines:?}");
+    let row = parse(&lines[0]);
+    assert!(is_pid(&row.pgid), "the column is on: {row:?}");
+    assert_eq!(
+        (row.marker, row.state.as_str(), row.cmd.as_str()),
+        ('+', "Terminated", "sleep 0.3")
+    );
+    let out = run("sleep 0.3 &\nsleep 0.7\njobs -lp\njobs\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 2, "the pid, then the report: {lines:?}");
+    assert!(is_pid(&lines[0]), "the pid line: {:?}", lines[0]);
+    let row = parse(&lines[1]);
+    assert_eq!(row.pgid, "", "the report that follows has no column");
+    assert_eq!(
+        (row.marker, row.state.as_str(), row.cmd.as_str()),
+        ('+', "Terminated", "sleep 0.3")
+    );
+}
+
+/// As separate words the same rule holds (measured against bash): the last flag
+/// seen picks the shape, so `-p -l` reports with the column and consumes, while
+/// `-l -p` prints the pid alone and leaves the job for the report that follows.
+#[test]
+fn the_last_flag_across_words_picks_the_shape() {
+    let out = run("sleep 0.3 &\nsleep 0.7\njobs -p -l\njobs\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 1, "the report, then silence: {lines:?}");
+    let row = parse(&lines[0]);
+    assert!(is_pid(&row.pgid), "the column is on: {row:?}");
+    assert_eq!(
+        (row.marker, row.state.as_str(), row.cmd.as_str()),
+        ('+', "Terminated", "sleep 0.3")
+    );
+    let out = run("sleep 0.3 &\nsleep 0.7\njobs -l -p\njobs\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 2, "the pid, then the report: {lines:?}");
+    assert!(is_pid(&lines[0]), "the pid line: {:?}", lines[0]);
+    let row = parse(&lines[1]);
+    assert_eq!(row.pgid, "", "the report that follows has no column");
+    assert_eq!(
+        (row.marker, row.state.as_str(), row.cmd.as_str()),
+        ('+', "Terminated", "sleep 0.3")
+    );
+}
+
+/// An empty table is silent for both flags at rc 0, exactly as bash measures it
+/// (the plain form is pinned by `an_empty_table_prints_nothing`).
+#[test]
+fn an_empty_table_stays_silent_for_both_flags() {
+    let out = run("jobs -p\njobs -l\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    assert_eq!(stdout(&out), "");
+    assert_eq!(stderr(&out), "");
+}
+
+/// `-p` then `wait`: the pid is printed, `wait` reaps it silently at rc 0, and the
+/// listing after `wait` is **silent**, because `wait` drains both tables (the #326
+/// rule, LESSONS: "POSIX `wait` with no operands returns 0, whatever the reaped jobs exited with").
+/// bash measures the third step differently — its `wait` leaves the job in the
+/// list, so its following `jobs` still reports the termination — and README task
+/// #677 records that divergence family.
+#[test]
+fn wait_drains_the_table_the_pid_list_just_printed() {
+    let out = run("sleep 0.3 &\nsleep 0.7\njobs -p\nwait;\njobs\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 1, "the pid is the last thing said: {lines:?}");
+    assert!(is_pid(&lines[0]), "the pid line: {:?}", lines[0]);
 }

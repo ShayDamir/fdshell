@@ -1,7 +1,6 @@
 use super::*;
 use crate::parse::{BuiltinPrefix, CommandLine};
 use crate::task::Task;
-use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use sys::ShortCStr;
@@ -34,26 +33,49 @@ fn make_cell() -> ForkCell<ShellState> {
     ForkCell::new(ShellState::new())
 }
 
-/// A job row with everything the rendering reads except the marker.
-fn row_at(name: Option<&str>, pid: i32, cmd: &str, launch_seq: u64, terminated: bool) -> JobRow {
-    JobRow {
-        name: name.map(|n| ShortCStr::from_vec(n.as_bytes().to_vec()).unwrap()),
-        pid: sys::Pid::from_raw(pid),
-        cmd: ShortCStr::from_vec(cmd.as_bytes().to_vec()).unwrap(),
-        launch_seq,
-        terminated,
+/// One exited child as a `Task` of the nameless table, polled so its state is
+/// settled before the listing sees it (the `state/jobs/list/tests.rs` fixture:
+/// the tables own real pidfds, and every child is reaped by the end of the test).
+fn exited_child() -> (sys::Pid, Task) {
+    let (pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    if pidfd_opt.is_none() {
+        sys::exit(0);
+    }
+    let pidfd = pidfd_opt.unwrap();
+    let mut fds = [sys::poll::PollFd::new(pidfd.as_raw(), sys::poll::POLLIN)];
+    let ready = sys::poll::poll(&mut fds, 5000).unwrap();
+    assert_eq!(ready, 1, "the forked child has exited by now");
+    (
+        pid,
+        Task {
+            pidfd,
+            capture_fd: None,
+            child_pid: pid,
+            captures: Vec::new(),
+            cmd: ShortCStr::from(c"true &"),
+            launch_seq: 0,
+        },
+    )
+}
+
+/// Drain the nameless table and reap every task it hands back.
+fn drain_and_reap(state: &mut ShellState) {
+    for task in state.jobs.drain_anon() {
+        task.pidfd.wait_pidfd_rusage().unwrap();
     }
 }
 
-/// `jobs -p` and `jobs foo` are rejected until task #676 gives the flags their
-/// own arms; the arg the user typed is the §4.2 data exception the variant
-/// carries.
+/// The words `jobs` rejects: job specs are a non-goal of the epic, and bash's
+/// no-ops (`-x`, `--`, the bare `-`) never reach the printing here. bash rejects
+/// `foo` (measured) but accepts `%1`, `-x`, `--` and `-` — the divergence README
+/// task #677 records. The arg the user typed is the §4.2 data the variant carries;
+/// `-p` and `-l` are task #676's own arms, pinned in [`format::parse`]'s tests.
 #[test]
 fn every_argument_is_rejected() {
     let cell = make_cell();
-    for arg in ["-p", "-l", "foo"] {
+    for arg in ["foo", "%1", "-x", "--", "-"] {
         let cmdline = make_cmdline(b"jobs", &[arg]);
-        let report = run_jobs(b"jobs -p", &cmdline, &cell).unwrap_err();
+        let report = run_jobs(b"jobs foo", &cmdline, &cell).unwrap_err();
         assert!(
             matches!(
                 report.current_context(),
@@ -77,74 +99,17 @@ fn builtin_prefix_is_accepted() {
     assert_eq!(state.last_status.exit_code(), 0);
 }
 
-/// `+` is the most recent launch, `-` the one before it, whatever table each came
-/// from; everything older gets the plain space. Computed over the whole snapshot
-/// before any removal, so a three-row listing marks only its last two rows
-/// (bash measures the same).
-#[test]
-fn the_last_two_launches_carry_the_markers() {
-    let rows: Vec<JobRow> = vec![
-        row_at(None, 1, "echo a", 0, false),
-        row_at(Some("n1"), 2, "echo b &>&n1", 1, false),
-        row_at(Some("n2"), 3, "echo c &>&n2", 2, false),
-    ];
-    let markers: Vec<String> = (0..rows.len())
-        .map(|index| marker_at(rows.len(), index).to_string())
-        .collect();
-    assert_eq!(markers, vec![" ", "-", "+"]);
-    // One job carries `+`; two are `-` then `+`.
-    assert_eq!(marker_at(1, 0), "+");
-    assert_eq!(marker_at(2, 0), "-");
-    assert_eq!(marker_at(2, 1), "+");
-}
-
-/// A named row keeps its name in the job slot; the rendering is the template
-/// exactly, single spaces, one character of marker.
-#[test]
-fn a_named_row_is_the_posix_shape() {
-    let row = row_at(Some("job"), 4242, "builtin true &>&job", 0, true);
-    assert_eq!(
-        render(&row, "+").unwrap(),
-        b"[job] + Terminated builtin true &>&job\n".to_vec()
-    );
-}
-
-/// A nameless row answers with its pid in the job slot — the documented mapping —
-/// and the plain-space marker shows as the template's own spacing.
-#[test]
-fn a_nameless_row_uses_the_pid_slot() {
-    let row = row_at(None, 4242, "sleep 0.3", 0, false);
-    assert_eq!(
-        render(&row, " ").unwrap(),
-        b"[4242]   Running sleep 0.3\n".to_vec()
-    );
-}
-
 /// Report-then-forget: a termination the listing prints leaves the table, and it
 /// leaves through the reap, so `wait` and `times` keep seeing one table. The
 /// child is left for the listing's own reap (the production order is poll, then
 /// reap), and a poll without a reap is what makes its state deterministic here.
 #[test]
 fn a_reported_termination_is_forgotten() {
-    let (pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
-    if pidfd_opt.is_none() {
-        sys::exit(0);
-    }
-    let pidfd = pidfd_opt.unwrap();
-    let mut fds = [sys::poll::PollFd::new(pidfd.as_raw(), sys::poll::POLLIN)];
-    let ready = sys::poll::poll(&mut fds, 5000).unwrap();
-    assert_eq!(ready, 1, "the forked child has exited by now");
+    let (_pid, task) = exited_child();
     let cell = make_cell();
     {
         let mut state = cell.borrow_mut().unwrap();
-        state.jobs.push_anon(Task {
-            pidfd,
-            capture_fd: None,
-            child_pid: pid,
-            captures: Vec::new(),
-            cmd: ShortCStr::from(c"true &"),
-            launch_seq: 0,
-        });
+        state.jobs.push_anon(task);
     }
     let cmdline = make_cmdline(b"jobs", &[]);
     assert!(run_jobs(b"jobs", &cmdline, &cell).unwrap());
@@ -153,4 +118,51 @@ fn a_reported_termination_is_forgotten() {
         state.jobs.is_empty(),
         "the reported job is gone from the table"
     );
+}
+
+/// `-l` is a report (the state word is printed), so it reports-then-forgets exactly
+/// like the default listing — measured against bash, LESSONS: "Report-then-forget
+/// removal must reap" — and the removal goes through the reap, which is why the
+/// child's pid is gone by the time the listing is done with it.
+#[test]
+fn the_pid_column_format_reports_and_forgets() {
+    let (pid, task) = exited_child();
+    let cell = make_cell();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.jobs.push_anon(task);
+    }
+    let cmdline = make_cmdline(b"jobs", &["-l"]);
+    assert!(run_jobs(b"jobs -l", &cmdline, &cell).unwrap());
+    let state = cell.borrow().unwrap();
+    assert!(
+        state.jobs.is_empty(),
+        "the reported job is gone from the table"
+    );
+    assert!(
+        sys::signal::kill(pid, 0).is_err(),
+        "the child was reaped on the way out: pid {pid}"
+    );
+}
+
+/// `-p` prints pids without reporting a state word, so it consumes nothing: the
+/// job is still in the table afterwards, still a live child of this shell, and the
+/// test drains and reaps it (bash measures the same non-consumption).
+#[test]
+fn the_pid_list_reports_nothing_and_keeps_the_job() {
+    let (_pid, task) = exited_child();
+    let cell = make_cell();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.jobs.push_anon(task);
+    }
+    let cmdline = make_cmdline(b"jobs", &["-p"]);
+    assert!(run_jobs(b"jobs -p", &cmdline, &cell).unwrap());
+    let mut state = cell.borrow_mut().unwrap();
+    assert_eq!(
+        state.jobs.anon_len(),
+        1,
+        "the pid list leaves the table alone"
+    );
+    drain_and_reap(&mut state);
 }
