@@ -28,4 +28,5 @@ fn main() {
     compile("exec_ok");
     compile("env_print");
     compile("arg_print");
+    compile("fd_probe");
 }
