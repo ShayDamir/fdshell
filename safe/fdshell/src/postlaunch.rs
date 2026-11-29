@@ -7,6 +7,7 @@ use crate::error::launch::LaunchError;
 use crate::error::pipeline::PipelineError;
 use crate::parse::{CommandLine, ExpandedStage};
 use crate::state::ShellState;
+use sys::ScriptText;
 use sys::fork_cell::ForkCell;
 use sys::siginfo::WaitStatus;
 
@@ -22,6 +23,7 @@ fn apply_captures(
 pub fn finish_cmd(
     cmdline: CommandLine,
     outcome: crate::launch::LaunchOutcome,
+    text: &ScriptText,
     state: &mut ShellState,
 ) -> Result<WaitStatus, Report<LaunchError>> {
     match cmdline.pidvar {
@@ -34,6 +36,9 @@ pub fn finish_cmd(
                     capture_fd: outcome.capture_fd,
                     child_pid: outcome.child_pid,
                     captures: cmdline.captures,
+                    cmd: text.data.clone(),
+                    // The launch number is stamped by `Jobs` at insert.
+                    launch_seq: 0,
                 },
             );
             Ok(WaitStatus::Exited(0))

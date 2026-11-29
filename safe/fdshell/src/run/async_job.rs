@@ -40,6 +40,9 @@ pub(crate) fn spawn(
         capture_fd: None,
         child_pid,
         captures: Vec::new(),
+        cmd: text.data.clone(),
+        // The launch number is stamped by `Jobs` at insert.
+        launch_seq: 0,
     });
     state.last_bg_pid = Some(child_pid);
     state.record_status(sys::siginfo::WaitStatus::Exited(0));

@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C wait -C --test -C unset -- -E 'test(/^state::jobs::/) | binary(wait) | binary(unset)'
 //! The background-job tables (task #326, STYLE §2.6 extraction from
 //! `state.rs`): the **named** jobs launched by `&>&name`/`&>|&name` pidvar
 //! redirects, keyed by task name, and the **nameless** jobs launched by the
@@ -17,24 +18,36 @@ use sys::ShortCStr;
 pub(crate) struct Jobs {
     named: HashMap<ShortCStr, Task>,
     anon: VecDeque<Task>,
+    /// The launch order of both tables as one sequence: the number stamped onto
+    /// the next task inserted here (POSIX `+` is the highest, `-` the next).
+    /// A removed job takes only its own number with it, so the order survives
+    /// removals; a forked child gets a copy and its stamps die with it.
+    next_launch_seq: u64,
 }
 
 impl Jobs {
-    /// Both tables empty.
+    /// Both tables empty, the launch counter at its start.
     pub(crate) fn new() -> Self {
         Self {
             named: HashMap::new(),
             anon: VecDeque::new(),
+            next_launch_seq: 0,
         }
     }
 
-    /// Insert (replacing) a named pidvar job under `name`.
-    pub(crate) fn insert_named(&mut self, name: ShortCStr, task: Task) {
+    /// Insert (replacing) a named pidvar job under `name`, stamping its launch
+    /// number (a re-insert is a new launch, so it gets a new number).
+    pub(crate) fn insert_named(&mut self, name: ShortCStr, mut task: Task) {
+        task.launch_seq = self.next_launch_seq;
+        self.next_launch_seq += 1;
         self.named.insert(name, task);
     }
 
-    /// Record a plain-`&` job at the tail of the nameless deque.
-    pub(crate) fn push_anon(&mut self, task: Task) {
+    /// Record a plain-`&` job at the tail of the nameless deque, stamping its
+    /// launch number.
+    pub(crate) fn push_anon(&mut self, mut task: Task) {
+        task.launch_seq = self.next_launch_seq;
+        self.next_launch_seq += 1;
         self.anon.push_back(task);
     }
 

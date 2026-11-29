@@ -63,7 +63,7 @@ pub(crate) fn run_cmd(
     };
     {
         let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-        let status = crate::postlaunch::finish_cmd(cmdline.into_owned(), outcome, &mut state)
+        let status = crate::postlaunch::finish_cmd(cmdline.into_owned(), outcome, text, &mut state)
             .change_context(CmdError::Launch)?;
         state.record_status(status);
     }

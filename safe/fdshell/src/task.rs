@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C wait -- -E 'test(/^task::/) | binary(wait)'
 mod reap;
 
 use crate::capture::Capture;
@@ -13,6 +14,15 @@ pub struct Task {
     pub capture_fd: Option<sys::LocalFd>,
     pub child_pid: sys::Pid,
     pub captures: Vec<Capture>,
+    /// The job's command line, written by the creation site as the statement
+    /// text it was handed (the `&>&name` site keeps the redirect, a plain-`&`
+    /// site has already lost the `&` to the splitter). Nothing here normalises
+    /// it; the `jobs` builtin owns the rendering.
+    pub cmd: ShortCStr,
+    /// Launch order across both job tables (POSIX `+`/`-`), stamped by `Jobs`
+    /// when it inserts the task — a caller's value is overwritten. `Jobs` owns
+    /// the counter, so a forked child's stamps die with it.
+    pub launch_seq: u64,
 }
 
 pub fn try_wait(
