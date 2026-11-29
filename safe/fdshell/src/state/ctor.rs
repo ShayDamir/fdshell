@@ -120,6 +120,7 @@ pub(crate) fn build() -> ShellState {
         history_at_startup: false,
         options: crate::options::DEFAULTS,
         interactive: false,
+        tty: None,
         winsize: sys::Winsize::default(),
         random_seed: crate::random::startup_seed().into(),
         random_registered: true.into(),

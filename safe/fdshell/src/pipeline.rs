@@ -66,7 +66,11 @@ pub fn launch_pipeline(
                     }
                 }
             }
-            Some(pidfd) => children.push((child_pid, pidfd)),
+            Some(pidfd) => {
+                let leader = children.first().map_or(child_pid, |c| c.0);
+                crate::job_control::give_the_group(cell, &child_pid, &leader);
+                children.push((child_pid, pidfd));
+            }
         }
     }
 

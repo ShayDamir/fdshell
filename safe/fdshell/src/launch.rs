@@ -50,11 +50,14 @@ pub fn launch(
                 sys::exit(report.current_context().exit_code());
             }
         },
-        Some(pidfd) => Ok(LaunchOutcome {
-            pidfd,
-            capture_fd,
-            child_pid,
-        }),
+        Some(pidfd) => {
+            crate::job_control::give_the_group(cell, &child_pid, &child_pid);
+            Ok(LaunchOutcome {
+                pidfd,
+                capture_fd,
+                child_pid,
+            })
+        }
     }
 }
 

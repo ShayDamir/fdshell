@@ -152,11 +152,11 @@ fn poll_until_answered(pidfd: &sys::LocalFd) -> Option<WaitStatus> {
         if let Some(status) = pidfd.poll_stop_or_exit().unwrap() {
             return Some(status);
         }
-        // SAFETY: a valid `timespec`; `nanosleep` reads it and writes the remainder.
         let mut remainder = libc::timespec {
             tv_sec: 0,
             tv_nsec: 0,
         };
+        // SAFETY: a valid `timespec`; `nanosleep` reads it and writes the remainder.
         unsafe {
             libc::nanosleep(
                 &libc::timespec {

@@ -1,8 +1,8 @@
 // mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C history -- -E 'binary(repl) | binary(trap) | binary(history)'
 
 //! The start of the read loop, kept apart from the loop itself: the state seeded
-//! before the first prompt — `$0`, the interactive flag, the signal handlers and
-//! the `COLUMNS`/`LINES` cache. The loop is `repl/run.rs`'s; its end is `finish`'s.
+//! before the first prompt — `$0`, the interactive flag, the terminal it reads
+//! from, the signal handlers and the `COLUMNS`/`LINES` cache. The loop is `repl/run.rs`'s; its end is `finish`'s.
 
 use error_stack::{Report, ResultExt};
 
@@ -10,7 +10,7 @@ use crate::app::AppError;
 use crate::options::{HISTEXPAND, IGNOREEOF};
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
-use sys::{ImportedStr, ShortCStr};
+use sys::{ImportedFd, ImportedStr, ShortCStr};
 
 /// Seed `$0` with the invocation name and the interactive flag for the REPL.
 /// Only this path needs them: `-c` and script-file modes seed `$0` before
@@ -33,6 +33,17 @@ pub(crate) fn seed_state(cell: &ForkCell<ShellState>) -> Result<(), Report<AppEr
     let mut state = cell.borrow_mut().change_context(AppError::Borrow)?;
     state.set_program_name(program);
     state.interactive = interactive;
+    // The terminal the prompt reads from, cached now, while `is_tty(0)` has just answered:
+    // fd `0` can be re-pointed by the script's own redirections later, the same reason the
+    // interactive flag above is cached. Job control's hand-over is its only reader
+    // (task #18).
+    if interactive {
+        state.tty = Some(ImportedFd::from_number(0).change_context(AppError::Read)?);
+    }
+    // Job control's startup step: the interactive shell takes a group of its own and asks
+    // the terminal for it, so every group it later names for a job is its own child's pid
+    // (task #18).
+    crate::job_control::take_the_group(&state);
     // Like bash, `ignoreeof` is on only when stdin is a terminal, so a stray
     // Ctrl+D does not kill an interactive shell. The flag is cached because
     // the EOF policy is the conjunction of the option bit and interactivity:

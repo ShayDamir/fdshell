@@ -34,6 +34,7 @@ pub(crate) fn spawn(
     let Some(pidfd) = pidfd else {
         run_and_exit(parsed, text, cell);
     };
+    crate::job_control::give_the_group(cell, &child_pid, &child_pid);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.jobs.push_anon(crate::task::Task {
         pidfd,

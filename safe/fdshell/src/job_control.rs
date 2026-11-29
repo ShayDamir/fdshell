@@ -1,0 +1,76 @@
+// mutants: -C --lib -C --test -C job_control -- -E 'test(/^job_control::/) | binary(job_control)'
+
+//! Job control's decisions (task #18): which runs get it, which process group a job
+//! owns, and whose group holds the terminal while a job runs. The decisions are data
+//! and are pinned in-process in `job_control/tests.rs`; the syscalls stay thin here and
+//! are pinned by the pty rows of `tests/job_control.rs`.
+//!
+//! The terminal mode is not decided here: the prompt session saves the cooked mode and
+//! restores it before it dispatches the line, so a job already runs with the mode the
+//! session saved — the middle three steps of bash's sequence (restore, hand over, run)
+//! are that session's, and the hand-over is this module's.
+
+use sys::fork_cell::ForkCell;
+use sys::setpgid::{ProcessGroup, setpgid};
+
+use crate::state::ShellState;
+
+/// Job control belongs to the interactive shell **itself**. A forked `$(…)` subshell is
+/// not the shell, and bash leaves its children in the group they were born into
+/// (measured against bash 5.3.9: the subshell and the command it runs share the shell's
+/// group, while a foreground job, a pipeline and a backgrounded job each own one).
+pub(crate) fn job_control(state: &ShellState, self_pid: &sys::Pid) -> bool {
+    state.interactive && self_pid == &state.shell_pid
+}
+
+/// The group a job owns: its id is the pid of the job's **first** process. A one-member
+/// job's group id therefore equals that process's pid, and every later stage of a
+/// pipeline job is moved into the first stage's group.
+pub(crate) fn job_group(leader: &sys::Pid) -> ProcessGroup {
+    ProcessGroup::from_leader(leader)
+}
+
+/// The parent-side `setpgid` after the fork: the child could `exec()` before a
+/// child-side call, so the parent makes it — the shape bash's `make_child_pgrp` has.
+/// Every run the interactive shell launches is a job and gets a group: a single command,
+/// every stage of a pipeline, a backgrounded job, and — where bash parts company — the
+/// command of a command substitution too, because fdshell runs that through the same launch
+/// path (measured against bash 5.3.9, which leaves a substitution's processes in the shell's
+/// group; README records the divergence).
+///
+/// `leader` is the job's first process: the child itself for a one-member job, the first
+/// stage for a pipeline. A failure changes nothing the shell can act on — the job is already
+/// forked and its group is only an arrangement about the terminal — so the call is
+/// best-effort.
+pub(crate) fn give_the_group(cell: &ForkCell<ShellState>, child: &sys::Pid, leader: &sys::Pid) {
+    let Ok(state) = cell.borrow() else {
+        return;
+    };
+    if !job_control(&state, &sys::env::getpid()) {
+        return;
+    }
+    let _ = setpgid(child, &job_group(leader));
+}
+
+/// Job control's startup step, run once by the seed while the terminal is still simply
+/// the shell's: the interactive shell takes a process group of its own — its id is the
+/// shell's pid, the group bash's `ps` rows show — and asks the terminal for it. Both calls
+/// are best-effort: a shell that cannot have them runs on inside the group it was born
+/// into, which is where bash says so aloud (`cannot set terminal process group` and `no
+/// job control in this shell`) and fdshell says nothing (README records the divergence).
+pub(crate) fn take_the_group(state: &ShellState) {
+    let me = sys::env::getpid();
+    if !job_control(state, &me) {
+        return;
+    }
+    let own = job_group(&me);
+    if let Some(ref tty) = state.tty {
+        // The terminal first: `tcsetpgrp` answers `EPERM` from a background group, which is
+        // what the group call would leave here (measured: swapping the two stops the shell).
+        let _ = sys::tcsetpgrp::tcsetpgrp(tty, &own);
+    }
+    let _ = setpgid(&me, &own);
+}
+
+#[cfg(test)]
+mod tests;

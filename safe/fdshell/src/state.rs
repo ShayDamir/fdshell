@@ -122,6 +122,8 @@ pub struct ShellState {
     /// "interactive shell"). Seeds the default `ignoreeof` and gates the EOF
     /// policy; false in `-c` and script-file modes.
     pub(crate) interactive: bool,
+    /// The terminal the prompt reads from, as an `ImportedFd`; `None` when there is none.
+    pub(crate) tty: Option<sys::ImportedFd>,
     /// The last `TIOCGWINSZ` answer — bash's `lastrows`/`lastcols` pair, i.e. the
     /// change-detector for `COLUMNS`/`LINES` (task #646). It owns only "what the
     /// syscall last answered"; the *variables* live in the stores above (`strings`
