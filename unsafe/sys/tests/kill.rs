@@ -1,7 +1,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
 use sys::siginfo::WaitStatus;
-use sys::signalfd::SIGUSR1;
+use sys::signalfd::{SIGCONT, SIGSTOP, SIGUSR1};
 
 /// `kill` must actually deliver the signal. A child creates a signalfd for
 /// SIGUSR1 (blocking it), signals readiness over a pipe, then polls the
@@ -88,6 +88,126 @@ fn a_signal_killed_child_reports_signaled() {
             assert!(
                 matches!(status, WaitStatus::Signaled(SIGUSR1)),
                 "a child killed by SIGUSR1 must report Signaled(SIGUSR1)"
+            );
+        }
+    }
+}
+
+/// The stop-aware `waitid` pair. A child blocks in `pause()`; the parent stops it
+/// and probes. The first probe that answers reports `CLD_STOPPED` with the stopping
+/// signal as its payload, and it is the **only** probe that can: reading a state
+/// change consumes it, so the next probe answers `None`. The bound is the repo's
+/// event-bounded shape — the stop lands asynchronously, so the first answer is the
+/// event, never a fixed sleep.
+#[test]
+fn a_stop_is_reported_once_and_the_next_probe_finds_nothing() {
+    let (child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => {
+            // SAFETY: `pause()` takes no arguments and blocks; the parent's SIGSTOP
+            // stops this child, and its SIGCONT resumes it out of the call.
+            unsafe { libc::pause() };
+            sys::exit(0);
+        }
+        Some(pidfd) => {
+            sys::signal::kill(child_pid, SIGSTOP).unwrap();
+            let reported = poll_until_answered(&pidfd);
+            assert_eq!(
+                reported,
+                Some(WaitStatus::Stopped(SIGSTOP)),
+                "the payload is the stopping signal"
+            );
+            assert_eq!(
+                pidfd.poll_stop_or_exit().unwrap(),
+                None,
+                "the probe consumed the change it reported"
+            );
+            sys::signal::kill(child_pid, SIGCONT).unwrap();
+            sys::signal::kill(child_pid, sys::signal::SIGKILL).unwrap();
+            assert_eq!(
+                pidfd.wait_stop_or_exit().unwrap(),
+                WaitStatus::Signaled(sys::signal::SIGKILL),
+                "the death is the next change, and the continuation is not reported"
+            );
+        }
+    }
+}
+
+/// The blocking `waitid(WEXITED + WUNTRACED)` answers an ordinary exit through the
+/// shared mapping's `CLD_EXITED` arm (deleting that arm drops it into the `None`
+/// fallback, and the wait reports `EINVAL`).
+#[test]
+fn the_stop_aware_wait_answers_an_exit() {
+    let (_child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => sys::exit(7),
+        Some(pidfd) => assert_eq!(pidfd.wait_stop_or_exit().unwrap(), WaitStatus::Exited(7)),
+    }
+}
+
+/// Poll the stop-aware probe until it answers, bounded so a lost report fails the
+/// row instead of hanging it.
+fn poll_until_answered(pidfd: &sys::LocalFd) -> Option<WaitStatus> {
+    for _ in 0..40 {
+        if let Some(status) = pidfd.poll_stop_or_exit().unwrap() {
+            return Some(status);
+        }
+        // SAFETY: a valid `timespec`; `nanosleep` reads it and writes the remainder.
+        let mut remainder = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        unsafe {
+            libc::nanosleep(
+                &libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: 50_000_000,
+                },
+                &mut remainder,
+            )
+        };
+    }
+    None
+}
+
+/// The `WEXITED` half of the poll's flag sum: a child that exits is a state change
+/// the probe answers — `Some(Exited)`, in the child's own exit code. Dropping
+/// `WEXITED` from the sum (the `+` mutants) answers `None` and the bounded wait for
+/// the first answer runs out.
+#[test]
+fn the_probe_answers_an_exit() {
+    let (_child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => sys::exit(9),
+        Some(pidfd) => {
+            let answered = poll_until_answered(&pidfd);
+            assert_eq!(
+                answered,
+                Some(WaitStatus::Exited(9)),
+                "the exit is the change"
+            );
+        }
+    }
+}
+
+/// The probe's non-`EINTR` path: a child already reaped answers `ECHILD`, and the
+/// guard propagates it instead of retrying forever (the rule the plain reap pins,
+/// now for the stop-aware call).
+#[test]
+fn the_probe_of_a_reaped_child_reports_echild() {
+    let (_child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => sys::exit(7),
+        Some(pidfd) => {
+            assert_eq!(pidfd.wait_stop_or_exit().unwrap(), WaitStatus::Exited(7));
+            let err = match pidfd.poll_stop_or_exit() {
+                Ok(answer) => panic!("a reaped child answers no change, got {answer:?}"),
+                Err(err) => err,
+            };
+            assert_eq!(
+                err.errno(),
+                libc::ECHILD,
+                "the guard retries only EINTR, got {err}"
             );
         }
     }

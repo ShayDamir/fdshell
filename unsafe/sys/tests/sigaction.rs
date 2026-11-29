@@ -219,3 +219,46 @@ fn waitid_resumes_after_the_handler_interrupted_the_wait() -> Result<(), Syscall
     );
     Ok(())
 }
+
+/// The `EINTR` retry of the stop-aware `waitid` (task #18): the shape of the row
+/// above, one call different — the grandchild wakes this row's child over a pipe,
+/// sleeps past its entry into the `waitid`, signals it and exits. The child's
+/// `wait_stop_or_exit` answers `EINTR`, must resume, and still reap. Inverting the
+/// guard's `EINTR` arm turns the interrupt into a propagated error, so the row
+/// answers 0 and the mutant dies.
+#[test]
+fn the_stop_aware_waitid_resumes_after_the_handler_interrupted_it() -> Result<(), SyscallError> {
+    let (rd, wr) = pipe2(0)?;
+    assert_eq!(
+        child_reports(|| {
+            set_action(SIGUSR1, Action::Record).unwrap();
+            let (gpid, gpidfd) = fork_pidfd::fork_pidfd().unwrap();
+            if gpid.as_raw() == 0 {
+                let _ = wr.write_all(&[7u8]);
+                let request = libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: 20_000_000,
+                };
+                let mut remainder = libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                };
+                // SAFETY: both are valid `timespec`es; `nanosleep` reads one and
+                // writes the other.
+                unsafe { libc::nanosleep(&request, &mut remainder) };
+                // SAFETY: `getppid` is a plain libc query; the result is this
+                // process's parent, a valid pid to signal.
+                let _ = sys::signal::kill(sys::Pid::from_raw(unsafe { libc::getppid() }), SIGUSR1);
+                sys::exit(0);
+            }
+            let mut b = [0u8; 1];
+            rd.read(&mut b).unwrap();
+            let status = gpidfd.unwrap().wait_stop_or_exit().unwrap();
+            let mask = take_pending().unwrap();
+            usize::from(matches!(status, WaitStatus::Exited(0)) && mask == bit(SIGUSR1) as u64)
+        })?,
+        1,
+        "the stop-aware waitid must resume after the handler's EINTR and still reap"
+    );
+    Ok(())
+}

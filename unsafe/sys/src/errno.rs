@@ -5,6 +5,7 @@ pub const EINVAL: i32 = libc::EINVAL;
 pub const ENOENT: i32 = libc::ENOENT;
 pub const EACCES: i32 = libc::EACCES;
 pub const ENOTDIR: i32 = libc::ENOTDIR;
+pub const ENOTTY: i32 = libc::ENOTTY;
 pub const EISDIR: i32 = libc::EISDIR;
 pub const ELOOP: i32 = libc::ELOOP;
 pub const ENAMETOOLONG: i32 = libc::ENAMETOOLONG;

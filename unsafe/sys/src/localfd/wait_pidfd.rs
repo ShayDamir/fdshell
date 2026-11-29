@@ -52,3 +52,72 @@ impl LocalFd {
         Ok((status, CpuTimes::from_rusage(&raw)))
     }
 }
+
+impl LocalFd {
+    /// `waitid(WEXITED + WUNTRACED)`: block until the pidfd's process exits **or
+    /// stops**. The stop is the point of this variant: a shell with job control
+    /// must be woken when its foreground job is stopped, the way bash's
+    /// `SIGCHLD` handler wakes it.
+    pub fn wait_stop_or_exit(&self) -> Result<WaitStatus, SyscallError> {
+        // A blocking `waitid` never answers without a report, so the `None` here
+        // is the impossible-state path (STYLE §4.10, the arm above).
+        let info = self
+            .waitid_change(libc::WEXITED + libc::WUNTRACED)?
+            .ok_or(SyscallError::EINVAL("waitid"))?;
+        status_change(&info).ok_or(SyscallError::EINVAL("waitid"))
+    }
+
+    /// `waitid(WEXITED + WUNTRACED + WNOHANG)`: report a state change *if one is
+    /// pending* — an exit, a death by signal, or a stop — and `Ok(None)` when
+    /// nothing has changed. A pending report is **consumed** by reading it (the
+    /// kernel reports each change once), so a caller that answers a question with
+    /// this call has to remember the answer.
+    pub fn poll_stop_or_exit(&self) -> Result<Option<WaitStatus>, SyscallError> {
+        let pending = self.waitid_change(libc::WEXITED + libc::WUNTRACED + libc::WNOHANG)?;
+        Ok(pending.as_ref().and_then(status_change))
+    }
+
+    /// The call both stop-aware waits make: the flags differ, the `EINTR` retry is
+    /// the existing rule (a handled signal answers `EINTR` after the handler has
+    /// flagged it, so the wait resumes — task #585), and a success with an empty
+    /// `si_code` is the `WNOHANG` no-change answer.
+    fn waitid_change(&self, options: libc::c_int) -> Result<Option<SigInfo>, SyscallError> {
+        // SAFETY: SigInfo is integer types; zeroed is valid.
+        let mut info: SigInfo = unsafe { core::mem::zeroed() };
+        loop {
+            // SAFETY: SYS_waitid (247) is valid on x86_64 Linux; `self` is a valid
+            // pidfd and `&raw mut info` is writable memory of the right size for the
+            // kernel. No `rusage` out-parameter is wanted, so `NULL` is accepted.
+            match cvt(unsafe {
+                libc::syscall(
+                    libc::SYS_waitid,
+                    libc::P_PIDFD as i64,
+                    self.as_raw() as i64,
+                    &raw mut info,
+                    options as i64,
+                    0usize,
+                ) as isize
+            }) {
+                Ok(_) => break,
+                Err(SyscallError::Other { errno, .. }) if errno == libc::EINTR => continue,
+                Err(e) => return Err(e),
+            }
+        }
+        if info.si_code == 0 {
+            return Ok(None);
+        }
+        Ok(Some(info))
+    }
+}
+
+/// The `si_code` of a state change, read as a status: an exit, a death by signal,
+/// or a **stop**, whose payload is the stopping signal. Anything else — the empty
+/// `si_code` of a `WNOHANG` call that found nothing — is `None`.
+fn status_change(info: &SigInfo) -> Option<WaitStatus> {
+    match info.si_code {
+        libc::CLD_EXITED => Some(WaitStatus::Exited(info.si_status)),
+        libc::CLD_KILLED | libc::CLD_DUMPED => Some(WaitStatus::Signaled(info.si_status)),
+        libc::CLD_STOPPED => Some(WaitStatus::Stopped(info.si_status)),
+        _ => None,
+    }
+}

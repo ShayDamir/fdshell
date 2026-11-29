@@ -56,4 +56,10 @@ fn wait_status_exit_code_returns_correct_values() {
     assert_eq!(WaitStatus::Signaled(9).exit_code(), 137);
     assert_eq!(WaitStatus::Signaled(11).exit_code(), 139);
     assert_eq!(WaitStatus::Signaled(15).exit_code(), 143);
+
+    // A stop follows the same convention, measured on bash 5.3.9: `^Z` on a
+    // foreground job leaves `$?` at 148 = 128 + SIGTSTP, and the shell reports
+    // the job as `Stopped` (the `SIGSTOP` row is the same rule at 147).
+    assert_eq!(WaitStatus::Stopped(20).exit_code(), 148);
+    assert_eq!(WaitStatus::Stopped(19).exit_code(), 147);
 }
