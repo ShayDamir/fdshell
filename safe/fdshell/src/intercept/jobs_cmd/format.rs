@@ -1,0 +1,119 @@
+// mutants: -C --lib -C --test -C jobs -- -E 'test(/^intercept::jobs_cmd::/) | binary(jobs)'
+
+//! The option words and the row shapes of `jobs` (task #676, the half of the
+//! builtin split out for its line budget): the **last** flag seen decides the
+//! shape, and consumption follows the shape — the report line is a report, so it
+//! forgets the terminations it prints, the pid list is a pure listing (measured
+//! against bash, LESSONS: "Report-then-forget removal must reap").
+
+use crate::error::cmd::CmdError;
+use crate::state::jobs::list::JobRow;
+use alloc::vec::Vec;
+use error_stack::{Report, ResultExt, bail};
+use sys::ShortCStr;
+
+/// The two state words: the pidfd poll can see "exited", not the status, so one
+/// word serves both (the epic's naming; bash's `Done`/`Exit n` split is #677's).
+const RUNNING: &[u8] = b"Running";
+/// The word for a job whose pidfd answered the zero-timeout poll as readable.
+const TERMINATED: &[u8] = b"Terminated";
+
+/// The shape the option words ask for. Only `Report` is a report, so only it
+/// forgets what it reports; `PidList` leaves both tables alone.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Format {
+    /// The default line, with the process-group-id column when `-l` was seen —
+    /// fdshell has no process groups, so the column prints the pid (the documented
+    /// divergence README task #677 records).
+    Report { pgid_column: bool },
+    /// One pid per line: every job of both tables, running or terminated alike.
+    PidList,
+}
+
+/// Parse the option words: `-p` and `-l`, whole or inside a cluster, last flag
+/// seen wins. Anything else is rejected exactly as #675 pinned it — job specs are
+/// a non-goal of the epic, and bash's no-ops (`-x`, `--`) never reach the printing
+/// here.
+pub(crate) fn parse(args: &[ShortCStr], command: &'static str) -> Result<Format, Report<CmdError>> {
+    let mut seen: Option<Format> = None;
+    for word in args {
+        let Some(cluster) = word.strip_prefix(b"-").filter(|body| !body.is_empty()) else {
+            bail!(invalid(command));
+        };
+        for letter in cluster.as_bytes().change_context(CmdError::Never)? {
+            match letter {
+                b'p' => seen = Some(Format::PidList),
+                b'l' => seen = Some(Format::Report { pgid_column: true }),
+                _ => bail!(invalid(command)),
+            }
+        }
+    }
+    Ok(seen.unwrap_or(Format::Report { pgid_column: false }))
+}
+
+/// The rejection `jobs` has always given an argument it does not take; the command
+/// name is the §4.2 data the variant carries.
+fn invalid(command: &'static str) -> CmdError {
+    CmdError::InvalidArgument { arg: command }
+}
+
+/// `+` on the most recent launch and `-` on the one before it, counted over the
+/// whole snapshot before any removal (bash does the same: measured, three rows
+/// kept their markers while two of them were reported-and-forgotten); every
+/// older row gets the plain space.
+pub(crate) fn marker_at(count: usize, index: usize) -> &'static str {
+    match count - index {
+        1 => "+",
+        2 => "-",
+        _ => " ",
+    }
+}
+
+/// One rendered line, bytes all the way: the job slot is the name or the pid,
+/// and the command column is the user's own text, which need not be UTF-8. The pid
+/// column goes between the marker and the state word only when `pgid_column` is
+/// set; the template is single spaces where bash pads its columns (#677).
+pub(crate) fn render(
+    row: &JobRow,
+    marker: &str,
+    pgid_column: bool,
+) -> Result<Vec<u8>, Report<CmdError>> {
+    let slot: Vec<u8> = match &row.name {
+        Some(name) => name.as_bytes().change_context(CmdError::Never)?.to_vec(),
+        None => pid_bytes(row),
+    };
+    let cmd = row.cmd.as_bytes().change_context(CmdError::Never)?.to_vec();
+    let word = if row.terminated { TERMINATED } else { RUNNING };
+    let mut out: Vec<u8> = Vec::new();
+    out.push(b'[');
+    out.extend_from_slice(&slot);
+    out.extend_from_slice(b"] ");
+    out.extend_from_slice(marker.as_bytes());
+    out.push(b' ');
+    if pgid_column {
+        out.extend_from_slice(&pid_bytes(row));
+        out.push(b' ');
+    }
+    out.extend_from_slice(word);
+    out.push(b' ');
+    out.extend_from_slice(&cmd);
+    out.push(b'\n');
+    Ok(out)
+}
+
+/// The whole line of the `-p` shape. The pid is numeric, so these bytes are all
+/// there is to it.
+pub(crate) fn pid_line(row: &JobRow) -> Vec<u8> {
+    let mut out = pid_bytes(row);
+    out.push(b'\n');
+    out
+}
+
+/// The pid as bytes: the slot of a nameless job, the `-l` column, and the `-p`
+/// line all print it.
+fn pid_bytes(row: &JobRow) -> Vec<u8> {
+    alloc::format!("{}", row.pid).into_bytes()
+}
+
+#[cfg(test)]
+mod tests;
