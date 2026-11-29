@@ -20,6 +20,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "export_fd",
     "getopts",
     "hash",
+    "jobs",
     "let",
     "local",
     "read",

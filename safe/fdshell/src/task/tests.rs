@@ -105,3 +105,20 @@ fn named_job_fields_survive_the_reap_path() {
     assert!(matches!(status, WaitStatus::Exited(0)));
     assert!(state.jobs.is_empty());
 }
+
+/// The door the `jobs` listing uses: a task handed back by a removal is reaped
+/// here, so the child is a reaped child when the call returns — not a zombie of
+/// the shell. `kill(pid, 0)` is the probe: a reaped pid answers `ESRCH`, an
+/// unreaped one is still a process, zombie included.
+#[test]
+fn reap_reported_reaps_the_reported_child() {
+    let mut state = ShellState::new();
+    let pid = spawn_task(&mut state, b"bg", &ShortCStr::from(c"true &>&bg"));
+    let task = state.jobs.remove_named(&ShortCStr::from(c"bg")).unwrap();
+    reap_reported(task, &mut state).unwrap();
+    assert!(state.jobs.is_empty());
+    assert!(
+        sys::signal::kill(pid, 0).is_err(),
+        "the child was reaped, so its pid is gone: pid {pid}"
+    );
+}
