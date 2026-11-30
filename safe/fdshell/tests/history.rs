@@ -444,6 +444,22 @@ fn appears_in_order(lines: &[&str], want: &[&str]) {
     }
 }
 
+/// The order pin for a pair one of which is a styled message — not a whole line, so it is searched
+/// as a substring (the LESSONS entry the rows above follow), while the print stays a plain line of
+/// the transcript. Asserts that `first` is in `transcript` and `second` after it.
+fn appears_before(transcript: &str, first: &str, second: &str) {
+    let at = transcript
+        .find(first)
+        .unwrap_or_else(|| panic!("no {first:?} in the transcript: {transcript:?}"));
+    let then = transcript
+        .find(second)
+        .unwrap_or_else(|| panic!("no {second:?} in the transcript: {transcript:?}"));
+    assert!(
+        at < then,
+        "{first:?} must come before {second:?}: {transcript:?}"
+    );
+}
+
 /// The arms, each measured with the list seeded to `seedone mid` then `seedtwo` (oldest first): `!!`
 /// answers the newest entry; `!1` the entry numbered 1 — the startup read's first line, so the read's
 /// entries carry event numbers; `!-1` counts back from the previous event, which is the entry the row
@@ -483,15 +499,19 @@ fn the_arms_expand_and_the_list_stores_the_expanded_text() {
 /// pair and the word-start `#` mask their designator (`echo '!!'` prints two characters, `echo \!x`
 /// prints one, `echo x # !s` runs `echo x`); double quotes do not, so `echo "!!"` runs the previous
 /// event — the row shows that by printing the entry it ran, which is itself an escaped row
-/// (measured). The inert punctuation — a `!` before whitespace or `=` — is `a ! b` and `a !=`. The
-/// stored row in the file shows the same rule as the print: the list keeps the expanded text.
+/// (measured). The inert punctuation — a `!` before whitespace, `=` or `(` — is `a ! b`, `a !=` and
+/// `!(x)`: none of the three opens an arm, so each line runs as typed and reaches the list
+/// unexpanded (measured: bash stored `echo !(x)` verbatim, and its own answer on it is
+/// `bash: syntax error near unexpected token `('` — extglob is off, so the `(` is parsed as a token,
+/// which is exactly what an inert `!` leaves behind). The stored row in the file shows the same rule
+/// as the print: the list keeps the expanded text.
 #[test]
 fn quoting_escape_and_comment_mask_a_designator() {
     let (dir, _guard) = scratch("masking");
     let path = seeded(&dir, "hist", &["seedone mid", "seedtwo"]);
     let typed = format!(
         "echo '!!'{ENTER}echo \\!x{ENTER}echo \"!!\"{ENTER}echo a ! b{ENTER}echo a !={ENTER}\
-         echo x # !s{ENTER}exit{ENTER}"
+         echo !(x){ENTER}echo x # !s{ENTER}exit{ENTER}"
     );
     let seen = run_tty(&typed, Some(&path));
     appears_in_order(
@@ -502,6 +522,10 @@ fn quoting_escape_and_comment_mask_a_designator() {
     assert!(
         stored.contains(&"echo \"echo \\!x\"".to_string()),
         "the row that ran, stored as it ran: {stored:?}"
+    );
+    assert!(
+        stored.contains(&"echo !(x)".to_string()),
+        "the inert `(` row reached the list exactly as typed: {stored:?}"
     );
 }
 
@@ -540,26 +564,70 @@ fn a_block_line_expands_before_the_block_runs() {
 /// A designator that finds nothing runs nothing, records nothing and moves nothing: bash answered
 /// `bash: !zzq: event not found` — naming the designator as typed — left the row out of the history
 /// file, and `$?` kept the value the row before it left (measured). fdshell answers the same message,
-/// and the same silence.
+/// and the same silence. The two counters are part of the rule: with `PS1` reading `\!`/`\#`, the
+/// prompt before the failing row and the prompt after it are the same `P[5]C[3]`, while the rows on
+/// either side of them moved (`P[4]C[2]` before, `P[6]C[4]` after) — measured on bash, and fdshell
+/// gives the same four prompts.
 #[test]
 fn a_failed_designator_runs_nothing_and_moves_nothing() {
     let (dir, _guard) = scratch("failure");
     let path = seeded(&dir, "hist", &["seedone mid", "seedtwo"]);
-    let typed = format!("echo keep{ENTER}echo !zzq rest{ENTER}echo status=$?{ENTER}exit{ENTER}");
+    let typed = format!(
+        "PS1='P[\\!]C[\\#] '{ENTER}echo keep{ENTER}echo !zzq rest{ENTER}echo status=$?{ENTER}\
+         exit{ENTER}"
+    );
     let seen = run_tty(&typed, Some(&path));
     appears_in_order(&seen_lines(&seen), &["keep", "status=0"]);
     assert!(
         seen.contains("!zzq: event not found"),
         "the message names the designator as typed: {seen:?}"
     );
+    assert_eq!(
+        seen.matches("P[5]C[3]").count(),
+        2,
+        "the prompt before the failing row and the prompt after it are the same numbers: {seen:?}"
+    );
+    assert!(
+        seen.contains("P[4]C[2]") && seen.contains("P[6]C[4]"),
+        "the rows on either side of it moved both counters: {seen:?}"
+    );
     let stored = lines_of(&path);
     assert!(
         !stored.contains(&"echo !zzq rest".to_string()),
         "the failed row is in neither list: {stored:?}"
     );
-    for want in ["echo keep", "echo status=$?", "exit"] {
+    for want in ["PS1='P[\\!]C[\\#] '", "echo keep", "echo status=$?", "exit"] {
         assert!(stored.contains(&want.to_string()), "{want}");
     }
+}
+
+/// A failing designator does not swallow the print of a line that had already changed: bash prints
+/// each line as it reads it, so on `if true; then` / `echo !FOUNDSTART` / `echo !zzq` / `fi` with the
+/// list seeded to `FOUNDSTART x` it printed `echo FOUNDSTART x` and only then reported
+/// `bash: !zzq: event not found` (measured). fdshell reads the whole construct before it decides
+/// anything — the divergence README owns — so its print lands after the read, but it lands **before**
+/// the message. What the abort decides is README's too: the whole input is dropped, so the block
+/// prints nothing, the aborted lines reach neither the list nor the counters, and the file at exit is
+/// the seed plus the row that exited.
+#[test]
+fn a_failing_line_keeps_the_print_of_the_line_before() {
+    let (dir, _guard) = scratch("print-failure");
+    let path = seeded(&dir, "hist", &["FOUNDSTART x"]);
+    let typed =
+        format!("if true; then{ENTER}echo !FOUNDSTART{ENTER}echo !zzq{ENTER}fi{ENTER}exit{ENTER}");
+    let seen = run_tty(&typed, Some(&path));
+    appears_before(&seen, "echo FOUNDSTART x", "!zzq: event not found");
+    assert!(
+        !seen_lines(&seen).contains(&"FOUNDSTART x"),
+        "nothing runs, so the block prints nothing: {seen:?}"
+    );
+    let stored = lines_of(&path);
+    assert!(
+        !stored.contains(&"echo !FOUNDSTART".to_string())
+            && !stored.contains(&"echo !zzq".to_string()),
+        "the two aborted rows are in neither list: {stored:?}"
+    );
+    assert_eq!(stored, vec!["FOUNDSTART x".to_string(), "exit".to_string()]);
 }
 
 /// The gate is the option: `set +H` turns the expansion off and `echo !!` prints the two characters

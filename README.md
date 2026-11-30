@@ -2895,7 +2895,7 @@ Two things epic #198 decided to leave out of this layer: `Ctrl+R` incremental se
 (`src/history/expand.rs` and its submodules); every rule in the layer is one measurement of bash
 5.3.9 on this host (2026-11-30), from the event numbers the startup read brings
 (`src/history/expand/tests.rs`) through the masks — single quotes, escape pairs, a word-start `#`, a
-`!` before whitespace or `=` — to the quick substitution's own rules
+`!` before whitespace, `=` or `(` — to the quick substitution's own rules
 (`src/history/expand/quick/tests.rs`). The gate is the `histexpand` option (`set -H`, `set +H`,
 `set -o histexpand`), seeded **on a terminal only** like `ignoreeof`, so a pipe and a `-c` run stay
 inert (`src/options/tests.rs`, `tests/history.rs::the_piped_and_c_runs_are_inert`). A designator that
@@ -2904,15 +2904,30 @@ finds nothing runs nothing, records nothing and leaves `$?` alone
 before it runs, and the list stores the expanded text
 (`tests/history.rs::the_arms_expand_and_the_list_stores_the_expanded_text`).
 
-Three measured divergences are accepted. A **multi-line** input — a block, a here-doc — is read
-whole, so the print of a changed line lands after the read, where bash prints each line as it reads
-it (`tests/history.rs::a_block_line_expands_before_the_block_runs`); the storage side of the same
-fact, bash's `"; "` rewrite, is the divergence above. `HISTSIZE=0` bounds what the list *records*, so
-the list expansion reaches still holds the previous row and `!!` answers it, where bash empties the
-list and answers `event not found` (`tests/history.rs::histsize_zero_answers_the_previous_event`).
-And the names stay names: the option table has no `no`-prefix rule and `histexpand` is not a `shopt`
-name, so both answers are the options layer's existing messages, worded as fdshell words them
-(`tests/history.rs::the_names_stay_names`).
+Six measured divergences are accepted. A **multi-line** input — a block, a here-doc — is read whole,
+so the print of a changed line lands after the read, where bash prints each line as it reads it
+(`tests/history.rs::a_block_line_expands_before_the_block_runs`); the storage side of the same fact,
+bash's `"; "` rewrite, is the divergence above. A heredoc's **delimiter line** is not body data here —
+the region the scan hands over ends at its start — so a designator on it expands, and `cat
+<<!FOUNDSTART` with `!FOUNDSTART` under it prints and stores both lines rewritten, where bash prints
+and stores only the command line and keeps its delimiter line verbatim
+(`src/history/expand/tests.rs::the_line_at_a_regions_end_is_the_delimiter_line`); the run's effect is
+the same on both shells, since the rewritten delimiter no longer matches the word and both report the
+unclosed here-doc. A **failing middle line** drops the whole input here: bash reads a line whose
+designator finds nothing, reports it and runs the rest of the construct without it, while fdshell runs
+nothing and records nothing — but a line it had already changed keeps its print, and that print lands
+before the message (`tests/history.rs::a_failing_line_keeps_the_print_of_the_line_before`). The
+designator **string grammar** stops at the characters the follow-up task owns: `echo !-x`, `echo !?%`
+and `echo !-` run as typed here, where bash answers `event not found` naming the whole word
+(`src/history/expand/scan/tests.rs::an_empty_run_opens_no_arm`); bash's `^^` form — an empty `old` —
+is that same grammar, and it answers `no previous substitution` when the previous event made none,
+where fdshell gives the substitution-failed message it gives for any rewrite that finds nothing
+(`src/history/expand/quick/tests.rs::the_two_answers_when_nothing_matches`). `HISTSIZE=0` bounds what
+the list *records*, so the list expansion reaches still holds the previous row and `!!` answers it,
+where bash empties the list and answers `event not found`
+(`tests/history.rs::histsize_zero_answers_the_previous_event`). And the names stay names: the option
+table has no `no`-prefix rule and `histexpand` is not a `shopt` name, so both answers are the options
+layer's existing messages, worded as fdshell words them (`tests/history.rs::the_names_stay_names`).
 
 ### The pre-prompt hook: `PROMPT_COMMAND`
 

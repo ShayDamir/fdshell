@@ -11,7 +11,9 @@
 //! Two shapes the tests own: the gate's borrow ends before the list is read (no borrow is held
 //! across another reader — the LESSONS rule), and the print happens on the failure path too, because
 //! bash prints each line as it reads it, so an earlier line's print precedes a later line's message
-//! (pinned in `history/expand/tests.rs`).
+//! (the pure layer's buffer is pinned in
+//! `history/expand/tests.rs::a_failure_names_the_designator_and_keeps_the_print`, and the end-to-end
+//! order in `tests/history.rs::a_failing_line_keeps_the_print_of_the_line_before`).
 
 use alloc::vec::Vec;
 
@@ -41,10 +43,14 @@ pub(crate) fn step(
     let list = history::snapshot(cell);
     let input = text.as_bytes().change_context(CmdError::Never)?;
     let mut printed: Vec<u8> = Vec::new();
-    let answer = history::expand(input, &list, &mut printed)?;
-    if !printed.is_empty() {
-        let _ = sys::ERR.write_all(&printed);
-    }
+    let answer = match history::expand(input, &list, &mut printed) {
+        Ok(answer) => answer,
+        Err(report) => {
+            flush(&printed);
+            return Err(report);
+        }
+    };
+    flush(&printed);
     match answer {
         Some(expanded) => Ok(ScriptText::new(
             expanded,
@@ -52,5 +58,14 @@ pub(crate) fn step(
             Origin::Stdin,
         )),
         None => Ok(text),
+    }
+}
+
+/// The print of every line the pure layer changed, on the print stream. It runs on the failure path
+/// too, before the caller reports the failure — bash prints each line as it reads it, so a line that
+/// had already changed keeps its print.
+fn flush(printed: &[u8]) {
+    if !printed.is_empty() {
+        let _ = sys::ERR.write_all(printed);
     }
 }
