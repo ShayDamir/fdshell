@@ -787,6 +787,38 @@ fn contains_found() {
     assert!(!s.contains(b'z'));
 }
 
+// --- contains_bytes ---
+
+#[test]
+fn contains_bytes_finds_a_needle() {
+    let s = ShortCStr::from(c"sleep 45 &");
+    assert!(s.contains_bytes(b"leep"));
+    assert!(s.contains_bytes(b"sleep 45"));
+    assert!(s.contains_bytes(b"sleep"));
+    assert!(s.contains_bytes(b"45"));
+}
+
+#[test]
+fn contains_bytes_misses() {
+    let s = ShortCStr::from(c"sleep 45");
+    assert!(!s.contains_bytes(b"leep 46"));
+    assert!(!s.contains_bytes(b"z"));
+    assert!(!ShortCStr::new().contains_bytes(b"a"));
+}
+
+#[test]
+fn contains_bytes_empty_needle() {
+    assert!(ShortCStr::from(c"anything").contains_bytes(b""));
+    assert!(ShortCStr::new().contains_bytes(b""));
+}
+
+#[test]
+fn contains_bytes_needle_longer_than_the_string() {
+    let s = ShortCStr::from(c"sleep");
+    assert!(!s.contains_bytes(b"sleepy"));
+    assert!(s.contains_bytes(b"sleep"));
+}
+
 #[test]
 fn find_byte_first_occurrence() {
     let s = ShortCStr::from(c"a[b]c[d]");

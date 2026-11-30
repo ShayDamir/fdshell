@@ -1,3 +1,5 @@
+// mutants: -C --test -C shortcstr -- -E 'binary(shortcstr)'
+
 use core::hash::{Hash, Hasher};
 
 use crate::shortcstr::ShortCStr;
@@ -36,6 +38,14 @@ impl ShortCStr {
 
     pub fn contains(&self, byte: u8) -> bool {
         self.as_bytes().is_ok_and(|b| b.contains(&byte))
+    }
+
+    /// `true` when the bytes of `self` contain `needle`. An empty needle is in
+    /// every string, including an empty one — `windows()` refuses width 0, so
+    /// the empty needle is answered here rather than by the scan.
+    pub fn contains_bytes(&self, needle: &[u8]) -> bool {
+        self.as_bytes()
+            .is_ok_and(|b| needle.is_empty() || b.windows(needle.len()).any(|w| w == needle))
     }
 
     /// Index of the first occurrence of `byte`, or `None` if absent.
