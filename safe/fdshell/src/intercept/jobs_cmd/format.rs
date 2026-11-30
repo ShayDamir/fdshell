@@ -5,9 +5,14 @@
 //! shape, and consumption follows the shape — the report line is a report, so it
 //! forgets the terminations it prints, the pid list is a pure listing (measured
 //! against bash, LESSONS: "Report-then-forget removal must reap").
+//!
+//! Task #678 added the job_id operands: this file only sorts the words into flags
+//! and operands — the grammar and the match are `state/jobs/spec.rs`'s, and the
+//! operand words it hands back are the caller's to resolve.
 
 use crate::error::cmd::CmdError;
 use crate::state::jobs::list::JobRow;
+use crate::state::jobs::spec::{self, Spec};
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
@@ -30,13 +35,21 @@ pub(crate) enum Format {
     PidList,
 }
 
-/// Parse the option words: `-p` and `-l`, whole or inside a cluster, last flag
-/// seen wins. Anything else is rejected exactly as #675 pinned it — job specs are
-/// a non-goal of the epic, and bash's no-ops (`-x`, `--`) never reach the printing
-/// here.
-pub(crate) fn parse(args: &[ShortCStr], command: &'static str) -> Result<Format, Report<CmdError>> {
+/// Parse the words into flags and job IDs: `-p` and `-l`, whole or inside a
+/// cluster, last flag seen wins, and every `%…` word is an operand the resolver
+/// reads. Anything else is rejected exactly as #675 pinned it — bash's no-ops
+/// (`-x`, `--`) never reach the printing here.
+pub(crate) fn parse(
+    args: &[ShortCStr],
+    command: &'static str,
+) -> Result<(Format, Vec<Spec>), Report<CmdError>> {
     let mut seen: Option<Format> = None;
+    let mut specs: Vec<Spec> = Vec::new();
     for word in args {
+        if let Some(spec) = spec::parse(word) {
+            specs.push(spec);
+            continue;
+        }
         let Some(cluster) = word.strip_prefix(b"-").filter(|body| !body.is_empty()) else {
             bail!(invalid(command));
         };
@@ -48,25 +61,13 @@ pub(crate) fn parse(args: &[ShortCStr], command: &'static str) -> Result<Format,
             }
         }
     }
-    Ok(seen.unwrap_or(Format::Report { pgid_column: false }))
+    Ok((seen.unwrap_or(Format::Report { pgid_column: false }), specs))
 }
 
 /// The rejection `jobs` has always given an argument it does not take; the command
 /// name is the §4.2 data the variant carries.
 fn invalid(command: &'static str) -> CmdError {
     CmdError::InvalidArgument { arg: command }
-}
-
-/// `+` on the most recent launch and `-` on the one before it, counted over the
-/// whole snapshot before any removal (bash does the same: measured, three rows
-/// kept their markers while two of them were reported-and-forgotten); every
-/// older row gets the plain space.
-pub(crate) fn marker_at(count: usize, index: usize) -> &'static str {
-    match count - index {
-        1 => "+",
-        2 => "-",
-        _ => " ",
-    }
 }
 
 /// One rendered line, bytes all the way: the job slot is the name or the pid,

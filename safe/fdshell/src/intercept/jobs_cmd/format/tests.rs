@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
-use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
 use sys::ShortCStr;
@@ -41,23 +40,47 @@ fn the_last_flag_seen_picks_the_shape() {
         (&["-l", "-p"], Format::PidList),
     ];
     for (words, want) in cases {
-        assert_eq!(
-            parse(&args(words), "jobs").unwrap(),
-            want,
-            "`jobs {}`",
+        let (got, specs) = parse(&args(words), "jobs").unwrap();
+        assert_eq!(got, want, "`jobs {}`", words.join(" "));
+        assert!(
+            specs.is_empty(),
+            "`jobs {}` has no operand",
             words.join(" ")
         );
     }
 }
 
-/// The words `jobs` rejects: job specs are a non-goal of the epic, and bash's
-/// no-ops (`-x`, `--`, the bare `-`) never reach the printing here. bash itself
-/// rejects `foo` and a cluster mixing a third letter in, but does accept `%1`,
-/// `-x`, `--` and `-`; fdshell rejects them all, and README task #677 records the
-/// divergence family. The arg the user typed is the §4.2 data the variant carries.
+/// Task #678's sort: a flag stays a flag and every job-ID word becomes an operand,
+/// either way round and in any number. The shape still comes from the flags alone —
+/// the matrix above is unchanged by a ride-along operand — and what an operand
+/// picks is the resolver's rule (`state/jobs/spec.rs`), so this pin is only the
+/// sorting.
+#[test]
+fn flags_and_job_ids_are_sorted_into_their_own_lists() {
+    let cases: Vec<(&[&str], Format, usize)> = vec![
+        (&["-l", "%1"], Format::Report { pgid_column: true }, 1),
+        (&["%1", "-p"], Format::PidList, 1),
+        (&["%2", "%1"], Format::Report { pgid_column: false }, 2),
+        (&["-p", "%sleep", "%?x"], Format::PidList, 2),
+        (&["%1"], Format::Report { pgid_column: false }, 1),
+    ];
+    for (words, want_format, want_operands) in cases {
+        let (got_format, specs) = parse(&args(words), "jobs").unwrap();
+        assert_eq!(got_format, want_format, "`jobs {}`", words.join(" "));
+        assert_eq!(specs.len(), want_operands, "`jobs {}`", words.join(" "));
+    }
+}
+
+/// The words `jobs` rejects: bash's no-ops (`-x`, `--`, the bare `-`) never reach
+/// the printing here. bash itself rejects `foo` and a cluster mixing a third letter
+/// in, but answers the rest — `-x` silently at rc 0, `--` and the bare `-` (with its
+/// leading-`%` warning) by listing everything, and `%1` by listing that job
+/// (measured, task #678); fdshell rejects them all, and README task #677 records
+/// the divergence family. The arg the user typed is the §4.2 data the variant
+/// carries.
 #[test]
 fn every_word_that_is_not_one_of_the_two_flags_is_rejected() {
-    for arg in ["foo", "%1", "-x", "--", "-", "-px"] {
+    for arg in ["foo", "-x", "--", "-", "-px"] {
         let report = parse(&args(&[arg]), "jobs").unwrap_err();
         assert!(
             matches!(
@@ -67,27 +90,6 @@ fn every_word_that_is_not_one_of_the_two_flags_is_rejected() {
             "the arg `{arg}` must be rejected"
         );
     }
-}
-
-/// `+` is the most recent launch, `-` the one before it, whatever table each came
-/// from; everything older gets the plain space. Computed over the whole snapshot
-/// before any removal, so a three-row listing marks only its last two rows
-/// (bash measures the same).
-#[test]
-fn the_last_two_launches_carry_the_markers() {
-    let rows: Vec<JobRow> = vec![
-        row_at(None, 1, "echo a", 0, false),
-        row_at(Some("n1"), 2, "echo b &>&n1", 1, false),
-        row_at(Some("n2"), 3, "echo c &>&n2", 2, false),
-    ];
-    let markers: Vec<String> = (0..rows.len())
-        .map(|index| marker_at(rows.len(), index).to_string())
-        .collect();
-    assert_eq!(markers, vec![" ", "-", "+"]);
-    // One job carries `+`; two are `-` then `+`.
-    assert_eq!(marker_at(1, 0), "+");
-    assert_eq!(marker_at(2, 0), "-");
-    assert_eq!(marker_at(2, 1), "+");
 }
 
 /// A named row keeps its name in the job slot; the rendering is the template

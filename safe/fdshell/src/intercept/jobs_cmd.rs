@@ -21,41 +21,71 @@
 //! `task::reap_reported` so `wait` and the accumulated child times keep seeing
 //! the same table. Consumption follows the format: the pid list reports nothing,
 //! so it forgets nothing (measured against bash).
+//!
+//! Task #678 gave the listing its operand list, XCU's `jobs [-l] [job_id …]`: no
+//! operands is the whole listing, operands are one row each **in argument order**,
+//! resolved by `state/jobs/spec.rs` and printed with the marker the whole snapshot
+//! gives them. The consumption rules are the flag shapes' own, unchanged.
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use crate::state::jobs::list::JobRow;
+use crate::state::jobs::spec;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 
 mod format;
 
-/// `jobs`: snapshot both tables, print one line per job in the shape the flags
-/// asked for, and forget the terminations the report formats printed. rc 0
-/// whatever it reaps (the POSIX no-operand-`wait` rule; bash measures the same).
+/// `jobs`: snapshot both tables, print one line per job — every row when no
+/// operand named one, otherwise one row per operand in argument order — in the
+/// shape the flags asked for, and forget the terminations the report formats
+/// printed. rc 0 whatever it reaps (the POSIX no-operand-`wait` rule; bash
+/// measures the same), and a word the resolver answers nothing for is the user's
+/// error, which ends the run.
 pub(crate) fn run_jobs(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
     super::validation::validate_intercept_no_builtin(line, "jobs", cmdline)?;
-    let format = format::parse(&cmdline.args, "jobs")?;
+    let (format, specs) = format::parse(&cmdline.args, "jobs")?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let rows = state.jobs.list()?;
-    for (index, row) in rows.iter().enumerate() {
-        match &format {
-            format::Format::Report { pgid_column } => {
-                let marker = format::marker_at(rows.len(), index);
-                emit(&format::render(row, marker, *pgid_column)?)?;
-                if row.terminated {
-                    forget(row, &mut state)?;
-                }
-            }
-            format::Format::PidList => emit(&format::pid_line(row))?,
+    if specs.is_empty() {
+        for index in 0..rows.len() {
+            print_row(&format, &rows, index, &mut state)?;
+        }
+    } else {
+        for spec in &specs {
+            let index = state.jobs.select(&rows, spec, "jobs")?;
+            print_row(&format, &rows, index, &mut state)?;
         }
     }
     state.set_last_exit(0);
     Ok(true)
+}
+
+/// One row of the snapshot, rendered in the shape the flags asked for, with the
+/// marker the whole snapshot gives it and the consumption that shape implies. The
+/// resolver already answered with an index into this very snapshot.
+fn print_row(
+    format: &format::Format,
+    rows: &[JobRow],
+    index: usize,
+    state: &mut ShellState,
+) -> Result<(), Report<CmdError>> {
+    let row = rows.get(index).ok_or(Report::new(CmdError::Never))?;
+    match format {
+        format::Format::Report { pgid_column } => {
+            let marker = spec::marker_at(rows.len(), index);
+            emit(&format::render(row, marker, *pgid_column)?)?;
+            if row.terminated {
+                forget(row, state)?;
+            }
+        }
+        format::Format::PidList => emit(&format::pid_line(row))?,
+    }
+    Ok(())
 }
 
 /// Every row leaves through the same write, with the error the user can act on

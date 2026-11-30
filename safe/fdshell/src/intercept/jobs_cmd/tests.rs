@@ -65,15 +65,16 @@ fn drain_and_reap(state: &mut ShellState) {
     }
 }
 
-/// The words `jobs` rejects: job specs are a non-goal of the epic, and bash's
-/// no-ops (`-x`, `--`, the bare `-`) never reach the printing here. bash rejects
-/// `foo` (measured) but accepts `%1`, `-x`, `--` and `-` — the divergence README
-/// task #677 records. The arg the user typed is the §4.2 data the variant carries;
-/// `-p` and `-l` are task #676's own arms, pinned in [`format::parse`]'s tests.
+/// The words `jobs` rejects: bash's no-ops (`-x`, `--`, the bare `-`) never reach
+/// the printing here. bash rejects `foo` (measured) but accepts the rest — the
+/// divergence family README task #677 records. A `%…` word left this list with
+/// task #678: it is a job ID, resolved by `state/jobs/spec.rs`. The arg the user
+/// typed is the §4.2 data the variant carries; `-p` and `-l` are task #676's own
+/// arms, pinned in [`format::parse`]'s tests.
 #[test]
 fn every_argument_is_rejected() {
     let cell = make_cell();
-    for arg in ["foo", "%1", "-x", "--", "-"] {
+    for arg in ["foo", "-x", "--", "-"] {
         let cmdline = make_cmdline(b"jobs", &[arg]);
         let report = run_jobs(b"jobs foo", &cmdline, &cell).unwrap_err();
         assert!(
@@ -164,5 +165,102 @@ fn the_pid_list_reports_nothing_and_keeps_the_job() {
         1,
         "the pid list leaves the table alone"
     );
+    drain_and_reap(&mut state);
+}
+
+/// A job_id operand goes through the very same consumption rule as the plain
+/// listing it selects: the report format printed the termination, so the job is
+/// gone from the table and the removal went through the reap (LESSONS:
+/// "Report-then-forget removal must reap"). bash measures the same through
+/// `jobs %1` — the row, then silence.
+#[test]
+fn a_report_operand_forgets_and_reaps_what_it_prints() {
+    let (pid, task) = exited_child();
+    let cell = make_cell();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.jobs.push_anon(task);
+    }
+    let cmdline = make_cmdline(b"jobs", &["%1"]);
+    assert!(run_jobs(b"jobs %1", &cmdline, &cell).unwrap());
+    let state = cell.borrow().unwrap();
+    assert!(
+        state.jobs.is_empty(),
+        "the printed job is gone from the table"
+    );
+    assert!(
+        sys::signal::kill(pid, 0).is_err(),
+        "the child was reaped on the way out: pid {pid}"
+    );
+}
+
+/// And the pid list keeps its operand's job for exactly the reason it keeps every
+/// other job: it reports no state word, so it forgets nothing — the flag shape,
+/// not the operand, decides consumption (measured against bash).
+#[test]
+fn a_pid_list_operand_keeps_the_job() {
+    let (_pid, task) = exited_child();
+    let cell = make_cell();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.jobs.push_anon(task);
+    }
+    let cmdline = make_cmdline(b"jobs", &["-p", "%1"]);
+    assert!(run_jobs(b"jobs -p %1", &cmdline, &cell).unwrap());
+    let mut state = cell.borrow_mut().unwrap();
+    assert_eq!(
+        state.jobs.anon_len(),
+        1,
+        "the pid list leaves the table alone"
+    );
+    drain_and_reap(&mut state);
+}
+
+/// A word the resolver answers nothing for is the user's error, and it is the
+/// word's own — `%9` is a job ID (a number nothing was launched as), so it is not
+/// the rejection of the [`every_argument_is_rejected`] family but the no-such-job
+/// error, carrying the command name and the word as typed (§4.2 data). bash is at
+/// the same rc here (measured); it prints its own no-such-job line, and its message
+/// goes to stderr.
+#[test]
+fn an_operand_that_reaches_nothing_is_the_users_error() {
+    let cell = make_cell();
+    for arg in ["%9", "%0", "%sleep"] {
+        let cmdline = make_cmdline(b"jobs", &[arg]);
+        let report = run_jobs(b"jobs %9", &cmdline, &cell).unwrap_err();
+        assert!(
+            matches!(
+                report.current_context(),
+                CmdError::NoSuchJob("jobs", typed) if typed.eq_bytes(arg.as_bytes())
+            ),
+            "the arg `{arg}` is a job ID that reaches nothing: {report:?}"
+        );
+    }
+}
+
+/// And an ambiguous one is the other user error, at the same rc: two matches for
+/// one word (bash says two lines and one rc — fdshell says one actionable line,
+/// README task #678 records the divergence). The fixture's two children carry the
+/// same stored command, so `%true` is the word with two matches.
+#[test]
+fn an_operand_with_two_matches_is_the_other_users_error() {
+    let (_pid_a, task_a) = exited_child();
+    let (_pid_b, task_b) = exited_child();
+    let cell = make_cell();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.jobs.push_anon(task_a);
+        state.jobs.push_anon(task_b);
+    }
+    let cmdline = make_cmdline(b"jobs", &["%true"]);
+    let report = run_jobs(b"jobs %true", &cmdline, &cell).unwrap_err();
+    assert!(
+        matches!(
+            report.current_context(),
+            CmdError::AmbiguousJobSpec("jobs", typed) if typed.eq_bytes(b"%true")
+        ),
+        "{report:?}"
+    );
+    let mut state = cell.borrow_mut().unwrap();
     drain_and_reap(&mut state);
 }

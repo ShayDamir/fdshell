@@ -489,3 +489,210 @@ fn waitpid_answers_not_found_for_a_job_jobs_forgave() {
     );
     assert_eq!(lines[0], "[j] + Terminated true &>&j");
 }
+
+/// A job_id operand prints **only** its row, and the row keeps the marker the whole
+/// snapshot gives it: `%2` of three is the `[second] -` row and `%1` the plain-space
+/// one, exactly as bash measures (`[2]-` and `[1]  `) — the marker is a property of
+/// the listing, not of the single row printed. Named rows keep their task name in
+/// the job slot, so both lines are exact; `wait;` reaps the three sleeps (the
+/// background-job pin rule).
+#[test]
+fn a_job_id_operand_prints_only_that_row() {
+    let out =
+        run("sleep 2 &>&first\nsleep 2 &>&second\nsleep 2 &>&third\njobs %2\njobs %1\nwait;\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 2, "one line per operand: {lines:?}");
+    assert_eq!(
+        lines[0], "[second] - Running sleep 2 &>&second",
+        "the number form keeps the snapshot's `-`"
+    );
+    assert_eq!(
+        lines[1], "[first]   Running sleep 2 &>&first",
+        "and the oldest row its plain space"
+    );
+}
+
+/// Operands print in **argument order** — `jobs %2 %1` answers job 2 first — and a
+/// duplicate operand prints its row twice. bash measures the same two shapes (its
+/// rows come out `[2]+` then `[1]-`, and `jobs %1 %1` prints twice while nothing is
+/// forgotten); only the template is fdshell's, single spaces and one state word. The
+/// duplicate is a divergence only once the job has something to report, and that row
+/// is [`a_duplicate_operand_of_a_reported_job_prints_twice`].
+#[test]
+fn operands_print_in_argument_order_and_a_duplicate_prints_twice() {
+    let out = run("sleep 2 &>&first\nsleep 2 &>&second\njobs %2 %1\njobs %1 %1\nwait;\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(
+        lines.len(),
+        4,
+        "two operands, then the duplicate twice: {lines:?}"
+    );
+    assert_eq!(lines[0], "[second] + Running sleep 2 &>&second");
+    assert_eq!(lines[1], "[first] - Running sleep 2 &>&first");
+    assert_eq!(lines[2], lines[1], "the duplicate printed again");
+    assert_eq!(lines[3], lines[1], "and again");
+}
+
+/// Two matches for one `%str` are the user's error. bash says it in two lines
+/// (`jobs: sleep: ambiguous job specification`, then `jobs: %sleep: no such job`) at
+/// rc 1 and carries on; fdshell says **one** actionable line at the same rc and the
+/// run aborts — the error-channel family README task #677 and #678 record. Nothing
+/// reaches stdout, and the two sleeps are short so the row needs no `wait`.
+#[test]
+fn an_ambiguous_operand_is_reported_at_rc_1() {
+    let out = run("sleep 0.3 &\nsleep 0.4 &\nsleep 0.9\njobs %sleep\n");
+    assert_eq!(
+        rc(&out),
+        1,
+        "the ambiguity is reported, stderr={}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("jobs: '%sleep': ambiguous job specification"),
+        "the variant's own text: {}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "", "one line, on stderr only");
+}
+
+/// The other user error, a word that matches nothing: bash reports `no such job` at
+/// rc 1 and runs the next command (`after`, rc 0); fdshell reports at the same rc and
+/// the run stops there — `echo after` never runs. That is the abort shape every
+/// `jobs` error already has (the two failing-write rows above), and README task #678
+/// states it.
+#[test]
+fn an_operand_that_matches_nothing_is_reported_at_rc_1() {
+    let out = run("sleep 0.3 &\nsleep 0.6\njobs %9\necho after\n");
+    assert_eq!(
+        rc(&out),
+        1,
+        "the no-match is reported, stderr={}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("jobs: '%9': no such job"),
+        "the variant's own text: {}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "", "the run aborted before `after`");
+}
+
+/// Report-then-forget works through an operand too: `jobs %1` prints the termination
+/// it reports and the job is gone from the next listing (bash measures `[1]+ Done …`
+/// then silence), through the same removal-and-reap as the whole-listing report
+/// (LESSONS: "Report-then-forget removal must reap").
+#[test]
+fn a_report_through_an_operand_forgets_the_job() {
+    let out = run("sleep 0.3 &\nsleep 0.7\njobs %1\njobs\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(
+        lines.len(),
+        1,
+        "the report through the operand is the last thing said: {lines:?}"
+    );
+    let row = parse(&lines[0]);
+    assert_eq!(
+        (row.marker, row.state.as_str(), row.cmd.as_str()),
+        ('+', "Terminated", "sleep 0.3")
+    );
+    assert!(
+        !row.slot.is_empty() && row.slot.chars().all(|c| c.is_ascii_digit()),
+        "the anon slot is the pid: {row:?}"
+    );
+}
+
+/// The one place the snapshot rule and bash's per-argument rule part: a duplicate
+/// operand for a job whose termination this very run reports. fdshell resolves every
+/// operand against the snapshot taken before any removal — the rule tasks #675/#676
+/// pinned for the markers — so the row prints **twice**; bash, resolving per
+/// argument, prints it once and answers its second `%1` with `no such job` at rc 1
+/// (measured). Both agree the job is gone afterwards.
+#[test]
+fn a_duplicate_operand_of_a_reported_job_prints_twice() {
+    let out = run("true &\nsleep 0.7\njobs %1 %1\njobs\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(
+        lines.len(),
+        2,
+        "the same row twice, then silence: {lines:?}"
+    );
+    assert_eq!(lines[0], lines[1]);
+    let row = parse(&lines[0]);
+    assert_eq!(
+        (row.marker, row.state.as_str(), row.cmd.as_str()),
+        ('+', "Terminated", "true")
+    );
+}
+
+/// `-p` with an operand prints that job's pid alone, in argument order, and consumes
+/// nothing — the follow-up `-p` still lists both jobs, because the pid list reports
+/// no state word (measured against bash, which prints the one pid and then both).
+/// The pids themselves stay unpinned, so the row pins them against each other: the
+/// operand's pid is the **last** line of the whole listing, and the middle line is
+/// the other job's. `wait;` reaps the sleeps.
+#[test]
+fn the_pid_list_with_an_operand_prints_only_that_pid() {
+    let out = run("sleep 2 &>&first\nsleep 2 &>&second\njobs -p %2\njobs -p\nwait;\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 3, "one pid, then both: {lines:?}");
+    for line in &lines {
+        assert!(is_pid(line), "a pid line, nothing else: {line:?}");
+    }
+    assert_eq!(lines[0], lines[2], "the operand's job is the newest launch");
+    assert_ne!(lines[0], lines[1], "the two jobs are different children");
+}
+
+/// The `%` namespace, measured across modules: fd's fd variables own `%name`, and the
+/// name here is bound to a real descriptor — `echo` renders its number for a word that
+/// goes through the substitution pipeline — yet `jobs %sleep` still answers the
+/// **job** whose command begins with `sleep`, exactly as the unbound control does.
+/// `jobs` is one of the intercepts that consume raw words (`intercept.rs::handled`),
+/// so a bound fd variable cannot steal a job-spec word and quoting is not needed.
+/// bash has no such substitution at all, so this row pins fdshell's own rule and
+/// LESSONS records it; `wait;` reaps the sleeps.
+#[test]
+fn a_bound_fd_variable_does_not_steal_the_job_spec_word() {
+    let out = run("builtin memfd %>%sleep\nsleep 2 &\necho NAME=[%sleep]\njobs %sleep\nwait;\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(
+        lines.len(),
+        2,
+        "the fd number, then the job's row: {lines:?}"
+    );
+    let number = lines[0].trim_start_matches("NAME=[").trim_end_matches(']');
+    assert!(
+        !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()),
+        "the name is bound, and `echo` renders its number: {lines:?}"
+    );
+    let row = parse(&lines[1]);
+    assert_eq!(
+        (row.marker, row.state.as_str(), row.cmd.as_str()),
+        ('+', "Running", "sleep 2"),
+        "the job-spec word reached the builtin raw: {row:?}"
+    );
+
+    let control = run("sleep 2 &\njobs %sleep\nwait;\n");
+    assert_eq!(rc(&control), 0, "stderr={}", stderr(&control));
+    let control_lines = rows(&control);
+    assert_eq!(
+        control_lines.len(),
+        1,
+        "the same word with an unbound name: {control_lines:?}"
+    );
+    let control_row = parse(&control_lines[0]);
+    assert_eq!(
+        (
+            control_row.marker,
+            control_row.state.as_str(),
+            control_row.cmd.as_str()
+        ),
+        ('+', "Running", "sleep 2"),
+        "the binding changed nothing"
+    );
+}
