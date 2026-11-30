@@ -1644,7 +1644,10 @@ let x=3+4
 
 The language has the usual precedence, `&&`/`||`, comparisons, the ternary
 `?:`, `++`/`--`, assignments and the comma operator, plus decimal, hex
-(`0xff`), octal (`010`) and `base#number` literals.
+(`0xff`), octal (`010`) and `base#number` literals. A negative exponent is `0`
+here: `echo $((2**-1))` prints `0` at rc 0, where bash 5.3.9 reports
+`exponent less than 0` and its report ends the run at rc 1
+(`safe/fdshell/src/arith/tests.rs::arith_pow_negative_exponent_is_zero`).
 
 A `0x`/`0X` with no digits after it is fdshell's syntax error on every surface
 at once: `echo $((0x))`, `echo $((0X))` and `echo $((1 + 0x))` each report
