@@ -68,6 +68,27 @@ fn a_heredoc_body_line_is_inert() {
     );
 }
 
+/// The row right after a terminated heredoc is an ordinary command line again: the body region covers
+/// the body and the delimiter line, and the line under the terminator expands. Measured
+/// (`cat <<EOF` / `body` / `EOF` / `echo !FOUNDSTART`, same seed): bash printed `echo FOUNDSTART x`,
+/// ran it, and stored the expanded row; fdshell does the same — the body line above stays exactly as
+/// typed, so only this line is printed.
+#[test]
+fn the_line_after_a_heredoc_terminator_is_an_ordinary_line() {
+    let mut printed = Vec::new();
+    let answer = expand(
+        b"cat <<EOF\nbody\nEOF\necho !FOUNDSTART",
+        &list(),
+        &mut printed,
+    )
+    .unwrap();
+    assert_eq!(
+        bytes_of(&answer.unwrap()),
+        b"cat <<EOF\nbody\nEOF\necho FOUNDSTART x".to_vec()
+    );
+    assert_eq!(printed, b"echo FOUNDSTART x\n".to_vec());
+}
+
 /// The expansion runs physical line by line, because bash expands each line it reads: a command
 /// continuation line is one of them (measured), and only the line that changed is printed — the
 /// line above it, unchanged, is not.
@@ -130,6 +151,26 @@ fn the_command_line_of_a_heredoc_expands_and_the_body_stays() {
         b"cat <<EOF FOUNDSTART x\nbody !FOUNDSTART line\nEOF".to_vec()
     );
     assert_eq!(printed, b"cat <<EOF FOUNDSTART x\n".to_vec());
+}
+
+/// The boundary the region test really decides: the region ends at the **start** of the delimiter
+/// line (the scan's own definition — `body_regions` gives each body's span up to that start), so the
+/// line that begins exactly at a region's end is the delimiter line, and a delimiter line carries a
+/// designator only when the delimiter word is one — `cat <<!FOUNDSTART` with the line
+/// `!FOUNDSTART` under it. Both lines expand here, so both are printed and the answer has both
+/// rewritten. Measured on both shells (the delimiter then no longer matches the word, and both shells
+/// report the unclosed here-doc the same way): bash prints **only** the command line — its delimiter
+/// line is not expanded, and its file keeps `!FOUNDSTART` verbatim — so this boundary is a divergence,
+/// and README owns it.
+#[test]
+fn the_line_at_a_regions_end_is_the_delimiter_line() {
+    let mut printed = Vec::new();
+    let answer = expand(b"cat <<!FOUNDSTART\n!FOUNDSTART", &list(), &mut printed).unwrap();
+    assert_eq!(
+        bytes_of(&answer.unwrap()),
+        b"cat <<FOUNDSTART x\nFOUNDSTART x".to_vec()
+    );
+    assert_eq!(printed, b"cat <<FOUNDSTART x\nFOUNDSTART x\n".to_vec());
 }
 
 /// A direct pin on the line split: an input that ends with a newline gains no empty trailing line,

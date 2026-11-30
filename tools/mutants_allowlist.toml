@@ -109,21 +109,12 @@ in-process at the seam, and on a pty the poll is never asked with data \
 pending. The coverage report measures `poll_now` at 0 hits — the registry, \
 not a load-sensitive row, is the honest home for this coordinate."""
 
-# Task #21: the region test's `<` bound, proven equivalent on every reachable input.
-[[allow]]
-file = "safe/fdshell/src/history/expand/lines.rs"
-line = 29
-column = 55
-mutant = "replace < with <= in in_region"
-reason = """\
-The two answers can only disagree for a line that starts exactly at a region's \
-end, and a region is a heredoc body: the line after a body is the terminator \
-line, and a terminator line is exactly the delimiter word — it carries no \
-designator, so what the region test decides for it changes nothing. An \
-unterminated body reaches the end of the input, where no line starts. \
-Equivalent on every reachable input."""
-
-# Task #21: four equivalents in the history-expansion layer, each proven on every input.
+# Task #21: three equivalents in the history-expansion layer, each proven on every input.
+# (Its fourth record — the `lines.rs` region test's `<` bound — was retired by this task's own pin
+# `history/expand/tests.rs::the_line_at_a_regions_end_is_the_delimiter_line`: the region this layer
+# gets ends at the **start** of the delimiter line, so the line starting at a region's end is the
+# delimiter line itself, and it carries a designator when the delimiter word is one — `cat
+# <<!FOUNDSTART` with `!FOUNDSTART` under it, measured against bash on 2026-11-30.)
 [[allow]]
 file = "safe/fdshell/src/history/expand/event.rs"
 line = 61
