@@ -194,10 +194,15 @@ Any agent may move its task to `Blocked` when it cannot proceed without
 external input (ambiguous requirements, missing information, a human
 decision). Attach `unblock.md` **before** moving: why blocked, a concrete
 list of what is needed (questions for the user, decisions, inputs), and the
-resume state. Never dispatch or advance a `Blocked` task; when nothing else
-is actionable the Orchestrator reports blocked tasks so the user can answer.
-Once the user moves the task out of `Blocked`, it re-enters the pipeline at
-its resume state.
+resume state. **Leave the working tree clean before you stop:** commit the
+unfinished work as a temporary `wip:` commit on `taskN` (preferred — it stays
+attached to the branch), or `git stash push -m "taskN <what>"` it and name
+the stash ref in `unblock.md`. A blocked session that leaves a dirty tree
+strands its work and stalls the next dispatch, which cannot tell whose
+changes they are. Never dispatch or advance a `Blocked` task; when nothing
+else is actionable the Orchestrator reports blocked tasks so the user can
+answer. Once the user moves the task out of `Blocked`, it re-enters the
+pipeline at its resume state.
 
 ### Branches and commits
 

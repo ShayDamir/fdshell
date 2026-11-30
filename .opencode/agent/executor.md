@@ -51,6 +51,10 @@ Orchestrator and stop.
    it got, then continue from there and commit it as this task's work. Never
    block on it, never discard it.
 
+   A previously **blocked** session leaves no uncommitted work: its unfinished
+   state is a `wip:` commit on `taskN` or a stash named in `unblock.md`.
+   Continue from it and fold it into this task's normal commits.
+
    Block only when the dirt belongs to *another* task: the current branch is
    not `taskN` and it carries uncommitted changes (usually a crashed
    Executor's leftovers for a different task). That is a real ambiguity —
@@ -127,6 +131,17 @@ If you cannot complete the implementation and need external input (unclear/
 absent plan, missing information, a human decision), follow the shared
 Blocking rule in AGENTS.md: attach `unblock.md` (why, concrete questions or
 inputs, resume state `In progress`), move the task to `Blocked`, and report.
+
+Before you stop, leave the tree clean so the next dispatch is not stranded:
+
+- prefer a temporary commit on `taskN` (`wip(task18): stops: report, keep,
+  reclaim` style): it stays attached to the branch and resume folds it into
+  the task's normal commits;
+- or stash it with `git stash push -m "taskN <what>"` and name the stash ref
+  in `unblock.md` so the resume can find it.
+
+`git status --porcelain` must be empty before you report; a dirty tree at
+block time is a failure of this rule.
 
 ## Out-of-scope work
 
