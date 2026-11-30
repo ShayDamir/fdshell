@@ -864,6 +864,17 @@ the program as a name the shell ships. `safe/fdshell/tests/starship_pty.rs` is t
 (task #636); `safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` is the
 `env`-form half.
 
+**The harness's child is not a session leader** (task #18, measured 2026-11-30): that
+`$SHELL` is the session leader and the pty's leading group, so the row's program starts
+*inside another session* — `TIOCSCTTY` answers `EPERM`, and it can hold the terminal as its
+foreground group but can never own it. That is enough to hand the terminal to a job (both
+`tcsetpgrp` calls succeed) and not enough to take it back: the reclaim is policed with
+`SIGTTOU`, and **the harness does not continue a stopped child** — it ends the session and
+kills it, so any row that needs a second command dies after the first. bash runs the same
+shape through this harness because it *catches* `SIGTTOU` and stops/continues itself through
+its parent; a plan that measures bash here and then excludes that machinery cannot pin its
+own rows. Every pty row of `safe/fdshell/tests/job_control.rs` runs under this correction.
+
 ## `cargo mutants` runs only the mutated package's own tests unless `--test-workspace true`
 By default cargo-mutants runs only the test targets of the package being
 mutated. This repo's `unsafe/sys` wrappers are exercised mostly through
