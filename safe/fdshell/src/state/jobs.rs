@@ -4,7 +4,8 @@
 //! redirects, keyed by task name, and the **nameless** jobs launched by the
 //! plain `&` async operator, a FIFO deque `wait` reaps. `unset` detaches a
 //! nameless job from nothing — it only ever removes the named table's entry
-//! for the unset name.
+//! for the unset name. The launch order stamped here is what the job-ID resolver
+//! in `spec.rs` matches on (task #678).
 
 use crate::task::Task;
 use alloc::collections::VecDeque;
@@ -126,6 +127,7 @@ impl Jobs {
 }
 
 pub(crate) mod list;
+pub(crate) mod spec;
 
 #[cfg(test)]
 mod tests;

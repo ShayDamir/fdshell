@@ -102,6 +102,10 @@ pub enum CmdError {
     HashWriteFailed,
     /// jobs: failed to write to standard output
     JobsWriteFailed,
+    /// {0}: '{1}': no such job
+    NoSuchJob(&'static str, sys::ShortCStr),
+    /// {0}: '{1}': ambiguous job specification
+    AmbiguousJobSpec(&'static str, sys::ShortCStr),
     /// let: expression expected
     LetExpressionExpected,
     /// local: can only be used in a function
