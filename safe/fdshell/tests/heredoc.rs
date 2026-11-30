@@ -1237,6 +1237,25 @@ fn single_line_block_body_two_heredocs_run_in_order() {
     );
 }
 
+/// The three adjacencies of `heredoc_stmt_before_if_condition_and_after_same_line`
+/// **inside one block body** — a block body that is itself a block, so the body
+/// is re-run through `run_script` and the region slicing applies to the body
+/// subslice. Measured 2026-11-30 against bash 5.3.9 (and this build):
+/// `bodyX`/`bodyA`/`y`/`bodyB`, rc 0, empty stderr; before task #138 master
+/// printed the body region twice (`bodyX\nbodyX\nX\nbodyA\ny\nbodyB`).
+#[test]
+fn nested_block_body_heredocs_before_condition_and_after_run_in_order() {
+    let (out, err, code) = run(
+        "if true; then cat <<X; if cat <<A; then echo y; fi; cat <<B; fi\nbodyX\nX\nbodyA\nA\nbodyB\nB",
+    );
+    assert_eq!(
+        (out.as_str(), code),
+        ("bodyX\nbodyA\ny\nbodyB\n", 0),
+        "stderr={err:?}"
+    );
+    assert_eq!(err, "");
+}
+
 #[test]
 fn single_line_block_body_heredoc_keeps_trailing_statement() {
     let (out, err, code) = run("if true; then cat <<T; fi; echo after\nbodyT\nT");
