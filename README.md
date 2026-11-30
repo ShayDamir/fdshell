@@ -350,6 +350,7 @@ jobs                     # [24913]   Running sleep 3
                          # [report] + Terminated true &>&report
 jobs                     # [24913] - Running sleep 3
                          # [db] + Running sleep 2 &>&db   (the reported row is gone)
+jobs %2                  # [db] + Running sleep 2 &>&db   (a job ID prints only its row)
 wait                     # both tables drained, nothing left to list
 ```
 
@@ -362,18 +363,61 @@ Pins: `safe/fdshell/tests/jobs.rs::markers_and_forgetting_cover_both_tables` and
 - **The numeric job model.** bash's `[%d]` slot is a job number; fdshell has no
   job numbers, so the slot carries the **task name** of a named job and the **pid**
   of a nameless one — the launch order, the markers and the removal rules are
-  bash's. The other half of the model, job-spec **operands**, stays rejected (an
-  epic non-goal): `jobs` takes only `-p` and `-l`, whole or inside a cluster, and
-  `builtin jobs`; bash answers as no-ops the words fdshell reports
-  (`%1`, `-x`, `--`, the bare `-`), while `foo` is rejected by both. Pins:
+  bash's, and the job-spec operands below are resolved by their own rules. What
+  stays rejected is the rest of bash's option vocabulary: `jobs` takes `-p` and
+  `-l`, whole or inside a cluster, and `builtin jobs`. bash answers the words
+  fdshell reports (measured, task #678): `-x` silently at rc 0; `--` and the bare
+  `-` — both with bash's leading-percent warning — by listing **everything**;
+  `foo` with a warning then `no such job` at rc 1. Pins:
   `safe/fdshell/src/intercept/jobs_cmd/tests.rs::every_argument_is_rejected`,
   `::builtin_prefix_is_accepted` and
   `safe/fdshell/src/intercept/jobs_cmd/format/tests.rs::every_word_that_is_not_one_of_the_two_flags_is_rejected`.
+- **Job-spec operands** (task #678), XCU's `jobs [-l] [job_id …]` with fdshell's
+  `-p`: no operands is the whole listing, and each operand prints **only its own
+  row**, in **argument order**. `%%` and `%+` answer the current job — the one this
+  shell most recently put in the background — `%-` the previous one, and a single
+  job is **both**; `%n` is fdshell's launch stamp read from 1, so a number whose job a
+  report has forgotten is gone for good (bash agrees it is gone; whose number a *fresh*
+  launch takes is bash's own allocation — the LESSONS measurement of task #677's block);
+  `%str` is the unique job whose command *begins*
+  with `str` and `%?str` the unique one whose command *contains* it, both read on
+  the stored text; the bare `%` is the current job, while `%?` alone matches every
+  row. Each printed row keeps the marker the whole snapshot gives it, and the
+  consumption rules are the flag shapes' own — a report format reports-then-forgets
+  through an operand too, `-p` consumes nothing. Pins:
+  `safe/fdshell/src/state/jobs/spec/tests.rs` for the grammar and the match, and in
+  `safe/fdshell/tests/jobs.rs`
+  `::a_job_id_operand_prints_only_that_row`,
+  `::operands_print_in_argument_order_and_a_duplicate_prints_twice`,
+  `::a_report_through_an_operand_forgets_the_job` and
+  `::the_pid_list_with_an_operand_prints_only_that_pid`.
+- **The two job-spec errors, one line each.** Nothing matched, or more than one did
+  (`ambiguous`): fdshell says one actionable line at bash's rc — `jobs: '%sleep':
+  ambiguous job specification`, `jobs: '%9': no such job` — and the run **aborts**
+  there, the existing error channel; bash splits the ambiguity into two lines and
+  carries on with the next command at rc 0. Pins:
+  `safe/fdshell/tests/jobs.rs::an_ambiguous_operand_is_reported_at_rc_1` and
+  `::an_operand_that_matches_nothing_is_reported_at_rc_1`.
+- **Every operand resolves against the snapshot** taken before any removal — the
+  rule the markers already follow — so a **duplicate** operand for a job this run
+  reports prints its row **twice**; bash, resolving per argument, prints it once and
+  answers its second `%1` with `no such job`. Where nothing is reported, both print
+  twice. Pin: `safe/fdshell/tests/jobs.rs`
+  `::a_duplicate_operand_of_a_reported_job_prints_twice`.
+- **A job-spec word arrives raw, so a bound fd variable does not steal it.** fd's fd
+  variables own the `%name` namespace (and `%?` is the `wait` arm's matched
+  descriptor), but `jobs` is one of the intercepts that consume raw words, so
+  `jobs %sleep` is a job spec even when `%sleep` is bound to a live descriptor — for
+  the commands that do expand their words the same word is the fd number. Quoting is
+  not needed here (it is, for those commands). Pins:
+  `safe/fdshell/tests/jobs.rs::a_bound_fd_variable_does_not_steal_the_job_spec_word`,
+  LESSONS: "A raw-word intercept sees `%name` verbatim, so a bound fd variable cannot
+  steal its word (task #678)".
 - **The markers.** `+` on the most recent launch, `-` on the launch before it, a
   plain space on every older row — counted over the whole snapshot **before** any
   removal this run performs, so markers move as launches and removals move (bash
   measures the same movement, its padded columns aside). Pins:
-  `safe/fdshell/src/intercept/jobs_cmd/format/tests.rs::the_last_two_launches_carry_the_markers`,
+  `safe/fdshell/src/state/jobs/spec/tests.rs::the_last_two_launches_carry_the_markers`,
   `safe/fdshell/tests/jobs.rs::markers_and_forgetting_cover_both_tables` and
   `::markers_move_across_a_removal_over_both_tables`.
 - **The state words are computed at list time** by the zero-timeout pidfd poll,

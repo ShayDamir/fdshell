@@ -13282,5 +13282,65 @@ fdshell's state word is the epic's one-word `Running`/`Terminated` (a pidfd poll
 sees "exited", not the status) where bash says `Done`/`Exit n`/`Terminated <sig>`,
 the command column is the stored text verbatim where bash appends ` &` to running
 rows, a failed write to stdout is reported at rc 1 where bash is silent at rc 0,
-and bash accepts as no-ops the words fdshell rejects (`%1`, `-x`, `--`, the bare
-`-`). README task #677 records these.
+and bash answers the words fdshell rejects: `-x` silently at rc 0, `--` and the
+bare `-` (with its leading-percent warning) by listing **everything**, `foo` with a warning then `no such job` at rc 1, and a job-spec
+word like `%1` by listing **that job** — so the rejection family is fdshell's, not
+bash's silence. README task #677 records these.
+
+Measured again against bash 5.3.9 (`bash -c`, 2026-11-30) for the job_id operands
+(task #678), and pinned as fdshell's answers where the models part: `%%`/`%+` answer
+the current job and `%-` the previous one over a two-job table (`[2]+` then `[1]-`),
+a single job is **both** — `jobs %-` on one job prints its `[1]+` row at rc 0. A job
+keeps its number while it is listed, and a report-forget leaves a **gap** (`[1] [3]`,
+and its `%2` is `no such job` at rc 1); whose number a **fresh** launch takes is
+bash's own job-table allocation, and measurement gave both answers — a just-freed
+number came back for the next launch (`[1] [2]`), and a freed one stayed gone with the
+fresh launch taking the next number (`[1] [2] [4] [5]`, then `[6]+`). fdshell's number
+is its launch stamp plus one, so the launch order is the whole rule and a number whose
+job has been forgotten never comes back. `%0` and a run of digits past `u64` are `no such job` at
+rc 1, no panic. `%str` is the unique *beginning*, `%?str` the unique *containment*, and two
+matches are an error — bash says it in **two** lines (its ambiguous line, then its
+no-such-job line) at rc 1 and runs the next command at rc 0, where fdshell says one
+actionable line and the run stops. `%` alone is the current job, **not** "every
+match", while `%?` alone matches every row (ambiguous at two, the one job at one), so
+the two families genuinely differ on the empty string. A digit run with a tail
+(`%1abc`) is a prefix that matches nothing. bash's appended ` &` is print-time
+decoration, so a pattern that reaches it does not match — the stored text is what the
+match runs on. Operands print in argument order and a duplicate prints twice **while
+nothing is reported**; the one place the models part is the duplicate of a job this
+run reports: bash resolves per argument and answers its second `%1` with `no such
+job`, while fdshell resolves every operand against the snapshot taken before any
+removal — the rule tasks #675/#676 pinned for the markers — and prints the row twice.
+Pins: `safe/fdshell/src/state/jobs/spec/tests.rs` and the rows in
+`safe/fdshell/tests/jobs.rs`
+(`a_job_id_operand_prints_only_that_row`,
+`operands_print_in_argument_order_and_a_duplicate_prints_twice`,
+`an_ambiguous_operand_is_reported_at_rc_1`,
+`an_operand_that_matches_nothing_is_reported_at_rc_1`,
+`a_report_through_an_operand_forgets_the_job`,
+`a_duplicate_operand_of_a_reported_job_prints_twice`,
+`the_pid_list_with_an_operand_prints_only_that_pid`).
+
+## A raw-word intercept sees `%name` verbatim, so a bound fd variable cannot steal its word (task #678)
+
+fd's fd variables own the `%name` namespace — and `%?` is the `wait` arm's matched
+descriptor — so a word like `%sleep` looks like a fd reference in a job spec. It is
+one only for the commands whose words go through the substitution pipeline: bound to
+a real descriptor, `echo [%sleep]` renders the **fd number**, and that is what such a
+command receives. `jobs` is not one of them. It is one of the intercepts that consume
+**raw** words (`handled` in `safe/fdshell/src/intercept.rs`, the counterpart of
+`handled_fields`), so the job-spec word arrives exactly as typed, and a bound
+`%sleep` does not steal `jobs %sleep`: it still matches the job whose command begins
+with `sleep`, exactly as it does when nothing is bound. Quoting is therefore not
+needed for `jobs` — and for the commands that *do* expand, quoting (`jobs '%sleep'`,
+`echo '[%sleep]'`) is the way to keep the word.
+
+The asymmetry is not obvious from either module alone: the resolver in
+`safe/fdshell/src/state/jobs/spec.rs` is written against the word it is handed, and
+nothing there says whether that word was substituted; the answer is the dispatch
+table's raw-vs-expanded split, which the `$_` rule already depends on
+(LESSONS: "A parent-side intercept's words are a substitution surface: expand before
+borrowing the state"). Pins: `safe/fdshell/tests/jobs.rs`
+(`a_bound_fd_variable_does_not_steal_the_job_spec_word`, with its unbound control),
+and for the substitution side the `fddup.rs` rows that render a bound name as a
+number.
