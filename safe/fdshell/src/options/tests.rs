@@ -4,9 +4,9 @@ use alloc::vec::Vec;
 use sys::ShortCStr;
 
 use super::{
-    CHECKWINSIZE, DEFAULTS, DOTGLOB, ERREXIT, EXPAND_ALIASES, FAILGLOB, HISTAPPEND, IGNOREEOF,
-    NOCLOBBER, NOGLOB, NOUNSET, NULLGLOB, OPTIONS, PROMPTVARS, STRICT, VERBOSITY, XTRACE,
-    flag_lookup, flags, list, lookup, name_of, set,
+    CHECKWINSIZE, DEFAULTS, DOTGLOB, ERREXIT, EXPAND_ALIASES, FAILGLOB, HISTAPPEND, HISTEXPAND,
+    IGNOREEOF, NOCLOBBER, NOGLOB, NOUNSET, NULLGLOB, OPTIONS, PROMPTVARS, STRICT, VERBOSITY,
+    XTRACE, flag_lookup, flags, list, lookup, name_of, set,
 };
 
 #[test]
@@ -26,6 +26,7 @@ fn lookup_known_names() {
     assert_eq!(lookup(&ShortCStr::from(c"verbose")), Some(VERBOSITY));
     assert_eq!(lookup(&ShortCStr::from(c"promptvars")), Some(PROMPTVARS));
     assert_eq!(lookup(&ShortCStr::from(c"histappend")), Some(HISTAPPEND));
+    assert_eq!(lookup(&ShortCStr::from(c"histexpand")), Some(HISTEXPAND));
     assert_eq!(
         lookup(&ShortCStr::from(c"checkwinsize")),
         Some(CHECKWINSIZE)
@@ -53,9 +54,10 @@ fn name_of_round_trips() {
     assert_eq!(name_of(PROMPTVARS), Some(b"promptvars".as_slice()));
     assert_eq!(name_of(CHECKWINSIZE), Some(b"checkwinsize".as_slice()));
     assert_eq!(name_of(HISTAPPEND), Some(b"histappend".as_slice()));
+    assert_eq!(name_of(HISTEXPAND), Some(b"histexpand".as_slice()));
     assert_eq!(name_of(0), None);
-    // One bit past the highest row in the table (`histappend`, task #644).
-    assert_eq!(name_of(1 << 16), None);
+    // One bit past the highest row in the table (`histexpand`, task #21).
+    assert_eq!(name_of(1 << 17), None);
 }
 
 #[test]
@@ -73,8 +75,16 @@ fn flags_lists_active_short_flags_in_table_order() {
     // it never shows in `$-` and the cluster parser keeps rejecting it.
     assert_eq!(flags(PROMPTVARS), &b""[..]);
     assert_eq!(flags(DEFAULTS), &b""[..]);
+    // `histexpand` is the table's last row and does have a short flag, measured on bash
+    // 5.3.9 on this host (2026-11-30): an interactive pty shell answers `$-` `[hiBHs]`.
+    assert_eq!(flags(HISTEXPAND), &b"H"[..]);
+    assert_eq!(flags(NOCLOBBER | HISTEXPAND), &b"CH"[..]);
     // Table order: existing flags precede the appended POSIX ones.
     assert_eq!(flags(NOCLOBBER | ERREXIT | NOUNSET), &b"Ceu"[..]);
+    assert_eq!(
+        flags(NOCLOBBER | ERREXIT | NOUNSET | HISTEXPAND),
+        &b"CeuH"[..]
+    );
 }
 
 #[test]
@@ -149,6 +159,7 @@ fn flag_lookup_resolves_every_table_short_flag() {
     assert_eq!(flag_lookup(b'u'), Some(NOUNSET));
     assert_eq!(flag_lookup(b'f'), Some(NOGLOB));
     assert_eq!(flag_lookup(b'v'), Some(VERBOSITY));
+    assert_eq!(flag_lookup(b'H'), Some(HISTEXPAND));
 }
 
 #[test]
@@ -185,7 +196,7 @@ fn every_table_short_flag_is_accepted_and_unique() {
         accepted.push(*flag);
     }
     accepted.sort();
-    assert_eq!(accepted, Vec::from(&b"Cefiuvx"[..]));
+    assert_eq!(accepted, Vec::from(&b"CHefiuvx"[..]));
 }
 
 #[test]
@@ -201,4 +212,28 @@ fn histappend_is_off_by_default_and_has_no_short_flag() {
         DEFAULTS
     );
     assert_eq!(flags(HISTAPPEND), b"");
+}
+
+/// Measured on bash 5.3.9 on this host, 2026-11-30: an interactive pty shell answers
+/// `histexpand on` and `$-` `[hiBHs]`, while `bash -c 'echo !!'` prints the two characters and
+/// answers `hBc` — so the bit joins the **interactive seed** (`repl/run/seed.rs`) and not
+/// [`DEFAULTS`], and its short flag `H` is the table's. `set -o nohistexpand` is not a name
+/// bash accepts, so `lookup` still answers `None` for it; the pty rows in `tests/history.rs`
+/// pin what the option does.
+#[test]
+fn histexpand_is_off_in_the_defaults_and_has_the_short_flag() {
+    assert_eq!(DEFAULTS & HISTEXPAND, 0);
+    assert_eq!(set(DEFAULTS, HISTEXPAND, true), DEFAULTS + HISTEXPAND);
+    assert_eq!(
+        set(set(DEFAULTS, HISTEXPAND, true), HISTEXPAND, false),
+        DEFAULTS
+    );
+    assert_eq!(flags(HISTEXPAND), b"H");
+    assert_eq!(lookup(&ShortCStr::from(c"nohistexpand")), None);
+    let off = list(DEFAULTS);
+    let text = core::str::from_utf8(&off).unwrap();
+    assert!(text.contains("histexpand off"), "{text}");
+    let on = list(DEFAULTS + HISTEXPAND);
+    let text = core::str::from_utf8(&on).unwrap();
+    assert!(text.contains("histexpand on"), "{text}");
 }

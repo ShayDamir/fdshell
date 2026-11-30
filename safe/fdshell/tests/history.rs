@@ -411,3 +411,295 @@ fn a_piped_shell_records_and_writes_nothing() {
     run_pipe("echo one\nexit\n", &path);
     assert!(!std::path::Path::new(&path).exists(), "bash writes nothing");
 }
+
+// ── History expansion (task #21) ──────────────────────────────────────────────
+//
+// Every rule the rows below pin is one measurement of bash 5.3.9 on this host (2026-11-30), written
+// up in `history/expand.rs` and its submodules. Each row runs **fdshell** and asserts what fdshell
+// does; where bash and fdshell were measured to differ, the row says so and README owns the
+// divergence. The list is seeded through `HISTFILE`, which the startup read loads — that is why the
+// rows can pin answers like `!1` before the session has typed anything.
+//
+// `run_tty` gives back the whole pty transcript: the prompts, the editor's echo of each typed line,
+// the print of each changed line, and what the commands printed all share that stream. So the rows
+// below assert whole-line membership and order, never an exact transcript.
+
+/// The transcript split into lines, for the membership pins above.
+fn seen_lines(transcript: &str) -> Vec<&str> {
+    transcript.lines().collect()
+}
+
+/// Assert that each of `want` appears as a whole line of `lines`, in the order given (the transcript
+/// interleaves prompts, echoes and prints, and a styled message is not a whole line — those are
+/// pinned by substring in the rows themselves).
+fn appears_in_order(lines: &[&str], want: &[&str]) {
+    let mut at = 0;
+    for want in want {
+        let found = lines
+            .iter()
+            .skip(at)
+            .position(|line| line == want)
+            .unwrap_or_else(|| panic!("no line {want:?} at or after line {at}: {lines:?}"));
+        at += found + 1;
+    }
+}
+
+/// The arms, each measured with the list seeded to `seedone mid` then `seedtwo` (oldest first): `!!`
+/// answers the newest entry; `!1` the entry numbered 1 — the startup read's first line, so the read's
+/// entries carry event numbers; `!-1` counts back from the previous event, which is the entry the row
+/// before answered; `!seedone` the newest entry whose text starts with the name; `!?mid?` the newest
+/// entry containing it. The list stores what ran: bash's history file came back holding the
+/// **expanded** rows, and fdshell's does the same.
+#[test]
+fn the_arms_expand_and_the_list_stores_the_expanded_text() {
+    let (dir, _guard) = scratch("arms");
+    let path = seeded(&dir, "hist", &["seedone mid", "seedtwo"]);
+    let typed = format!(
+        "echo A !! B{ENTER}echo A !1 B{ENTER}echo A !-1 B{ENTER}echo A !seedone B{ENTER}\
+         echo A !?mid? B{ENTER}exit{ENTER}"
+    );
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(
+        &seen_lines(&seen),
+        &[
+            "A seedtwo B",
+            "A seedone mid B",
+            "A echo A seedone mid B B",
+            "A seedone mid B",
+            "A echo A seedone mid B B",
+        ],
+    );
+    let stored = lines_of(&path);
+    for want in [
+        "echo A seedtwo B",
+        "echo A seedone mid B",
+        "echo A echo A seedone mid B B",
+    ] {
+        assert!(stored.contains(&want.to_string()), "{want}");
+    }
+}
+
+/// What masks a designator and what does not, each row measured: the single-quote span, the escape
+/// pair and the word-start `#` mask their designator (`echo '!!'` prints two characters, `echo \!x`
+/// prints one, `echo x # !s` runs `echo x`); double quotes do not, so `echo "!!"` runs the previous
+/// event — the row shows that by printing the entry it ran, which is itself an escaped row
+/// (measured). The inert punctuation — a `!` before whitespace or `=` — is `a ! b` and `a !=`. The
+/// stored row in the file shows the same rule as the print: the list keeps the expanded text.
+#[test]
+fn quoting_escape_and_comment_mask_a_designator() {
+    let (dir, _guard) = scratch("masking");
+    let path = seeded(&dir, "hist", &["seedone mid", "seedtwo"]);
+    let typed = format!(
+        "echo '!!'{ENTER}echo \\!x{ENTER}echo \"!!\"{ENTER}echo a ! b{ENTER}echo a !={ENTER}\
+         echo x # !s{ENTER}exit{ENTER}"
+    );
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(
+        &seen_lines(&seen),
+        &["!!", "!x", "echo \\!x", "a ! b", "a !=", "x"],
+    );
+    let stored = lines_of(&path);
+    assert!(
+        stored.contains(&"echo \"echo \\!x\"".to_string()),
+        "the row that ran, stored as it ran: {stored:?}"
+    );
+}
+
+/// A heredoc **body** line is inert: bash read `cat <<EOF`, took the body line holding the
+/// designator exactly as typed, and stored it that way (measured). The control row is the same
+/// sentence on a command line, which does expand — the two cannot be merged, and the row is the pair.
+/// A multi-line input is stored as one entry with its newlines; bash rewrites them to `"; "` (the
+/// divergence README owns), which is why this row pins only what each line printed.
+#[test]
+fn a_heredoc_body_line_stays_as_typed() {
+    let (dir, _guard) = scratch("heredoc");
+    let path = seeded(&dir, "hist", &["seedone mid"]);
+    let typed = format!(
+        "cat <<EOF{ENTER}body !seedone line{ENTER}EOF{ENTER}echo body !seedone line{ENTER}exit{ENTER}"
+    );
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(
+        &seen_lines(&seen),
+        &["body !seedone line", "body seedone mid line"],
+    );
+}
+
+/// A designator on a **block's** line expands before the block runs: bash printed the changed line
+/// (`if echo FOUND`) as soon as it read it — before the `>` prompts — and ran the block; fdshell
+/// reads the whole construct first, so its print lands after the read and before the run (the
+/// ordering divergence README owns). Both print the changed line and both run it.
+#[test]
+fn a_block_line_expands_before_the_block_runs() {
+    let (dir, _guard) = scratch("block");
+    let path = seeded(&dir, "hist", &["echo FOUND"]);
+    let typed = format!("if !!{ENTER}then{ENTER}true{ENTER}fi{ENTER}exit{ENTER}");
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(&seen_lines(&seen), &["if echo FOUND", "FOUND"]);
+}
+
+/// A designator that finds nothing runs nothing, records nothing and moves nothing: bash answered
+/// `bash: !zzq: event not found` — naming the designator as typed — left the row out of the history
+/// file, and `$?` kept the value the row before it left (measured). fdshell answers the same message,
+/// and the same silence.
+#[test]
+fn a_failed_designator_runs_nothing_and_moves_nothing() {
+    let (dir, _guard) = scratch("failure");
+    let path = seeded(&dir, "hist", &["seedone mid", "seedtwo"]);
+    let typed = format!("echo keep{ENTER}echo !zzq rest{ENTER}echo status=$?{ENTER}exit{ENTER}");
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(&seen_lines(&seen), &["keep", "status=0"]);
+    assert!(
+        seen.contains("!zzq: event not found"),
+        "the message names the designator as typed: {seen:?}"
+    );
+    let stored = lines_of(&path);
+    assert!(
+        !stored.contains(&"echo !zzq rest".to_string()),
+        "the failed row is in neither list: {stored:?}"
+    );
+    for want in ["echo keep", "echo status=$?", "exit"] {
+        assert!(stored.contains(&want.to_string()), "{want}");
+    }
+}
+
+/// The gate is the option: `set +H` turns the expansion off and `echo !!` prints the two characters
+/// as typed; `set -o histexpand` turns it back on and the next row expands (measured: bash's
+/// interactive shell has it on, and its `set -o` listing shows `histexpand on` — the listing is the
+/// options layer's, pinned in `options/tests.rs`).
+#[test]
+fn the_option_gates_the_expansion() {
+    let (dir, _guard) = scratch("gate");
+    let path = seeded(&dir, "hist", &["seedone mid", "seedtwo"]);
+    let typed =
+        format!("set +H{ENTER}echo !!{ENTER}set -o histexpand{ENTER}echo !!{ENTER}exit{ENTER}");
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(&seen_lines(&seen), &["!!", "set -o histexpand"]);
+}
+
+/// The print goes to stderr, and only for a line that changed (measured: bash shows the print on the
+/// terminal, which is its stderr). The changed row's print is in the transcript; the unchanged row is
+/// echoed once by the editor and never printed — its text appears as a whole line exactly once.
+#[test]
+fn the_print_of_a_changed_line_goes_to_stderr() {
+    let (dir, _guard) = scratch("print");
+    let path = seeded(&dir, "hist", &["seedtwo"]);
+    let typed = format!("echo plain{ENTER}echo A !! B{ENTER}exit{ENTER}");
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(
+        &seen_lines(&seen),
+        &["plain", "echo A echo plain B", "A echo plain B"],
+    );
+    assert_eq!(
+        seen_lines(&seen)
+            .iter()
+            .filter(|l| **l == "echo plain")
+            .count(),
+        1,
+        "the editor's echo, and no print for an unchanged line: {seen:?}"
+    );
+}
+
+/// A run whose stdin is a pipe, and a `-c` run, are the non-interactive shapes: both print the two
+/// characters (measured — the option is seeded for a terminal only, and the row above pins the
+/// piped run records nothing). The list is untouched by both: a non-interactive run records nothing,
+/// so what it writes at the end is what it read at the start.
+#[test]
+fn the_piped_and_c_runs_are_inert() {
+    let (dir, _guard) = scratch("inert");
+    let path = seeded(&dir, "hist", &["seedone mid"]);
+    let mut child = Command::new(BIN)
+        .env("HISTFILE", &path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"echo !!\n")
+        .unwrap();
+    drop(child.stdin.take().unwrap());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        str::from_utf8(&output.stdout).unwrap(),
+        "!!\n",
+        "the piped run reads the two characters as data"
+    );
+    assert_eq!(lines_of(&path), vec!["seedone mid"], "and records nothing");
+    let output = Command::new(BIN)
+        .env("HISTFILE", &path)
+        .args(["-c", "echo !!"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        str::from_utf8(&output.stdout).unwrap(),
+        "!!\n",
+        "and so does a -c run"
+    );
+    assert_eq!(lines_of(&path), vec!["seedone mid"], "and records nothing");
+}
+
+/// The interactive flags: `set -o` lists `histexpand on` and `$-` carries `H` — on a terminal only
+/// (measured: bash's interactive shell carries `H` in `$-`, `bash -c 'echo $-'` does not; fdshell's
+/// seed is the same test as `ignoreeof`'s, pinned in `tests/ignoreeof.rs`). The exact flag string is
+/// the options layer's own measurement, so this row pins only that the flag joins the interactive
+/// shape and stays out of the `-c` one.
+#[test]
+fn the_interactive_flags_show_the_option() {
+    let (dir, _guard) = scratch("flags");
+    let path = seeded(&dir, "hist", &["seedone mid"]);
+    let seen = run_tty(
+        &format!("set -o{ENTER}echo $-{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    appears_in_order(&seen_lines(&seen), &["histexpand on", "iH"]);
+    let output = Command::new(BIN)
+        .env("HISTFILE", &path)
+        .args(["-c", "echo $-"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        str::from_utf8(&output.stdout).unwrap(),
+        "\n",
+        "a -c run shows neither flag"
+    );
+}
+
+/// `HISTSIZE=0` bounds what the list **records**; the list fdshell reaches at expansion time still
+/// holds the row before it, so `!!` answers it, the line prints and runs. bash answers
+/// `event not found` and runs nothing — its bound empties the list — which is the divergence README
+/// owns; the bound's own rules are the history epic's, pinned in `history/policy.rs`.
+#[test]
+fn histsize_zero_answers_the_previous_event() {
+    let (dir, _guard) = scratch("bound");
+    let path = seeded(&dir, "hist", &["seedone mid", "seedtwo"]);
+    let typed = format!("echo anchor{ENTER}HISTSIZE=0{ENTER}echo !! end{ENTER}exit{ENTER}");
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(
+        &seen_lines(&seen),
+        &["anchor", "echo HISTSIZE=0 end", "HISTSIZE=0 end"],
+    );
+}
+
+/// The names stay names: `set -o nohistexpand` is not a name (the table has no `no`-prefix rule —
+/// pinned in `options/tests.rs`), and `histexpand` is a `set -o` option, not a `shopt` one. Both
+/// answers are the options layer's existing messages and neither runs anything; bash's wording
+/// differs (`invalid option name`), the meaning is the same, and the row pins fdshell's.
+#[test]
+fn the_names_stay_names() {
+    let (dir, _guard) = scratch("names");
+    let path = seeded(&dir, "hist", &["seedone mid"]);
+    let seen = run_tty(
+        &format!("set -o nohistexpand{ENTER}shopt histexpand{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    assert!(
+        seen.contains("set: unknown option 'nohistexpand'"),
+        "the set message: {seen:?}"
+    );
+    assert!(
+        seen.contains("shopt: unknown option 'histexpand'"),
+        "the shopt message: {seen:?}"
+    );
+}

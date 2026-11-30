@@ -5,6 +5,7 @@
 //! `seed`'s, the end-of-input exit is `finish`'s (the
 //! `EXIT` trap, then the history write, in the measured order).
 
+mod expand;
 mod finish;
 mod seed;
 
@@ -41,6 +42,18 @@ pub fn run(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
             // contract, the plan's decision for task #585).
             finish::finish(cell);
             return Ok(());
+        };
+        // History expansion (task #21): the step answers the line to run — the expanded one when a
+        // designator found its entry, the input when nothing expanded — and prints a line it changed
+        // before `PS0` shows. A designator that found nothing is the message printed below and
+        // nothing else: nothing runs, the record and the counter do not move, and `$?` keeps its old
+        // value (measured).
+        let text = match expand::step(cell, text) {
+            Ok(text) => text,
+            Err(err) => {
+                let _ = writeln!(crate::io::Stderr, "{err:?}");
+                continue;
+            }
         };
         // `PS0`'s display (task #622) goes here, **before** the counter moves:
         // bash's own comment in `reader_loop` puts it before the increment, and the

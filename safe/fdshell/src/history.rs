@@ -5,12 +5,14 @@
 //! `HISTCONTROL` policy in `policy`, the names' numbers in `vars`, the `HISTFILE`
 //! persistence rules in `file`, and its entry points in `persist`.
 //!
-//! **The contract story #21 relies on** — this task owns the structure and #21 adds the
-//! expansion reader: this is *the* list, no second copy; one entry per submitted logical
-//! input, stored **verbatim**; a run whose stdin is not a terminal records nothing either
-//! (measured: bash's non-interactive shell records and writes nothing), — as the REPL handed it over (trimmed, and unexpanded, so a
-//! `!!` in a command is stored as the two characters that were typed and `histexpand`
-//! stays out of this task); entries in submission order with index 0 the oldest, so the
+//! **The contract story #21 relies on** — this task owns the structure and #21 added the
+//! expansion step (`expand`), which the REPL runs before the record: this is *the* list, no
+//! second copy; one entry per submitted logical input, stored **verbatim** as the REPL handed it
+//! over (trimmed) — which since #21 means the **expanded** text, each designator replaced by the
+//! entry it names (measured in bash's history file, 2026-11-30), while a heredoc body line stays
+//! exactly as it was typed; a run whose stdin is not a terminal records nothing either
+//! (measured: bash's non-interactive shell records and writes nothing); entries in submission
+//! order with index 0 the oldest, so the
 //! newest recall slot is the last entry. A blank input is recorded in neither this list
 //! nor the command counter (measured: bash records neither), and a multi-line command is
 //! **one** entry — bash rewrites its newlines to `"; "` when it stores one, fdshell stores
@@ -24,12 +26,14 @@
 //! command number, so the two diverge the moment the list is not empty
 //! (`repl/prompt/value/shell.rs`, pinned there and by a pty row).
 
+pub(crate) mod expand;
 pub(crate) mod policy;
 pub(crate) mod vars;
 
 mod file;
 mod persist;
 
+pub(crate) use expand::expand;
 pub(crate) use persist::{load_at_startup, write_at_exit};
 
 use alloc::vec::Vec;

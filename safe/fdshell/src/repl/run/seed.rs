@@ -7,7 +7,7 @@
 use error_stack::{Report, ResultExt};
 
 use crate::app::AppError;
-use crate::options::IGNOREEOF;
+use crate::options::{HISTEXPAND, IGNOREEOF};
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 use sys::{ImportedStr, ShortCStr};
@@ -37,8 +37,12 @@ pub(crate) fn seed_state(cell: &ForkCell<ShellState>) -> Result<(), Report<AppEr
     // Ctrl+D does not kill an interactive shell. The flag is cached because
     // the EOF policy is the conjunction of the option bit and interactivity:
     // a pipe's EOF is sticky, so ignoring it there livelocks (task #291).
+    // `histexpand` is seeded by the same test (task #21): bash expands history in an interactive
+    // shell only, so a script, a pipe and a `-c` run read `!!` as data (measured); from inside the
+    // shell, `set +H` turns it back off.
     if interactive {
         state.options |= IGNOREEOF;
+        state.options |= HISTEXPAND;
     }
     // `COLUMNS`/`LINES`: the session's one `TIOCGWINSZ`, cached in the state so
     // every later read is data. `winsize` owns the rule and its invalidation.

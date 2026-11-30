@@ -21,6 +21,13 @@ pub const CHECKWINSIZE: u32 = 16384;
 /// Off by default in both modes — measured, `bash --norc` on a pty and `bash -c` both
 /// answer `histappend off` — so it is not in [`DEFAULTS`] (task #644).
 pub const HISTAPPEND: u32 = 32768;
+/// `set -o histexpand` / `set -H`: readline-style history expansion of a line read at the
+/// prompt. On in an **interactive** shell only — measured on bash 5.3.9 on this host
+/// (2026-11-30): a pty shell answers `histexpand on` and `$-` `[hiBHs]`, while
+/// `bash -c 'echo !!'` prints the two characters and its `$-` is `hBc` — so it joins the
+/// interactive seed in `repl/run/seed.rs`, not [`DEFAULTS`], and its short flag `H` is the
+/// table's third field.
+pub const HISTEXPAND: u32 = 65536;
 
 /// All shell options, bash-compatible names.
 ///
@@ -45,6 +52,7 @@ pub const OPTIONS: &[(&[u8], u32, u8)] = &[
     (b"promptvars", PROMPTVARS, 0),
     (b"checkwinsize", CHECKWINSIZE, 0),
     (b"histappend", HISTAPPEND, 0),
+    (b"histexpand", HISTEXPAND, b'H'),
 ];
 
 /// The options on by default (bash: `expand_aliases` is on in interactive shells,

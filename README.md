@@ -2829,8 +2829,10 @@ mask serves a `trap … WINCH` action and the shell's own re-read
 (`tests/winsize.rs::a_trap_on_sigwinch_and_the_shell_both_get_the_mask`).
 
 The **history list** (task #644) is the structure epic #198's prompt escape already
-reads. Every submitted logical input becomes **one entry**, kept verbatim and
-unexpanded, in submission order, oldest first, bounded by `HISTSIZE` — unset answers the
+reads. Every submitted logical input becomes **one entry**, kept as it ran —
+verbatim, except a line that history expansion changed, which is stored **expanded**
+(measured; that layer is the section below) — in submission order, oldest first,
+bounded by `HISTSIZE` — unset answers the
 compiled **500**, `0` records nothing at all, and a negative or unparseable value bounds
 nothing (`src/history/tests.rs::the_default_bound_keeps_the_newest_end`,
 `src/history/tests.rs::zero_records_nothing_and_a_bad_number_bounds_nothing`); an
@@ -2886,6 +2888,31 @@ write is best-effort and reports nothing
 Two things epic #198 decided to leave out of this layer: `Ctrl+R` incremental search
 (decision 4) and the `history` builtin and `fc`, which consume the list and are task
 #649's.
+
+### History expansion on the interactive line (task #21)
+
+`!!`, `!n`, `!-n`, `!string`, `!?string[?]` and `^old^new` expand on the interactive path
+(`src/history/expand.rs` and its submodules); every rule in the layer is one measurement of bash
+5.3.9 on this host (2026-11-30), from the event numbers the startup read brings
+(`src/history/expand/tests.rs`) through the masks — single quotes, escape pairs, a word-start `#`, a
+`!` before whitespace or `=` — to the quick substitution's own rules
+(`src/history/expand/quick/tests.rs`). The gate is the `histexpand` option (`set -H`, `set +H`,
+`set -o histexpand`), seeded **on a terminal only** like `ignoreeof`, so a pipe and a `-c` run stay
+inert (`src/options/tests.rs`, `tests/history.rs::the_piped_and_c_runs_are_inert`). A designator that
+finds nothing runs nothing, records nothing and leaves `$?` alone
+(`tests/history.rs::a_failed_designator_runs_nothing_and_moves_nothing`); a changed line is printed
+before it runs, and the list stores the expanded text
+(`tests/history.rs::the_arms_expand_and_the_list_stores_the_expanded_text`).
+
+Three measured divergences are accepted. A **multi-line** input — a block, a here-doc — is read
+whole, so the print of a changed line lands after the read, where bash prints each line as it reads
+it (`tests/history.rs::a_block_line_expands_before_the_block_runs`); the storage side of the same
+fact, bash's `"; "` rewrite, is the divergence above. `HISTSIZE=0` bounds what the list *records*, so
+the list expansion reaches still holds the previous row and `!!` answers it, where bash empties the
+list and answers `event not found` (`tests/history.rs::histsize_zero_answers_the_previous_event`).
+And the names stay names: the option table has no `no`-prefix rule and `histexpand` is not a `shopt`
+name, so both answers are the options layer's existing messages, worded as fdshell words them
+(`tests/history.rs::the_names_stay_names`).
 
 ### The pre-prompt hook: `PROMPT_COMMAND`
 

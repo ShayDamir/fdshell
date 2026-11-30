@@ -108,3 +108,52 @@ reachable through a real pty; both of the policy's answers are pinned \
 in-process at the seam, and on a pty the poll is never asked with data \
 pending. The coverage report measures `poll_now` at 0 hits — the registry, \
 not a load-sensitive row, is the honest home for this coordinate."""
+
+# Task #21: the region test's `<` bound, proven equivalent on every reachable input.
+[[allow]]
+file = "safe/fdshell/src/history/expand/lines.rs"
+line = 29
+column = 55
+mutant = "replace < with <= in in_region"
+reason = """\
+The two answers can only disagree for a line that starts exactly at a region's \
+end, and a region is a heredoc body: the line after a body is the terminator \
+line, and a terminator line is exactly the delimiter word — it carries no \
+designator, so what the region test decides for it changes nothing. An \
+unterminated body reaches the end of the input, where no line starts. \
+Equivalent on every reachable input."""
+
+# Task #21: four equivalents in the history-expansion layer, each proven on every input.
+[[allow]]
+file = "safe/fdshell/src/history/expand/event.rs"
+line = 61
+column = 15
+mutant = "replace > with >= in numbered"
+reason = """\
+The arms can only disagree at number == 0, and there they cannot: the real arm \
+counts back from the newest end by 0 and asks for `list.get(len)`, which answers \
+nothing; the mutant's arm subtracts 1 from 0 and the checked arithmetic answers \
+nothing. `!0` is measured to answer nothing, and both agree on every other \
+number."""
+
+[[allow]]
+file = "safe/fdshell/src/history/expand/scan.rs"
+line = 57
+column = 14
+mutant = "replace < with <= in designators"
+reason = """\
+The extra pass the mutant adds runs at at == line.len(), where no byte is to be \
+seen: `line.get(at)` is None, so neither the comment boundary nor the `!` test can \
+fire, and the state's own advance ends the walk. The list returned is the same, \
+and the mutant terminates — which is itself proof the walk leaves the position."""
+
+[[allow]]
+file = "safe/fdshell/src/history/expand/scan.rs"
+line = 89
+column = 14
+mutant = "replace match guard arms::is_name_byte(next) with true in arm"
+reason = """\
+The guard and the arm answer the same for every byte: for a byte the guard rejects, \
+the arm body calls `run_end`, which refuses an empty run and answers None — the \
+guard's own answer; for a byte it accepts, both fall through to the arm. Removing \
+the guard changes no answer on any input."""

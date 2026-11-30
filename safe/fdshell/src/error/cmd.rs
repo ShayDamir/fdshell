@@ -174,6 +174,10 @@ pub enum CmdError {
     AmbiguousRedirect { name: sys::ShortCStr },
     /// cd: {option}: invalid option
     CdInvalidOption { option: sys::ShortCStr },
+    /// {0}: event not found
+    EventNotFound(sys::ShortCStr),
+    /// :s{0}: substitution failed
+    SubstitutionFailed(sys::ShortCStr),
 }
 
 impl core::error::Error for CmdError {}

@@ -13344,3 +13344,18 @@ borrowing the state"). Pins: `safe/fdshell/tests/jobs.rs`
 (`a_bound_fd_variable_does_not_steal_the_job_spec_word`, with its unbound control),
 and for the substitution side the `fddup.rs` rows that render a bound name as a
 number.
+
+## The pty harness hands back the whole transcript, so a pty row pins lines, not stdout (task #21)
+
+A row that runs the shell under `script` through `run_tty` gets back **everything the terminal
+carried**: prompts, the editor's echo of each typed line, the print of each changed line, and command
+output, on one stream — and a reported error arrives ANSI-wrapped, so it is not a whole line and never
+matches an exact stdout. Pin plain outputs and prints by **whole-line membership in transcript order**,
+styled messages by **substring**, and keep exact-string pins for rows where the child's own stdout is a
+pipe. The reproduction trick for a bash measurement: drive the pty with the same harness, feed the seed
+through `HISTFILE` — the startup read loads it — and read the file at exit, because the file is the
+list.
+
+Pins: `safe/fdshell/tests/history.rs` (`the_arms_expand_and_the_list_stores_the_expanded_text`,
+`a_block_line_expands_before_the_block_runs`, `the_print_of_a_changed_line_goes_to_stderr`),
+`safe/fdshell/tests/ignoreeof.rs`.
