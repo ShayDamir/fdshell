@@ -1646,6 +1646,15 @@ The language has the usual precedence, `&&`/`||`, comparisons, the ternary
 `?:`, `++`/`--`, assignments and the comma operator, plus decimal, hex
 (`0xff`), octal (`010`) and `base#number` literals.
 
+A `0x`/`0X` with no digits after it is fdshell's syntax error on every surface
+at once: `echo $((0x))`, `echo $((0X))` and `echo $((1 + 0x))` each report
+`arithmetic expression has a syntax error` — the `$((…))` failure happens in
+the forked child, so its command takes rc 1 and the shell runs on, while the
+`((expr))` command, `let` and the assignment form report it in the shell and
+end the run. bash reads the empty digit run as the value `0`: those prints give
+`0`, `0` and `1` at rc 0, and `((0x))`/`let 0x` are silent with status 1 and
+run on. Pin: `safe/fdshell/src/arith/tests.rs::arith_bare_x_is_error`.
+
 `$name`, `$$`, `$!`, `$(…)`, nested `$((…))` and `${…}` regions expand inside
 an expression before it is parsed (bash's model: expand first, then evaluate
 the resulting string) — on every surface at once: `$((…))`, the `((expr))`
