@@ -101,11 +101,16 @@ fn several_designators_in_order() {
 /// opens no arm, is data (measured: `echo !` runs as typed). The punctuation set bash's
 /// word-designator and modifier grammar owns — `- : $ * % ^ # @` and `. = , ! ? / ~ [ }` — stops
 /// the name run here, so a designator whose text would cross one of those bytes is the follow-up
-/// task's measurement; this pins where the run stops.
+/// task's measurement; this pins where the run stops. The `(` of `echo !(x)` is the third byte of
+/// the inert set the scanner documents (a word break, `=` and `(`); it opens no arm either, and the
+/// line runs as typed — measured, bash answers `syntax error near unexpected token '('` there (its
+/// extglob is off, so the `(` is parsed as a token, which is what an inert designator leaves behind)
+/// and both shells store the line verbatim.
 #[test]
 fn a_designator_needs_a_name() {
     assert_eq!(pairs(b"echo !"), Vec::new());
     assert_eq!(pairs(b"echo !."), Vec::new());
+    assert_eq!(pairs(b"echo !(x)"), Vec::new());
     assert_eq!(
         pairs(b"echo A!FOUNDSTART.rest"),
         vec![(6..17, Kind::StartsWith(b"FOUNDSTART"))]
