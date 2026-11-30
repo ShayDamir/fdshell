@@ -93,8 +93,9 @@ fn an_exited_child_lists_as_terminated() {
     let rows = jobs.list().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].pid, pid);
-    assert!(
-        rows[0].terminated,
+    assert_eq!(
+        rows[0].state,
+        JobState::Terminated,
         "a readable pidfd means the process exited"
     );
     reap(jobs.drain_anon());
@@ -112,10 +113,48 @@ fn a_live_child_lists_as_running() {
     let rows = jobs.list().unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].pid, pid);
-    assert!(
-        !rows[0].terminated,
+    assert_eq!(
+        rows[0].state,
+        JobState::Running,
         "the child is blocked on the pipe, not exited"
     );
+    wr.write_all(b"go").unwrap();
+    reap(jobs.drain_anon());
+}
+
+/// A stopped child lists as stopped — the stop-aware probe's answer — and the **next**
+/// listing lists it as running: reading a change consumes it (pinned by
+/// `unsafe/sys/tests/kill.rs`), so this layer does not remember it. bash remembers and
+/// answers `Stopped` twice; README records the divergence. The stop lands asynchronously,
+/// so the first listing that answers `Stopped` is the event, bounded so a lost report fails
+/// the row instead of hanging it (LESSONS), and no signalfd is opened for the notice: a
+/// second one in the process would take the signal first (the mask is process-wide).
+#[test]
+fn a_stopped_child_lists_as_stopped_until_the_change_is_read() {
+    let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+    let task = blocked_task(&rd);
+    let pid = task.child_pid;
+    let mut jobs = Jobs::new();
+    jobs.push_anon(task);
+    sys::signal::kill(pid, sys::signalfd::SIGSTOP).unwrap();
+    let mut reported = None;
+    for _ in 0..40 {
+        let rows = jobs.list().unwrap();
+        if rows.first().unwrap().state == JobState::Stopped {
+            reported = Some(rows);
+            break;
+        }
+        // No descriptors to wait on: an empty poll with a timeout is the yield.
+        sys::poll::poll(&mut [], 50).unwrap();
+    }
+    assert!(reported.is_some(), "the stop was never reported");
+    let rows = jobs.list().unwrap();
+    assert_eq!(
+        rows.first().unwrap().state,
+        JobState::Running,
+        "the listing that reported the stop consumed the change"
+    );
+    sys::signal::kill(pid, sys::signalfd::SIGCONT).unwrap();
     wr.write_all(b"go").unwrap();
     reap(jobs.drain_anon());
 }

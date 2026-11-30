@@ -59,12 +59,24 @@ impl LocalFd {
     /// must be woken when its foreground job is stopped, the way bash's
     /// `SIGCHLD` handler wakes it.
     pub fn wait_stop_or_exit(&self) -> Result<WaitStatus, SyscallError> {
+        Ok(self.wait_stop_or_exit_rusage()?.0)
+    }
+
+    /// The blocking stop-or-exit wait, also giving back the child's CPU times — a
+    /// shell with job control waits here instead of at [`wait_pidfd_rusage`], and its
+    /// children accounting must keep working through a stop. On a **stop** the times
+    /// are the child's usage *so far* (it is still running, somewhere); on an exit they
+    /// are its total. Pinned by `tests/kill.rs`.
+    pub fn wait_stop_or_exit_rusage(&self) -> Result<(WaitStatus, CpuTimes), SyscallError> {
+        // SAFETY: `libc::rusage` is all-integer; zeroed is valid.
+        let mut raw: libc::rusage = unsafe { core::mem::zeroed() };
         // A blocking `waitid` never answers without a report, so the `None` here
         // is the impossible-state path (STYLE §4.10, the arm above).
         let info = self
-            .waitid_change(libc::WEXITED + libc::WUNTRACED)?
+            .waitid_change(libc::WEXITED + libc::WUNTRACED, Some(&mut raw))?
             .ok_or(SyscallError::EINVAL("waitid"))?;
-        status_change(&info).ok_or(SyscallError::EINVAL("waitid"))
+        let status = status_change(&info).ok_or(SyscallError::EINVAL("waitid"))?;
+        Ok((status, CpuTimes::from_rusage(&raw)))
     }
 
     /// `waitid(WEXITED + WUNTRACED + WNOHANG)`: report a state change *if one is
@@ -73,21 +85,27 @@ impl LocalFd {
     /// kernel reports each change once), so a caller that answers a question with
     /// this call has to remember the answer.
     pub fn poll_stop_or_exit(&self) -> Result<Option<WaitStatus>, SyscallError> {
-        let pending = self.waitid_change(libc::WEXITED + libc::WUNTRACED + libc::WNOHANG)?;
+        let pending = self.waitid_change(libc::WEXITED + libc::WUNTRACED + libc::WNOHANG, None)?;
         Ok(pending.as_ref().and_then(status_change))
     }
 
     /// The call both stop-aware waits make: the flags differ, the `EINTR` retry is
     /// the existing rule (a handled signal answers `EINTR` after the handler has
     /// flagged it, so the wait resumes — task #585), and a success with an empty
-    /// `si_code` is the `WNOHANG` no-change answer.
-    fn waitid_change(&self, options: libc::c_int) -> Result<Option<SigInfo>, SyscallError> {
+    /// `si_code` is the `WNOHANG` no-change answer. `rusage` is the out-parameter the
+    /// rusage variant wants; `None` passes `NULL`.
+    fn waitid_change(
+        &self,
+        options: libc::c_int,
+        mut rusage: Option<&mut libc::rusage>,
+    ) -> Result<Option<SigInfo>, SyscallError> {
         // SAFETY: SigInfo is integer types; zeroed is valid.
         let mut info: SigInfo = unsafe { core::mem::zeroed() };
         loop {
             // SAFETY: SYS_waitid (247) is valid on x86_64 Linux; `self` is a valid
-            // pidfd and `&raw mut info` is writable memory of the right size for the
-            // kernel. No `rusage` out-parameter is wanted, so `NULL` is accepted.
+            // pidfd, `&raw mut info` is writable memory of the right size for the
+            // kernel, and `rusage` is either `None` (the kernel accepts `NULL`) or
+            // writable memory of the right size for the kernel.
             match cvt(unsafe {
                 libc::syscall(
                     libc::SYS_waitid,
@@ -95,7 +113,10 @@ impl LocalFd {
                     self.as_raw() as i64,
                     &raw mut info,
                     options as i64,
-                    0usize,
+                    match rusage.as_mut() {
+                        Some(raw) => *raw as *mut libc::rusage,
+                        None => core::ptr::null_mut(),
+                    },
                 ) as isize
             }) {
                 Ok(_) => break,

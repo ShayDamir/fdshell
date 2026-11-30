@@ -11,15 +11,18 @@
 //! operand words it hands back are the caller's to resolve.
 
 use crate::error::cmd::CmdError;
-use crate::state::jobs::list::JobRow;
+use crate::state::jobs::list::{JobRow, JobState};
 use crate::state::jobs::spec::{self, Spec};
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
 
-/// The two state words: the pidfd poll can see "exited", not the status, so one
-/// word serves both (the epic's naming; bash's `Done`/`Exit n` split is #677's).
+/// The three state words. The pidfd poll can see "exited", not the status, so one
+/// word serves both (the epic's naming; bash's `Done`/`Exit n` split is #677's), and
+/// `Stopped` is the stop-aware probe's answer (`state/jobs/list.rs`).
 const RUNNING: &[u8] = b"Running";
+/// The word for a job the stop-aware probe reported stopped.
+const STOPPED: &[u8] = b"Stopped";
 /// The word for a job whose pidfd answered the zero-timeout poll as readable.
 const TERMINATED: &[u8] = b"Terminated";
 
@@ -27,9 +30,10 @@ const TERMINATED: &[u8] = b"Terminated";
 /// forgets what it reports; `PidList` leaves both tables alone.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Format {
-    /// The default line, with the process-group-id column when `-l` was seen —
-    /// fdshell has no process groups, so the column prints the pid (the documented
-    /// divergence README task #677 records).
+    /// The default line, with the process-group-id column when `-l` was seen — the
+    /// column prints the pid, which in job-control mode *is* the group id: every job
+    /// owns a group named by its first process (task #18; README records what bash does
+    /// off job control, where a background job stays in the shell's group).
     Report { pgid_column: bool },
     /// One pid per line: every job of both tables, running or terminated alike.
     PidList,
@@ -84,7 +88,11 @@ pub(crate) fn render(
         None => pid_bytes(row),
     };
     let cmd = row.cmd.as_bytes().change_context(CmdError::Never)?.to_vec();
-    let word = if row.terminated { TERMINATED } else { RUNNING };
+    let word = match row.state {
+        JobState::Terminated => TERMINATED,
+        JobState::Stopped => STOPPED,
+        JobState::Running => RUNNING,
+    };
     let mut out: Vec<u8> = Vec::new();
     out.push(b'[');
     out.extend_from_slice(&slot);

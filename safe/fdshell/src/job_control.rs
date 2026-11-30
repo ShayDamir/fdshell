@@ -72,5 +72,29 @@ pub(crate) fn take_the_group(state: &ShellState) {
     let _ = setpgid(&me, &own);
 }
 
+/// Hand the terminal to the group a foreground job owns, for the duration of its run
+/// (task #18). The prompt session has already put the terminal back into the mode the child
+/// inherits — the module doc keeps that rule — so this call is the whole hand-over. Background
+/// jobs get none: the kernel stops them when they touch the terminal, which is what produces
+/// the `Stopped` rows the shell reports. Best-effort like every call here: `EPERM` is the answer
+/// of a caller whose session does not own the terminal, and `ENOTTY` of one that has no terminal
+/// (a shell that started off a terminal says so aloud in bash and says nothing here — README).
+pub(crate) fn hand_over(state: &ShellState, group: &ProcessGroup) {
+    if let Some(ref tty) = state.tty {
+        let _ = sys::tcsetpgrp::tcsetpgrp(tty, group);
+    }
+}
+
+/// Take the terminal back for the group the shell runs in, once the job is gone (task #18).
+/// Without it the next thing the shell does — read the terminal for the next line — is a read
+/// made by a group that does not hold the terminal, and the kernel stops the shell for it.
+pub(crate) fn reclaim(state: &ShellState) {
+    if let Some(ref tty) = state.tty
+        && let Ok(own) = ProcessGroup::of_self()
+    {
+        let _ = sys::tcsetpgrp::tcsetpgrp(tty, &own);
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -14,13 +14,13 @@ fn args(words: &[&str]) -> Vec<ShortCStr> {
 }
 
 /// A job row with everything the rendering reads except the marker.
-fn row_at(name: Option<&str>, pid: i32, cmd: &str, launch_seq: u64, terminated: bool) -> JobRow {
+fn row_at(name: Option<&str>, pid: i32, cmd: &str, launch_seq: u64, state: JobState) -> JobRow {
     JobRow {
         name: name.map(|n| ShortCStr::from_vec(n.as_bytes().to_vec()).unwrap()),
         pid: sys::Pid::from_raw(pid),
         cmd: ShortCStr::from_vec(cmd.as_bytes().to_vec()).unwrap(),
         launch_seq,
-        terminated,
+        state,
     }
 }
 
@@ -96,7 +96,13 @@ fn every_word_that_is_not_one_of_the_two_flags_is_rejected() {
 /// exactly, single spaces, one character of marker.
 #[test]
 fn a_named_row_is_the_posix_shape() {
-    let row = row_at(Some("job"), 4242, "builtin true &>&job", 0, true);
+    let row = row_at(
+        Some("job"),
+        4242,
+        "builtin true &>&job",
+        0,
+        JobState::Terminated,
+    );
     assert_eq!(
         render(&row, "+", false).unwrap(),
         b"[job] + Terminated builtin true &>&job\n".to_vec()
@@ -107,7 +113,7 @@ fn a_named_row_is_the_posix_shape() {
 /// and the plain-space marker shows as the template's own spacing.
 #[test]
 fn a_nameless_row_uses_the_pid_slot() {
-    let row = row_at(None, 4242, "sleep 0.3", 0, false);
+    let row = row_at(None, 4242, "sleep 0.3", 0, JobState::Running);
     assert_eq!(
         render(&row, " ", false).unwrap(),
         b"[4242]   Running sleep 0.3\n".to_vec()
@@ -119,7 +125,13 @@ fn a_nameless_row_uses_the_pid_slot() {
 /// named jobs).
 #[test]
 fn the_pid_column_prints_the_pid_and_keeps_the_name_in_the_slot() {
-    let row = row_at(Some("job"), 4242, "builtin true &>&job", 0, true);
+    let row = row_at(
+        Some("job"),
+        4242,
+        "builtin true &>&job",
+        0,
+        JobState::Terminated,
+    );
     assert_eq!(
         render(&row, "+", true).unwrap(),
         b"[job] + 4242 Terminated builtin true &>&job\n".to_vec()
@@ -131,7 +143,7 @@ fn the_pid_column_prints_the_pid_and_keeps_the_name_in_the_slot() {
 /// process groups to show there.
 #[test]
 fn a_nameless_row_prints_its_pid_twice_with_the_column() {
-    let row = row_at(None, 4242, "sleep 0.3", 0, false);
+    let row = row_at(None, 4242, "sleep 0.3", 0, JobState::Running);
     assert_eq!(
         render(&row, "+", true).unwrap(),
         b"[4242] + 4242 Running sleep 0.3\n".to_vec()
@@ -143,9 +155,31 @@ fn a_nameless_row_prints_its_pid_twice_with_the_column() {
 /// portable thing `jobs` can print (POSIX says so of `-p`).
 #[test]
 fn the_pid_line_names_nothing_but_the_pid() {
-    let named = row_at(Some("job"), 4242, "builtin true &>&job", 0, true);
-    let nameless = row_at(None, 4242, "sleep 0.3", 1, false);
+    let named = row_at(
+        Some("job"),
+        4242,
+        "builtin true &>&job",
+        0,
+        JobState::Terminated,
+    );
+    let nameless = row_at(None, 4242, "sleep 0.3", 1, JobState::Running);
     assert_eq!(pid_line(&named), b"4242\n".to_vec());
     assert_eq!(pid_line(&nameless), b"4242\n".to_vec());
     assert_eq!(pid_line(&named), pid_line(&nameless));
+}
+
+/// The `Stopped` word in both report shapes: the plain line, and the line with the
+/// process-group column, where the column prints the pid — in job-control mode the group
+/// id, because every job owns a group named by its first process (task #18).
+#[test]
+fn a_stopped_row_prints_the_stopped_word() {
+    let row = row_at(Some("job"), 4242, "sleep 20", 0, JobState::Stopped);
+    assert_eq!(
+        render(&row, "+", false).unwrap(),
+        b"[job] + Stopped sleep 20\n".to_vec()
+    );
+    assert_eq!(
+        render(&row, "+", true).unwrap(),
+        b"[job] + 4242 Stopped sleep 20\n".to_vec()
+    );
 }

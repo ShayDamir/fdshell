@@ -212,3 +212,64 @@ fn the_probe_of_a_reaped_child_reports_echild() {
         }
     }
 }
+
+/// The blocking stop-aware wait that also wants the `rusage` out-parameter: the child
+/// burns CPU, says so over a pipe, then blocks; the parent stops it and the wait
+/// answers the stop **and** the child's CPU so far — the shape the shell's children
+/// accounting needs, because a stopped job is not finished and its times must not be
+/// lost when the shell wakes at the stop. The burn helper and its sizing are
+/// `tests/getrusage.rs`'s (each test binary is its own, so the helper is copied).
+#[test]
+fn the_stop_aware_wait_reports_a_stop_with_the_cpu_so_far() {
+    let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+    let (child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => {
+            drop(rd);
+            burn_cpu(BURN_ITERATIONS);
+            wr.write_all(b"r").unwrap();
+            // SAFETY: `pause()` takes no arguments and blocks; the parent's SIGSTOP
+            // stops this child, and its SIGCONT resumes it out of the call.
+            unsafe { libc::pause() };
+            sys::exit(0);
+        }
+        Some(pidfd) => {
+            drop(wr);
+            let mut buf = [0u8; 1];
+            rd.read(&mut buf).unwrap();
+            sys::signal::kill(child_pid, SIGSTOP).unwrap();
+            let (status, times) = pidfd.wait_stop_or_exit_rusage().unwrap();
+            assert_eq!(
+                status,
+                WaitStatus::Stopped(SIGSTOP),
+                "the stop, with the stopping signal as its payload"
+            );
+            assert!(
+                times.utime + times.stime > 0,
+                "the child's burned CPU is in the report: {times:?}"
+            );
+            sys::signal::kill(child_pid, SIGCONT).unwrap();
+            sys::signal::kill(child_pid, sys::signal::SIGKILL).unwrap();
+            assert_eq!(
+                pidfd.wait_stop_or_exit().unwrap(),
+                WaitStatus::Signaled(sys::signal::SIGKILL),
+                "the child is reaped as the next change"
+            );
+        }
+    }
+}
+
+/// Copied from `tests/getrusage.rs`: the accumulator is fed through `black_box` on
+/// every iteration, so the burned time is real in a release build too.
+fn burn_cpu(iterations: u64) -> u64 {
+    let mut n = 0u64;
+    while n < iterations {
+        n = core::hint::black_box(n.wrapping_add(1));
+    }
+    core::hint::black_box(&n);
+    n
+}
+
+/// The round count `tests/getrusage.rs` sized (≥ 1 µs of reported CPU in release,
+/// ≥ 40× margin under full-suite load).
+const BURN_ITERATIONS: u64 = 5_000_000;

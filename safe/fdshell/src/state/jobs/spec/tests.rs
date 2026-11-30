@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::*;
+use crate::state::jobs::list::JobState;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use alloc::vec::Vec;
@@ -11,15 +12,16 @@ fn word(text: &str) -> ShortCStr {
 }
 
 /// One row of a snapshot: the stored command text and the launch stamp the
-/// resolver reads, plus the name the both-tables row needs. No child is forked —
-/// the resolver is pure logic over the snapshot `list.rs` produces.
+/// resolver reads, plus the name the both-tables row needs and the state the
+/// listing would have computed — no child is forked, so it is the plain
+/// `Running`; the resolver is pure logic over the snapshot `list.rs` produces.
 fn row(name: Option<&str>, cmd: &str, launch_seq: u64) -> JobRow {
     JobRow {
         name: name.map(word),
         pid: sys::Pid::from_raw(4242),
         cmd: word(cmd),
         launch_seq,
-        terminated: false,
+        state: JobState::Running,
     }
 }
 

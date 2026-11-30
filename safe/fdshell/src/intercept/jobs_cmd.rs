@@ -29,12 +29,12 @@
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
-use crate::state::jobs::list::JobRow;
+use crate::state::jobs::list::{JobRow, JobState};
 use crate::state::jobs::spec;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 
-mod format;
+pub(crate) mod format;
 
 /// `jobs`: snapshot both tables, print one line per job — every row when no
 /// operand named one, otherwise one row per operand in argument order — in the
@@ -79,7 +79,7 @@ fn print_row(
         format::Format::Report { pgid_column } => {
             let marker = spec::marker_at(rows.len(), index);
             emit(&format::render(row, marker, *pgid_column)?)?;
-            if row.terminated {
+            if row.state == JobState::Terminated {
                 forget(row, state)?;
             }
         }

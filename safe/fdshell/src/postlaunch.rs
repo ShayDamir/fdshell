@@ -11,6 +11,8 @@ use sys::ScriptText;
 use sys::fork_cell::ForkCell;
 use sys::siginfo::WaitStatus;
 
+mod job_control;
+
 fn apply_captures(
     capture_fd: sys::LocalFd,
     child_pid: sys::Pid,
@@ -44,13 +46,25 @@ pub fn finish_cmd(
             Ok(WaitStatus::Exited(0))
         }
         None => {
-            let (status, times) = outcome
-                .pidfd
-                .wait_pidfd_rusage()
-                .change_context(LaunchError::Fork)?;
+            let (status, times, capture_fd, child_pid, captures) =
+                if crate::job_control::job_control(state, &sys::env::getpid()) {
+                    job_control::finish_the_job(cmdline, text, outcome, state)?
+                } else {
+                    let (status, times) = outcome
+                        .pidfd
+                        .wait_pidfd_rusage()
+                        .change_context(LaunchError::Fork)?;
+                    (
+                        status,
+                        times,
+                        outcome.capture_fd,
+                        outcome.child_pid,
+                        cmdline.captures,
+                    )
+                };
             state.add_child_times(times);
-            if let Some(capture_fd) = &outcome.capture_fd
-                && let Some(arg) = crate::last_arg::recv(capture_fd, outcome.child_pid)?
+            if let Some(capture_fd) = &capture_fd
+                && let Some(arg) = crate::last_arg::recv(capture_fd, child_pid)?
             {
                 state.set_last_arg(arg);
             }
@@ -59,18 +73,13 @@ pub fn finish_cmd(
             // `$_`, so the drain follows the read above; with captures on the
             // command line the capture loop below is the reader of the tail, and it
             // commits each report through `state::report::consume`.
-            if let Some(capture_fd) = &outcome.capture_fd {
-                crate::state::report::drain(
-                    capture_fd,
-                    outcome.child_pid,
-                    &cmdline.captures,
-                    state,
-                )?;
+            if let Some(capture_fd) = &capture_fd {
+                crate::state::report::drain(capture_fd, child_pid, &captures, state)?;
             }
             if let WaitStatus::Exited(0) = status
-                && let Some(capture_fd) = outcome.capture_fd
+                && let Some(capture_fd) = capture_fd
             {
-                apply_captures(capture_fd, outcome.child_pid, cmdline.captures, state)
+                apply_captures(capture_fd, child_pid, captures, state)
                     .change_context(LaunchError::CaptureSocket)?;
             }
             Ok(status)

@@ -19,6 +19,8 @@ pub(crate) enum LaunchError {
     LastArg,
     /// failed to receive an assignment report from the child
     ReportRecv,
+    /// the stop report at the prompt failed to reach standard output
+    ReportWriteFailed,
     /// impossible error state (should never occur)
     // Truly never: `last_arg.rs`'s tag check only ever sees the child's own `$_`
     // message — it is the first message on the socket, a builtin sending captures
