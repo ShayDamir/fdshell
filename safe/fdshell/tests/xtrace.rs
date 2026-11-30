@@ -90,6 +90,37 @@ fn xtrace_of_a_joined_cond_list_traces_only_what_runs() {
     }
 }
 
+/// The append-mode span rule of task #138 seen through xtrace: a keyword
+/// block's span stops at the closing keyword's separator, so the heredoc body
+/// lines leave the span and `set -x` traces only the command text (master
+/// traced the pre-block region `bodyX\nX\nbodyA` for the condition's `cat`).
+/// Both rows measured 2026-11-30 against bash 5.3.9 and this build: bash's
+/// stderr is `+ cat` / `+ cat` / `+ echo y` / `+ cat` for the first script and
+/// `+ true` / `+ cat` / `+ cat` / `+ echo y` / `+ cat` for the second; fdshell
+/// adds its own leading `+ set -x` line (already pinned by
+/// `set_dash_x_traces_commands_on_stderr`), so whole-stream byte identity is
+/// not claimed. (LESSONS: "A heredoc body is a property of the logical line")
+#[test]
+fn a_block_heredoc_trace_stays_the_command_text() {
+    for (script, stderr) in [
+        (
+            "set -x; cat <<X; if cat <<A; then echo y; fi; cat <<B\nbodyX\nX\nbodyA\nA\nbodyB\nB",
+            "+ set -x\n+ cat\n+ cat\n+ echo y\n+ cat\n",
+        ),
+        (
+            "set -x; if true; then cat <<X; if cat <<A; then echo y; fi; cat <<B; fi\nbodyX\nX\nbodyA\nA\nbodyB\nB",
+            "+ set -x\n+ true\n+ cat\n+ cat\n+ echo y\n+ cat\n",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), err.as_str(), code),
+            ("bodyX\nbodyA\ny\nbodyB\n", stderr, 0),
+            "{script}"
+        );
+    }
+}
+
 /// The same run with the environment's `PS4` set (`Some`) or absent (`None`) — the
 /// two halves of the variable lookup: an inherited `PS4=X fdshell -c …` answers
 /// through the `environ` snapshot, an absent one through the read-time default
