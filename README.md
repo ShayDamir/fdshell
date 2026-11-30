@@ -1267,6 +1267,24 @@ store — `${#RANDOM}`, `$((RANDOM))`, `${!n}` — answer the stored value inste
 `"$@"` expands to
 the arguments as separate words; `"$*"` joins them with the first `IFS` byte.
 
+A digit run that a `$` reference actually reaches is read **whole**, so `$10`
+is the tenth parameter and `$01` the first — an **accepted divergence** from
+bash, which stops after a single digit: with `set -- a b c d e f g h i j k`,
+bash's `$10` is `$1` plus a literal `0` (`[a0]`) where fdshell answers `[j]`,
+and bash's `$01` is its own `$0` plus a literal `1` (in a script, its path and
+then the `1`) where fdshell answers `[a]`. Bash's way to the tenth is the braced
+form, and there the two shells agree (`${10}` is `[j]` in both); a run that
+stops at a non-digit agrees too (`$1a` is `$1` plus the literal `a` in both). An
+index past `$#` reads as an unset parameter, so the divergence is loud under
+`set -u`: with three parameters fdshell reports `10: unbound variable` and stops
+at rc 1, where bash answers `[a0]` at rc 0. Pinned in
+`src/substitute/tests.rs` (`dollar_multi_digit_index`,
+`dollar_multi_digit_index_in_text`, `braced_digit_name_is_the_positional`) and
+`tests/positional.rs` (`braced_positionals_and_specials_are_parameters`,
+`nounset_out_of_range_positional_bails`,
+`braced_positional_nounset_bails_and_specials_stay_bound`,
+`positional_digit_run_ends_at_a_name_byte`).
+
 A **bare** name — `$v`, `$1`, `%fd` — ends at the closing quote of the quote
 region that holds the trigger byte, as it does in bash: `"$v"bc` is `v` plus the
 literal `bc`, `"$v""b"` is `v` plus `b` (the second `"` opens a new region),
