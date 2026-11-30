@@ -2471,7 +2471,12 @@ claim rule at the other granularity. Refactoring `cond_bodies.rs` for the
 shared arithmetic must keep its window+skip pair (the physical-line anchor,
 LESSONS: "A region window and the skip derived from it are one pair")
 byte-identical: the accepted-equivalent mutants and their killers refer to
-that pair, not to the extraction's callers.
+that pair, not to the extraction's callers. The rule holds at the **nested**
+granularity too — a block body that is itself a block has its subslice sliced
+by the same allocator
+(`tests/heredoc.rs::nested_block_body_heredocs_before_condition_and_after_run_in_order`)
+and its trace stays the command text
+(`tests/xtrace.rs::a_block_heredoc_trace_stays_the_command_text`).
 
 **The split, in one sentence: the allocator claims, the parse layer accepts.**
 Claiming is the allocation's whole job — one entry per operator (found region,
