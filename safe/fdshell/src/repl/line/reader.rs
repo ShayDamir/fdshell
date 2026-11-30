@@ -7,6 +7,7 @@
 //! did not take to it.
 
 pub(crate) mod cap;
+mod policy;
 pub(crate) mod shared;
 
 use alloc::vec::Vec;
@@ -44,9 +45,17 @@ impl LineReader {
     /// Refill the chunk from stdin and answer the byte count the read gave. The chunk is
     /// empty on entry (task #630): a line's tail lives in the shared buffer, never in this
     /// reader. Each caller keeps its own report for a failed errno (task #585's per-site
-    /// rule): `read_into` for the builtin, [`LineReader::chunk`] for the prompt session.
+    /// rule): `read_into` for the builtin, [`LineReader::chunk`] for the prompt session —
+    /// except the two errnos [`policy::not_mine_yet`] names, which are the prompt's own turn
+    /// taking and are retried here (task #18).
     fn fill(&mut self) -> Result<usize, Report<AppError>> {
-        sys::IN.read(&mut self.chunk).change_context(AppError::Read)
+        loop {
+            match sys::IN.read(&mut self.chunk) {
+                Ok(read) => return Ok(read),
+                Err(err) if policy::not_mine_yet(err) => continue,
+                Err(err) => return Err(err).change_context(AppError::Read),
+            }
+        }
     }
 
     /// The unconsumed part of the chunk; `pos..len` is kept in range, so
@@ -75,7 +84,9 @@ impl LineReader {
     /// not answer one here: a signal delivered while the prompt waits left the read blocked, and the
     /// trap ran at the next command boundary (`run.rs`'s existing rule) while the typed line survived.
     /// `POSIX_COMPATIBILITY.md` records that divergence from bash, which does act at the prompt, and
-    /// no row here asserts an interrupted read.
+    /// no row here asserts an interrupted read. Job control (task #18) is the case where the promise
+    /// *is* kept — the shell has handed the terminal away, so `EINTR`/`EIO` are reachable here — and
+    /// [`policy`] says what to do with them.
     pub(crate) fn chunk(
         &mut self,
         cell: &ForkCell<ShellState>,
