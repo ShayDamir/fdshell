@@ -7,7 +7,9 @@
 //! fdshell-only), mode bits, owner/group credentials, tty, permissions
 //! (`-e -f -d -b -c -p -S -L -s -u -g -k -O -G -t -r -w -x`) and binary
 //! comparisons (`-nt -ot -ef -fdeq -fdne`).
-//! String tests `= !=` and `-z -n`. Integer tests `-eq -ne -lt -le -gt -ge`.
+//! String tests `= !=` and `-z -n`; the lexicographic `<` `>` compare
+//! operand bytes, no numeric coercion. Integer tests `-eq -ne -lt -le -gt
+//! -ge`.
 //! `-v` answers whether the expanded operand names a set name; it reads the
 //! shell's variable store through the shared lookup, so `-v` and `$NAME`
 //! cannot disagree. Logical operators `-a`, `-o`, `!` and `( )` grouping
@@ -47,6 +49,7 @@ pub(super) fn eval(
 mod expr;
 mod fdsize;
 mod filetest;
+mod lexcmp;
 mod ops;
 mod perm;
 mod registry;

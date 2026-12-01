@@ -15,7 +15,7 @@ use core::ffi::CStr;
 use error_stack::Report;
 use sys::ShortCStr;
 
-use super::{filetest, ops, perm, vartest};
+use super::{filetest, lexcmp, ops, perm, vartest};
 
 type UnaryMechanism =
     fn(&[u8], &CStr, Option<&ShortCStr>, &ShellState) -> Result<bool, Report<BuiltinError>>;
@@ -90,6 +90,8 @@ pub(super) static BINARY: &[BinaryRow] = &[
     binary_row(b"-le", ops::string_or_int_row),
     binary_row(b"-gt", ops::string_or_int_row),
     binary_row(b"-ge", ops::string_or_int_row),
+    binary_row(b"<", lexcmp::lexicographic),
+    binary_row(b">", lexcmp::lexicographic),
 ];
 
 pub(super) fn lookup_unary(op: &[u8]) -> Option<&'static UnaryRow> {

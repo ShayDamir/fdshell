@@ -830,3 +830,43 @@ fn var_test_answers_whether_a_name_is_set() {
         );
     }
 }
+
+/// `<` / `>` compare the operands' bytes (bash's `strcmp`: byte order, no
+/// collation, no numeric coercion). Every expected value is what `bash -c`
+/// gives for the same script on this box (bash 5.3.9, measured 2026-12-01);
+/// the numeric rows separate byte order from coercion in both directions.
+#[test]
+fn lexicographic_operators_compare_operand_bytes() {
+    for (script, want) in [
+        ("test a '<' b && echo lt", "lt\n"),
+        ("test b '>' a && echo gt", "gt\n"),
+        ("[ a '<' b ] && echo lt", "lt\n"),
+        ("test a '>' b || echo fls", "fls\n"),
+        ("[ a '>' b ] || echo fls", "fls\n"),
+        ("test 10 '<' 9 && echo lt", "lt\n"),
+        ("test 2 '<' 10 || echo fls", "fls\n"),
+        ("test a '<' a || echo fls", "fls\n"),
+        ("[ a '<' a ] || echo fls", "fls\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), err.as_str(), code),
+            (want, "", 0),
+            "{script:?}"
+        );
+    }
+    // The existing arity rules answer a leading or trailing operator.
+    for script in ["test '<' b; echo $?", "test a '<'; echo $?"] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?}");
+        assert_eq!(out, "2\n", "{script:?}");
+        assert!(err.contains("test"), "stderr={err:?}");
+    }
+    // The unquoted `test a < b` is a redirection in both shells: bash reports
+    // `b: No such file or directory` and answers rc 1, and fdshell's redirect
+    // layer reports the same fact for the same missing file (measured
+    // 2026-12-01; the redirect's existing behavior).
+    let (out, err, code) = run("test a < b; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0));
+    assert!(err.contains("No such file"), "stderr={err:?}");
+}

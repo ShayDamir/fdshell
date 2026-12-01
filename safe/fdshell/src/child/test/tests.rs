@@ -174,6 +174,39 @@ fn integer_comparisons() {
     assert_eq!(run(&["2", "-ge", "2"], &state).unwrap(), 0);
 }
 
+/// `<` / `>`: byte-wise order, no numeric coercion. Every row is what bash
+/// 5.3.9 gives on this box (measured 2026-12-01); the two numeric rows are
+/// the mutants' grave — they separate lexicographic from coerced comparison
+/// in both directions.
+#[test]
+fn lexicographic_order() {
+    let state = ShellState::new();
+    assert_eq!(run(&["a", "<", "b"], &state).unwrap(), 0);
+    assert_eq!(run(&["b", ">", "a"], &state).unwrap(), 0);
+    assert_eq!(run(&["b", "<", "a"], &state).unwrap(), 1);
+    assert_eq!(run(&["a", ">", "b"], &state).unwrap(), 1);
+    // Equal operands: neither smaller nor greater (bash says `a < a` false).
+    assert_eq!(run(&["a", "<", "a"], &state).unwrap(), 1);
+    assert_eq!(run(&["a", ">", "a"], &state).unwrap(), 1);
+    assert_eq!(run(&["10", "<", "9"], &state).unwrap(), 0);
+    assert_eq!(run(&["2", "<", "10"], &state).unwrap(), 1);
+    // Empty operands are ordinary strings: the comparison is on the
+    // substituted values (bash: `test '' '<' b` is true).
+    assert_eq!(run(&["", "<", "b"], &state).unwrap(), 0);
+    assert_eq!(run(&["", "<", ""], &state).unwrap(), 1);
+    // The existing arity rules answer a leading or trailing operator now
+    // that the table reaches them.
+    for args in [&["<", "b"][..], &["a", "<"][..]] {
+        assert!(
+            matches!(
+                run(args, &state).unwrap_err().current_context(),
+                BuiltinError::TestUsage
+            ),
+            "expected TestUsage for {args:?}",
+        );
+    }
+}
+
 #[test]
 fn string_empty_tests() {
     let state = ShellState::new();
