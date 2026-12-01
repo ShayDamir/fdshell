@@ -114,6 +114,10 @@ pub struct ShellState {
     pub(crate) history_read: usize,
     pub(crate) history_at_startup: bool,
     pub(crate) options: u32,
+    /// The pipes a parent-side process substitution left in the shell:
+    /// [`procsub`] keeps each one open until the command that used its path
+    /// finishes, and the boundary that restores the redirect scope closes them.
+    pub(crate) procsub: procsub::ProcSubst,
     /// The REPL's interactive flag: true when its stdin is a terminal (bash's
     /// "interactive shell"). Seeds the default `ignoreeof` and gates the EOF
     /// policy; false in `-c` and script-file modes.
@@ -194,6 +198,7 @@ pub(crate) mod frames;
 mod functions;
 pub(crate) mod jobs;
 mod options;
+pub(crate) mod procsub;
 pub(crate) mod read_pending;
 pub(crate) mod report;
 mod setters;

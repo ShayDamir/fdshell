@@ -17,7 +17,7 @@ use sys::ImportedStr;
 use sys::ShortCStr;
 use sys::siginfo::WaitStatus;
 
-use super::{ShellState, jobs::Jobs};
+use super::{ShellState, jobs::Jobs, procsub::ProcSubst};
 use crate::envfilter::EnvFilter;
 
 /// The seed of the string store: `IFS`, set to the default split set, and
@@ -131,5 +131,6 @@ pub(crate) fn build() -> ShellState {
         ignored_on_entry: seeded_ignored_on_entry(),
         read_pending: HashMap::new(),
         report: None,
+        procsub: ProcSubst::default(),
     }
 }

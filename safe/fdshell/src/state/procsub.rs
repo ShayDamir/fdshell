@@ -8,20 +8,18 @@
 //! `x=<(echo hi); cat "$x"` fails in bash too: the fd died with the command that
 //! created it.
 
+// mutants: -C --lib -C --test -C procsub -- -E 'test(/^state::procsub::/) | binary(procsub)'
+
 use alloc::vec::Vec;
 use sys::LocalFd;
 
 /// The kept pipe ends, one entry per substitution the shell performed.
+#[derive(Default)]
 pub(crate) struct ProcSubst {
     kept: Vec<LocalFd>,
 }
 
 impl ProcSubst {
-    /// A fresh owner with nothing kept.
-    pub(crate) fn new() -> Self {
-        Self { kept: Vec::new() }
-    }
-
     /// Take ownership of `fd` for the duration of the command; its number is the
     /// one the rendered path names.
     pub(crate) fn keep(&mut self, fd: LocalFd) {
@@ -32,12 +30,6 @@ impl ProcSubst {
     /// and bash's fds die with it.
     pub(crate) fn drain(&mut self) {
         self.kept.clear();
-    }
-}
-
-impl Default for ProcSubst {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

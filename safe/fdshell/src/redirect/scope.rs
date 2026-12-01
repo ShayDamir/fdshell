@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C block_redirect -C --test -C group -C --test -C redirect -- -E 'test(/^redirect::scope::/) | test(/^for_run::/) | binary(block_redirect) | binary(group) | binary(redirect)'
+// mutants: -C --lib -C --test -C block_redirect -C --test -C group -C --test -C redirect -C --test -C procsub -- -E 'test(/^redirect::scope::/) | test(/^for_run::/) | binary(block_redirect) | binary(group) | binary(redirect) | binary(procsub)'
 //! POSIX #2.4: a redirection belongs to the simple command it is written on,
 //! and a simple command includes a user-function call and an in-process builtin.
 //! `Scope` applies a command's redirections to the shell's own fds and puts the
@@ -15,11 +15,15 @@ use sys::{ImportedFd, LocalFd};
 use super::{MIN_SHELL_FD, RedirectDef};
 
 /// The target fds of one command's redirections, saved in apply order.
-pub struct Scope {
+pub struct Scope<'a> {
     saved: Vec<(i32, Option<LocalFd>)>,
+    /// The state whose parent-side process-substitution pipes this command owns
+    /// (task #19) — the same per-command boundary that restores the fds closes
+    /// them, so a rendered `/dev/fd/<n>` path is dead once the command is done.
+    cell: &'a ForkCell<ShellState>,
 }
 
-impl Scope {
+impl<'a> Scope<'a> {
     /// Save each target fd, then apply the redirections in the order they were
     /// written (POSIX #2.5). "The last entry to a fd wins" is a consequence of
     /// that order, and every entry still opens/truncates its target, so a
@@ -43,7 +47,7 @@ impl Scope {
     /// (`scope/tests.rs::interleaved_scope_restores_both_fds_after_a_dup`).
     pub fn open(
         redirects: &[RedirectDef],
-        cell: &ForkCell<ShellState>,
+        cell: &'a ForkCell<ShellState>,
     ) -> Result<Self, Report<CmdError>> {
         let opened =
             super::open_redirect_files(redirects, cell).change_context(CmdError::Redirect)?;
@@ -64,11 +68,11 @@ impl Scope {
                 // report path in `run` does (the un-applied def's own pair is
                 // a no-op — its copy is the target's state, its close already
                 // failed), so a caller that continues does so on clean fds.
-                let _ = Self { saved }.restore();
+                let _ = Self { saved, cell }.restore();
                 return Err(report);
             }
         }
-        Ok(Self { saved })
+        Ok(Self { saved, cell })
     }
 
     /// Run `f` with the scope open, then [`restore`] it on **every** exit path:
@@ -112,6 +116,11 @@ impl Scope {
                 }
             }
         }
+        // A parent-side process substitution's pipe is a per-command resource
+        // exactly like a redirection, so it closes at this boundary: the
+        // `/dev/fd/<n>` path a word rendered is dead after this (task #19).
+        let mut state = self.cell.borrow_mut().change_context(CmdError::Redirect)?;
+        state.procsub.drain();
         Ok(())
     }
 }

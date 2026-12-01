@@ -125,8 +125,10 @@ fn restore_of_a_closed_fd_leaves_it_closed() {
     drop(opened);
     // `None` = the target was closed when the scope opened, so the restore closes
     // it best-effort: an already-closed fd is not an actionable error (§4.12).
+    let cell = cell();
     let scope = Scope {
         saved: vec![(fd, None)],
+        cell: &cell,
     };
     scope.restore().unwrap();
     assert!(
