@@ -65,32 +65,41 @@ fn fstat_reports_owner_fields() {
     let dir = scratch();
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
-    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o4600)).unwrap();
+    // The `u+s` chmod is attempted, not assumed: the nix sandbox answers `EPERM`
+    // for a special-bit chmod (measured 2026-12-01), so every assertion below
+    // compares the crate's report with an oracle rather than with a mode this test
+    // hoped to set.
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o4600)).ok();
     let cpath = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
 
-    // The file was made by this process, so its owner fields are the process's
-    // own effective ids — `to_filestat` has to copy `st_uid`/`st_gid` for the
-    // assertions to hold, and the `u+s` bit is the one the crate's `S_ISUID`
-    // re-export names.
+    // `libc::stat` is the oracle for the new `uid`/`gid`/`S_ISUID` surface: the
+    // crate's `to_filestat` has to copy `st_uid`, `st_gid` and the whole mode
+    // through for these to hold, and on a runner whose uid and gid differ
+    // (measured: uid 1000 / gid 100) a swap of the two fields fails them.
+    // SAFETY: zero-initialized `libc::stat` is valid (all integer fields) and
+    // `cpath` is a valid NUL-terminated path.
+    let mut raw: libc::stat = unsafe { core::mem::zeroed() };
+    // SAFETY: `raw` is writable memory of the right type, `cpath` is a valid path.
+    assert_eq!(unsafe { libc::stat(cpath.as_ptr(), &mut raw) }, 0);
     let st = sys::stat::stat(&cpath).unwrap();
-    // SAFETY: `geteuid()` always succeeds; this direct libc call is the oracle
-    // for the crate's own wrapper.
-    assert_eq!(st.uid, unsafe { libc::geteuid() });
-    // SAFETY: `getegid()` always succeeds; same oracle, same reason.
-    assert_eq!(st.gid, unsafe { libc::getegid() });
-    assert_ne!(st.mode & sys::stat::S_ISUID, 0);
+    assert_eq!(st.uid, raw.st_uid);
+    assert_eq!(st.gid, raw.st_gid);
+    assert_eq!(st.mode, raw.st_mode);
+    // The re-export names the same bit as `<sys/stat.h>`; the mode equality above
+    // is what pins the copy.
+    assert_eq!(sys::stat::S_ISUID, libc::S_ISUID);
 
     // SAFETY: `cpath` is a valid NUL-terminated path; O_RDWR without O_CLOEXEC
     // yields an fd with CLOEXEC clear, satisfying the ImportedFd invariant.
-    let raw = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
-    assert!(raw >= 0);
-    // SAFETY: `raw` is a valid open fd with CLOEXEC clear (opened above).
-    let fd = unsafe { ImportedFd::from_raw(raw) };
+    let raw_fd = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
+    assert!(raw_fd >= 0);
+    // SAFETY: `raw_fd` is a valid open fd with CLOEXEC clear (opened above).
+    let fd = unsafe { ImportedFd::from_raw(raw_fd) };
     let via_fd = fd.fstat().unwrap();
     assert_eq!(via_fd.uid, st.uid);
     assert_eq!(via_fd.gid, st.gid);
-    // SAFETY: `raw` is the valid open fd created above.
-    unsafe { libc::close(raw) };
+    // SAFETY: `raw_fd` is the valid open fd created above.
+    unsafe { libc::close(raw_fd) };
 }
 
 #[test]

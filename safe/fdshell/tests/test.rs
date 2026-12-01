@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::process::Command;
 use std::str;
 
@@ -545,37 +545,74 @@ fn test_newer_older_uses_nanoseconds_and_posix_existence() {
     }
 }
 
-/// The owner/credential primaries `-O`, `-G` and `-u`. Every expected status is
-/// what `bash -c "<expr>"` gives for the same expression on this machine (bash
-/// 5.3.9, measured 2026-12-01), so each row is a measurement, not a guess. A
-/// file the test made is owned by the test's own effective ids, so the true rows
-/// hold for any runner; the two `/dev/null` rows need a runner that is not root
-/// (the file is root-owned) — the same precondition
-/// `unsafe/sys/tests/unistd.rs::geteuid_matches_proc_status` states.
+/// The process's effective uid and gid, read from procfs — an oracle this crate
+/// does not own, so the rows that depend on the runner's credentials hold whatever
+/// the runner is (this machine is uid 1000 / gid 100; the nix sandbox has ids of
+/// its own, and its `chmod` answers `EPERM` for a special bit — measured
+/// 2026-12-01). Both fields are `<real> <effective> <saved> <fs>`, so the second
+/// one is the effective id.
+fn effective_ids() -> (u32, u32) {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let field = |name: &str| {
+        status
+            .lines()
+            .find(|l| l.starts_with(name))
+            .unwrap()
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    (field("Uid:"), field("Gid:"))
+}
+
+/// The owner/credential primaries `-O`, `-G` and `-u`, against bash 5.3.9. The
+/// rows whose answer depends on the runner's credentials or on a file's special
+/// bits are derived from two oracles this crate does not own — procfs for the
+/// effective ids, `std`'s own `stat` for the owner and mode — because the runner
+/// varies: this machine is uid 1000 / gid 100 (so `bash -c "<expr>"` gives
+/// `-O <own>` 0, `-G <own>` 0, `-u <u+s file>` 0, `-g <g+s file>` 0,
+/// `-O /dev/null` 1, `-G /dev/null` 1, and 1 for every missing or empty operand,
+/// all measured 2026-12-01), while the nix sandbox has ids of its own and its
+/// `chmod` answers `EPERM` for a special bit, which flips the derived rows there.
+/// Only the always-false rows (a missing path, an empty operand, a mode test on a
+/// file with no special bits) are pinned as measurements; the `[ ]` spellings and
+/// the cond-list shape this bug used to stop are derived too, so the test holds in
+/// either environment.
+///
+/// The derivation compares the *effective* ids, as POSIX and bash do; on this
+/// machine real and effective ids are equal, so that half is not separable here.
 #[test]
 fn owner_group_and_setuid_primaries_match_bash() {
     let dir = scratch("owner_primaries");
-    let (mine, suid, sgid, missing) = (
+    let (mine, suid, sgid, missing, dev) = (
         dir.join("mine"),
         dir.join("suid"),
         dir.join("sgid"),
         dir.join("missing"),
+        std::path::Path::new("/dev/null"),
     );
     for path in [&mine, &suid, &sgid] {
         std::fs::write(path, b"x").unwrap();
     }
-    std::fs::set_permissions(&suid, std::fs::Permissions::from_mode(0o4600)).unwrap();
-    std::fs::set_permissions(&sgid, std::fs::Permissions::from_mode(0o2600)).unwrap();
+    std::fs::set_permissions(&suid, PermissionsExt::from_mode(0o4600)).ok();
+    std::fs::set_permissions(&sgid, PermissionsExt::from_mode(0o2600)).ok();
+    let (euid, egid) = effective_ids();
+    let md = |path: &std::path::Path| std::fs::metadata(path).unwrap();
     let p = |path: &std::path::Path| path.to_str().unwrap().to_string();
+    let owned = |path: &std::path::Path| i32::from(md(path).uid() != euid);
+    let grouped = |path: &std::path::Path| i32::from(md(path).gid() != egid);
+    let suid_bit = |path: &std::path::Path| i32::from(md(path).mode() & 0o4000 == 0);
+    let sgid_bit = |path: &std::path::Path| i32::from(md(path).mode() & 0o2000 == 0);
     for (expr, want) in [
-        (format!("test -O {}", p(&mine)), 0),
-        (format!("test -G {}", p(&mine)), 0),
-        (format!("test -u {}", p(&suid)), 0),
+        (format!("test -O {}", p(&mine)), owned(&mine)),
+        (format!("test -G {}", p(&mine)), grouped(&mine)),
+        (format!("test -u {}", p(&suid)), suid_bit(&suid)),
         (format!("test -u {}", p(&mine)), 1),
-        (format!("test -g {}", p(&sgid)), 0),
-        // Root-owned `/dev/null`: not ours, so both are false.
-        ("test -O /dev/null".to_string(), 1),
-        ("test -G /dev/null".to_string(), 1),
+        (format!("test -g {}", p(&sgid)), sgid_bit(&sgid)),
+        (format!("test -O {}", p(dev)), owned(dev)),
+        (format!("test -G {}", p(dev)), grouped(dev)),
         // A missing operand and an empty one are false, not usage errors.
         (format!("test -O {}", p(&missing)), 1),
         (format!("test -G {}", p(&missing)), 1),
@@ -584,25 +621,43 @@ fn owner_group_and_setuid_primaries_match_bash() {
         ("test -G \"\"".to_string(), 1),
         ("test -u \"\"".to_string(), 1),
         // The primaries combine like any other primary.
-        (format!("test -O {} -a -G {}", p(&mine), p(&mine)), 0),
+        (
+            format!("test -O {} -a -G {}", p(&mine), p(&mine)),
+            if owned(&mine) == 0 && grouped(&mine) == 0 {
+                0
+            } else {
+                1
+            },
+        ),
         // The `[ ]` spelling of the same three.
-        (format!("[ -O {} ]", p(&mine)), 0),
-        (format!("[ -G {} ]", p(&mine)), 0),
-        (format!("[ -u {} ]", p(&suid)), 0),
+        (format!("[ -O {} ]", p(&mine)), owned(&mine)),
+        (format!("[ -G {} ]", p(&mine)), grouped(&mine)),
+        (format!("[ -u {} ]", p(&mine)), 1),
     ] {
         assert_eq!(run(&expr).2, want, "{expr}");
     }
-    // `[ … ] && echo`: the usage error used to stop the cond list, so the `&&`
-    // arm never ran; bash runs it.
-    for (expr, want) in [
-        (format!("[ -O {} ] && echo o-own", p(&mine)), "o-own\n"),
-        (format!("[ -G {} ] && echo g-own", p(&mine)), "g-own\n"),
-        (format!("[ -u {} ] && echo u-suid", p(&suid)), "u-suid\n"),
+    // `[ … ]` inside a cond list: the usage error used to stop the list, so the
+    // other arm never ran; bash runs it. The first two rows are the true arms, so
+    // they print when the file is ours; the third is the false arm of a mode test.
+    for (script, want_out, want_code) in [
+        (
+            format!("[ -O {} ] && echo o-own", p(&mine)),
+            if owned(&mine) == 0 { "o-own\n" } else { "" },
+            owned(&mine),
+        ),
+        (
+            format!("[ -G {} ] && echo g-own", p(&mine)),
+            if grouped(&mine) == 0 { "g-own\n" } else { "" },
+            grouped(&mine),
+        ),
+        // The mode test on a file with no special bits is false, so the `||` arm
+        // runs — in bash too.
+        (format!("[ -u {} ] || echo u-no", p(&mine)), "u-no\n", 0),
     ] {
-        let (out, err, code) = run(&expr);
-        assert_eq!(code, 0, "{expr:?} stderr={err:?}");
-        assert_eq!(err, "", "{expr:?}");
-        assert_eq!(out, want, "{expr:?}");
+        let (out, err, code) = run(&script);
+        assert_eq!(code, want_code, "{script:?} stderr={err:?}");
+        assert_eq!(err, "", "{script:?}");
+        assert_eq!(out, want_out, "{script:?}");
     }
 }
 
