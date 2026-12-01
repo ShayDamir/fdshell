@@ -306,6 +306,28 @@ non-numeric word as the file, so fdshell writes `a` into the file `f`. The
 no-split rule still decides the word, and that is where the two shells part
 (`>&-5` files `-5` here, while bash closes stdout and files nothing).
 
+The **`&>` family's digit prefix** is that split again, with the digit on the
+same side: bash's `io_number` is digits *immediately* before a `<`/`>` byte, so
+a digit glued to `&>` is word data in bash's grammar too — it reads `cat 3&>f`
+as the word `3`, the plain combined operator `&>` and the operand `f`, splits
+the word at the `&`, and files both streams in `f`. fdshell keeps the whole
+token, because it claims only a word that *starts* with the operator, so
+`3&>f` is `cat`'s one argument (`cat: '3&>f': No such file or directory`, rc 1)
+and nothing is opened; `echo x 3&>f` prints `x 3&>f` where bash files `x 3`, and
+the `&>>` twin, the `3&>%v` capture, the quote/escape spellings
+(`echo a "3"&>f`, `echo a 3&>"f"`, `echo a \3&>f`) and the backgrounded
+`cat 3&>f &` all answer the same one gate — as do the quote-mask and pidvar
+arms above, which a leading digit never reaches. A space in front of the operand
+splits the words but not the rule: `cat 3&> f` hands `cat` the two words `3&>`
+and `f` and opens nothing, where bash files both streams in `f`. A space in
+front of the operator is the boundary, and there both shells agree
+(byte-for-byte: `cat 3 &>f`, `echo x 3 &>f`) — bash's io-number needs the digits
+adjacent to the operator byte, so its `3` is an ordinary argument too. No
+fdshell-only `N&>` meaning is invented here; the operator means what it means at
+a word start. Pins:
+`tests/redirect.rs::an_io_number_glued_to_the_combined_operator_stays_one_word`,
+`parse/bg_redirect/tests.rs::a_digit_prefixed_operator_word_is_not_claimed`.
+
 The dup rule is asymmetric and fdshell implements it as bash measures it: only
 `>&` **without** an io-number files a non-numeric word (quoted, globbed,
 expanded — `>&x` and `>&"x"` both name `x`, `>&1x` names `1x`, `n=x; >&$n`

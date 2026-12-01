@@ -13478,3 +13478,55 @@ Pins: `safe/fdshell/tests/test.rs::owner_group_and_setuid_primaries_match_bash`,
 `safe/fdshell/src/child/test/tests.rs::kind_and_mode_ops`,
 `unsafe/sys/tests/fchmod.rs::fstat_reports_owner_fields`,
 `unsafe/sys/tests/unistd.rs::getegid_matches_proc_status`.
+
+## A digit glued to `&>` is word data in both grammars: bash's io-number needs the operator byte adjacent, fdshell never splits a word (task #314)
+
+`cat 3&>f` does not mean "fd 3". bash's `io_number` is digits **immediately**
+before a `<`/`>` byte, so a digit glued to `&>` is an ordinary word in bash's
+grammar too, and the whole divergence is its **word split** at the operator
+byte: bash files both streams and names the digit word, fdshell hands the whole
+token to `cat` and opens nothing. The decision is documentation plus pins, and a
+future agent must not "fix" fdshell into fd-N semantics: POSIX has no `&>` at
+all, so `3&>` as "fd 3 *and* stdout+stderr" would run `cat` with **no** argument
+— fdshell would wait on stdin where bash names `3` — and it would need exactly
+the word split this project has ruled out and pinned at
+`safe/fdshell/tests/redirect.rs::clobber_inside_a_word_stays_one_argument`,
+`safe/fdshell/tests/redirect.rs::the_dup_word_and_a_non_digit_prefixed_operator_stay_unexpanded`
+and `safe/fdshell/tests/redirect.rs::quoted_combined_operator_bytes_are_an_argument`.
+
+Why one gate is enough: `safe/fdshell/src/parse/bg_redirect.rs` opens with
+`strip_prefix(b"&>")`, so a token that does not *start* with the operator is
+never claimed and the word reaches the child whole, and the quote mask
+(`safe/fdshell/src/parse/redirect.rs::quoted_bytes`) ends an operator at a quoted
+byte — so the quote and escape spellings ride the same gate. Every measured
+spelling follows from those two gates with no special case: `&>>`, the `&>%v`
+capture, the `&>&p` pidvar, the backgrounded row, and the two-word control
+`cat 3&> f`, where the operand split leaves both words as arguments. The spaced
+operator (`cat 3 &>f`, `echo x 3 &>f`) is the boundary where the gate does claim
+the token, and those rows are bash parity. Keep that shape; the operator's own
+semantics are elsewhere — do not restate them here, the section is at its byte
+budget:
+
+LESSONS: "The `&>` family is one operator, so one open, so one description shared by fd 1 and fd 2 (task #251)"
+
+Reproduction trick: run every spelling in a **fresh** directory for both shells
+— the created-set is the discriminator, not the printed text — and re-measure
+before pinning, because a task's table goes stale:
+
+LESSONS: "Verify bash's real output before pinning a test, not the task text"
+
+This task's 2026-10 table already was, its headline row claiming fdshell creates
+`f` for `cat 3&>f`. Pin the `&`-terminated spelling with `run_cwd` (a `&` segment
+does not survive the `cd {dir}; ` prefix), end it with `wait`, and assert rc plus
+the listing, never the output ordering:
+
+LESSONS: "A background-job pin must pin the **job record**, never the output (task #326)"
+
+Never close fd 2 in these pins — their answers are external `cat` reports on the
+harness's own stderr:
+
+LESSONS: "Closing fd 2 in a test silences the harness"
+
+Pins: `safe/fdshell/tests/redirect.rs::an_io_number_glued_to_the_combined_operator_stays_one_word`,
+`safe/fdshell/src/parse/bg_redirect/tests.rs::a_digit_prefixed_operator_word_is_not_claimed`,
+documented at `POSIX_COMPATIBILITY.md` §"Operators are recognized at word starts".
