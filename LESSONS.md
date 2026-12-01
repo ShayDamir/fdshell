@@ -13458,3 +13458,23 @@ Pins: `safe/fdshell/tests/procsub.rs`
 `the_body_runs_async_and_the_reader_waits_for_data`,
 `the_body_status_never_reaches_the_shell`),
 `safe/fdshell/src/substitute/proc_subst/tests.rs::the_read_direction_expands_to_a_path_that_reads_back`.
+
+## A sandbox `chmod` cannot set the special bits, so bash-parity rows that depend on them are derived (task #665)
+
+`test -u` / `-g` / `-O` / `-G` read like plain measurements on this machine — `chmod u+s`
+on our own file works, our own file is ours, `/dev/null` is not — and pinning bash's
+measured answer looks like pinning a fact. It is not: the `nix flake check --build-all`
+sandbox has ids of its own and answers `EPERM` to `set_permissions(0o4600)`, so the bit
+never lands and every such row flips. Derive those rows from an oracle the crate does not
+own — procfs `/proc/self/status` for the effective ids, `stat` from `std` or `libc` for
+owner, group and mode — and attempt the `chmod` with `.ok()`. Hardcode only what is false
+in every environment (a missing path, an empty operand, a mode test on a file with no
+special bits), and record the measured values in the test's doc comment so a future
+runner can tell which rows its own ids moved. Unit kill-pins have to stay
+environment-independent for the same reason: compare the *comparison* (own credentials vs
+one more), never a literal id.
+
+Pins: `safe/fdshell/tests/test.rs::owner_group_and_setuid_primaries_match_bash`,
+`safe/fdshell/src/child/test/tests.rs::kind_and_mode_ops`,
+`unsafe/sys/tests/fchmod.rs::fstat_reports_owner_fields`,
+`unsafe/sys/tests/unistd.rs::getegid_matches_proc_status`.
