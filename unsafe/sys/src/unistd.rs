@@ -2,6 +2,8 @@
 
 //! `<unistd.h>` wrappers — the process-identity queries the prompt escapes
 //! need: `geteuid` for `\$`, `gethostname` for `\h`/`\H`, `ttyname` for `\l`.
+//! The `test` owner primaries `-O`/`-G` compare against the effective ids, so
+//! `geteuid` and `getegid` are theirs too.
 //! Strings come back as `Vec<u8>` — the sanctioned imported-string shape
 //! (STYLE §6.2); the safe crate converts them at its own edge (§6.3).
 
@@ -20,6 +22,14 @@ pub fn geteuid() -> u32 {
     // SAFETY: `geteuid()` always succeeds; it takes no arguments and touches
     // no memory.
     unsafe { libc::geteuid() }
+}
+
+/// `getegid(2)` — the effective gid. Infallible on Linux (glibc caches it),
+/// like `geteuid()`.
+pub fn getegid() -> u32 {
+    // SAFETY: `getegid()` always succeeds; it takes no arguments and touches
+    // no memory.
+    unsafe { libc::getegid() }
 }
 
 /// `gethostname(2)` — the UTS node name, NUL-trimmed.

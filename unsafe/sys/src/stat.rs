@@ -9,6 +9,7 @@ pub const S_IFBLK: u32 = libc::S_IFBLK;
 pub const S_IFDIR: u32 = libc::S_IFDIR;
 pub const S_IFCHR: u32 = libc::S_IFCHR;
 pub const S_IFIFO: u32 = libc::S_IFIFO;
+pub const S_ISUID: u32 = libc::S_ISUID;
 pub const S_ISGID: u32 = libc::S_ISGID;
 pub const S_ISVTX: u32 = libc::S_ISVTX;
 
@@ -23,6 +24,9 @@ pub const S_ISVTX: u32 = libc::S_ISVTX;
 pub struct FileStat {
     pub ino: u64,
     pub mode: u32,
+    // `uid`/`gid` are `st_uid`/`st_gid`: the file's owner, not the process's.
+    pub uid: u32,
+    pub gid: u32,
     pub dev: u64,
     pub rdev: u64,
     pub size: u64,
@@ -34,6 +38,8 @@ fn to_filestat(raw: &libc::stat) -> FileStat {
     FileStat {
         ino: raw.st_ino,
         mode: raw.st_mode,
+        uid: raw.st_uid,
+        gid: raw.st_gid,
         dev: raw.st_dev,
         rdev: raw.st_rdev,
         size: raw.st_size as u64,

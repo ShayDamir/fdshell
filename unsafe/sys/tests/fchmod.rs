@@ -61,6 +61,39 @@ fn fchmod_changes_mode() {
 }
 
 #[test]
+fn fstat_reports_owner_fields() {
+    let dir = scratch();
+    let file = dir.join("f");
+    std::fs::write(&file, b"x").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o4600)).unwrap();
+    let cpath = std::ffi::CString::new(file.to_str().unwrap()).unwrap();
+
+    // The file was made by this process, so its owner fields are the process's
+    // own effective ids — `to_filestat` has to copy `st_uid`/`st_gid` for the
+    // assertions to hold, and the `u+s` bit is the one the crate's `S_ISUID`
+    // re-export names.
+    let st = sys::stat::stat(&cpath).unwrap();
+    // SAFETY: `geteuid()` always succeeds; this direct libc call is the oracle
+    // for the crate's own wrapper.
+    assert_eq!(st.uid, unsafe { libc::geteuid() });
+    // SAFETY: `getegid()` always succeeds; same oracle, same reason.
+    assert_eq!(st.gid, unsafe { libc::getegid() });
+    assert_ne!(st.mode & sys::stat::S_ISUID, 0);
+
+    // SAFETY: `cpath` is a valid NUL-terminated path; O_RDWR without O_CLOEXEC
+    // yields an fd with CLOEXEC clear, satisfying the ImportedFd invariant.
+    let raw = unsafe { libc::open(cpath.as_ptr(), libc::O_RDWR) };
+    assert!(raw >= 0);
+    // SAFETY: `raw` is a valid open fd with CLOEXEC clear (opened above).
+    let fd = unsafe { ImportedFd::from_raw(raw) };
+    let via_fd = fd.fstat().unwrap();
+    assert_eq!(via_fd.uid, st.uid);
+    assert_eq!(via_fd.gid, st.gid);
+    // SAFETY: `raw` is the valid open fd created above.
+    unsafe { libc::close(raw) };
+}
+
+#[test]
 fn fchmod_bad_fd_errors() {
     // SAFETY: -1 is never a valid fd; fchmod returns EBADF.
     let fd = unsafe { ImportedFd::from_raw(-1) };

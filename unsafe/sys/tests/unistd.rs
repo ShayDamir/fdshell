@@ -47,6 +47,23 @@ fn geteuid_matches_proc_status() {
 }
 
 #[test]
+fn getegid_matches_proc_status() {
+    let data = read_file(c"/proc/self/status");
+    let line = data
+        .split(|b| *b == b'\n')
+        .find(|l| l.starts_with(b"Gid:"))
+        .unwrap();
+    let s = std::str::from_utf8(line).unwrap();
+    // The `Gid:` line is `real effective saved fs`; the effective field is
+    // second, and gid is not 0 or 1 here (measured: 100), so both mutants fail
+    // against the procfs oracle — the same precondition the uid row states.
+    let effective: u32 = s.split_whitespace().nth(1).unwrap().parse().unwrap();
+    assert_eq!(unistd::getegid(), effective);
+    // SAFETY: `getegid()` always succeeds; this direct call is the oracle.
+    assert_eq!(unistd::getegid(), unsafe { libc::getegid() });
+}
+
+#[test]
 fn gethostname_matches_proc_oracle() {
     let mut oracle = read_file(c"/proc/sys/kernel/hostname");
     // Stated precondition (plan §3): non-empty on host and in the sandbox.
