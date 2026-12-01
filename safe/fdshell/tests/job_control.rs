@@ -14,9 +14,10 @@
 //!
 //! The harness's child is **not a session leader** — the `$SHELL` that runs it is (task #18's
 //! measurement, recorded in LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`").
-//! The shell can hold the terminal as its foreground group but never own it, so the rows below pin
-//! the groups — the part this shape can decide. A row that hands the terminal to a job and expects
-//! the shell to serve the *next* line needs the machinery that measurement is about.
+//! The shell can hold the terminal as its foreground group but never own it, and that is enough
+//! for a hand-over *and* its reclaim, because the shell takes bash's `SIGTTOU` disposition at
+//! startup — the LESSONS entry's other half. So the rows below pin the groups, and the rows that
+//! hand the terminal to a job and go on to serve the *next* line are pinnable here too.
 //!
 //! Groups are read from `/proc/self/stat` (field 5), which a command reports about itself;
 //! pids are not deterministic, so the rows pin the *relations* between the ids they parsed,

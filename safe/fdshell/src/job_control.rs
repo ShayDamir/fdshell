@@ -12,6 +12,7 @@
 
 use sys::fork_cell::ForkCell;
 use sys::setpgid::{ProcessGroup, setpgid};
+use sys::signal::Action;
 
 use crate::state::ShellState;
 
@@ -54,8 +55,10 @@ pub(crate) fn give_the_group(cell: &ForkCell<ShellState>, child: &sys::Pid, lead
 
 /// Job control's startup step, run once by the seed while the terminal is still simply
 /// the shell's: the interactive shell takes a process group of its own — its id is the
-/// shell's pid, the group bash's `ps` rows show — and asks the terminal for it. Both calls
-/// are best-effort: a shell that cannot have them runs on inside the group it was born
+/// shell's pid, the group bash's `ps` rows show — and asks the terminal for it. It takes
+/// bash's `SIGTTOU` disposition with them, because every later hand-over ends with a
+/// reclaim made from a group that no longer holds the terminal. Both calls are
+/// best-effort: a shell that cannot have them runs on inside the group it was born
 /// into, which is where bash says so aloud (`cannot set terminal process group` and `no
 /// job control in this shell`) and fdshell says nothing (README records the divergence).
 pub(crate) fn take_the_group(state: &ShellState) {
@@ -63,6 +66,14 @@ pub(crate) fn take_the_group(state: &ShellState) {
     if !job_control(state, &me) {
         return;
     }
+    // The disposition bash has for `SIGTTOU` — measured 2026-12-01: an interactive bash's
+    // `SigIgn` carries `SIGTSTP`, `SIGTTIN` and `SIGTTOU`, in the harness's shape and as a real
+    // pty session leader. It is what makes the *reclaim* after a job legal: `tcsetpgrp` from a
+    // group that no longer holds the terminal is policed with `SIGTTOU`, and with the default
+    // disposition it stops the shell (LESSONS: "Test tty-gated behavior from safe-crate
+    // integration tests via `script`"). Ignored, the call simply works — no handler, and the
+    // architecture's rule that handlers only flag stays untouched.
+    let _ = sys::signal::set_action(sys::signalfd::SIGTTOU, Action::Ignore);
     let own = job_group(&me);
     if let Some(ref tty) = state.tty {
         // The terminal first: `tcsetpgrp` answers `EPERM` from a background group, which is

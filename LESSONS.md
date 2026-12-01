@@ -864,16 +864,20 @@ the program as a name the shell ships. `safe/fdshell/tests/starship_pty.rs` is t
 (task #636); `safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` is the
 `env`-form half.
 
-**The harness's child is not a session leader** (task #18, measured 2026-11-30): that
-`$SHELL` is the session leader and the pty's leading group, so the row's program starts
-*inside another session* — `TIOCSCTTY` answers `EPERM`, and it can hold the terminal as its
-foreground group but can never own it. That is enough to hand the terminal to a job (both
-`tcsetpgrp` calls succeed) and not enough to take it back: the reclaim is policed with
-`SIGTTOU`, and **the harness does not continue a stopped child** — it ends the session and
-kills it, so any row that needs a second command dies after the first. bash runs the same
-shape through this harness because it *catches* `SIGTTOU` and stops/continues itself through
-its parent; a plan that measures bash here and then excludes that machinery cannot pin its
-own rows. Every pty row of `safe/fdshell/tests/job_control.rs` runs under this correction.
+**The harness's child is not a session leader, and an interactive shell ignores
+`SIGTTOU`** (task #18, measured 2026-12-01): that `$SHELL` is the session leader and the
+pty's leading group, so the row's program starts *inside another session* — `TIOCSCTTY`
+answers `EPERM`, and it can hold the terminal as its foreground group but can never own
+it. That is enough for both `tcsetpgrp` calls of a hand-over **and** its reclaim: the
+reclaim is policed with `SIGTTOU`, and from a group that no longer holds the terminal the
+call answers `0` when that signal is **ignored or blocked** and stops the caller when the
+disposition is default (measured with a C probe of the exact harness shape). bash's
+`SigIgn` carries `SIGTSTP`, `SIGTTIN` and `SIGTTOU` — read from `/proc/<bash>/status`
+while a foreground job runs, in both shapes — so it needs no handler and no stop/continue
+dance: the disposition is what makes the reclaim legal. fdshell takes the same disposition
+in `safe/fdshell/src/job_control.rs::take_the_group`, before its startup `tcsetpgrp`, so a
+shell that starts in the background is not stopped by its own call. Every pty row of
+`safe/fdshell/tests/job_control.rs` runs under it.
 
 ## `cargo mutants` runs only the mutated package's own tests unless `--test-workspace true`
 By default cargo-mutants runs only the test targets of the package being
