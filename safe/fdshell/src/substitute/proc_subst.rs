@@ -6,6 +6,7 @@
 // mutants: -C --lib -C --test -C procsub -- -E 'test(/^substitute::proc_subst::/) | binary(procsub)'
 
 use alloc::vec::Vec;
+use core::fmt::Write;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 use sys::{LocalFd, ShortCStr};
@@ -33,7 +34,10 @@ pub(super) fn handle(
     // The body is never waited for — `wc -l > >(cat)` would deadlock if it
     // were, and `cat <(sleep 1; …)` would serialize. So no pidfd is kept, and
     // the body's status is discarded (bash: `cat <(exit 7); echo $?` is `0`).
-    match cell.fork_pidfd().change_context(ResolveError::ProcSubstFork)? {
+    match cell
+        .fork_pidfd()
+        .change_context(ResolveError::ProcSubstFork)?
+    {
         (_, None) => run_body(&body, cell, rd, wr, dir),
         (_, Some(pidfd)) => {
             drop(pidfd);
@@ -43,22 +47,22 @@ pub(super) fn handle(
 }
 
 /// The body's child: its end of the pipe becomes its stdout (`<(`) or its stdin
-/// (`>(`) — the fork-window wiring of STYLE §5.6 — and both original descriptors
-/// are closed, so the body sees only its own stdios (bash's `cat <(ls /dev/fd)`
-/// answer) and the other end is closed, or the reader never sees EOF. Runs the
-/// body on this process's own copy of the state and `sys::exit`s with its
-/// status. Never returns.
-fn run_body(
-    body: &[u8],
-    cell: &ForkCell<ShellState>,
-    own: LocalFd,
-    other: LocalFd,
-    dir: u8,
-) -> ! {
+/// (`>(`), and both original descriptors are closed — the body sees only its own
+/// stdios (bash's `cat <(ls /dev/fd)` answer), and closing the end the body does
+/// not use is what lets the reader see EOF. Runs the body on this process's own
+/// copy of the state and `sys::exit`s with its status. Never returns.
+fn run_body(body: &[u8], cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd, dir: u8) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
     crate::random::reseed_after_fork(cell);
-    // A failed wiring means the body loses that stream; nothing the child can do.
-    let _ = own.export_to(if dir == b'<' { 1 } else { 0 });
+    // The body's end of the pipe becomes its stdout (`<(`) or its stdin (`>(`):
+    // the fork-window wiring of STYLE §5.6. A failed wiring means the body loses
+    // that stream, and the child can do nothing about it.
+    let (own, other, stdio) = if dir == b'<' {
+        (wr, rd, 1)
+    } else {
+        (rd, wr, 0)
+    };
+    let _ = own.export_to(stdio);
     drop(own);
     drop(other);
     // Inner scripts run standalone: state changes die with the child, so
@@ -94,7 +98,9 @@ fn render(
     path.push(c"/dev/fd/");
     if in_shell(cell)? {
         core::write!(&mut path, "{keep}").change_context(ResolveError::Never)?;
-        let mut state = cell.borrow_mut().change_context(ResolveError::RefNotFound)?;
+        let mut state = cell
+            .borrow_mut()
+            .change_context(ResolveError::RefNotFound)?;
         state.procsub.keep(keep);
     } else {
         let owned = keep.export().change_context(ResolveError::RefNotFound)?;

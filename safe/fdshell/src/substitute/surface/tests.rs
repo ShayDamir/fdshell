@@ -8,7 +8,10 @@ use super::*;
 #[test]
 fn the_paren_pair_is_a_trigger_on_both_surfaces() {
     for percent in [PercentArm::Fires, PercentArm::Off] {
-        assert!(has_trigger(b"a<(x)b", percent), "read direction, {percent:?}");
+        assert!(
+            has_trigger(b"a<(x)b", percent),
+            "read direction, {percent:?}"
+        );
         assert!(
             has_trigger(b"a>(x)b", percent),
             "write direction, {percent:?}"

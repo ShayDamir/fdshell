@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 //! Process substitution `<(cmd)` / `>(cmd)` (task #19): the region runs its body
 //! asynchronously in a forked child the shell never waits for, and expands to the
@@ -42,7 +42,7 @@ fn shape(text: &str) -> String {
         out.push_str("/dev/fd/");
         rest = &rest[pos + "/dev/fd/".len()..];
         // Only a run of digits is an fd number; `/dev/fd/` alone is left as is.
-        let digits = rest.len() - rest.trim_start_matches(char::is_ascii_digit).len();
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
         if digits > 0 {
             out.push('N');
             rest = &rest[digits..];
@@ -54,7 +54,7 @@ fn shape(text: &str) -> String {
 
 /// The three numbers of a `before=`/`after=`/`after2=` script, as one string.
 fn counts(out: &str) -> Vec<&str> {
-    out.lines().map(|l| l.split('=').last().unwrap()).collect()
+    out.lines().map(|l| l.split_once('=').unwrap().1).collect()
 }
 
 // ---------------------------------------------------------------- the read side
@@ -175,7 +175,11 @@ fn glued_regions_stay_word_data() {
         ("echo a<(echo hi)b", "a/dev/fd/Nb"),
     ] {
         let (out, err, code) = run(script);
-        assert_eq!(shape(out.trim()), want, "script={script} stderr={err} code={code}");
+        assert_eq!(
+            shape(out.trim()),
+            want,
+            "script={script} stderr={err} code={code}"
+        );
         assert_eq!(code, 0, "script={script}");
     }
 }
@@ -319,8 +323,9 @@ fn the_last_spaced_region_wins() {
 #[test]
 fn word_zero_goes_through_the_substitution_too() {
     let (out, err, code) = run("<(echo hi); echo rc=$?");
-    assert_eq!(out, "rc=1\n");
+    assert_eq!(out, "rc=1\n", "the exec attempt used the rendered path");
     assert!(err.contains("Permission denied"), "stderr={err}");
+    assert_eq!(code, 0, "the failing command is not the shell's last one");
 }
 
 /// `x=<(echo hi); cat "$x"` — the assignment stores the **text**, and the fd dies
@@ -330,9 +335,13 @@ fn word_zero_goes_through_the_substitution_too() {
 #[test]
 fn an_assignment_keeps_the_text_not_the_descriptor() {
     let (out, err, code) = run("x=<(echo hi); echo \"x=$x\"; cat \"$x\"; echo rc=$?");
-    assert_eq!(shape(out.trim()), "x=/dev/fd/N\nrc=1", "stderr={err} code={code}");
+    assert_eq!(
+        shape(out.trim()),
+        "x=/dev/fd/N\nrc=1",
+        "stderr={err} code={code}"
+    );
     assert!(
-        shape(err).contains("/dev/fd/N: No such file or directory"),
+        shape(&err).contains("/dev/fd/N: No such file or directory"),
         "stderr={err}"
     );
 }
@@ -348,7 +357,10 @@ fn parent_side_pipes_close_at_the_command_boundary() {
     let (out, err, code) = run(script);
     let c = counts(out.trim());
     assert_eq!(c.len(), 2, "out={out} stderr={err}");
-    assert_eq!(c[0], c[1], "the fd table must not grow; stderr={err} code={code}");
+    assert_eq!(
+        c[0], c[1],
+        "the fd table must not grow; stderr={err} code={code}"
+    );
     assert_eq!(code, 0);
 }
 
@@ -393,7 +405,10 @@ fn the_body_is_not_a_job() {
 #[test]
 fn fdshell_does_not_set_the_bang_for_a_body() {
     let (out, err, code) = run(": <(true); echo \"bang=[$!]\"");
-    assert_eq!(out, "bang=[]\n", "bash answers bang=<pid>; stderr={err} code={code}");
+    assert_eq!(
+        out, "bang=[]\n",
+        "bash answers bang=<pid>; stderr={err} code={code}"
+    );
     assert_eq!(code, 0);
 }
 
@@ -406,7 +421,7 @@ fn exec_diverges_because_the_pipe_end_is_cloexec() {
     let (out, err, code) = run("exec cat <(echo hi)");
     assert_ne!(out, "hi\n", "bash answers hi");
     assert!(
-        shape(err).contains("/dev/fd/N: No such file or directory"),
+        shape(&err).contains("/dev/fd/N: No such file or directory"),
         "stderr={err} code={code}"
     );
     assert_ne!(code, 0);
@@ -421,4 +436,19 @@ fn a_mid_word_region_in_a_redirect_target_is_the_expanded_name() {
     assert_eq!(out, "", "bash prints nothing either");
     assert_ne!(code, 0, "stderr={err}");
     assert!(err.contains("redirection"), "stderr={err} code={code}");
+}
+
+/// The fd number the path names is in the **low, script-nameable range** (bash's
+/// substitution fds start at 63), so a redirection of the *same* command can name
+/// the same number. fdshell's own bookkeeping owns **fd 5** — the last-argument
+/// report channel — and that number has always been clobberable
+/// (`echo hi 5>z` fails today with no process substitution in sight); bash answers
+/// `hi` for both rows. Pin of the documented divergence in README "Process
+/// substitution".
+#[test]
+fn a_same_command_redirection_of_the_low_range_can_clobber_fdshells_own_fd() {
+    let (out, err, code) = run("cat <(echo hi) 5>z");
+    assert_ne!(out, "hi\n", "bash answers hi");
+    assert!(err.contains("last argument"), "stderr={err} code={code}");
+    assert_ne!(code, 0);
 }

@@ -23,6 +23,12 @@ pub(crate) enum ResolveError {
     UnclosedParen,
     /// unclosed backtick command substitution
     UnclosedBacktick,
+    /// process substitution: the pipe could not be created; close descriptors
+    /// you no longer need and retry
+    ProcSubstPipe,
+    /// process substitution: the body could not be started; close descriptors
+    /// or processes you no longer need and retry
+    ProcSubstFork,
     /// index or value too large for type
     TooLarge,
     /// arithmetic expression has a syntax error

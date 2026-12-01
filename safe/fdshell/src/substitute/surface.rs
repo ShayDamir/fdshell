@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C cmd_subst -C --test -C redirect -- -E 'test(/^substitute::/) | test(/^command_word::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(cmd_subst) | binary(redirect)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C cmd_subst -C --test -C redirect -C --test -C procsub -- -E 'test(/^substitute::/) | test(/^command_word::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(cmd_subst) | binary(redirect) | binary(procsub)'
 //! Which arms are **live** on the surface that owns the word, decided once at
 //! that surface's entry point and threaded down to the arm — one enum per arm,
 //! the policy supplied as data (task #371; the `~` arm's sibling is task #620's).
@@ -47,7 +47,8 @@ pub(crate) fn fully_quoted(mask: &[MaskBit]) -> bool {
 }
 
 /// A word whose bytes can start an **expansion**: `$`, a backtick, a `%` of a
-/// live arm, or a leading `~`. This is a **raw-text** test, never a mask test:
+/// live arm, a leading `~`, or a `<(`/`>(` process substitution (task #19).
+/// This is a **raw-text** test, never a mask test:
 /// `"$(echo ls)"` carries mask `true` on every byte and must still expand
 /// (bash doubles quotes do not suppress command substitution), so a
 /// mask-gated word is an unsound false negative. A false positive is harmless
@@ -68,9 +69,19 @@ pub(crate) fn fully_quoted(mask: &[MaskBit]) -> bool {
 /// `> a%log$(echo x)` writes the literal `a%logx` exactly as bash does.
 pub(crate) fn has_trigger(bytes: &[u8], percent: PercentArm) -> bool {
     leads_tilde(bytes)
+        || opens_proc_subst(bytes)
         || bytes
             .iter()
             .any(|b| matches!(b, b'$' | b'`') || (*b == b'%' && percent == PercentArm::Fires))
+}
+
+/// The `<(`/`>(` pair a process substitution opens with (task #19): the byte
+/// pair the substitution arm fires on, so every surface that gates its
+/// no-trigger fast path must count it. Same raw-text rule as the gate above —
+/// the arm's own mask-bit gate leaves a quoted trigger byte literal, so a
+/// quoted or escaped spelling only costs it the fast path.
+fn opens_proc_subst(bytes: &[u8]) -> bool {
+    bytes.windows(2).any(|w| matches!(w, [b'<' | b'>', b'(']))
 }
 
 /// The tilde trigger is positional: only a **leading** `~` can expand
@@ -78,3 +89,6 @@ pub(crate) fn has_trigger(bytes: &[u8], percent: PercentArm) -> bool {
 fn leads_tilde(bytes: &[u8]) -> bool {
     bytes.first() == Some(&b'~')
 }
+
+#[cfg(test)]
+mod tests;

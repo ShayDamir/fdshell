@@ -14,6 +14,7 @@ mod paren;
 pub(crate) mod pattern;
 mod percent;
 mod positional;
+mod proc_subst;
 pub(crate) mod resolve;
 mod split;
 mod subst_paren;

@@ -4,7 +4,7 @@
 //! stream, the `origin` record — so the loop body in `arg.rs` is one call per
 //! byte.
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C procsub -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(procsub)'
 
 use error_stack::{Report, ResultExt};
 
@@ -13,6 +13,7 @@ use crate::substitute::backtick;
 use crate::substitute::dollar::{self, Region};
 use crate::substitute::mask::realign;
 use crate::substitute::percent::percent_subst;
+use crate::substitute::proc_subst;
 use crate::substitute::subst_paren;
 
 use crate::substitute::arg::Ex;
@@ -73,6 +74,19 @@ impl Ex<'_> {
         let (peek, _, out, out_mask, _, cell, _, _) = self.parts();
         let before = out.len();
         subst_paren::handle_dollar_paren(peek, cell, out, out_mask, quoted)?;
+        self.record(before);
+        Ok(())
+    }
+
+    /// The `<(` / `>(` arms, their `(` eaten by the loop's guard, `dir` the
+    /// trigger byte that chose the direction. The handler appends its own mask
+    /// bits for the path it renders, so only `record` is left here, exactly as
+    /// in `paren`; `quoted` is the trigger byte's bit, always the unquoted one
+    /// because the dispatch's guard reads it (task #19).
+    pub(super) fn proc_subst(&mut self, dir: u8, quoted: bool) -> Result<(), Report<ResolveError>> {
+        let (peek, _, out, out_mask, _, cell, _, _) = self.parts();
+        let before = out.len();
+        proc_subst::handle(peek, dir, cell, out, out_mask, quoted)?;
         self.record(before);
         Ok(())
     }

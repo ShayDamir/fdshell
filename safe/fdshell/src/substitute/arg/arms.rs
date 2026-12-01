@@ -5,7 +5,7 @@
 //! code is the loop's, byte for byte: no arm is reordered, no cursor advance
 //! changes.
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C procsub -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(procsub)'
 
 mod handlers;
 
@@ -39,6 +39,19 @@ impl Ex<'_> {
             b'$' if self.peek.peek() == Some(&b'(') => {
                 self.peek.next();
                 self.paren(quoted)?;
+            }
+            // `<(` — the process substitution's read direction. The guard eats
+            // the `(`, and `quoted` is the trigger byte's mask bit: a quoted
+            // `<` is an ordinary byte, so only the unquoted pair fires (task #19).
+            b'<' if !quoted && self.peek.peek() == Some(&b'(') => {
+                self.peek.next();
+                self.proc_subst(b'<', quoted)?;
+            }
+            // `>(` — the write direction, the same handler with the pipe ends
+            // swapped (task #19).
+            b'>' if !quoted && self.peek.peek() == Some(&b'(') => {
+                self.peek.next();
+                self.proc_subst(b'>', quoted)?;
             }
             b'`' => self.tick(quoted)?,
             b'$' => self.dollar(limit, quoted)?,
