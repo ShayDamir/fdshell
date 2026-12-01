@@ -120,9 +120,8 @@ pub struct ShellState {
     pub(crate) procsub: procsub::ProcSubst,
     /// The REPL's interactive flag: true when its stdin is a terminal (bash's
     /// "interactive shell"). Seeds the default `ignoreeof` and gates the EOF
-    /// policy; false in `-c` and script-file modes.
+    /// policy; false in `-c` and script-file modes. `tty` is the terminal, cached here too.
     pub(crate) interactive: bool,
-    /// The terminal the prompt reads from, as an `ImportedFd`; `None` when there is none.
     pub(crate) tty: Option<sys::ImportedFd>,
     /// The last `TIOCGWINSZ` answer — bash's `lastrows`/`lastcols` pair, i.e. the
     /// change-detector for `COLUMNS`/`LINES` (task #646). It owns only "what the
@@ -172,13 +171,6 @@ pub struct ShellState {
 }
 
 impl ShellState {
-    /// The default `IFS`: space, tab, newline (POSIX's default split set). One
-    /// owner — the seed of [`ShellState::new`] and the value `unset IFS`
-    /// restores (bash, task #290).
-    pub(crate) fn default_ifs() -> ShortCStr {
-        c" \t\n".into()
-    }
-
     /// The fresh shell. Every field's seed is spelled out once, in
     /// [`ctor::build`].
     pub fn new() -> Self {

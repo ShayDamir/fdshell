@@ -9,9 +9,22 @@ use crate::parse::{CommandLine, ExpandedStage};
 use crate::state::ShellState;
 use sys::ScriptText;
 use sys::fork_cell::ForkCell;
+use sys::getrusage::CpuTimes;
 use sys::siginfo::WaitStatus;
 
 mod job_control;
+
+/// What a finished foreground wait hands to `finish_cmd`: the status, the child's CPU
+/// times, its capture channel, its pid, and the captures to apply. `job_control` builds
+/// it for both modes; a stop the shell reported keeps its parts in the table and hands
+/// back nothing.
+type Finished = (
+    WaitStatus,
+    CpuTimes,
+    Option<sys::LocalFd>,
+    sys::Pid,
+    Vec<Capture>,
+);
 
 fn apply_captures(
     capture_fd: sys::LocalFd,
@@ -47,21 +60,7 @@ pub fn finish_cmd(
         }
         None => {
             let (status, times, capture_fd, child_pid, captures) =
-                if crate::job_control::job_control(state, &sys::env::getpid()) {
-                    job_control::finish_the_job(cmdline, text, outcome, state)?
-                } else {
-                    let (status, times) = outcome
-                        .pidfd
-                        .wait_pidfd_rusage()
-                        .change_context(LaunchError::Fork)?;
-                    (
-                        status,
-                        times,
-                        outcome.capture_fd,
-                        outcome.child_pid,
-                        cmdline.captures,
-                    )
-                };
+                job_control::finish_the_wait(cmdline, text, outcome, state)?;
             state.add_child_times(times);
             if let Some(capture_fd) = &capture_fd
                 && let Some(arg) = crate::last_arg::recv(capture_fd, child_pid)?

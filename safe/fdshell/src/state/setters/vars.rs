@@ -51,6 +51,13 @@ impl ShellState {
         }
     }
 
+    /// The default `IFS`: space, tab, newline (POSIX's default split set). One
+    /// owner — the seed of [`ShellState::new`] and the value `unset IFS`
+    /// restores (bash, task #290).
+    pub(crate) fn default_ifs() -> ShortCStr {
+        c" \t\n".into()
+    }
+
     /// Remove a **shell** variable from every store that holds it: the string
     /// table, the array store (task #422), the export attribute, and the
     /// inherited `environ` row. bash 5.3.9
@@ -67,7 +74,7 @@ impl ShellState {
     /// it (measured) — and the generator is reseeded from entropy, bash's detach
     /// callback; a second `unset` is the silent no-op above.
     ///
-    /// An unbound name is a silent no-op: bash validates no operand of `unset`
+    /// The unbound name is a silent no-op: bash validates no operand of `unset`
     /// at all (`unset 1abc`, `unset ""` are rc 0 with no effect). A plain
     /// `unset` operand reaches this through `super::functions::unset_name`,
     /// which tries the variable stores first and only then the function store
