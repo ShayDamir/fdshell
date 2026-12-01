@@ -58,7 +58,9 @@ fn lookup<'a>(found: &Found<'_>, list: &'a [ShortCStr]) -> Option<&'a ShortCStr>
 /// the previous event — the newest end — which is what makes `!-1` the same entry as `!!`.
 fn numbered<'a>(text: &[u8], list: &'a [ShortCStr]) -> Option<&'a ShortCStr> {
     let number = decimal(text, &LEGAL_NUMBER)?;
-    if number > 0 {
+    // The sign predicate, not a comparison: `!0` answers nothing on both sides (measured),
+    // so no test can split a `>` mutant — rule 16's shape.
+    if number.is_positive() {
         let index = usize::try_from(number).ok()?.checked_sub(1)?;
         return list.get(index);
     }

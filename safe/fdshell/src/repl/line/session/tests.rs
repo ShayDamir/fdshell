@@ -24,6 +24,9 @@ use error_stack::Report;
 use super::seams::{Seams, TermiosOp};
 use crate::app::AppError;
 use crate::interrupt::Decision;
+use sys::dup::close;
+use sys::localfd::LocalFd;
+use sys::pipe::pipe2;
 
 /// The scripted answers: the shared stdin buffer and the syscall behind it (rule one of
 /// task #630 lives in the seam the `LineReader` wires, so the harness models it — the
@@ -474,4 +477,44 @@ fn ctrl_l_bytes_reach_the_wire_through_the_write_seam() {
     );
     assert_eq!(obs.buf, b"a", "the buffer is kept, as bash measures");
     assert!(obs.result.unwrap());
+}
+
+/// Move fd 0 — the fd [`super::tty::poll_now`] polls — onto a fresh pipe: closing stdin
+/// frees the number, and `pipe2` hands back the lowest free fd, so the read end lands on
+/// fd 0. Sound under nextest's per-process isolation (AGENTS.md: each test is its own
+/// process), and the rows allocate nothing that strains the 128 MB cap.
+fn stdin_pipe() -> (LocalFd, LocalFd) {
+    close(sys::IN.as_raw()).unwrap();
+    let (rd, wr) = pipe2(0).unwrap();
+    assert_eq!(rd.as_raw(), 0, "the freed fd is the pipe's read end");
+    (rd, wr)
+}
+
+/// Rule 31's probe of the wrapper's own answer — the quiet side: a quiet pipe, nothing
+/// pending, the poll answers 0. The old registry entry said no row at this layer could
+/// reach the wrapper; relocating fd 0 inside the test's own process is what makes the
+/// wrapper's answer observable without a tty. The pipe must outlive the poll — a closed
+/// fd would answer through `POLLNVAL`, not the pipe.
+#[test]
+fn poll_now_answers_zero_when_stdin_holds_nothing() {
+    let (_rd, _wr) = stdin_pipe();
+    assert_eq!(
+        super::tty::poll_now().unwrap(),
+        0,
+        "nothing written, nothing ready"
+    );
+}
+
+/// The ready side of the pair: one byte written to the write end **before** the poll, so
+/// the order is deterministic — no sleeps, no tty gate. The write's byte count is asserted
+/// because it is the row's precondition, and the poll's answer is its rule.
+#[test]
+fn poll_now_answers_one_when_a_byte_sits_on_stdin() {
+    let (_rd, wr) = stdin_pipe();
+    wr.write_all(b"x").unwrap(); // the whole write lands on an empty pipe
+    assert_eq!(
+        super::tty::poll_now().unwrap(),
+        1,
+        "the pipe is the one ready source"
+    );
 }

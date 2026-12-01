@@ -11,6 +11,11 @@ use super::*;
 use alloc::string::String;
 
 use crate::options::set;
+use sys::SyscallError;
+use sys::errno;
+use sys::pipe::pipe2;
+use sys::siginfo::WaitStatus;
+use sys::signalfd::SIGWINCH;
 
 /// The answer a real terminal gives when someone has set a size (bash copies it
 /// verbatim, measured).
@@ -205,4 +210,68 @@ fn the_sigwinch_bit_of_the_mask_is_the_flag() {
     assert!(!was_flagged(0));
     assert!(!was_flagged(1u64 << (sys::signalfd::SIGUSR1 - 1)));
     assert!(!was_flagged(1u64 << (sys::signalfd::SIGCHLD - 1)));
+}
+
+// The registration itself, in a forked child — the `child_reports` pattern LESSONS: "A real signal handler relies on glibc's `sigaction` to fill the restorer" owns: the disposition is process-global, so install, deliver and report all run in the child, which reports the folded checks over a pipe and asserts the recorded flag, never the `kill` call's result. The other rows of this module register through `sys::signal::set_action` themselves (see `trap_exec/tests.rs`), so none of them ever runs [`install_handler`]; this row does.
+
+/// Fork a child, let it report one `usize` over a pipe, and return what the parent read
+/// (the `trap_exec/tests.rs` pattern, kept row-local). The pipe is built before the fork
+/// and the child allocates only what the checked path needs, well under the 128 MB cap.
+fn child_reports(cell: &ForkCell<ShellState>, report: impl FnOnce() -> usize) -> usize {
+    let (rd, wr) = pipe2(0).unwrap();
+    let (ret, pidfd_opt) = cell.fork_pidfd().unwrap();
+    if ret.as_raw() == 0 {
+        let value = report();
+        if wr.write_all(&value.to_ne_bytes()).is_err() {
+            sys::exit(1);
+        }
+        sys::exit(0);
+    }
+
+    // Parent: drop the write end, so the read returns 0 if the child dies before writing
+    // anything instead of blocking forever.
+    drop(wr);
+    let mut buf = [0u8; 8];
+    let n = rd.read(&mut buf).unwrap();
+
+    let pidfd = pidfd_opt
+        .ok_or(SyscallError::Other {
+            errno: errno::EINVAL,
+            syscall: "winsize_child",
+        })
+        .unwrap();
+    match pidfd.wait_pidfd().unwrap() {
+        WaitStatus::Exited(0) => {}
+        other => {
+            // The child's report failed (a panic it swallowed, a failed check, or a write
+            // error): the parent's panic reports the status; the bytes read are meaningless
+            // then.
+            panic!("child exited with status {}", other.exit_code());
+        }
+    }
+    assert_eq!(n, 8, "child reported {n} of 8 bytes");
+    usize::from_ne_bytes(buf)
+}
+
+/// The row the retired registry entry asked for: [`install_handler`]'s **own** registration
+/// is what flags SIGWINCH. The child installs, self-`kill`s across a syscall boundary, and
+/// reports the folded pair — the flag arrived, and the boundary `check` on `checkwinsize`'s
+/// default acts on the flag alone. Under the emptied-body mutant no registration happens,
+/// SIGWINCH keeps this box's measured `Ign` default, the mask stays 0 and the row fails.
+#[test]
+fn the_installed_registration_flags_the_signal() {
+    let cell = cell();
+    let report = child_reports(&cell, || {
+        install_handler();
+        let _ = sys::signal::kill(sys::env::getpid(), SIGWINCH);
+        // One syscall boundary makes the delivery definite (task #582's rule).
+        let _ = sys::env::getpid();
+        let mask = sys::signal::take_pending().unwrap();
+        let flagged = was_flagged(mask);
+        usize::from(flagged && check(&cell, flagged))
+    });
+    assert_eq!(
+        report, 1,
+        "the flag came from the registration, and the boundary acts on it"
+    );
 }

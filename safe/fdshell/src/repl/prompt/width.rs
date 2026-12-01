@@ -135,9 +135,11 @@ fn codepoint(bytes: &[u8], pos: usize) -> Option<(usize, usize)> {
         0xF0..=0xF4 => 4,
         _ => return None,
     };
+    // The len-1 arm folded into the catch-all (rule 24): both its range (0x00–0x7F) and the
+    // fold's (lead & 0x07) sit below every table range, so both answer the default one column —
+    // `the_ascii_lead_has_its_own_decode_answer` pins that answer.
     let mut cp = u32::from(lead)
         & match len {
-            1 => 0x7F,
             2 => 0x1F,
             3 => 0x0F,
             _ => 0x07,

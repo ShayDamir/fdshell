@@ -87,8 +87,9 @@ fn apply(saved: &mut Termios, op: TermiosOp) -> Result<(), Report<AppError>> {
 }
 
 /// The poll policy's syscall: how many sources are ready *right now*, with the
-/// comparison left to the policy that the rows pin.
-fn poll_now() -> Result<usize, Report<AppError>> {
+/// comparison left to the policy that the rows pin. `pub(super)` for the rows that
+/// probe the wrapper's own answer with fd 0 relocated onto a pipe (rule 31).
+pub(super) fn poll_now() -> Result<usize, Report<AppError>> {
     let mut fds = [PollFd::new(sys::IN.as_raw(), POLLIN)];
     sys::poll::poll(&mut fds, 0).change_context(AppError::Read)
 }

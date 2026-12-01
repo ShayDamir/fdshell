@@ -54,7 +54,12 @@ pub(crate) fn designators(line: &[u8]) -> Vec<Found<'_>> {
     let mut state = ScanState::new();
     let mut found: Vec<Found<'_>> = Vec::new();
     let mut at = 0;
-    while at < line.len() {
+    loop {
+        // Rule 18's walk: the range's own method ends it, so the bound carries no operator
+        // site; the body's tests decide everything else exactly as before.
+        if (at..line.len()).is_empty() {
+            break;
+        }
         if boundary(line, at, &state) == Boundary::Comment {
             break;
         }
@@ -86,8 +91,10 @@ fn arm(line: &[u8], bang: usize) -> Option<Found<'_>> {
         QUERY => arms::search_arm(line, bang, bang.checked_add(2)?),
         DASH => arms::negated_arm(line, bang, bang.checked_add(2)?),
         _ if next.is_ascii_digit() => arms::number_arm(line, bang, bang.checked_add(1)?),
-        _ if arms::is_name_byte(next) => arms::string_arm(line, bang, bang.checked_add(1)?),
-        _ => None,
+        // The fold of the name-byte arm into the catch-all (rule 11's duplicate): a byte the
+        // guard rejected reached `run_end`, which refuses the empty run and answers `None` —
+        // the guard's own answer — so the arm alone carries the rule.
+        _ => arms::string_arm(line, bang, bang.checked_add(1)?),
     }
 }
 

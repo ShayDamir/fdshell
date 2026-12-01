@@ -317,3 +317,13 @@ keeps the reusable proof. A "registry" below means that allowlist.
       the helper's own answer (`width/tests.rs::the_ascii_lead_has_its_own_decode_answer`,
       `editor/recall/tests.rs::down_from_the_only_entry_lands_on_the_bottom_slot`), and
       both records retired.
+
+32. **When a syscall wrapper hardcodes its fd, relocate the fd inside the test's own process.**
+    A wrapper that polls fd 0 looks unobservable in-process because the harness's stdin is not a
+    controllable source — the registry called such rows "only reachable through a real pty". Close
+    fd 0 and let `pipe2` hand the lowest free number back, and the wrapper's own answer becomes a
+    deterministic pair: nothing written asserts zero ready, write-then-poll asserts one (order is
+    the determinism; no sleeps, no tty gate). Sound under per-test process isolation only (each
+    test is its own process), and the pipe must outlive the poll — a closed fd answers through
+    `POLLNVAL`, not the pipe. Measured on task #664 (`repl/line/session/tests.rs`'s two `poll_now`
+    rows), which retired both tty.rs records with it.

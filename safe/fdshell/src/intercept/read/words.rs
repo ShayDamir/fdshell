@@ -1,6 +1,7 @@
 // mutants: -C --lib -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(read) | binary(trap)'
 
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 
 use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
@@ -50,7 +51,9 @@ const CUT: &[u8] = b" \t";
 pub(crate) fn split_fields(data: &[u8], num_targets: usize) -> Vec<Vec<u8>> {
     let line = trim_edges(data);
     let ranges = field_ranges(line);
-    if ranges.len() < num_targets {
+    // Rule 30's site: the decision stands at a macro over `cmp`, because the equality class
+    // it shares with `pad`/`head_and_tail` is the census the old registry entry carried.
+    if matches!(ranges.len().cmp(&num_targets), Ordering::Less) {
         return pad(&ranges, line, num_targets);
     }
 
@@ -83,7 +86,7 @@ fn field_ranges(line: &[u8]) -> Vec<(usize, usize)> {
             start = i + 1;
         }
     }
-    if start < line.len() {
+    if matches!(start.cmp(&line.len()), Ordering::Less) {
         ranges.push((start, line.len()));
     }
 
