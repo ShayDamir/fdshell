@@ -77,3 +77,32 @@ fn the_unquoted_var_and_pidvar_arms_are_unchanged() {
     assert_eq!(bg.pidvar.unwrap().as_bytes().unwrap(), b"p");
     assert!(bg.bg_force);
 }
+
+/// A digit run glued to the operator is word data, so the gate never claims the
+/// word — task #314's parse level of `POSIX_COMPATIBILITY.md` "Operators are
+/// recognized at word starts". bash's `io_number` needs the digits adjacent to
+/// the `<`/`>` byte, so it reads these words as data too and splits them at the
+/// operator byte; fdshell never splits, so each word reaches the child whole.
+/// The control is the same operator at a real word start, the arm that must
+/// keep claiming it.
+#[test]
+fn a_digit_prefixed_operator_word_is_not_claimed() {
+    for line in [
+        b"cat 3&>f".as_slice(),
+        b"cat 3&>>f".as_slice(),
+        b"cat 3&>%v".as_slice(),
+        b"cat 3&>&p".as_slice(),
+    ] {
+        assert!(
+            bg_of(line).is_none(),
+            "line={line:?}: word data, no arm fires"
+        );
+    }
+    // The control (`bg_of` reads token 1, so the spaced line would answer the
+    // digit word): a token that *starts* with the operator is claimed.
+    let bg = bg_of(b"cat &>f").unwrap_or_else(|| panic!("line=cat &>f must parse"));
+    assert_eq!(bg.redirects.len(), 1, "one combined def");
+    let def = bg.redirects.first().unwrap();
+    assert_eq!(def.export_to, 1, "fd 1 is the combined def's own");
+    assert_eq!(def.extra_to, Some(2), "fd 2 shares the one open");
+}

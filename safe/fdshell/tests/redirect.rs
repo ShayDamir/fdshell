@@ -2007,6 +2007,116 @@ fn quoted_combined_operator_bytes_are_an_argument() {
     assert_word_opens_no_file(dir, "echo a '&>'%v", "a &>%v\n");
 }
 
+// --- an io-number glued to `&>` / `&>>` stays word data (task #314) ----------
+//
+// bash's `io_number` is digits **immediately** before a `<`/`>` operator byte,
+// so digits glued to `&>` are an ordinary word in bash's grammar too: bash
+// reads `cat 3&>f` as the word `3`, the plain combined operator `&>`, and the
+// operand `f` — and it is the *word split* that files both streams. fdshell
+// never splits a word at an operator byte (`parse/bg_redirect.rs` opens with
+// `strip_prefix(b"&>")`), so the whole token is one argument and nothing
+// opens: the divergence is the split, never the descriptor. The quoting gate
+// is the same gate, so the quote/escape rows below ride it unchanged. Every
+// value is `bash -c` (5.3.9) and this tree's build, measured 2026-12-01 in a
+// scratch dir, one dir per row group with `clean` between rows. External
+// `cat` wording is matched with `contains` on the word — its quoting of `&`
+// and `>` is not ours — so rc, stdout and the created-set stay the primary
+// asserts.
+
+#[test]
+fn an_io_number_glued_to_the_combined_operator_stays_one_word() {
+    let dir = seeded("ionumber_glued");
+    let dir = dir.to_str().unwrap();
+    // The token is one argument of the external command: rc 1, nothing created,
+    // the report names the whole token. bash files `f` / `%v` with its own
+    // `cat: 3: No such file or directory` report.
+    for (script, word) in [
+        ("cat 3&>f", "cat: '3&>f'"),
+        ("cat 3&>>f", "cat: '3&>>f'"),
+        ("cat 3&>%v", "cat: '3&>%v'"),
+    ] {
+        clean(dir);
+        let (out, err, code, files) = run_ls(dir, script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+        assert!(err.contains(word), "{script}: stderr={err:?}");
+        assert!(created(&files).is_empty(), "{script}: bash files the word");
+    }
+    // An `echo` word prints the whole token, and still opens nothing: bash
+    // files `x 3` and `a 3` (its io-number arm never sees the digit).
+    for (script, want) in [
+        ("echo x 3&>f", "x 3&>f\n"),
+        ("echo a 2>&1 3&>f", "a 3&>f\n"),
+    ] {
+        clean(dir);
+        let (out, err, code, files) = run_ls(dir, script);
+        assert_eq!((out.as_str(), code), (want, 0), "{script}: stderr={err:?}");
+        assert!(created(&files).is_empty(), "{script}: bash files it");
+    }
+    // A space in front of the operand splits the words but not the rule: the
+    // token stays word data, so `cat` gets two words and opens nothing, while
+    // bash — reading its operator at the split — files both streams in `f`.
+    clean(dir);
+    let (out, err, code, files) = run_ls(dir, "cat 3&> f");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err:?}");
+    assert!(
+        err.contains("cat: '3&>'") && err.contains("cat: f:"),
+        "stderr={err:?}"
+    );
+    assert!(
+        created(&files).is_empty(),
+        "bash: `f` holds its own cat report"
+    );
+
+    // The quote-mask and escape rows ride the existing gate (bash splits the
+    // word and files `a 3`; `3&">f"` backgrounds at the `&` and runs `>f`, so
+    // bash answers rc 127 `>f: command not found`). `echo a 3"&>f"` — the one
+    // row whose operator bytes are all quoted — is plain **bash parity**.
+    let qdir = scratch("ionumber_quote");
+    let qdir = qdir.to_str().unwrap();
+    for script in [
+        "echo a \"3\"&>f",
+        "echo a 3&\">f\"",
+        "echo a 3&>\"f\"",
+        "echo a 3\"&>f\"",
+        "echo a \\3&>f",
+    ] {
+        assert_word_opens_no_file(qdir, script, "a 3&>f\n");
+    }
+    // The pidvar arm must not fire on a digit-prefixed word, and the pin shows
+    // the word was not eaten: the line prints it, then `tail` prints. bash
+    // rejects the line outright (rc 2, syntax error at the `&`).
+    assert_word_opens_no_file(qdir, "echo a 3&>&p; builtin echo tail", "a 3&>&p\ntail\n");
+
+    // The async spelling: the job record plus the filesystem are the only
+    // observables (LESSONS: "A background-job pin must pin the **job record**,
+    // never the output"), so the row ends with `wait` and asserts rc and the
+    // listing. bash files `f` with its own report at rc 0.
+    let (out, err, code) = run_cwd(dir, "cat 3&>f &\nwait");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err:?}");
+    assert!(err.contains("cat: '3&>f'"), "stderr={err:?}");
+    assert!(
+        created(&listing(dir)).is_empty(),
+        "bash files its own report"
+    );
+
+    // The spaced controls show where the rule stops: with the operator at a real
+    // word start fdshell claims it, and bash's digit is an ordinary argument
+    // there too (its io-number needs the digits adjacent to the operator byte),
+    // so the rows are **bash parity**, byte-for-byte. The last row's body is the
+    // external `cat`'s report.
+    for (script, want, rc, want_body) in [
+        ("echo x 3 &>f", "", 0, "x 3\n"),
+        ("echo x 3 &>>f", "", 0, "x 3\n"),
+        ("cat 3 &>f", "", 1, "cat: 3: No such file or directory\n"),
+    ] {
+        clean(dir);
+        let (out, err, code, files) = run_ls(dir, script);
+        assert_eq!((out.as_str(), code), (want, rc), "{script}: stderr={err:?}");
+        assert_eq!(created(&files), names(&["f"]), "{script}: bash parity");
+        assert_eq!(body(dir, "f"), want_body, "{script}: bash parity");
+    }
+}
+
 // --- the partial-quoting family, task #264 -----------------------------------
 //
 // POSIX XCU 2.9.1: `<redirection> ::= [[io-number] redirection-operator] word`
