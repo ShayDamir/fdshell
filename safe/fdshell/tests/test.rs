@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
 use std::str;
 
@@ -541,6 +542,67 @@ fn test_newer_older_uses_nanoseconds_and_posix_existence() {
         (format!("{} -ef {}", p(&a), p(&a)), 0),
     ] {
         assert_eq!(run(&format!("test {expr}")).2, want, "{expr}");
+    }
+}
+
+/// The owner/credential primaries `-O`, `-G` and `-u`. Every expected status is
+/// what `bash -c "<expr>"` gives for the same expression on this machine (bash
+/// 5.3.9, measured 2026-12-01), so each row is a measurement, not a guess. A
+/// file the test made is owned by the test's own effective ids, so the true rows
+/// hold for any runner; the two `/dev/null` rows need a runner that is not root
+/// (the file is root-owned) — the same precondition
+/// `unsafe/sys/tests/unistd.rs::geteuid_matches_proc_status` states.
+#[test]
+fn owner_group_and_setuid_primaries_match_bash() {
+    let dir = scratch("owner_primaries");
+    let (mine, suid, sgid, missing) = (
+        dir.join("mine"),
+        dir.join("suid"),
+        dir.join("sgid"),
+        dir.join("missing"),
+    );
+    for path in [&mine, &suid, &sgid] {
+        std::fs::write(path, b"x").unwrap();
+    }
+    std::fs::set_permissions(&suid, std::fs::Permissions::from_mode(0o4600)).unwrap();
+    std::fs::set_permissions(&sgid, std::fs::Permissions::from_mode(0o2600)).unwrap();
+    let p = |path: &std::path::Path| path.to_str().unwrap().to_string();
+    for (expr, want) in [
+        (format!("test -O {}", p(&mine)), 0),
+        (format!("test -G {}", p(&mine)), 0),
+        (format!("test -u {}", p(&suid)), 0),
+        (format!("test -u {}", p(&mine)), 1),
+        (format!("test -g {}", p(&sgid)), 0),
+        // Root-owned `/dev/null`: not ours, so both are false.
+        ("test -O /dev/null".to_string(), 1),
+        ("test -G /dev/null".to_string(), 1),
+        // A missing operand and an empty one are false, not usage errors.
+        (format!("test -O {}", p(&missing)), 1),
+        (format!("test -G {}", p(&missing)), 1),
+        (format!("test -u {}", p(&missing)), 1),
+        ("test -O \"\"".to_string(), 1),
+        ("test -G \"\"".to_string(), 1),
+        ("test -u \"\"".to_string(), 1),
+        // The primaries combine like any other primary.
+        (format!("test -O {} -a -G {}", p(&mine), p(&mine)), 0),
+        // The `[ ]` spelling of the same three.
+        (format!("[ -O {} ]", p(&mine)), 0),
+        (format!("[ -G {} ]", p(&mine)), 0),
+        (format!("[ -u {} ]", p(&suid)), 0),
+    ] {
+        assert_eq!(run(&expr).2, want, "{expr}");
+    }
+    // `[ … ] && echo`: the usage error used to stop the cond list, so the `&&`
+    // arm never ran; bash runs it.
+    for (expr, want) in [
+        (format!("[ -O {} ] && echo o-own", p(&mine)), "o-own\n"),
+        (format!("[ -G {} ] && echo g-own", p(&mine)), "g-own\n"),
+        (format!("[ -u {} ] && echo u-suid", p(&suid)), "u-suid\n"),
+    ] {
+        let (out, err, code) = run(&expr);
+        assert_eq!(code, 0, "{expr:?} stderr={err:?}");
+        assert_eq!(err, "", "{expr:?}");
+        assert_eq!(out, want, "{expr:?}");
     }
 }
 

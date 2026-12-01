@@ -1,13 +1,15 @@
 //! String/integer operators of `test` and the operator predicates. File-system
 //! operators live in `filetest.rs`.
 
+// mutants: -C --lib -C --test -C test -- -E 'test(/^child::test::/) | binary(test)'
+
 use builtins::error::BuiltinError;
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
 
-/// Every unary operator: file-system kinds, size, mode bits, tty, permissions,
-/// and the string tests.
+/// Every unary operator: file-system kinds, size, mode bits, owner/group
+/// credentials, tty, permissions, and the string tests.
 pub(super) fn is_unary(op: &[u8]) -> bool {
     matches!(
         op,
@@ -23,8 +25,11 @@ pub(super) fn is_unary(op: &[u8]) -> bool {
             | b"-r"
             | b"-w"
             | b"-x"
+            | b"-u"
             | b"-g"
             | b"-k"
+            | b"-O"
+            | b"-G"
             | b"-t"
             | b"-z"
             | b"-n"

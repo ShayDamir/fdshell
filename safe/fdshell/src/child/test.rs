@@ -1,9 +1,12 @@
+// mutants: -C --lib -C --test -C test -- -E 'test(/^child::test::/) | binary(test)'
+
 //! `test EXPR` / `[ EXPR ]` — bash-compatible expression tests.
 //!
 //! A single string is true when non-empty. File tests take a path or a `%var`
 //! fd variable: kinds, size, size bounds (`-fdsize+N` / `-fdsize-N`,
-//! fdshell-only), mode bits, tty, permissions (`-e -f -d -b -c -p -S -L -s
-//! -g -k -t -r -w -x`) and binary comparisons (`-nt -ot -ef -fdeq -fdne`).
+//! fdshell-only), mode bits, owner/group credentials, tty, permissions
+//! (`-e -f -d -b -c -p -S -L -s -u -g -k -O -G -t -r -w -x`) and binary
+//! comparisons (`-nt -ot -ef -fdeq -fdne`).
 //! String tests `= !=` and `-z -n`. Integer tests `-eq -ne -lt -le -gt -ge`.
 //! Logical operators `-a`, `-o`, `!` and `( )` grouping combine the
 //! primaries (see `expr`). Malformed expressions exit 2.

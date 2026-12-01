@@ -8,8 +8,10 @@ use core::ffi::CStr;
 use builtins::error::BuiltinError;
 use sys::fcntl::{O_DIRECTORY, O_RDONLY};
 use sys::stat::{
-    FileStat, S_IFBLK, S_IFCHR, S_IFDIR, S_IFIFO, S_IFLNK, S_IFREG, S_IFSOCK, S_ISGID, S_ISVTX,
+    FileStat, S_IFBLK, S_IFCHR, S_IFDIR, S_IFIFO, S_IFLNK, S_IFREG, S_IFSOCK, S_ISGID, S_ISUID,
+    S_ISVTX,
 };
+use sys::unistd::{getegid, geteuid};
 use sys::{Origin, ShortCStr, Trace};
 
 use crate::child::Ctx;
@@ -115,10 +117,16 @@ fn ins(state: &mut ShellState, name: &'static CStr, fd: sys::LocalFd) {
     );
 }
 
+/// A `FileStat` literal. A plain `fst()` is *owned by us*: the owner fields
+/// default to the process's own effective credentials, so the `-O`/`-G` false
+/// rows pass a copy with `uid + 1` / `gid + 1`. No hardcoded ids — the suite
+/// must not assume it runs as any particular user or group.
 fn fst(mode: u32, size: u64, mtime: i64, dev: u64, ino: u64) -> FileStat {
     FileStat {
         ino,
         mode,
+        uid: geteuid(),
+        gid: getegid(),
         dev,
         rdev: 0,
         size,
@@ -209,8 +217,8 @@ fn malformed_expressions() {
 #[test]
 fn unary_and_binary_predicates() {
     let unary: &[&[u8]] = &[
-        b"-e", b"-f", b"-d", b"-b", b"-c", b"-p", b"-S", b"-L", b"-s", b"-r", b"-w", b"-x", b"-g",
-        b"-k", b"-t", b"-z", b"-n",
+        b"-e", b"-f", b"-d", b"-b", b"-c", b"-p", b"-S", b"-L", b"-s", b"-r", b"-w", b"-x", b"-u",
+        b"-g", b"-k", b"-O", b"-G", b"-t", b"-z", b"-n",
     ];
     for op in unary {
         assert!(super::ops::is_unary(op), "is_unary({op:?})");
@@ -287,6 +295,17 @@ fn kind_and_mode_ops() {
     assert!(!super::filetest::stat_test(b"-g", Some(&fst(S_IFREG, 0, 0, 1, 1))).unwrap());
     assert!(super::filetest::stat_test(b"-k", Some(&fst(S_IFREG | S_ISVTX, 0, 0, 1, 1))).unwrap());
     assert!(!super::filetest::stat_test(b"-k", Some(&fst(S_IFREG, 0, 0, 1, 1))).unwrap());
+    assert!(super::filetest::stat_test(b"-u", Some(&fst(S_IFREG | S_ISUID, 0, 0, 1, 1))).unwrap());
+    assert!(!super::filetest::stat_test(b"-u", Some(&fst(S_IFREG, 0, 0, 1, 1))).unwrap());
+    // Owner and group: a plain `fst()` is owned by us (its own credentials), so
+    // the `+ 1` copy is the not-ours side of each pair.
+    assert!(super::filetest::stat_test(b"-O", Some(&fst(S_IFREG, 0, 0, 1, 1))).unwrap());
+    assert!(super::filetest::stat_test(b"-G", Some(&fst(S_IFREG, 0, 0, 1, 1))).unwrap());
+    let mut not_ours = fst(S_IFREG, 0, 0, 1, 1);
+    not_ours.uid = not_ours.uid.wrapping_add(1);
+    not_ours.gid = not_ours.gid.wrapping_add(1);
+    assert!(!super::filetest::stat_test(b"-O", Some(&not_ours)).unwrap());
+    assert!(!super::filetest::stat_test(b"-G", Some(&not_ours)).unwrap());
     // A `None` stat is false for every stat-derived op.
     assert!(!super::filetest::stat_test(b"-f", None).unwrap());
     assert!(!super::filetest::stat_test(b"-e", None).unwrap());
@@ -377,9 +396,30 @@ fn file_tests_on_fd_vars() {
         with_refs(&["-f", "%l"], |r, o| eval(r, o, &state)).unwrap(),
         0
     );
+    // The owner primaries ride the shared `stat_operand` fd path: the fd names
+    // our own scratch file, so the fd form answers what the path form does
+    // (fdshell-only shape — bash has no fd variables, so this is a pin of the
+    // shared path's answer, not a bash measurement).
+    assert_eq!(
+        with_refs(&["-O", "%f"], |r, o| eval(r, o, &state)).unwrap(),
+        0
+    );
+    assert_eq!(
+        with_refs(&["-G", "%f"], |r, o| eval(r, o, &state)).unwrap(),
+        0
+    );
+    assert_eq!(
+        with_refs(&["-u", "%f"], |r, o| eval(r, o, &state)).unwrap(),
+        1,
+        "the scratch file has no setuid bit"
+    );
     // An unset variable is not a file.
     assert_eq!(
         with_refs(&["-e", "%missing"], |r, o| eval(r, o, &state)).unwrap(),
+        1
+    );
+    assert_eq!(
+        with_refs(&["-O", "%missing"], |r, o| eval(r, o, &state)).unwrap(),
         1
     );
 }

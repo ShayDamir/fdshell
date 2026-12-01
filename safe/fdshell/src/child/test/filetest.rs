@@ -1,6 +1,7 @@
 //! File-system operators of `test`. Each operand is a path or a `%var` fd:
-//! kinds, size, mode bits (`-e -f -d -b -c -p -S -L -s -g -k`), the terminal
-//! test (`-t`), permissions (`-r -w -x`), and the binary comparisons
+//! kinds, size, mode bits and the owner/group credentials
+//! (`-e -f -d -b -c -p -S -L -s -u -g -k -O -G`), the terminal test (`-t`),
+//! permissions (`-r -w -x`), and the binary comparisons
 //! (`-nt -ot -ef -fdeq -fdne`).
 
 // mutants: -C --lib -C --test -C test -- -E 'test(/^child::test::/) | binary(test)'
@@ -12,13 +13,14 @@ use error_stack::{Report, bail};
 use sys::ShortCStr;
 use sys::stat::{
     FileStat, S_IFBLK, S_IFCHR, S_IFDIR, S_IFIFO, S_IFLNK, S_IFMT, S_IFREG, S_IFSOCK, S_ISGID,
-    S_ISVTX,
+    S_ISUID, S_ISVTX,
 };
+use sys::unistd::{getegid, geteuid};
 
 use super::perm::access_test;
 use super::stat::{binary_op, fd_var, stat_operand};
 
-/// Unary file tests: `-e -f -d -b -c -p -S -L -s -g -k -t -r -w -x`.
+/// Unary file tests: `-e -f -d -b -c -p -S -L -s -u -g -k -O -G -t -r -w -x`.
 pub(super) fn file_test(
     op: &[u8],
     arg: &CStr,
@@ -73,8 +75,13 @@ pub(super) fn stat_test(op: &[u8], st: Option<&FileStat>) -> Result<bool, Report
             b"-S" => Ok(kind(st, S_IFSOCK)),
             b"-L" => Ok(kind(st, S_IFLNK)),
             b"-s" => Ok(st.size > 0),
+            b"-u" => Ok(st.mode & S_ISUID != 0),
             b"-g" => Ok(st.mode & S_ISGID != 0),
             b"-k" => Ok(st.mode & S_ISVTX != 0),
+            // POSIX: `-O`/`-G` compare the file's owner against the process's
+            // *effective* credentials; bash does the same.
+            b"-O" => Ok(st.uid == geteuid()),
+            b"-G" => Ok(st.gid == getegid()),
             _ => bail!(BuiltinError::Never),
         },
     }
