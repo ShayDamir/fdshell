@@ -44,9 +44,9 @@ fn colon_accepts_and_discards_args() {
 
 #[test]
 fn colon_accepts_expanded_arg() {
-    // `:` accepts (and discards) an argument that is a param expansion.
-    // (The `:=` assignment side effect persisting to the next command is a
-    // separate expansion-engine concern, tracked on its own task.)
+    // `:` accepts (and discards) an argument that is a param expansion. A `:-`
+    // word only *supplies* a value; the `:=` arm's write is the one that persists,
+    // pinned by `the_colon_idiom_persists_its_assignment` below.
     let (out, _err, code) = run(": ${x:-unset}; echo done");
     assert_eq!(code, 0);
     assert_eq!(out, "done\n");
@@ -225,6 +225,64 @@ fn the_operator_reading_wins_over_a_name_that_is_not_one() {
     for (script, want) in [
         (r#"ab=hi; printf "[%s]" "${a+b}""#, "[]"),
         (r#"myvar=hi; printf "[%s]" "${my-var}""#, "[var]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+}
+
+/// The `:=` arm writes, and the write survives the command that made it — which
+/// for `:` means it survives a *fork*: `:` is intercepted in the parent, its words
+/// are expanded there, and the value the arm computed is committed to the parent's
+/// state (task #153). Every row is bash 5.3.9's answer, measured on both shells
+/// before pinning. The last row is the control: no arm, no write.
+#[test]
+fn the_colon_idiom_persists_its_assignment() {
+    for (script, want) in [
+        (r#": "${x:=d}"; printf "[%s]" "$x""#, "[d]"),
+        (r#": ${x:=d}; printf "[%s]" "${x-unset}""#, "[d]"),
+        (
+            r#": "${x:=d}"; : "${y:=e}"; printf "[%s][%s]" "$x" "$y""#,
+            "[d][e]",
+        ),
+        (
+            r#": "${x:=d}"; printf "[%s]" "$x"; printf "[%s]" "$x""#,
+            "[d][d]",
+        ),
+        (r#"set -u; : "${x:=d}"; printf "[%s]" "$x""#, "[d]"),
+        (r#"x=hi; :; printf "[%s]" "$x""#, "[hi]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+}
+
+/// Expansion is left to right, so a word *before* the arm sees the name as it was
+/// and the arm's write lands after it — the row bash measures as `[unset] d`. This
+/// is the same command, so no report-back is involved: the write happens in the
+/// parent's own state as the words are expanded.
+#[test]
+fn a_word_before_the_colon_assignment_sees_the_old_value() {
+    let (out, err, code) = run(r#"unset x; echo "[${x-unset}]" "${x:=d}""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(err, "", "bash too");
+    assert_eq!(out, "[unset] d\n");
+}
+
+/// `$_` is the last argument of the command, and `:`'s arguments are the *expanded*
+/// words — so an arm that produces a value puts that value in `$_`, while an arm
+/// that produces nothing leaves `$_` at `:`'s own name. Rows measured on bash 5.3.9.
+#[test]
+fn colon_sets_last_arg_from_the_expanded_word() {
+    for (script, want) in [
+        (r#": ${q:=d}; echo "[$_]""#, "[d]\n"),
+        (r#": ${q:-s}; echo "[$_]""#, "[s]\n"),
+        (r#": ${q:+s}; echo "[$_]""#, "[:]\n"),
+        (r#"x=7; : ${q:+s}; echo "[$_]""#, "[:]\n"),
     ] {
         let (out, err, code) = run(script);
         assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
