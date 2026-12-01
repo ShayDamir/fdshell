@@ -267,3 +267,37 @@ fn invalid_delimiter_gates_operator_bytes_on_the_quote_mask() {
         );
     }
 }
+
+// The process-substitution exemption (task #19): an unquoted `<`/`>` whose next
+// byte is an unquoted `(` is DATA — the substitution pass renders its path — so
+// the operator arm stops at it, the same exemption `parse/redirect/attached.rs`
+// states for the attached form. Only the adjacent pair counts: a quoted `(`
+// breaks it and the operator arm reaches the word again, and a quoted operator
+// byte is word data by the pre-existing gate.
+#[test]
+fn a_process_substitution_word_is_not_an_operator_word() {
+    let u = MaskBit::Unquoted;
+    let q = MaskBit::Quoted;
+    for (word, mask, want) in [
+        (
+            b"<(echo hi)".as_slice(),
+            &[u, u, u, u, u, u, u, u, u, u][..],
+            false,
+        ),
+        (b">(cat)", &[u, u, u, u, u, u], false),
+        (b">x", &[u, u], true),
+        (b">(x", &[u, q, u], true),
+        (b"<(x", &[q, u, u], false),
+        (b"&x", &[u, u], true),
+        (b"%x", &[u, u], true),
+    ] {
+        let word = ShortCStr::from_vec(word.to_vec()).unwrap();
+        assert_eq!(
+            invalid_delimiter(&word, mask, false),
+            want,
+            "word={:?} mask={:?}",
+            word,
+            mask
+        );
+    }
+}

@@ -272,3 +272,29 @@ fn a_non_numeric_dup_word_is_a_file_word_only_without_an_io_number() {
         assert!(attached_of(line).is_none(), "line={line:?}");
     }
 }
+
+// The process-substitution gate (task #19): an operator byte followed by an
+// unquoted `(` is not an operator at all — the region is one ordinary word, and
+// the substitution pass renders its path. Both directions, and the fd-prefixed
+// spelling, which bash keeps as word data too (`echo hi 2>(cat)` is
+// `hi /dev/fd/63`).
+#[test]
+fn an_unquoted_paren_after_the_operator_byte_is_not_an_operator() {
+    for line in [
+        b"cat <(echo hi)".as_slice(),
+        b"cat >(cat)",
+        b"cat 2>(cat)",
+        b"cat 2<(cat)",
+    ] {
+        assert!(attached_of(line).is_none(), "line={line:?} is word data");
+    }
+}
+
+// A *quoted* `(` does not open a region: the operator stays an operator and the
+// quoted bytes are its target word, so the file `(cat)` is what opens (the mask
+// bit of the `(` is the gate's input, task #19).
+#[test]
+fn a_quoted_paren_after_the_operator_byte_keeps_the_operator() {
+    assert_path(b"cat >\"(cat)\"", 1);
+    assert_path(b"cat >\"(cat)\" 2>&1", 1);
+}

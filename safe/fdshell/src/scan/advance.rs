@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C procsub -- -E 'test(/^scan::/) | binary(procsub)'
+
 use super::ScanState;
 use crate::bytes::SQUOTE;
 
@@ -63,6 +65,13 @@ impl ScanState {
             } else {
                 i + 1
             }
+        } else if bare && matches!(b, b'<' | b'>') && line.get(i + 1) == Some(&b'(') {
+            // `<( … )` / `>( … )`: the pair is consumed together, like `$(`, so
+            // every byte scanner riding this state treats the region as one
+            // unit — its `;`, `|`, `&&`, newline and `)` are data (task #19).
+            self.paren_depth = self.paren_depth.saturating_add(1);
+            self.word_active = true;
+            i + 2
         } else if bare && b == b'(' && self.paren_depth == 0 && line.get(i + 1) == Some(&b'(') {
             // `((…))` arithmetic command: consumed together, like `$(`.
             self.paren_depth = 1;
@@ -100,3 +109,6 @@ impl ScanState {
 pub(super) fn is_word_break(b: u8) -> bool {
     b.is_ascii_whitespace() || matches!(b, b';' | b'|' | b'&' | b'<' | b'>')
 }
+
+#[cfg(test)]
+mod tests;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -C --test -C backslash -C --test -C cond_blocks -- -E 'test(/^parse::/) | binary(loops) | binary(backslash) | binary(cond_blocks)'
+// mutants: -C --lib -C --test -C loops -C --test -C backslash -C --test -C cond_blocks -C --test -C procsub -- -E 'test(/^parse::/) | binary(loops) | binary(backslash) | binary(cond_blocks) | binary(procsub)'
 
 mod keyword;
 mod sep;
@@ -71,6 +71,14 @@ impl State {
                     self.word_start();
                     self.read_escape(bytes)?;
                 }
+            }
+            // `<(` / `>(`: the pair is one unit — the region it opens is the
+            // word, and the substitution pass performs it (task #19). Both
+            // bytes are unquoted and adjacent here; `\<(` is the escape pair's
+            // and `"<(` the quote's, so neither reaches this arm.
+            b'<' | b'>' if bytes.peek() == Some(&b'(') => {
+                self.word_start();
+                self.read_proc_subst(bytes, line, b)?;
             }
             // A metacharacter ends a **keyword word** (task #396): the one
             // word-break set, applied only to the reserved list so every other

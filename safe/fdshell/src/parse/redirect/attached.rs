@@ -1,7 +1,7 @@
 //! The attached redirect form: the operator's target sits inside the same
 //! token (`>file`, `2>&1`, `>|file`, `3<%var`).
 
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+// mutants: -C --lib -C --test -C redirect -C --test -C procsub -- -E 'test(/^parse::/) | binary(redirect) | binary(procsub)'
 
 mod path_redirect;
 
@@ -42,6 +42,14 @@ impl Token {
         let Some(prefix) = s.get(..op_pos) else {
             return Ok(None);
         };
+        // The process-substitution gate: an operator byte followed by an
+        // **unquoted** `(` is not an operator at all — the region is one
+        // ordinary word, and the substitution pass renders its path (task #19).
+        // A *quoted* `(` ends the operator the way every other quoted byte
+        // does, so `>"(cat)"` still opens the file `(cat)`.
+        if bytes.get(op_pos + 1) == Some(&b'(') && !crate::mask::quoted_at(mask, op_pos + 1) {
+            return Ok(None);
+        }
         // A `<` whose next byte is another `<` is the here-doc/here-string
         // operator, never a path redirect: the path operand of `3<<T` is not `<T`
         // (the operator's own second byte). A `<<`-shaped token the here-doc

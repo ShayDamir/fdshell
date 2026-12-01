@@ -2,6 +2,8 @@
 //! read (`<<-` tab stripping, a quoted (literal) delimiter) and the descriptor
 //! its body goes to (`N<<word`).
 
+// mutants: -C --lib -C --test -C heredoc -C --test -C herestring -C --test -C redirect -C --test -C procsub -- -E 'test(/^scan::heredoc::/) | test(/^parse::/) | binary(heredoc) | binary(herestring) | binary(redirect) | binary(procsub)'
+
 use crate::bytes::fold::fold_quotes;
 use crate::mask::MaskBit;
 use crate::mask::quoted_at;
@@ -146,10 +148,23 @@ pub(crate) fn invalid_delimiter(
 /// text starts with `\`, so no arm fires.
 pub(crate) fn operator_word(word: &ShortCStr, mask: &[MaskBit]) -> bool {
     !quoted_at(mask, 0)
+        && !opens_proc_subst(word, mask)
         && (word.starts_with(b"<")
             || word.starts_with(b">")
             || word.starts_with(b"&")
             || word.starts_with(b"%"))
+}
+
+/// The process substitution's pair: an unquoted `<`/`>` whose next byte is an
+/// unquoted `(`. Such a word is **data** — the substitution pass renders its
+/// path — so the operator rule does not reach it, the same exemption
+/// `parse/redirect/attached.rs` states for the attached form (task #19). Only
+/// the adjacent pair counts: bash refuses `>>(`, `>&(`, `<&(` and `<>(`, and
+/// fdshell keeps those as operators (task #687).
+fn opens_proc_subst(word: &ShortCStr, mask: &[MaskBit]) -> bool {
+    matches!(word.get_byte(0), Some(b'<') | Some(b'>'))
+        && word.get_byte(1) == Some(b'(')
+        && !quoted_at(mask, 1)
 }
 
 /// `span` without its leading tabs — the form a `<<-` delimiter line is
