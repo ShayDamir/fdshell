@@ -4,7 +4,10 @@
 //! gives every run it launches its own process group — a single command, every stage of a
 //! pipeline, a backgrounded job, and the command of a command substitution. Non-interactive
 //! runs stay exactly as they were (no job control), which is what every `-c` row of
-//! `tests/jobs.rs` pins.
+//! `tests/jobs.rs` pins. The shell's own startup step — the group it takes and the
+//! `SIGTTOU` disposition it takes with it — is a row here too, and so is `^Z` during a
+//! foreground job: the stop report at the prompt, and the terminal coming back in time to
+//! serve the next line.
 //!
 //! Each shape was measured against bash 5.3.9 in this same pty shape before pinning, in the
 //! same order the rows run. Where the models part — a command substitution, which bash
@@ -28,6 +31,7 @@ use std::io::{Read, Write};
 use std::os::unix::io::AsRawFd;
 use std::process::{Child, Command, Stdio};
 use std::str;
+use std::time::{Duration, Instant};
 use sys::poll::{POLLIN, PollFd, poll};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
@@ -135,19 +139,20 @@ fn shell_pid(out: &str) -> i64 {
         .unwrap()
 }
 
-/// The group a job owns is named by the job's **first** process: the reported process itself
-/// when it is the shell's direct child (bash's shape, and fdshell's for a foreground
-/// command), or its parent when the shell forked a subshell first (fdshell's shape for a
-/// backgrounded job). Both are pinned here; the group is never the shell's own.
+/// The group a backgrounded job owns is named by the job's **first** process — the async
+/// subshell the shell forks — so it is neither the shell's group nor this process's own. The
+/// subshell is the row's parent only while it lives: it may finish first, and then `/proc`
+/// names the reaper as the parent, so the row pins the two groups the process does **not**
+/// belong to (the single-command row pins the `pid == pgid` shape directly).
 fn assert_owns_a_group(line: &(i64, i64, i64), shell: i64) {
-    let (pid, ppid, pgid) = *line;
+    let (pid, _, pgid) = *line;
     assert_ne!(
         pid, shell,
         "the report is about a process of its own: {line:?}"
     );
-    assert!(
-        pgid == pid || pgid == ppid,
-        "the group is named by the job's first process: {line:?}"
+    assert_ne!(
+        pgid, pid,
+        "the group is named by the job's first process, not this one: {line:?}"
     );
     assert_ne!(
         pgid, shell,
@@ -266,5 +271,115 @@ fn a_pipeline_inside_a_substitution_owns_its_group() {
     assert_ne!(
         pgid, shell,
         "the group belongs to the job, not the shell: {lines:?}"
+    );
+}
+
+/// The startup step is the shell's own: it takes a group of its own and with it bash's
+/// `SIGTTOU` disposition, because every later hand-over ends with a reclaim made from a group
+/// that no longer holds the terminal (`job_control.rs`). The disposition is what the row reads,
+/// and it is the half the harness can see: the group the shell takes is its pid's, which is
+/// also what the pty gives it, while `SigIgn` only carries `SIGTTOU` because the shell asked.
+/// Measured against bash 5.3.9, whose `SigIgn` carries `SIGTSTP`, `SIGTTIN` and `SIGTTOU`
+/// (README records that fdshell takes only the one its reclaim needs).
+#[test]
+fn the_shell_starts_by_ignoring_sigttou() {
+    let out = run_tty("cat /proc/$$/status\nexit\n");
+    let row = out
+        .lines()
+        .find(|line| line.starts_with("SigIgn:"))
+        .unwrap_or_else(|| panic!("no SigIgn row in {out:?}"));
+    let mask = u64::from_str_radix(row.split_whitespace().last().unwrap(), 16).unwrap();
+    assert_ne!(
+        mask & (1 << (sys::signalfd::SIGTTOU - 1)),
+        0,
+        "`SIGTTOU` is ignored, as the startup step asks: {row}"
+    );
+}
+
+/// Drain the stream for up to `ms`, so a running job reaches its hand-over before the row's
+/// next keystroke: the bounded settle the harness allows (`SETTLE`).
+fn settle(child: &mut Child, observed: &mut Vec<u8>, ms: u64) {
+    let until = Instant::now() + Duration::from_millis(ms);
+    while Instant::now() < until {
+        poll_into(child, observed);
+    }
+}
+
+/// How often `token` sits in `stream`.
+fn occurrences(stream: &str, token: &str) -> usize {
+    if token.is_empty() {
+        return 0;
+    }
+    (0..=(stream.len() - token.len()))
+        .filter(|start| &stream[*start..*start + token.len()] == token)
+        .count()
+}
+
+/// Wait, bounded and poll-guarded, until `token` has landed `times` times — the row's event
+/// (LESSONS: a pty row's events are bounded, and the pty's echo of a typed line counts once).
+fn wait_for(child: &mut Child, observed: &mut Vec<u8>, token: &str, times: usize) {
+    let until = Instant::now() + Duration::from_secs(4);
+    while occurrences(&lossy(observed), token) < times {
+        if Instant::now() > until {
+            panic!("`{token}` never landed {times} times: {}", lossy(observed));
+        }
+        poll_into(child, observed);
+    }
+}
+
+/// Type `text` to the shell — `\u{1a}` is `^Z`, which the line discipline answers with
+/// `SIGTSTP` to the terminal's foreground group, i.e. to the job the terminal was handed to.
+fn type_into(child: &mut Child, text: &str) {
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    child.stdin.as_mut().unwrap().flush().unwrap();
+}
+
+/// The stream read so far.
+fn lossy(observed: &[u8]) -> String {
+    String::from_utf8_lossy(observed).to_string()
+}
+
+/// `^Z` during a foreground job (measured against bash 5.3.9, plan §2): the job stops, the
+/// shell reports it at the prompt — the report line the `jobs` renderer pins, with the marker
+/// the newest launch carries — and the terminal comes back, so the shell serves the next line.
+/// A row that cannot hand the terminal over cannot report, and a shell that cannot reclaim it
+/// never serves that next line.
+#[test]
+fn a_stop_at_the_prompt_is_reported_and_the_terminal_comes_back() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "echo ping-one\n");
+    wait_for(&mut child, &mut observed, "ping-one", 2);
+    type_into(&mut child, "sleep 30\n");
+    settle(&mut child, &mut observed, 500);
+    type_into(&mut child, "\u{1a}");
+    wait_for(&mut child, &mut observed, "] + Stopped sleep 30", 1);
+    type_into(&mut child, "echo ping-two\n");
+    wait_for(&mut child, &mut observed, "ping-two", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert_eq!(
+        occurrences(&stream, "] + Stopped sleep 30"),
+        1,
+        "one stop, one report: {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "ping-two"),
+        "the shell served the line after the stop: {stream}"
     );
 }
