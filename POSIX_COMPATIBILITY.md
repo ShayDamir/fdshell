@@ -237,6 +237,17 @@ echo hi >file       # both: write `hi` to `file`
 
 Write a space (or a quote) between a word and an operator that follows it.
 
+The **process substitution's pair** is the one byte pair that never becomes an
+operator: an unquoted `<`/`>` immediately followed by an unquoted `(` opens a
+region, and the region is one ordinary word — the substitution pass renders its
+`/dev/fd/<n>` path (README "Process substitution"). So `cat <(echo hi)` is `cat`
+plus one word (bash prints `hi`), and `echo hi 2>(cat)` stays a word: the pair
+wins over the fd-number reading of `2>` (bash agrees). A quote or an escape inside
+the pair ends the operator the way every quoted byte does, so `> "(cat)"` writes
+the file `(cat)`. Bash rejects the *other* two-byte operators when `(` follows
+them — `>>(`, `>&(`, `<&(`, `<>(` are syntax errors there; fdshell reads them as
+operators today (task #687).
+
 A **keyword block's closing keyword** is the one place the glue is read the way
 bash reads it: a closer glued to a redirection operator is recognized as the
 closer, and the operator redirects the whole block — `while :; do :; done>f`,
@@ -486,6 +497,13 @@ The `<<<` form's remaining differences from bash:
   (`{ cat; } 3<<<x` is a parse error); owning tasks: #187/#191.
 
 ## A `/dev/fd/N` target is opened, not duplicated
+
+The **generated** spelling is the same rule: a process substitution renders exactly
+this canonical `/dev/fd/<digits>` text, so a target written as a region —
+`cat < <(echo hi)`, `printf '[%s]\n' < <(echo hi)` — is opened, never duplicated,
+and the descriptor the path names belongs to the command that produced it, so the
+next command's read of the same text fails (README "Process substitution",
+task #19).
 
 `> /dev/fd/3` (and `/proc/self/fd/3`) opens the file descriptor 3 points at,
 with the operator's flags, **as the redirection runs** — so it sees the fd state

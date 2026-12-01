@@ -1436,6 +1436,61 @@ if x=$(false); then :; fi          # the status is 1: `&&`, `||` and `set -e` se
 A statement whose own command (or builtin) runs takes *that* command's status
 instead: `f(){ local x=$(false); }; f` leaves 0, as bash does.
 
+### Process substitution
+
+`<(cmd)` and `>(cmd)` run `cmd` **asynchronously** in a forked child and replace
+the region with the **path** of one end of an anonymous pipe, in bash's spelling
+`/dev/fd/<n>`:
+
+```shell
+cat <(echo hi)          # hi — the body's output arrives through a pipe
+cat <(echo a) <(echo b) # a, b — the region is one word per argument
+cat <(echo hi) > >(cat) # hi — both directions on one command
+echo a<(echo hi)b       # one word: `a/dev/fd/<n>b`
+```
+
+The region is **one word**, at every level, exactly as [`$( … )`](#command-substitution)
+is: the tokenizer keeps it whole and so does every byte scanner that rides the
+scan state, so a `;`, `|`, `&&`, newline or `)` inside the region is body text.
+The pair is two adjacent **unquoted** bytes, at a word start *or* glued inside a
+word, and it wins over the operator rules: `cat <(echo hi)` is `cat` plus one
+word, and `echo hi 2>(cat)` is a word, not a redirect to fd 2 — both as bash
+renders them. A quote or an escape inside the pair ends the operator the way every
+quoted byte does, so `> "(cat)"` writes the file `(cat)` and `echo '<(x)'` prints
+the word ([POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md) "Operators are
+recognized at word starts"). Bash rejects the *other* two-byte operators followed
+by `(` (`>>(`, `>&(`, `<&(`, `<>(`); fdshell still reads them as operators.
+
+The shell **never waits** for the body — that is the whole point:
+`cat <(sleep 0.3; echo hi)` reads as soon as the data lands, and
+`wc -l > >(cat)` would deadlock if the shell waited. The body's status is
+discarded (`cat <(exit 7); echo status=$?` is `status=0`, as bash's is) and the
+body is not a job. The body's child closes the pipe end it does **not** use, so
+the reader sees EOF, and sees only its own stdios plus the fd the pipe became.
+
+The descriptor lives as long as the command that used the path and dies with it,
+so the text survives and the read fails:
+`x=<(echo hi); echo "x=$x"; cat "$x"` prints the path and reports
+`No such file or directory` — bash's answers, in shape. In a forked child the
+path names the export `dup` that survives the `exec()`; in the shell itself — the
+surfaces that expand a word without forking first (`:`, `cd`, `eval`, `source`,
+`read`, `set`, an assignment, `case`) — it names the shell's own `CLOEXEC`
+descriptor, kept until the command's boundary closes it. Four measured
+consequences, the first three divergences from bash 5.3.9:
+
+- `exec cat <(echo hi)` fails: the `exec()` closed the pipe end, since fdshell
+  hands fds over to an `exec`ed command through the socket. bash answers `hi`.
+- bash sets `$!` to the body's pid; fdshell leaves `$!` untouched and lists no
+  body in `jobs` (a jobs-table entry would change `wait`).
+- the fd the path names is in the **low, script-nameable range** (bash's start at
+  63), so a redirection of the *same* command can name the same number — and
+  fdshell's own bookkeeping owns fd 5 (the last-argument report channel,
+  clobberable long before this feature: `echo hi 5>z` already fails), where
+  `cat <(echo hi) 5>z` fails and bash answers `hi`.
+- the number itself is not stable enough to pin: `cat <(ls /proc/self/fd)` lists
+  fdshell's own internal descriptors next to 0, 1, 2, so the *shape*
+  `/dev/fd/<digits>` and the data read through it are the testable facts.
+
 ### Word splitting and pathname expansion
 
 The result of an expansion is split into words on the `IFS` bytes (space, tab

@@ -13386,3 +13386,75 @@ Pins: `safe/fdshell/src/state/report/tests.rs`,
 (`the_colon_idiom_persists_its_assignment`,
 `colon_sets_last_arg_from_the_expanded_word`),
 `safe/fdshell/tests/unset_expand.rs::colon_assign_stores_the_expanded_scalar`.
+
+## The `<(`/`>(` region is one unit for the tokenizer *and* for every ScanState scanner (task #19)
+
+A process substitution is recognized at two layers and both have to agree: the
+tokenizer's `parse/token_subst.rs::read_proc_subst` keeps the region as one word,
+and `scan/advance.rs` consumes the trigger pair **together** — the pair raises
+`paren_depth`, which is the region marker every scanner riding `ScanState` reads
+(`cond/boundary*`, `scan/last_op`, `scan/heredoc/*`, `parse/semi/semisemi`,
+`brace/block`, `repl/trailing`). Miss the scanner arm and the region is one word
+only for the tokenizer: a `;`, `|`, `&&` or newline inside the body splits the
+cond list, and the closing `)` is a word break. This is the
+`$( )`-family rule restated for the angle pair: the arm is killable only from a
+direct depth/`word_active` pin, and the two negatives are part of it — a quote
+before the pair leaves both bytes ordinary data, and a backslash shields the
+trigger byte, so `\>(` never opens a region. The word-start operator rules read the
+pair too: `parse/redirect/attached.rs`'s gate stops the attached operator when the
+byte after `>`/`<` is an **unquoted** `(`, and `scan/heredoc/op.rs::operator_word`
+refuses such a word as an operand — a *quoted* `(` ends the operator the normal
+way and the file `(cat)` is what opens.
+
+Pins: `safe/fdshell/src/scan/advance/tests.rs`
+(`advance_read_paren_pair_advances_two`, `advance_write_paren_pair_advances_two`,
+`advance_region_depth_survives_inner_separators_and_closes`,
+`advance_nested_paren_nests_the_depth`,
+`advance_quoted_angle_before_paren_is_data`,
+`advance_escaped_angle_is_not_the_pair`), `safe/fdshell/src/parse/token_subst/tests.rs`,
+`safe/fdshell/src/parse/redirect/attached/tests.rs`,
+`safe/fdshell/src/scan/heredoc/op/tests.rs::a_process_substitution_word_is_not_an_operator_word`,
+`safe/fdshell/src/substitute/surface/tests.rs::the_paren_pair_is_a_trigger_on_both_surfaces`.
+
+## A process substitution's descriptor is owned by the process that performs it, and dies with the command (task #19)
+
+The path the region expands to names the pipe end in the process that **ran** the
+substitution, so the number follows the export-dup rule
+(LESSONS: "An export dup is only ever created in a forked child"): in a forked
+child the path names the `dup` that survives the `exec()`; in the shell itself —
+the surfaces that expand a word without forking first — no `dup` qualifies, so the
+path names the shell's own `CLOEXEC` descriptor and `state/procsub.rs` keeps it
+open until the command's boundary closes it. That boundary is the one that restores
+the redirect scope (LESSONS: "The redirect scope restores in reverse apply order,
+on every exit path"): the pipes are per-command resources exactly like
+redirections. bash's `x=<(echo hi); cat "$x"` — the text survives, the read fails —
+is the proof of the rule, and it is why `exec cat <(echo hi)` diverges in fdshell:
+the `exec()` closes a `CLOEXEC` end, so the path arrives in a process that no longer
+owns the descriptor.
+
+Pins: `safe/fdshell/src/state/procsub/tests.rs`,
+`safe/fdshell/src/substitute/proc_subst/tests.rs`
+(`the_read_direction_expands_to_a_path_that_reads_back`,
+`in_a_forked_child_the_path_names_the_export_dup`),
+`safe/fdshell/tests/procsub.rs`
+(`an_assignment_keeps_the_text_not_the_descriptor`,
+`exec_diverges_because_the_pipe_end_is_cloexec`,
+`parent_side_pipes_close_at_the_command_boundary`).
+
+## The body's child must close the pipe end it does not use, or EOF never arrives (task #19)
+
+The body runs in a forked child the shell never waits for — `wc -l > >(cat)`
+deadlocks if it does, and `cat <(sleep 1; …)` serializes — so nothing collects its
+status and the pipe is the only channel. The child wires its own end onto its
+stdout (`<(`) or its stdin (`>(`) with the fork-window idiom and **closes the other
+end**: while a writer is open, the reader's `read` never returns, so a body that
+keeps both ends produces a command that hangs instead of an output that ends. Both
+ends the parent created are therefore dropped in the child (they are `CLOEXEC`, and
+closing them is what delivers EOF and the flush), and the child's own fd list stays
+exactly the shell's — which is the pin, since no fd number is pinnable.
+
+Pins: `safe/fdshell/tests/procsub.rs`
+(`the_body_child_holds_no_extra_descriptor`,
+`the_body_runs_async_and_the_reader_waits_for_data`,
+`the_body_status_never_reaches_the_shell`),
+`safe/fdshell/src/substitute/proc_subst/tests.rs::the_read_direction_expands_to_a_path_that_reads_back`.
