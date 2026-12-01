@@ -749,3 +749,84 @@ fn an_assignment_arm_is_visible_to_a_trap() {
     assert_eq!(err, "", "bash too");
     assert_eq!(out, "zmain-sees-[z]\ntrap-sees-[z]\n");
 }
+/// The controlled-env `run`: the rows passed in are the child's whole
+/// environment plus the harness `PATH` (fdshell resolves a bare `echo`/
+/// `printf` through it), so an "unset" row is provable and not harness luck
+/// (the `tests/envvars.rs` shape). Every expectation is what bash 5.3.9 gives
+/// on this box for the same rows (measured 2026-12-01).
+fn run_env(rows: &[(&str, &str)], script: &str) -> (String, String, i32) {
+    let mut cmd = Command::new(BIN);
+    cmd.env_clear()
+        .args(["-c", script])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".to_string());
+    cmd.env("PATH", path);
+    for (key, value) in rows {
+        cmd.env(key, value);
+    }
+    let output = cmd.output().unwrap();
+    (
+        str::from_utf8(&output.stdout).unwrap().to_string(),
+        str::from_utf8(&output.stderr).unwrap().to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
+/// `-v` answers whether the (expanded) operand names a set name. A
+/// set-but-empty name counts as set; the operand is an ordinary expanded
+/// word, so the expanding row is true and the quoted literal `$X` row is
+/// false; bash keeps `-v` a pure test under `set -u` (no nounset error).
+/// Rows whose answers depend on an unset name run through `run_env`.
+#[test]
+fn var_test_answers_whether_a_name_is_set() {
+    for (script, want) in [
+        (
+            "FD663VAR=x; [ -v FD663VAR ] && echo answered; echo rc=$?",
+            "answered\nrc=0\n",
+        ),
+        ("fd663e=; test -v fd663e; echo rc=$?", "rc=0\n"),
+        (
+            "fd663e=v; unset fd663e; test -v fd663e; echo rc=$?",
+            "rc=1\n",
+        ),
+        ("X=FD663FOO; FD663FOO=bar; test -v $X; echo rc=$?", "rc=0\n"),
+        ("X=FD663FOO; test -v '$X'; echo rc=$?", "rc=1\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), err.as_str(), code),
+            (want, "", 0),
+            "{script:?}"
+        );
+    }
+    for (rows, script, want) in [
+        (
+            &[][..],
+            "[ -v FD663NOPE ] && echo yes; echo rc=$?",
+            "rc=1\n",
+        ),
+        (
+            &[("FD663E", "y")][..],
+            "test -v FD663E; echo rc=$?",
+            "rc=0\n",
+        ),
+        (
+            &[("FD663E", "y")][..],
+            "test -v FD663MISS; echo rc=$?",
+            "rc=1\n",
+        ),
+        (
+            &[("FD663E", "y")][..],
+            "set -u; test -v FD663MISS; echo rc=$?",
+            "rc=1\n",
+        ),
+    ] {
+        let (out, err, code) = run_env(rows, script);
+        assert_eq!(
+            (out.as_str(), err.as_str(), code),
+            (want, "", 0),
+            "{script:?}"
+        );
+    }
+}

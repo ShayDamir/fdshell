@@ -12,7 +12,7 @@ use sys::stat::{
     S_ISVTX,
 };
 use sys::unistd::{getegid, geteuid};
-use sys::{Origin, ShortCStr, Trace};
+use sys::{ImportedStr, Origin, ShortCStr, Trace};
 
 use crate::child::Ctx;
 use crate::state::{FdVar, ShellState};
@@ -181,6 +181,34 @@ fn string_empty_tests() {
     assert_eq!(run(&["-z", "x"], &state).unwrap(), 1);
     assert_eq!(run(&["-n", ""], &state).unwrap(), 1);
     assert_eq!(run(&["-n", "x"], &state).unwrap(), 0);
+}
+
+/// `-v` rows set their own names, and `environ` is cleared first so an
+/// "unset" name is provable (`ShellState::new()` seeds it from the harness —
+/// LESSONS: "Grep for literal-printing tests is not enough").
+#[test]
+fn var_test_reads_the_variable_store() {
+    let mut state = ShellState::new();
+    state.environ = Vec::new();
+    state
+        .strings
+        .insert(ShortCStr::from(c"fd663set"), imported(c"v"));
+    assert_eq!(run(&["-v", "fd663set"], &state).unwrap(), 0);
+    // bash 5.3.9 on this box, measured 2026-12-01: a set-but-empty name is set.
+    state
+        .strings
+        .insert(ShortCStr::from(c"fd663empty"), imported(c""));
+    assert_eq!(run(&["-v", "fd663empty"], &state).unwrap(), 0);
+    // The same name after removal is false, not an error (bash rc 1).
+    state.strings.remove(&ShortCStr::from(c"fd663set"));
+    assert_eq!(run(&["-v", "fd663set"], &state).unwrap(), 1);
+    // The literal `$X` row of the operand-expanding shape: the key is the
+    // substituted bytes, and this one names nothing (bash rc 1).
+    assert_eq!(run(&["-v", "$X"], &state).unwrap(), 1);
+}
+
+fn imported(value: &'static CStr) -> ImportedStr {
+    ImportedStr::shell(value.into())
 }
 
 #[test]

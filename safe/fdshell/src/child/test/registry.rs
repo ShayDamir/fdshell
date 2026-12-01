@@ -15,7 +15,7 @@ use core::ffi::CStr;
 use error_stack::Report;
 use sys::ShortCStr;
 
-use super::{filetest, ops, perm};
+use super::{filetest, ops, perm, vartest};
 
 type UnaryMechanism =
     fn(&[u8], &CStr, Option<&ShortCStr>, &ShellState) -> Result<bool, Report<BuiltinError>>;
@@ -71,6 +71,7 @@ pub(super) static UNARY: &[UnaryRow] = &[
     unary_row(b"-x", perm::access_test),
     unary_row(b"-z", ops::string_row),
     unary_row(b"-n", ops::string_row),
+    unary_row(b"-v", vartest::var_test),
 ];
 
 /// Every binary operator: file comparisons, string equality, integer
