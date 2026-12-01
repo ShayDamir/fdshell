@@ -367,6 +367,16 @@ fn unknown_ops_are_never() {
             .current_context(),
         BuiltinError::Never
     ));
+    // The registry never routes a non-string, non-integer op to
+    // `string_or_int_test`, so its usage bail is only reachable from a direct
+    // call — and it is what pins `is_int_op`: a mutant answering `true` turns
+    // the `TestUsage` bail into a bogus `TestNonInteger` on these operands.
+    assert!(matches!(
+        super::ops::string_or_int_test(c"a", b"-nt", c"b")
+            .unwrap_err()
+            .current_context(),
+        BuiltinError::TestUsage
+    ));
 }
 
 #[test]
