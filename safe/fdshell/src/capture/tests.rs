@@ -71,7 +71,7 @@ fn test_captures_exists() {
         set_at: pos(),
     }];
 
-    let result = do_captures(receiver, self_pid(), captures, &state);
+    let result = do_captures(receiver, self_pid(), captures, &mut state);
     match result {
         Err(e) if matches!(*e.current_context(), CaptureError::Exists) => {}
         _other => panic!("expected Exists"),
@@ -107,7 +107,7 @@ fn test_captures_success() {
         set_at: pos(),
     }];
 
-    let result = do_captures(receiver, self_pid(), captures, &ShellState::new());
+    let result = do_captures(receiver, self_pid(), captures, &mut ShellState::new());
     assert!(result.is_ok());
     let captured = result.unwrap();
     assert_eq!(captured.len(), 1);
@@ -138,7 +138,7 @@ fn test_captures_skips_last_arg_tag() {
         set_at: pos(),
     }];
 
-    let result = do_captures(receiver, self_pid(), captures, &ShellState::new());
+    let result = do_captures(receiver, self_pid(), captures, &mut ShellState::new());
     let captured = result.expect("captures should succeed past the $_ tag");
     assert_eq!(captured.len(), 1);
     assert_eq!(captured[0].var.as_bytes().expect("as_bytes"), b"OUT");
@@ -164,7 +164,7 @@ fn test_captures_incomplete_zero() {
         set_at: pos(),
     }];
 
-    let result = do_captures(receiver, self_pid(), captures, &ShellState::new());
+    let result = do_captures(receiver, self_pid(), captures, &mut ShellState::new());
     match result {
         Err(e)
             if matches!(
@@ -219,7 +219,7 @@ fn test_captures_incomplete_partial() {
         },
     ];
 
-    let result = do_captures(receiver, self_pid(), captures, &ShellState::new());
+    let result = do_captures(receiver, self_pid(), captures, &mut ShellState::new());
     match result {
         Err(e)
             if matches!(
@@ -259,8 +259,8 @@ fn test_bounded_capture_collects_up_to_cap() {
         cap: Some(2),
         set_at: pos(),
     }];
-    let captured =
-        do_captures(receiver, self_pid(), captures, &ShellState::new()).expect("bounded capture");
+    let captured = do_captures(receiver, self_pid(), captures, &mut ShellState::new())
+        .expect("bounded capture");
     assert_eq!(captured.len(), 1);
     match &captured[0].value {
         CapturedValue::Array(entries) => assert_eq!(entries.len(), 2),
@@ -292,7 +292,7 @@ fn test_bounded_capture_fewer_than_cap_is_ok() {
         cap: Some(3),
         set_at: pos(),
     }];
-    let captured = do_captures(receiver, self_pid(), captures, &ShellState::new())
+    let captured = do_captures(receiver, self_pid(), captures, &mut ShellState::new())
         .expect("bounded capture under cap");
     match &captured[0].value {
         CapturedValue::Array(entries) => assert_eq!(entries.len(), 1),
@@ -338,7 +338,7 @@ fn test_bounded_capture_respects_existing_array_length() {
         cap: Some(3),
         set_at: pos(),
     }];
-    let captured = do_captures(receiver, self_pid(), captures, &state)
+    let captured = do_captures(receiver, self_pid(), captures, &mut state)
         .expect("bounded capture with existing array");
     match &captured[0].value {
         CapturedValue::Array(entries) => assert_eq!(entries.len(), 2),
@@ -393,7 +393,7 @@ fn test_bounded_capture_full_array_closes_all() {
         set_at: pos(),
     }];
     let captured =
-        do_captures(receiver, self_pid(), captures, &state).expect("full bounded capture");
+        do_captures(receiver, self_pid(), captures, &mut state).expect("full bounded capture");
     match &captured[0].value {
         CapturedValue::Array(entries) => assert!(entries.is_empty()),
         _other => panic!("expected Array value"),
@@ -430,7 +430,7 @@ fn test_bounded_capture_scalar_conflict_is_exists() {
         cap: Some(2),
         set_at: pos(),
     }];
-    let result = do_captures(receiver, self_pid(), captures, &state);
+    let result = do_captures(receiver, self_pid(), captures, &mut state);
     match result {
         Err(e) if matches!(*e.current_context(), CaptureError::Exists) => {}
         _other => panic!("expected Exists"),
@@ -459,7 +459,7 @@ fn test_bounded_capture_untagged_accepts_any_tag() {
         cap: Some(1),
         set_at: pos(),
     }];
-    let captured = do_captures(receiver, self_pid(), captures, &ShellState::new())
+    let captured = do_captures(receiver, self_pid(), captures, &mut ShellState::new())
         .expect("untagged bounded capture");
     let entries = match &captured[0].value {
         CapturedValue::Array(entries) => entries,
@@ -541,7 +541,7 @@ fn test_tag_mismatch_is_not_captured() {
         cap: Some(1),
         set_at: pos(),
     }];
-    let captured = do_captures(receiver, self_pid(), captures, &ShellState::new())
+    let captured = do_captures(receiver, self_pid(), captures, &mut ShellState::new())
         .expect("tag mismatch leaves slot empty but satisfied");
     match &captured[0].value {
         CapturedValue::Array(entries) => assert!(entries.is_empty()),
@@ -583,7 +583,7 @@ fn test_multi_slot_full_slot_does_not_steal_matching_tag() {
             set_at: pos(),
         },
     ];
-    let captured = do_captures(receiver, self_pid(), captures, &ShellState::new())
+    let captured = do_captures(receiver, self_pid(), captures, &mut ShellState::new())
         .expect("multi-slot capture");
     assert_eq!(captured.len(), 2);
     let count = |c: &CapturedFd| match &c.value {
@@ -592,4 +592,44 @@ fn test_multi_slot_full_slot_does_not_steal_matching_tag() {
     };
     assert_eq!(count(&captured[0]), 1);
     assert_eq!(count(&captured[1]), 1);
+}
+
+/// A command with both a capture and a `:=` word: the child reports its write
+/// first and sends the capture afterwards, so the capture loop is the reader of
+/// both — it commits the report and keeps its own tag for the slot (task #153).
+#[test]
+fn test_report_and_capture_share_the_stream() {
+    let (shell_a, shell_b) = socketpair().expect("socketpair");
+    shell_a.verify().expect("verify shell_a");
+    let receiver = shell_b;
+    sys::shellfd::set_capture_active(true);
+
+    shell_a.export().expect("export shell_a");
+    let shell_sock = shell_a.try_clone().expect("clone shell");
+    drop(shell_a);
+
+    let mem = sys::memfd::memfd_create().expect("memfd");
+    mem.write_all(b"x\0d").expect("write payload");
+    shell_sock.send_fd(&mem, c":=").expect("send_fd");
+    drop(mem);
+    send_one(&shell_sock, c"openat2");
+    drop(shell_sock);
+
+    let captures = vec![Capture {
+        var: short_cstr(b"OUT"),
+        tag: Some(short_cstr(b"openat2")),
+        force: false,
+        cap: None,
+        set_at: pos(),
+    }];
+    let mut state = ShellState::new();
+    let captured = do_captures(receiver, self_pid(), captures, &mut state)
+        .expect("the capture lands past the report message");
+    assert_eq!(captured.len(), 1);
+    assert_eq!(captured[0].var.as_bytes().expect("as_bytes"), b"OUT");
+    let row = state
+        .strings
+        .get(&short_cstr(b"x"))
+        .expect("the report was committed");
+    assert_eq!(row.value.as_bytes().expect("as_bytes"), b"d");
 }

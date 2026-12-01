@@ -664,11 +664,11 @@ fn colon_assign_stores_the_expanded_scalar() {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), (want, 0), "{script:?}: stderr={err}");
     }
-    // The cross-command row, pinned as the divergence it is: bash has `x` in the
-    // second `printf`, fdshell an empty `u` (task #153 — each `printf` is a
-    // forked child that loses the assignment).
+    // The cross-command row, now bash's own: the arm's write is made in the forked
+    // child that expands `printf`'s words, and the child reports it to the parent
+    // (task #153), so the second `printf` sees `u=x` exactly as bash does.
     let (out, err, code) = run(r#"u=; printf "%s" "${u:=x}"; printf "u=%s" "$u""#);
-    assert_eq!((out.as_str(), code), ("xu=", 0), "stderr={err}");
+    assert_eq!((out.as_str(), code), ("xu=x", 0), "stderr={err}");
 }
 
 /// bash does not expand the word of an arm that does not take it, so `set -u`

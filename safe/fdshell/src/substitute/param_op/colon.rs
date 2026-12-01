@@ -99,7 +99,10 @@ pub(super) fn apply(
 /// no write. The mutable borrow is this arm's own, so it never overlaps a shared
 /// borrow: the shared borrow ends at the block and the value and target cross it
 /// as owned `ShortCStr`s. The word expands before the mutable borrow, because a
-/// command substitution inside it borrows the cell too.
+/// command substitution inside it borrows the cell too. The write is also offered
+/// to the report recorder (task #153): armed only for the plain-launch child's own
+/// expansion, it is how a write made inside the fork survives into the next
+/// command, as it does in bash; unarmed it costs nothing and the write stays local.
 pub(super) fn assign(
     name: &ShortCStr,
     op: ParamOp,
@@ -125,9 +128,10 @@ pub(super) fn assign(
     }
     let text = expanded.text.clone();
     state.set_var(
-        target,
-        sys::ImportedStr::new(text, sys::Trace::boundary(sys::Origin::Shell)),
+        target.clone(),
+        sys::ImportedStr::new(text.clone(), sys::Trace::boundary(sys::Origin::Shell)),
     );
+    state.record_report(target, text);
     push(&expanded, out, origin);
     Ok(())
 }

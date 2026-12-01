@@ -1,0 +1,106 @@
+//! The transport of the `:=` report channel (task #153): one memfd per recorded
+//! write, tagged `:=`, over the capture socket the `$_` report already uses (see
+//! [`crate::last_arg`], whose `send`/`recv` pair this mirrors). The payload is the
+//! `NAME\0VALUE` pair — `ShortCStr` never holds a NUL (STYLE §6.3), so the
+//! separator is unique and the pair round-trips through [`decode`].
+
+// mutants: -C --lib -- -E 'test(/^state::/)'
+
+use alloc::vec::Vec;
+use core::ffi::CStr;
+use error_stack::{Report, ResultExt};
+
+use sys::ShortCStr;
+
+use crate::error::child_process::ChildProcessError;
+use crate::error::launch::LaunchError;
+use crate::fd_read::Decision;
+
+use super::{TAG, Write};
+
+/// The channel's tag, as the `CStr` the socket layer wants; it is the `:=`
+/// operator whose assignment a message carries.
+const TAG_CSTR: &CStr = c":=";
+
+/// Send one recorded write as its own message: the pair, encoded by [`payload`],
+/// in a memfd, tagged [`TAG`].
+pub(crate) fn send(
+    sock: &sys::LocalFd,
+    (name, value): &Write,
+) -> Result<(), Report<ChildProcessError>> {
+    let mem = sys::memfd::memfd_create().change_context(ChildProcessError::ReportSend)?;
+    mem.write_all(&payload(name, value)?)
+        .change_context(ChildProcessError::ReportSend)?;
+    sock.send_fd(&mem, TAG_CSTR)
+        .change_context(ChildProcessError::ReportSend)?;
+    Ok(())
+}
+
+/// Receive one report message; `Ok(None)` ends the drain — either the peer has
+/// closed (the child exited or execed, so its socket end is gone) or the message
+/// carries a tag that is not ours, which the drain's caller guarantees cannot
+/// happen on the tail it owns.
+pub(crate) fn recv(
+    sock: &sys::LocalFd,
+    child_pid: sys::Pid,
+) -> Result<Option<Write>, Report<LaunchError>> {
+    let mut buf = [0u8; sys::shellfd::TAG_MAX];
+    let (fd, tag) = match sock.recv_fd(&mut buf, child_pid) {
+        Ok(pair) => pair,
+        Err(err) if matches!(err.current_context(), sys::RecvFdError::Closed) => return Ok(None),
+        Err(err) => return Err(err).change_context(LaunchError::ReportRecv),
+    };
+    if tag.to_bytes() != TAG {
+        return Ok(None);
+    }
+    let write = read(&fd)?;
+    Ok(Some(write))
+}
+
+/// Read one received message's payload back into the pair it carries. The capture
+/// loop calls this on an fd it has already received and matched to the channel's
+/// tag (task #153).
+pub(crate) fn read(fd: &sys::LocalFd) -> Result<Write, Report<LaunchError>> {
+    // The memfd's offset is shared with the sender, which left it at EOF.
+    fd.lseek(0, sys::fcntl::SEEK_SET)
+        .change_context(LaunchError::ReportRecv)?;
+    let mut data = Vec::new();
+    crate::fd_read::read_to_end(
+        &mut |buf| fd.read(buf),
+        &mut |chunk| {
+            data.extend_from_slice(chunk);
+            Decision::Resume
+        },
+        // The socket read is reported, not resumed: as for `$_`, this is a
+        // child-to-parent handoff and no signal is expected on it.
+        &|err| Decision::Report(Report::new(*err).change_context(LaunchError::ReportRecv)),
+        &|| Decision::Report(Report::new(LaunchError::ReportRecv)),
+    )?;
+    decode(&data).ok_or(Report::new(LaunchError::ReportRecv))
+}
+
+/// The wire form of one write: the name, the separator, the value.
+fn payload(name: &ShortCStr, value: &ShortCStr) -> Result<Vec<u8>, Report<ChildProcessError>> {
+    let mut wire = name
+        .as_bytes()
+        .change_context(ChildProcessError::ReportSend)?
+        .to_vec();
+    wire.push(0);
+    wire.extend_from_slice(
+        value
+            .as_bytes()
+            .change_context(ChildProcessError::ReportSend)?,
+    );
+    Ok(wire)
+}
+
+/// The payload's two halves; `None` when the wire holds no separator.
+fn decode(wire: &[u8]) -> Option<(ShortCStr, ShortCStr)> {
+    let sep = wire.iter().position(|byte| *byte == 0)?;
+    let name = ShortCStr::from_vec(wire.get(..sep)?.to_vec()).ok()?;
+    let value = ShortCStr::from_vec(wire.get(sep + 1..)?.to_vec()).ok()?;
+    Some((name, value))
+}
+
+#[cfg(test)]
+mod tests;

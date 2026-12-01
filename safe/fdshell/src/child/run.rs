@@ -1,4 +1,4 @@
-// mutants: -C --test -C cmd_subst -C --test -C redirect -C --test -C pipeline -C --test -C command -- -E 'binary(cmd_subst) | binary(redirect) | binary(pipeline) | binary(command)'
+// mutants: -C --test -C cmd_subst -C --test -C redirect -C --test -C pipeline -C --test -C command -C --test -C test -- -E 'binary(cmd_subst) | binary(redirect) | binary(pipeline) | binary(command) | binary(test)'
 
 use crate::child::Command;
 use crate::child::setup_shellfd::setup_shellfd;
@@ -21,7 +21,9 @@ mod arm;
 /// intercepted builtin — a stage is a full command, so its name resolves the way
 /// a plain command's does. The plain launch passes `None`: its functions and
 /// intercepts belong to `run/parent.rs`, and fdshell's own forked keywords
-/// (`timeout 1 f`) must keep resolving as external commands.
+/// (`timeout 1 f`) must keep resolving as external commands. The `None` also marks
+/// the one launch whose `:=` writes the parent commits (task #153), because a
+/// stage's writes belong to the stage's own copy of the state.
 pub fn child_main(
     child_sock: Option<sys::LocalFd>,
     cell: &ForkCell<ShellState>,
@@ -48,6 +50,14 @@ pub fn child_main(
     if cmd.name.is_empty() && args.is_empty() && omits_the_name(cmdline, cell)? {
         return recorded_status(cell);
     }
+    // The plain launch is the one context whose `:=` writes the parent commits
+    // (task #153): arm the recorder for this process, so every write the expansion
+    // below makes is reported beside `$_`. A stage keeps its writes — a stage is a
+    // subshell in bash too.
+    let plain_launch = stage_text.is_none();
+    if plain_launch {
+        crate::state::report::arm(cell)?;
+    }
     let resolved = substitute_args(
         args,
         &cmdline.args_mask,
@@ -59,6 +69,9 @@ pub fn child_main(
     if let Some(sock) = &child_sock {
         let last = crate::last_arg::last_word(&resolved, &cmd.name);
         crate::last_arg::send(sock, &last).change_context(ChildProcessError::LastArgSend)?;
+        if plain_launch {
+            crate::state::report::flush(cell, sock)?;
+        }
     }
     // The scoped prefix applies after substitution: the command's own words
     // were split with the parent's IFS; only its execution environment sees

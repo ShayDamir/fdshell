@@ -130,5 +130,6 @@ pub(crate) fn build() -> ShellState {
         traps: BTreeMap::new(),
         ignored_on_entry: seeded_ignored_on_entry(),
         read_pending: HashMap::new(),
+        report: None,
     }
 }

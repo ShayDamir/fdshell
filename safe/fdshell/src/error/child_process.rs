@@ -2,6 +2,8 @@
 //!
 //! Covers failures in forked child processes and the replacer (`exec`) command.
 
+// mutants: -C --lib -- -E 'test(/^error::child_process::/)'
+
 use sys::ShortCStr;
 
 /// [ChildProcessError] Child process execution errors
@@ -30,6 +32,8 @@ pub(crate) enum ChildProcessError {
     MissingArg,
     /// failed to report the last argument to the parent
     LastArgSend,
+    /// failed to report an assignment to the parent
+    ReportSend,
     /// fd export for execveat failed
     ExportFailed,
     /// failed to close inherited fd in pipeline child
@@ -60,6 +64,7 @@ impl ChildProcessError {
             | Self::BuiltinExecutionFailed
             | Self::MissingArg
             | Self::LastArgSend
+            | Self::ReportSend
             | Self::ExportFailed
             | Self::InheritedFdClose
             | Self::StageFailed

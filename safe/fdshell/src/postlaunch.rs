@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -- -E 'test(/^postlaunch::/) | binary(pipeline) | binary(pipestatus)'
+// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -C --test -C test -- -E 'test(/^postlaunch::/) | binary(pipeline) | binary(pipestatus) | binary(test)'
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
@@ -53,6 +53,19 @@ pub fn finish_cmd(
                 && let Some(arg) = crate::last_arg::recv(capture_fd, outcome.child_pid)?
             {
                 state.set_last_arg(arg);
+            }
+            // The child's `:=` writes, committed here because the child made them
+            // in its own copy of the state (task #153). The child reports after its
+            // `$_`, so the drain follows the read above; with captures on the
+            // command line the capture loop below is the reader of the tail, and it
+            // commits each report through `state::report::consume`.
+            if let Some(capture_fd) = &outcome.capture_fd {
+                crate::state::report::drain(
+                    capture_fd,
+                    outcome.child_pid,
+                    &cmdline.captures,
+                    state,
+                )?;
             }
             if let WaitStatus::Exited(0) = status
                 && let Some(capture_fd) = outcome.capture_fd

@@ -17,6 +17,8 @@ pub(crate) enum LaunchError {
     Borrow,
     /// failed to receive the last argument from the child
     LastArg,
+    /// failed to receive an assignment report from the child
+    ReportRecv,
     /// impossible error state (should never occur)
     // Truly never: `last_arg.rs`'s tag check only ever sees the child's own `$_`
     // message — it is the first message on the socket, a builtin sending captures

@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^capture::/)'
+
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
 
@@ -32,11 +34,16 @@ pub struct Capture {
 /// Unbounded captures take exactly one fd; bounded ones (`cap: Some(n)`)
 /// append to an array var up to `n` entries in total, closing excess fds.
 /// Commit the result with `commit_captured`.
+///
+/// The loop is also the reader of the tail of the socket, so it owns the messages
+/// that arrive there: `$_` is skipped, and the `:=` reports are committed here —
+/// the child that made the write is the one that sends the capture, so the reports
+/// and the capture fds share the stream (task #153).
 pub fn do_captures(
     capture_fd: LocalFd,
     expected_pid: sys::Pid,
     captures: Vec<Capture>,
-    state: &ShellState,
+    state: &mut ShellState,
 ) -> Result<Vec<CapturedFd>, Report<CaptureError>> {
     let mut slots = captures
         .into_iter()
@@ -55,6 +62,11 @@ pub fn do_captures(
                 return Err(e).change_context(CaptureError::ReceiveFailed);
             }
         };
+        if crate::state::report::consume(&fd, rtag.to_bytes(), state)
+            .change_context(CaptureError::ReceiveFailed)?
+        {
+            continue;
+        }
         if crate::last_arg::is_tag(rtag) {
             continue;
         }

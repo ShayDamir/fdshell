@@ -543,3 +543,92 @@ fn test_newer_older_uses_nanoseconds_and_posix_existence() {
         assert_eq!(run(&format!("test {expr}")).2, want, "{expr}");
     }
 }
+
+// --- the assignment arms reach past the command that made them (task #153) ---
+//
+// `${name=word}` and `${name:=word}` write the name, and for a command that is
+// launched they do so in the forked child that expands its words. The write is
+// reported back to the parent over the same channel that carries `$_`, so the next
+// command sees it, as bash measures. Every row is bash 5.3.9's answer, measured on
+// both shells before pinning.
+
+#[test]
+fn an_assignment_arm_persists_to_the_next_command() {
+    for (script, want) in [
+        (
+            r#"unset x; printf "[%s]" "${x:=unset}"; printf "[%s]" "$x""#,
+            "[unset][unset]",
+        ),
+        (
+            r#"unset x; printf "[%s]" "${x=y}"; printf "[%s]" "$x""#,
+            "[y][y]",
+        ),
+        (r#"set -- "${x:=unset}"; printf "[%s]" "$1""#, "[unset]"),
+        (
+            r#"unset x; for w in "${x:=d}"; do printf "[%s]" "${x-unset}"; done"#,
+            "[d]",
+        ),
+        (
+            r#"unset x; true "${x:=d}" && printf "[%s]\n" "${x-unset}""#,
+            "[d]\n",
+        ),
+        (
+            r#"unset x; f(){ printf "[%s]" "${x:=d}"; }; f; printf "[%s]\n" "${x-unset}""#,
+            "[d][d]\n",
+        ),
+        (
+            r#"unset x; printf "[%s]" "${x:=d}" > /dev/null; printf "[%s]\n" "${x-unset}""#,
+            "[d]\n",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+}
+
+/// Bash runs pipelines, command substitutions and background jobs in a subshell,
+/// and a write made in a subshell does not come back — so the same arms inside one
+/// of those shapes leave the name unset in the parent. Rows measured on bash 5.3.9.
+#[test]
+fn an_assignment_arm_does_not_persist_out_of_a_subshell_or_a_pipeline() {
+    for (script, want) in [
+        (
+            r#"true "${w:=q}" | true; printf "[%s]\n" "${w-unset}""#,
+            "[unset]\n",
+        ),
+        (
+            r#"printf "%s" "$(: "${y:=z}")"; printf "[%s]\n" "${y-unset}""#,
+            "[unset]\n",
+        ),
+        (
+            r#"printf "%s" "`true "${y:=t}"`"; printf "[%s]\n" "${y-unset}""#,
+            "[unset]\n",
+        ),
+        (
+            r#"true "${s:=v}" & wait; printf "[%s]\n" "${s-unset}""#,
+            "[unset]\n",
+        ),
+        (
+            r#"printf "%s" "$(true "${x:=d}")"; printf "[%s]\n" "${x-unset}""#,
+            "[unset]\n",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+}
+
+/// The write is in the parent's state, so anything the parent runs later sees it —
+/// including a trap action, which runs after the command that made the write.
+#[test]
+fn an_assignment_arm_is_visible_to_a_trap() {
+    let (out, err, code) =
+        run("unset x; trap 'echo trap-sees-[$x]' EXIT; printf %s \"${x:=z}\"; echo main-sees-[$x]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(err, "", "bash too");
+    assert_eq!(out, "zmain-sees-[z]\ntrap-sees-[z]\n");
+}

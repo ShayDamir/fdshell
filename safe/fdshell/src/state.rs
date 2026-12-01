@@ -157,6 +157,12 @@ pub struct ShellState {
     /// `read` on the same source. Each entry is validated against the descriptor
     /// it is about to be used with — see [`read_pending`].
     pub(crate) read_pending: HashMap<ReadKey, read_pending::Entry>,
+    /// The `:=` writes the plain-launch child reports back to the parent (task
+    /// #153): the recorder is armed only for that child's own top-level expansion,
+    /// and `None` everywhere else — a parent-side write commits straight to the
+    /// store, and every nested context keeps its transient write.
+    /// [`crate::state::report`] owns the channel and its rules.
+    pub(crate) report: Option<Vec<(ShortCStr, ShortCStr)>>,
 }
 
 impl ShellState {
@@ -189,6 +195,7 @@ mod functions;
 pub(crate) mod jobs;
 mod options;
 pub(crate) mod read_pending;
+pub(crate) mod report;
 mod setters;
 pub(crate) mod shell_arrays;
 mod traps;
