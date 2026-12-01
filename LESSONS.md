@@ -13359,3 +13359,30 @@ list.
 Pins: `safe/fdshell/tests/history.rs` (`the_arms_expand_and_the_list_stores_the_expanded_text`,
 `a_block_line_expands_before_the_block_runs`, `the_print_of_a_changed_line_goes_to_stderr`),
 `safe/fdshell/tests/ignoreeof.rs`.
+
+## A forked child's expansion write must be reported back before the next command (task #153)
+
+`${name:=word}` writes the name, but for a launched command the write is made by the
+**child** that expands its words, so the parent's state — the one the next command
+reads — never sees it. The fix is the `$_` mechanism's shape: arm a recorder in the
+child, hand it back over the capture socket as a tagged memfd message, and commit it in
+the parent. Arm it only for a **plain** launch: bash runs pipelines, `$( )`, backticks,
+subshells and background jobs in a subshell, where a write stays, so those shapes must
+not report. The parent-side intercept `:` is the exception that proves the rule (LESSONS: "A parent-side intercept's words are a substitution surface"): its words are expanded in the parent, so its write needs no channel and lands directly.
+
+Two things the `$_` precedent does not give you for free. The parent's socket reader is
+`do_captures` whenever the command has captures, so a report can arrive on a stream
+whose loop is owned by the capture code — it has to be read *and applied* there, never
+dropped, and the tag decides which loop keeps the slot. And the recorder lives in
+`ShellState`, reached through the `ForkCell` borrow the expansion already holds: put the
+branching in the report module rather than in the hot file, or the hot file pays for it
+in mutants it cannot kill.
+
+Pins: `safe/fdshell/src/state/report/tests.rs`,
+`safe/fdshell/src/state/report/socket/tests.rs`, `safe/fdshell/tests/test.rs`
+(`an_assignment_arm_persists_to_the_next_command`,
+`an_assignment_arm_does_not_persist_out_of_a_subshell_or_a_pipeline`,
+`an_assignment_arm_is_visible_to_a_trap`), `safe/fdshell/tests/colon.rs`
+(`the_colon_idiom_persists_its_assignment`,
+`colon_sets_last_arg_from_the_expanded_word`),
+`safe/fdshell/tests/unset_expand.rs::colon_assign_stores_the_expanded_scalar`.

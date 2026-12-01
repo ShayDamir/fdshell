@@ -382,7 +382,11 @@ reading, pinned as measured by
 word-list family's parse error rc 1 (owner **#306**; bash rc 2), the `case`
 **pattern** (`case x in <<EOF) echo hit;; esac`) stays rc 0 with the arm unmatched
 (owners **#280** and **#334**; bash rc 2), and `( <<EOF` + body + `EOF` + `)` stays
-rc 1 on the missing-subshell lookup of `(` and `)` (bash rc 0, silent).
+rc 1 on the missing-subshell lookup of `(` and `)` (bash rc 0, silent). An assignment
+arm inside such a word reports its write to the parent (task #153), so
+`unset x; ( true "${x:=d}" ); echo "[${x-unset}]"` answers `[d]` where bash — which does
+fork a real subshell here, and so keeps the write inside it — answers `[unset]`: the same
+lookup divergence, seen from the write side.
 
 The **post-expansion** member of that family (task **#426**, POSIX #2.9.1) is a
 word 0 that expands to **no word at all**: `$(true) >f`, `` `false` >f ``,

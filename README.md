@@ -1300,6 +1300,23 @@ the empty pair without recording the span (task #571) that would tell it apart
 from `${u:?}`; the same loss affects a quoted message written `~""`, while every
 unquoted spelling matches bash. Pinned in `tests/unset_expand.rs`.
 
+The two assignment arms **write**, and for a launched command the write is made by the
+forked child that expands its words — so it is reported back to the parent over the
+last-argument (`$_`) channel and committed there before the next command runs (task
+#153, LESSONS: "A forked child's expansion write must be reported back before the next
+command"). Hence `printf "%s" "${x:=d}"; printf "[%s]" "$x"` prints `d[d]`, and the `:`
+idiom — `:` is a parent-side intercept, so its words are expanded in the parent and its
+write needs no channel — answers `[d]` for `: "${x:=d}"; printf "[%s]" "$x"`. Expansion
+stays left-to-right, so a word before the arm still sees the old value
+(`echo "[${x-unset}]" "${x:=d}"` is `[unset] d`). A write made inside a subshell stays
+inside it, exactly as bash keeps it: pipelines, `$( … )`, backticks and background jobs
+are the guard rows. Pinned in `tests/test.rs`
+(`an_assignment_arm_persists_to_the_next_command`,
+`an_assignment_arm_does_not_persist_out_of_a_subshell_or_a_pipeline`,
+`an_assignment_arm_is_visible_to_a_trap`) and `tests/colon.rs`
+(`the_colon_idiom_persists_its_assignment`, `a_word_before_the_colon_assignment_sees_the_old_value`,
+`colon_sets_last_arg_from_the_expanded_word`).
+
 The positional and special parameters are also available: `$1`, `$2`, … are
 the arguments, `$#` the argument count, `$0` the program name, `$?` the last
 status, `$$` the shell pid, `$!` the last background pid, and `$RANDOM` the next
