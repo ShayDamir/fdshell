@@ -47,6 +47,7 @@ mod fdsize;
 mod filetest;
 mod ops;
 mod perm;
+mod registry;
 mod stat;
 
 #[cfg(test)]

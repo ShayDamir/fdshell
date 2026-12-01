@@ -3,47 +3,57 @@
 
 // mutants: -C --lib -C --test -C test -- -E 'test(/^child::test::/) | binary(test)'
 
+use crate::state::ShellState;
 use builtins::error::BuiltinError;
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
 
+use super::{filetest, registry};
+
 /// Every unary operator: file-system kinds, size, mode bits, owner/group
-/// credentials, tty, permissions, and the string tests.
+/// credentials, tty, permissions, and the string tests. Reads the registry.
 pub(super) fn is_unary(op: &[u8]) -> bool {
-    matches!(
-        op,
-        b"-e"
-            | b"-f"
-            | b"-d"
-            | b"-b"
-            | b"-c"
-            | b"-p"
-            | b"-S"
-            | b"-L"
-            | b"-s"
-            | b"-r"
-            | b"-w"
-            | b"-x"
-            | b"-u"
-            | b"-g"
-            | b"-k"
-            | b"-O"
-            | b"-G"
-            | b"-t"
-            | b"-z"
-            | b"-n"
-    )
+    registry::lookup_unary(op).is_some()
 }
 
-/// Two-operand file comparisons.
+/// Two-operand file comparisons: the registry rows whose mechanism is the
+/// file-compare one (string and integer rows answer false here). The pointer
+/// comparison is the registry's own encoding of family membership; every
+/// mechanism has a distinct body, so nothing folds to the same address, and
+/// the pins assert both answers if a codegen shuffle ever says otherwise.
+#[allow(unpredictable_function_pointer_comparisons)]
 pub(super) fn is_file_binary(op: &[u8]) -> bool {
-    matches!(op, b"-nt" | b"-ot" | b"-ef" | b"-fdeq" | b"-fdne")
+    registry::lookup_binary(op).is_some_and(|row| row.mechanism == filetest::file_binary_row)
 }
 
-/// Every binary operator: string, integer, and file comparisons.
+/// Every binary operator: string, integer, and file comparisons. Reads the
+/// registry.
 pub(super) fn is_binary(op: &[u8]) -> bool {
-    op == b"=" || op == b"!=" || is_int_op(op) || is_file_binary(op)
+    registry::lookup_binary(op).is_some()
+}
+
+/// The registry mechanism wrapper for `string_test`, which reports statuses.
+pub(super) fn string_row(
+    op: &[u8],
+    arg: &CStr,
+    _orig: Option<&ShortCStr>,
+    _state: &ShellState,
+) -> Result<bool, Report<BuiltinError>> {
+    Ok(string_test(op, arg)? == 0)
+}
+
+/// The registry mechanism wrapper for the string-equality and integer
+/// comparisons, which report statuses.
+pub(super) fn string_or_int_row(
+    lhs: &CStr,
+    _lorig: Option<&ShortCStr>,
+    op: &[u8],
+    rhs: &CStr,
+    _rorig: Option<&ShortCStr>,
+    _state: &ShellState,
+) -> Result<bool, Report<BuiltinError>> {
+    Ok(string_or_int_test(lhs, op, rhs)? == 0)
 }
 
 /// String tests `-z` (empty) and `-n` (non-empty) on the substituted value.
@@ -60,10 +70,9 @@ pub(super) fn string_test(op: &[u8], arg: &CStr) -> Result<i32, Report<BuiltinEr
 
 pub(super) fn string_or_int_test(
     lhs: &CStr,
-    op: &CStr,
+    op: &[u8],
     rhs: &CStr,
 ) -> Result<i32, Report<BuiltinError>> {
-    let op = op.to_bytes();
     let result = if op == b"=" || op == b"!=" {
         let eq = lhs.to_bytes() == rhs.to_bytes();
         if op == b"=" { eq } else { !eq }

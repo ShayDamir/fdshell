@@ -216,21 +216,70 @@ fn malformed_expressions() {
 
 #[test]
 fn unary_and_binary_predicates() {
-    let unary: &[&[u8]] = &[
-        b"-e", b"-f", b"-d", b"-b", b"-c", b"-p", b"-S", b"-L", b"-s", b"-r", b"-w", b"-x", b"-u",
-        b"-g", b"-k", b"-O", b"-G", b"-t", b"-z", b"-n",
-    ];
-    for op in unary {
-        assert!(super::ops::is_unary(op), "is_unary({op:?})");
+    // The gates read the registry: every row passes its own gate and fails
+    // the other arity's, so a row cannot land on one side alone.
+    for row in super::registry::UNARY {
+        assert!(super::ops::is_unary(row.op), "is_unary({:?})", row.op);
+        assert!(!super::ops::is_binary(row.op), "is_binary({:?})", row.op);
     }
-    assert!(!super::ops::is_unary(b"-nt"));
-    assert!(!super::ops::is_unary(b"-ef"));
-    let binary: &[&[u8]] = &[b"-nt", b"-ot", b"-ef", b"-fdeq", b"-fdne"];
-    for op in binary {
+    for row in super::registry::BINARY {
+        assert!(super::ops::is_binary(row.op), "is_binary({:?})", row.op);
+        assert!(!super::ops::is_unary(row.op), "is_unary({:?})", row.op);
+    }
+    // The file-compare group, pinned by name (the hand-written list that the
+    // mechanism-pointer answer must match).
+    let file: &[&[u8]] = &[b"-nt", b"-ot", b"-ef", b"-fdeq", b"-fdne"];
+    for op in file {
         assert!(super::ops::is_file_binary(op), "is_file_binary({op:?})");
     }
     assert!(!super::ops::is_file_binary(b"-eq"));
     assert!(!super::ops::is_file_binary(b"-e"));
+    assert!(!super::ops::is_unary(b"-nt"));
+    assert!(!super::ops::is_unary(b"-ef"));
+}
+
+/// The registry's class guard: every row passes the gate **and** answers
+/// through the real entry point — no row may reach the `Never` fallback or a
+/// `TestUsage` bail. The fallbacks stay (STYLE §4.10, pinned by
+/// `unknown_ops_are_never`); the registry makes them unreachable by
+/// construction, and this proves it for every row of both arities.
+#[test]
+fn every_registry_row_answers_through_the_real_entry_point() {
+    let state = ShellState::new();
+    for row in super::registry::UNARY {
+        assert!(
+            super::ops::is_unary(row.op),
+            "the gate rejects {:?}",
+            row.op
+        );
+        let op = std::str::from_utf8(row.op).unwrap();
+        assert_row_answers(&run(&[op, "x"], &state), &[op, "x"]);
+    }
+    for row in super::registry::BINARY {
+        assert!(
+            super::ops::is_binary(row.op),
+            "the gate rejects {:?}",
+            row.op
+        );
+        let op = std::str::from_utf8(row.op).unwrap();
+        assert_row_answers(&run(&["x", op, "y"], &state), &["x", op, "y"]);
+    }
+}
+
+/// A row's answer is a status, or a domain error the mechanism owns
+/// (`TestNonInteger` for the integer family); never a gate miss, never the
+/// `Never` fallback.
+fn assert_row_answers(result: &Result<i32, error_stack::Report<BuiltinError>>, args: &[&str]) {
+    match result {
+        Ok(_) => {}
+        Err(e) => assert!(
+            !matches!(
+                e.current_context(),
+                BuiltinError::Never | BuiltinError::TestUsage
+            ),
+            "row {args:?} reached a fallback: {e:?}",
+        ),
+    }
 }
 
 #[test]

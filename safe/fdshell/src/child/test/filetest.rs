@@ -17,25 +17,18 @@ use sys::stat::{
 };
 use sys::unistd::{getegid, geteuid};
 
-use super::perm::access_test;
 use super::stat::{binary_op, fd_var, stat_operand};
 
-/// Unary file tests: `-e -f -d -b -c -p -S -L -s -u -g -k -O -G -t -r -w -x`.
-pub(super) fn file_test(
+/// The registry mechanism for the `stat`-derived rows: stat the operand, then
+/// the `stat_test` table. `op` selects the test and the symlink rule at once.
+pub(super) fn stat_row(
     op: &[u8],
     arg: &CStr,
     orig: Option<&ShortCStr>,
     state: &ShellState,
-) -> Result<i32, Report<BuiltinError>> {
-    let ok = if op == b"-t" {
-        tty_test(arg, orig, state)
-    } else if op == b"-r" || op == b"-w" || op == b"-x" {
-        access_test(op, arg, orig, state)?
-    } else {
-        let st = stat_operand(arg, orig, state, op != b"-L")?;
-        stat_test(op, st.as_ref())?
-    };
-    Ok(usize::from(!ok) as i32)
+) -> Result<bool, Report<BuiltinError>> {
+    let st = stat_operand(arg, orig, state, op != b"-L")?;
+    stat_test(op, st.as_ref())
 }
 
 /// Binary file tests: `-nt -ot -ef -fdeq -fdne`. POSIX/bash existence rule: an
@@ -59,6 +52,19 @@ pub(super) fn file_binary_test(
         _ => false,
     };
     Ok(usize::from(!ok) as i32)
+}
+
+/// The registry mechanism wrapper for `file_binary_test`, on the uniform
+/// binary signature.
+pub(super) fn file_binary_row(
+    lhs: &CStr,
+    lorig: Option<&ShortCStr>,
+    op: &[u8],
+    rhs: &CStr,
+    rorig: Option<&ShortCStr>,
+    state: &ShellState,
+) -> Result<bool, Report<BuiltinError>> {
+    Ok(file_binary_test(lhs, op, lorig, rhs, rorig, state)? == 0)
 }
 
 /// `stat`-derived unary tests; a `None` operand is false.
@@ -92,6 +98,12 @@ pub(super) fn kind(st: &FileStat, file_type: u32) -> bool {
 }
 
 /// `-t`: an fd var is true iff it is a terminal; a plain path is never one.
-fn tty_test(_arg: &CStr, orig: Option<&ShortCStr>, state: &ShellState) -> bool {
-    fd_var(orig, state).is_some_and(|fd| fd.is_tty())
+/// The registry's uniform signature leaves `op` and `arg` unused.
+pub(super) fn tty_test(
+    _op: &[u8],
+    _arg: &CStr,
+    orig: Option<&ShortCStr>,
+    state: &ShellState,
+) -> Result<bool, Report<BuiltinError>> {
+    Ok(fd_var(orig, state).is_some_and(|fd| fd.is_tty()))
 }
