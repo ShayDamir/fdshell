@@ -1,9 +1,12 @@
-// mutants: -C --lib -C --test -C job_control -- -E 'test(/^job_control::/) | binary(job_control)'
+// mutants: -C --lib -C --test -C job_control -C --test -C async -- -E 'test(/^job_control::/) | binary(job_control) | binary(async)'
 
 //! Job control's decisions (task #18): which runs get it, which process group a job
-//! owns, and whose group holds the terminal while a job runs. The decisions are data
+//! owns, whose group holds the terminal while a job runs, and what an asynchronous list
+//! inherits from the shell (Austin Group #750, task #682). The decisions are data
 //! and are pinned in-process in `job_control/tests.rs`; the syscalls stay thin here and
-//! are pinned by the pty rows of `tests/job_control.rs`.
+//! are pinned by the pty rows of `tests/job_control.rs` and the e2e rows of `tests/async.rs`
+//! — the map names the `async` binary for the applier's rows, which are the only ones that
+//! can see the disposition it installs.
 //!
 //! The terminal mode is not decided here: the prompt session saves the cooked mode and
 //! restores it before it dispatches the line, so a job already runs with the mode the
@@ -13,6 +16,7 @@
 use sys::fork_cell::ForkCell;
 use sys::setpgid::{ProcessGroup, setpgid};
 use sys::signal::Action;
+use sys::signalfd::{SIGINT, SIGQUIT};
 
 use crate::state::ShellState;
 
@@ -27,6 +31,38 @@ use crate::state::ShellState;
 /// each own one).
 pub(crate) fn job_control(state: &ShellState, self_pid: &sys::Pid) -> bool {
     state.monitor() && self_pid == &state.shell_pid
+}
+
+/// Austin Group #750's decision, as data: with the mode **off**, the commands of an
+/// asynchronous list inherit from the shell a signal action of **ignored** for `SIGINT` and
+/// `SIGQUIT`; in every other case they inherit the shell's own actions, which an ordinary fork
+/// already carries here (task #585), so the applier installs nothing.
+///
+/// The predicate is fed the **shell's own pid**, never `getpid()`: this decision is read in the
+/// forked child, where the two differ, and the child's own pid would silently turn the mode off
+/// for its lists. Pinned in `job_control/tests.rs`.
+pub(crate) fn async_list_ignores(state: &ShellState) -> bool {
+    !job_control(state, &state.shell_pid)
+}
+
+/// The two conditions #750 names — each one pinned by its own row of `tests/async.rs`.
+const ASYNC_IGNORED: [i32; 2] = [SIGINT, SIGQUIT];
+
+/// The child side of the same rule, run right after the fork of an asynchronous list, so the
+/// disposition reaches every command of the list: an `exec`'d image keeps an ignored disposition
+/// across `execve`, and a pipeline's stages fork from here. `Action::Ignore`, never
+/// `Action::Record` — the standard asks for the **discard** disposition, and a handler would run
+/// the trap table, the very thing #750 took away for this case. Best-effort like every call here,
+/// and the borrow is over before the syscalls (LESSONS: "Never hold a ForkCell borrow across a
+/// recursive call that re-borrows").
+pub(crate) fn apply_async_list_signals(cell: &ForkCell<ShellState>) {
+    let decide = cell.borrow().is_ok_and(|state| async_list_ignores(&state));
+    if !decide {
+        return;
+    }
+    for sig in ASYNC_IGNORED {
+        let _ = sys::signal::set_action(sig, Action::Ignore);
+    }
 }
 
 /// The group a job owns: its id is the pid of the job's **first** process. A one-member

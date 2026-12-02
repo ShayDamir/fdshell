@@ -1,8 +1,9 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-//! The two decisions of job control, pinned in-process: which runs get it, and which
-//! group a job owns. Their effects (`setpgid`, `tcsetpgrp`) are thin here and are pinned
-//! by the pty rows of `tests/job_control.rs`.
+//! The decisions of job control, pinned in-process: which runs get it, which
+//! group a job owns, and what an asynchronous list inherits (task #682). Their
+//! effects (`setpgid`, `tcsetpgrp`, `sigaction`) are thin in the module and are pinned
+//! by the pty rows of `tests/job_control.rs` and the e2e rows of `tests/async.rs`.
 
 use super::*;
 
@@ -92,4 +93,29 @@ fn a_job_group_is_named_by_its_first_process() {
         job_group(&sys::Pid::from_raw(4242)),
         job_group(&sys::Pid::from_raw(4243))
     );
+}
+
+/// With the mode **off** — a `-c` shell's default — an asynchronous list inherits the ignored
+/// `SIGINT`/`SIGQUIT` (Austin Group #750), so the applier has two signals to install.
+#[test]
+fn mode_off_ignores_the_two_signals_for_an_async_list() {
+    assert!(async_list_ignores(&shell(false)));
+}
+
+/// With the mode **on**, the list inherits the shell's own actions and the decision says there is
+/// nothing to install (bash measures the same split; the e2e rows of `tests/async.rs` pin both
+/// sides, one row per signal).
+#[test]
+fn mode_on_inherits_instead_of_ignoring() {
+    assert!(!async_list_ignores(&shell(true)));
+}
+
+/// The predicate is fed the **state's** pid, never `getpid()`. In a forked child the two differ,
+/// and feeding `getpid()` there would silently turn the mode off for the child's own lists — so
+/// the mode on with a state whose pid is not this process's must still answer "nothing to install".
+#[test]
+fn the_pid_half_never_decides_it() {
+    let mut state = shell(true);
+    state.shell_pid = sys::Pid::from_raw(self_pid().as_raw() + 1);
+    assert!(!async_list_ignores(&state));
 }

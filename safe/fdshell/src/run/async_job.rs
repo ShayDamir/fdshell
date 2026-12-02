@@ -2,7 +2,10 @@
 //! The plain `&` async job (task #326): fork the whole shell so the child
 //! runs the statement through the **identical foreground path** (word-0
 //! expansion, function lookup, parent-side intercepts, pipeline launch with
-//! its internal reaping) inside its copy of `ShellState`, then exits. The
+//! its internal reaping) inside its copy of `ShellState`, then exits — the one
+//! difference is the standard's own (Austin Group #750, task #682): with job
+//! control off the child installs the ignored `SIGINT`/`SIGQUIT` before it runs
+//! the list. The
 //! parent records a nameless job and continues with status 0 — bash's
 //! background shape, and the discarded child is what makes `cd x &` and
 //! `exit &` leave the parent's state untouched.
@@ -58,6 +61,7 @@ pub(crate) fn spawn(
 fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellState>) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
     crate::random::reseed_after_fork(cell);
+    crate::job_control::apply_async_list_signals(cell);
     match crate::run::run_parsed(parsed, text, cell, false) {
         Ok(_) => sys::exit(last_status_code(cell)),
         Err(report) => {
