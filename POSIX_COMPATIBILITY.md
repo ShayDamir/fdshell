@@ -111,6 +111,17 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   stops with rc 2 (the same-line `& ;` form matches bash). Task #487 decided
   the family and kept this multi-line divergence: its mark fires at a scan
   unit's head, and `-c` delivers multi-line shapes as one ScriptText.
+- The **status-change report** (POSIX 2.11, Austin Group #1254) is fdshell's prompt
+  boundary's: **stderr**, before the **primary** prompt, once per change, and only while the
+  monitor bit and interactivity both hold (README's job-control section owns the mechanism).
+  Where bash differs, both measured on this host (2026-12-02): bash reports the moment it
+  notices, so a change that lands while it sits at a `PS2` continuation prompt is said *there*;
+  and a **non-interactive** bash reports on **stdout**, where fdshell's gate keeps the run
+  silent on stderr and leaves only its `jobs` listing on stdout. The `[1] 12345` pid line bash
+  prints at a background launch is task **#695**'s; fdshell prints nothing there. Pins:
+  `safe/fdshell/tests/job_control.rs::nothing_is_said_before_a_continuation_prompt`,
+  `::the_status_message_is_stderr_and_the_listing_is_stdout` and
+  `::a_non_interactive_run_with_the_bit_says_nothing_on_stderr`.
 - A plain `&` written **inside a block's text** is a separator inside the span
   (`for i in 1; do echo hi & done`, `{ echo hi & }`, `f(){ echo hi & }`,
   `case x in x) echo a & ;; esac`, `if true & then echo x; fi`): the block stays

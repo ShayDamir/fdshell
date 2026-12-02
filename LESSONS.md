@@ -879,6 +879,14 @@ in `safe/fdshell/src/job_control.rs::take_the_group`, before its startup `tcsetp
 shell that starts in the background is not stopped by its own call. Every pty row of
 `safe/fdshell/tests/job_control.rs` runs under it.
 
+A pty **merges the output streams**, so a row that pins *which stream* a line belongs to
+redirects one of them inside the `script` command line — `script -qec "<bin> 2>errfile"
+/dev/null` — and judges the file and the pty stream separately; the file is named after the
+row, so the rows stay parallel-safe (task #679:
+`safe/fdshell/tests/job_control.rs::the_status_message_is_stderr_and_the_listing_is_stdout`).
+The prompt itself is the shell's stdout, so a channel pin says which side each line is
+expected on, and a row that expects nothing on a stream says so with an empty read.
+
 ## The parent-side `setpgid` is the racy one, so a group read back from `/proc` is a probabilistic pin (task #18)
 
 The shape the plan chose — "the parent sets the group after the fork, because the child could
@@ -13592,3 +13600,37 @@ Pins: `safe/fdshell/src/options/tests.rs::monitor_is_off_by_default_and_has_a_sh
 `safe/fdshell/tests/ignoreeof.rs::ignoreeof_defaults_on_when_stdin_is_a_tty` and
 `safe/fdshell/tests/history.rs::the_interactive_flags_show_the_option` (moved
 because bash was measured, each comment says so).
+
+## A status change said at the prompt boundary is said once, by whoever's probe consumes it (task #679)
+
+The boundary's rows are the `jobs` snapshot's, so its table can only act on what a probe
+answers — and the probes are not symmetric: the **stop** probe **consumes** the change it
+reports (the kernel reports each change once — pinned by `unsafe/sys/tests/kill.rs`), while
+the **termination** probe is a zero-timeout pidfd poll that consumes nothing. "The probe says
+it now" is therefore exactly "this just happened and nobody has said it yet", and that is the
+once-only mechanism — no bookkeeping table: a change the `^Z` report, `fg`'s report or an
+earlier `jobs` already consumed is simply not in the snapshot. Because the probes are the
+state, a row is not treated uniformly: a stop is said and its row **stays** (bash's `jobs`
+still lists a stopped job), while a termination is said together with the removal and the reap
+the report-then-forget rule uses (LESSONS: "Report-then-forget removal must reap") — the reap
+is the only step that takes the child, so it keeps the last word: the zero-timeout poll cannot
+tell a pending change from one already taken, and a `fg`ed job, whose death the shell has
+already waited for, answers `ECHILD`. bash says nothing for a death it has accounted for
+(measured 2026-12-02), so a reap that does not reap says nothing here either, and no errno but
+that one is reachable from the reap of a row the poll called terminated (STYLE §4.10).
+
+The two shells part only at *when* the line lands: bash reports the moment it notices, so a
+change arriving while it sits at a `PS2` prompt is said there (measured), while fdshell's scan
+sits at the top of the **primary** prompt reader's loop — a blank line re-trips that loop, so
+it is a boundary too, but a continuation read is not. A non-interactive run never enters the
+loop: bash answers there on **stdout** (measured), fdshell on neither stream, because its gate
+is the monitor bit plus interactivity plus the pid half the mode has always had.
+
+Pins: `safe/fdshell/src/job_control/notify/tests.rs` for the table's three arms and the gate's
+four shapes, and in `safe/fdshell/tests/job_control.rs`
+`the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`,
+`a_completion_at_the_prompt_is_said_once_and_forgotten`,
+`monitor_off_keeps_the_prompt_boundary_silent`,
+`a_non_interactive_run_with_the_bit_says_nothing_on_stderr` and
+`nothing_is_said_before_a_continuation_prompt`.
+

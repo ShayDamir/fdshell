@@ -360,6 +360,13 @@ Pins: `safe/fdshell/tests/jobs.rs::markers_and_forgetting_cover_both_tables` and
 `::a_running_job_is_listed_twice_and_kept`, with the order stamped by
 `safe/fdshell/src/state/jobs/list/tests.rs::list_sorts_both_tables_by_launch_order`.
 
+The report-then-forget rule is the prompt boundary's too (see "Job control: the terminal,
+the groups, `fg` and `bg`" below): a termination the boundary has said is gone from both
+tables, and a stop the boundary has said reads `Running` here afterwards, because the probe
+that reported it consumed the change. Pins:
+`safe/fdshell/tests/job_control.rs::a_completion_at_the_prompt_is_said_once_and_forgotten`
+and `::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`.
+
 - **The numeric job model.** bash's `[%d]` slot is a job number; fdshell has no
   job numbers, so the slot carries the **task name** of a named job and the **pid**
   of a nameless one — the launch order, the markers and the removal rules are
@@ -547,6 +554,25 @@ bash's leaves a non-interactive shell's group alone (both measured).
   `safe/fdshell/tests/job_control.rs::a_stop_at_the_prompt_is_reported_and_the_terminal_comes_back`,
   `::a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so`, and
   `safe/fdshell/src/state/jobs/list/tests.rs` for the probe.
+- **The prompt boundary says a job's status change before the prompt**, on **stderr** — POSIX
+  2.11's report, and the channel bash uses for it (measured). The prompt reader asks for the scan
+  (`safe/fdshell/src/job_control/notify.rs`) at the top of its loop, before the **primary** prompt
+  is drawn; its rows are the listing's own snapshot, and the decision table there answers each
+  state: a stop is said and stays listed, a termination is said with the removal and reap the
+  report-then-forget rule uses, a live job is nothing to report. A change somebody else already
+  consumed — the `^Z` report above, `fg`'s own report, a `jobs` that listed it — is not seen here,
+  which is what keeps each change **once-only**; a termination whose reap finds no child (a `fg`ed
+  job, whose status the shell already has) is not told either, as bash measures. Two divergences:
+  bash reports the moment it notices, so a change that lands while it sits at a `PS2` prompt is
+  said *there*, and a non-interactive bash reports on **stdout**; fdshell's boundary is the primary
+  prompt only, and nothing is said off its interactive gate. Pins:
+  `safe/fdshell/tests/job_control.rs::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`,
+  `::a_completion_at_the_prompt_is_said_once_and_forgotten`,
+  `::monitor_off_keeps_the_prompt_boundary_silent`,
+  `::a_non_interactive_run_with_the_bit_says_nothing_on_stderr`,
+  `::the_status_message_is_stderr_and_the_listing_is_stdout`,
+  `::nothing_is_said_before_a_continuation_prompt`, and
+  `safe/fdshell/src/job_control/notify/tests.rs` for the table and the gate.
 - **The prompt reader treats `EINTR` and `EIO` as "my turn has not come yet"** and asks the
   read again — the two answers a policed terminal gives a shell that has handed the terminal
   to a job's group. Every other errno stays the caller's own report (the per-site rule of task
@@ -555,9 +581,10 @@ bash's leaves a non-interactive shell's group alone (both measured).
   `safe/fdshell/tests/repl.rs::a_repoint_of_stdin_to_a_directory_is_the_read_errors_own_report`
   for the errno that must stay a report.
 - **fdshell is silent where bash reports aloud.** It prints nothing when it puts a job in the
-  background (no `[1] 12345` line) and nothing asynchronously when a background job stops; the
-  user learns about a job by asking — through `jobs`, `fg` or `bg`. That is the documented
-  divergence, pinned by the rows named above.
+  background (no `[1] 12345` line), and it never reports **between** lines: a report waits for the
+  prompt boundary above, where bash prints the moment it notices. What the boundary does say — a
+  stop, a termination — it says, and the user still learns the rest by asking — through `jobs`,
+  `fg` or `bg`. The launch line is the documented divergence, pinned by the rows named above.
 
 `fg` and `bg` are the two commands of this story, and they belong to the shell that has job
 control: off job control bash answers `no job control` at rc 1 (measured) and fdshell answers
