@@ -429,6 +429,44 @@ fn short_ignoreeof_flag_shows_in_dollar_dash_and_shopt() {
     assert_eq!(out, "0\n", "stdout={out:?}");
 }
 
+// --- -m / +m / -o monitor: the monitor bit (task #684) ---
+
+/// Measured on bash 5.3.20 on this host, 2026-12-02: a non-interactive `bash -c`
+/// `$-` has no `m`, and `set -m` puts the byte there at rc 0; `set -o monitor` is
+/// the same bit and lands the same byte here, because fdshell reads one table for
+/// all spellings. `set +m` on a fresh shell clears nothing and ends rc 0.
+#[test]
+fn short_monitor_flag_shows_in_dollar_dash() {
+    let (out, err, code) = run("set -m; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[m]\n", "stdout={out:?}");
+    let (out, err, code) = run("set +m; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[]\n", "stdout={out:?}");
+    let (out, err, code) = run("set -o monitor; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[m]\n", "stdout={out:?}");
+    let (out, err, code) = run("set -m; set +m; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[]\n", "stdout={out:?}");
+}
+
+/// The one table answers all three spellings; the byte order stays fdshell's table
+/// order (bash's `$-` is its own fixed table — measured `efhmuvxBCc` for
+/// `set -m -e -u -x -C -f -v`, pinned single-flag elsewhere).
+#[test]
+fn monitor_is_the_same_option_as_dash_o_monitor() {
+    let (out, err, code) = run("set -m; set -o");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.contains("monitor on"), "stdout={out:?}");
+    let (out, err, code) = run("set -em; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[em]\n", "stdout={out:?}");
+    let (out, err, code) = run("set -me; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[em]\n", "stdout={out:?}");
+}
+
 // --- `$-` and free integration ---
 
 #[test]

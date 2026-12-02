@@ -996,6 +996,29 @@ Pinned in `safe/fdshell/tests/winsize.rs`:
 `a_denied_name_stays_out_of_the_child_env`; the rule table itself in
 `safe/fdshell/src/winsize/tests.rs`.
 
+## `set -m` is fdshell's option table too (monitor mode, task #684)
+
+`set -m` / `set -o monitor` is bash's option (job control in a non-interactive
+shell) and fdshell implements it, as the one table's row with the `$-` byte `m`.
+Three measured facts shape the divergence, all from bash 5.3.20 on this host
+(2026-12-02):
+
+- `shopt monitor` answers here (`invalid shell option name`, rc 1, in bash) —
+  the `checkwinsize` mirror read from the other side: fdshell's single table
+  answers where bash has the name only in one of the two commands. The pins
+  (`tests/shopt.rs::monitor_answers_through_the_one_table`,
+  `tests/set_opts.rs::monitor_is_the_same_option_as_dash_o_monitor`) keep the
+  two spellings one design, not two exceptions.
+- `$-` prints **fdshell's table order** (pinned single-flag rows); bash prints
+  its own fixed order — `set -m -e -u -x -C -f -v` then `$-` is `efhmuvxBCc`,
+  not insertion order and not this table's order.
+- bash's interactive shells have `m` **on by default** (`bash -i` on a pty
+  answers `imBHs`), and `set +m` there turns job control back off (measured).
+  fdshell seeds the bit the same way — the interactive seed
+  (`safe/fdshell/src/repl/run/seed.rs`) turns it on, the default is off — so
+  the bit, not the interactive flag, is the mode; README's job-control section
+  owns what the mode does.
+
 ## Strict mode
 
 `shopt -s strict` is an opt-in FDSHELL extension: it bans absolute paths and

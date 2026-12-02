@@ -28,6 +28,14 @@ pub const HISTAPPEND: u32 = 32768;
 /// interactive seed in `repl/run/seed.rs`, not [`DEFAULTS`], and its short flag `H` is the
 /// table's third field.
 pub const HISTEXPAND: u32 = 65536;
+/// `set -m` / `set -o monitor` — the monitor bit, the one data the job-control
+/// mode reads (the decision itself is [`crate::job_control`]'s). Its `$-` byte is
+/// `m`, bash's own spelling. Off by default in both modes — measured on bash 5.3.20
+/// on this host (2026-12-02): `bash -c 'echo $-'` answers `hBc` with no `m` — so it
+/// is not in [`DEFAULTS`]; the interactive seed in `repl/run/seed.rs` turns it on
+/// (bash's interactive `$-` is `imBHs`, so `set +m` there is what turns job control
+/// back off).
+pub const MONITOR: u32 = 131072;
 
 /// All shell options, bash-compatible names.
 ///
@@ -53,6 +61,7 @@ pub const OPTIONS: &[(&[u8], u32, u8)] = &[
     (b"checkwinsize", CHECKWINSIZE, 0),
     (b"histappend", HISTAPPEND, 0),
     (b"histexpand", HISTEXPAND, b'H'),
+    (b"monitor", MONITOR, b'm'),
 ];
 
 /// The options on by default (bash: `expand_aliases` is on in interactive shells,

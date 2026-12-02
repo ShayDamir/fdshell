@@ -15,3 +15,16 @@ fn a_flag_off_with_another_bit_set_answers_false() {
     assert!(!state.option_on(options::STRICT));
     assert!(!state.strict());
 }
+
+#[test]
+fn monitor_off_by_default_on_after_a_set() {
+    // Off on a fresh state — bash's non-interactive `$-` has no `m` (task #684) —
+    // and on after the option layer's own toggle (`options::set` is what `set -m`,
+    // `set -o monitor` and `shopt` all use).
+    let mut state = ShellState::new();
+    assert!(!state.monitor());
+    state.options = options::set(options::DEFAULTS, options::MONITOR, true);
+    assert!(state.monitor());
+    state.options = options::set(state.options, options::MONITOR, false);
+    assert!(!state.monitor());
+}

@@ -229,6 +229,19 @@ fn histappend_is_off_by_default() {
 }
 
 #[test]
+fn monitor_answers_through_the_one_table() {
+    // bash rejects the `shopt` spelling (`shopt monitor` / `shopt -s monitor` →
+    // `invalid shell option name`, rc 1 — measured on bash 5.3.20, 2026-12-02:
+    // `monitor` is a `set -o` name there). fdshell's one table answers where bash
+    // rejects — the `checkwinsize` mirror, one design, both rows in
+    // POSIX_COMPATIBILITY.md.
+    let (_out, _err, code) = run("shopt -s monitor; shopt -q monitor");
+    assert_eq!(code, 0);
+    let (_out, _err, code) = run("set +o monitor; shopt -q monitor");
+    assert_eq!(code, 1);
+}
+
+#[test]
 fn set_dash_o_toggles_option() {
     let (_out, _err, code) = run("set -o noclobber; shopt -q noclobber");
     assert_eq!(code, 0);

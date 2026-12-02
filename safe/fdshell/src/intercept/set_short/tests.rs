@@ -83,7 +83,8 @@ fn single_flag_words_still_parse() {
 #[test]
 fn table_short_flags_are_cluster_flags() {
     // The cluster's accepted bytes are the option table's short flags, so
-    // `-C` (noclobber) and `-i` (ignoreeof) ride it like `e u f v x` do.
+    // `-C` (noclobber) and `-i` (ignoreeof) ride it like `e u f v x` do — and
+    // `m` (monitor, task #684) rides it the same way.
     assert_eq!(
         short_flags(&word("-C")).unwrap().unwrap(),
         (vec![crate::options::NOCLOBBER], true),
@@ -98,6 +99,21 @@ fn table_short_flags_are_cluster_flags() {
         short_flags(&word("-Ci")).unwrap().unwrap().0,
         vec![crate::options::NOCLOBBER, crate::options::IGNOREEOF],
         "bits follow the word order"
+    );
+    assert_eq!(
+        short_flags(&word("-m")).unwrap().unwrap(),
+        (vec![crate::options::MONITOR], true),
+        "`set -m` is `set -o monitor`"
+    );
+    assert_eq!(
+        short_flags(&word("+m")).unwrap().unwrap(),
+        (vec![crate::options::MONITOR], false),
+        "`+` clears the same bit"
+    );
+    assert_eq!(
+        short_flags(&word("-em")).unwrap().unwrap().0,
+        vec![crate::options::ERREXIT, crate::options::MONITOR],
+        "a cluster keeps the word's order"
     );
 }
 

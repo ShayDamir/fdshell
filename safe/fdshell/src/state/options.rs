@@ -16,6 +16,13 @@ impl ShellState {
     pub(crate) fn strict(&self) -> bool {
         self.option_on(options::STRICT)
     }
+
+    /// The `monitor` bit (`set -m` / `set -o monitor`, the `$-` byte `m`) — the one
+    /// data the job-control mode reads (task #684); the decision itself is
+    /// `job_control`'s.
+    pub(crate) fn monitor(&self) -> bool {
+        self.option_on(options::MONITOR)
+    }
 }
 
 #[cfg(test)]

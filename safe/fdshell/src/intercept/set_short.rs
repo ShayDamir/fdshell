@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^intercept::set_short::/)'
+
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use alloc::vec::Vec;
@@ -37,7 +39,7 @@ fn short_flags(first: &ShortCStr) -> Result<Option<(Vec<u32>, bool)>, Report<Cmd
 }
 
 /// The option bit of one cluster byte. The accepted bytes **are** the option
-/// table's short flags — `e u f v x C i` ([`crate::options::flag_lookup`]) — so
+/// table's short flags — `e u f v x C i m` ([`crate::options::flag_lookup`]) — so
 /// a flag `set` accepts is a flag `$-` prints. `x` is accepted (bash's
 /// `set -xf` works) even though the single `-x`/`+x` word is claimed by its own
 /// `set` arm.

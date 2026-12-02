@@ -13566,3 +13566,29 @@ LESSONS: "Closing fd 2 in a test silences the harness"
 Pins: `safe/fdshell/tests/redirect.rs::an_io_number_glued_to_the_combined_operator_stays_one_word`,
 `safe/fdshell/src/parse/bg_redirect/tests.rs::a_digit_prefixed_operator_word_is_not_claimed`,
 documented at `POSIX_COMPATIBILITY.md` §"Operators are recognized at word starts".
+
+## The mode is the bit, and the interactive seed seeds it on (task #684)
+
+Job control's mode reads exactly one piece of data: the **monitor bit**
+(`set -m` / `set -o monitor`, the `$-` byte `m`) — the one option-table row
+every spelling reads from, the cluster parser and `$-` included. The
+`interactive` flag is **not** the mode: it is the fact that seeds the bit on at
+startup (the `IGNOREEOF` precedent in `safe/fdshell/src/repl/run/seed.rs`) and
+the fact that owns the startup group/terminal step only. Measured on bash 5.3.20
+on this host, 2026-12-02: a non-interactive `$-` has no `m` and `bash -c` with
+`set -m` is reachable — a background job gets its own group while the shell's
+own group stays its birth group; interactive bash answers `imBHs` (`m` on by
+default), and `set +m` inside it really does turn job control back off; a
+non-interactive bash with `-m` on a pty takes no group of its own. So the group
+decision follows the bit, and the shell's own group and the terminal never do.
+Do not make the predicate `interactive || bit`: it is wrong on both measured
+rows (bash's interactive `$-` shows `m`, and `set +m` turns it off) — the bit is
+the mode's single source, seeded on, never defaulted on.
+
+Pins: `safe/fdshell/src/options/tests.rs::monitor_is_off_by_default_and_has_a_short_flag`,
+`safe/fdshell/src/state/options/tests.rs::monitor_off_by_default_on_after_a_set`,
+`safe/fdshell/src/job_control/tests.rs::monitor_on_off_a_tty_turns_it_on` and
+`::interactive_with_monitor_off_has_none`; the moved pty pins
+`safe/fdshell/tests/ignoreeof.rs::ignoreeof_defaults_on_when_stdin_is_a_tty` and
+`safe/fdshell/tests/history.rs::the_interactive_flags_show_the_option` (moved
+because bash was measured, each comment says so).

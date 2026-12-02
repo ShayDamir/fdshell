@@ -507,11 +507,14 @@ Wrap the block in a loop (`while true; do wait … done`) to re-poll each round.
 
 ### Job control: the terminal, the groups, `fg` and `bg`
 
-Job control is a **mode**, and the mode is decided once, from data: it is on exactly when
-the shell is interactive (the predicate in `safe/fdshell/src/job_control.rs`, fed by the
-`interactive` flag the run seeds), and off otherwise — which is where bash switches it on
-too. `set -m` (monitor mode in a non-interactive shell) is task **#684**'s, so until it
-lands, `set -m` is what `set` has always answered: unknown option.
+Job control is a **mode**, and the mode is decided once, from data: the **monitor bit**
+(`set -m` / `set -o monitor`, the `$-` byte `m` — the option table's task **#684** row),
+read by the predicate in `safe/fdshell/src/job_control.rs`. The interactive path runs on
+that bit because the interactive seed seeds it on (bash's interactive `$-` shows `m`), and
+in a non-interactive shell `set -m` reaches the same machinery — `set +m` turns it back
+off, interactive included (both measured). What the bit does **not** move is the shell's
+own startup group and the terminal: the startup step stays behind the interactive seed, as
+bash's leaves a non-interactive shell's group alone (both measured).
 
 - **One job, one process group**, its leader the job's first process — the parent sets the
   group after the fork, so no stage can exec before it is set. A pipeline is **one** job, so
@@ -841,6 +844,10 @@ regular file (every other existing target — a pipe, a character device —
 opens); `>|` is the explicit override. Several redirections may be written on
 one command; they are applied in order, so the last one on a given descriptor
 wins.
+
+`set -m` (`set -o monitor`) is the same one table's monitor row, and its byte
+`m` joins `$-` like the other short flags; what the bit turns on is
+["Job control"](#job-control-the-terminal-the-groups-fg-and-bg).
 
 A redirection belongs to the command it is written on and is undone when the
 command finishes — the shell's own descriptors come back. `exec >file` has no

@@ -5,8 +5,8 @@ use sys::ShortCStr;
 
 use super::{
     CHECKWINSIZE, DEFAULTS, DOTGLOB, ERREXIT, EXPAND_ALIASES, FAILGLOB, HISTAPPEND, HISTEXPAND,
-    IGNOREEOF, NOCLOBBER, NOGLOB, NOUNSET, NULLGLOB, OPTIONS, PROMPTVARS, STRICT, VERBOSITY,
-    XTRACE, flag_lookup, flags, list, lookup, name_of, set,
+    IGNOREEOF, MONITOR, NOCLOBBER, NOGLOB, NOUNSET, NULLGLOB, OPTIONS, PROMPTVARS, STRICT,
+    VERBOSITY, XTRACE, flag_lookup, flags, list, lookup, name_of, set,
 };
 
 #[test]
@@ -31,6 +31,7 @@ fn lookup_known_names() {
         lookup(&ShortCStr::from(c"checkwinsize")),
         Some(CHECKWINSIZE)
     );
+    assert_eq!(lookup(&ShortCStr::from(c"monitor")), Some(MONITOR));
 }
 
 #[test]
@@ -55,9 +56,10 @@ fn name_of_round_trips() {
     assert_eq!(name_of(CHECKWINSIZE), Some(b"checkwinsize".as_slice()));
     assert_eq!(name_of(HISTAPPEND), Some(b"histappend".as_slice()));
     assert_eq!(name_of(HISTEXPAND), Some(b"histexpand".as_slice()));
+    assert_eq!(name_of(MONITOR), Some(b"monitor".as_slice()));
     assert_eq!(name_of(0), None);
-    // One bit past the highest row in the table (`histexpand`, task #21).
-    assert_eq!(name_of(1 << 17), None);
+    // One bit past the highest row in the table (`monitor`, task #684).
+    assert_eq!(name_of(1 << 18), None);
 }
 
 #[test]
@@ -75,10 +77,13 @@ fn flags_lists_active_short_flags_in_table_order() {
     // it never shows in `$-` and the cluster parser keeps rejecting it.
     assert_eq!(flags(PROMPTVARS), &b""[..]);
     assert_eq!(flags(DEFAULTS), &b""[..]);
-    // `histexpand` is the table's last row and does have a short flag, measured on bash
+    // `histexpand` has a short flag, measured on bash
     // 5.3.9 on this host (2026-11-30): an interactive pty shell answers `$-` `[hiBHs]`.
     assert_eq!(flags(HISTEXPAND), &b"H"[..]);
     assert_eq!(flags(NOCLOBBER | HISTEXPAND), &b"CH"[..]);
+    // `monitor` is the table's last row, its short flag `m` measured the same day
+    // (a non-interactive `bash -c 'echo $-'` has no `m`; `set -m` puts it there).
+    assert_eq!(flags(MONITOR), &b"m"[..]);
     // Table order: existing flags precede the appended POSIX ones.
     assert_eq!(flags(NOCLOBBER | ERREXIT | NOUNSET), &b"Ceu"[..]);
     assert_eq!(
@@ -160,6 +165,7 @@ fn flag_lookup_resolves_every_table_short_flag() {
     assert_eq!(flag_lookup(b'f'), Some(NOGLOB));
     assert_eq!(flag_lookup(b'v'), Some(VERBOSITY));
     assert_eq!(flag_lookup(b'H'), Some(HISTEXPAND));
+    assert_eq!(flag_lookup(b'm'), Some(MONITOR));
 }
 
 #[test]
@@ -196,7 +202,7 @@ fn every_table_short_flag_is_accepted_and_unique() {
         accepted.push(*flag);
     }
     accepted.sort();
-    assert_eq!(accepted, Vec::from(&b"CHefiuvx"[..]));
+    assert_eq!(accepted, Vec::from(&b"CHefimuvx"[..]));
 }
 
 #[test]
@@ -236,4 +242,24 @@ fn histexpand_is_off_in_the_defaults_and_has_the_short_flag() {
     let on = list(DEFAULTS + HISTEXPAND);
     let text = core::str::from_utf8(&on).unwrap();
     assert!(text.contains("histexpand on"), "{text}");
+}
+
+/// Measured on bash 5.3.20 on this host, 2026-12-02 (task #684): `bash -c 'echo $-'`
+/// answers `hBc` — no `m` — so the monitor bit is **off** by default and not in
+/// [`DEFAULTS`]; `set -m`, `set -o monitor` and the `set -m` cluster byte all put the `m`
+/// byte into `$-` (`tests/set_opts.rs`), and the interactive seed (`repl/run/seed.rs`) is
+/// what turns the bit on, because bash's interactive `$-` is `imBHs` (the pty row in
+/// `tests/ignoreeof.rs`).
+#[test]
+fn monitor_is_off_by_default_and_has_a_short_flag() {
+    assert_eq!(DEFAULTS & MONITOR, 0);
+    assert_eq!(set(DEFAULTS, MONITOR, true), DEFAULTS + MONITOR);
+    assert_eq!(set(set(DEFAULTS, MONITOR, true), MONITOR, false), DEFAULTS);
+    assert_eq!(flags(MONITOR), b"m");
+    let off = list(DEFAULTS);
+    let text = core::str::from_utf8(&off).unwrap();
+    assert!(text.contains("monitor off"), "{text}");
+    let on = list(DEFAULTS + MONITOR);
+    let text = core::str::from_utf8(&on).unwrap();
+    assert!(text.contains("monitor on"), "{text}");
 }
