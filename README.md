@@ -421,13 +421,18 @@ Pins: `safe/fdshell/tests/jobs.rs::markers_and_forgetting_cover_both_tables` and
   `safe/fdshell/tests/jobs.rs::markers_and_forgetting_cover_both_tables` and
   `::markers_move_across_a_removal_over_both_tables`.
 - **The state words are computed at list time** by the zero-timeout pidfd poll,
-  never a stored bit — so the states fdshell has not built yet stay cheap to add,
-  and `Stopped …` arrives with task **#18**'s job control. `Running` and
-  `Terminated` are fdshell's two words; the poll sees "exited", not an exit status,
-  so **one** word covers every termination where bash splits
-  `Done` / `Exit n` / `Terminated <sig>`. Pins:
+  never a stored bit — `Running` and `Terminated` are fdshell's two words; the poll
+  sees "exited", not an exit status, so **one** word covers every termination where
+  bash splits `Done` / `Exit n` / `Terminated <sig>`. `Stopped …` arrived with task
+  **#18**'s job control, answered by a non-blocking `waitid` probe next to the poll —
+  and that probe **consumes** the stop change it reports (nothing else listens for it
+  today), so a stop is said **once**: the listing that sees it prints `Stopped`, and
+  the next one reads `Running`, while bash re-reads the state every time and says
+  `Stopped` again. Pins:
   `safe/fdshell/src/state/jobs/list/tests.rs::an_exited_child_lists_as_terminated`
-  and `::a_live_child_lists_as_running`.
+  and `::a_live_child_lists_as_running`, and in
+  `safe/fdshell/tests/job_control.rs`
+  `::a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so`.
 - **Report-then-forget.** The two report formats — the default line and `-l` —
   remove the terminations they report from the table, through `wait`'s own removal
   and the reap, so `wait`, `waitpid` and the accumulated child times keep seeing
@@ -442,10 +447,14 @@ Pins: `safe/fdshell/tests/jobs.rs::markers_and_forgetting_cover_both_tables` and
   `::the_last_flag_of_a_cluster_picks_the_shape`,
   `::the_last_flag_across_words_picks_the_shape`, and the pid-list row of
   `safe/fdshell/src/intercept/jobs_cmd/tests.rs::the_pid_list_reports_nothing_and_keeps_the_job`.
-- **`-l`'s process-group column prints the pid**, because fdshell has no process
-  groups — the documented divergence, pinned by
-  `safe/fdshell/src/intercept/jobs_cmd/format/tests.rs::the_pid_column_prints_the_pid_and_keeps_the_name_in_the_slot`
-  and `safe/fdshell/tests/jobs.rs::the_pid_column_reports_and_forgets`.
+- **`-l`'s process-group column prints the job's group**, named by the process that
+   leads it — the job's first process (task #18), so for a one-member job the number is
+   the pid the slot already shows, and for a pipeline every stage answers the first
+   stage's number. The documented mappings are pinned by
+   `safe/fdshell/src/intercept/jobs_cmd/format/tests.rs::the_pid_column_prints_the_pid_and_keeps_the_name_in_the_slot`
+   and `safe/fdshell/tests/jobs.rs::the_pid_column_reports_and_forgets`, the groups
+   themselves by `safe/fdshell/tests/job_control.rs::a_single_command_owns_its_group`
+   and `::pipeline_stages_share_the_first_stages_group`.
 - **One table for `jobs`, `wait` and `waitpid`.** Once a report format has
   reported-and-forgotten a job, `wait <pid>` and `waitpid &name` answer their
   not-found rules for it — rc 1 and the variant's own text — even though `$!` still
@@ -495,6 +504,98 @@ echo "wait exited $?"
 ```
 
 Wrap the block in a loop (`while true; do wait … done`) to re-poll each round.
+
+### Job control: the terminal, the groups, `fg` and `bg`
+
+Job control is a **mode**, and the mode is decided once, from data: it is on exactly when
+the shell is interactive (the predicate in `safe/fdshell/src/job_control.rs`, fed by the
+`interactive` flag the run seeds), and off otherwise — which is where bash switches it on
+too. `set -m` (monitor mode in a non-interactive shell) is task **#684**'s, so until it
+lands, `set -m` is what `set` has always answered: unknown option.
+
+- **One job, one process group**, its leader the job's first process — the parent sets the
+  group after the fork, so no stage can exec before it is set. A pipeline is **one** job, so
+  all its stages land in the first stage's group; a single-command job is a one-member group.
+  A **backgrounded** job is a subshell plus the command it runs, and the subshell is the
+  leader. Pins: `safe/fdshell/tests/job_control.rs::a_single_command_owns_its_group`,
+  `::pipeline_stages_share_the_first_stages_group`, `::a_background_job_owns_its_group`.
+- **A command substitution gets its own group**, which bash does not give it: bash leaves a
+  substitution's processes in the shell's group (measured), because fdshell runs a
+  substitution's command through its ordinary launch path. Pin:
+  `safe/fdshell/tests/job_control.rs::a_command_substitution_owns_its_group` (and
+  `::a_pipeline_inside_a_substitution_owns_its_group` for the group a nested pipeline
+  shares).
+- **The terminal is handed to the foreground job and taken back** when that job stops or
+  finishes, with the job seeing the terminal in its saved (cooked) mode — the session's raw
+  mode is never inherited by a child. The reclaim runs from a group that no longer holds the
+  terminal, and that is legal only because the shell started by taking bash's `SIGTTOU`
+  disposition: from a background group the call answers `0` when the signal is ignored or
+  blocked and stops the caller otherwise (measured with a probe of the exact harness shape,
+  LESSONS: "The harness's child is not a session leader, and an interactive shell ignores
+  `SIGTTOU`"). bash comes to the same place through three ignored signals — `SIGTSTP`,
+  `SIGTTIN` and `SIGTTOU`; fdshell takes the one its reclaim needs. Pins:
+  `safe/fdshell/tests/job_control.rs::the_shell_starts_by_ignoring_sigttou`.
+- **A stop is reported once, and the job stays in the table.** `^Z` during a foreground job
+  stops it; the shell reports the stop at the prompt, in the listing's shape with the state
+  word its wait answered, and the terminal comes back in time to serve the next line. The
+  state words are computed at list time (see "The jobs listing" above) and the stop probe
+  **consumes** the change it reports, so the report is once-only — bash reports the change at
+  its prompt and re-reads the state every time. Pins:
+  `safe/fdshell/tests/job_control.rs::a_stop_at_the_prompt_is_reported_and_the_terminal_comes_back`,
+  `::a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so`, and
+  `safe/fdshell/src/state/jobs/list/tests.rs` for the probe.
+- **The prompt reader treats `EINTR` and `EIO` as "my turn has not come yet"** and asks the
+  read again — the two answers a policed terminal gives a shell that has handed the terminal
+  to a job's group. Every other errno stays the caller's own report (the per-site rule of task
+  #585), so the retry is not a blanket "any error, ask again": a closed or full input would
+  spin forever. Pins: `safe/fdshell/src/repl/line/reader/policy/tests.rs`, and
+  `safe/fdshell/tests/repl.rs::a_repoint_of_stdin_to_a_directory_is_the_read_errors_own_report`
+  for the errno that must stay a report.
+- **fdshell is silent where bash reports aloud.** It prints nothing when it puts a job in the
+  background (no `[1] 12345` line) and nothing asynchronously when a background job stops; the
+  user learns about a job by asking — through `jobs`, `fg` or `bg`. That is the documented
+  divergence, pinned by the rows named above.
+
+`fg` and `bg` are the two commands of this story, and they belong to the shell that has job
+control: off job control bash answers `no job control` at rc 1 (measured) and fdshell answers
+its own line at the same rc.
+
+- **The operands are the resolver's** (`safe/fdshell/src/state/jobs/spec.rs`), the one
+  `jobs` uses: `%n` is the launch order read from 1, `%%`/`%+`/`%-` are the marker rule's
+  three answers, `%str`/`%?str` the two string matches, and no operand is the default job —
+  the current one, which is what the no-match error names: `fg: 'current': no such job`
+  (bash's line is `fg: current: no such job`, rc 1 — fdshell prints its own and carries on at
+  a prompt, the interactive-error rule). To those fdshell adds **its own two handles**, the
+  ones its tables actually own: `&name` (the named table's identity, the `waitpid` precedent)
+  and a bare pid (the slot of a nameless job, the `wait $!` precedent) — bash insists on the
+  `%` for both and warns about a bare pid (measured). A word that is none of these is the
+  resolver's rejection, one line at bash's rc. Pins:
+  `safe/fdshell/src/state/jobs/spec/tests.rs::the_operand_grammar_adds_fdshells_own_two_handles`
+  and `::the_two_handles_answer_the_jobs_they_name`, and off job control
+  `safe/fdshell/tests/fg.rs` and `safe/fdshell/tests/bg.rs`.
+- **One operand, one report line, in argument order** (measured: bash prints one line per
+  operand and takes the first when `fg` gets several). The line is bash's shape in fdshell's
+  single-spaced, verbatim-command style — `[<slot>] <marker> <command> &` for a job `bg`
+  resumed — with the slot and marker rules of the listing; a job `fg` brings forward is
+  announced by its **command line** and then runs **with the terminal**, which is the whole
+  point of the command. Pins:
+  `safe/fdshell/src/intercept/bg_cmd/tests.rs`,
+  `safe/fdshell/src/intercept/fg_cmd/tests.rs`, and in
+  `safe/fdshell/tests/job_control.rs`
+  `::bg_resumes_a_stopped_job_and_reports_it` and `::fg_runs_a_stopped_job_with_the_terminal`.
+- **A job already in the background gets a report at rc 0**, not the rc-1 error family
+  (measured); bash names it by the job number it has, fdshell by the word as typed — `&name`,
+  a pid, or `current`. A termination is nothing to resume, and bash has forgotten it by the
+  time its next command runs, so the resolver's `no such job` answers that too. Pins:
+  `safe/fdshell/tests/job_control.rs::bg_on_an_already_backgrounded_job_is_a_report_at_rc_0`
+  and `::with_no_jobs_both_answer_the_current_job`.
+- **`bg` signals the group, not the leader.** A background job is a subshell plus the command
+  it runs, and the leader alone is not the job: the resume is `SIGCONT` to the process group
+  (a negative pid), the way bash resumes a job. `fg`'s wait is the job's own pidfd, the only
+  handle the tables own.
+- **The markers stay with the launch order** (see "The markers" above), so a stop does not
+  move them; bash gives `+` to the job it has to tell about, which is the stopper (measured).
+  Pin: `safe/fdshell/tests/job_control.rs::the_markers_stay_with_the_launch_order_across_a_stop`.
 
 ## Builtins
 
@@ -2837,9 +2938,14 @@ map's insert default — flow control is off in raw mode, so those two bytes are
 and the binding table is pinned as a set
 (`src/repl/line/editor/tests.rs::the_map_names_the_keys_its_owners_bind`).
 
-What this layer does **not** do is put children in their own process group; that is story #18, and
-so a Ctrl+`C` during a child's run reaches only the shell, which flags the signal and runs the trap
-at the safe point. A `SIGINT` **delivered** while the shell waits at the prompt is where fdshell
+What this layer does is keep the terminal: it hands the terminal to the job it puts in
+the foreground and takes it back when the job stops or finishes, and it gives every job its
+own process group — task #18, "Job control: the terminal, the groups, `fg` and `bg`" above —
+so a Ctrl+`C` during a foreground job's run is the kernel's to route: it goes to the job's
+group, and the shell sees its own `SIGINT` only when it holds the terminal itself. Off job
+control a child stays in the shell's group, which is what bash does there too, and the
+prompt session's rules above are the whole story. A `SIGINT` **delivered** while the shell
+waits at the prompt is where fdshell
 and bash part ways: the blocked read is not interrupted (measured 2026-11-25), the handler only
 flags, and the action runs at the next command boundary while the typed line survives — recorded in
 `POSIX_COMPATIBILITY.md`, and no row here asserts child-side signal delivery.
