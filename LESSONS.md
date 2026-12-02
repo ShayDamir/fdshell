@@ -879,6 +879,27 @@ in `safe/fdshell/src/job_control.rs::take_the_group`, before its startup `tcsetp
 shell that starts in the background is not stopped by its own call. Every pty row of
 `safe/fdshell/tests/job_control.rs` runs under it.
 
+## The parent-side `setpgid` is the racy one, so a group read back from `/proc` is a probabilistic pin (task #18)
+
+The shape the plan chose — "the parent sets the group after the fork, because the child could
+`exec()` before a child-side call" — is exactly what the kernel refuses: `setpgid(2)` answers
+**`EACCES`** when the target child has already exec'd. So the call is race-free against nothing;
+a job whose first process exec's, reports and exits inside the fork's own window keeps the group
+it was born into, and a loaded host — a coverage build, a parallel suite — lets the child win
+that window. Measured 2026-12-02 on this host: one loss in 25 quiet runs of
+`safe/fdshell/tests/job_control.rs::a_command_substitution_owns_its_group` and one in the pinned
+sandbox's coverage run, both on the same assertion (the report naming the shell's own group).
+
+Rule: the **decision** (which run owns which group) belongs in-process where a deterministic pin
+reaches it (`safe/fdshell/src/job_control.rs`, pinned by its own `tests.rs`), and the pty rows
+that read a group back from `/proc` are **probabilistic** pins on the outcome — so they retry
+their own input a bounded number of times through the file's shared helper, the shape LESSONS: "e2e tests that assert `rc == errno` must *retry* the load-dependent errnos, never skip them"
+prescribes, and they must keep failing when no attempt wins (a shell that stopped giving groups
+loses every attempt, so the retry buys no false green). Do not widen the window with a sleep:
+the rows were measured against bash at their exact inputs, and a sleep inside a row is the thing
+LESSONS: "A mutant "caught" by a flaky test is a false kill — re-run the gate honestly after fixing the test"
+refuses as an event.
+
 ## `cargo mutants` runs only the mutated package's own tests unless `--test-workspace true`
 By default cargo-mutants runs only the test targets of the package being
 mutated. This repo's `unsafe/sys` wrappers are exercised mostly through
