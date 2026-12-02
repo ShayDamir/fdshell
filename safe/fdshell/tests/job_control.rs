@@ -1320,3 +1320,63 @@ fn nothing_is_said_before_a_continuation_prompt() {
         "the `PS2` boundary is silent, so the line comes after the block ran: {stream:?}"
     );
 }
+
+// --- What an asynchronous list inherits, at a prompt (task #682) ---
+//
+// Austin Group **#750**'s two branches, re-measured on a pty before pinning — the interactive
+// default mode is where the mode sits by default (the seed turns the bit on, so the plain row is
+// the **on** branch and `set +m` is the off one, and `set +m` at a prompt really does turn it back
+// off, task #684). Both rows are one async job with a `sleep 3` body, the row's own bounded settle
+// before the `kill` (the child installs its own disposition after the fork), then `wait`, then its
+// answer line; every row ends with `exit`, which is the event, and each row asserts **its own**
+// answer line in the transcript — the pty echo, the prompts and the drawing characters mean nothing
+// here is compared byte for byte. bash's numbers are comments: measured on this host on 2026-12-02
+// (bash 5.3.20), and the suite itself never spawns bash.
+
+/// The default mode at a prompt is the monitor **on**, so the list inherits the shell's own actions
+/// — and that is exactly where the two models part, because what the shell's own action **is**
+/// differs: bash's is the kernel's default, so its job dies of the `kill` (130, measured), while
+/// fdshell's is the handler its interactive seed installs and a pure fork carries it into the child
+/// (task #585, README's "What crosses into a subshell"), which flags the signal, runs no action,
+/// and answers 0. The row pins fdshell's measured answer.
+#[test]
+fn a_background_job_at_a_prompt_inherits_the_shells_own_actions() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[
+            (0, "sleep 3 &"),
+            (500, "kill -INT $!"),
+            (0, "wait $!"),
+            (0, "echo rc=$?"),
+            (0, "exit"),
+        ],
+        None,
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "rc=0"),
+        "the shell's own action answers here, so the job survives the kill (bash 130): {stream:?}"
+    );
+}
+
+/// `set +m` at a prompt puts the background job under the async rule, and both shells answer the
+/// same: the `kill` is discarded, the job runs its full sleep, the answer is 0 (measured side by
+/// side). The mode is the whole difference between this row and the one above.
+#[test]
+fn turning_the_mode_off_at_a_prompt_applies_the_async_rule() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[
+            (0, "set +m"),
+            (0, "sleep 3 &"),
+            (500, "kill -INT $!"),
+            (0, "wait $!"),
+            (0, "echo rc=$?"),
+            (0, "exit"),
+        ],
+        None,
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "rc=0"),
+        "bash measures the same 0 with the mode off: {stream:?}"
+    );
+}

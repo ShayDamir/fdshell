@@ -1203,3 +1203,98 @@ fn a_line_ending_on_the_plain_ampersand_does_not_join() {
         assert_eq!(rc(&out), 1, "script {script:?}: bash rc 2");
     }
 }
+
+// --- The signal actions an async list inherits (task #682) ---
+//
+// Austin Group **#750**: with job control **off**, the commands of an asynchronous list inherit
+// from the shell a signal action of **ignored** for `SIGINT` and `SIGQUIT`; in every other case
+// they inherit the shell's own actions. Its companion **#751**: the ignore the rule installs is
+// not "ignored on entry", so `trap` inside the list may still set or reset it. Every row here is
+// one async job with a `sleep 3` body and the parent settling `sleep 0.5` **before** the `kill` —
+// the disposition is installed by the child after its own fork, so without the settle the parent's
+// kill races it and the row is load-flaky in both directions — then `wait $!`, then the answer
+// line. Outcomes only, never durations (LESSONS: "A real signal handler relies on glibc's
+// `sigaction` to fill the restorer (task #582)"). bash's numbers are comments; both shells were
+// measured on this host on 2026-12-02 (bash 5.3.20), and the suite itself never spawns bash.
+
+/// The mode-off `SIGINT` row: the `kill` is discarded, the job runs its full sleep, and `wait`
+/// answers 0 — bash's answer (0) and fdshell's, both measured.
+#[test]
+fn with_the_mode_off_the_async_list_inherits_the_ignored_sigint() {
+    let out = run("sleep 3 & sleep 0.5; kill -INT $!; wait $!; echo rc=$?");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["rc=0"]);
+}
+
+/// The mode-off `SIGQUIT` row, same shape and the same answer (bash 0, fdshell 0 — bash adds its
+/// own `Quit (core dumped)` job line, the documented channel divergence: fdshell prints no job
+/// lines here, so only the answer line is pinned).
+#[test]
+fn with_the_mode_off_the_async_list_inherits_the_ignored_sigquit() {
+    let out = run("sleep 3 & sleep 0.5; kill -QUIT $!; wait $!; echo rc=$?");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["rc=0"]);
+}
+
+/// With the mode **on** the list carries the shell's own actions, so the kernel's default answers
+/// and the job dies: 130 in both shells (measured side by side).
+#[test]
+fn with_the_mode_on_the_async_list_keeps_the_default_sigint() {
+    let out = run("set -m; sleep 3 & sleep 0.5; kill -INT $!; wait $!; echo rc=$?");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["rc=130"]);
+}
+
+/// The same with `SIGQUIT`: 131 in both shells. `set -m` is what makes the mode reachable off a
+/// prompt (task #684), and the mode is the whole difference between this row and the two above.
+#[test]
+fn with_the_mode_on_the_async_list_keeps_the_default_sigquit() {
+    let out = run("set -m; sleep 3 & sleep 0.5; kill -QUIT $!; wait $!; echo rc=$?");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["rc=131"]);
+}
+
+/// The rule is a property of the **list**, so every command of it carries the disposition: the
+/// pid `$!` names for a backgrounded pipeline is the job's own shell pid (the documented
+/// divergence), the stages fork from it, and the `kill` lands on the pid the row can see. bash
+/// answers 0 and so does fdshell (measured).
+#[test]
+fn the_inherited_ignore_reaches_every_command_of_an_async_pipeline() {
+    let out = run("sleep 3 | sleep 3 & sleep 0.5; kill -INT $!; wait $!; echo rc=$?");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["rc=0"]);
+}
+
+/// An ignored disposition survives the child's `execve`, so a function that only execs answers the
+/// rule too: bash 0, fdshell 0 (measured). The standard's wording covers "the commands in the
+/// list"; bash's own maintainers call its exemption of async builtins and functions ad-hoc, and
+/// fdshell's single child-side install is the faithful reading — which measures the same answer
+/// here, so there is nothing to record as a divergence.
+#[test]
+fn the_inherited_ignore_survives_an_exec_inside_the_list() {
+    let out = run("f(){ exec sleep 3; }; f & sleep 0.5; kill -INT $!; wait $!; echo rc=$?");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["rc=0"]);
+}
+
+/// **#751**: the ignore the rule installs is the shell's own doing in a forked child, not
+/// "ignored on entry" — fdshell's entry set is a startup snapshot with only `SIGPIPE` (task #584)
+/// — so a `trap - INT` inside the list is honoured and the job dies: 130 in both shells (measured).
+#[test]
+fn the_async_ignore_is_resettable_from_inside_the_list() {
+    let out =
+        run("f(){ trap - INT; exec sleep 3; }; f & sleep 0.5; kill -INT $!; wait $!; echo rc=$?");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["rc=130"]);
+}
+
+/// The row where #750 bites: with the mode off the child's disposition is the **discard**, so no
+/// handler runs and no action runs — the parent's `trap 'echo HIT' INT` stays silent, at rc 0,
+/// exactly as bash measures it. With the mode on, the same shape runs the parent's action here
+/// (the existing divergence of a trap crossing a pure fork, task #585), pinned in `tests/trap.rs`.
+#[test]
+fn with_the_mode_off_no_action_runs_for_the_async_list() {
+    let out = run("trap 'echo HIT' INT; sleep 3 & sleep 0.5; kill -INT $!; wait $!; echo rc=$?");
+    assert_eq!(rc(&out), 0);
+    assert_eq!(str::from_utf8(&out.stdout).unwrap(), "rc=0\n");
+}
