@@ -9,6 +9,13 @@
 //! foreground job: the stop report at the prompt, and the terminal coming back in time to
 //! serve the next line.
 //!
+//! The second half of the file is the stop story's user-facing side: a background job that
+//! reads the terminal is stopped and the listing says so, the markers across such a stop,
+//! `bg` resuming a stopped job and `fg` bringing one forward so it runs with the terminal,
+//! `bg` on a job already in the background, and both commands with nothing to name. Every
+//! one of those rows was measured against bash in this same pty shape first (2026-12-02),
+//! the rows that type a line typing it while the job — not the shell — holds the terminal.
+//!
 //! Each shape was measured against bash 5.3.9 in this same pty shape before pinning, in the
 //! same order the rows run. Where the models part — a command substitution, which bash
 //! leaves in the shell's group because fdshell runs a substitution's command through its
@@ -305,14 +312,13 @@ fn settle(child: &mut Child, observed: &mut Vec<u8>, ms: u64) {
     }
 }
 
-/// How often `token` sits in `stream`.
+/// How often `token` sits in `stream` — counted by `matches`, since the stream carries the
+/// prompt session's drawing characters and a byte window would cut one in half.
 fn occurrences(stream: &str, token: &str) -> usize {
     if token.is_empty() {
         return 0;
     }
-    (0..=(stream.len() - token.len()))
-        .filter(|start| &stream[*start..*start + token.len()] == token)
-        .count()
+    stream.matches(token).count()
 }
 
 /// Wait, bounded and poll-guarded, until `token` has landed `times` times — the row's event
@@ -381,5 +387,314 @@ fn a_stop_at_the_prompt_is_reported_and_the_terminal_comes_back() {
     assert!(
         stream.lines().any(|line| line.trim_end() == "ping-two"),
         "the shell served the line after the stop: {stream}"
+    );
+}
+
+/// A background job that reads the terminal is **stopped**, and the listing is where the
+/// user learns it (measured against bash in this same pty shape: `[1]+  Stopped   cat`, then
+/// `jobs` answers `Stopped` again). The stop comes from the kernel — the job reads the
+/// terminal from a group that does not hold it — and the word is the one task #18 promises.
+///
+/// Where the two models part is the *second* look, and this row pins both halves of it in the
+/// order they happen: bash reports the change at its prompt and its `jobs` re-reads the state
+/// every time, so it says `Stopped` twice; fdshell reports on demand and its list-time probe
+/// **consumes** the stop it reports (plan §3), so the first listing says `Stopped` and the next
+/// reads `Running`. The follow-on is measured too and pinned by its own row below: a `bg` that
+/// reads that second look answers its already-backgrounded report, while bash — still seeing
+/// `Stopped` — resumes the job. README records the divergence.
+#[test]
+fn a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "cat &\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "jobs\n");
+    wait_for(&mut child, &mut observed, "] + Stopped cat", 1);
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "jobs\n");
+    wait_for(&mut child, &mut observed, "] + Running cat", 1);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert_eq!(
+        occurrences(&stream, "] + Stopped cat"),
+        1,
+        "the stop is said once, by the listing that saw it: {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line after the stop: {stream}"
+    );
+}
+
+/// The markers across a stop (measured against bash in this shape): bash gives `+` to the job
+/// it has to tell about — the stopper, the older launch — and `-` to the newer one. fdshell's
+/// marker rule is the one the listing pins, `+` on the most recent launch and `-` on the
+/// launch before it, so the two rows come out the other way round, and this is the row that
+/// says so out loud. The state words are both fresh here: this listing is the first look at
+/// the stop, so `Stopped` is its answer.
+#[test]
+fn the_markers_stay_with_the_launch_order_across_a_stop() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "cat &\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "sleep 2 &\n");
+    settle(&mut child, &mut observed, 500);
+    type_into(&mut child, "jobs\n");
+    wait_for(&mut child, &mut observed, "] - Stopped cat", 1);
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert_eq!(
+        occurrences(&stream, "] + Running sleep 2"),
+        1,
+        "the newest launch carries `+`, as the listing's rule pins it: {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line after the stop: {stream}"
+    );
+}
+
+/// `bg` resumes a stopped job and says so in the report shape this family pins (measured
+/// against bash: `[1]+ cat &`, rc 0 — fdshell's line is its own single-spaced style, the slot
+/// rule and the marker rule the listing pins). The resume is real: the job is woken, reads the
+/// terminal from a group that does not hold it, and is stopped again by the kernel, so the
+/// next listing answers `Stopped` for it — the same answer bash gives. `bg` leaves rc 0, which
+/// is bash's measured answer and why the report is not an error.
+#[test]
+fn bg_resumes_a_stopped_job_and_reports_it() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "cat &\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "bg\n");
+    wait_for(&mut child, &mut observed, "] + cat &", 1);
+    type_into(&mut child, "echo rc=$?\n");
+    wait_for(&mut child, &mut observed, "rc=0", 1);
+    type_into(&mut child, "jobs\n");
+    wait_for(&mut child, &mut observed, "] + Stopped cat", 1);
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert_eq!(
+        occurrences(&stream, "] + cat &"),
+        1,
+        "one resumed job, one report: {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "rc=0"),
+        "`bg` leaves rc 0, as bash measures: {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line after the resume: {stream}"
+    );
+}
+
+/// `bg` on a job that is **already** in the background is a report at rc 0 (measured against
+/// bash: `bash: bg: job 1 already in background`, rc 0 — the plan's §8.3, pinned here on
+/// fdshell's side of the same behavior). bash names the job by the job number it has; fdshell
+/// has none and names the word as typed — `current` with no operand, `&name` or a bare pid
+/// with one (the operands the shared resolver owns). The rc is what both shells agree on, and
+/// it is the reason the answer is not the rc-1 error family.
+#[test]
+fn bg_on_an_already_backgrounded_job_is_a_report_at_rc_0() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "sleep 2 &\n");
+    settle(&mut child, &mut observed, 500);
+    type_into(&mut child, "bg\n");
+    wait_for(
+        &mut child,
+        &mut observed,
+        "bg: job current already in background",
+        1,
+    );
+    type_into(&mut child, "echo rc=$?\n");
+    wait_for(&mut child, &mut observed, "rc=0", 1);
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert!(
+        stream
+            .lines()
+            .any(|line| line.trim_end() == "bg: job current already in background"),
+        "the already-backgrounded report, in fdshell's own wording: {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "rc=0"),
+        "the report leaves rc 0, as bash measures: {stream}"
+    );
+}
+
+/// `fg` brings a stopped job forward: the command line printed first, then the job running
+/// **with the terminal** (measured against bash in this shape: it prints `cat`, and a line
+/// typed to it comes back from `cat` — echoed by the line discipline and printed by the job,
+/// which is the whole point of the row). A `Ctrl+D` ends the job's read, the job finishes in
+/// the foreground, and no report line follows it in either shell; the terminal comes back and
+/// the shell serves the next line.
+#[test]
+fn fg_runs_a_stopped_job_with_the_terminal() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "cat &\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "fg\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "NEEDLE\n");
+    wait_for(&mut child, &mut observed, "NEEDLE", 2);
+    // `Ctrl+D` at the start of a line is the job's end-of-input; the row types it on its own,
+    // the way it types `^Z` in the row above.
+    type_into(&mut child, "\u{4}");
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert_eq!(
+        occurrences(&stream, "NEEDLE"),
+        2,
+        "the typed line came back from the job, once echoed and once printed: {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line after the job finished: {stream}"
+    );
+}
+
+/// A stop during the run `fg` brought forward is reported by the wait that answered it (the
+/// existing `^Z` row's rule, measured against bash: the report line for the job, the shell
+/// serving the next line). The report is the shape the listing renders, with the word the wait
+/// answered — the snapshot this run resolved was taken before the stop, so this is the half
+/// that cannot be pinned in-process.
+#[test]
+fn fg_reports_a_stop_during_the_run_it_brought_forward() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "sleep 20\n");
+    settle(&mut child, &mut observed, 600);
+    type_into(&mut child, "\u{1a}");
+    wait_for(&mut child, &mut observed, "] + Stopped sleep 20", 1);
+    type_into(&mut child, "fg\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "\u{1a}");
+    wait_for(&mut child, &mut observed, "] + Stopped sleep 20", 2);
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert_eq!(
+        occurrences(&stream, "] + Stopped sleep 20"),
+        2,
+        "two stops, two reports — the prompt's and `fg`'s own: {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line after the second stop: {stream}"
+    );
+}
+
+/// With no jobs at all, both commands answer the default job — `current` — and bash's answer
+/// is `no such job` at rc 1 (measured, plan §2). The off-job-control half of the same rule is
+/// pinned by the piped-stdin rows of `tests/fg.rs` and `tests/bg.rs`, which run the shell's
+/// error channel at bash's rc; at a prompt fdshell prints its own line and **carries on**, the
+/// existing interactive-error rule, so what this row pins is that both lines land and the
+/// shell is alive afterwards.
+#[test]
+fn with_no_jobs_both_answer_the_current_job() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "fg\n");
+    wait_for(&mut child, &mut observed, "fg: 'current': no such job", 1);
+    type_into(&mut child, "bg\n");
+    wait_for(&mut child, &mut observed, "bg: 'current': no such job", 1);
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    for line in ["fg: 'current': no such job", "bg: 'current': no such job"] {
+        assert_eq!(
+            occurrences(&stream, line),
+            1,
+            "one line for the job nothing names: {stream}"
+        );
+    }
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell printed its errors and carried on: {stream}"
     );
 }

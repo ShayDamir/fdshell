@@ -14,7 +14,7 @@
 //!
 //! No operands is not the default job: for `jobs` an empty operand list means
 //! *every* row, while the default job (`Kind::Current`) is what `fg`/`bg` pass
-//! when they get no argument (tasks #680/#681).
+//! when they get no argument (task #18, `operand::default_job`).
 
 use super::Jobs;
 use crate::error::cmd::CmdError;
@@ -30,7 +30,8 @@ pub(crate) struct Spec {
     kind: Kind,
 }
 
-/// The five forms of the XBD table.
+/// The forms of the XBD table, plus the two handles fdshell adds for the builtins
+/// that already have them (`&name`, a bare pid).
 #[derive(Debug)]
 enum Kind {
     /// `%%`, `%+` and the bare `%`: the job this shell most recently put in the
@@ -45,6 +46,13 @@ enum Kind {
     Prefix(ShortCStr),
     /// `%?str`: the unique job whose command contains `str`.
     Contains(ShortCStr),
+    /// `&name`: the named table's job under that task name — fdshell's own handle,
+    /// the `waitpid` precedent, and the reason the resolver is shared with `fg`/`bg`.
+    Name(ShortCStr),
+    /// A bare pid: the slot `jobs` prints for a nameless job, and the handle the
+    /// `wait $!` precedent uses. bash's operands are job IDs only, so it warns and
+    /// answers `no such job` for this word (measured); fdshell answers the job.
+    Pid(sys::Pid),
 }
 
 /// Parse one operand word. `None` = not a job ID — the caller's rejection rule.
@@ -86,6 +94,14 @@ fn number(body: &ShortCStr) -> Option<u64> {
         .ok()
 }
 
+impl Spec {
+    /// The word as typed — the §4.2 data the two user errors carry, and the only thing a
+    /// caller reads back from a parsed word (the `bg` report names the job with it).
+    pub(crate) fn word(&self) -> &ShortCStr {
+        &self.word
+    }
+}
+
 impl Jobs {
     /// The index in `list()`'s order that `spec` selects. Zero matches and a
     /// multi-match prefix or contains are the user's errors, carrying the command
@@ -114,6 +130,9 @@ pub(crate) fn marker_at(count: usize, index: usize) -> &'static str {
 }
 
 pub(crate) mod matching;
+pub(crate) mod operand;
+
+pub(crate) use operand::{default_job, parse_operand};
 
 #[cfg(test)]
 mod tests;

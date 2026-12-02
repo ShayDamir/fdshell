@@ -32,6 +32,8 @@ pub(crate) fn hits(spec: &Spec, rows: &[JobRow]) -> Result<Vec<usize>, Report<Cm
             needle.as_bytes().change_context(CmdError::Never)?,
             ShortCStr::contains_bytes,
         ),
+        Kind::Name(name) => named(rows, name),
+        Kind::Pid(want) => by_pid(rows, *want),
     })
 }
 
@@ -87,6 +89,26 @@ fn scanned(rows: &[JobRow], needle: &[u8], on: fn(&ShortCStr, &[u8]) -> bool) ->
     rows.iter()
         .enumerate()
         .filter(|(_, row)| on(&row.cmd, needle))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The row whose task name is `name` — the named table keys on it, so at most one
+/// row answers (the `&name` handle `waitpid` already uses).
+fn named(rows: &[JobRow], name: &ShortCStr) -> Vec<usize> {
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| row.name.as_ref().is_some_and(|held| held == name))
+        .map(|(index, _)| index)
+        .collect()
+}
+
+/// The row whose pid is `want` — the slot `jobs` prints for a nameless job, and the
+/// handle the `wait $!` precedent uses. Pids are unique, so at most one row answers.
+fn by_pid(rows: &[JobRow], want: sys::Pid) -> Vec<usize> {
+    rows.iter()
+        .enumerate()
+        .filter(|(_, row)| row.pid == want)
         .map(|(index, _)| index)
         .collect()
 }

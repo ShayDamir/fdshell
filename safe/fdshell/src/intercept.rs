@@ -52,6 +52,7 @@ mod tests;
 
 mod alias_cmd;
 mod become_cmd;
+mod bg_cmd;
 mod cd;
 mod colon;
 pub(crate) mod commands;
@@ -62,6 +63,7 @@ mod eval_cmd;
 mod exit;
 mod export_fd;
 mod exports;
+mod fg_cmd;
 pub(crate) mod getopts;
 mod hash_cmd;
 pub(crate) mod jobs_cmd;

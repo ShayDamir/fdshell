@@ -222,3 +222,57 @@ fn cmd_is_kept_as_the_caller_set_it() {
     reap(jobs.drain_named());
     assert!(jobs.is_empty());
 }
+
+/// The pidfd of a row is read from its slot data — the task name of a named job, the child
+/// pid of a nameless one — because that is all a snapshot row carries, and the pidfd is the
+/// only handle `fg`/`bg` have to signal and wait for the job the resolver picked. A row the
+/// tables do not answer is `None`, and the two tables are separate lookups: a pid is never
+/// asked of the named table, and a name the table does not hold finds nothing. The name
+/// decides a named lookup on its own — the pid beside it is not consulted (a real row's two
+/// fields agree; the resolver hands over both).
+#[test]
+fn a_row_reads_its_own_pidfd_from_its_slot_data() {
+    let mut jobs = Jobs::new();
+    let name = ShortCStr::from(c"job");
+    let (anon, named) = (child_task(), child_task());
+    let (anon_pid, named_pid) = (anon.child_pid, named.child_pid);
+    // The descriptors the tables are expected to answer, read before the tasks move in (the
+    // two children are distinct, so their descriptors are too).
+    let (anon_fd, named_fd) = (anon.pidfd.as_raw(), named.pidfd.as_raw());
+    jobs.push_anon(anon);
+    jobs.insert_named(name.clone(), named);
+    assert_eq!(
+        jobs.pidfd_of(&None, anon_pid).unwrap().as_raw(),
+        anon_fd,
+        "the nameless row is found by the pid its slot prints"
+    );
+    assert_eq!(
+        jobs.pidfd_of(&Some(name.clone()), named_pid)
+            .unwrap()
+            .as_raw(),
+        named_fd,
+        "the named row is found by the name its slot prints"
+    );
+    assert_eq!(
+        jobs.pidfd_of(&Some(name.clone()), anon_pid)
+            .unwrap()
+            .as_raw(),
+        named_fd,
+        "the name decides a named lookup on its own"
+    );
+    assert!(
+        jobs.pidfd_of(&None, named_pid).is_none(),
+        "a named job is not in the table a pid is looked up in"
+    );
+    assert!(
+        jobs.pidfd_of(&Some(ShortCStr::from(c"other")), anon_pid)
+            .is_none(),
+        "a name the table does not hold answers nothing"
+    );
+    assert!(
+        jobs.pidfd_of(&None, sys::Pid::from_raw(0)).is_none(),
+        "a pid that is no job's slot came from elsewhere"
+    );
+    reap(jobs.drain_anon());
+    reap(jobs.drain_named());
+}

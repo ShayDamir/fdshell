@@ -106,6 +106,15 @@ pub enum CmdError {
     NoSuchJob(&'static str, sys::ShortCStr),
     /// {0}: '{1}': ambiguous job specification
     AmbiguousJobSpec(&'static str, sys::ShortCStr),
+    /// {0}: no job control
+    // `fg`/`bg` are the shell's own commands and bash runs them only when it has job
+    // control — a non-interactive shell answers this at rc 1 (measured), which is
+    // where fdshell answers it too (README records the interactive-only gate).
+    NoJobControl(&'static str),
+    /// the job-control report failed to reach standard output
+    // `fg`/`bg` report what they did to a job, and a report that cannot be written is
+    // the user's (the `hash`/`jobs` precedent: the run aborts at rc 1).
+    JobControlWriteFailed,
     /// let: expression expected
     LetExpressionExpected,
     /// local: can only be used in a function

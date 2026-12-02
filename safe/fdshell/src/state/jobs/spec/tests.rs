@@ -249,3 +249,92 @@ fn nothing_on_an_empty_table() {
         );
     }
 }
+
+/// A row with the pid `jobs` would print in its slot: the bare-pid handle reads it, so
+/// the rows of this test must be tellable apart by it.
+fn row_with_pid(name: Option<&str>, pid: i32, cmd: &str, launch_seq: u64) -> JobRow {
+    JobRow {
+        name: name.map(word),
+        pid: sys::Pid::from_raw(pid),
+        cmd: word(cmd),
+        launch_seq,
+        state: JobState::Running,
+    }
+}
+
+/// Resolve an already-parsed word — the entry point `jobs`, `fg` and `bg` share, so the
+/// command name is the only thing that differs between their errors.
+fn select(rows: &[JobRow], spec: &Spec, command: &'static str) -> Result<usize, Report<CmdError>> {
+    Jobs::new().select(rows, spec, command)
+}
+
+/// The grammar `fg`/`bg` use is `parse` plus fdshell's own two handles — `&name` (the
+/// named table's identity, the `waitpid` precedent) and a bare pid (the slot of a nameless
+/// job, the `wait $!` precedent), both of which bash insists on writing with a `%`
+/// (measured: it warns and answers `no such job`). A word that is none of the forms is the
+/// caller's rejection rule, and bash's answer for it is a warning line then `no such job`
+/// at rc 1 — one line for fdshell, at the same rc.
+#[test]
+fn the_operand_grammar_adds_fdshells_own_two_handles() {
+    for text in ["%1", "%%", "%+", "%-", "%sleep", "%?sleep"] {
+        let parsed = parse_operand(&word(text));
+        assert!(parsed.is_some(), "`{text}` is a job ID");
+        assert!(parsed.unwrap().word().eq_bytes(text.as_bytes()));
+    }
+    assert!(parse_operand(&word("&job")).is_some());
+    assert!(parse_operand(&word("4242")).is_some());
+    assert!(parse_operand(&word("&")).is_none());
+    assert!(parse_operand(&word("job")).is_none());
+    assert!(parse_operand(&word("")).is_none());
+}
+
+/// No operand is the default job — the current one, the most recent launch — and the word
+/// its no-match error prints is `current` (measured against bash: `fg: current: no such
+/// job`, `bg: current: no such job`, rc 1 for both).
+#[test]
+fn no_operand_is_the_default_job_and_calls_itself_current() {
+    let rows = vec![
+        row_with_pid(None, 4242, "sleep 30", 0),
+        row_with_pid(Some("job"), 4343, "sleep 40", 1),
+    ];
+    assert_eq!(select(&rows, &default_job(), "fg").unwrap(), 1);
+    assert!(default_job().word().eq_bytes(b"current"));
+    let report = select(&[], &default_job(), "bg").unwrap_err();
+    assert!(
+        matches!(
+            report.current_context(),
+            CmdError::NoSuchJob("bg", typed) if typed.eq_bytes(b"current")
+        ),
+        "{report:?}"
+    );
+}
+
+/// The two handles answer the jobs they name: the named table's job by its task name, the
+/// nameless one by its pid. A name the table does not hold and a pid that is no job's slot
+/// are the same two user errors the job-ID forms give, at the same rc.
+#[test]
+fn the_two_handles_answer_the_jobs_they_name() {
+    let rows = vec![
+        row_with_pid(Some("job"), 4242, "true &>&job", 0),
+        row_with_pid(None, 4343, "sleep 30", 1),
+    ];
+    assert_eq!(
+        select(&rows, &parse_operand(&word("&job")).unwrap(), "bg").unwrap(),
+        0
+    );
+    assert_eq!(
+        select(&rows, &parse_operand(&word("4343")).unwrap(), "fg").unwrap(),
+        1
+    );
+    for text in ["&other", "9999"] {
+        let spec = parse_operand(&word(text)).unwrap();
+        let report = select(&rows, &spec, "bg").unwrap_err();
+        assert!(
+            matches!(
+                report.current_context(),
+                CmdError::NoSuchJob("bg", typed) if typed.eq_bytes(text.as_bytes())
+            ),
+            "`bg {text}`: {report:?}"
+        );
+    }
+}

@@ -9,6 +9,10 @@
 //! Task #678 added the job_id operands: this file only sorts the words into flags
 //! and operands — the grammar and the match are `state/jobs/spec.rs`'s, and the
 //! operand words it hands back are the caller's to resolve.
+//!
+//! Task #18 added the two columns every report line starts with ([`head`]) and the
+//! command column ([`cmd_bytes`]), because `bg`'s report line is the same line with a
+//! different last column: the rules of this family live here, not twice.
 
 use crate::error::cmd::CmdError;
 use crate::state::jobs::list::{JobRow, JobState};
@@ -25,6 +29,17 @@ const RUNNING: &[u8] = b"Running";
 const STOPPED: &[u8] = b"Stopped";
 /// The word for a job whose pidfd answered the zero-timeout poll as readable.
 const TERMINATED: &[u8] = b"Terminated";
+
+/// The state word of a row, as the listing computes it. `fg` reports a stop its own
+/// wait just answered, and the snapshot it resolved was taken before the stop, so the
+/// word is passed in rather than read back (task #18).
+pub(crate) fn word(state: &JobState) -> &'static [u8] {
+    match state {
+        JobState::Terminated => TERMINATED,
+        JobState::Stopped => STOPPED,
+        JobState::Running => RUNNING,
+    }
+}
 
 /// The shape the option words ask for. Only `Report` is a report, so only it
 /// forgets what it reports; `PidList` leaves both tables alone.
@@ -83,15 +98,26 @@ pub(crate) fn render(
     marker: &str,
     pgid_column: bool,
 ) -> Result<Vec<u8>, Report<CmdError>> {
+    let word = word(&row.state);
+    let mut out = head(row, marker)?;
+    if pgid_column {
+        out.extend_from_slice(&pid_bytes(row));
+        out.push(b' ');
+    }
+    out.extend_from_slice(word);
+    out.push(b' ');
+    out.extend_from_slice(cmd_bytes(row)?);
+    out.push(b'\n');
+    Ok(out)
+}
+
+/// The two columns every report line starts with: the job slot (the task name of a
+/// named job, the pid of a nameless one) and the marker the whole snapshot gives it.
+/// `bg`'s report line starts the same way (task #18), so the rules live here.
+pub(crate) fn head(row: &JobRow, marker: &str) -> Result<Vec<u8>, Report<CmdError>> {
     let slot: Vec<u8> = match &row.name {
         Some(name) => name.as_bytes().change_context(CmdError::Never)?.to_vec(),
         None => pid_bytes(row),
-    };
-    let cmd = row.cmd.as_bytes().change_context(CmdError::Never)?.to_vec();
-    let word = match row.state {
-        JobState::Terminated => TERMINATED,
-        JobState::Stopped => STOPPED,
-        JobState::Running => RUNNING,
     };
     let mut out: Vec<u8> = Vec::new();
     out.push(b'[');
@@ -99,15 +125,13 @@ pub(crate) fn render(
     out.extend_from_slice(b"] ");
     out.extend_from_slice(marker.as_bytes());
     out.push(b' ');
-    if pgid_column {
-        out.extend_from_slice(&pid_bytes(row));
-        out.push(b' ');
-    }
-    out.extend_from_slice(word);
-    out.push(b' ');
-    out.extend_from_slice(&cmd);
-    out.push(b'\n');
     Ok(out)
+}
+
+/// The command column, exactly as the creation site stored it (it need not be UTF-8,
+/// so it stays bytes to the last write).
+pub(crate) fn cmd_bytes(row: &JobRow) -> Result<&[u8], Report<CmdError>> {
+    row.cmd.as_bytes().change_context(CmdError::Never)
 }
 
 /// The whole line of the `-p` shape. The pid is numeric, so these bytes are all

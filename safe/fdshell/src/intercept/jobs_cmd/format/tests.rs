@@ -139,8 +139,8 @@ fn the_pid_column_prints_the_pid_and_keeps_the_name_in_the_slot() {
 }
 
 /// A nameless row prints its pid twice on `-l`: the slot is the pid already (the
-/// documented mapping), and the column is the pid again, because fdshell has no
-/// process groups to show there.
+/// documented mapping), and the column is the pid again, because the job's group is
+/// named by its first process and for a nameless job that process is the job.
 #[test]
 fn a_nameless_row_prints_its_pid_twice_with_the_column() {
     let row = row_at(None, 4242, "sleep 0.3", 0, JobState::Running);
@@ -182,4 +182,20 @@ fn a_stopped_row_prints_the_stopped_word() {
         render(&row, "+", true).unwrap(),
         b"[job] + 4242 Stopped sleep 20\n".to_vec()
     );
+}
+
+/// The three pieces every report line is built from — the slot-and-marker head, the state
+/// word, the command column — are shared with `fg`/`bg` (task #18), which assemble them into
+/// their own lines: `bg`'s resumed line is the listing's shape with ` &` on the command, and
+/// `fg`'s stop report is the same with the word the wait answered. Pinned once, here.
+#[test]
+fn the_pieces_every_line_is_built_from() {
+    let named = row_at(Some("job"), 4242, "true &>&job", 0, JobState::Stopped);
+    let nameless = row_at(None, 4343, "sleep 30", 1, JobState::Stopped);
+    assert_eq!(head(&named, "+").unwrap(), b"[job] + ".to_vec());
+    assert_eq!(head(&nameless, "-").unwrap(), b"[4343] - ".to_vec());
+    assert_eq!(cmd_bytes(&named).unwrap(), b"true &>&job");
+    assert_eq!(word(&JobState::Stopped), b"Stopped");
+    assert_eq!(word(&JobState::Running), b"Running");
+    assert_eq!(word(&JobState::Terminated), b"Terminated");
 }

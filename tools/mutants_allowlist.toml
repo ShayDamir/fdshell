@@ -21,3 +21,32 @@
 # tty.rs poll answers, and the LESSONS sigaction forked-child pattern running
 # winsize::install_handler's own registration). The pins that catch them are
 # named in the sources' doc comments, in CATCHING_MUTANTS.md and in git.
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/reader.rs"
+line = 55
+column = 29
+mutant = "replace match guard policy::not_mine_yet(err) with false in LineReader::fill"
+reason = """Task #18 verdict F4: the retry arm runs only when a handled signal lands between the
+prompt session's poll-readiness and its read, and no test can schedule that window; the
+kills it takes in a gate run come from unrelated pty rows that happen to be signalled under
+load, which LESSONS refuses as a pin. The predicate's answers are pinned in process
+(repl/line/reader/policy/tests.rs), and the other half of the guard - the errno that is not
+the prompt's turn - is pinned deterministically by
+tests/repl.rs::a_repoint_of_stdin_to_a_directory_is_the_read_errors_own_report, so the guard
+is observed; only the reachability of this arm is not."""
+
+[[allow]]
+file = "unsafe/sys/src/localfd/wait_pidfd.rs"
+line = 42
+column = 59
+mutant = "replace match guard errno == libc::EINTR with false in LocalFd::wait_pidfd_rusage"
+reason = """Task #18 gate round: the pin that reaches this arm -
+unsafe/sys/tests/sigaction.rs::waitid_resumes_after_the_handler_interrupted_the_wait (task
+#585) - passes either way by its own design, whose doc allows the signal to land just before
+the waitid, in which case no errno is ever answered and the guard is not observed. It kills
+this mutant only when the signal lands inside the wait, so the kill is load-sensitive (caught
+in one gate run, missed in the next), and LESSONS counts a load-sensitive kill as a false pin.
+What is pinnable here is the decision, and it is: this task's new copy of the arm
+(waitid_change, line 123) is killed by this task's own row
+the_stop_aware_waitid_resumes_after_the_handler_interrupted_it."""

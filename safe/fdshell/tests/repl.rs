@@ -2630,6 +2630,30 @@ fn termios_is_the_baseline_after_a_line_repoints_stdin() {
     );
 }
 
+/// The repoint's **read** half, with stdin a directory: opening a directory read-only
+/// succeeds, so the next prompt's `read` answers `EISDIR` — and that errno stays the caller's
+/// own report (task #585's per-site rule), not one of the two the prompt reader treats as "my
+/// turn has not come yet" (task #18's `reader/policy.rs`, whose in-process pins name the two). A reader
+/// that retried *every* errno would spin here and never print, which is what makes this row the
+/// deterministic half of the guard's two answers (measured 2026-12-02: the editor's echo of the
+/// repoint, then the report, and the run ends on it). The directory is the row's own.
+#[test]
+fn a_repoint_of_stdin_to_a_directory_is_the_read_errors_own_report() {
+    let dir = format!("/tmp/fdshell-eisdir-{}", std::process::id());
+    std::fs::create_dir(&dir).unwrap();
+    let (tty, code, _) = run_tty(&format!("exec 0<{dir}\n"), Event::Exit);
+    std::fs::remove_dir(&dir).unwrap();
+    assert_eq!(code, Some(1), "pty: {tty:?}");
+    assert!(
+        tty.contains("input read error"),
+        "the read answers its own report: {tty:?}"
+    );
+    assert!(
+        tty.contains("Is a directory"),
+        "the errno the caller keeps: {tty:?}"
+    );
+}
+
 /// The strike's exit, the last arm of the map above: the caret and the newline are the
 /// session's own bytes (raw mode still owned the screen — LESSONS: "A prompt session owns raw
 /// mode, the echo and the poll — every exit restores (task #643)"), the buffer is abandoned so

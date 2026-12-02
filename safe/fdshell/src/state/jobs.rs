@@ -127,6 +127,7 @@ impl Jobs {
 }
 
 pub(crate) mod list;
+pub(crate) mod pidfd;
 pub(crate) mod spec;
 
 #[cfg(test)]
