@@ -5,9 +5,8 @@
 //! its internal reaping) inside its copy of `ShellState`, then exits — the one
 //! difference is the standard's own (Austin Group #750, task #682): with job
 //! control off the child installs the ignored `SIGINT`/`SIGQUIT` before it runs
-//! the list. The
-//! parent records a nameless job and continues with status 0 — bash's
-//! background shape, and the discarded child is what makes `cd x &` and
+//! the list. The parent records a nameless job and continues with status 0 —
+//! bash's background shape, and the discarded child is what makes `cd x &` and
 //! `exit &` leave the parent's state untouched.
 
 use crate::error::cmd::CmdError;
