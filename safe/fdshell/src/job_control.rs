@@ -16,12 +16,17 @@ use sys::signal::Action;
 
 use crate::state::ShellState;
 
-/// Job control belongs to the interactive shell **itself**. A forked `$(…)` subshell is
-/// not the shell, and bash leaves its children in the group they were born into
-/// (measured against bash 5.3.9: the subshell and the command it runs share the shell's
-/// group, while a foreground job, a pipeline and a backgrounded job each own one).
+/// The mode **is** the monitor bit (`set -m` / `set -o monitor`, task #684); the
+/// interactive seed is what seeds it on. Measured against bash 5.3.20 on this host
+/// (2026-12-02): `set -m` in a non-interactive shell gives every job it launches its
+/// own group with no tty anywhere, and `set +m` inside an interactive bash really does
+/// turn the mode back off. The pid half is the shell-itself rule, unchanged: a forked
+/// `$(…)` subshell is not the shell, and bash leaves its children in the group they
+/// were born into (measured against bash 5.3.9: the subshell and the command it runs
+/// share the shell's group, while a foreground job, a pipeline and a backgrounded job
+/// each own one).
 pub(crate) fn job_control(state: &ShellState, self_pid: &sys::Pid) -> bool {
-    state.interactive && self_pid == &state.shell_pid
+    state.monitor() && self_pid == &state.shell_pid
 }
 
 /// The group a job owns: its id is the pid of the job's **first** process. A one-member
@@ -33,7 +38,7 @@ pub(crate) fn job_group(leader: &sys::Pid) -> ProcessGroup {
 
 /// The parent-side `setpgid` after the fork: the child could `exec()` before a
 /// child-side call, so the parent makes it — the shape bash's `make_child_pgrp` has.
-/// Every run the interactive shell launches is a job and gets a group: a single command,
+/// Every run the shell-in-the-mode launches is a job and gets a group: a single command,
 /// every stage of a pipeline, a backgrounded job, and — where bash parts company — the
 /// command of a command substitution too, because fdshell runs that through the same launch
 /// path (measured against bash 5.3.9, which leaves a substitution's processes in the shell's
@@ -61,9 +66,14 @@ pub(crate) fn give_the_group(cell: &ForkCell<ShellState>, child: &sys::Pid, lead
 /// best-effort: a shell that cannot have them runs on inside the group it was born
 /// into, which is where bash says so aloud (`cannot set terminal process group` and `no
 /// job control in this shell`) and fdshell says nothing (README records the divergence).
+///
+/// This step stays behind the **interactive** flag, not the monitor bit: measured
+/// against bash 5.3.20 on this host (2026-12-02), a non-interactive bash with `-m` on a
+/// pty does not take a group of its own — `set -m` moves the group decision for *jobs*,
+/// never the shell's own group (task #684).
 pub(crate) fn take_the_group(state: &ShellState) {
     let me = sys::env::getpid();
-    if !job_control(state, &me) {
+    if !state.interactive {
         return;
     }
     // The disposition bash has for `SIGTTOU` — measured 2026-12-01: an interactive bash's

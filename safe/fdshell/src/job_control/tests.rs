@@ -12,10 +12,15 @@ fn self_pid() -> sys::Pid {
     sys::env::getpid()
 }
 
-/// A state whose interactive flag is `interactive`; a fresh one has no cached terminal.
+/// A state whose interactive flag is `interactive`, with what bash seeds on for an
+/// interactive shell (the monitor bit, `repl/run/seed.rs` — measured `imBHs`, task
+/// #684); a fresh one has no cached terminal.
 fn shell(interactive: bool) -> ShellState {
     let mut state = ShellState::new();
     state.interactive = interactive;
+    if interactive {
+        state.options |= crate::options::MONITOR;
+    }
     state
 }
 
@@ -40,8 +45,8 @@ fn a_forked_subshell_of_an_interactive_shell_has_none() {
     assert!(!job_control(&shell(true), &subshell));
 }
 
-/// Neither side alone turns the mode on: the flag and the pid both have to say the
-/// forking process is the interactive shell.
+/// Neither side alone turns the mode on: the bit and the pid both have to say the
+/// forking process is the shell (the interactive side rides the seed's bit, task #684).
 #[test]
 fn neither_side_alone_turns_it_on() {
     let subshell = sys::Pid::from_raw(self_pid().as_raw() + 1);
@@ -49,6 +54,26 @@ fn neither_side_alone_turns_it_on() {
     assert!(!job_control(&shell(true), &subshell));
     assert!(!job_control(&shell(false), &self_pid()));
     assert!(!job_control(&shell(false), &subshell));
+}
+
+/// The bit is the mode — it needs no terminal and no interactive flag. Measured on bash
+/// 5.3.20 on this host (2026-12-02): a `bash -c` with `set -m` gives its jobs their own
+/// groups off a tty (the piped-stdin rows of `tests/job_control.rs`).
+#[test]
+fn monitor_on_off_a_tty_turns_it_on() {
+    let mut state = shell(false);
+    state.options |= crate::options::MONITOR;
+    assert!(job_control(&state, &self_pid()));
+}
+
+/// And the interactive flag alone does not hold the mode: bash's `set +m` inside an
+/// interactive shell turns job control back off (measured, 2026-12-02 — the flag stays
+/// `i`, the `m` is gone).
+#[test]
+fn interactive_with_monitor_off_has_none() {
+    let mut state = shell(true);
+    state.options &= !crate::options::MONITOR;
+    assert!(!job_control(&state, &self_pid()));
 }
 
 /// A job's group is named by its **first** process, so a one-member job's group id equals

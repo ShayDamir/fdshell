@@ -265,7 +265,10 @@ fn ctrl_d_on_a_line_with_text_never_hints() {
 fn ignoreeof_defaults_on_when_stdin_is_a_tty() {
     // `script` (util-linux) attaches a pty, so fdshell's stdin is a terminal
     // and the default-on `ignoreeof` must show up in `$-`. `histexpand` is seeded by the same
-    // test (task #21), so its short flag `H` joins the pair.
+    // test (task #21), so its short flag `H` joins the pair, and the `monitor` bit is seeded by
+    // the same test too (task #684): bash's interactive `$-` on a pty answers `imBHs` (measured
+    // on bash 5.3.20, 2026-12-02), so `m` joins the trio — the pin moved because bash was
+    // measured, fdshell prints its own table's flags, in table order.
     let mut child = Command::new("script")
         .args(["-qec", BIN, "/dev/null"])
         .stdin(Stdio::piped())
@@ -282,7 +285,7 @@ fn ignoreeof_defaults_on_when_stdin_is_a_tty() {
     let output = child.wait_with_output().unwrap();
     let out = str::from_utf8(&output.stdout).unwrap();
     assert!(
-        out.contains("[iH]"),
+        out.contains("[iHm]"),
         "tty default ignoreeof missing from $-: {out:?}"
     );
 }

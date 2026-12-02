@@ -757,3 +757,203 @@ fn with_no_jobs_both_answer_the_current_job() {
         "the shell printed its errors and carried on: {stream}"
     );
 }
+
+// --- The monitor rows, piped stdin (task #684) ---
+//
+// The cheap harness: a plain `-c` run with piped streams, no pty — bash was measured
+// in exactly this shape (5.3.20 on this host, 2026-12-02) and every row below re-
+// verified its own answer against fdshell before pinning it. The rows pin the
+// relations bash was measured on — the bit moves the group decision for jobs and never
+// the shell's own group — plus the stop story's answers that need no terminal. The
+// mode-on group rows retry like the file's pty group rows (the parent-side best-effort
+// `setpgid` race the file header names); the monitor-off sides call no `setpgid` at all
+// (measured with `strace`) and are deterministic.
+
+/// A plain `-c` run: `(stdout, stderr, rc)`.
+fn run_c(script: &str) -> (String, String, i32) {
+    let output = Command::new(BIN).args(["-c", script]).output().unwrap();
+    (
+        String::from_utf8_lossy(&output.stdout).to_string(),
+        String::from_utf8_lossy(&output.stderr).to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
+/// The test process's own group — the group a `-c` shell is **born into**, and what the
+/// monitor bit never moves (measured both off-tty and on a pty). Off the mode it is also
+/// the group every child keeps.
+fn own_pgid() -> i64 {
+    let stat = std::fs::read_to_string("/proc/self/stat").unwrap();
+    stat.split_whitespace().nth(4).unwrap().parse().unwrap()
+}
+
+/// `run_c` retried on `owns`, like `run_tty_group` for the pty rows; the last attempt's
+/// stdout is returned when no attempt satisfies it, and the row's own assertion says so.
+fn run_c_group(script: &str, owns: fn(&(i64, i64, i64), i64) -> bool, own: i64) -> String {
+    let mut last = String::new();
+    for _ in 0..GROUP_ATTEMPTS {
+        let (out, _err, code) = run_c(script);
+        assert_eq!(code, 0, "the shell exits at 0");
+        last = out;
+        let lines = stat_lines(&last);
+        if let [line] = lines.as_slice()
+            && owns(line, own)
+        {
+            return last;
+        }
+    }
+    last
+}
+
+/// With `set -m` on, a backgrounded single-command job reports **a group of its own** —
+/// named by the job's first process, the async subshell that leads it (the pty row's
+/// relation, `a_background_job_owns_its_group`; bash names the group by the reporting
+/// process itself because it execs the command in the leader, same fact through its own
+/// shape) — and off the mode the child keeps the group it was born into: the shell's,
+/// which here is this process's. Measured against bash 5.3.20 on this host (2026-12-02)
+/// in this shape.
+#[test]
+fn a_monitor_background_job_owns_its_group_over_a_pipe() {
+    let own = own_pgid();
+    let out = run_c_group("set -m; cat /proc/self/stat & sleep 0.3", owns_a_group, own);
+    let lines = stat_lines(&out);
+    assert_eq!(
+        lines.len(),
+        1,
+        "one background command, one report: {out:?}"
+    );
+    assert!(
+        owns_a_group(&lines[0], own),
+        "the group belongs to the job, not the shell: {lines:?}"
+    );
+
+    let (out, _err, code) = run_c("cat /proc/self/stat & sleep 0.3");
+    assert_eq!(code, 0, "the shell exits at 0");
+    let lines = stat_lines(&out);
+    assert_eq!(
+        lines.len(),
+        1,
+        "one background command, one report: {out:?}"
+    );
+    assert_eq!(
+        lines[0].2, own,
+        "off the mode the child keeps the shell's group: {lines:?}"
+    );
+}
+
+/// A backgrounded **pipeline** is one job, so both stages share one group, named by the
+/// first stage (measured against bash in this shape). Only the reporting stage's line
+/// reaches stdout — the other stage writes into the pipe — so this row pins the same
+/// relation `pipeline_stages_share_the_first_stages_group` pins at a prompt: the group is
+/// neither the reporter's own pid nor the shell's.
+#[test]
+fn a_monitor_backgrounded_pipeline_is_one_group_over_a_pipe() {
+    let own = own_pgid();
+    let out = run_c_group(
+        "set -m; cat /proc/self/stat | cat /proc/self/stat & sleep 0.3",
+        owns_a_group,
+        own,
+    );
+    let lines = stat_lines(&out);
+    assert_eq!(
+        lines.len(),
+        1,
+        "the reporting stage is the one that prints: {out:?}"
+    );
+    assert!(
+        owns_a_group(&lines[0], own),
+        "the group is named by the first stage: {lines:?}"
+    );
+}
+
+/// `jobs` says `Stopped` after a `kill -TSTP` to the job **with the mode on** — bash
+/// measured the same in this shape (2026-12-02). Off the mode the two shells **diverge**,
+/// and both answers are pinned as measured: bash says `Running` (its job-control reporting
+/// rides on monitor mode), fdshell says `Stopped` — its listing tracks the state of the
+/// jobs its table owns regardless of the bit. fdshell answers in its own single-spaced
+/// listing shape (the slot holds the job's pid, the marker rule the listing's); the state
+/// words are what the row asserts.
+#[test]
+fn jobs_says_stopped_after_a_kill_when_the_monitor_bit_is_on() {
+    // The job outlives the listing, so the rows end by waking it (`kill -CONT`) and
+    // letting it finish: a stopped job never takes a pending `SIGTERM`, and in fdshell
+    // `$!` is the async subshell, not the command inside it (the shape the pty rows
+    // document), so no kill could release the captured pipe under the harness.
+    let (out, _err, code) = run_c(
+        "set -m; sleep 1 & sleep 0.3; kill -TSTP $!; sleep 0.3; jobs; kill -CONT $! 2>/dev/null",
+    );
+    assert_eq!(code, 0, "the shell exits at 0");
+    assert!(
+        out.contains("+ Stopped sleep 1"),
+        "with the bit on the listing sees the stop: {out:?}"
+    );
+
+    let (out, _err, code) =
+        run_c("sleep 1 & sleep 0.3; kill -TSTP $!; sleep 0.3; jobs; kill -CONT $! 2>/dev/null");
+    assert_eq!(code, 0, "the shell exits at 0");
+    assert!(
+        out.contains("+ Stopped sleep 1"),
+        "fdshell's listing tracks its own jobs and sees the stop off the bit too; bash,
+         measured in this shape, says Running: {out:?}"
+    );
+}
+
+/// A foreground job that stops **itself** is noticed when the mode is on: the shell
+/// reports the stop in the listing's shape (the wait that answered it — the prompt rows'
+/// rule) and serves the next command, the job's status 148 = 128+SIGTSTP (measured
+/// against bash in this shape). The monitor-off side is not pinnable: bash blocks forever
+/// and fdshell blocks identically (measured with a bounded `timeout`), so only the on-side
+/// is pinned (task #684's plan §2).
+#[test]
+fn a_foreground_job_that_stops_itself_is_noticed_when_the_mode_is_on() {
+    // The job writes nothing and is closed off from the captured pipe (`>/dev/null`):
+    // a stopped job that outlives the shell would otherwise hold the harness's stdout
+    // open, measured out to be the only unbounded shape among these rows (the sandbox
+    // gives the stop nobody to wake it; the rows above end their jobs on purpose).
+    let (out, _err, code) = run_c("set -m; sh -c 'kill -TSTP $$' >/dev/null 2>&1; echo rc=$?");
+    assert_eq!(code, 0, "the shell continues after the stop");
+    assert!(
+        out.contains("+ Stopped sh -c"),
+        "the shell reports the stop it answered: {out:?}"
+    );
+    assert!(
+        out.contains("rc=148"),
+        "the job's status is 128+SIGTSTP: {out:?}"
+    );
+}
+
+/// `bg %1` on a **stopped** job resumes it and reports at rc 0 (bash measured in this
+/// shape: `[1]+ sleep 30 &` — bash's slot is the job number, fdshell's the pid the table
+/// owns, and the resume signal is the group's, not the leader's). The rc is what both
+/// shells agree on, and it is the reason the answer is not the rc-1 error family.
+#[test]
+fn bg_resumes_a_stopped_job_at_rc_0_over_a_pipe() {
+    let (out, _err, code) =
+        run_c("set -m; sleep 1 & sleep 0.3; kill -TSTP $!; sleep 0.3; bg %1; echo rc=$?");
+    assert_eq!(code, 0, "the shell exits at 0");
+    assert!(
+        out.contains("+ sleep 1 &"),
+        "the resume report, in fdshell's own shape: {out:?}"
+    );
+    assert!(
+        out.contains("rc=0"),
+        "`bg` leaves rc 0, as bash measures: {out:?}"
+    );
+}
+
+/// With no jobs and the mode on, both commands answer the default job — `current` — at
+/// bash's rc 1 (bash's lines are `fg: current: no such job` and `bg: current: no such
+/// job`, measured in this shape). fdshell prints its own resolver line and the run ends
+/// there through the error channel, at the same rc; the off-mode half of the rule stays
+/// pinned by the piped rows of `tests/fg.rs` and `tests/bg.rs`, and at a prompt fdshell
+/// prints its line and carries on (the existing interactive-error rule).
+#[test]
+fn with_no_jobs_and_the_mode_on_both_answer_the_current_job_over_a_pipe() {
+    let (_out, err, code) = run_c("set -m; fg");
+    assert_eq!(code, 1, "bash's rc for the same shape: {err}");
+    assert!(err.contains("fg: 'current': no such job"), "stderr={err:?}");
+
+    let (_out, err, code) = run_c("set -m; bg");
+    assert_eq!(code, 1, "bash's rc for the same shape: {err}");
+    assert!(err.contains("bg: 'current': no such job"), "stderr={err:?}");
+}

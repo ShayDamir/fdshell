@@ -712,7 +712,10 @@ fn the_piped_and_c_runs_are_inert() {
 /// (measured: bash's interactive shell carries `H` in `$-`, `bash -c 'echo $-'` does not; fdshell's
 /// seed is the same test as `ignoreeof`'s, pinned in `tests/ignoreeof.rs`). The exact flag string is
 /// the options layer's own measurement, so this row pins only that the flag joins the interactive
-/// shape and stays out of the `-c` one.
+/// shape and stays out of the `-c` one. The printed string carries `m` too (task #684): bash's
+/// interactive `$-` is `imBHs` — measured on bash 5.3.20, 2026-12-02 — and the interactive seed
+/// seeds the monitor bit on, so fdshell's own `$-` grows the byte; the needle moved because bash was
+/// measured, and the `-c` half shows the byte stays out of the non-interactive default.
 #[test]
 fn the_interactive_flags_show_the_option() {
     let (dir, _guard) = scratch("flags");
@@ -721,7 +724,7 @@ fn the_interactive_flags_show_the_option() {
         &format!("set -o{ENTER}echo $-{ENTER}exit{ENTER}"),
         Some(&path),
     );
-    appears_in_order(&seen_lines(&seen), &["histexpand on", "iH"]);
+    appears_in_order(&seen_lines(&seen), &["histexpand on", "iHm"]);
     let output = Command::new(BIN)
         .env("HISTFILE", &path)
         .args(["-c", "echo $-"])

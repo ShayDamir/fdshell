@@ -7,7 +7,7 @@
 use error_stack::{Report, ResultExt};
 
 use crate::app::AppError;
-use crate::options::{HISTEXPAND, IGNOREEOF};
+use crate::options::{HISTEXPAND, IGNOREEOF, MONITOR};
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 use sys::{ImportedFd, ImportedStr, ShortCStr};
@@ -50,10 +50,14 @@ pub(crate) fn seed_state(cell: &ForkCell<ShellState>) -> Result<(), Report<AppEr
     // a pipe's EOF is sticky, so ignoring it there livelocks (task #291).
     // `histexpand` is seeded by the same test (task #21): bash expands history in an interactive
     // shell only, so a script, a pipe and a `-c` run read `!!` as data (measured); from inside the
-    // shell, `set +H` turns it back off.
+    // shell, `set +H` turns it back off. The `monitor` bit is seeded by the same test too
+    // (task #684): bash's interactive `$-` answers `imBHs` on a pty (measured 2026-12-02), so an
+    // interactive shell starts **in** monitor mode — and `set +m` there turns job control back
+    // off; `set -m` brings the same bit to a non-interactive shell.
     if interactive {
         state.options |= IGNOREEOF;
         state.options |= HISTEXPAND;
+        state.options |= MONITOR;
     }
     // `COLUMNS`/`LINES`: the session's one `TIOCGWINSZ`, cached in the state so
     // every later read is data. `winsize` owns the rule and its invalidation.
