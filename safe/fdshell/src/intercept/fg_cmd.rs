@@ -4,7 +4,8 @@
 //! line, resumes it when it was stopped, hands the terminal to the group the job owns for
 //! the duration, and waits it stop-or-exit — the same stop-aware wait the foreground
 //! launch runs (`postlaunch/job_control.rs`), so a `^Z` during a `fg`ed job is reported by
-//! the same rule and the terminal comes back before the report's bytes.
+//! the same rule and the terminal comes back before the report's bytes. A termination also
+//! takes the job out of the tables (XCU's removal — `forget.rs`); a stop keeps the row.
 //!
 //! The command belongs to the shell that has job control, i.e. the interactive one
 //! (`job_control.rs`; `set -m` is task #684). Off job control bash answers `no job
@@ -88,10 +89,16 @@ fn bring_forward(
     crate::job_control::hand_over(state, &crate::job_control::job_group(&row.pid));
     let group = sys::Pid::from_raw(-row.pid.as_raw());
     sys::signal::kill(group, sys::signalfd::SIGCONT).change_context(CmdError::Task)?;
-    let status = pidfd.wait_stop_or_exit().change_context(CmdError::Task)?;
+    let (status, times) = pidfd
+        .wait_stop_or_exit_rusage()
+        .change_context(CmdError::Task)?;
     crate::job_control::reclaim(state);
     if matches!(status, WaitStatus::Stopped(_)) {
         emit(&report_line(row, spec::marker_at(rows.len(), index))?)?;
+    } else {
+        // XCU: `fg` removes the terminated job from the list known in the shell; a stop
+        // stays listed, because bash's `jobs` still lists a stopped job (measured).
+        forget::forget(row, state, &status, times)?;
     }
     state.record_status(status);
     Ok(())
@@ -125,6 +132,8 @@ fn emit(bytes: &[u8]) -> Result<(), Report<CmdError>> {
         .write_all(bytes)
         .change_context(CmdError::JobControlWriteFailed)
 }
+
+mod forget;
 
 #[cfg(test)]
 mod tests;

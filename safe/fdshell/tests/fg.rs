@@ -26,6 +26,10 @@ fn stderr(out: &std::process::Output) -> String {
     str::from_utf8(&out.stderr).unwrap().to_string()
 }
 
+fn stdout(out: &std::process::Output) -> String {
+    str::from_utf8(&out.stdout).unwrap().to_string()
+}
+
 /// No operand, no job control: bash's answer, and fdshell's at bash's rc.
 #[test]
 fn fg_off_job_control_is_reported_at_rc_1() {
@@ -101,4 +105,59 @@ fn fg_with_monitor_on_runs_the_job_it_names() {
             String::from_utf8_lossy(&out.stdout)
         );
     }
+}
+
+/// XCU's removal, `fg`'s half (task #681): `fg` removes the job it waited for from the
+/// list known in the shell when it terminates. Measured against bash 5.3.20 on this host
+/// (2026-12-03): the announcement line, then `rc=0`, and `jobs` prints **nothing** — the
+/// run ends at rc 0. fdshell before the change printed `[pid] + Terminated sleep 0.5` and
+/// **failed** — the listing's report-then-forget reap answered `ECHILD` for the child
+/// `fg`'s own wait had already taken (`jobs_cmd.rs` → `task/reap.rs`) — aborting the run
+/// at rc 1; with the removal in `fg` the answer is the measured shape (the announcement
+/// rides fdshell's report channel, stdout, and nothing is re-announced — the status is
+/// `$?` only, the prompt boundary's rule for a death the shell has already waited for).
+#[test]
+fn fg_forgets_the_job_it_waited_for() {
+    let out = run("set -m; sleep 0.5 & fg; jobs; echo rc=$?");
+    assert_eq!(
+        rc(&out),
+        0,
+        "the run completes at 0, as bash measures: stderr={}",
+        stderr(&out)
+    );
+    let stdout = stdout(&out);
+    assert!(
+        stdout.contains("sleep 0.5"),
+        "the announcement of the job `fg` ran lands first: {stdout}"
+    );
+    assert!(
+        !stdout.contains("Terminated"),
+        "the job is gone from the list `jobs` knows: {stdout}"
+    );
+    assert!(stdout.contains("rc=0"), "the run was not aborted: {stdout}");
+}
+
+/// The resolver twin of the same pin: the operand shape changes nothing — `fg %sleep`
+/// picks the same job through the shared resolver (#678) and the same XCU removal closes
+/// the run. Measured against bash in the same shape: announcement, then `rc=0`, `jobs`
+/// silent, run rc 0 (2026-12-03).
+#[test]
+fn fg_forgets_the_job_the_operand_names() {
+    let out = run("set -m; sleep 0.5 & fg %sleep; jobs; echo rc=$?");
+    assert_eq!(
+        rc(&out),
+        0,
+        "the run completes at 0, as bash measures: stderr={}",
+        stderr(&out)
+    );
+    let stdout = stdout(&out);
+    assert!(
+        stdout.contains("sleep 0.5"),
+        "the announcement of the named job lands first: {stdout}"
+    );
+    assert!(
+        !stdout.contains("Terminated"),
+        "the job is gone from the list `jobs` knows: {stdout}"
+    );
+    assert!(stdout.contains("rc=0"), "the run was not aborted: {stdout}");
 }
