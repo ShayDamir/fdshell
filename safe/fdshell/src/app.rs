@@ -31,6 +31,8 @@ pub enum AppError {
     ScriptNul,
     /// terminal mode could not be restored; check that stdin is a terminal
     TerminalMode,
+    /// job-status report could not be written to stderr; check that stderr is usable
+    ReportWriteFailed,
     /// impossible
     // Truly never: `cli.rs`'s `as_bytes()` is ShortCStr bookkeeping (only BadState) on
     // argv words, and `repl/line/reader.rs` keeps `pos <= len` by its own invariant, so

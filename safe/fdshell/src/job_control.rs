@@ -117,5 +117,7 @@ pub(crate) fn reclaim(state: &ShellState) {
     }
 }
 
+pub(crate) mod notify;
+
 #[cfg(test)]
 mod tests;

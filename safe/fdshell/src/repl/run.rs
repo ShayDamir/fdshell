@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C history -- -E 'binary(repl) | binary(trap) | binary(history)'
+// mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C history -C --test -C job_control -- -E 'binary(repl) | binary(trap) | binary(history) | binary(job_control)'
 
 //! The interactive read-complete-execute loop: prompt, continuation buffering
 //! and dispatch, one logical input at a time. The seed before the first prompt is
@@ -82,6 +82,11 @@ fn read_input(
     input: &mut LineReader,
 ) -> Result<Option<ScriptText>, Report<AppError>> {
     loop {
+        // The prompt boundary's job-status messages (task #679): POSIX puts them before
+        // the prompt, and the primary prompt is the only boundary this shell has.
+        if let Err(err) = crate::job_control::notify::before_prompt(cell) {
+            let _ = writeln!(crate::io::Stderr, "{err:?}");
+        }
         let mut buf = Vec::new();
         let prompt = prompt::primary(cell, PRIMARY_PROMPT)?;
         if !line::read_line(
