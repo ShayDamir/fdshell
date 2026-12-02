@@ -613,6 +613,20 @@ its own line at the same rc.
   `safe/fdshell/src/intercept/fg_cmd/tests.rs`, and in
   `safe/fdshell/tests/job_control.rs`
   `::bg_resumes_a_stopped_job_and_reports_it` and `::fg_runs_a_stopped_job_with_the_terminal`.
+- **On a termination `fg` removes the job from the list known in the shell** (task **#681**) —
+  XCU's own sentence for `fg`, and the glibc sample shell's `put_job_in_foreground` pattern.
+  The removal is the reap of an already-reaped child (the mechanism of LESSONS: "Report-then-forget removal must reap"),
+  so it is removal plus the reap's other two halves — the child-time accrual and a clean
+  exit's capture-commit — never a second reap. Nothing is re-said at the boundary (a death the
+  shell has already waited for is silence) and the status reaches the user as `$?` only. Pins:
+  `safe/fdshell/tests/fg.rs::fg_forgets_the_job_it_waited_for`,
+  `::fg_forgets_the_job_the_operand_names`, and
+  `safe/fdshell/src/intercept/fg_cmd/forget/tests.rs`. A termios change made **during** a run
+  `fg` brought forward persists (both shells measured on this host, 2026-12-02, the second
+  against the row's first snapshot): fdshell's session restores only the baseline its own
+  prompt saved, and the next prompt saves the change; bash, whose line editor carries the
+  pre-change baseline across the run, answers the snapshot. Pin:
+  `safe/fdshell/tests/job_control.rs::the_run_fg_brought_forward_changes_the_tty_and_the_change_persists`.
 - **A job already in the background gets a report at rc 0**, not the rc-1 error family
   (measured); bash names it by the job number it has, fdshell by the word as typed — `&name`,
   a pid, or `current`. A termination is nothing to resume, and bash has forgotten it by the

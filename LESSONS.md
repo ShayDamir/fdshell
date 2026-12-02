@@ -13309,6 +13309,17 @@ The flag shapes pin themselves in the same file:
 `intercept/jobs_cmd/format/tests.rs`, and the column and the pid list each get
 their own forked-child row in `intercept/jobs_cmd/tests.rs`.
 
+`fg`'s granularity of the same rule (task #681): `fg` removes the job it waited
+for from both tables when it **terminates** (XCU), and that removal is the reap
+of an **already-reaped child** — `fg`'s own stop-aware wait consumed the child —
+so the removal must not go through `reap_reported` (its `wait_pidfd_rusage`
+answers `ECHILD`, and before the removal the run aborted at rc 1 there); it
+performs the reap's other two halves itself: the child-time accrual through
+`add_child_times`, and the capture-commit of a clean exit. Pins:
+`intercept/fg_cmd/forget/tests.rs` (both tables and the commit's status gate)
+and the bash-parity rows `fg_forgets_the_job_it_waited_for` and
+`fg_forgets_the_job_the_operand_names` in `safe/fdshell/tests/fg.rs`.
+
 Measured against bash 5.3.9 (`bash -c`, 2026-11-29) for the flag tasks: `-l`
 reports (the state word is present) ⇒ it **also** reports-then-forgets; `-p`
 prints pids only (even for terminated jobs) and **does not** forget, so the
