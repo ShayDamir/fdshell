@@ -732,6 +732,80 @@ fn fg_reports_a_stop_during_the_run_it_brought_forward() {
     );
 }
 
+/// A job that changes the terminal settings **during the run `fg` brought forward** (task
+/// #681): the snapshot line first — a pty's termios baseline is host state, so the row pins
+/// a **delta against the snapshot** (LESSONS entry, and the file's bounded-event discipline
+/// throughout). The backgrounded job is stopped by `SIGTTIN` on its `read` — the shape the
+/// file's stop rows pin — so the change happens inside `fg`'s own run: the hand-over plus
+/// `SIGCONT` wake it, the line typed to it lands while the job holds the terminal, and
+/// `stty -echo` runs in the foreground group the terminal was handed to. Measured on this
+/// host (2026-12-02) in this shape: fdshell's next answer **carries the change** — the
+/// prompt session restores its own baseline, and the baseline the next prompt saves *is*
+/// the change (the README's job-control section owns the mechanism) — while bash answers the
+/// snapshot, because its line editor carries the pre-change baseline across the run and
+/// restores it. So the shells part here, and the row pins fdshell's answer: exactly the
+/// ECHO bit differs from the snapshot, nothing else.
+#[test]
+fn the_run_fg_brought_forward_changes_the_tty_and_the_change_persists() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "stty -g\n");
+    settle(&mut child, &mut observed, 500);
+    type_into(&mut child, "sh -c 'read x; stty -echo; echo JOBDONE' &\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "fg\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "wake\n");
+    wait_for(&mut child, &mut observed, "JOBDONE", 2);
+    settle(&mut child, &mut observed, 500);
+    type_into(&mut child, "stty -g\n");
+    settle(&mut child, &mut observed, 500);
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line after the job finished: {stream}"
+    );
+    let answers: Vec<Vec<&str>> = stream
+        .lines()
+        .map(|line| line.trim_end())
+        .filter(|line| line.split(':').count() > 12)
+        .map(|line| line.split(':').collect())
+        .collect();
+    assert_eq!(
+        answers.len(),
+        2,
+        "both `stty -g` answers landed as their own lines: {stream}"
+    );
+    let (before, after) = (answers.first().unwrap(), answers.get(1).unwrap());
+    assert_eq!(before.len(), after.len(), "the answer shape is stable");
+    for (field, (b, a)) in before.iter().zip(after).enumerate() {
+        if field == 3 {
+            let b = u32::from_str_radix(b, 16).unwrap();
+            let a = u32::from_str_radix(a, 16).unwrap();
+            assert_eq!(
+                b & !(1 << 3),
+                a,
+                "field 4 is `lflag` and the delta is exactly the ECHO bit the job cleared"
+            );
+        } else {
+            assert_eq!(b, a, "every other field answers the snapshot");
+        }
+    }
+}
+
 /// With no jobs at all, both commands answer the default job — `current` — and bash's answer
 /// is `no such job` at rc 1 (measured, plan §2). The off-job-control half of the same rule is
 /// pinned by the piped-stdin rows of `tests/fg.rs` and `tests/bg.rs`, which run the shell's
