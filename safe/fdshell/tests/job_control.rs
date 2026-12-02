@@ -449,18 +449,20 @@ fn a_stop_at_the_prompt_is_reported_and_the_terminal_comes_back() {
     );
 }
 
-/// A background job that reads the terminal is **stopped**, and the listing is where the
-/// user learns it (measured against bash in this same pty shape: `[1]+  Stopped   cat`, then
-/// `jobs` answers `Stopped` again). The stop comes from the kernel — the job reads the
-/// terminal from a group that does not hold it — and the word is the one task #18 promises.
+/// A background job that reads the terminal is **stopped**, and the first look says it —
+/// which since task #679 is the prompt boundary, not the listing (measured against bash in
+/// this same pty shape: bash's prompt says `[1]+  Stopped   cat`, then its `jobs` says
+/// `Stopped` again). The stop comes from the kernel — the job reads the terminal from a
+/// group that does not hold it — and the word is the one task #18 promises.
 ///
 /// Where the two models part is the *second* look, and this row pins both halves of it in the
 /// order they happen: bash reports the change at its prompt and its `jobs` re-reads the state
 /// every time, so it says `Stopped` twice; fdshell reports on demand and its list-time probe
-/// **consumes** the stop it reports (plan §3), so the first listing says `Stopped` and the next
-/// reads `Running`. The follow-on is measured too and pinned by its own row below: a `bg` that
-/// reads that second look answers its already-backgrounded report, while bash — still seeing
-/// `Stopped` — resumes the job. README records the divergence.
+/// **consumes** the stop it reports (plan §3), so the boundary — the first look after the
+/// settle — says `Stopped`, and the listing that follows reads `Running`. The follow-on is
+/// measured too and pinned by its own row below: a `bg` that reads that second look answers
+/// its already-backgrounded report, while bash — still seeing `Stopped` — resumes the job.
+/// README records the divergence.
 #[test]
 fn a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so() {
     let mut child = Command::new("script")
@@ -488,7 +490,8 @@ fn a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so() {
     assert_eq!(
         occurrences(&stream, "] + Stopped cat"),
         1,
-        "the stop is said once, by the listing that saw it: {stream}"
+        "the stop is said once, by the first look — the boundary's, so the listing after it \
+         reads `Running`: {stream}"
     );
     assert!(
         stream.lines().any(|line| line.trim_end() == "MARK1"),
@@ -500,8 +503,11 @@ fn a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so() {
 /// it has to tell about — the stopper, the older launch — and `-` to the newer one. fdshell's
 /// marker rule is the one the listing pins, `+` on the most recent launch and `-` on the
 /// launch before it, so the two rows come out the other way round, and this is the row that
-/// says so out loud. The state words are both fresh here: this listing is the first look at
-/// the stop, so `Stopped` is its answer.
+/// says so out loud. The state words are both fresh here in fdshell's own way: the boundary's
+/// scan is the first look after the settle — by then the second job is launched too, so the
+/// older one carries `-`, the marker rule counting the whole snapshot — and the `jobs` the row
+/// waits on answers `Running` for `cat`, its probe having consumed the stop the boundary just
+/// reported.
 #[test]
 fn the_markers_stay_with_the_launch_order_across_a_stop() {
     let mut child = Command::new("script")
@@ -541,8 +547,10 @@ fn the_markers_stay_with_the_launch_order_across_a_stop() {
 /// against bash: `[1]+ cat &`, rc 0 — fdshell's line is its own single-spaced style, the slot
 /// rule and the marker rule the listing pins). The resume is real: the job is woken, reads the
 /// terminal from a group that does not hold it, and is stopped again by the kernel, so the
-/// next listing answers `Stopped` for it — the same answer bash gives. `bg` leaves rc 0, which
-/// is bash's measured answer and why the report is not an error.
+/// boundary says `Stopped` for it at the next prompt (task #679) and the `jobs` after it answers
+/// `Running` — the same *fact* bash states at its prompt, once, and the consumption is
+/// fdshell's divergence. `bg` leaves rc 0, which is bash's measured answer and why the report is
+/// not an error.
 #[test]
 fn bg_resumes_a_stopped_job_and_reports_it() {
     let mut child = Command::new("script")
@@ -635,8 +643,10 @@ fn bg_on_an_already_backgrounded_job_is_a_report_at_rc_0() {
 /// **with the terminal** (measured against bash in this shape: it prints `cat`, and a line
 /// typed to it comes back from `cat` — echoed by the line discipline and printed by the job,
 /// which is the whole point of the row). A `Ctrl+D` ends the job's read, the job finishes in
-/// the foreground, and no report line follows it in either shell; the terminal comes back and
-/// the shell serves the next line.
+/// the foreground, and no report line follows it in either shell — the death is `fg`'s own
+/// wait's answer, so the prompt boundary's reap finds no child to tell about
+/// (`safe/fdshell/src/job_control/notify.rs`); the terminal comes back and the shell serves the
+/// next line.
 #[test]
 fn fg_runs_a_stopped_job_with_the_terminal() {
     let mut child = Command::new("script")
@@ -672,6 +682,11 @@ fn fg_runs_a_stopped_job_with_the_terminal() {
     assert!(
         stream.lines().any(|line| line.trim_end() == "MARK1"),
         "the shell served the line after the job finished: {stream}"
+    );
+    assert!(
+        !stream.contains("Terminated cat"),
+        "the death was answered by `fg`'s own wait, so the prompt boundary has nothing left to \
+         say — bash prints no report line here either (measured): {stream}"
     );
 }
 
@@ -956,4 +971,278 @@ fn with_no_jobs_and_the_mode_on_both_answer_the_current_job_over_a_pipe() {
     let (_out, err, code) = run_c("set -m; bg");
     assert_eq!(code, 1, "bash's rc for the same shape: {err}");
     assert!(err.contains("bg: 'current': no such job"), "stderr={err:?}");
+}
+
+// --- The prompt boundary's status messages (task #679) ---
+//
+// POSIX's `set -m` gives a monitor-mode shell a report of a job's status change, **before
+// the prompt**, on **stderr**, and XCU 2.11 puts the completion report on the same
+// boundary. The rows below pin the mechanism end to end: the report is the prompt
+// boundary's, it is said **once** (the list-time probe that answers a stop consumes the
+// change it reports — LESSONS: "Report-then-forget removal must reap"), and the gate is
+// the mode plus interactivity, so `set +m` and a non-interactive shell are silent. Both
+// tables feed it, so a named job's row carries its task name in the slot (bash has no named
+// jobs, so that row is fdshell's own shape of the same rule). Every row was measured against
+// bash 5.3.20 on this host (2026-12-02) first; where fdshell
+// parts company the row says so and the README/POSIX sections record it: bash reports the
+// moment it notices a change — so a change landing while it sits at a `PS2` prompt is said
+// **there**, and a non-interactive bash with `-m` reports on **stdout** — and bash's word
+// for a completion is `Done` where fdshell has the one word `Terminated`.
+//
+// The rows drive the pty one typed line at a time, each step being the row's own bounded
+// settle (the LESSONS entry's) followed by the line it types — zero settles type it at
+// once, so a job's state change lands while the shell sits at its prompt. Every row ends
+// with `exit` — the child's exit is the event, no sleep and no kill past it.
+
+/// The pty run this section's rows share: `command` is what `script -qec` runs (the binary,
+/// or `BIN 2>file` for a row that pins a **channel** — the pty merges the two streams, so a
+/// split is the only shape that can tell them apart, LESSONS: "Test tty-gated behavior from
+/// safe-crate integration tests via `script`"). `steps` are the typed lines, each preceded
+/// by the row's own bounded settle; the last step is `exit`. Returns the pty stream (the
+/// echo, the prompts, and everything the child wrote to the pty) and the stderr file's
+/// contents (`""` when the command does not split the channels).
+fn run_tty_steps(command: &str, steps: &[(u64, &str)], errfile: Option<&str>) -> (String, String) {
+    let mut child = Command::new("script")
+        .args(["-qec", command, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    for (settle_ms, line) in steps {
+        settle(&mut child, &mut observed, *settle_ms);
+        if line.is_empty() {
+            continue;
+        }
+        type_into(&mut child, &format!("{line}\n"));
+    }
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let err = errfile
+        .map(|path| std::fs::read_to_string(path).unwrap())
+        .unwrap_or_default();
+    (lossy(&observed), err)
+}
+
+/// The row's own stderr file, named after the row so the rows stay parallel-safe.
+fn errfile(named: &str) -> String {
+    std::env::temp_dir()
+        .join(format!("job-control-679-{named}.err"))
+        .to_str()
+        .unwrap()
+        .to_string()
+}
+
+/// The order a row pins: `first` lands before `second` in the pty stream — the two lines
+/// are each other's event, so which boundary said what is pinnable without a sleep.
+fn assert_order(stream: &str, first: &str, second: &str) {
+    let a = stream
+        .find(first)
+        .unwrap_or_else(|| panic!("no {first:?} in {stream:?}"));
+    let b = stream
+        .find(second)
+        .unwrap_or_else(|| panic!("no {second:?} in {stream:?}"));
+    assert!(
+        a < b,
+        "{first:?} was expected before {second:?}: {stream:?}"
+    );
+}
+
+/// A background job the **kernel** stops (a `cat &` that reads the terminal from a group
+/// that does not hold it) is said by the prompt boundary, and the listing that follows
+/// reads `Running` — the boundary's probe consumed the stop, so the change is said **once**
+/// and its row stays listed (bash says `Stopped` at its prompt and then re-reads the state
+/// every time; the consumption is fdshell's documented divergence).
+#[test]
+fn the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[(0, "cat &"), (700, "echo MARK1"), (0, "jobs"), (0, "exit")],
+        None,
+    );
+    assert_eq!(
+        occurrences(&stream, "] + Stopped cat"),
+        1,
+        "one stop, said once — here by the boundary, since the listing after it reads \
+         `Running`: {stream:?}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line the settle covered: {stream:?}"
+    );
+    assert_order(&stream, "] + Stopped cat", "] + Running cat");
+    assert_eq!(occurrences(&stream, "] + Running cat"), 1);
+}
+
+/// A completion is **said once and forgotten**: the job finishes while the shell runs the
+/// foreground line, the boundary says the row before its next prompt, and the `jobs` that
+/// follows has nothing left to say — the report-then-forget rule the listing pins
+/// (LESSONS: "Report-then-forget removal must reap") is the boundary's too, so `wait $!`
+/// answers fdshell's not-found rule for the job the boundary reported. bash measures the
+/// same once-only report on stderr with its `Done` word; bash's own `wait $!` answers the
+/// child's status at rc 0 (README records the not-found divergence).
+#[test]
+fn a_completion_at_the_prompt_is_said_once_and_forgotten() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[
+            (0, "sleep 0.3 &"),
+            (0, "sleep 1"),
+            (0, "jobs"),
+            (0, "wait $!"),
+            (0, "exit"),
+        ],
+        None,
+    );
+    assert_eq!(
+        occurrences(&stream, "] + Terminated sleep 0.3"),
+        1,
+        "said once, by the boundary — the listing after it has nothing left to report: \
+         {stream:?}"
+    );
+    // The line sits between the foreground command that outlived the job and the `jobs`
+    // that followed it, so it is the boundary's and not the listing's.
+    assert_order(&stream, "sleep 1", "] + Terminated sleep 0.3");
+    assert_order(&stream, "] + Terminated sleep 0.3", "jobs");
+    assert!(
+        stream.contains("task not found"),
+        "the forgotten job is `wait`'s not-found rule: {stream:?}"
+    );
+}
+
+/// The boundary's rows come from **both** tables, so a named job's completion is said with the
+/// task name in the slot the listing gives it — the same one report, the same removal, and the
+/// `jobs` afterwards has nothing left to say. bash has no named jobs, so this is fdshell's own
+/// shape of the same rule.
+#[test]
+fn a_named_jobs_completion_is_said_with_its_name_in_the_slot() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[
+            (0, "sleep 0.3 &>&j"),
+            (0, "sleep 1"),
+            (0, "jobs"),
+            (0, "exit"),
+        ],
+        None,
+    );
+    assert_eq!(
+        occurrences(&stream, "[j] + Terminated sleep 0.3 &>&j"),
+        1,
+        "said once, by the boundary — the listing after it has nothing left to report: \
+         {stream:?}"
+    );
+    // Between the foreground line that outlived the job and the `jobs` that followed it: the
+    // boundary's line, not the listing's.
+    assert_order(&stream, "sleep 1", "[j] + Terminated sleep 0.3 &>&j");
+    assert_order(&stream, "[j] + Terminated sleep 0.3 &>&j", "jobs");
+}
+
+/// With the bit off, an interactive shell is **silent**: the same completion is not said at
+/// the prompt, so the only line is the listing's — the first look, and the first to say it.
+/// bash measures the same silence with `set +m` (its pid line is another task's).
+#[test]
+fn monitor_off_keeps_the_prompt_boundary_silent() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[
+            (0, "set +m"),
+            (0, "sleep 0.3 &"),
+            (0, "sleep 1"),
+            (0, "jobs"),
+            (0, "exit"),
+        ],
+        None,
+    );
+    assert_eq!(
+        occurrences(&stream, "] + Terminated sleep 0.3"),
+        1,
+        "one line, and it is the listing's: {stream:?}"
+    );
+    assert_order(&stream, "jobs", "] + Terminated sleep 0.3");
+}
+
+/// A **non-interactive** run keeps the gate shut, so the boundary says nothing even with
+/// the bit on and a pty under it (`set -m` inside the `-c` script — the option table's
+/// short flag is `set`'s and `$-`'s, not the command line's). fdshell's only line is the
+/// `jobs` listing on stdout; bash, measured in this same shape, prints its own `Done`
+/// report there and its `jobs` is then silent (the same once-only report, its own channel
+/// and word) — recorded in `POSIX_COMPATIBILITY.md`.
+#[test]
+fn a_non_interactive_run_with_the_bit_says_nothing_on_stderr() {
+    let file = errfile("non-interactive");
+    let (stream, err) = run_tty_steps(
+        &format!("{BIN} -c 'set -m; sleep 0.3 & sleep 1; jobs' 2>{file}"),
+        &[(0, "")],
+        Some(&file),
+    );
+    assert_eq!(err, "", "the gate is shut off a prompt loop: {stream:?}");
+    assert!(
+        stream.contains("+ Terminated sleep 0.3"),
+        "the listing is the only line, and it is stdout's: {stream:?}"
+    );
+}
+
+/// The channel pin: the status message lands in the **stderr** file, and the `jobs`
+/// listing does not — the split-stream shape is the only one that can separate them (the
+/// pty merges what it gets). bash puts these messages on stderr too (measured), and its
+/// listing stays on stdout.
+#[test]
+fn the_status_message_is_stderr_and_the_listing_is_stdout() {
+    let file = errfile("channel");
+    let (stream, err) = run_tty_steps(
+        &format!("{BIN} 2>{file}"),
+        &[(0, "cat &"), (700, "echo MARK1"), (0, "jobs"), (0, "exit")],
+        Some(&file),
+    );
+    assert!(
+        err.contains("] + Stopped cat"),
+        "the boundary's line is stderr's: {err:?} ({stream:?})"
+    );
+    assert!(
+        !err.contains("] + Running cat"),
+        "the listing stays on stdout: {err:?} ({stream:?})"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line between the two: {stream:?}"
+    );
+}
+
+/// Nothing is said **before a continuation prompt**: a job that finishes while the shell
+/// sits at `PS2` is reported at the next *primary* prompt — after the construct has run —
+/// and the report is said once. bash reports the moment it notices, so it says the line at
+/// the continuation boundary too (measured 2026-12-02); primary-prompt-only is fdshell's
+/// shape and the README records it.
+#[test]
+fn nothing_is_said_before_a_continuation_prompt() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[
+            (0, "sleep 0.3 &"),
+            (0, "if true; then"),
+            (700, "echo INBLOCK"),
+            (0, "fi"),
+            (0, "exit"),
+        ],
+        None,
+    );
+    assert_eq!(
+        occurrences(&stream, "] + Terminated sleep 0.3"),
+        1,
+        "one report, and it is the primary prompt's: {stream:?}"
+    );
+    let reported_at = stream
+        .rfind("] + Terminated sleep 0.3")
+        .unwrap_or(usize::MAX);
+    let block_ran = stream
+        .rfind("INBLOCK")
+        .unwrap_or_else(|| panic!("no INBLOCK in {stream:?}"));
+    assert!(
+        reported_at > block_ran,
+        "the `PS2` boundary is silent, so the line comes after the block ran: {stream:?}"
+    );
 }
