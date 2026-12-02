@@ -11802,8 +11802,18 @@ delivers or queries one does all three inside a forked child and reports over
 a pipe (the `child_reports` pattern) — the child's own copy of the mask is
 what it measures, so rows cannot disturb each other. Self-`kill` delivery is
 definite only across a syscall boundary, and POSIX lets the `kill` call itself
-answer `EINTR` without `SA_RESTART`: assert the recorded flag, never the
-call's result.
+answer `EINTR` without `SA_RESTART`: assert the recorded flag, never the call's
+result.
+
+The corollary has a pin side: a **child-side** disposition is only pinnable
+after the child has installed it, because the parent's `kill` can land first.
+Measured on this host (2026-12-02): a single quiet run of bash answered the
+mode-off async row with 130 — the signal arrived before the fork's own
+`sigaction` — the same flakiness as the paragraph above, coming from the other
+side and load-dependent in both directions. So every row of that family settles
+**0.5 s** between the async launch and the `kill`, and asserts the **outcome**
+(the status its `wait` reports), never a duration: ignored → the job runs its
+full sleep → 0; default → death → 128+signal.
 
 Pins: `unsafe/sys/tests/sigaction.rs::flag_handler_records_the_signal` (the
 handler runs, the exact bit, and it *returns* — a broken restorer crashes the
@@ -11812,7 +11822,14 @@ child), `unsafe/sys/tests/sigaction.rs::poll_consumes`,
 `unsafe/sys/tests/sigaction.rs::ignore_disposition_observed` and
 `unsafe/sys/tests/sigaction.rs::default_disposition_observed` (read-back
 through a `sigaction` query),
-`unsafe/sys/tests/sigaction.rs::invalid_signal_errors_via_cvt`.
+`unsafe/sys/tests/sigaction.rs::invalid_signal_errors_via_cvt`, and the
+settle-before-the-kill family in `safe/fdshell/tests/async.rs`
+(`::with_the_mode_off_the_async_list_inherits_the_ignored_sigint`,
+`::with_the_mode_off_the_async_list_inherits_the_ignored_sigquit`,
+`::with_the_mode_on_the_async_list_keeps_the_default_sigint`,
+`::with_the_mode_on_the_async_list_keeps_the_default_sigquit`) and its pty pair
+`safe/fdshell/tests/job_control.rs::a_background_job_at_a_prompt_inherits_the_shells_own_actions`
+and `::turning_the_mode_off_at_a_prompt_applies_the_async_rule`.
 
 ## A list form promised as re-inputtable is parsed by the parser it prints into (task #584)
 
@@ -11869,6 +11886,13 @@ it and `exec`s the binary, so the disposition is inherited through the `exec`
 — and the suite keeps to `sh`, which it already spawns (bash is never spawned
 by the suite, so bash rows stay comments).
 
+The snapshot is also what makes Austin Group **#751** fall out for free, and it
+is the rule's other half: the ignore the async-list rule installs in a forked
+child (task **#682**) is the shell's own doing, not something the child was
+*entered* with, so `trap` inside the list may still set or reset that condition
+— a `trap - INT` there is honoured, and the next `SIGINT` kills the job at 130,
+exactly as bash measures it.
+
 Pins:
 `safe/fdshell/src/state/tests.rs::the_seed_records_the_signals_ignored_on_entry`
 (the `SIGPIPE` bit set, an ordinary bit clear) with
@@ -11881,7 +11905,8 @@ nothing, status 0, and a signal not ignored on entry still traps),
 and
 `safe/fdshell/tests/trap.rs::the_entry_rule_needs_the_parent_to_ignore_the_signal`
 (the no-parent control, and the reset row there is a SIGINT death — a killed
-shell never reaches an exit code, so the pin reads the signal).
+shell never reaches an exit code, so the pin reads the signal), plus the #751
+half in `safe/fdshell/tests/async.rs::the_async_ignore_is_resettable_from_inside_the_list`.
 
 ## The deferred trap executor is the only runner; handlers flag, tables store (task #585)
 

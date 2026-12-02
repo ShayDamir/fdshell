@@ -535,6 +535,27 @@ bash's leaves a non-interactive shell's group alone (both measured).
   `safe/fdshell/tests/job_control.rs::a_command_substitution_owns_its_group` (and
   `::a_pipeline_inside_a_substitution_owns_its_group` for the group a nested pipeline
   shares).
+- **An asynchronous list inherits the shell's signal actions, except with the mode off.** Austin
+  Group interpretation **#750** (and its companion **#751**): with job control **disabled**, the
+  commands of an asynchronous list inherit from the shell a signal action of **ignored** for
+  `SIGINT` and `SIGQUIT`; in every other case they inherit the shell's own actions. The decision is
+  the mode predicate's, and the install runs in the forked child before it runs the list, so it
+  reaches every command of the list and survives an `exec`; it is not "ignored on entry" — the entry
+  set is a startup snapshot (task **#584**) — so `trap` inside the list still sets and resets it.
+  Where the shell's own action is a handler, the row is the crossing already recorded under "Signals
+  and traps": at a prompt a delivered `SIGINT` runs fdshell's handler and the job survives, where
+  bash's default kills it (both measured on this host, 2026-12-02, bash 5.3.20). Pins:
+  `safe/fdshell/tests/async.rs` (`::with_the_mode_off_the_async_list_inherits_the_ignored_sigint`,
+  `::with_the_mode_off_the_async_list_inherits_the_ignored_sigquit`,
+  `::with_the_mode_on_the_async_list_keeps_the_default_sigint`,
+  `::with_the_mode_on_the_async_list_keeps_the_default_sigquit`,
+  `::the_inherited_ignore_reaches_every_command_of_an_async_pipeline`,
+  `::the_inherited_ignore_survives_an_exec_inside_the_list`,
+  `::the_async_ignore_is_resettable_from_inside_the_list`,
+  `::with_the_mode_off_no_action_runs_for_the_async_list`), the decision in
+  `safe/fdshell/src/job_control/tests.rs`, and the two pty rows
+  `safe/fdshell/tests/job_control.rs::a_background_job_at_a_prompt_inherits_the_shells_own_actions`
+  and `::turning_the_mode_off_at_a_prompt_applies_the_async_rule`.
 - **The terminal is handed to the foreground job and taken back** when that job stops or
   finishes, with the job seeing the terminal in its saved (cooked) mode — the session's raw
   mode is never inherited by a child. The reclaim runs from a group that no longer holds the
