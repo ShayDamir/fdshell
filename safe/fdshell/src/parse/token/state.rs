@@ -4,8 +4,9 @@
 //! per-byte quote mask, the quote spans that contributed no bytes, and the
 //! quote-state flags. The struct is the shared state of the byte-by-byte loop,
 //! so every piece of the loop lives in an `impl State` block of its own module:
-//! [`super::step`], [`super::escape`], [`super::single`], [`super::mask`] under
-//! `parse/token/`, and [`crate::parse::quotes`], [`crate::parse::emit`],
+//! [`super::step`], [`super::escape`], [`super::single`], [`super::ansi_c`],
+//! [`super::mask`] under `parse/token/`, and [`crate::parse::quotes`],
+//! [`crate::parse::emit`],
 //! [`crate::parse::token_subst`], [`crate::parse::token_pipe`],
 //! [`crate::parse::backtick`] beside `parse/token.rs` — which is why the state
 //! and its fields are `pub(in crate::parse)`: exactly the reach they had while
@@ -13,6 +14,7 @@
 //! shape, its seed, and the end-of-line flush.
 
 use super::Token;
+use super::ansi_c::Shield;
 use crate::error::parse::{ParseError, report_unbalanced_quote};
 use crate::mask::MaskBit;
 use alloc::vec::Vec;
@@ -45,6 +47,14 @@ pub(in crate::parse) struct State {
     pub(in crate::parse) in_single: bool,
     /// Byte index of the open `'`, for the unbalanced-quote report.
     pub(in crate::parse) single_start: Option<usize>,
+    /// The `$'` trigger was consumed; the `'` that opens the next span opens it
+    /// as an ANSI-C span ([`super::ansi_c`], task #156).
+    pub(in crate::parse) ansi_pending: bool,
+    /// The open `'…'` span is a `$'…'` one: its escapes are decoded and its
+    /// escaped `'` does not close it.
+    pub(in crate::parse) ansi_span: bool,
+    /// The escape state carried between the bytes of an open `$'…'` span.
+    pub(in crate::parse) ansi_shield: Shield,
     pub(in crate::parse) fq: bool,
     /// The current word contained double quotes, so it counts as one word
     /// even when it accumulated no bytes (e.g. `""`).
@@ -67,6 +77,9 @@ impl State {
             quote_start: None,
             in_single: false,
             single_start: None,
+            ansi_pending: false,
+            ansi_span: false,
+            ansi_shield: Shield::None,
             fq: false,
             word_quoted: false,
             word_started: false,

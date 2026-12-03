@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^paren_scan::/)'
+
 use alloc::vec::Vec;
 
 use nest::Nest;
@@ -17,16 +19,16 @@ pub(crate) fn scan_paren_body(bytes: &mut impl Iterator<Item = u8>, depth: u32) 
     let mut body = Vec::new();
     let mut nest = Nest::new(depth);
     while let Some(c) = bytes.next() {
-        if c == b'\\' && !nest.opaque() {
+        if nest.escape_applies(c) {
             let escaped = bytes.next()?;
-            body.push(b'\\');
-            body.push(escaped);
+            nest.consume(&mut body, c, false);
+            nest.consume(&mut body, escaped, true);
             continue;
         }
         if nest.closes(c) {
             return Some(body);
         }
-        nest.consume(&mut body, c);
+        nest.consume(&mut body, c, false);
     }
     None
 }
@@ -48,19 +50,19 @@ pub(crate) fn scan_at(body: &[u8], start: usize, depth: u32) -> Option<(Vec<u8>,
     let mut i = start;
     while let Some(&c) = body.get(i) {
         i += 1;
-        if c == b'\\' && !nest.opaque() {
+        if nest.escape_applies(c) {
             // The escape pair is kept in the body (the recursive parse sees
             // it), so an escaped `)`/`(`/`"` never counts.
             let escaped = *body.get(i)?;
             i += 1;
-            out.push(b'\\');
-            out.push(escaped);
+            nest.consume(&mut out, c, false);
+            nest.consume(&mut out, escaped, true);
             continue;
         }
         if nest.closes(c) {
             return Some((out, i));
         }
-        nest.consume(&mut out, c);
+        nest.consume(&mut out, c, false);
     }
     None
 }

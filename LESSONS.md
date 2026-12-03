@@ -2316,9 +2316,12 @@ text the **double-quote arms** of the word readers produce: `\` → `\\`, `$` �
 ``→``
 ` ``, any other `\X` keeps the backslash) and `bytes/fold.rs::fold_mask` (the path for a word that never reaches substitution — a command name and a redirect target, each a *no-trigger* word since tasks #268 and #278 moved those two positions to substitution surfaces, and a `builtin`/`hash` name), whose quoted arm #141 aligned with `arg.rs` so one rule decides both. The encoding is **mask-independent**: `\$`/`\\` fold to the same literals under the POSIX 2.2.1 (unquoted) *and* 2.2.2 (quoted) arms, so an assignment value is right with and without the mask — the paths are `run_dispatch/assign_str.rs` and `run_env::expand_one` (mask-carrying since task #217, and pinned mask-independent by `tests/env_assign.rs::single_quoted_value_is_mask_independent`) and the empty-mask `case_exec` (task #269); that is why #141 needs nothing from #217. Consequences to remember when touching a scanner: (1) inside `'…'` there is **no escape pair** (POSIX 2.2.3) — every `in_single` test must precede the `\` arm, or a span's `\` swallows the next byte (`echo
 'a\'` → `a\`, `echo
-'a\b'` → `a\b`); (2) `$'x'` is read as the POSIX-sh expansion — the `b'$' if
-peek ==
-SQUOTE` arm pushes `\$` with mask `false`, so the word is `$x`, never a silent expansion of the variable `x` (bash's ANSI-C gives `x`; accepted divergence, task #156); (3) `fold` and `fold_quotes` read quote bytes off raw text and `fold_mask` reads the mask — keep all three in lockstep: they are one state machine (`fold_impl`) with three contracts (task #207 added `fold_quotes`, the raw-text **quote removal** a heredoc delimiter word gets; `fold`
+'a\b'` → `a\b`); (2) `$'x'` decodes — bash's ANSI-C quoting (task #156): the `b'$' if
+peek == SQUOTE` arm is the span's **opener** (the pair contributes no byte) and
+every decoded byte then goes through this same encoding, so `echo $'x'` is `x`;
+only the `$"…"` half of the family keeps the POSIX-sh reading (the README's
+divergence row). The scanners that track the span stay blind to its contents and
+lockstep on its boundary through `bytes::escape_applies`; (3) `fold` and `fold_quotes` read quote bytes off raw text and `fold_mask` reads the mask — keep all three in lockstep: they are one state machine (`fold_impl`) with three contracts (task #207 added `fold_quotes`, the raw-text **quote removal** a heredoc delimiter word gets; `fold`
 keeps the quote bytes and is now used by its pins alone).
 
 ## tokei 14 miscounts every line after a `b'"'` byte literal — quote bytes are `bytes::QUOTE`
@@ -5212,7 +5215,15 @@ then split the *statement* at the region's `;`;
 
 Rule: the rule "a region is a unit" is expressed in **both** scanners, fed by
 one shared scanner pair (`paren_scan::scan_at` + `region_scan::{scan_brace_at,
-scan_backtick_at}`), exactly like `scan::heredoc::skip` feeds every scanner
+scan_backtick_at}`), exactly like `scan::heredoc::skip` feeds every scanner.
+Task #156 added the second half of the same rule: the **escape-pair test** is
+one shared predicate, `bytes::escape_applies(in_single, ansi, b)` — no pair
+inside a plain span (POSIX 2.2.3), the pair inside a `$'…'` span, and the `$'`
+opener itself consumed as a unit by every scanner that walks a span. An escaped
+`'` therefore never closes an ANSI-C span, and a `;`/`|`/`#`/`)`/`}` written
+behind `'` is still span data — in the tokenizer and in every byte scanner at
+once. The escape test runs **before** the close test there, the exact inversion
+of a plain span, so the two kinds cannot share a hand-written pair test.
 with one helper (LESSONS #183). A fix in the tokenizer alone leaves every byte
 scanner blind; a fix in `advance` alone leaves the words mis-tokenized.
 
@@ -6567,9 +6578,10 @@ never a whole-token "word had quotes" flag, which is false for `x=~""`; (3)
 synthesized masks pass `&[]` — a here-doc/herestring **body**'s quote chars
 are data, not shell quotes; (4) spans are input-side only, never an output
 mask nor a split/glob input; (5) the span scan is inclusive of index 0: bash
-keeps `""~/x` literal, so quotes *before* the `~` suppress too. `~$''/x` stays
-a documented divergence — fdshell has no `$'…'` (task #156): measure it, pin
-it, do not fold it into this rule. **The lists must be walked by a test:** a
+keeps `""~/x` literal, so quotes *before* the `~` suppress too. `~$''/x` is **parity**
+since task #156: `$'…'` decodes, the empty span contributes nothing, and the
+tilde rule applies to the resulting `~/x` — pinned by
+`tests/quotes.rs::quoted_leading_tilde_is_literal`. **The lists must be walked by a test:** a
 span slice/join whose closures no data reaches is a free mutant, so the three
 offset owners are pinned on raw lists — `parse::semi::tests` (the join shift:
 `~/a b""` joins to `[4]`, `case ~"" x""` to `[1, 2]`),
@@ -6771,9 +6783,8 @@ passes
   `q"bc"`.
 - **`limit == 0` means the next byte starts a new region**, so the trigger is
   literal and consumes nothing: `$"v"` → `$v`, `"$"v` → `$v` (bash prints `v`
-  for the ANSI-C/locale `$"…"` family — the divergence the `$'x'` → `$x`
-bullet
-  already documents — and `$v` for `"$"v`, so that spelling is parity).
+  for the locale `$"…"` spelling — the README's divergence row for it, the ANSI-C
+  `$'…'` half decoding since task #156 — and `$v` for `"$"v`, so that spelling is parity).
   `expanded` stays **set**: the arm ran, which is what
   `bare_dollar_marks_expansion` pins; do not "clean up" the flag here.
   The `%` arm needs no special case: an empty name takes the existing

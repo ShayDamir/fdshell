@@ -358,6 +358,7 @@ fn run_starting_mid_quote_ignores_closer() {
     let mut quotes = Quotes {
         double: true,
         single: false,
+        ansi: false,
     };
     let mut s = 1;
     let (_end, closed, _) = scan_block(b"\"fi", 1, &mut quotes, &mut s, Closer::Fi, Place::Command);
@@ -510,6 +511,7 @@ fn run_starting_mid_span_ignores_closer() {
     let mut quotes = Quotes {
         double: false,
         single: true,
+        ansi: false,
     };
     let mut s = 1;
     let (_end, closed, _) = scan_block(b"'fi", 1, &mut quotes, &mut s, Closer::Fi, Place::Command);
@@ -527,14 +529,17 @@ fn run_starting_quoted_never_scores_a_keyword() {
     let mid_span = Quotes {
         double: false,
         single: true,
+        ansi: false,
     };
     let mid_double = Quotes {
         double: true,
         single: false,
+        ansi: false,
     };
     let mid_backtick = Quotes {
         double: false,
         single: false,
+        ansi: false,
     };
     for (quotes, in_backtick, what) in [
         (mid_span, false, "mid-span"),
@@ -751,10 +756,12 @@ fn a_quoted_run_start_keeps_a_later_word_out_of_the_score() {
     let mid_span = Quotes {
         double: false,
         single: true,
+        ansi: false,
     };
     let mid_double = Quotes {
         double: true,
         single: false,
+        ansi: false,
     };
     let mid_backtick = Quotes::new();
     let in_span: &[u8] = b"'a' fi";
@@ -798,10 +805,12 @@ fn a_quoted_run_exits_its_scope_at_the_closer_byte() {
     let mid_span = Quotes {
         double: false,
         single: true,
+        ansi: false,
     };
     let mid_double = Quotes {
         double: true,
         single: false,
+        ansi: false,
     };
     let mid_backtick = Quotes::new();
     let double_closer: &[u8] = b"\" fi";

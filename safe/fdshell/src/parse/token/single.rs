@@ -1,10 +1,14 @@
+// mutants: -C --lib -C --test -C quotes -- -E 'test(/^parse::/) | binary(quotes)'
+
 //! The single-quote span state machine (task #141).
 //!
 //! A `'…'` span contributes literal bytes to the word and quoted mask bits —
 //! exactly the double-quote meaning: the bytes are protected from IFS splitting
 //! and globbing, and the span is one quote region (its first byte is a
-//! `QuotedStart`, task #285). The bit carries no quote *kind* beyond that, so
-//! the literal is written in the double-quote escape form (`\` → `\\`, `$` →
+//! `QuotedStart`, task #285). A `$'…'` span opened by [`State::arm_ansi_c`] is
+//! the exception: its bytes are decoded first ([`super::ansi_c`], task #156).
+//! The bit carries no quote *kind* beyond that, so the literal is written in the
+//! double-quote escape form (`\` → `\\`, `$` →
 //! `\$`, `` ` `` → `` \` ``, any other byte verbatim): both readers of word text
 //! (`substitute/arg.rs`'s quoted arm, `bytes/fold.rs::fold_mask`) fold those
 //! pairs back to the literal
@@ -32,13 +36,18 @@ impl State {
         self.word_started = true;
         self.span_open = self.cur.len();
         self.single_start = Some(self.pos - 1);
+        self.ansi_span = core::mem::take(&mut self.ansi_pending);
     }
 
     /// Handle one byte of an open `'…'` span: returns `false` for the closing
     /// quote. Inside the span a backslash is literal (POSIX §2.2.3 — no escape
     /// pair, no line continuation), and `$` and backticks start no expansion;
-    /// `\`, `$` and `` ` `` go in as the escape pair their reader folds back.
+    /// `\`, `$` and `` ` `` go in as the escape pair their reader folds back. A
+    /// `$'…'` span decodes its escapes instead ([`super::ansi_c`], task #156).
     pub(super) fn single_char(&mut self, b: u8) -> Result<bool, Report<ParseError>> {
+        if self.ansi_span {
+            return self.ansi_char(b);
+        }
         if b == SQUOTE {
             return Ok(false);
         }
@@ -47,15 +56,5 @@ impl State {
         }
         self.push_masked(b, true)?;
         Ok(true)
-    }
-
-    /// The `$'…'` form: the `$` is written escaped (`\$`, mask `false`) and the
-    /// quote is left to the next iteration, where it opens its span. The
-    /// result is the POSIX-sh reading — `$'x'` is the literal `$x`, not bash's
-    /// ANSI-C quoting (accepted divergence, see the README; task #156).
-    pub(super) fn dollar_quote(&mut self) -> Result<(), Report<ParseError>> {
-        self.word_start();
-        self.push_masked(b'\\', false)?;
-        self.push_masked(b'$', false)
     }
 }

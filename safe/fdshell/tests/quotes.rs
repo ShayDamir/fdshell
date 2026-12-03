@@ -5,8 +5,9 @@
 //! Each expectation below is the recorded output of `bash` (5.x on this
 //! machine) for the same script, in the comment above the assertion.
 //! Divergences are marked as such:
-//! * `$'…'` is read as the POSIX-sh expansion, so `echo $'x'` is `$x` and not
-//!   bash's `x` — tracked by task #156.
+//! * A decoded NUL inside bash's `$'…'` quoting (task #156) is fdshell's parse
+//!   error — its word buffer is a C string — where bash's C strings drop the
+//!   byte silently and exit 0 (`$'\0'`, `$'\400'`).
 //! * An unbalanced quote is a parse error with fdshell's own message and exit
 //!   code 1; bash prints its own syntax error with code 2. The pre-existing
 //!   double-quote case behaves identically, so `'` follows the shell's
@@ -716,7 +717,8 @@ fn alias_body_round_trips_a_span() {
 /// bash: `echo 'a` (unterminated) is a syntax error. fdshell reports its own
 /// "unmatched quote" at the quote byte and exits 1 — the same convention as
 /// the pre-existing double-quote case. The caret line must sit on the byte of
-/// the `'` that opened the span.
+/// the `'` that opened the span, and an unterminated `$'…'` span reports the
+/// same way: the caret is on its `'`, not on the `$` (task #156).
 #[test]
 fn unbalanced_span_is_a_parse_error_at_the_quote() {
     // (script, byte index of the `'` that opens the unbalanced span)
@@ -725,6 +727,7 @@ fn unbalanced_span_is_a_parse_error_at_the_quote() {
         ("echo x 'y", 7),
         ("echo 'a' 'b", 9),
         ("echo '", 5),
+        ("echo $'x", 6),
     ] {
         let (_out, err, code) = run(script);
         assert_eq!(code, 1, "{script}: stderr={err:?}");
@@ -747,16 +750,17 @@ fn unbalanced_span_is_a_parse_error_at_the_quote() {
     assert!(err.contains("parse error"), "stderr={err:?}");
 }
 
-/// Divergence (task #156): bash's `echo $'x'` prints `x`; fdshell reads
-/// `$'…'` as the POSIX-sh expansion, so the `$` survives and it prints `$x`.
-/// Pinning it here keeps the divergence visible and honest.
+/// `$'…'` decodes (task #156): bash's `echo $'x'` prints `x` and `echo a$'b c'd`
+/// prints `ab cd`. The `$"…"` half of the family keeps the POSIX-sh reading, so
+/// the two halves are pinned apart.
 #[test]
-fn dollar_quote_keeps_the_dollar() {
+fn dollar_quote_family_ansi_c_decodes_and_locale_keeps_the_dollar() {
     let (out, err, code) = run("echo $'x'");
-    assert_eq!((out.as_str(), code), ("$x\n", 0), "stderr={err:?}");
-    // `$` followed by a span is a literal `$` glued to the span's text.
+    assert_eq!((out.as_str(), code), ("x\n", 0), "stderr={err:?}");
+    // A span glued to a word keeps the word whole; the decoded bytes are the
+    // span's, the plain span's are its own.
     let (out, err, code) = run("echo a$'b c'd");
-    assert_eq!((out.as_str(), code), ("a$b cd\n", 0), "stderr={err:?}");
+    assert_eq!((out.as_str(), code), ("ab cd\n", 0), "stderr={err:?}");
     // The same family (task #223): bash's `$"…"` is a locale translation and
     // in the C locale it is the span's text; fdshell reads the `$` as the
     // POSIX-sh expansion, so `v=q; printf "[%s]" $"v"` prints `[$v]`. The
@@ -766,6 +770,85 @@ fn dollar_quote_keeps_the_dollar() {
     // positional 1.
     let (out, err, code) = run(r#"v=q; printf "[%s]" $"v""#);
     assert_eq!((out.as_str(), code), ("[$v]", 0), "stderr={err:?}");
+}
+
+/// bash's `$'…'` quoting through the whole pipeline (task #156): every
+/// expectation is the recorded bash output (5.3.20 on this machine). Nothing
+/// inside the span expands, splits or comments, and the regions around it keep
+/// their boundaries — the byte scanners agree with the tokenizer (LESSONS: a
+/// quoted region is a unit for *every* byte scanner).
+#[test]
+fn ansi_c_quoting_through_the_pipeline() {
+    for (script, want) in [
+        ("printf '[%s]' $'a;b'", "[a;b]"),
+        ("printf '[%s]' $'a|b'", "[a|b]"),
+        ("printf '[%s]' $'a#b'", "[a#b]"),
+        ("printf '[%s]' $'a b'", "[a b]"),
+        ("printf '[%s]' $'a*'", "[a*]"),
+        ("printf '[%s]' $'a$b'", "[a$b]"),
+        ("printf '[%s]' $'a`b'", "[a`b]"),
+        ("echo $'a;b' && echo ok", "a;b\nok\n"),
+        ("if $'true'; then echo kw-run; fi", "kw-run\n"),
+        ("echo $'a\nb' | cat", "a\nb\n"),
+        ("printf '[%s]' $(echo $'a\\'b')", "[a'b]"),
+        ("printf '[%s]' `echo $'a\\'b'`", "[a'b]"),
+        ("IFS=,; printf '[%s]' $'a,b'", "[a,b]"),
+        ("printf '[%s]' $''", "[]"),
+        ("printf '[%s]' $'\\q'", "[\\q]"),
+        ("printf '[%s]' $'\\x'", "[\\x]"),
+        ("set -u; printf %s $'x'", "x"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), (want, 0), "{script}: stderr={err:?}");
+    }
+}
+
+/// The round-trip the task's driving case is about: `printf %q` writes an argument
+/// containing a decoded byte back as `$'a\nb'`, and evaluating that text must give
+/// the original bytes back. Every expectation is bash 5.3.20 on this machine, with
+/// fdshell agreeing on all three rows (task #156).
+#[test]
+fn ansi_c_quoting_round_trips_through_printf_and_eval() {
+    let (out, err, code) = run(r#"printf '[%s]\n' "$(printf %q $'a\nb')""#);
+    assert_eq!(
+        (out.as_str(), code),
+        ("[$'a\\nb']\n", 0),
+        "the %q output is the ANSI-C spelling, byte for byte; stderr={err:?}"
+    );
+    // Eval re-parses that text, so the span decodes and the word is the original
+    // bytes again: `[a<LF>b`.
+    let (out, err, code) = run(r#"x=$(printf %q $'a\nb'); eval "y=$x"; printf '[%s]\n' "$y""#);
+    assert_eq!(
+        (out.as_str(), code),
+        ("[a\nb]\n", 0),
+        "the evaluated word carries the decoded newline; stderr={err:?}"
+    );
+    // The escaped spelling puts the span in eval's input through an *expansion*,
+    // where it is data the variable carried and never syntax — bash prints the
+    // spelling unchanged, and so does fdshell.
+    let (out, err, code) = run(r#"x=$(printf %q $'a\nb'); eval "y=\$x"; printf '[%s]\n' "$y""#);
+    assert_eq!(
+        (out.as_str(), code),
+        ("[$'a\\nb']\n", 0),
+        "an expanded span is data, not syntax; stderr={err:?}"
+    );
+}
+
+/// The documented NUL divergence (task #156): bash's C strings drop a decoded NUL
+/// and exit 0 (measured: `$'\0'`, `$'\400'`, `$'a\0b'` print `[a]`), while
+/// fdshell's word buffer is a C string and reports its `ShortCStr` error — the
+/// shell's own convention (STYLE.md §4), the same as the unbalanced-quote rows.
+#[test]
+fn ansi_c_decoded_nul_is_a_parse_error() {
+    for script in [
+        r#"printf "[%s]" $'\0'"#,
+        r#"printf "[%s]" $'\400'"#,
+        r#"printf "[%s]" $'a\0b'"#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}");
+        assert!(err.contains("parse error"), "{script}: stderr={err:?}");
+    }
 }
 
 /// The child shell parses the same source: a `'…'` span survives the quote
@@ -1015,16 +1098,11 @@ fn quoted_leading_tilde_is_literal() {
     let (out, err, code) = run("printf \"[%s]\" ~/\"\"");
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, format!("[{home}/]"), "bash prints [{home}/]");
-    // The `$'…'` spelling of the empty span is a **documented divergence**, not
-    // part of this rule: fdshell has no `$'…'` quoting at all (task #156), so
-    // `~$''/x` is the three bytes `~$` + `/x` here, where bash prints `[~/x]`.
-    // Pinned as measured so #156 has to face the row when it lands.
+    // The `$'…'` spelling of the empty span (task #156): the span decodes to
+    // nothing, so the word is `~/x` and the tilde rule applies to it.
     let (out, _err, code) = run("printf \"[%s]\" ~$''/x");
     assert_eq!(code, 0);
-    assert_eq!(
-        out, "[~$/x]",
-        "bash prints [~/x]: the $'…' gap is task #156"
-    );
+    assert_eq!(out, "[~/x]", "bash prints [~/x]");
 }
 
 /// Task #282: `~` is driven by the `HOME` **shell variable** — the same
@@ -1115,7 +1193,8 @@ fn dollar_at_a_region_end_is_a_literal_byte() {
     assert_eq!((out.as_str(), code), ("[$v,a]", 0), "stderr={err:?}");
 }
 
-/// The **digit** shapes of the same `$'…'`/`$"…"` family obey the very region
+/// The **digit** shapes of the `$"…"` half of the README's `$'…'`/`$"…"` family
+/// obey the very region
 /// cap a bare name does (task #286): the trigger byte's quote region ends at
 /// the `$`, so the arm consumes nothing and the `$` is a literal byte, with the
 /// digits reaching the word as literal text. bash reads `$"…"` as a locale

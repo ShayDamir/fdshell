@@ -387,14 +387,14 @@ fn single_quoted_dollar_is_encoded_as_an_escaped_dollar() {
     );
 }
 
-// `$'x'` is the POSIX-sh reading (`$x`, mask-protected), not bash's ANSI-C
-// quoting — the accepted divergence documented in the README (task #156).
+// `$'x'` is bash's ANSI-C quoting: the `$'` pair opens the span and its bytes
+// are decoded (task #156); `$"…"` keeps the POSIX-sh reading (README family).
 #[test]
-fn dollar_single_quote_is_the_posix_sh_reading() {
+fn dollar_single_quote_opens_the_ansi_c_span() {
     let w = full(b"echo $'x'");
-    assert_eq!(w[1].word, ShortCStr::from(c"\\$x"));
-    assert_eq!(w[1].mask, runs(&[(false, 2), (true, 1)]));
-    assert!(!w[1].fully_quoted, "the word starts unquoted");
+    assert_eq!(w[1].word, ShortCStr::from(c"x"));
+    assert_eq!(w[1].mask, runs(&[(true, 1)]));
+    assert!(w[1].fully_quoted, "the `$'` pair opens the word");
 }
 
 // No separator, operator or redirection byte inside a span is special.

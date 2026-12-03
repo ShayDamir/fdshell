@@ -3821,7 +3821,7 @@ fn percent_at_region_end_is_literal_and_consumes_nothing() {
 #[test]
 fn dollar_at_region_end_is_literal() {
     // `"$"v`: the byte after `$` starts a new region, so `$` is literal and
-    // nothing is consumed — the same rule `$'…'` and `$"…"` already follow
+    // nothing is consumed — the same rule the `$"…"` family member follows
     // (bash `v`, README accepted divergence). The literal `$` is arm output,
     // so the word reaches the splitter (`bare_dollar_marks_expansion` pins
     // the same reading; the literal-delimiter join is task #222).

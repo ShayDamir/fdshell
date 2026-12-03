@@ -1,6 +1,6 @@
 use alloc::vec;
 
-use super::{scan_at, scan_paren_body};
+use super::{scan_at, scan_dollar_paren_body, scan_paren_body};
 
 #[test]
 fn escaped_close_paren_stays_in_the_body() {
@@ -110,4 +110,44 @@ fn span_backslash_leaves_the_escape_arm_out() {
 fn iterator_form_tracks_the_single_quote_span() {
     let mut bytes = b"echo 'a)b')".iter().copied().peekable();
     assert_eq!(scan_paren_body(&mut bytes, 1), Some(b"echo 'a)b'".to_vec()));
+}
+
+// Inside a `$'…'` span the pair is consumed together, so the `)` behind `\'` is
+// body and the real `)` ends the scan (task #156).
+#[test]
+fn ansi_c_escape_keeps_the_span_open_in_a_body() {
+    assert_eq!(
+        scan_at(b"echo $'a\\'b')", 0, 1),
+        Some((b"echo $'a\\'b'".to_vec(), 13)),
+        "the `\\'` is a pair, so the final `)` closes the body"
+    );
+    // The control: a plain span's `\` is literal, so that span closes early, the
+    // last `'` opens a new one and the `)` is span data — the scan runs off the
+    // end (POSIX §2.2.3, task #141).
+    assert_eq!(scan_at(b"echo 'a\\'b')", 0, 1), None);
+}
+
+// The `$( … )` wrapper is the iterator form with the caller's one paren already
+// spent; it answers for a body that closes, and the span rule is the same one
+// the slice form applies (task #156).
+#[test]
+fn dollar_paren_wrapper_scans_a_closing_body() {
+    let mut bytes = b"echo a\\)b)".iter().copied().peekable();
+    assert_eq!(
+        scan_dollar_paren_body(&mut bytes),
+        Some(b"echo a\\)b".to_vec()),
+        "the escaped `)` is body, the real one closes"
+    );
+    let mut bytes = b"echo $'a\\'b')".iter().copied().peekable();
+    assert_eq!(
+        scan_dollar_paren_body(&mut bytes),
+        Some(b"echo $'a\\'b'".to_vec()),
+        "the `\\'` pair keeps the span open to the real `)`"
+    );
+    let mut bytes = b"echo $'a\\'b'".iter().copied().peekable();
+    assert_eq!(
+        scan_dollar_paren_body(&mut bytes),
+        None,
+        "with no `)` left, the body never closes"
+    );
 }

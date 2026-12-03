@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^scan::/)'
+
 //! The lexer state of a line being scanned, and the quote pair carried
 //! across nested scans.
 
@@ -8,8 +10,12 @@
 pub(crate) struct ScanState {
     pub(crate) in_quote: bool,
     /// Inside a `'…'` span: every byte of it is literal data — no separator,
-    /// comment, operator, keyword or escape pair is recognized inside it.
+    /// comment, operator, keyword or escape pair is recognized inside it. A
+    /// `$'…'` span is the escape-decoding kind (task #156).
     pub(crate) in_single: bool,
+    /// The open `'…'` span is a `$'…'` one, so the shared escape rule applies
+    /// inside it ([`crate::bytes::escape_applies`]).
+    pub(crate) ansi_single: bool,
     pub(crate) in_backtick: bool,
     /// Inside `$( … )` or an arithmetic command `(( … ))`.
     pub(crate) paren_depth: u32,
@@ -23,6 +29,7 @@ impl ScanState {
         Self {
             in_quote: false,
             in_single: false,
+            ansi_single: false,
             in_backtick: false,
             paren_depth: 0,
             word_active: false,
@@ -45,6 +52,7 @@ impl ScanState {
         Quotes {
             double: self.in_quote,
             single: self.in_single,
+            ansi: self.ansi_single,
         }
     }
 
@@ -52,17 +60,21 @@ impl ScanState {
     pub(crate) fn set_quotes(&mut self, quotes: Quotes) {
         self.in_quote = quotes.double;
         self.in_single = quotes.single;
+        self.ansi_single = quotes.ansi;
     }
 }
 
 /// Both quote states together, carried by the block scanners that take the
 /// caller's quote state as a parameter and hand it back (the brace block and
 /// the closing-keyword scan). Keeping the pair in one value is what stops a
-/// caller from carrying only the `"` half (task #141).
+/// caller from carrying only the `"` half (task #141); the `ansi` flag rides
+/// along so a `$'…'` span stays escape-aware across the hand-off (task #156).
 #[derive(Clone, Copy)]
 pub(crate) struct Quotes {
     pub(crate) double: bool,
     pub(crate) single: bool,
+    /// The open `'…'` span is a `$'…'` one.
+    pub(crate) ansi: bool,
 }
 
 impl Quotes {
@@ -71,6 +83,7 @@ impl Quotes {
         Self {
             double: false,
             single: false,
+            ansi: false,
         }
     }
 
@@ -79,6 +92,7 @@ impl Quotes {
         ScanState {
             in_quote: self.double,
             in_single: self.single,
+            ansi_single: self.ansi,
             ..ScanState::new()
         }
     }

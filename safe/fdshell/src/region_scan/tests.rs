@@ -264,3 +264,50 @@ fn unterminated_span_offset_counts_from_the_region_start() {
         (b"v:-".to_vec(), 5, false)
     );
 }
+
+// A `$'…'` span inside a region keeps its escape pair: the `\'` is data, so the
+// region closes at its real terminator, and the pair stays in the body while the
+// span's quote bytes are dropped as markers (task #156).
+#[test]
+fn ansi_c_span_keeps_the_region_terminators() {
+    assert_eq!(
+        backtick_scan(b"`echo $'a\\'b'`"),
+        (b"echo $a\\'b".to_vec(), 14, true),
+        "the closing backtick is the region's end"
+    );
+    assert_eq!(
+        brace_scan(b"${x:-$'a\\'b'}"),
+        (b"x:-$a\\'b".to_vec(), 13, true),
+        "the closing brace is the region's end"
+    );
+}
+
+// The trigger is the `$'` **pair**, so a span opened by an ordinary byte stays a
+// plain one: its `\` shields nothing, the `'` behind it closes the span, and the
+// region's terminators are back in charge (POSIX §2.2.3; the control for the row
+// above, task #156). Both scanners answer the same way — one rule, four mirrors.
+#[test]
+fn only_the_dollar_trigger_makes_a_span_escape_aware() {
+    assert_eq!(
+        backtick_scan(b"`x'a\\'b'`"),
+        (b"xa\\b".to_vec(), 7, false),
+        "the trailing span is unpaired, so it is given back to the enclosing region"
+    );
+    assert_eq!(
+        brace_scan(b"${x'a\\'b'y}"),
+        (b"xa\\b".to_vec(), 8, false),
+        "the same shape: the `\'` closes the plain span, the region stays open"
+    );
+}
+
+// The unpaired-quote offset is counted **from the region's start**, so a region
+// that does not start at index 0 answers its own distance (the rule the
+// unterminated-span rows above pin at start 0; task #156 needs the prefix case).
+#[test]
+fn unpaired_quote_offset_counts_from_a_nonzero_start() {
+    assert_eq!(
+        scan_backtick(b"x`a\"b", 1),
+        (b"a".to_vec(), 2, false),
+        "the `\"` at index 3 is 2 bytes from the backtick at index 1"
+    );
+}

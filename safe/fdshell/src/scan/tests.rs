@@ -420,6 +420,71 @@ fn at_word_start_is_false_inside_a_span() {
     assert!(!s.at_word_start(), "mid-span is never a word start");
 }
 
+// Every operand of `at_word_start` decides on its own, and the fresh state —
+// with `paren_depth` back at 0 — answers true: each field is set alone, so each
+// `&&` and each `!` carries the rule (scan-level arms are killable only from a
+// direct pin; LESSONS).
+#[test]
+fn at_word_start_answers_each_operand_alone() {
+    assert!(
+        ScanState::new().at_word_start(),
+        "a fresh state is a word start"
+    );
+    let table = [
+        (
+            true,
+            false,
+            false,
+            0,
+            false,
+            "a `\"` region is not a word start",
+        ),
+        (
+            false,
+            true,
+            false,
+            0,
+            false,
+            "a `'…'` span is not a word start",
+        ),
+        (
+            false,
+            false,
+            true,
+            0,
+            false,
+            "a backtick body is not a word start",
+        ),
+        (
+            false,
+            false,
+            false,
+            1,
+            false,
+            "a `$( … )` body is not a word start",
+        ),
+        (
+            false,
+            false,
+            false,
+            0,
+            true,
+            "a word already being read has no start",
+        ),
+    ];
+    for (in_quote, in_single, in_backtick, paren_depth, word_active, why) in table {
+        let s = ScanState {
+            in_quote,
+            in_single,
+            in_backtick,
+            paren_depth,
+            word_active,
+            ..ScanState::new()
+        };
+        assert!(!s.at_word_start(), "{why}");
+    }
+}
+
 // A `"` written inside a span does not toggle the double-quote state.
 #[test]
 fn advance_quote_inside_span_does_not_toggle() {
@@ -440,24 +505,39 @@ fn set_quotes_restores_both_bits() {
     s.set_quotes(Quotes {
         double: true,
         single: true,
+        ansi: true,
     });
     assert!(s.in_quote, "the double bit is restored");
     assert!(s.in_single, "the single bit is restored");
+    assert!(s.ansi_single, "the ANSI-C flag is restored");
     assert_eq!(
-        (s.quotes().double, s.quotes().single),
-        (true, true),
-        "quotes() round-trips both fields"
+        (s.quotes().double, s.quotes().single, s.quotes().ansi),
+        (true, true, true),
+        "quotes() round-trips every field"
     );
     // The carrier seeds a fresh state the same way (the asymmetric pair proves
     // neither field is ignored).
     let seeded = Quotes {
         double: false,
         single: true,
+        ansi: true,
     }
     .scan_state();
     assert!(
-        !seeded.in_quote && seeded.in_single,
+        !seeded.in_quote && seeded.in_single && seeded.ansi_single,
         "only the span bit is set, not the double bit"
+    );
+    // And the double bit on its own, so `scan_state`'s own field list carries
+    // it (a dropped field would fall back to `ScanState::new()`'s `false`).
+    let seeded = Quotes {
+        double: true,
+        single: false,
+        ansi: false,
+    }
+    .scan_state();
+    assert!(
+        seeded.in_quote && !seeded.in_single && !seeded.ansi_single,
+        "only the double bit is set"
     );
 }
 
@@ -480,4 +560,86 @@ fn comment_end_without_a_newline_stops_at_the_end() {
     // An empty comment tail: the byte right behind the `#`.
     assert_eq!(comment_end(b"a#\n", 1), 2);
     assert_eq!(skip_comment(b"a#\n", 1), 3);
+}
+
+// --- ANSI-C quoting (task #156): the shared rule, at the scan level.
+
+// The `$'` pair is the span's opener, so it is consumed together like `$(`: the
+// scanner stands inside the span two bytes later, exactly where the tokenizer
+// stands — the whole point of the shared rule.
+#[test]
+fn advance_ansi_c_trigger_opens_the_span_on_two_bytes() {
+    let mut s = ScanState::new();
+    assert_eq!(s.advance(b"$'a'b", 0), 2, "the `$'` pair is one unit");
+    assert!(s.in_single, "the span is open");
+    assert!(s.ansi_single, "and it is the escape-decoding kind");
+    assert!(s.word_active, "the pair is word content");
+}
+
+// Only the ANSI-C span has an escape pair: a plain span's `\` is data, so the
+// `'` behind it closes; in the ANSI-C span the pair is consumed together and the
+// span survives it (POSIX §2.2.3, task #156).
+#[test]
+fn only_the_ansi_c_span_has_an_escape_pair() {
+    let mut s = ScanState::new();
+    let mut i = 0;
+    while i < 9 {
+        i = s.advance(b"echo 'a\\'", i);
+    }
+    assert!(
+        !s.in_single,
+        "a plain span closes at the `'` behind its `\\`"
+    );
+
+    let mut s = ScanState::new();
+    let mut i = 0;
+    while i < 9 {
+        i = s.advance(b"echo $'a\\'", i);
+    }
+    assert!(
+        s.in_single,
+        "the ANSI-C span's `\\'` is a pair, not a close"
+    );
+    assert!(s.ansi_single, "and the kind is still recorded");
+}
+
+// No separator, comment or operator byte inside a `$'…'` span is special — the
+// scan walks through each and the span is still open afterwards.
+#[test]
+fn ansi_c_span_bytes_are_never_separators() {
+    for (line, at) in [
+        (b"echo $'a;b' && echo ok".as_slice(), 8),
+        (b"echo $'a|b' && echo ok", 8),
+        (b"echo $'a#b' && echo ok", 8),
+    ] {
+        let mut s = ScanState::new();
+        let mut i = 0;
+        while i < at {
+            i = s.advance(line, i);
+        }
+        assert!(s.in_single && s.ansi_single, "{line:?}: inside the span");
+        assert_eq!(boundary(line, i, &s), Boundary::Char, "{line:?}");
+        assert!(
+            s.in_single && s.ansi_single,
+            "{line:?}: the byte at hand is span data"
+        );
+    }
+}
+
+// The pair's two-byte step, taken from index 0 of the line and with the line
+// longer than the pair, so neither the step's zero case nor the end-of-line
+// clamp can hide a mutated one (CATCHING_MUTANTS rule 3).
+#[test]
+fn ansi_c_escape_pair_at_the_line_start_jumps_two() {
+    let mut s = ScanState {
+        in_single: true,
+        ansi_single: true,
+        ..ScanState::new()
+    };
+    assert_eq!(s.advance(b"\\'x y", 0), 2, "the pair `\\'` is one unit");
+    assert!(
+        s.in_single && s.ansi_single,
+        "the pair spent the `\\`; its `'` is data, not a close"
+    );
+    assert!(s.word_active, "span bytes are word content");
 }

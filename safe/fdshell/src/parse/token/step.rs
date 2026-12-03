@@ -40,9 +40,10 @@ impl State {
             // A `'…'` span is literal word content: both quote bytes are
             // stripped and its bytes are masked, like a double-quoted span.
             SQUOTE => self.open_single(),
-            // `$'…'` is the POSIX-sh reading (`$'x'` → literal `$x`), not
-            // bash's ANSI-C quoting: the `$` is escaped and the quote opens.
-            b'$' if bytes.peek() == Some(&SQUOTE) => self.dollar_quote()?,
+            // `$'…'` is bash's ANSI-C quoting (task #156): the pair arms the
+            // span and contributes no byte, the `'` opens it on the next
+            // iteration. `$"…"` keeps the POSIX-sh reading (the README family).
+            b'$' if bytes.peek() == Some(&SQUOTE) => self.arm_ansi_c(),
             b'$' if bytes.peek() == Some(&b'(') => {
                 self.word_start();
                 self.read_dollar_paren(bytes, line, false)?;

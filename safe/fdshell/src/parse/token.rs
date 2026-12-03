@@ -1,5 +1,6 @@
 // mutants: -C --lib -C --test -C block_redirect -C --test -C loops -- -E 'test(/^parse::/) | binary(block_redirect) | binary(loops)'
 
+mod ansi_c;
 mod escape;
 mod mask;
 mod single;
@@ -24,6 +25,7 @@ pub fn tokenize(line: &[u8]) -> Result<Vec<Token>, Report<ParseError>> {
             if !st.single_char(b)? {
                 st.in_single = false;
                 st.single_start = None;
+                st.ansi_span = false;
                 st.close_span();
             }
         } else if st.in_quotes {

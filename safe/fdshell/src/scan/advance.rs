@@ -3,6 +3,7 @@
 use super::ScanState;
 use crate::bytes::SQUOTE;
 
+mod single;
 mod subst;
 
 impl ScanState {
@@ -19,17 +20,13 @@ impl ScanState {
     /// is consumed whole (task #130): the region is one unit, so its inner
     /// quote, `;`, `|`, `&&`, `<`/`>` and `<<` are data, never separators.
     ///
-    /// A `'…'` span is opaque the same way (task #141), byte by byte: a
-    /// backslash inside it is literal, so it shields nothing.
+    /// A `'…'` span is opaque the same way (task #141), byte by byte, through
+    /// [`single::advance_single`]: a plain span's backslash is literal and
+    /// shields nothing; a `$'…'` span's is not (task #156).
     pub(crate) fn advance(&mut self, line: &[u8], i: usize) -> usize {
         let b = line.get(i).copied().unwrap_or(0);
         if self.in_single {
-            // Inside a `'…'` span every byte is data: the span has no escape
-            // pair (POSIX §2.2.3 — a backslash is literal there), no quote
-            // toggle and no separator; only its closing `'` ends it.
-            self.word_active = true;
-            self.in_single = b != SQUOTE;
-            return i + 1;
+            return single::advance_single(self, line, i);
         }
         let bare = !self.in_quote && !self.in_backtick;
         if b == SQUOTE && !self.in_quote {
@@ -58,13 +55,7 @@ impl ScanState {
             self.word_active = true;
             i + 1
         } else if bare && b == b'$' {
-            self.word_active = true;
-            if line.get(i + 1) == Some(&b'(') {
-                self.paren_depth = self.paren_depth.saturating_add(1);
-                i + 2
-            } else {
-                i + 1
-            }
+            single::advance_dollar(self, line, i)
         } else if bare && matches!(b, b'<' | b'>') && line.get(i + 1) == Some(&b'(') {
             // `<( … )` / `>( … )`: the pair is consumed together, like `$(`, so
             // every byte scanner riding this state treats the region as one

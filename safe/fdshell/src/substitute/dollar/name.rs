@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C positional -C --test -C quotes -- -E 'test(/^substitute::/) | binary(positional) | binary(quotes)'
+
 //! The two **name-shaped** arms of the `$` arm (task #439): `$<digit…>` and
 //! `$<name>`. Both are name-shaped references, and both are capped by the
 //! trigger byte's quote region — the cap is `dollar_subst`'s own
@@ -38,8 +40,8 @@ pub(super) fn positional(
 
 /// A name never crosses out of its trigger byte's quote region (`"$v"bc` is the
 /// parameter `v` plus the literal `bc`), so a region that ends at the `$` leaves
-/// no name and the `$` is literal — the caller's cap, the same rule `$'…'` and
-/// `$"…"` already follow. `limit` is the region's remaining bytes, at least one.
+/// no name and the `$` is literal — the caller's cap, the same rule the `$"…"`
+/// family member follows (the `$'…'` member decodes, task #156). `limit` is the region's remaining bytes, at least one.
 pub(super) fn variable(
     peek: &mut Counting<'_>,
     cell: &ForkCell<ShellState>,

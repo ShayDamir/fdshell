@@ -159,6 +159,30 @@ fn printf_b_padding_survives_the_stop() {
 //
 // Format words are single-quoted throughout: outside quotes `\x` is the shell's
 // escape pair `x` (POSIX #4.1), which would take the decoder out of the frame.
+// bash's `$'…'` quoting (task #156) is the other natural surface: the span
+// decodes in the tokenizer, so `printf` is handed the decoded byte without any
+// quoting trick — and the format side keeps its own decoder (the rows below are
+// the recorded bash 5.3.20 output on this machine).
+
+#[test]
+fn printf_args_from_ansi_c_quoting() {
+    for (script, want) in [
+        (r"printf '%s' $'a\nb'", "a\nb"),
+        (r"printf '%s' $'a\tb'", "a\tb"),
+        (r"printf '%s' $'\101'", "A"),
+        (r"printf '%s' $'\x41'", "A"),
+        (r"printf '%b' $'\x41'", "A"),
+        (r"printf '%s %s' $'a\nb' $'\x41'", "a\nb A"),
+        (r"printf '%s' $'\x41\x42'", "AB"),
+        (r"printf '%s' $'\101\102'", "AB"),
+        (r"printf '%s' $'\u00e9'", "\u{e9}"),
+        (r"printf '%s' $'\U0001F600'", "\u{1F600}"),
+        (r#"printf '%s' "a $'b\nc' d""#, "a $'b\\nc' d"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), (want, 0), "{script}: stderr={err}");
+    }
+}
 
 #[test]
 fn printf_hex_escape_in_format() {

@@ -1240,6 +1240,14 @@ echo ~""          # ~            (a quote pair counts as a quoted character
 echo ~user/x      # ~user/x      (no password database: `~user` stays literal)
 ```
 
+bash's `$'…'` quoting **decodes** escapes inside the span (task #156):
+`\a \b \f \n \r \t \v \\ \' \" \e \E \?`, octal `\1`–`\777` (1–3 digits),
+hex `\x41` (1–2), `\u0041` and `\U00000041` as UTF-8; a pair it does not know
+stays literal (`\q` is backslash-plus-`q`). Nothing else inside the span expands
+— `$'a$b'` is the literal `a$b` — and the span is one word like any other quote
+region. A decoded NUL is fdshell's parse error where bash's C strings drop the
+byte silently and exit 0: the shell's word buffer is a C string.
+
 `~` and `~/x` read `HOME` through the **shell variable** — the same lookup
 `$HOME` uses: the shell's own variables first, then the environment fdshell
 was started with. A `HOME=/tmp/H` assignment therefore moves `~` exactly as it
@@ -1555,12 +1563,13 @@ prints each of them the same way
 
 A digit run obeys the **same** cap, so a region that ends right after the `$`
 leaves no name and no digit: the arm consumes nothing, the `$` is a literal
-byte, and the text after it is literal text. That is the one reading of the
-`$'…'` and `$"…"` spellings, an **accepted divergence** from bash, which treats
-them as an ANSI-C / locale translation and expands inside the span:
+byte, and the text after it is literal text. That is the reading of the `$"…"`
+spelling, an **accepted divergence** from bash, which treats it as a locale
+translation and expands inside the span (the other spelling, `$'…'`, decodes —
+bash's ANSI-C quoting, task #156):
 
 ```shell
-printf "%s" $'v'     # $v     (bash v)
+printf "%s" $'v'     # v      (bash parity)
 printf "%s" $"v"     # $v     (bash v)
 printf "%s" $"1"     # $1     (bash 1, positional 1)
 printf "%s" $"12"    # $12    (bash 12)
