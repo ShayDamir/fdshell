@@ -189,10 +189,14 @@ fn an_ambiguous_match_through_bg_is_one_line_at_bashs_rc() {
 /// contrast, pinned in `tests/fg.rs`). The job stays listed on both shells (measured against
 /// bash 5.3.20 on this host, 2026-12-03: bash answers its already-backgrounded report — its
 /// display never saw the stop — and its `jobs` then lists the job it never resumed; fdshell
-/// really resumes it — `SIGCONT` to the group — and lists it running).
+/// really resumes it — `SIGCONT` to the group — and lists it running). The job sleeps long and
+/// gets an explicit `kill -CONT` before `wait` so no load makes the row hang on a job that is
+/// still stopped when the list-time answer lands.
 #[test]
 fn the_job_stays_in_the_list_after_bg() {
-    let out = run("set -m\nsleep 1 & a=$!\nsleep 0.3\nkill -STOP $a\nbg %1\njobs\nwait;\n");
+    let out = run(
+        "set -m\nsleep 3 & a=$!\nsleep 0.3\nkill -STOP $a\nbg %1\njobs\nkill -CONT $a\nwait;\n",
+    );
     assert_eq!(
         rc(&out),
         0,
@@ -201,11 +205,11 @@ fn the_job_stays_in_the_list_after_bg() {
     );
     let stdout = stdout(&out);
     assert!(
-        stdout.contains("] + sleep 1 &"),
+        stdout.contains("] + sleep 3 &"),
         "the report line for the resumed job, in fdshell's own shape: {stdout}"
     );
     assert!(
-        stdout.contains("] + Running sleep 1"),
+        stdout.contains("] + Running sleep 3"),
         "the job is still listed after `bg`: {stdout}"
     );
 }
