@@ -70,7 +70,7 @@ fn drain_and_reap(state: &mut ShellState) {
 /// divergence family README task #677 records. A `%…` word left this list with
 /// task #678: it is a job ID, resolved by `state/jobs/spec.rs`. The arg the user
 /// typed is the §4.2 data the variant carries; `-p` and `-l` are task #676's own
-/// arms, pinned in [`format::parse`]'s tests.
+/// arms, pinned in [`format::words::parse`]'s tests.
 #[test]
 fn every_argument_is_rejected() {
     let cell = make_cell();

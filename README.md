@@ -378,7 +378,7 @@ and `::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`.
   `foo` with a warning then `no such job` at rc 1. Pins:
   `safe/fdshell/src/intercept/jobs_cmd/tests.rs::every_argument_is_rejected`,
   `::builtin_prefix_is_accepted` and
-  `safe/fdshell/src/intercept/jobs_cmd/format/tests.rs::every_word_that_is_not_one_of_the_two_flags_is_rejected`.
+   `safe/fdshell/src/intercept/jobs_cmd/format/words/tests.rs::every_word_that_is_not_one_of_the_two_flags_is_rejected`.
 - **Job-spec operands** (task #678), XCU's `jobs [-l] [job_id …]` with fdshell's
   `-p`: no operands is the whole listing, and each operand prints **only its own
   row**, in **argument order**. `%%` and `%+` answer the current job — the one this

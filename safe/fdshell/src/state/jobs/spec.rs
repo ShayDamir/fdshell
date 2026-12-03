@@ -106,7 +106,7 @@ impl Jobs {
     /// The index in `list()`'s order that `spec` selects. Zero matches and a
     /// multi-match prefix or contains are the user's errors, carrying the command
     /// name (the resolver is shared with `fg`/`bg`, so the name is data, the
-    /// `format::parse(args, command)` precedent) and the word as typed.
+    /// `format::words::parse(args, command)` precedent) and the word as typed.
     pub(crate) fn select(
         &self,
         rows: &[JobRow],

@@ -48,7 +48,7 @@ pub(crate) fn run_jobs(
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
     super::validation::validate_intercept_no_builtin(line, "jobs", cmdline)?;
-    let (format, specs) = format::parse(&cmdline.args, "jobs")?;
+    let (format, specs) = format::words::parse(&cmdline.args, "jobs")?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let rows = state.jobs.list()?;
     if specs.is_empty() {
@@ -69,21 +69,21 @@ pub(crate) fn run_jobs(
 /// marker the whole snapshot gives it and the consumption that shape implies. The
 /// resolver already answered with an index into this very snapshot.
 fn print_row(
-    format: &format::Format,
+    format: &format::words::Format,
     rows: &[JobRow],
     index: usize,
     state: &mut ShellState,
 ) -> Result<(), Report<CmdError>> {
     let row = rows.get(index).ok_or(Report::new(CmdError::Never))?;
     match format {
-        format::Format::Report { pgid_column } => {
+        format::words::Format::Report { pgid_column } => {
             let marker = spec::marker_at(rows.len(), index);
             emit(&format::render(row, marker, *pgid_column)?)?;
             if row.state == JobState::Terminated {
                 forget(row, state)?;
             }
         }
-        format::Format::PidList => emit(&format::pid_line(row))?,
+        format::words::Format::PidList => emit(&format::pid_line(row))?,
     }
     Ok(())
 }

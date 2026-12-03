@@ -13331,7 +13331,7 @@ The flag shapes pin themselves in the same file:
 `the_last_flag_of_a_cluster_picks_the_shape`,
 `the_last_flag_across_words_picks_the_shape` and
 `wait_drains_the_table_the_pid_list_just_printed`; the pure flag matrix is
-`intercept/jobs_cmd/format/tests.rs`, and the column and the pid list each get
+`intercept/jobs_cmd/format/words/tests.rs`, and the column and the pid list each get
 their own forked-child row in `intercept/jobs_cmd/tests.rs`.
 
 `fg`'s granularity of the same rule (task #681): `fg` removes the job it waited
