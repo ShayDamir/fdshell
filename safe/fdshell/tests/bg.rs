@@ -26,6 +26,10 @@ fn stderr(out: &std::process::Output) -> String {
     str::from_utf8(&out.stderr).unwrap().to_string()
 }
 
+fn stdout(out: &std::process::Output) -> String {
+    str::from_utf8(&out.stdout).unwrap().to_string()
+}
+
 /// No operand, no job control: bash's answer, and fdshell's at bash's rc.
 #[test]
 fn bg_off_job_control_is_reported_at_rc_1() {
@@ -104,4 +108,129 @@ fn bg_with_monitor_on_reports_an_already_backgrounded_job_at_rc_0() {
             stderr(&out)
         );
     }
+}
+
+/// Every form of the resolver that **resumes** a stopped job, end to end: two live jobs, the
+/// one the form names stopped (so the answer is the resume shape, not the already-report), and
+/// the report line `[<slot>] <marker> <command> &` in fdshell's single-spaced style — the slot
+/// and marker rules the listing pins, the shape `bg_cmd/tests.rs` pins in-process — at rc 0.
+/// The `%` forms name the same jobs bash names (measured against bash 5.3.20 on this host,
+/// 2026-12-03, one sub-run per form); bash's own answer is the already-backgrounded report
+/// naming its job number, because off a prompt bash's status display answers the stale status
+/// and `bg` never sees the stop — the list-time computation is the recorded divergence, and
+/// which job each form means is the fact both shells agree on. `&name` is fdshell's own handle
+/// (bash insists on the `%` and warns — the existing resolver rows record it).
+#[test]
+fn every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line() {
+    for (script, needle) in [
+        (
+            "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; bg %%; echo rc=$?",
+            "+ sleep 0.8 &",
+        ),
+        (
+            "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; bg %+; echo rc=$?",
+            "+ sleep 0.8 &",
+        ),
+        (
+            "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; bg %-; echo rc=$?",
+            "- sleep 0.5 &",
+        ),
+        (
+            "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; bg %1; echo rc=$?",
+            "- sleep 0.5 &",
+        ),
+        (
+            "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $a; bg %sleep; echo rc=$?",
+            "- sleep 0.5 &",
+        ),
+        (
+            "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $b; bg %?0.8; echo rc=$?",
+            "+ sh -c 'sleep 0.8' &",
+        ),
+        (
+            "set -m; sleep 0.5 & a=$!; sleep 0.8 &>&job; b=$!; sleep 0.2; kill -STOP $b; bg '&job'; echo rc=$?",
+            "[job] + sleep 0.8 &>&job &",
+        ),
+    ] {
+        let out = run(script);
+        assert_eq!(rc(&out), 0, "`{script}`: stderr={}", stderr(&out));
+        assert!(
+            stdout(&out).contains(needle),
+            "`{script}`: the report line for the job the form means: {}",
+            stdout(&out)
+        );
+    }
+}
+
+/// The `bg` twin of the `fg` ambiguity row, with both jobs running so the resolver's error is
+/// the only answer: one actionable line at bash's rc 1, the run aborting there. bash answers
+/// its own one line (`bg: sleep: ambiguous job spec`, unquoted — measured 2026-12-03) and
+/// carries on, the builtin's status 1 landing in the next command's `$?` at script rc 0;
+/// `fg`'s twin was measured too, and the `jobs` two-line split is its own recorded shape.
+#[test]
+fn an_ambiguous_match_through_bg_is_one_line_at_bashs_rc() {
+    let out = run("set -m; sleep 0.4 & sleep 0.9 & bg %sleep; echo after rc=$?");
+    assert_eq!(
+        rc(&out),
+        1,
+        "the ambiguity is reported at bash's rc: stderr={}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("bg: '%sleep': ambiguous job specification"),
+        "the variant's own text: {}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "", "the run aborted before `after`");
+}
+
+/// The standalone pin that `bg` **leaves the job in the list**: a stopped job, `bg %1`, then
+/// `jobs` — the job is still listed (the pty row proves it in passing; `fg`'s removal is the
+/// contrast, pinned in `tests/fg.rs`). The job stays listed on both shells (measured against
+/// bash 5.3.20 on this host, 2026-12-03: bash answers its already-backgrounded report — its
+/// display never saw the stop — and its `jobs` then lists the job it never resumed; fdshell
+/// really resumes it — `SIGCONT` to the group — and lists it running).
+#[test]
+fn the_job_stays_in_the_list_after_bg() {
+    let out = run("set -m\nsleep 1 & a=$!\nsleep 0.3\nkill -STOP $a\nbg %1\njobs\nwait;\n");
+    assert_eq!(
+        rc(&out),
+        0,
+        "`bg` leaves rc 0, as bash measures: stderr={}",
+        stderr(&out)
+    );
+    let stdout = stdout(&out);
+    assert!(
+        stdout.contains("] + sleep 1 &"),
+        "the report line for the resumed job, in fdshell's own shape: {stdout}"
+    );
+    assert!(
+        stdout.contains("] + Running sleep 1"),
+        "the job is still listed after `bg`: {stdout}"
+    );
+}
+
+/// The default operand's twin of the `fg` row: with a suspended job in the list, no operand
+/// still means the newest launch on both shells (measured against bash 5.3.20 on this host,
+/// 2026-12-03: bash answers `bg: job 2 already in background` — the newest launch, which it
+/// resumes neither here nor there in this shape). It is the one place the two shells' answers
+/// are **different strings**: fdshell names the word as typed (`current`, the resolver's rule
+/// the existing row pins), bash names the job number it has — the recorded no-job-numbers
+/// family, now with its fg/bg pin. The rc is what both shells agree on.
+#[test]
+fn the_default_operand_names_the_word_as_typed_where_bash_names_a_number() {
+    let out = run(
+        "set -m; sleep 0.4 & a=$!; sleep 0.9 & sleep 0.2; kill -STOP $a; bg; echo rc=$?; kill -CONT $a",
+    );
+    assert_eq!(
+        rc(&out),
+        0,
+        "the report is not the rc-1 family, as bash measures: stderr={}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("bg: job current already in background"),
+        "fdshell names the word as typed where bash names its job number: {}",
+        stderr(&out)
+    );
 }

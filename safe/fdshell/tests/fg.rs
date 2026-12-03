@@ -8,6 +8,10 @@
 //! The interactive half — the command line printed for a job brought forward, the run with
 //! the terminal, the no-jobs answer — is pinned in `tests/job_control.rs`, where the pty
 //! gives the shell job control.
+//!
+//! Task #683 adds the jobspec matrix through `fg` (every form announcing the job it means,
+//! the ambiguous match, the default operand with a suspended job in the list), each row
+//! measured against bash 5.3.20 on this host (2026-12-03) in the same shape it runs.
 
 use std::process::Command;
 use std::str;
@@ -160,4 +164,113 @@ fn fg_forgets_the_job_the_operand_names() {
         "the job is gone from the list `jobs` knows: {stdout}"
     );
     assert!(stdout.contains("rc=0"), "the run was not aborted: {stdout}");
+}
+
+/// Every form of the shared resolver, run through `fg` end to end: two live jobs whose
+/// command lines differ, and the announcement names the job the form means — `%%`/`%+`
+/// answer the newest launch, `%-` the launch before it, `%n` is the launch stamp read from
+/// 1, `%str` and `%?str` match the stored text (their pairs are shaped so each form names
+/// exactly one job), and fdshell's own handles answer the jobs their tables actually own —
+/// `&name` is fdshell-only (bash cannot parse the named launch). Measured against bash
+/// 5.3.20 on this host (2026-12-03) in this shape: every `%` form announces the same job
+/// fdshell does, and the run ends at rc 0; the bare-pid handle is the existing resolver
+/// row's (bash insists on the `%` and warns). The existing rows cover `%1`, `%+` and
+/// `%sleep` over a single job; here every form runs against two jobs, each its own sub-run.
+#[test]
+fn every_jobspec_form_brought_forward_is_announced_by_its_command_line() {
+    for (script, needle) in [
+        (
+            "set -m; sleep 0.4 & sleep 0.9 & fg %%; echo rc=$?",
+            "sleep 0.9",
+        ),
+        (
+            "set -m; sleep 0.4 & sleep 0.9 & fg %+; echo rc=$?",
+            "sleep 0.9",
+        ),
+        (
+            "set -m; sleep 0.4 & sleep 0.9 & fg %-; echo rc=$?",
+            "sleep 0.4",
+        ),
+        (
+            "set -m; sleep 0.4 & sleep 0.9 & fg %1; echo rc=$?",
+            "sleep 0.4",
+        ),
+        (
+            "set -m; sleep 0.4 & sleep 0.9 & fg %2; echo rc=$?",
+            "sleep 0.9",
+        ),
+        (
+            "set -m; sh -c 'sleep 0.4' & sleep 0.9 & fg %sleep; echo rc=$?",
+            "sleep 0.9",
+        ),
+        (
+            "set -m; sleep 0.4 & sh -c 'sleep 0.4' & fg %?sh; echo rc=$?",
+            "sh -c 'sleep 0.4'",
+        ),
+        (
+            "set -m; sleep 0.9 &>&job; fg '&job'; echo rc=$?",
+            "sleep 0.9 &>&job",
+        ),
+    ] {
+        let out = run(script);
+        assert_eq!(rc(&out), 0, "`{script}`: stderr={}", stderr(&out));
+        assert!(
+            stdout(&out).contains(needle),
+            "`{script}`: the announcement names the job the form means: {}",
+            stdout(&out)
+        );
+    }
+}
+
+/// Two jobs share a command prefix, so the `%str` form matches more than one and the match
+/// is the user's error. fdshell says one actionable line at bash's rc 1 and the run aborts
+/// there (the error-channel family README task #677 and #678 record); bash says its own one
+/// line (`fg: sleep: ambiguous job spec`, unquoted — measured 2026-12-03) and **carries on**,
+/// the builtin's status 1 landing in the next command's `$?` at script rc 0. The `jobs` twin
+/// of this row is the file that splits the ambiguity into two lines; through `fg` bash keeps
+/// it to one, which is why this measured the twin instead of trusting the `jobs` shape.
+#[test]
+fn an_ambiguous_match_through_fg_is_one_line_at_bashs_rc() {
+    let out = run("set -m; sleep 0.4 & sleep 0.9 & fg %sleep; echo after rc=$?");
+    assert_eq!(
+        rc(&out),
+        1,
+        "the ambiguity is reported at bash's rc: stderr={}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("fg: '%sleep': ambiguous job specification"),
+        "the variant's own text: {}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "", "the run aborted before `after`");
+}
+
+/// The default operand (no argument) with a **suspended** job in the list: XBD's current-job
+/// sentences give a suspended job the current slot, and neither shell applies that sentence
+/// off a prompt — both answer the newest launch (measured against bash 5.3.20 on this host,
+/// 2026-12-03: bash announces `sleep 0.9` too, because its status display answers the stale
+/// status until its prompt notices the change; fdshell's resolver reads the launch stamp).
+/// The shells part exactly where bash has already **noticed** a stop — its prompt rule then
+/// puts the current slot on the stopped job (the pty rows' shape) — while fdshell's answer
+/// stays the launch stamp either way. The announcement names which job ran, so the row pins
+/// it, at the rc both shells measure.
+#[test]
+fn the_default_operand_answers_the_newest_launch_bash_measures_too() {
+    let out = run(
+        "set -m; sleep 0.4 & a=$!; sleep 0.9 & sleep 0.2; kill -STOP $a; fg; echo rc=$?; kill -CONT $a",
+    );
+    assert_eq!(
+        rc(&out),
+        0,
+        "`fg` runs the job it named to completion: stderr={}",
+        stderr(&out)
+    );
+    let stdout = stdout(&out);
+    assert!(
+        stdout.contains("sleep 0.9"),
+        "the announcement is the newest launch's command line, as bash measures \
+         in this shape — XBD's suspended-job priority moves neither shell here: {stdout}"
+    );
+    assert!(stdout.contains("rc=0"), "the run completed: {stdout}");
 }

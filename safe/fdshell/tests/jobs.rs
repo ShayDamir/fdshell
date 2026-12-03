@@ -696,3 +696,33 @@ fn a_bound_fd_variable_does_not_steal_the_job_spec_word() {
         "the binding changed nothing"
     );
 }
+
+/// The marker and string forms answer the jobs they mean **end to end** (task #683): `%%` and
+/// `%+` answer the newest launch, `%-` the launch before it, `%?str` the unique job whose
+/// stored command contains `str` — each operand prints **only its row**, keeping the marker the
+/// whole snapshot gives it. bash 5.3.20 measures the same four answers in this shape (2026-12-03:
+/// its `[3]+` rows for `%%`/`%+`, `[2]-` for `%-` and the `%?second` twin), numbered slots and
+/// padded columns aside — the README's jobs-listing section owns those shapes and the marker rule
+/// these rows now pin through the four forms whose only pin was in-process. `wait;` reaps the
+/// three sleeps (the background-job pin rule).
+#[test]
+fn the_marker_and_string_forms_answer_the_jobs_they_mean() {
+    let out = run("sleep 2 &>&first\nsleep 2 &>&second\nsleep 2 &>&third\n\
+         jobs %%\njobs %+\njobs %-\njobs %?second\nwait;\n");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let lines = rows(&out);
+    assert_eq!(lines.len(), 4, "one line per operand: {lines:?}");
+    assert_eq!(
+        lines[0], "[third] + Running sleep 2 &>&third",
+        "`%%` answers the newest launch"
+    );
+    assert_eq!(lines[1], lines[0], "`%+` is the same answer");
+    assert_eq!(
+        lines[2], "[second] - Running sleep 2 &>&second",
+        "`%-` answers the launch before it"
+    );
+    assert_eq!(
+        lines[3], lines[2],
+        "`%?str` answers the job the string means, marker and all"
+    );
+}
