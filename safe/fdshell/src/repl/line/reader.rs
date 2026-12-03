@@ -8,6 +8,7 @@
 
 pub(crate) mod cap;
 mod policy;
+mod read_into;
 pub(crate) mod shared;
 
 use alloc::vec::Vec;
@@ -17,8 +18,7 @@ use crate::app::AppError;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
-use cap::append_capped;
-use shared::{drain_shared, put_back_shared, take_shared};
+use shared::take_shared;
 
 /// Buffered stdin shared across `read_line` calls and, since task #630, with
 /// the `read` builtin's buffer through `shared`: a 4 KiB chunk can span two
@@ -103,45 +103,5 @@ impl LineReader {
         }
         let taken = self.chunk.get(..self.len).ok_or(AppError::Never)?;
         Ok(Some(taken.to_vec()))
-    }
-
-    /// Read from stdin into `buf` up to, not including, the terminating
-    /// `\n`: `true` when a line completed, `false` on end of input. Fails
-    /// with [`AppError::LineTooLarge`] once `buf` would grow past `limit`.
-    /// The shared buffer answers before any syscall; what a completed line
-    /// did not take from a syscall chunk goes back to it, so nothing stays
-    /// private here across calls and the builtin's drain-first reader sees
-    /// everything.
-    pub(crate) fn read_into(
-        &mut self,
-        cell: &ForkCell<ShellState>,
-        buf: &mut Vec<u8>,
-        limit: usize,
-    ) -> Result<bool, Report<AppError>> {
-        if drain_shared(cell, buf, limit)? {
-            return Ok(true);
-        }
-        loop {
-            let read = self.fill()?;
-            self.pos = 0;
-            self.len = read;
-            if self.len == 0 {
-                return Ok(false);
-            }
-            let avail = self.avail()?;
-            match avail.iter().position(|&b| b == b'\n') {
-                Some(i) => {
-                    let head = avail.get(..i).ok_or(AppError::Never)?;
-                    append_capped(buf, head, limit)?;
-                    self.consume(i + 1);
-                    let tail = self.avail()?;
-                    put_back_shared(cell, tail)?;
-                    return Ok(true);
-                }
-                None => {
-                    append_capped(buf, avail, limit)?;
-                }
-            }
-        }
     }
 }
