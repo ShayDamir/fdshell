@@ -241,3 +241,41 @@ fn send_fd_without_arguments_is_the_intercept() {
     );
     assert_eq!(out.status.code(), Some(1));
 }
+
+/// `builtin sendmsg` is refused: the `builtin`/`command` prefix does not apply to an
+/// intercept. The words are answered **twice** — the runner's own variant above the
+/// dispatch boundary's `parse error` frame, each printing the same message — the accepted
+/// shape of a split error type bridged by one `.change_context()` (task #526, LESSONS:
+/// "`.change_context()` with same-message variants causes duplicate Display output"), and
+/// the count is what keeps the conversion arm (task #662's split).
+#[test]
+fn builtin_prefix_on_sendmsg_is_refused() {
+    let out = Command::new(BIN)
+        .args(["-c", "builtin sendmsg 0 --msg hi"])
+        .output()
+        .unwrap();
+    let err = str::from_utf8(&out.stderr).unwrap().to_string();
+    assert_eq!(
+        err.matches("prefix is not supported").count(),
+        2,
+        "stderr={err:?}"
+    );
+    assert_eq!(out.status.code(), Some(1));
+}
+
+/// A capture on `sendmsg` is refused exactly as `read`'s is, and for the same reason: the
+/// runner answers in-process, so no capture can be filled. The count is the pin, as above.
+#[test]
+fn capture_on_sendmsg_is_refused() {
+    let out = Command::new(BIN)
+        .args(["-c", "sendmsg 0 %>%x"])
+        .output()
+        .unwrap();
+    let err = str::from_utf8(&out.stderr).unwrap().to_string();
+    assert_eq!(
+        err.matches("captures are not supported").count(),
+        2,
+        "stderr={err:?}"
+    );
+    assert_eq!(out.status.code(), Some(1));
+}

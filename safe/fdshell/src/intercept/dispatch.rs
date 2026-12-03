@@ -53,7 +53,9 @@ pub(crate) fn dispatch(
             .change_context(CmdError::Parse),
         b"trap" => super::trap_cmd::run_trap(line, cmdline, text, cell).map(super::handled_fields),
         b"send_fd" => super::send_fd::run_send_fd(line, cmdline, cell).map(super::handled),
-        b"sendmsg" => super::sendmsg::run_sendmsg(line, cmdline, cell).map(super::handled),
+        b"sendmsg" => super::sendmsg::run_sendmsg(line, cmdline, cell)
+            .map(super::handled)
+            .change_context(CmdError::Parse),
         b"recvmsg" => super::recvmsg::run_recvmsg(line, cmdline, text, cell).map(super::handled),
         b"getopts" => super::getopts::run_getopts(line, cmdline, cell).map(super::handled),
         _ => Ok(None),

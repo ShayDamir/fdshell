@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C sendmsg -- -E 'test(/^intercept::sendmsg/) | binary(sendmsg)'
+
 //! `sendmsg` payload construction: inline `--msg` or `--msgfd %var COUNT`.
 
 use alloc::vec;
@@ -5,7 +7,7 @@ use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use super::parse::Parsed;
-use crate::error::cmd::CmdError;
+use crate::error::cmd::sendmsg::SendmsgError;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
@@ -14,29 +16,29 @@ use sys::fork_cell::ForkCell;
 pub(super) fn build(
     parsed: &Parsed,
     cell: &ForkCell<ShellState>,
-) -> Result<Vec<u8>, Report<CmdError>> {
+) -> Result<Vec<u8>, Report<SendmsgError>> {
     let Some((var, count)) = &parsed.msgfd else {
         return Ok(parsed.msg.clone().unwrap_or_default());
     };
-    let name = var.strip_prefix(b"%").ok_or(CmdError::SendmsgFds)?;
+    let name = var.strip_prefix(b"%").ok_or(SendmsgError::SendmsgFds)?;
     let fd = {
-        let state = cell.borrow().change_context(CmdError::SendmsgFds)?;
+        let state = cell.borrow().change_context(SendmsgError::SendmsgFds)?;
         state
             .fds
             .get(&name)
-            .ok_or(CmdError::FdNotSet)
-            .change_context(CmdError::SendmsgFds)?
+            .ok_or(SendmsgError::FdNotSet)
+            .change_context(SendmsgError::SendmsgFds)?
             .fd
             .try_clone()
-            .change_context(CmdError::SendmsgFds)?
+            .change_context(SendmsgError::SendmsgFds)?
     };
     let mut buf = vec![0u8; *count];
     let n = fd
         .read_all(&mut buf)
-        .change_context(CmdError::SendmsgSyscall)?;
+        .change_context(SendmsgError::SendmsgSyscall)?;
     buf.truncate(n);
     if buf.contains(&0) {
-        return Err(CmdError::SendmsgBadPayload.into());
+        return Err(SendmsgError::SendmsgBadPayload.into());
     }
     Ok(buf)
 }

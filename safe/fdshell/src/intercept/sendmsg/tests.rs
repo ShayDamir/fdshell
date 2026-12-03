@@ -4,9 +4,9 @@ use error_stack::Report;
 use sys::ShortCStr;
 
 use super::parse::{Parsed, parse};
-use crate::error::cmd::CmdError;
+use crate::error::cmd::sendmsg::SendmsgError;
 
-fn run(words: &[&str]) -> Result<Parsed, Report<CmdError>> {
+fn run(words: &[&str]) -> Result<Parsed, Report<SendmsgError>> {
     let args: Vec<ShortCStr> = words
         .iter()
         .map(|w| ShortCStr::from_vec(w.as_bytes().to_vec()).unwrap())
@@ -81,7 +81,7 @@ fn interleaved_flags_keep_indexing() {
 fn msg_and_msgfd_conflict() {
     assert_err!(
         run(&["%s", "--msg", "a", "--msgfd", "%in", "1"]),
-        CmdError::SendmsgPayloadConflict
+        SendmsgError::SendmsgPayloadConflict
     );
 }
 
@@ -89,7 +89,7 @@ fn msg_and_msgfd_conflict() {
 fn msgfd_twice_conflicts() {
     assert_err!(
         run(&["%s", "--msgfd", "%a", "1", "--msgfd", "%b", "2"]),
-        CmdError::SendmsgPayloadConflict
+        SendmsgError::SendmsgPayloadConflict
     );
 }
 
@@ -99,51 +99,51 @@ fn msgfd_then_msg_conflicts() {
     // `--msg` branch when a `--msgfd` was already given.
     assert_err!(
         run(&["%s", "--msgfd", "%in", "1", "--msg", "a"]),
-        CmdError::SendmsgPayloadConflict
+        SendmsgError::SendmsgPayloadConflict
     );
 }
 
 #[test]
 fn missing_sock() {
-    assert_err!(run(&[]), CmdError::SendmsgBadSocket);
+    assert_err!(run(&[]), SendmsgError::SendmsgBadSocket);
 }
 
 #[test]
 fn unknown_flag() {
-    assert_err!(run(&["%s", "--bogus"]), CmdError::SendmsgUsage);
+    assert_err!(run(&["%s", "--bogus"]), SendmsgError::SendmsgUsage);
 }
 
 #[test]
 fn positional_after_sock_is_usage() {
-    assert_err!(run(&["%s", "stray"]), CmdError::SendmsgUsage);
+    assert_err!(run(&["%s", "stray"]), SendmsgError::SendmsgUsage);
 }
 
 #[test]
 fn msg_missing_value() {
-    assert_err!(run(&["%s", "--msg"]), CmdError::SendmsgUsage);
+    assert_err!(run(&["%s", "--msg"]), SendmsgError::SendmsgUsage);
 }
 
 #[test]
 fn msgfd_missing_count() {
-    assert_err!(run(&["%s", "--msgfd", "%in"]), CmdError::SendmsgUsage);
+    assert_err!(run(&["%s", "--msgfd", "%in"]), SendmsgError::SendmsgUsage);
 }
 
 #[test]
 fn msgfd_bad_count() {
     assert_err!(
         run(&["%s", "--msgfd", "%in", "12x"]),
-        CmdError::SendmsgUsage
+        SendmsgError::SendmsgUsage
     );
 }
 
 #[test]
 fn fd_missing_value() {
-    assert_err!(run(&["%s", "--fd"]), CmdError::SendmsgUsage);
+    assert_err!(run(&["%s", "--fd"]), SendmsgError::SendmsgUsage);
 }
 
 #[test]
 fn fd_var_without_percent() {
-    assert_err!(run(&["%s", "--fd", "plain"]), CmdError::SendmsgFds);
+    assert_err!(run(&["%s", "--fd", "plain"]), SendmsgError::SendmsgFds);
 }
 
 #[test]
@@ -167,7 +167,7 @@ fn map_send_error_maps_empty_payload() {
     let report = super::map_send_error(Report::new(sys::SyscallError::EINVAL("sendmsg")));
     assert!(matches!(
         report.current_context(),
-        CmdError::SendmsgEmptyPayload
+        SendmsgError::SendmsgEmptyPayload
     ));
     // The syscall error is preserved in the chain.
     assert!(report.contains::<Report<sys::SyscallError>>());
@@ -178,7 +178,7 @@ fn map_send_error_maps_too_many_fds() {
     let report = super::map_send_error(Report::new(sys::SyscallError::E2BIG("sendmsg")));
     assert!(matches!(
         report.current_context(),
-        CmdError::SendmsgTooManyFds
+        SendmsgError::SendmsgTooManyFds
     ));
     assert!(report.contains::<Report<sys::SyscallError>>());
 }
