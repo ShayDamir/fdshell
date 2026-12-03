@@ -1030,6 +1030,57 @@ Three measured facts shape the divergence, all from bash 5.3.20 on this host
   the bit, not the interactive flag, is the mode; README's job-control section
   owns what the mode does.
 
+## The `fg`/`bg` jobspec surface (audit #6.9, task #683)
+
+`fg` and `bg` take the job-spec words XBD 3.182 lists — `%%`, `%+`, `%-`, `%n`,
+`%str`, `%?str` — through fdshell's one resolver (`safe/fdshell/src/state/jobs/spec.rs`),
+the one `jobs` uses, and every form answers the job bash's equivalent form
+answers: the whole matrix is pinned end-to-end through both builtins, one
+sub-run per form, measured against bash 5.3.20 on this host (2026-12-03).
+README's job-control section owns the mechanism and the pins; this section
+records only where the surface parts from POSIX.
+
+- **The default operand is the launch stamp** — the resolver's current/previous
+  rule, whose listing face the README records — so where XBD 3.121/3.286 make a
+  suspended job the current job, the shells part. Measured: under `-c` with
+  `set -m` bash answers the newest launch too, its status display stale until a
+  prompt notices (`tests/fg.rs::the_default_operand_answers_the_newest_launch_bash_measures_too`
+  and `tests/bg.rs::the_default_operand_names_the_word_as_typed_where_bash_names_a_number`
+  — the second is also the naming divergence: fdshell names the word as typed,
+  bash the job number it has); where a prompt has noticed a stop, bash's current
+  job is the suspended one and its `bg` resumes it while fdshell still answers
+  the newest launch
+  (`tests/job_control.rs::the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_the_stopped_job`).
+- **fdshell's own two handles**, `&name` and a bare pid, sit on top of XBD 3.182's
+  `%`-forms list; bash insists on the `%` there (measured, recorded in README).
+  Pins through both builtins: `tests/fg.rs::every_jobspec_form_brought_forward_is_announced_by_its_command_line`
+  and `tests/bg.rs::every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line`
+  (their `&job` sub-runs; bash cannot parse `&>&job` as a launch at all, measured).
+- **One actionable line and the run aborts** is fdshell's error shape off a
+  prompt, at bash's rc; bash answers an ambiguous `%str` through `fg`/`bg` with
+  its own one line and carries on, its builtin's status landing in the next
+  command's `$?` (measured; `jobs`' two-line split stays the README's own
+  recorded shape). Pins: `tests/fg.rs::an_ambiguous_match_through_fg_is_one_line_at_bashs_rc`,
+  `tests/bg.rs::an_ambiguous_match_through_bg_is_one_line_at_bashs_rc`.
+  **At a prompt both shells print-and-carry-on** — no divergence; the rows that
+  were pinned only off a prompt keep their rc-1 aborts, and the prompt's shape is
+  new: `tests/job_control.rs::an_ambiguous_jobspec_at_a_prompt_is_one_line_and_the_shell_carries_on`,
+  `::with_the_mode_off_at_a_prompt_both_commands_answer_the_error_and_carry_on`
+  (the `set +m` gate, bash measured answering the same rule with its own words).
+- **The report line stays fdshell's** — single-spaced, verbatim command, the
+  shape README pins and open decision 6 keeps — so a resumed job's line
+  `[<slot>] <marker> <command> &` is pinned as it is on master, at the jobs the
+  forms mean: `tests/jobs.rs::the_marker_and_string_forms_answer_the_jobs_they_mean`
+  and the two matrix rows above.
+- **A stop is said once**, and what a builtins acts on is the snapshot after the
+  boundary has spoken — the consumption rule README's round trip records; the
+  end-to-end `^Z` → `bg` → `fg` shape is now pinned on a pty at its own counts
+  (`tests/job_control.rs::a_stop_then_bg_then_fg_round_trips_the_job_and_the_terminal`,
+  bash measured in the same shape first: one stop each, the typed line back twice,
+  the next line served; only `bg`'s answer parts, and that divergence is the
+  recorded one), with the standalone after-`bg` listing pin
+  `tests/bg.rs::the_job_stays_in_the_list_after_bg`.
+
 ## Strict mode
 
 `shopt -s strict` is an opt-in FDSHELL extension: it bans absolute paths and

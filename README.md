@@ -382,8 +382,8 @@ and `::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`.
 - **Job-spec operands** (task #678), XCU's `jobs [-l] [job_id …]` with fdshell's
   `-p`: no operands is the whole listing, and each operand prints **only its own
   row**, in **argument order**. `%%` and `%+` answer the current job — the one this
-  shell most recently put in the background — `%-` the previous one, and a single
-  job is **both**; `%n` is fdshell's launch stamp read from 1, so a number whose job a
+  shell launched most recently, running or stopped — `%-` the launch before it, and a
+  single job is **both**; `%n` is fdshell's launch stamp read from 1, so a number whose job a
   report has forgotten is gone for good (bash agrees it is gone; whose number a *fresh*
   launch takes is bash's own allocation — the LESSONS measurement of task #677's block);
   `%str` is the unique job whose command *begins*
@@ -396,15 +396,18 @@ and `::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`.
   `safe/fdshell/tests/jobs.rs`
   `::a_job_id_operand_prints_only_that_row`,
   `::operands_print_in_argument_order_and_a_duplicate_prints_twice`,
-  `::a_report_through_an_operand_forgets_the_job` and
-  `::the_pid_list_with_an_operand_prints_only_that_pid`.
+  `::a_report_through_an_operand_forgets_the_job`,
+  `::the_pid_list_with_an_operand_prints_only_that_pid` and
+  `::the_marker_and_string_forms_answer_the_jobs_they_mean`.
 - **The two job-spec errors, one line each.** Nothing matched, or more than one did
   (`ambiguous`): fdshell says one actionable line at bash's rc — `jobs: '%sleep':
   ambiguous job specification`, `jobs: '%9': no such job` — and the run **aborts**
   there, the existing error channel; bash splits the ambiguity into two lines and
   carries on with the next command at rc 0. Pins:
   `safe/fdshell/tests/jobs.rs::an_ambiguous_operand_is_reported_at_rc_1` and
-  `::an_operand_that_matches_nothing_is_reported_at_rc_1`.
+  `::an_operand_that_matches_nothing_is_reported_at_rc_1`, and through the two
+  builtins `safe/fdshell/tests/fg.rs::an_ambiguous_match_through_fg_is_one_line_at_bashs_rc`
+  and `safe/fdshell/tests/bg.rs::an_ambiguous_match_through_bg_is_one_line_at_bashs_rc`.
 - **Every operand resolves against the snapshot** taken before any removal — the
   rule the markers already follow — so a **duplicate** operand for a job this run
   reports prints its row **twice**; bash, resolving per argument, prints it once and
@@ -574,7 +577,11 @@ bash's leaves a non-interactive shell's group alone (both measured).
   its prompt and re-reads the state every time. Pins:
   `safe/fdshell/tests/job_control.rs::a_stop_at_the_prompt_is_reported_and_the_terminal_comes_back`,
   `::a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so`, and
-  `safe/fdshell/src/state/jobs/list/tests.rs` for the probe.
+  `safe/fdshell/src/state/jobs/list/tests.rs` for the probe. The round trip through both
+  commands is pinned in one row,
+  `::a_stop_then_bg_then_fg_round_trips_the_job_and_the_terminal`, and the standalone
+  "the job is still listed after `bg`" pin is
+  `safe/fdshell/tests/bg.rs::the_job_stays_in_the_list_after_bg`.
 - **The prompt boundary says a job's status change before the prompt**, on **stderr** — POSIX
   2.11's report, and the channel bash uses for it (measured). The prompt reader asks for the scan
   (`safe/fdshell/src/job_control/notify.rs`) at the top of its loop, before the **primary** prompt
@@ -609,7 +616,10 @@ bash's leaves a non-interactive shell's group alone (both measured).
 
 `fg` and `bg` are the two commands of this story, and they belong to the shell that has job
 control: off job control bash answers `no job control` at rc 1 (measured) and fdshell answers
-its own line at the same rc.
+its own line at the same rc. At a prompt the mode is genuinely off after `set +m`, and both
+shells then **print and carry on** — the interactive-error rule — pinned by
+`safe/fdshell/tests/job_control.rs::with_the_mode_off_at_a_prompt_both_commands_answer_the_error_and_carry_on`
+(bash measured with its own words, 2026-12-03).
 
 - **The operands are the resolver's** (`safe/fdshell/src/state/jobs/spec.rs`), the one
   `jobs` uses: `%n` is the launch order read from 1, `%%`/`%+`/`%-` are the marker rule's
@@ -622,8 +632,15 @@ its own line at the same rc.
   `%` for both and warns about a bare pid (measured). A word that is none of these is the
   resolver's rejection, one line at bash's rc. Pins:
   `safe/fdshell/src/state/jobs/spec/tests.rs::the_operand_grammar_adds_fdshells_own_two_handles`
-  and `::the_two_handles_answer_the_jobs_they_name`, and off job control
-  `safe/fdshell/tests/fg.rs` and `safe/fdshell/tests/bg.rs`.
+  and `::the_two_handles_answer_the_jobs_they_name`, off job control
+  `safe/fdshell/tests/fg.rs` and `safe/fdshell/tests/bg.rs`, and on the default operand,
+  through both builtins and at a prompt,
+  `safe/fdshell/tests/fg.rs::the_default_operand_answers_the_newest_launch_bash_measures_too`,
+  `safe/fdshell/tests/bg.rs::the_default_operand_names_the_word_as_typed_where_bash_names_a_number`
+  and
+  `safe/fdshell/tests/job_control.rs::the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_the_stopped_job`;
+  at the prompt an ambiguous word is fdshell's own line and the shell carries on
+  (`::an_ambiguous_jobspec_at_a_prompt_is_one_line_and_the_shell_carries_on`).
 - **One operand, one report line, in argument order** (measured: bash prints one line per
   operand and takes the first when `fg` gets several). The line is bash's shape in fdshell's
   single-spaced, verbatim-command style — `[<slot>] <marker> <command> &` for a job `bg`
@@ -633,7 +650,11 @@ its own line at the same rc.
   `safe/fdshell/src/intercept/bg_cmd/tests.rs`,
   `safe/fdshell/src/intercept/fg_cmd/tests.rs`, and in
   `safe/fdshell/tests/job_control.rs`
-  `::bg_resumes_a_stopped_job_and_reports_it` and `::fg_runs_a_stopped_job_with_the_terminal`.
+  `::bg_resumes_a_stopped_job_and_reports_it` and `::fg_runs_a_stopped_job_with_the_terminal`;
+  the whole matrix through the two builtins, one sub-run per form, is
+  `safe/fdshell/tests/fg.rs::every_jobspec_form_brought_forward_is_announced_by_its_command_line`
+  and
+  `safe/fdshell/tests/bg.rs::every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line`.
 - **On a termination `fg` removes the job from the list known in the shell** (task **#681**) —
   XCU's own sentence for `fg`, and the glibc sample shell's `put_job_in_foreground` pattern.
   The removal is the reap of an already-reaped child (the mechanism of LESSONS: "Report-then-forget removal must reap"),
