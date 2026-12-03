@@ -10,7 +10,7 @@ use crate::intercept::getopts::{DEFAULT_OPTIND, counter};
 use crate::mask::MaskBit;
 use crate::parse::{BuiltinPrefix, CommandLine};
 
-use super::ctor::{seeded_environ, seeded_strings};
+use super::ctor::seeds::{seeded_environ, seeded_strings};
 use super::*;
 
 #[test]
