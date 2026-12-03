@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^tests::run::/)'
+
 use alloc::vec::Vec;
 
 use crate::error::cmd::CmdError;
