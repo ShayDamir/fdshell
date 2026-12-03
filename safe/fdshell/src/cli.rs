@@ -1,7 +1,9 @@
+// mutants: -C --lib -- -E 'test(/^cli::/)'
+
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
 
-use crate::AppError;
+use crate::api::AppError;
 
 /// Read script content from a LocalFd into a Vec<u8>, failing with
 /// [`AppError::ScriptTooLarge`] once `limit` bytes would be read.

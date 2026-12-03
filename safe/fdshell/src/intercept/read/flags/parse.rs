@@ -2,7 +2,7 @@
 
 use crate::error::cmd::CmdError;
 use crate::error::read::ReadError;
-use crate::numarg::{LEGAL_NUMBER, decimal, seconds_ms};
+use crate::parse::numarg::{LEGAL_NUMBER, decimal, seconds_ms};
 use builtins::error::Suggestion;
 use core::slice::Iter;
 use error_stack::{Report, ResultExt};

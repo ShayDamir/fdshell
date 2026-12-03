@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use super::load_script;
-use crate::AppError;
+use crate::api::AppError;
 
 /// A memfd pre-filled with `data` and seeked back to the start, so
 /// `load_script` reads from byte 0.

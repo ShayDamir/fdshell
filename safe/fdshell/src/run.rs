@@ -10,8 +10,12 @@ use crate::parse::ParsedLine;
 use crate::state::ShellState;
 
 mod async_job;
+mod case_exec;
 mod cmd;
 pub(crate) mod failing;
+mod for_run;
+mod group_exec;
+mod if_exec;
 mod parent;
 mod pipeline;
 
@@ -80,13 +84,13 @@ pub(crate) fn run_parsed(
             run_at_boundary(pipeline::run_pipeline(pipeline, text, cell), cell)
         }
         ParsedLine::For(forblock) => {
-            if let Some(control) = crate::for_run::run_for(forblock, text, cell)? {
+            if let Some(control) = for_run::run_for(forblock, text, cell)? {
                 return Ok(Some(control));
             }
             Ok(None)
         }
         // The arithmetic `for`'s control flows out exactly as the word form's.
-        ParsedLine::ArithFor(block) => crate::for_run::arith::run(block, cell),
+        ParsedLine::ArithFor(block) => for_run::arith::run(block, cell),
         ParsedLine::While(whileblock) => {
             if let Some(control) = crate::loop_::run_loop(whileblock, true, cell)? {
                 return Ok(Some(control));
@@ -99,9 +103,9 @@ pub(crate) fn run_parsed(
             }
             Ok(None)
         }
-        ParsedLine::Case(caseblock) => crate::case_exec::run_case(caseblock, cell),
-        ParsedLine::If(ifblock) => crate::if_exec::run_if(ifblock, cell),
-        ParsedLine::Group(group) => crate::group_exec::run_group(group, cell),
+        ParsedLine::Case(caseblock) => case_exec::run_case(caseblock, cell),
+        ParsedLine::If(ifblock) => if_exec::run_if(ifblock, cell),
+        ParsedLine::Group(group) => group_exec::run_group(group, cell),
         ParsedLine::Wait(waitblock) => crate::wait::run_wait(waitblock, cell),
         ParsedLine::Time(block) => crate::time_exec::run_time(block, cell),
         _ => crate::run_dispatch::run_simple(parsed, text, cell),

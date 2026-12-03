@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -C --test -C trap -- -E 'test(/^for_run::/) | binary(loops) | binary(trap)'
+// mutants: -C --lib -C --test -C loops -C --test -C trap -- -E 'test(/^run::for_run::/) | binary(loops) | binary(trap)'
 
 pub(crate) mod arith;
 mod array_word;

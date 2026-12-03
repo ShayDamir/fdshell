@@ -1,3 +1,5 @@
+// mutants: -C --test -C busybox -C --test -C readme_example -- -E 'binary(busybox) | binary(readme_example)'
+
 #![no_std]
 #![forbid(unsafe_code)]
 
@@ -5,7 +7,7 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
-use fdshell::{AppError, ShellState, init_shellfd, install_debug_hooks, parse_cli_args, run};
+use fdshell::api::{AppError, ShellState, init_shellfd, install_debug_hooks, parse_cli_args, run};
 use sys::Origin;
 use sys::fcntl::O_DIRECTORY;
 use sys::fork_cell::ForkCell;
@@ -33,18 +35,18 @@ fn run_main() -> Result<(), Report<AppError>> {
         && let Some(name) = fdshell::busybox::builtin_name(argv0)
     {
         let sock = match mode {
-            fdshell::FdShellMode::Nested(fd) => Some(fd),
-            fdshell::FdShellMode::Standalone => None,
+            fdshell::api::FdShellMode::Nested(fd) => Some(fd),
+            fdshell::api::FdShellMode::Standalone => None,
         };
         sys::exit(fdshell::busybox::run(name, &all_args, sock));
     }
 
     let mut state_inner = ShellState::new();
     match mode {
-        fdshell::FdShellMode::Nested(fd) => {
+        fdshell::api::FdShellMode::Nested(fd) => {
             state_inner.set_shell_sock(fd);
         }
-        fdshell::FdShellMode::Standalone => {}
+        fdshell::api::FdShellMode::Standalone => {}
     }
     let state = ForkCell::new(state_inner);
     {

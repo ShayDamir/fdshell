@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use fdshell::{load_script, parse_cli_args};
+use fdshell::api::{load_script, parse_cli_args};
 use std::process::Command;
 use std::str;
 use sys::pipe::pipe2;

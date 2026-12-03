@@ -4,6 +4,7 @@
 extern crate alloc;
 
 mod alias_expand;
+pub mod api;
 mod app;
 mod arith;
 mod brace;
@@ -12,7 +13,6 @@ pub mod busybox;
 mod bytes;
 mod capture;
 mod caret;
-mod case_exec;
 mod cd;
 mod child;
 mod cli;
@@ -31,12 +31,9 @@ mod exec;
 mod expand;
 mod exports;
 mod fd_read;
-mod for_run;
 mod function_call;
 mod glob;
-mod group_exec;
 mod history;
-mod if_exec;
 mod init;
 mod intercept;
 mod interrupt;
@@ -50,7 +47,6 @@ mod loop_control;
 pub mod main_cli;
 mod mask;
 mod nest;
-mod numarg;
 mod options;
 mod paren_scan;
 mod parse;
@@ -84,10 +80,3 @@ mod xtrace;
 extern crate std;
 #[cfg(test)]
 mod tests;
-
-pub use app::AppError;
-pub use cli::{CliArgs, load_script, parse_cli_args};
-pub use debug::install_debug_hooks;
-pub use init::{FdShellMode, init_shellfd};
-pub use repl::{exec_cmd, run};
-pub use state::ShellState;

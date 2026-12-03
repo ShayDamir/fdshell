@@ -1,4 +1,6 @@
-use crate::AppError;
+// mutants: -C --lib -C --test -C cli_args -- -E 'test(/^script_loader::/) | binary(cli_args)'
+
+use crate::api::AppError;
 use crate::cli::CliArgs;
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;

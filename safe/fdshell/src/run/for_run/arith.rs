@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -C --test -C trap -C --test -C block_redirect -- -E 'test(/^for_run::/) | binary(loops) | binary(trap) | binary(block_redirect)'
+// mutants: -C --lib -C --test -C loops -C --test -C trap -C --test -C block_redirect -- -E 'test(/^run::for_run::/) | binary(loops) | binary(trap) | binary(block_redirect)'
 //! Run the arithmetic `for ((init;cond;step)) ; do … ; done` (bash's
 //! `FOR_ACTION`): init once, then condition, body, step — the shape XCU 2.9.3
 //! states and bash implements. Each clause is evaluated **in-process** by

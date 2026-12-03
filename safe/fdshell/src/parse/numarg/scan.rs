@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^numarg::/)'
+// mutants: -C --lib -- -E 'test(/^parse::numarg::/)'
 
 /// One of bash's numeric-argument parsers.
 pub(crate) struct Grammar {

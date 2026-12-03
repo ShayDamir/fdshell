@@ -4,7 +4,7 @@ use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
 use crate::intercept::ulimit_cmd::parse::{Keyword, Value};
-use crate::numarg::{ULIMIT_VALUE, decimal};
+use crate::parse::numarg::{ULIMIT_VALUE, decimal};
 use sys::ShortCStr;
 
 /// A value word: a digit run in bash's strict grammar (`crate::numarg`'s

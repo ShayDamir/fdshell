@@ -12275,7 +12275,7 @@ bash routes each builtin's numeric word through one of a few parsers —
 strict digit-run parser (`ulimit`: no whitespace, no sign), and the
 fractional-seconds parser (`read -t`: no whitespace, `+` but no `-`) — and
 they differ in opposite directions, so one shared `parse::<T>()` cannot serve
-them. `src/numarg.rs` keeps the grammars as named constants and each call
+them. `src/parse/numarg.rs` keeps the grammars as named constants and each call
 site names the one bash uses for it; range rules stay at the call site.
 Cross-reference (do not merge): LESSONS: "bash `strtol`/`strtod` print the
 parsed prefix on trailing junk, not 0" (that family is bash's base-0

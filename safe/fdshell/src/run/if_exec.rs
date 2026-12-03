@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cond_blocks -C --test -C errexit -C --test -C set_opts -- -E 'test(/^if_exec::/) | test(/^tests::run::/) | binary(cond_blocks) | binary(errexit) | binary(set_opts)'
+// mutants: -C --lib -C --test -C cond_blocks -C --test -C errexit -C --test -C set_opts -- -E 'test(/^run::if_exec::/) | test(/^tests::run::/) | binary(cond_blocks) | binary(errexit) | binary(set_opts)'
 
 use crate::loop_control::LoopControl;
 use error_stack::{Report, ResultExt};

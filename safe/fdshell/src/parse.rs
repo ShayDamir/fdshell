@@ -30,6 +30,7 @@ mod here_string;
 mod heredoc;
 pub(crate) mod if_block;
 mod line;
+pub(crate) mod numarg;
 mod part_text;
 mod pipeline;
 mod quotes;

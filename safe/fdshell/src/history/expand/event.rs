@@ -24,7 +24,7 @@ use sys::ShortCStr;
 use crate::error::cmd::CmdError;
 use crate::history::expand::as_typed;
 use crate::history::expand::scan::{Found, Kind};
-use crate::numarg::{LEGAL_NUMBER, decimal};
+use crate::parse::numarg::{LEGAL_NUMBER, decimal};
 
 /// The bytes the designator names — the entry's own text, or the failure that names the
 /// designator as typed.

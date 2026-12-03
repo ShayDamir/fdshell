@@ -1,7 +1,7 @@
 // mutants: -C --lib -C --test -C positional -- -E 'test(/^intercept::tests::/) | binary(positional)'
 use crate::error::cmd::CmdError;
-use crate::numarg::{LEGAL_NUMBER, decimal};
 use crate::parse::CommandLine;
+use crate::parse::numarg::{LEGAL_NUMBER, decimal};
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;

@@ -1,6 +1,6 @@
 // mutants: -C --lib -C --test -C cli_args -C --test -C trap -- -E 'binary(cli_args) | binary(trap)'
 
-use crate::{AppError, ShellState, exec_cmd};
+use crate::api::{AppError, ShellState, exec_cmd};
 use alloc::collections::VecDeque;
 use core::fmt::Write;
 use error_stack::{Report, ResultExt};

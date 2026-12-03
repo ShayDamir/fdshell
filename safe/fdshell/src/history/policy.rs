@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 use sys::ShortCStr;
 
-use crate::numarg::{LEGAL_NUMBER, decimal};
+use crate::parse::numarg::{LEGAL_NUMBER, decimal};
 
 /// A bound: keep at most `Keep(n)` from the newest end, keep everything, or
 /// record nothing at all (measured: `HISTSIZE=0` records nothing).

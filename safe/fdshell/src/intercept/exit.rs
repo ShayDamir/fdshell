@@ -3,7 +3,7 @@
 use error_stack::{Report, ResultExt, ensure};
 
 use crate::error::cmd::CmdError;
-use crate::numarg::{LEGAL_NUMBER, decimal};
+use crate::parse::numarg::{LEGAL_NUMBER, decimal};
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 

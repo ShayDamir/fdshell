@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^numarg::/)'
+// mutants: -C --lib -- -E 'test(/^parse::numarg::/)'
 
 /// bash's `read -t` parser: no whitespace, `+` but no `-`, an optional
 /// fraction attached to or instead of the digits (`0.5`, `.5`, `1.`). Whole
