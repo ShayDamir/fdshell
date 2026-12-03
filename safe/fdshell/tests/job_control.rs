@@ -22,6 +22,13 @@
 //! ordinary launch path, and bash's startup chatter and its async ` [1] 12345` report — the
 //! row pins fdshell's answer and README's job-control section records the divergence.
 //!
+//! Task #683 adds the `^Z` → `bg` → `fg` round trip (one stop, one report per turn, the
+//! terminal handed and taken back twice), the prompt's answers to an ambiguous jobspec and to
+//! the mode turned off (the line lands and the shell carries on), and the one prompt twin the
+//! current-job rule earned: with an older launch suspended, bash's `bg` resumes that job while
+//! fdshell's default operand answers the newest launch. Those rows were measured against bash
+//! 5.3.20 (2026-12-03) in the same shapes they run.
+//!
 //! The harness's child is **not a session leader** — the `$SHELL` that runs it is (task #18's
 //! measurement, recorded in LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`").
 //! The shell can hold the terminal as its foreground group but never own it, and that is enough
@@ -1344,7 +1351,7 @@ fn a_background_job_at_a_prompt_inherits_the_shells_own_actions() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "sleep 3 &"),
+            (0, "sleep 2 &"),
             (500, "kill -INT $!"),
             (0, "wait $!"),
             (0, "echo rc=$?"),
@@ -1367,7 +1374,7 @@ fn turning_the_mode_off_at_a_prompt_applies_the_async_rule() {
         BIN,
         &[
             (0, "set +m"),
-            (0, "sleep 3 &"),
+            (0, "sleep 2 &"),
             (500, "kill -INT $!"),
             (0, "wait $!"),
             (0, "echo rc=$?"),
@@ -1378,5 +1385,200 @@ fn turning_the_mode_off_at_a_prompt_applies_the_async_rule() {
     assert!(
         stream.lines().any(|line| line.trim_end() == "rc=0"),
         "bash measures the same 0 with the mode off: {stream:?}"
+    );
+}
+
+// --- The round trip and the prompt's jobspec answers (task #683) ---
+//
+// The `Ctrl-Z` → `bg` → `fg` round trip the epic asks for, and the interactive shapes of the
+// `fg`/`bg` ambiguity and gate rows: at a prompt the line lands and the shell **carries on**.
+// Every row was measured against bash 5.3.20 on this host (2026-12-03) in exactly this shape
+// first, typing the line while the job — not the shell — holds the terminal; bash's numbers are
+// comments and the suite never spawns bash.
+
+/// The `^Z` → `bg` → `fg` round trip in one row: `^Z` stops the foreground job and the report
+/// lands (the existing `^Z` row's rule); `bg` then answers fdshell's already-backgrounded
+/// report at rc 0 — the stop was said once, so the snapshot `bg` acts on reads `Running`, the
+/// consumption consequence the stop-story rows document — while bash, still seeing `Stopped` at
+/// its prompt, resumes the job and prints its report line (`[1]+ cat &`, measured). `fg`
+/// announces the job, hands the terminal over, and the line typed to the job comes back — once
+/// echoed, once printed, as the existing `fg` row pins; `Ctrl+D` ends the job's read, the death
+/// is `fg`'s own wait's answer so no report line follows it, and the shell serves the next line.
+/// Every count is this row's own event, bash measured first in this same shape: one stop one
+/// report each, NEEDLE twice, MARK1 served — the shells agree on all three; only `bg`'s answer
+/// parts, and that divergence is the recorded one.
+#[test]
+fn a_stop_then_bg_then_fg_round_trips_the_job_and_the_terminal() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "cat\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "\u{1a}");
+    wait_for(&mut child, &mut observed, "] + Stopped cat", 1);
+    type_into(&mut child, "bg\n");
+    wait_for(
+        &mut child,
+        &mut observed,
+        "bg: job current already in background",
+        1,
+    );
+    type_into(&mut child, "fg\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "NEEDLE\n");
+    wait_for(&mut child, &mut observed, "NEEDLE", 2);
+    // `Ctrl+D` at the start of a line is the job's end-of-input, typed the way the row types `^Z`.
+    type_into(&mut child, "\u{4}");
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert_eq!(
+        occurrences(&stream, "] + Stopped cat"),
+        1,
+        "one stop, one report — the round trip's first turn (bash says the same one at its
+         prompt): {stream}"
+    );
+    assert_eq!(
+        occurrences(&stream, "bg: job current already in background"),
+        1,
+        "fdshell's answer is the consumption consequence, at rc 0; bash, still seeing `Stopped`,
+         resumes the job and prints its report line instead (measured): {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "cat"),
+        "`fg` announces the job before the terminal goes to it: {stream}"
+    );
+    assert_eq!(
+        occurrences(&stream, "NEEDLE"),
+        2,
+        "the line typed to the job came back, once echoed and once printed (bash measures the
+         same two): {stream}"
+    );
+    assert!(
+        !stream.contains("Terminated cat"),
+        "the death was answered by `fg`'s own wait, so the prompt boundary has nothing left to
+         say — bash prints no report line here either (measured): {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line after the job finished: {stream}"
+    );
+}
+
+/// The interactive shape of the fg/bg ambiguity rows: at a prompt the line lands and the shell
+/// **carries on** — the interactive-error rule `with_no_jobs_both_answer_the_current_job` pins,
+/// where the `-c` rows' rc-1 abort is the contrast. bash measured in this same shape (2026-12-03):
+/// its own one line, `fg: sleep: ambiguous job spec` — through `fg` it keeps it to one line and
+/// carries on, so the shells agree on the carry-on and the single line; the wording and the
+/// off-prompt abort are fdshell's own error channel, recorded with the `jobs` rows.
+#[test]
+fn an_ambiguous_jobspec_at_a_prompt_is_one_line_and_the_shell_carries_on() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[
+            (0, "sleep 2 &"),
+            (0, "sleep 2 &"),
+            (500, "fg %sleep"),
+            (0, "echo MARK1"),
+            (0, "wait"),
+            (0, "exit"),
+        ],
+        None,
+    );
+    assert_eq!(
+        occurrences(&stream, "fg: '%sleep': ambiguous job specification"),
+        1,
+        "one line for the ambiguous word — the shell printed it and carried on: {stream:?}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell is alive after the error (bash measures the same carry-on, its own words): {stream:?}"
+    );
+}
+
+/// `set +m` at a prompt really turns the mode off (#684's measurement), so both commands answer
+/// their `no job control` line and the shell is alive afterwards — the interactive half of the
+/// gate, pinned off a prompt loop only until now. bash measured in this same shape (2026-12-03)
+/// answers both commands with its own `no job control` line and carries on: print-and-carry-on
+/// at the prompt is the rule both shells follow, the rc-1 abort is the `-c` rows' shape.
+#[test]
+fn with_the_mode_off_at_a_prompt_both_commands_answer_the_error_and_carry_on() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[
+            (0, "set +m"),
+            (200, "fg"),
+            (200, "bg"),
+            (0, "echo MARK1"),
+            (0, "exit"),
+        ],
+        None,
+    );
+    for line in ["fg: no job control", "bg: no job control"] {
+        assert_eq!(
+            occurrences(&stream, line),
+            1,
+            "one line for each command with the mode off, and the shell carries on — bash
+             measures the same rule with its own words: {stream:?}"
+        );
+    }
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell is alive after both errors: {stream:?}"
+    );
+}
+
+/// The one pty twin this task earned, because bash and fdshell part **at a prompt** differently
+/// than under `-c`: an older launch suspended, the newest running, and the default operand.
+/// bash's prompt-time current-job rule takes the suspended job and its `bg` resumes it —
+/// `[1]+ sleep 3 &` (measured against bash 5.3.20 on this host, 2026-12-03, in this shape) —
+/// while fdshell's default operand is still the launch stamp and answers the newest launch with
+/// the already-backgrounded report, naming the word as typed: the prompt boundary has already
+/// said the stop once (the consumption rule its rows document), so what `bg` acts on reads
+/// `Running`. Both shells say the stop once at the prompt — bash in its redrawn prompt,
+/// fdshell in its own report line — that agreement is pinned at the count. The job stays
+/// suspended in fdshell after the answer, so the row `kill -CONT`s it to reap it; bash's `bg`
+/// had already resumed the job, and a bare `wait` finished on its own in the measurement.
+#[test]
+fn the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_the_stopped_job() {
+    let (stream, _err) = run_tty_steps(
+        BIN,
+        &[
+            (0, "sleep 2 & a=$!"),
+            (0, "sleep 2 &"),
+            (300, "kill -STOP $a"),
+            (300, "bg"),
+            (0, "echo MARK1"),
+            (0, "kill -CONT $a"),
+            (0, "wait"),
+            (0, "exit"),
+        ],
+        None,
+    );
+    assert_eq!(
+        occurrences(&stream, "] - Stopped sleep 2"),
+        1,
+        "the prompt boundary says the stop exactly once — bash reports it to its prompt too,
+         inside the redraw: {stream:?}"
+    );
+    assert_eq!(
+        occurrences(&stream, "bg: job current already in background"),
+        1,
+        "fdshell's answer names the newest launch through the word as typed, while bash answered
+         the older, suspended job with its resume report: {stream:?}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line after the answer: {stream:?}"
     );
 }
