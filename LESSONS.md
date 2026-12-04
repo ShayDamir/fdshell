@@ -2379,28 +2379,6 @@ when such a split lands, the mutation Chore must **re-derive** that file's
 accepted-equivalent list against the new shape (the old `bracket.rs::contains`
 list, and this entry's site name, are history, not the current sites).
 
-## `spec_at += 1` → `*=` in `finish_command` is now killed — two heredocs on one command are accepted
-In `parse/command_args.rs`, `spec_at` indexes the command's heredoc spec list
-as the arg loop consumes `<<` operators. The `+=` → `*=` mutant keeps
-`spec_at` at 0, so every operator after the first reads `specs[0]` instead of
-its own spec. Before task #105 this was unobservable: the second `<<` on fd 0
-was rejected by `insert_redirect` with `duplicate redirect target`, so the
-command failed identically under both builds. Task #105 made duplicate targets
-legal (POSIX #2.5 last-wins), so both bodies are kept and the mutant prints
-the **first** body twice — killed by
-`test_heredoc_twice_keeps_both_bodies_in_order` (unit, two distinct bodies)
-and `heredoc_bodies_of_one_command_are_read_in_operator_order` (integration,
-`wc -c` of the second body = 3 bytes, not 2). The site is
-`command_args.rs:61:21` in the current tree, and the accepted (2026-09) →
-killed (2026-10) history of this file's mutants is told in one place by the
-entry
-"## `finish_command`'s `spec_at += 1` mutant became killable when duplicate redirect targets became legal; its `args_from - 1` neighbour is killable too"
-below, which also covers the `args_from - 1` neighbours at lines 24 and 33 —
-read the two entries as one story, not as competing notes. Rule: a spec walk
-that consumes a list positionally is observable the moment the list can hold
-more than one entry; a parse test asserting the **exact list contents** with
-distinct entries is the cheap kill.
-
 ## A heredoc body is a property of the logical line, not of a contiguous span — split the layers and re-attach
 
 A here-doc's body is not part of the command line's bytes: it sits
@@ -3933,13 +3911,18 @@ future refactor (task #151's split).
 the heredoc body specs of the *next* `<<` operator of the same command. It was
 accepted-equivalent **only while single-heredoc-per-command-fd stood** (two
 heredocs on fd 0 were rejected at parse with `duplicate redirect target`, so
-index 1 was never read). Task #105 removed that rejection, so the mutant reads
-the first body for the second operator and is killed by
-`test_heredoc_twice_keeps_both_bodies_in_order` +
-`heredoc_bodies_of_one_command_are_read_in_operator_order`. Rule:
+index 1 was never read). Task #105 made duplicate targets legal (POSIX #2.5
+last-wins), so the mutant reads the first body for the second operator and
+prints it twice: killed by `test_heredoc_twice_keeps_both_bodies_in_order`
+(unit, two distinct bodies) and
+`heredoc_bodies_of_one_command_are_read_in_operator_order` (integration,
+`wc -c` of the second body = 3 bytes, not 2). Rule:
 "equivalent because the input that reaches here is rejected" is a *temporary*
 claim — it must be re-checked when the rejection is removed, and the
-acceptance note should name the rejection it depends on.
+acceptance note should name the rejection it depends on; and a spec walk that
+consumes a list positionally is observable the moment the list can hold more
+than one entry, so a parse test asserting the **exact list contents** with
+distinct entries is the cheap kill.
 
 The neighbours of `command_args.rs:24:24` (`tokens.get(args_from - 1)`, the
 command mask) are **not** equivalent: `-`→`/` and `-`→`+` read a later word's
