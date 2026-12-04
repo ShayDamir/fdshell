@@ -12305,11 +12305,14 @@ all-whitespace line yields zero fields and every target pads to empty. A
 separator run before the tail's first field is one boundary and belongs to no
 field, so `a···b` into `x y` answers `a` / `b`.
 
-CR is content, not IFS whitespace, and bash does not strip it. The trim set is
-the default-IFS whitespace — space, tab, newline — while the **cut** set in
-`read/words.rs` is still space+tab until task #158 lands, so a newline can
-only act as a delimiter inside the tail (reached today through `-d ''` EOF
-reads); that deliberate split of the two sets is pinned as a control.
+CR is content, not IFS whitespace, and bash does not strip it. The trim and the
+split are both driven from `state.ifs` now (task #158): only IFS whitespace
+trims the line's edges, and the delimiters that cut the fields follow the whole
+`IFS` under the rules of `read/words/split/ifs_scan.rs`, so a newline acts as a
+delimiter wherever it sits while the default `IFS` keeps every answer above
+byte-identical. An empty `IFS` splits nothing and, with no IFS whitespace, trims
+nothing: bash hands the first target the whole untrimmed line (measured). The
+merge rule is LESSONS: "`read` merges an IFS whitespace run with a delimiter it touches (task #158)".
 
 Pins: `safe/fdshell/src/intercept/read/tests.rs`
 (`test_split_fields_last_keeps_separator_tabs`,
@@ -13681,3 +13684,36 @@ four shapes, and in `safe/fdshell/tests/job_control.rs`
 `a_non_interactive_run_with_the_bit_says_nothing_on_stderr` and
 `nothing_is_said_before_a_continuation_prompt`.
 
+
+## `read` merges an IFS whitespace run with a delimiter it touches (task #158)
+
+`read`'s field splitter follows bash's measured **read** answer (5.3.20), which
+implements the POSIX merged delimiter: an IFS-whitespace run and at most one
+adjacent non-whitespace delimiter, on either side, are together **one** boundary
+— `IFS=' :'` answers two fields for `a : b` (`[a][b]`) — while each other
+non-whitespace delimiter is its own boundary and keeps the zero-length field
+between adjacent boundaries (`IFS=:` on `a::b:c` answers `[a][][b:c]` for three
+targets, `:a:b` answers `[][a][b]`), and a delimiter at the very end produces no
+trailing empty field. `split_word`'s pins keep bash 5.3.9's **expansion**
+splitting, where a whitespace run before a delimiter does **not** merge
+(`IFS=" ,"; a ,b` is three fields there); that divergence lives on the
+whitespace side only, so the two implementations of the one rule are tied by a
+cross-check pin on the shapes they share — no whitespace byte in `IFS` — and the
+module docs of `read/words/split.rs` and `substitute/split.rs` keep the pins
+mirrored without paraphrasing each other. An empty `IFS` delimits nothing, and
+an `IFS` with no whitespace byte trims nothing: the whole untrimmed line rides
+to the first target and the rest pad.
+
+Pins: `safe/fdshell/src/intercept/read/tests.rs`
+(`test_split_fields_colon_ifs_zero_length_field_kept`,
+`test_split_fields_leading_delimiter_yields_leading_empty_field`,
+`test_split_fields_no_trailing_empty_field`,
+`test_split_fields_mixed_ifs_run_delimiter_run_merges`,
+`test_split_fields_mixed_ifs_two_delimiters_keep_the_empty_field`,
+`test_split_fields_empty_ifs_keeps_the_whole_untrimmed_line`,
+`test_split_fields_default_ifs_newline_splits_multi_target`,
+`test_split_fields_matches_split_word_on_pure_delimiter_ifs`) and
+`safe/fdshell/tests/read.rs` (`colon_ifs_splits_the_line_for_three_targets`,
+`colon_ifs_keeps_the_zero_length_field`,
+`empty_ifs_keeps_the_untrimmed_line_for_the_first_target`,
+`internal_newline_splits_under_the_default_ifs`).

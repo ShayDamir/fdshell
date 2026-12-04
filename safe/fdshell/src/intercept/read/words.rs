@@ -39,9 +39,9 @@ pub(crate) fn prompt_operand(
     Ok(fields.into_iter().next().unwrap_or_default())
 }
 
-pub(crate) fn split_fields(data: &[u8], num_targets: usize) -> Vec<Vec<u8>> {
-    let line = split::trim_edges(data);
-    let ranges = split::field_ranges(line);
+pub(crate) fn split_fields(data: &[u8], num_targets: usize, ifs: &[u8]) -> Vec<Vec<u8>> {
+    let line = split::trim_edges(data, ifs);
+    let ranges = split::field_ranges(line, ifs);
     // Rule 30's site: the decision stands at a macro over `cmp`, because the equality class
     // it shares with `pad`/`head_and_tail` is the census the old registry entry carried.
     if matches!(ranges.len().cmp(&num_targets), Ordering::Less) {

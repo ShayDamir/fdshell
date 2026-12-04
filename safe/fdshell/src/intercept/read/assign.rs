@@ -30,7 +30,8 @@ pub(crate) fn assign_line(
             ImportedStr::new(value, Trace::at(text.start, origin.clone())),
         );
     } else {
-        let fields = split_fields(data, targets.len());
+        let ifs = state.ifs.as_bytes().change_context(CmdError::Read)?;
+        let fields = split_fields(data, targets.len(), ifs);
         for (i, name) in targets.iter().enumerate() {
             let field = fields.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
             let var_name = name.strip_prefix(b"$").unwrap_or_else(|| name.clone());

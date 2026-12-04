@@ -28,6 +28,14 @@ pub(crate) use fields::word_fields;
 pub(crate) use join::Join;
 pub(crate) use surface::{PercentArm, TildeArm};
 
+// Test-only re-exports for the `read` splitter's cross-check pins (task #158):
+// the two call sites of one rule must not drift (LESSONS: "Verify bash's real
+// output before pinning a test, not the task text").
+#[cfg(test)]
+pub(crate) use origin::Origin;
+#[cfg(test)]
+pub(crate) use split::split_word;
+
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use hashbrown::HashMap;

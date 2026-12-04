@@ -1151,3 +1151,106 @@ fn a_read_putback_is_visible_to_the_parsers_next_line() {
         stderr(&out)
     );
 }
+
+// ---- task #158: the field split follows `state.ifs` ----
+
+/// Task #158 (bash 5.3.20 measured): a scoped `IFS=` prefix lands in `state.ifs`
+/// before `read` runs (task #120's rule), so `a:b:c` into `x y z` answers
+/// `x=a y=b z=c` — the split is IFS-driven, not hardcoded space+tab.
+#[test]
+fn colon_ifs_splits_the_line_for_three_targets() {
+    let dir = Scratch::new();
+    let script = r#"printf 'a:b:c\n' > in; exec < in; IFS=: read x y z; printf "x=%s y=%s z=%s\n" "$x" "$y" "$z""#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "script={script} stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "x=a y=b z=c\n", "script={script}");
+}
+
+/// Task #158 (bash 5.3.20 measured): the default `IFS` keeps today's answers —
+/// `a··b⇥c` into `x y z` answers `x=a y=b z=c`.
+#[test]
+fn default_ifs_split_is_unchanged() {
+    let dir = Scratch::new();
+    let script = r#"printf 'a  b\tc\n' > in; exec < in; read x y z; printf "x=%s y=%s z=%s\n" "$x" "$y" "$z""#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "script={script} stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "x=a y=b z=c\n", "script={script}");
+}
+
+/// Task #158 (bash 5.3.20 measured): one named target keeps the whole line —
+/// no splitting for one target, `IFS=:` included.
+#[test]
+fn single_target_keeps_the_whole_line_under_colon_ifs() {
+    let dir = Scratch::new();
+    let script = r#"printf 'a:b:c\n' > in; exec < in; IFS=: read x; printf "x=%s\n" "$x""#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "script={script} stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "x=a:b:c\n", "script={script}");
+}
+
+/// Task #158 (bash 5.3.20 measured): each non-whitespace `IFS` byte delimits a
+/// field, so adjacent colons keep the zero-length field between them —
+/// `a::b:c` into `x y z` answers `[a][][b:c]`, the tail kept verbatim.
+#[test]
+fn colon_ifs_keeps_the_zero_length_field() {
+    let dir = Scratch::new();
+    let script = r#"printf 'a::b:c\n' > in; exec < in; IFS=: read x y z; printf "[%s][%s][%s]\n" "$x" "$y" "$z""#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "script={script} stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "[a][][b:c]\n", "script={script}");
+}
+
+/// Task #158 (bash 5.3.20 measured): an empty `IFS` disables splitting, and
+/// nothing trims edges it cannot split on — `··a:b·` into `x y` answers
+/// `[ a:b ][]`, the whole untrimmed line to the first target.
+#[test]
+fn empty_ifs_keeps_the_untrimmed_line_for_the_first_target() {
+    let dir = Scratch::new();
+    let script =
+        r#"printf ' a:b \n' > in; exec < in; IFS= read x y; printf "[%s][%s]\n" "$x" "$y""#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "script={script} stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "[ a:b ][]\n", "script={script}");
+}
+
+/// Task #158 (bash 5.3.20 measured): with the newline in the `IFS` it is IFS
+/// whitespace everywhere, so an internal newline splits — `a·b\n·c· d` into
+/// `x y z` answers `[a][b][c d]` at rc 1 (the EOF status rule holds).
+#[test]
+fn internal_newline_splits_under_the_default_ifs() {
+    let dir = Scratch::new();
+    let script = r#"printf 'a b\nc d' > in; exec < in; read -d "" x y z; printf "[%s][%s][%s] rc=%s\n" "$x" "$y" "$z" "$?""#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "script={script} stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "[a][b][c d] rc=1\n", "script={script}");
+}

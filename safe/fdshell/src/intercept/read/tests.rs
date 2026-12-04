@@ -6,6 +6,7 @@ use super::*;
 use crate::capture::Capture;
 use crate::mask::MaskBit;
 use crate::parse::{BuiltinPrefix, CommandLine};
+use crate::substitute::{Origin, split_word};
 use alloc::format;
 use alloc::string::ToString;
 use alloc::vec;
@@ -14,6 +15,10 @@ use sys::ImportedStr;
 use sys::ShortCStr;
 use sys::SyscallError;
 use sys::siginfo::WaitStatus;
+
+/// The default `IFS`, what bash starts every shell with and what
+/// `ShellState::default_ifs` carries.
+const DEFAULT_IFS: &[u8] = b" \t\n";
 
 fn make_flags(
     delim: Option<&'static [u8]>,
@@ -68,37 +73,37 @@ fn text(bytes: &[u8]) -> sys::ScriptText {
 
 #[test]
 fn test_split_fields_single() {
-    let fields = split_fields(b"hello world", 1);
+    let fields = split_fields(b"hello world", 1, DEFAULT_IFS);
     assert_eq!(fields, vec![b"hello world".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_two_exact() {
-    let fields = split_fields(b"hello world", 2);
+    let fields = split_fields(b"hello world", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![b"hello".to_vec(), b"world".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_two_extra() {
-    let fields = split_fields(b"a b c d", 2);
+    let fields = split_fields(b"a b c d", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a".to_vec(), b"b c d".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_two_few() {
-    let fields = split_fields(b"hello", 3);
+    let fields = split_fields(b"hello", 3, DEFAULT_IFS);
     assert_eq!(fields, vec![b"hello".to_vec(), Vec::new(), Vec::new()]);
 }
 
 #[test]
 fn test_split_fields_tabs() {
-    let fields = split_fields(b"a\tb\tc", 3);
+    let fields = split_fields(b"a\tb\tc", 3, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_leading_spaces() {
-    let fields = split_fields(b"  a  b  ", 3);
+    let fields = split_fields(b"  a  b  ", 3, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a".to_vec(), b"b".to_vec(), Vec::new()]);
 }
 
@@ -1014,31 +1019,31 @@ fn test_read_line_stdin_max_bytes() {
 
 #[test]
 fn test_split_fields_empty_data() {
-    let fields = split_fields(b"", 1);
+    let fields = split_fields(b"", 1, DEFAULT_IFS);
     assert_eq!(fields, vec![b"".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_empty_data_multiple() {
-    let fields = split_fields(b"", 3);
+    let fields = split_fields(b"", 3, DEFAULT_IFS);
     assert_eq!(fields, vec![b"".to_vec(), Vec::new(), Vec::new()]);
 }
 
 #[test]
 fn test_split_fields_only_spaces() {
-    let fields = split_fields(b"   ", 2);
+    let fields = split_fields(b"   ", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![Vec::new(), Vec::new()]);
 }
 
 #[test]
 fn test_split_fields_trailing_space() {
-    let fields = split_fields(b"hello ", 2);
+    let fields = split_fields(b"hello ", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![b"hello".to_vec(), Vec::new()]);
 }
 
 #[test]
 fn test_split_fields_mixed_separators() {
-    let fields = split_fields(b"a  b\tc", 3);
+    let fields = split_fields(b"a  b\tc", 3, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a".to_vec(), b"b".to_vec(), b"c".to_vec()]);
 }
 
@@ -1049,49 +1054,49 @@ fn test_split_fields_mixed_separators() {
 #[test]
 fn test_split_fields_last_keeps_separator_tabs() {
     // `a··b⇥c`, x y → a / `b⇥c`.
-    let fields = split_fields(b"a  b\tc", 2);
+    let fields = split_fields(b"a  b\tc", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a".to_vec(), b"b\tc".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_last_keeps_double_spaces() {
     // `a··b··c`, x y → a / `b··c`.
-    let fields = split_fields(b"a  b  c", 2);
+    let fields = split_fields(b"a  b  c", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a".to_vec(), b"b  c".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_single_target_trims_edges() {
     // `··a··b··`, x → `a··b`: edges go, internal separators stay.
-    let fields = split_fields(b"  a  b  ", 1);
+    let fields = split_fields(b"  a  b  ", 1, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a  b".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_trimmed_edges_exact_count() {
     // `··a··b··`, x y → a / b.
-    let fields = split_fields(b"  a  b  ", 2);
+    let fields = split_fields(b"  a  b  ", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a".to_vec(), b"b".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_whitespace_only_line_yields_empty() {
     // `···`, x → empty: nothing survives the trim, so the single target pads.
-    let fields = split_fields(b"   ", 1);
+    let fields = split_fields(b"   ", 1, DEFAULT_IFS);
     assert_eq!(fields, vec![Vec::new()]);
 }
 
 #[test]
 fn test_split_fields_tab_edges_trimmed() {
     // `⇥a⇥b⇥`, x → `a⇥b`.
-    let fields = split_fields(b"\ta\tb\t", 1);
+    let fields = split_fields(b"\ta\tb\t", 1, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a\tb".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_tab_edges_and_separator() {
     // `⇥a⇥b⇥c⇥`, x y → a / `b⇥c`.
-    let fields = split_fields(b"\ta\tb\tc\t", 2);
+    let fields = split_fields(b"\ta\tb\tc\t", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a".to_vec(), b"b\tc".to_vec()]);
 }
 
@@ -1099,29 +1104,30 @@ fn test_split_fields_tab_edges_and_separator() {
 fn test_split_fields_newline_edges_trimmed() {
     // The newline arm of the trim (reached through `-d ''` EOF reads):
     // `\na·b·`, x → `a·b`.
-    let fields = split_fields(b"\na b\n", 1);
+    let fields = split_fields(b"\na b\n", 1, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a b".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_newline_inside_tail_kept() {
-    // `a·b\n·c··d`, x → `a b\nc  d`: newline trims at the edges but is content
-    // inside (the cut set is space and tab until task #158).
-    let fields = split_fields(b"a b\nc  d\n", 1);
+    // `a·b\n·c··d`, x → `a b\nc  d`: the newline is IFS whitespace and splits
+    // inside (task #158), but one target takes the tail from its first field's
+    // start — the whole trimmed text — so the expectation is the old one.
+    let fields = split_fields(b"a b\nc  d\n", 1, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a b\nc  d".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_cr_is_content_not_ifs() {
     // `\ra·`, x → `\ra`: CR is not IFS whitespace and bash does not strip it.
-    let fields = split_fields(b"\ra ", 1);
+    let fields = split_fields(b"\ra ", 1, DEFAULT_IFS);
     assert_eq!(fields, vec![b"\ra".to_vec()]);
 }
 
 #[test]
 fn test_split_fields_cr_field_with_double_space_separator() {
     // `\ra··b·`, x y → `\ra` / `b`.
-    let fields = split_fields(b"\ra  b ", 2);
+    let fields = split_fields(b"\ra  b ", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![b"\ra".to_vec(), b"b".to_vec()]);
 }
 
@@ -1129,8 +1135,102 @@ fn test_split_fields_cr_field_with_double_space_separator() {
 fn test_split_fields_run_before_last_field_is_consumed() {
     // `a···b`, x y → a / b: a separator run before the tail's first field is
     // one boundary, so the run belongs to no field.
-    let fields = split_fields(b"a   b", 2);
+    let fields = split_fields(b"a   b", 2, DEFAULT_IFS);
     assert_eq!(fields, vec![b"a".to_vec(), b"b".to_vec()]);
+}
+
+// Task #158: the split is driven by `state.ifs` — every expectation below is
+// bash 5.3.20-measured through `exec < in`, as the integration file runs them.
+
+#[test]
+fn test_split_fields_colon_ifs_zero_length_field_kept() {
+    // `a::b:c`, x y z → a / (empty) / `b:c`: each `:` is its own boundary, so
+    // the two adjacent ones keep the zero-length field between them, and the
+    // last target takes the tail from its first field's start.
+    let fields = split_fields(b"a::b:c", 3, b":");
+    assert_eq!(fields, vec![b"a".to_vec(), Vec::new(), b"b:c".to_vec()]);
+}
+
+#[test]
+fn test_split_fields_leading_delimiter_yields_leading_empty_field() {
+    // `:a:b`, x y z → (empty) / a / b: a delimiter at the text's start delimits
+    // the leading empty field (the `split_word` pin `:a` → (empty)/a shape).
+    let fields = split_fields(b":a:b", 3, b":");
+    assert_eq!(fields, vec![Vec::new(), b"a".to_vec(), b"b".to_vec()]);
+}
+
+#[test]
+fn test_split_fields_no_trailing_empty_field() {
+    // `a:b:`, x y z → a / b / (empty): the delimiter at the very end produces
+    // no trailing empty field; the third target pads.
+    let fields = split_fields(b"a:b:", 3, b":");
+    assert_eq!(fields, vec![b"a".to_vec(), b"b".to_vec(), Vec::new()]);
+}
+
+#[test]
+fn test_split_fields_mixed_ifs_run_delimiter_run_merges() {
+    // `IFS=' :'`, `a·:·b`, x y → a / b: whitespace run + one delimiter is ONE
+    // boundary (POSIX's merged delimiter). `split_word`'s pins keep the
+    // non-merge for a run before the delimiter (bash 5.3.9, expansion); the
+    // read splitter follows bash's measured read answer.
+    let fields = split_fields(b"a : b", 2, b" :");
+    assert_eq!(fields, vec![b"a".to_vec(), b"b".to_vec()]);
+    // The pure-run arm of the same rule: a collapsed run is one boundary.
+    let fields = split_fields(b"a  b", 2, b" :");
+    assert_eq!(fields, vec![b"a".to_vec(), b"b".to_vec()]);
+}
+
+#[test]
+fn test_split_fields_mixed_ifs_two_delimiters_keep_the_empty_field() {
+    // `a·:·:·b`, x y z → a / (empty) / b: two merged delimiters, and the zero-
+    // length field between them survives into the tail rule's range.
+    let fields = split_fields(b"a : : b", 3, b" :");
+    assert_eq!(fields, vec![b"a".to_vec(), Vec::new(), b"b".to_vec()]);
+}
+
+#[test]
+fn test_split_fields_empty_ifs_keeps_the_whole_untrimmed_line() {
+    // An empty `IFS` disables splitting, and nothing trims edges it cannot
+    // split on: the first target takes the whole line, the rest pad.
+    let fields = split_fields(b" a:b ", 2, b"");
+    assert_eq!(fields, vec![b" a:b ".to_vec(), Vec::new()]);
+    // One target: the whole line, edges included.
+    let fields = split_fields(b" a:b ", 1, b"");
+    assert_eq!(fields, vec![b" a:b ".to_vec()]);
+    // An `IFS` with no whitespace byte trims nothing either: the spaces are
+    // content, and they ride along on both sides of the colon's fields.
+    let fields = split_fields(b" a:b ", 2, b":");
+    assert_eq!(fields, vec![b" a".to_vec(), b"b ".to_vec()]);
+}
+
+#[test]
+fn test_split_fields_default_ifs_newline_splits_multi_target() {
+    // `a·b\n·c· d`, x y z → a / b / `c d`: with the newline in the IFS it is a
+    // delimiter everywhere, and the tail's internal space rides along.
+    let fields = split_fields(b"a b\nc d", 3, DEFAULT_IFS);
+    assert_eq!(fields, vec![b"a".to_vec(), b"b".to_vec(), b"c d".to_vec()]);
+}
+
+#[test]
+fn test_split_fields_matches_split_word_on_pure_delimiter_ifs() {
+    // One rule, two call sites: for an `IFS` with no whitespace byte, the byte
+    // scanner and `split_word` (no mask, all-splittable origin) must agree on
+    // the field texts — the pattern positional.rs and array_fields use. Exact
+    // field counts, so the tail rule is the degenerate case on both sides.
+    // Exact field counts, each ending with real content at the text's end, so
+    // the tail rule is the degenerate case; a padded or verbatim-tail count
+    // would compare a `read`-only field against `split_word`'s list.
+    for (input, ifs, targets) in [("a:b:c", ":", 3usize), ("a::b:c", ":", 4), (":a:b", ":", 3)] {
+        let word = ShortCStr::from_vec(input.as_bytes().to_vec()).unwrap();
+        let ifs_str = ShortCStr::from_vec(ifs.as_bytes().to_vec()).unwrap();
+        let expected: Vec<Vec<u8>> = split_word(&word, &[], &ifs_str, &Origin::all(input.len()))
+            .unwrap()
+            .iter()
+            .map(|(field, _)| field.as_bytes().unwrap().to_vec())
+            .collect();
+        let fields = split_fields(input.as_bytes(), targets, ifs.as_bytes());
+        assert_eq!(fields, expected, "input={input}");
+    }
 }
 
 // collect.rs edge cases
