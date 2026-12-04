@@ -6253,7 +6253,7 @@ bash rc 2): message/pattern family only, nothing feeds the heredoc counts.
 **Both readers landed**, so no token layer reads `|` text any more:
 `parse/case_clause/patterns.rs::collect_patterns` threads `line` out of the
 `ScriptText` (the `as_bytes().change_context` idiom every block builder uses)
-and (the `as_bytes().change_context` idiom every block builder uses) and
+and
 `parse/group_block/tail.rs::redirects` (the site task #354 split out of
 `parse/group_block.rs`) both call `pipe_token_span`. The review check is
 `grep 'eq_bytes(b"|")' safe/fdshell/src`: the only hit is
@@ -6442,13 +6442,6 @@ newline at index > 0, where `n * 1` is off by one) and
 `line_bodies_for_line`'s `line_end > 0` by
 `line_bodies_of_an_empty_window_are_empty` (with the guard gone the
 `line_end - 1` read underflows at 0 and the test panics).
-
-The paragraph that used to register the repo's two known equivalent shapes
-(loop bounds that `advance` walks past; the usize guard whose distinguishing
-path is unreachable) folded to a pointer: both its sites were resolved
-operator-free by task #513 — see
-"The `scan/heredoc/ops.rs` walker, its `pipe.rs` arm and the `lines.rs` neighbour"
-— so it is no longer part of the registry.
 
 ## A value substituted with an empty mask folds quoted escape pairs as unquoted
 The three assignment surfaces — `run_env::expand_one` (a scoped `NAME=value`
