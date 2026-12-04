@@ -430,7 +430,8 @@ fn the_tab_spelling_of_the_empty_clause_list_is_the_space_one() {
 //
 // `CaseClause::patterns` is a `Pattern` (text + mask) per `|`-separated
 // pattern, matched by the mask-aware word matcher `glob::match_component` with
-// `dotglob = true`. Every row below is a bash 5.3.9 measurement.
+// `dotglob = true`. Every row below is a bash 5.3.9 measurement, except the
+// task #165 matrix rows, measured on bash 5.3.20.
 
 /// The mask is **per byte**, so quoting one byte quotes only that byte.
 #[test]
@@ -480,6 +481,15 @@ fn case_pattern_escape_pairs_are_decided_by_the_mask() {
     assert_eq!((out.as_str(), code), ("", 0));
     let (out, _err, code) = run("case \"a*c\" in a\\*c) echo m;; esac");
     assert_eq!((out.as_str(), code), ("m\n", 0));
+    // The pair covers the bracket characters too (bash 5.3.20): `\[` is a
+    // literal `[`, so the word's own `[` matches and the `x` twin does not; the
+    // `a\?b` row is the unquoted-word twin of the `a\?x` row above.
+    let (out, _err, code) = run("case a[b in a\\[b) echo m;; esac");
+    assert_eq!((out.as_str(), code), ("m\n", 0));
+    let (out, _err, code) = run("case axb in a\\[b) echo m;; esac");
+    assert_eq!((out.as_str(), code), ("", 0));
+    let (out, _err, code) = run("case aab in a\\?b) echo m;; esac");
+    assert_eq!((out.as_str(), code), ("", 0));
 }
 
 /// `?` and `[...]` are pattern characters now (fdshell matched with a `*`-only
@@ -491,8 +501,19 @@ fn case_pattern_globs_like_a_bash_pattern() {
     assert_eq!((out.as_str(), code), ("m\n", 0));
     let (out, _err, code) = run("case aac in a?c) echo m;; esac");
     assert_eq!((out.as_str(), code), ("m\n", 0));
+    // `?` occupies exactly one byte: it demands a byte, and never matches empty.
+    let (out, _err, code) = run("case ab in a?) echo m;; esac");
+    assert_eq!((out.as_str(), code), ("m\n", 0));
+    let (out, _err, code) = run("case a in a?) echo m;; esac");
+    assert_eq!((out.as_str(), code), ("", 0));
     let (out, _err, code) = run("case abc in a[b]c) echo m;; esac");
     assert_eq!((out.as_str(), code), ("m\n", 0));
+    // A range is a member slot (bash 5.3.20): `[a-c]` takes the `b`, and the
+    // non-member twin prints nothing.
+    let (out, _err, code) = run("case abc in a[b-c]c) echo m;; esac");
+    assert_eq!((out.as_str(), code), ("m\n", 0));
+    let (out, _err, code) = run("case aac in a[b-c]c) echo m;; esac");
+    assert_eq!((out.as_str(), code), ("", 0));
     // Quoted brackets are literal bytes, and so is the word's own `[`.
     let (out, _err, code) = run("case abc in \"a[b]c\") echo m;; esac");
     assert_eq!((out.as_str(), code), ("", 0));

@@ -1723,7 +1723,11 @@ first `IFS` byte (concatenating when the `IFS` is empty). The braced spellings
 `${@}` / `${*}` obey that same matrix — on this surface bash's braced spelling
 equals the unbraced one. One measured divergence is pinned: with an empty `IFS`
 and an empty positional (`IFS=; set -- a ""`) bash's pattern text carries its
-quoted-null byte (0x7f) and matches nothing, where fdshell space-joins.
+quoted-null byte (0x7f) and matches nothing, where fdshell space-joins. What the
+pattern **is** matched with is the full word-pattern grammar — `*`, `?`,
+`[...]` with ranges, classes and negation, escape pairs, quoting decided by the
+pattern's own mask (pins in `tests/case.rs`, from
+`case_pattern_globs_like_a_bash_pattern` on).
 
 `cd`'s operand is an ordinary word, so every rule above applies to it: the
 target is the **expansion**, not the text the user typed.
