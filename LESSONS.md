@@ -143,15 +143,14 @@ an escape hatch** for the RefCell class: `ForkCell::fork_pidfd` calls
 across a nested borrow of the same cell — see LESSONS: "Never hold a ForkCell
 borrow across a recursive call that re-borrows".
 
-Chore #529 adds two closure facts to this adjudication. A variant with
-**zero producers repo-wide** is the trivially-unreproducible case: no script
+A variant with **zero producers repo-wide** is the trivially-unreproducible case: no script
 can print it, the proof is a repo-wide grep, and AGENTS.md's `dead_code`
 allowance is what keeps the variant. And a dispatch catch-all is proven at the
 dispatch level: `validate_intercept` produces exactly two variants, both
 mapped explicitly at the `timeout` call site, so its `_ =>` arm there is
 completeness padding, not a reachable error.
 
-Chore #537 adds the reverse direction: a `Never` whose producer is a real,
+A `Never` whose producer is a real,
 user-visible failure must not stand. `hash NAME` prints the resolved path, and
 that print is the first thing on the **user's** stdout that can fail, so
 `hash NAME >/dev/full` is the reproducible probe — `/dev/full` answers
@@ -786,8 +785,8 @@ piped stdin — `script` attaches a pty and forwards the pipe into it, making
 `isatty(0)` true. util-linux is already a test-environment requirement (the
 nextest wrapper's `prlimit`), so this costs nothing. The REPL's tty-default
 `ignoreeof` (`|=`→`&=` mutant) was unkillable by any piped-stdin test — only
-the `script`-wrapped test reaches that branch. Task #291 adds three facts:
-closing the test's own stdin **does** deliver a pty EOF (the shell prints the
+the `script`-wrapped test reaches that branch.
+Closing the test's own stdin **does** deliver a pty EOF (the shell prints the
 hint, then blocks in `read`), so EOF-driven tty arms are pinnable this way;
 structure them *wait for the row's bounded event (`try_wait` for the exit,
 `poll`-readiness for the hint) → `kill` → drain* (`wait_with_output`),
@@ -865,7 +864,7 @@ the program as a name the shell ships. `safe/fdshell/tests/starship_pty.rs` is t
 `env`-form half.
 
 **The harness's child is not a session leader, and an interactive shell ignores
-`SIGTTOU`** (task #18, measured 2026-12-01): that `$SHELL` is the session leader and the
+`SIGTTOU`** (task #18): that `$SHELL` is the session leader and the
 pty's leading group, so the row's program starts *inside another session* — `TIOCSCTTY`
 answers `EPERM`, and it can hold the terminal as its foreground group but can never own
 it. That is enough for both `tcsetpgrp` calls of a hand-over **and** its reclaim: the
@@ -894,7 +893,7 @@ The shape the plan chose — "the parent sets the group after the fork, because 
 **`EACCES`** when the target child has already exec'd. So the call is race-free against nothing;
 a job whose first process exec's, reports and exits inside the fork's own window keeps the group
 it was born into, and a loaded host — a coverage build, a parallel suite — lets the child win
-that window. Measured 2026-12-02 on this host: one loss in 25 quiet runs of
+that window. Measured on this host: one loss in 25 quiet runs of
 `safe/fdshell/tests/job_control.rs::a_command_substitution_owns_its_group` and one in the pinned
 sandbox's coverage run, both on the same assertion (the report naming the shell's own group).
 
@@ -5809,8 +5808,8 @@ the new module: the sites left outside the touched files were
 every byte) and `scan/heredoc/ops.rs` (`while i < next` → `<=`, one `advance`
 past the delimiter word) — tracked as task #431 with the probes that failed to
 kill them (CATCHING_MUTANTS rule 23 covers false kills from probes leaked into
-the crate root). Task #477 **resolved** the gate.rs site by following the
-entry's prescription — the redundant conjunct is deleted and the arm folds
+the crate root). The gate.rs site is resolved — the redundant conjunct is
+deleted and the arm folds
 onto the callee's own answer (entry:
 "A guard duplicated inside the callee is an equivalent mutant"); the ops.rs
 residual stands.
@@ -8593,7 +8592,7 @@ there. Pinned by
 measured against bash 5.3.9): the row pins the shape, the dev profile does the
 killing — the pin fails on the applied mutant (task #577).
 
-## A clamp the tail guard already enforces is a provably equivalent mutant: delete it, and pin a cursor rule with the rows that need it (task #326, round 3)
+## A clamp the tail guard already enforces is a provably equivalent mutant: delete it, and pin a cursor rule with the rows that need it
 
 `segment/bg::mark` advanced its cursor twice over:
 `book.i = resume.max(amp + 1)` after flushing the runs the `&` terminated,
@@ -11432,7 +11431,7 @@ file is trusted.
   not scale-free either: the fork-per-prompt cost measured ≈0.85 ms at 201 prompts is
   ≈1.8 ms at 1000–2000, so the record states its harness size or the number cannot
   be re-read. Pins: the measured-cost paragraph under the prompt section in
-  `README.md` (measured on this host 2026-11-27), with the per-run tables in task
+  `README.md` (measured on this host), with the per-run tables in task
   #657's attachments; the reproduced blocks are the proof, not any single run.
 
 
@@ -11801,7 +11800,7 @@ result.
 
 The corollary has a pin side: a **child-side** disposition is only pinnable
 after the child has installed it, because the parent's `kill` can land first.
-Measured on this host (2026-12-02): a single quiet run of bash answered the
+Measured on this host: a single quiet run of bash answered the
 mode-off async row with 130 — the signal arrived before the fork's own
 `sigaction` — the same flakiness as the paragraph above, coming from the other
 side and load-dependent in both directions. So every row of that family settles
@@ -12922,8 +12921,8 @@ status must save it inside the hook (`_status=$?` first, the reference decorator
 and the hook's printed bytes stay on the stream and never enter the prompt
 record, so they cost no columns in the width the record decides. The hook's own text is
 parser input, so the echo layers reach it too: with `set -v` on, the hook text is echoed and
-its printed line follows it, both ahead of the prompt — both shells identical (measured
-2026-11-27).
+its printed line follows it, both ahead of the prompt — both shells identical
+(measured).
 
 The hook sits **ahead of** the byte pipeline, so decoding,
 markers and width are untouched; it runs in the expansion stage, before the
@@ -13085,7 +13084,7 @@ divergence.
 
 bash's measured asymmetry is the reason the refresh writes **both** rows and not just
 the value: `unset PWD` takes the name and its export attribute, and the next `cd`
-revalues it without re-exporting it (measured 2026-11-27 — the child row stays
+revalues it without re-exporting it (measured — the child row stays
 gone), while a name the row never set is already bound to `getcwd` by bash's own
 startup seed and ships normally. fdshell's rule has no such asymmetry, so the
 `unset`-then-`cd` child row is a pinned divergence and every other row of the table is
@@ -13140,7 +13139,7 @@ Pins: `safe/fdshell/src/envvars/tests.rs`
 `export x="$(echo OUT)"` stores the **literal** text `$(echo OUT)` (quoted and
 unquoted alike), while a plain `x="$(echo OUT)"` assignment runs the substitution
 and stores `OUT` — bash runs it in both shapes (measured against bash 5.3.9 on
-this box, 2026-11-28). The mechanism is which intercepts own a substitution pass:
+this box). The mechanism is which intercepts own a substitution pass:
 `hash`, `cd`, `source`, `set --` and `local` each call `substitute_args` (or their
 own `expand::expand_words`, in `local`'s case) before touching the store, and
 `exports.rs::handle_export` does not — it splits `cmdline.args` on the first `=`
@@ -13169,7 +13168,7 @@ environment) beside
 `safe/fdshell/tests/starship_pty.rs` is the first pty suite that drives the **installed**
 decorator rather than a shaped one, and the decorator's answers arrive through channels the
 harness owns. Config comes by two of them — `$HOME` discovery and `STARSHIP_CONFIG` — and both
-are names the shell ships to a child (measured 2026-11-28, README "The names a decorator reads
+are names the shell ships to a child (measured, README "The names a decorator reads
 reach the child"), so an ambient one silently outranks the row's scratch config: a row that
 wants a controlled render states **both** names, pointing at the same scratch file. The other
 channel is starship's own shell-exec (`custom`) modules: under a pty a real starship answers
@@ -13342,7 +13341,7 @@ performs the reap's other two halves itself: the child-time accrual through
 and the bash-parity rows `fg_forgets_the_job_it_waited_for` and
 `fg_forgets_the_job_the_operand_names` in `safe/fdshell/tests/fg.rs`.
 
-Measured against bash 5.3.9 (`bash -c`, 2026-11-29) for the flag tasks: `-l`
+Measured against bash 5.3.9 (`bash -c`) for the flag tasks: `-l`
 reports (the state word is present) ⇒ it **also** reports-then-forgets; `-p`
 prints pids only (even for terminated jobs) and **does not** forget, so the
 following default `jobs` still reports and forgets. The **last** flag seen picks
@@ -13364,7 +13363,7 @@ bare `-` (with its leading-percent warning) by listing **everything**, `foo` wit
 word like `%1` by listing **that job** — so the rejection family is fdshell's, not
 bash's silence. README task #677 records these.
 
-Measured again against bash 5.3.9 (`bash -c`, 2026-11-30) for the job_id operands
+Measured again against bash 5.3.9 (`bash -c`) for the job_id operands
 (task #678), and pinned as fdshell's answers where the models part: `%%`/`%+` answer
 the current job and `%-` the previous one over a two-job table (`[2]+` then `[1]-`),
 a single job is **both** — `jobs %-` on one job prints its `[1]+` row at rc 0. A job
@@ -13616,7 +13615,7 @@ every spelling reads from, the cluster parser and `$-` included. The
 `interactive` flag is **not** the mode: it is the fact that seeds the bit on at
 startup (the `IGNOREEOF` precedent in `safe/fdshell/src/repl/run/seed.rs`) and
 the fact that owns the startup group/terminal step only. Measured on bash 5.3.20
-on this host, 2026-12-02: a non-interactive `$-` has no `m` and `bash -c` with
+on this host: a non-interactive `$-` has no `m` and `bash -c` with
 `set -m` is reachable — a background job gets its own group while the shell's
 own group stays its birth group; interactive bash answers `imBHs` (`m` on by
 default), and `set +m` inside it really does turn job control back off; a
@@ -13649,7 +13648,7 @@ the report-then-forget rule uses (LESSONS: "Report-then-forget removal must reap
 is the only step that takes the child, so it keeps the last word: the zero-timeout poll cannot
 tell a pending change from one already taken, and a `fg`ed job, whose death the shell has
 already waited for, answers `ECHILD`. bash says nothing for a death it has accounted for
-(measured 2026-12-02), so a reap that does not reap says nothing here either, and no errno but
+(measured), so a reap that does not reap says nothing here either, and no errno but
 that one is reachable from the reap of a row the poll called terminated (STYLE §4.10).
 
 The two shells part only at *when* the line lands: bash reports the moment it notices, so a
