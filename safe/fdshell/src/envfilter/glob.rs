@@ -1,8 +1,11 @@
+// mutants: -C --lib -C --test -C envvars -- -E 'test(/^envfilter::/) | binary(envvars)'
 /// Simple `*` wildcard glob match.
 ///
 /// Supports `*` (match any sequence) and the literal escape pair `\X` (the
 /// backslash is dropped and `X` matches itself; a trailing `\` matches a
-/// literal backslash). No `?` or `[...]` (task #165 owns those).
+/// literal backslash). No `?` or `[...]`: `*`-only is this filter's documented
+/// language (its `--help`), while the mask-aware word matcher
+/// `glob::match_component` owns the full grammar for word patterns.
 /// Iterative with backtracking — no stack overflow risk.
 pub(crate) fn glob_match(pattern: &[u8], name: &[u8]) -> bool {
     let (mut pi, mut si) = (0, 0);
