@@ -774,3 +774,174 @@ fn the_names_stay_names() {
         "the shopt message: {seen:?}"
     );
 }
+
+/// A word designator with a modifier changes the line, so the line is printed, runs, and is stored —
+/// the print/run/store contract of #21 at the word layer, measured against bash 5.3.20 on this host
+/// (2026-12-05, one designator per session): the seed is `dir/file.txt extra` (event 1) and `seedtwo`
+/// (event 2), the typed row `echo !1:1:t`. Word 1 of event 1 is `extra` — no slash, so the `:t` is a
+/// no-op on it (measured, and the row that pins a modifier with nothing to cut) — and the line bash
+/// printed, ran and stored is `echo extra`, with `extra` as its output. fdshell answers the same
+/// three lines and the same file.
+#[test]
+fn a_word_designator_with_a_modifier_runs_the_changed_line() {
+    let (dir, _guard) = scratch("word-modifier");
+    let path = seeded(&dir, "hist", &["dir/file.txt extra", "seedtwo"]);
+    let seen = run_tty(&format!("echo !1:1:t{ENTER}exit{ENTER}"), Some(&path));
+    appears_in_order(&seen_lines(&seen), &["echo !1:1:t", "echo extra", "extra"]);
+    assert_eq!(
+        lines_of(&path),
+        vec![
+            "dir/file.txt extra".to_string(),
+            "seedtwo".to_string(),
+            "echo extra".to_string(),
+            "exit".to_string(),
+        ]
+    );
+}
+
+/// The bad-word-specifier failure is the word layer's own "nothing runs": bash answered
+/// `bash: :9: bad word specifier` — naming the designator as typed, colon included — left the row out
+/// of the history file, and `$?` kept the value the row before it left (measured against bash 5.3.20
+/// on this host, 2026-12-05). fdshell answers the same message and the same silence. The two counters
+/// are part of the rule exactly as the event failure's row has them: with `PS1` reading `\!`/`\#`, the
+/// prompt before the failing row and the prompt after it are the same `P[5]C[3]`, while the rows on
+/// either side moved (`P[4]C[2]` before, `P[6]C[4]` after) — measured on bash, and fdshell gives the
+/// same four prompts. The two failures name different layers, which is the point (see
+/// `expand/designate/tests.rs`).
+#[test]
+fn a_bad_word_specifier_runs_nothing_and_moves_nothing() {
+    let (dir, _guard) = scratch("word-failure");
+    let path = seeded(&dir, "hist", &["seedone mid", "seedtwo"]);
+    let typed = format!(
+        "PS1='P[\\!]C[\\#] '{ENTER}echo keep{ENTER}echo !1:9 rest{ENTER}echo status=$?{ENTER}\
+         exit{ENTER}"
+    );
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(&seen_lines(&seen), &["keep", "status=0"]);
+    assert!(
+        seen.contains(":9: bad word specifier"),
+        "the message names the designator as typed: {seen:?}"
+    );
+    assert_eq!(
+        seen.matches("P[5]C[3]").count(),
+        2,
+        "the prompt before the failing row and the prompt after it are the same numbers: {seen:?}"
+    );
+    assert!(
+        seen.contains("P[4]C[2]") && seen.contains("P[6]C[4]"),
+        "the rows on either side of it moved both counters: {seen:?}"
+    );
+    let stored = lines_of(&path);
+    assert!(
+        !stored.contains(&"echo !1:9 rest".to_string()),
+        "the failed row is in neither list: {stored:?}"
+    );
+    for want in ["PS1='P[\\!]C[\\#] '", "echo keep", "echo status=$?", "exit"] {
+        assert!(stored.contains(&want.to_string()), "{want}");
+    }
+}
+
+/// `!#` names **this input line**, as far as the designator has reached — the bytes before its `!`,
+/// kept as typed — measured against bash 5.3.20 on this host (2026-12-05, one designator per session,
+/// seed `seedone mid` / `seedtwo`): `echo !#` printed `echo echo ` (the prefix, then the designator's
+/// answer, the same prefix) and ran it, printing `echo`; with a word designator on it
+/// `echo a b !#:1` printed `echo a b a` — the prefix's word 1 — and printed `a b a`. Both rows land
+/// in the file as they ran. fdshell answers the same six lines and the same file.
+#[test]
+fn the_current_line_designator_answers_the_line_so_far() {
+    let (dir, _guard) = scratch("line-designator");
+    let path = seeded(&dir, "hist", &["seedone mid", "seedtwo"]);
+    let seen = run_tty(
+        &format!("echo !#{ENTER}echo a b !#:1{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    assert!(
+        seen.contains("echo echo ") && seen.contains("echo a b a"),
+        "both lines printed with the designator answered: {seen:?}"
+    );
+    appears_in_order(&seen_lines(&seen), &["echo", "a b a"]);
+    assert_eq!(
+        lines_of(&path),
+        vec![
+            "seedone mid".to_string(),
+            "seedtwo".to_string(),
+            "echo echo ".to_string(),
+            "echo a b a".to_string(),
+            "exit".to_string(),
+        ]
+    );
+}
+
+/// The two quoting steps, each reaching the command as data: `:q` quotes the selection as one word,
+/// `:x` quotes each whitespace part and joins them (the readline shape, each `'` inside written
+/// `'\\''`). Measured against bash 5.3.20 on this host (2026-12-05, one designator per session, seed
+/// `echo alpha/beta.gamma.txt extra` / `echoT target-line` / `echo  qword  'quoted two'  last`):
+/// `echo !3:2:q` printed `echo ''\''quoted two'\'''` and `echo !3:2:x` printed
+/// `echo ''\''quoted' 'two'\'''`, and both printed `'quoted two'` when run — the quoting survived the
+/// tokenizer as data, which is what the two shapes are for. Both rows land in the file as they ran;
+/// fdshell answers the same lines and the same file.
+#[test]
+fn the_quoting_steps_reach_the_command_as_data() {
+    let (dir, _guard) = scratch("quoting");
+    let path = seeded(
+        &dir,
+        "hist",
+        &[
+            "echo alpha/beta.gamma.txt extra",
+            "echoT target-line",
+            "echo  qword  'quoted two'  last",
+        ],
+    );
+    let seen = run_tty(
+        &format!("echo !3:2:q{ENTER}echo !3:2:x{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    appears_in_order(
+        &seen_lines(&seen),
+        &[
+            "echo ''\\''quoted two'\\'''",
+            "'quoted two'",
+            "echo ''\\''quoted' 'two'\\'''",
+            "'quoted two'",
+        ],
+    );
+    assert_eq!(
+        lines_of(&path),
+        vec![
+            "echo alpha/beta.gamma.txt extra".to_string(),
+            "echoT target-line".to_string(),
+            "echo  qword  'quoted two'  last".to_string(),
+            "echo ''\\''quoted two'\\'''".to_string(),
+            "echo ''\\''quoted' 'two'\\'''".to_string(),
+            "exit".to_string(),
+        ]
+    );
+}
+
+/// The heredoc row of task #21 with a **word** designator appended: the body line stays as typed —
+/// `cat` printed `body !1:1 line` — and the control row, the same sentence on a command line, expands
+/// (`echo body mid line`, word 1 of the seeded `seedone mid`). Measured against bash 5.3.20 on this
+/// host (2026-12-05): no designator is read in a body line, the quote and escape rules of the scan
+/// are the tokenizer's own. Both shells store the same six lines here — no line of this input is a
+/// multi-command line, so bash's `"; "` rewrite never fires.
+#[test]
+fn a_heredoc_body_line_with_a_word_designator_stays_as_typed() {
+    let (dir, _guard) = scratch("heredoc-word");
+    let path = seeded(&dir, "hist", &["seedone mid"]);
+    let typed = format!(
+        "cat <<EOF{ENTER}body !1:1 line{ENTER}EOF{ENTER}echo body !1:1 line{ENTER}exit{ENTER}"
+    );
+    let seen = run_tty(&typed, Some(&path));
+    appears_in_order(&seen_lines(&seen), &["body !1:1 line", "body mid line"]);
+    assert_eq!(
+        lines_of(&path),
+        vec![
+            "seedone mid".to_string(),
+            "cat <<EOF".to_string(),
+            "body !1:1 line".to_string(),
+            "EOF".to_string(),
+            "echo body mid line".to_string(),
+            "exit".to_string(),
+        ]
+    );
+}

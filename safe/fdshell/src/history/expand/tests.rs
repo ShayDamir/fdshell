@@ -183,3 +183,47 @@ fn an_input_ending_with_a_newline_gains_no_empty_line() {
     assert_eq!(bytes_of(&answer.unwrap()), b"FOUNDSTART x two".to_vec());
     assert_eq!(printed, b"FOUNDSTART x two\n".to_vec());
 }
+
+/// The print contract over a **word** designator: a line the word designator changed is answered and
+/// printed, a line with no designator on it is `None` and prints nothing. Both halves are measured
+/// (task #21's rows above, and the word designators' own rows in [`designate`](crate::history::expand::designate) and
+/// `tests/history.rs`); this is the two composed at the line layer, with the seed above — word 1 of
+/// event 1 `FOUNDSTART x` is `x`.
+#[test]
+fn the_print_covers_a_word_designator_row() {
+    let mut printed = Vec::new();
+    assert_eq!(expand(b"echo x", &list(), &mut printed).unwrap(), None);
+    assert!(printed.is_empty());
+
+    let mut printed = Vec::new();
+    let answer = expand(b"echo !1:1", &list(), &mut printed).unwrap();
+    assert_eq!(bytes_of(&answer.unwrap()), b"echo x".to_vec());
+    assert_eq!(printed, b"echo x\n".to_vec());
+}
+
+/// A byte the modifier chain does not know stops the designator, and its bytes are copied verbatim —
+/// here the second number, which the grammar reads as a word designator only in the first slot
+/// (`!1:1` is a word designator; the `:2` that follows is not one). This is the one measured answer
+/// fdshell and bash do not share: bash reports its own `2: unrecognized history modifier` and runs
+/// nothing, fdshell answers word 1 with the `:2` kept, and README owns the divergence. The parse is
+/// [`scan`](crate::history::expand::scan)'s row; the copy is the walk's.
+#[test]
+fn a_byte_the_chain_does_not_know_is_copied_verbatim() {
+    let mut printed = Vec::new();
+    let answer = expand(b"echo !1:1:2", &list(), &mut printed).unwrap();
+    assert_eq!(bytes_of(&answer.unwrap()), b"echo x:2".to_vec());
+    assert_eq!(printed, b"echo x:2\n".to_vec());
+}
+
+/// The name run stops at the punctuation the word-designator grammar owns, and the tail parses from
+/// there: `echo A!FOUNDSTART-b` answers the event `FOUNDSTART x` (the run stops at the dash, which
+/// opens the slot), the dash answers its left side alone — word 0 — and the `b` is copied verbatim.
+/// The measured row is `echo !echoT-b` printed `echo echoTb` (bash 5.3.20, 2026-12-05); this is the
+/// same rule on this file's seed, so the run, the slot and the copy are one row.
+#[test]
+fn a_name_run_stops_at_the_punctuation_the_grammar_owns() {
+    let mut printed = Vec::new();
+    let answer = expand(b"echo A!FOUNDSTART-b", &list(), &mut printed).unwrap();
+    assert_eq!(bytes_of(&answer.unwrap()), b"echo AFOUNDSTARTb".to_vec());
+    assert_eq!(printed, b"echo AFOUNDSTARTb\n".to_vec());
+}

@@ -7,7 +7,7 @@ use core::ops::Range;
 
 use sys::ShortCStr;
 
-use super::{lookup, resolve};
+use super::{lookup, named as resolve};
 use crate::history::expand::scan::{Found, Kind};
 
 /// The seed of the measurement runs (bash 5.3.9 on this host, 2026-11-30), oldest entry first:
@@ -122,10 +122,17 @@ fn message(line: &[u8], span: Range<usize>, kind: Kind<'_>) -> String {
         .to_string()
 }
 
-/// A designator `span` bytes wide in `line`, as the scanner would hand it over.
+/// A designator `span` bytes wide in `line`, as the scanner would hand it over — no tail, so the
+/// event part ends where the span does and the word item and modifier chain are empty.
 fn found<'a>(line: &'a [u8], span: Range<usize>, kind: Kind<'a>) -> Found<'a> {
     assert!(line.get(span.clone()).is_some(), "{span:?} not in {line:?}");
-    Found { span, kind }
+    Found {
+        event_end: span.end,
+        item: None,
+        mods: Vec::new(),
+        span,
+        kind,
+    }
 }
 
 fn word(literal: &'static CStr) -> ShortCStr {

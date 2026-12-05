@@ -170,6 +170,10 @@ pub enum CmdError {
     EventNotFound(sys::ShortCStr),
     /// :s{0}: substitution failed
     SubstitutionFailed(sys::ShortCStr),
+    /// {0}: bad word specifier
+    BadWordSpecifier(sys::ShortCStr),
+    /// :s{0}: no previous substitution
+    NoPreviousSubstitution(sys::ShortCStr),
 }
 
 impl core::error::Error for CmdError {}

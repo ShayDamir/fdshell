@@ -11901,3 +11901,38 @@ Pins: `safe/fdshell/src/intercept/read/tests.rs`
 `colon_ifs_keeps_the_zero_length_field`,
 `empty_ifs_keeps_the_untrimmed_line_for_the_first_target`,
 `internal_newline_splits_under_the_default_ifs`).
+
+## A designator's name run stops where the word grammar begins, and each failure names only its own layer (task #686)
+
+Measured against bash 5.3.20 on this host (2026-12-05), with a seeded list and **one designator per
+session** — two designators in one session are not two measurements, because the first row's
+expansion is in the list the second one looks at — and with `HISTCONTROL` unset so nothing is dropped
+from that list. The name run of `!string` is `[A-Za-z0-9_]` and stops at the punctuation the
+word-designator and modifier grammar owns (`- : $ * % ^ # @` and `. = , ! ? / ~ [ }`): the tail
+parses from there, and the event failure names the **run alone** (`echo !seed:b` →
+`!seed: event not found`) while the word failure names its designator as typed, colon included
+(`!1:9` → `:9: bad word specifier`). The two messages are the two layers speaking, so the rows that
+pin them are separate. An arm whose run is **empty** is the exception that names the whole word
+(`echo !-x`, `echo !?%`, `echo !-` each answer `event not found` for the whole word), which is why
+the empty-run arm and the name-run arm are never one predicate. The quoting steps `:q`/`:x` are
+applied to the **final** text, after every other step — `!1:1:q:t` answers `'beta.gamma.txt'`, where
+a step-by-step chain leaves `beta.gamma.txt'` — and word splitting is the tokenizer's own break set
+with one addition: a non-whitespace break byte, a lone `;`, stands as a word of its own.
+
+Pins: `safe/fdshell/src/history/expand/scan/tests.rs`
+(`an_empty_run_opens_the_grammar_to_the_word_end`),
+`safe/fdshell/src/history/expand/scan/tail/tests.rs` (`the_word_designator_slot`,
+`the_modifier_chain`, `the_family_arms`),
+`safe/fdshell/src/history/expand/designate/tests.rs`
+(`the_two_failures_name_their_own_layer`, `the_family_and_the_line_arm`,
+`event_then_words_then_modifiers`),
+`safe/fdshell/src/history/expand/words/tests.rs` (`the_word_split`,
+`a_pick_past_the_end_names_the_designator`),
+`safe/fdshell/src/history/expand/words/select/tests.rs` (`a_single_pick_is_exact`,
+`a_range_is_inclusive_of_both_bounds`),
+`safe/fdshell/src/history/expand/modifiers/tests.rs` (`quoting_quotes_the_final_text`,
+`the_substitution_steps`), `safe/fdshell/src/history/expand/tests.rs`
+(`a_byte_the_chain_does_not_know_is_copied_verbatim`),
+`safe/fdshell/tests/history.rs` (`a_bad_word_specifier_runs_nothing_and_moves_nothing`,
+`the_current_line_designator_answers_the_line_so_far`,
+`the_quoting_steps_reach_the_command_as_data`).

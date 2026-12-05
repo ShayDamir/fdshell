@@ -123,21 +123,22 @@ fn pairs(line: &[u8]) -> Vec<(Range<usize>, Kind<'_>)> {
     designators(line)
         .into_iter()
         .map(|found| {
-            let super::Found { span, kind } = found;
+            let super::Found { span, kind, .. } = found;
             (span, kind)
         })
         .collect()
 }
 
-/// Where the run rule stops today: the punctuation arms and the name arm need a run, and a designator
-/// whose run would be empty fires none of them — `echo !-x`, `echo !?%` and `echo !-` are the rows
-/// that pin it (measured 2026-11-30: bash answers `!-x: event not found`, `!?%: event not found` and
-/// `!-: event not found`, naming the **whole word** — its word-designator grammar takes the designator
-/// to the word break, which is the follow-up's measurement, not this rule's). The direct pin is the
-/// boundary this task leaves in place.
+/// The arm an empty run opens: the two punctuation arms need no run, and a designator whose run is
+/// empty covers the **whole word** and names no event — `echo !-x`, `echo !?%` and `echo !-` each
+/// answered `event not found`, the message naming the whole word (measured 2026-12-05, and the arm
+/// that has a run names the run alone: `echo !seed-with` answered `!seed: event not found`). The
+/// word here ends at the tokenizer's own word break, so the three rows end where their words do.
 #[test]
-fn an_empty_run_opens_no_arm() {
-    assert_eq!(pairs(b"echo !-x"), Vec::new());
-    assert_eq!(pairs(b"echo !?%"), Vec::new());
-    assert_eq!(pairs(b"echo !-"), Vec::new());
+fn an_empty_run_opens_the_grammar_to_the_word_end() {
+    assert_eq!(pairs(b"echo !-x"), vec![(5..8, Kind::Nothing)]);
+    assert_eq!(pairs(b"echo !?%"), vec![(5..8, Kind::Nothing)]);
+    assert_eq!(pairs(b"echo !-"), vec![(5..7, Kind::Nothing)]);
+    assert_eq!(pairs(b"echo !-x y"), vec![(5..8, Kind::Nothing)]);
+    assert_eq!(pairs(b"echo !?%y"), vec![(5..9, Kind::Nothing)]);
 }

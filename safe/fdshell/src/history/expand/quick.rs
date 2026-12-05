@@ -12,9 +12,9 @@
 //! a previous event that does not contain `old`, the answer is
 //! `bash: :s^zzz^yyy: substitution failed`, naming the line as typed. Neither runs anything.
 //!
-//! bash's `^^` form (an empty `old`, "no previous substitution") is its word-designator
-//! grammar: fdshell answers the substitution-failed message there, which is the divergence the
-//! README owns.
+//! bash's `^^` form (an empty `old`) asks to repeat the last substitution; nothing here has
+//! made one, so the form answers `bash: :s^^b: no previous substitution` — matching bash
+//! (measured 2026-12-05), where the shape used to be a divergence.
 
 use alloc::vec::Vec;
 
@@ -36,8 +36,9 @@ pub(crate) fn form(line: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 /// The line the form answers: the previous event — the newest entry — with its first `old`
-/// replaced by `new`. An empty `old` is bash's `^^` word designator, so it finds nothing here
-/// and takes the second message.
+/// replaced by `new`. An empty `old` asks bash to repeat the last substitution —
+/// `no previous substitution` (measured 2026-12-05); a non-empty one that finds nothing takes
+/// the failure #21 pinned.
 pub(crate) fn resolve(
     old: &[u8],
     new: &[u8],
@@ -48,10 +49,10 @@ pub(crate) fn resolve(
         bail!(CmdError::EventNotFound(as_typed(b"!!")?));
     };
     let bytes = entry.as_bytes().change_context(CmdError::Never)?;
-    let Some(at) = (!(old.is_empty()))
-        .then(|| bytes.windows(old.len()).position(|w| w == old))
-        .flatten()
-    else {
+    if old.is_empty() {
+        bail!(CmdError::NoPreviousSubstitution(as_typed(line)?));
+    }
+    let Some(at) = bytes.windows(old.len()).position(|w| w == old) else {
         bail!(CmdError::SubstitutionFailed(as_typed(line)?));
     };
     let mut out = Vec::new();

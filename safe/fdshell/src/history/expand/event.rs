@@ -26,16 +26,24 @@ use crate::history::expand::as_typed;
 use crate::history::expand::scan::{Found, Kind};
 use crate::parse::numarg::{LEGAL_NUMBER, decimal};
 
-/// The bytes the designator names — the entry's own text, or the failure that names the
-/// designator as typed.
-pub(crate) fn resolve(
+/// The text the event part names — the entry's own text, the line so far for `!#`, or the
+/// failure that names the event part exactly as typed. The word designators and modifiers
+/// that may ride on the back are not the event's business: the failure names the event part
+/// only (`!seed:b` → `bash: !seed: event not found`, measured 2026-12-05).
+pub(crate) fn named(
     found: &Found<'_>,
     line: &[u8],
     list: &[ShortCStr],
 ) -> Result<Vec<u8>, Report<CmdError>> {
+    if matches!(found.kind, Kind::CurrentLine) {
+        let so_far = line
+            .get(..found.span.start)
+            .ok_or(Report::new(CmdError::Never))?;
+        return Ok(so_far.to_vec());
+    }
     let Some(entry) = lookup(found, list) else {
         let typed = line
-            .get(found.span.clone())
+            .get(found.span.start..found.event_end)
             .ok_or(Report::new(CmdError::Never))?;
         bail!(CmdError::EventNotFound(as_typed(typed)?));
     };
@@ -43,13 +51,16 @@ pub(crate) fn resolve(
 }
 
 /// The entry the arm asks for, `None` when the list answers nothing — and bash's answer then
-/// is the message, not an empty string (measured).
+/// is the message, not an empty string (measured). An empty run opens its arm and answers
+/// nothing (measured 2026-12-05: `echo !-x`, `echo !?%`, `echo !-` each answered the event
+/// failure naming the whole word); `!#` is answered by [`named`] itself, before the list.
 fn lookup<'a>(found: &Found<'_>, list: &'a [ShortCStr]) -> Option<&'a ShortCStr> {
     match &found.kind {
         Kind::Previous => list.last(),
         Kind::Number(text) => numbered(text, list),
         Kind::Contains(string) => list.iter().rev().find(|entry| entry.contains_bytes(string)),
         Kind::StartsWith(string) => list.iter().rev().find(|entry| entry.starts_with(string)),
+        Kind::Nothing | Kind::CurrentLine => None,
     }
 }
 

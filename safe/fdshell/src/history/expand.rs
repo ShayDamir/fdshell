@@ -22,10 +22,13 @@ use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
+pub(crate) mod designate;
 pub(crate) mod event;
 mod lines;
+pub(crate) mod modifiers;
 pub(crate) mod quick;
 pub(crate) mod scan;
+pub(crate) mod words;
 
 use crate::error::cmd::CmdError;
 use crate::scan::heredoc::body_regions;
@@ -96,7 +99,7 @@ fn expand_line(
             line.get(at..found_here.span.start)
                 .ok_or(Report::new(CmdError::Never))?,
         );
-        out.extend_from_slice(&event::resolve(found_here, line, list)?);
+        out.extend_from_slice(&designate::resolve(found_here, line, list)?);
         at = found_here.span.end;
     }
     out.extend_from_slice(line.get(at..).ok_or(Report::new(CmdError::Never))?);

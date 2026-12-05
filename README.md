@@ -3172,20 +3172,45 @@ Two things epic #198 decided to leave out of this layer: `Ctrl+R` incremental se
 
 ### History expansion on the interactive line (task #21)
 
-`!!`, `!n`, `!-n`, `!string`, `!?string[?]` and `^old^new` expand on the interactive path
-(`src/history/expand.rs` and its submodules); every rule in the layer is one measurement of bash
-5.3.9 on this host (2026-11-30), from the event numbers the startup read brings
+`!!`, `!n`, `!-n`, `!string`, `!?string[?]`, `!#`, `!$`, `!^`, `!*` and `^old^new` expand on the
+interactive path (`src/history/expand.rs` and its submodules), each carrying the word designators
+`:n`, `:$`, `:^`, `:*`, `n-m`, `n-$` and the modifier chain `:h`, `:t`, `:r`, `:e`, `:q`, `:x`, `:s`,
+`:gs`; every rule in the layer is one measurement of bash 5.3.9 on this host (2026-11-30) and of bash
+5.3.20 (2026-12-05, a seeded list and one designator per session for everything the word grammar
+owns), from the event numbers the startup read brings
 (`src/history/expand/tests.rs`) through the masks — single quotes, escape pairs, a word-start `#`, a
 `!` before whitespace, `=` or `(` — to the quick substitution's own rules
-(`src/history/expand/quick/tests.rs`). The gate is the `histexpand` option (`set -H`, `set +H`,
-`set -o histexpand`), seeded **on a terminal only** like `ignoreeof`, so a pipe and a `-c` run stay
-inert (`src/options/tests.rs`, `tests/history.rs::the_piped_and_c_runs_are_inert`). A designator that
-finds nothing runs nothing, records nothing and leaves `$?` alone
-(`tests/history.rs::a_failed_designator_runs_nothing_and_moves_nothing`); a changed line is printed
+(`src/history/expand/quick/tests.rs`). The two grammars meet once: a name run stops at the
+punctuation they own (`- : $ * % ^ # @` and `. = , ! ? / ~ [ }`) and the tail parses from there
+(`src/history/expand/scan/tail/tests.rs`). Words are whitespace runs with their source bytes kept —
+a quoted span, an escape pair, a `""` span, a backtick run or a `$( … )` stays one word — and the
+break set is the tokenizer's, so a lone `;` is a word of its own (`src/history/expand/words/tests.rs`);
+a pick that lands past the end, a reversed range or one running past the end names the designator as
+typed, colon included (`src/history/expand/words/select/tests.rs`). The chain runs left to right on
+the **whole selection as one string**, with one exception: the quoting steps quote the final text, so
+only the last quoting shape in the chain survives (`src/history/expand/modifiers/tests.rs`,
+`src/history/expand/modifiers/geometry/tests.rs`), and a substitution takes any single-byte
+delimiter, whose last one may be left off — then its new part runs to the end of the line. `!#` is
+the arm that names no entry: the line being typed, as far as the designator has reached, its bytes
+kept as typed (`src/history/expand/designate/tests.rs`,
+`tests/history.rs::the_current_line_designator_answers_the_line_so_far`). An arm whose run is empty
+opens the grammar to the end of the word and names no event, so bash's answer stands: `echo !-x`,
+`echo !?%` and `echo !-` each answer `event not found`, the message naming the whole word
+(`src/history/expand/scan/tests.rs::an_empty_run_opens_the_grammar_to_the_word_end`), and an empty
+`old` — bash's `^^` form, or an empty `:s//x/` — answers `no previous substitution`
+(`src/history/expand/quick/tests.rs::the_two_answers_when_nothing_matches`,
+`src/history/expand/modifiers/tests.rs::the_substitution_steps`). The gate is the `histexpand` option
+(`set -H`, `set +H`, `set -o histexpand`), seeded **on a terminal only** like `ignoreeof`, so a pipe
+and a `-c` run stay inert (`src/options/tests.rs`,
+`tests/history.rs::the_piped_and_c_runs_are_inert`). A designator that finds nothing runs nothing,
+records nothing and leaves `$?` alone
+(`tests/history.rs::a_failed_designator_runs_nothing_and_moves_nothing`), and a **bad word
+specifier** is the same nothing at the word layer
+(`tests/history.rs::a_bad_word_specifier_runs_nothing_and_moves_nothing`); a changed line is printed
 before it runs, and the list stores the expanded text
 (`tests/history.rs::the_arms_expand_and_the_list_stores_the_expanded_text`).
 
-Six measured divergences are accepted. A **multi-line** input — a block, a here-doc — is read whole,
+Five measured divergences are accepted. A **multi-line** input — a block, a here-doc — is read whole,
 so the print of a changed line lands after the read, where bash prints each line as it reads it
 (`tests/history.rs::a_block_line_expands_before_the_block_runs`); the storage side of the same fact,
 bash's `"; "` rewrite, is the divergence above. A heredoc's **delimiter line** is not body data here —
@@ -3197,13 +3222,15 @@ the same on both shells, since the rewritten delimiter no longer matches the wor
 unclosed here-doc. A **failing middle line** drops the whole input here: bash reads a line whose
 designator finds nothing, reports it and runs the rest of the construct without it, while fdshell runs
 nothing and records nothing — but a line it had already changed keeps its print, and that print lands
-before the message (`tests/history.rs::a_failing_line_keeps_the_print_of_the_line_before`). The
-designator **string grammar** stops at the characters the follow-up task owns: `echo !-x`, `echo !?%`
-and `echo !-` run as typed here, where bash answers `event not found` naming the whole word
-(`src/history/expand/scan/tests.rs::an_empty_run_opens_no_arm`); bash's `^^` form — an empty `old` —
-is that same grammar, and it answers `no previous substitution` when the previous event made none,
-where fdshell gives the substitution-failed message it gives for any rewrite that finds nothing
-(`src/history/expand/quick/tests.rs::the_two_answers_when_nothing_matches`). `HISTSIZE=0` bounds what
+before the message (`tests/history.rs::a_failing_line_keeps_the_print_of_the_line_before`). A **byte
+the modifier chain does not know** stops the designator here, and its bytes are copied verbatim:
+`echo !1:1:2` answers word 1 with the `:2` kept and runs it, where bash reports its own
+`2: unrecognized history modifier` and runs nothing
+(`src/history/expand/tests.rs::a_byte_the_chain_does_not_know_is_copied_verbatim`), and
+`echo !1:gx/a/x/` answers the event whole with the rest kept, where bash reads a lone `g` as a
+modifier of its own and applies the `x` that follows
+(`src/history/expand/scan/tail/tests.rs::a_letter_the_chain_does_not_know_stops_it`).
+`HISTSIZE=0` bounds what
 the list *records*, so the list expansion reaches still holds the previous row and `!!` answers it,
 where bash empties the list and answers `event not found`
 (`tests/history.rs::histsize_zero_answers_the_previous_event`). And the names stay names: the option

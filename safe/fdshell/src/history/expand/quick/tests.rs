@@ -36,13 +36,13 @@ fn the_substitution_replaces_the_first_occurrence() {
     );
 }
 
-/// The two answers bash gives when the rewrite finds nothing, both measured (2026-11-30): with an
-/// empty list, `^a^b` is `bash: !!: event not found` — the form is the previous event plus a
-/// substitution, so the event lookup answers first, and it names `!!`; with a previous event that
-/// does not contain `old`, the answer is `bash: :s^zzz^yyy: substitution failed`, naming the line
-/// as typed. Neither runs anything, and neither is recorded. bash's `^^` shape (an empty `old`) is
-/// its word-designator grammar and answers "no previous substitution"; fdshell answers the second
-/// message, which is the divergence the README owns.
+/// The answers bash gives when the rewrite finds nothing, all measured: with an empty list, `^a^b`
+/// is `bash: !!: event not found` — the form is the previous event plus a substitution, so the
+/// event lookup answers first, and it names `!!`; with a previous event that does not contain
+/// `old`, the answer is `bash: :s^zzz^yyy: substitution failed`, naming the line as typed; and an
+/// empty `old` asks to repeat the last substitution — nothing here has made one, so the answer is
+/// `bash: :s^^b: no previous substitution` (measured 2026-12-05). None of them runs anything, and
+/// none is recorded.
 #[test]
 fn the_two_answers_when_nothing_matches() {
     assert_eq!(message(b"a", b"b", b"^a^b", &[]), "!!: event not found");
@@ -52,7 +52,7 @@ fn the_two_answers_when_nothing_matches() {
     );
     assert_eq!(
         message(b"", b"b", b"^^b", &[word(c"echo other")]),
-        ":s^^b: substitution failed"
+        ":s^^b: no previous substitution"
     );
 }
 
