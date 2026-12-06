@@ -3,6 +3,7 @@
 use crate::getrusage::CpuTimes;
 use crate::siginfo::{SigInfo, WaitStatus};
 use crate::{LocalFd, SyscallError, cvt};
+use libc::EINTR;
 
 impl LocalFd {
     pub fn wait_pidfd(&self) -> Result<WaitStatus, SyscallError> {
@@ -39,21 +40,19 @@ impl LocalFd {
                 ) as isize
             }) {
                 Ok(_) => break,
-                Err(SyscallError::Other { errno, .. }) if errno == libc::EINTR => continue,
-                Err(e) => return Err(e),
+                Err(e) => {
+                    if matches!(e, SyscallError::Other { errno: EINTR, .. }) {
+                        continue;
+                    }
+                    return Err(e);
+                }
             }
         }
 
-        let status = match info.si_code {
-            libc::CLD_EXITED => WaitStatus::Exited(info.si_status),
-            libc::CLD_KILLED | libc::CLD_DUMPED => WaitStatus::Signaled(info.si_status),
-            _ => return Err(SyscallError::EINVAL("waitid")),
-        };
+        let status = status_change(&info).ok_or(SyscallError::EINVAL("waitid"))?;
         Ok((status, CpuTimes::from_rusage(&raw)))
     }
-}
 
-impl LocalFd {
     /// `waitid(WEXITED + WUNTRACED)`: block until the pidfd's process exits **or
     /// stops**. The stop is the point of this variant: a shell with job control
     /// must be woken when its foreground job is stopped, the way bash's
