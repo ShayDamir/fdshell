@@ -3937,25 +3937,6 @@ never does.
 
 Pins: `parse/token/tests.rs::clobber_pipe_absorbed_into_operator`, `quoted_word_is_not_terminated_by_the_operator_byte` and `prefix_word_absorbs_pipe_is_one_word` (`echo x\>a>|b` is one word — the word-break deviation from bash, recorded in README), the byte/token count agreement list in `parse/heredoc/tests.rs::operator_count_clobber_forms_agree_at_both_levels` with `scan/heredoc/ops/tests.rs::clobber_pipe_is_an_operator_byte_not_a_pipeline`, and the real-script pair `tests/redirect.rs::quoted_operator_word_keeps_the_pipe_and_consumes_the_body` (renamed by task #345, which made the pipe-position `<<` a stage's own redirection, so the body is consumed) / `quoted_operator_word_does_not_shift_the_next_heredoc_body`. The *run-start* half of the `cat >| <<EOF` / `>| <<EOF` divergence (the byte scan required a preceding command word, so a `>|`-leading run counted 0 against the token layer's 1) was closed by task #185 and pinned by `parse/heredoc/tests.rs::operator_count_leading_operator_forms_agree` and `scan/heredoc/ops/tests.rs::redirect_operator_leading_run_counts_the_operator` — see the entry "The byte scan's 'preceding token' test must mirror the token layer's `i != 0 && prev != |`".
 
-Nothing here is an accepted equivalent any more. The `MaskBit` split (task
-#285) made the mask an **exact-vector** assertion in
-`parse/redirect/clobber/tests.rs`, and a pin that measures the length **and**
-the bits kills what a slice-consuming consumer can never see (CATCHING_MUTANTS
-rule 26): `i < e` → `<=` — the extra step appended one mask entry at index
-`e`, outside every word slice — fails `single_quote_span_masks_its_bytes`,
-`span_masks_the_escape_and_the_quote_bytes` and
-`escape_pair_never_leaves_a_toggle_behind`, and the escape-arm `!in_quote`
-guard → `false` fails those plus `each_quote_arm_is_gated_by_the_other_state`
-and `parse/redirect/clobber/pipe/tests.rs::quoted_pipe_bytes_are_word_content`
-(both re-probed by hand). The one **profile-dependent** kill is the word-start
-walk's `s > 0` → `s >= 0` (`clobber/pipe.rs::word_start`): its guard exists so
-a debug build cannot panic on the `s - 1` underflow at `s = 0`, the rows that
-walk a word back to byte 0 reach it (`pipe_at_run_start_is_a_pipe`,
-`plain_pipe_bytes_are_pipes`, `escape_pair_tails_are_not_pipes`,
-`absorbed_pipe_bytes_are_not_pipes` — 23 tests in all), and only in release
-does the wrapped index read past the slice and make the mutant equivalent — a
-release-profile `Missed` line there is the equivalence, not a gap.
-
 ## Model a redirect bypass as a `RedirectDirection` variant, not a flag on the def
 `>|` clobber is the direction `Clobber`: `redirect/open.rs` gates the
 noclobber check on `matches!(r.direction, RedirectDirection::Write)`, so a
@@ -3964,17 +3945,12 @@ needs no change in `open.rs`. A `clobber: bool` field on `RedirectDef` would
 have touched the def struct, `insert_redirect`, the `Scope`, and every
 `RedirectDef` constructor (`var`/`dup`/`heredoc`/…), and clearing the
 `NOCLOBBER` bit during the redirect would mutate shell state (the `set -o` /
-`shopt -q` contract, pinned by `tests/shopt.rs`, and reentrancy). The mutation
-cost of the design is recorded so future mutant runs do not re-flag it:
-`Clobber.open_flags()` shares the `Self::Write | Self::Clobber` flag arm, so
-`bare::direction`'s `Write`→`Clobber` mutant (and `redirect_op`'s
-`Write`→`Clobber`) is **equivalent when noclobber is off** — identical flags,
-identical open path. It is killed only by the noclobber tests
-(`shopt.rs::clobber_bypasses_noclobber_on_an_existing_file` sets the option
-and measures both the `>|` bypass and the `>` control), so the noclobber half
-of the suite is what makes the shared arm observable.
-`matches!(r.direction, Write)` → matching `Clobber` is killable by the same
-pair.
+`shopt -q` contract, pinned by `tests/shopt.rs`, and reentrancy). The
+mutation-cost record this design carried is retired (task #693): neither
+`bare::direction` nor `redirect_op` generates a `Write`→`Clobber` mutant any
+more, and the noclobber pin that made the shared arm observable,
+`shopt.rs::clobber_bypasses_noclobber_on_an_existing_file`, keeps both answers
+green.
 
 ## Recognize the `{ …; }` group at the byte level, and skip a nested group whole
 `segment/group/word.rs` holds one boundary rule (`is_opener_boundary`) used by
@@ -7232,45 +7208,19 @@ rc-2 syntax error (task #488, pinned in
 
 ## A guard the window invariant makes unreachable is recorded, not chased (task #311, `scan/heredoc/regions.rs`)
 
-`semi_terminated_regions` now states its two opening rules as their own early
+`semi_terminated_regions` states its two opening rules as their own early
 returns — `if line.get(semi) != Some(&b';') { return None }`, then
 `if operator_count(line, run_start, semi) == 0 { return None }` (rules 11/24)
-— and closes with `if ops.is_empty() { return None }`. One accepted-equivalent
-mutant and one coverage record lived there; the first resolved in 2026-11:
-
-- Resolved by task #525 — the opening guard's `||`→`&&`, recorded
-**unkillable**
-  because flipping it only changed *which* `;` of a physical line performed
-the
-  whole-line claim, never *what* was claimed (the anchor is the line's start
-and
-  `body_start` is the line's own newline, so a plain `;`-terminated run
-reaches
-  exactly the regions the run carrying the `<<` reaches). Stating the two
-rules
-  as separate early returns leaves no connective site; each surviving test
-keeps
-  the kill it had as a conjunct (`==`→`!=` on `operator_count`, the
-  `Some(&b';')` pattern), and the suite is green on the split.
-- The `ops.is_empty()` guard has **no reachable false branch**:
-  `operator_count(line, run_start, semi)` scans the sub-window
-`[run_start, semi)`
-  with the *stricter* preceding-token rule (`seen_token` starts false at
-  `run_start`), while `operator_delims(line, start, body_start)` scans the
-whole
-  physical line from `line_start` with `seen_token` already raised by the runs
-  (**task #345 deleted `seen_token` and the stricter rule**: `opens_word`'s
-  run-start arm makes the sub-window's first word an operator site, so this
-  record's asymmetry premise is gone — re-derive the reachability argument on
-  the current body)
-  before the `;` — a line-start scan is a superset, so a non-empty run always
-  yields a non-empty `ops` (the coverage report shows the guard's
-`return None` at
-  zero hits). The guard stays because it is what keeps an empty `ops` from
-jumping
-  `i` to `body_start` and skipping the line's runs behind the `;` — delete it
-and
-  the subset invariant becomes load-bearing silently.
+— and closes with `if ops.is_empty() { return None }`. Task #693 re-derived the
+reachability argument on the current body (rules 7/10/14): the closing guard is
+**live**, an unclosed `((` (or `$(`) region hides the operator from the line
+window that `operator_delims` scans while the run's own window counts it, and
+the guard is pinned by `scan/heredoc/tests.rs::semi_terminated_regions_guard_is_live`
+— the `(( x ; cat <<B; fi` shape the source comment names. The guard sits at a
+method call with no operator (rule 24), so it keeps no mutant site. The
+accepted-equivalent mutant and coverage record that grew this entry, and the
+task #525 split that resolved the first of them, are history — git keeps the
+proofs.
 
 Rule: prove the invariant in the comment where the guard sits, record the
 residual here, and let the killers of the reachable guards stay the suite's
@@ -8537,7 +8487,7 @@ offset 0, a pipe ignores `O_TRUNC`, appends, and shares its offset per stream
 — so `>` onto a here-body fd diverges while `>>` is parity, and the parity row
 is the proof the direction rule and the open rule are both intact.
 
-Pins: `memfd.rs::reopen_read_only_hands_back_a_fresh_fd_at_offset_zero`, `reopen_read_only_refuses_writes` (the errno, the dup, the surviving body), `redirect/resolve/tests.rs::here_string_source_refuses_writes` and `here_doc_source_refuses_writes`, and the integration rows `tests/herestring.rs::here_string_source_refuses_writes_and_keeps_the_body`, `here_string_write_failure_sets_the_status`, `here_string_offset_survives_a_refused_write`, `tests/heredoc.rs::heredoc_source_refuses_writes_and_keeps_the_body`, `heredoc_write_dupe_refuses_writes`, `tests/redirect.rs::dev_fd_target_on_a_here_body_fd_writes_through_its_backing` and `dev_fd_target_on_a_regular_file_backing_reaches_parity`. Accepted equivalent in advance: the `SyscallError::Never` arm of the path formatting is unconstructible by design (a decimal fd number carries no NUL byte), so it has no killable mutant.
+Pins: `memfd.rs::reopen_read_only_hands_back_a_fresh_fd_at_offset_zero`, `reopen_read_only_refuses_writes` (the errno, the dup, the surviving body), `redirect/resolve/tests.rs::here_string_source_refuses_writes` and `here_doc_source_refuses_writes`, and the integration rows `tests/herestring.rs::here_string_source_refuses_writes_and_keeps_the_body`, `here_string_write_failure_sets_the_status`, `here_string_offset_survives_a_refused_write`, `tests/heredoc.rs::heredoc_source_refuses_writes_and_keeps_the_body`, `heredoc_write_dupe_refuses_writes`, `tests/redirect.rs::dev_fd_target_on_a_here_body_fd_writes_through_its_backing` and `dev_fd_target_on_a_regular_file_backing_reaches_parity`.
 
 ## An attached `%var` target is a mask-gated rule: the parse layer, the operator gate and the bare-operand guard state one quoting rule
 
@@ -10110,22 +10060,6 @@ function. Two borders close the census: a receiver of a foreign type is E0116
 (the half above), and a receiver that is a *slice* is E0390 —
 `poll(&mut [PollFd], ..)` cannot become a method on one `PollFd`, because an
 element cannot poll the set.
-
-## A boundary comparison with an unproducible equality class is accepted-equivalent at that boundary
-
-When a comparison earns its keep (both neighbours of `<` are pinned and behave
-differently), but its **equality input cannot be produced** (the producer's
-own filter admits only sized results and the byte-level shape shows the
-equality input can never arrive), the mutant that stretches it
-(`<'→`<=`, and the `>`/`>=` mirror) is an accepted equivalent: the census that
-shows no input reaches equality **is** the proof; do not invent a test for an
-input that cannot exist. When the membership can be written through a method
-with no operator at the boundary (CATCHING_MUTANTS rules 22/24), simplify the
-source and retire the record instead; this entry governs the comparisons that
-must stay. Unlike "Redundant boundary ±1 produces equivalent mutants", the
-comparison here is **not** redundant — keep the comparison, record the proof.
-
-Pins: the append-side equality neighbour `parse/part_text/tests.rs::a_region_starting_exactly_at_the_slice_end_still_appends` (zero-width region, the equality neighbour, the newline stays) and the `<`-side neighbours by the existing append/extension pins of the same file.
 
 ## A real signal handler relies on glibc's `sigaction` to fill the restorer (task #582)
 
