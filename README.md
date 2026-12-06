@@ -716,6 +716,34 @@ because POSIX wants no output for a mask operand. `-p` and `-S` cluster and repe
 (`-pS`, `-SS`), `--` ends the options and a lone `-` is an operand. A second
 operand is reported (`umask takes at most one argument`) where bash ignores it.
 
+`command` recognizes a single `-v` or `-V` word **directly after** it (POSIX XCU
+`command`, task #692) and answers every word behind it through the **name
+lookups** — the chain `type` walks, in its order, minus the two arms that are
+`type`'s alone, the alias arm and the fd-variable arm. So `command -v echo`
+prints `echo`, `command -v if` prints `if`, `f(){ :; }; command -v f` prints `f`
+and `command -v cat` prints the resolved path, `hash cat` before it changing
+nothing; the in-process commands have no arm in the chain, so `command -v cd` is
+not found where bash answers its builtin. `-v` prints the **name itself** for the
+function, keyword and builtin classes and the **resolved path** for a `PATH`
+name, and prints **nothing** for a name no arm answers; `-V` prints `type`'s
+lines — `X is a shell builtin`, `X is a shell keyword`, `X is a path`,
+`X is a shell function` — and reports the same miss as `command: X: not found`
+at rc 1. One line per name; the status is 0 when at least one name was found, 1
+when none was, 0 with no operand. An option word anywhere else is a name, so
+`command echo -v` runs `echo`. The option is judged on the word **as written**,
+the house rule for options, so a quoted spelling still counts — `command "-v"
+echo`, as in bash — while a word whose text arrives from an expansion does not:
+`v=-v; command $v echo` judges `-v` the name (bash parses options after
+expansion and answers `echo` there). Two divergences the mechanism leaves: a
+defined alias is not answered here, so `alias ll=echo; command -v ll` is not
+found where bash answers the alias in its interactive shell — the alias arm is
+`type`'s, and [Aliases](#aliases) expands only a word in command position — and
+the function answer is the single line, without bash's definition body. The rest
+of `command`'s option mechanism (`-p`, clusters, `--`, the invalid-option usage
+error) is not implemented yet (task #701), and the option-less shape reached by
+`builtin command NAME` runs the name through the builtin tables as the prefix
+has always done.
+
 Numeric arguments follow bash's parsers, and each builtin names the one it
 uses (Rust's `FromStr` is a fourth grammar that belongs to no builtin):
 `shift`, `read -n` and `exit` use bash's `legal_number` — surrounding

@@ -11916,3 +11916,46 @@ Pins: `safe/fdshell/src/ident/tests.rs` (`the_plain_rule_accepts_the_identifier_
 `safe/fdshell/tests/envvars.rs` (`a_rejected_export_name_prints_bashs_line_and_moves_the_status`),
 `safe/fdshell/tests/read.rs` (`a_rejected_target_prints_the_line_and_stops_the_assignments`),
 `safe/fdshell/tests/loops.rs` (`the_for_variable_name_is_judged_before_the_loop_runs`).
+
+## The shared lookup chain takes its arm set as data; each surface keeps its own wording, status rule and divergences (task #692)
+
+One chain answers "what would the shell run for this name"
+(`safe/fdshell/src/child/type_cmd/lookup.rs`), and the **arm set is data** the
+caller passes, in its own order: `type` passes the full order — alias, function,
+keyword, dispatch table, fd variable, `PATH` — and `command -v`/`-V` passes the
+name-lookup subset, function, keyword, dispatch table, `PATH`. The two arms the
+subset drops are measured facts, not taste: bash answers no alias for
+`command -v` (its `-c` run of `alias ll=echo; command -v ll` prints nothing at
+rc 1, and only the interactive shell answers the alias), and an fd variable is
+not a command. A second scanner for the second surface is what drifts.
+
+What stays with each surface is its wording, its status rule and its
+divergences, so the chain answers with a class tag and the payload the full set
+needs, and never prints: `-v` prints the name itself for the function, keyword
+and builtin classes and the resolved path for a `PATH` name, and prints
+**nothing** for a miss, while `-V` prints `type`'s lines and the house not-found
+report; the status is 0 if at least one name was found, 1 if none, 0 with no
+operand (POSIX XCU `command`, measured). The option word is judged at the parse
+layer on the word **as written** — the rule of
+
+LESSONS: "A name rule has two layers: the parse keywords judge the word as written, the runtime builtins judge the operand"
+
+so a quoted spelling counts and a word arriving from an expansion does not; that
+divergence is README's, not the chain's. The renderer has **no arm** for the two
+dropped classes — they land in the name-itself arm together — because an arm
+this surface's set can never yield is an unkillable mutant: the set is the
+guarantee, and the pin of the set is the pair that must stay unanswered.
+
+Pins: `safe/fdshell/src/child/type_cmd/lookup/tests.rs`
+(`the_command_set_excludes_the_alias_and_variable_arms`,
+`the_command_set_answers_its_own_arms`, `an_arm_set_orders_what_it_includes`,
+`the_full_set_answers_every_arm_in_order`),
+`safe/fdshell/src/child/command_cmd/tests.rs`
+(`the_option_words_answer_the_name_lookups`,
+`the_status_rule_is_any_found_zero_none_one`, `the_no_option_form_runs_the_name_through_the_table`,
+`an_option_in_any_later_position_is_a_name`), and `safe/fdshell/tests/command.rs`
+(`command_v_option_is_silent_on_not_found`,
+`command_v_option_status_is_any_found_zero_none_one`,
+`command_v_option_prints_verbose_lines`, `the_option_word_is_judged_on_the_word_text`,
+`command_v_option_does_not_answer_aliases`); `type`'s existing pins in
+`safe/fdshell/src/child/type_cmd/tests.rs` are the extraction's behaviour test.
