@@ -55,6 +55,14 @@ fn quoting_quotes_the_final_text() {
 /// never made (`!1:s//x/` → `:s//x/: no previous substitution`), a non-empty one that matches
 /// nothing is the failure #21 pinned (`!1:s/zzz/yyy/` → `:s/zzz/yyy/: substitution failed`). Both
 /// name the substitution as typed, and both mean nothing runs.
+///
+/// A new part that **re-introduces the old one** is the global loop's test (measured 2026-12-06,
+/// bash 5.3.20, same seed, one designator per session): `!1:1:s/a/Aa/` printed
+/// `Aalpha/beta.gamma.txt`, `!1:1:gs/a/Aa/` printed `AalphAa/betAa.gAammAa.txt`,
+/// `!1:gs/a/Aa/` printed `echo AalphAa/betAa.gAammAa.txt extrAa`, and the shape with the old part
+/// at the *start* of the new one, `!1:1:gs/a/aA/`, printed `aAlphaA/betaA.gaAmmaA.txt`. Bash walks
+/// the original text once and never re-reads bytes it has already written, so each occurrence is
+/// replaced exactly once; a loop that rescans its own output never stops on these rows.
 #[test]
 fn the_substitution_steps() {
     let word = b"alpha/beta.gamma.txt";
@@ -70,6 +78,22 @@ fn the_substitution_steps() {
     assert_eq!(
         apply(&[sub(true, b"a", b"A", b"/a/A/")], joined),
         b"echo AlphA/betA.gAmmA.txt extrA"
+    );
+    assert_eq!(
+        apply(&[sub(false, b"a", b"Aa", b"/a/Aa/")], word),
+        b"Aalpha/beta.gamma.txt"
+    );
+    assert_eq!(
+        apply(&[sub(true, b"a", b"Aa", b"/a/Aa/")], word),
+        b"AalphAa/betAa.gAammAa.txt"
+    );
+    assert_eq!(
+        apply(&[sub(true, b"a", b"Aa", b"/a/Aa/")], joined),
+        b"echo AalphAa/betAa.gAammAa.txt extrAa"
+    );
+    assert_eq!(
+        apply(&[sub(true, b"a", b"aA", b"/a/aA/")], word),
+        b"aAlphaA/betaA.gaAmmaA.txt"
     );
     assert_eq!(
         apply(&[sub(false, b"a", b"A", b"/a/A")], word),

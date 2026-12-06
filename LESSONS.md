@@ -11919,6 +11919,11 @@ applied to the **final** text, after every other step — `!1:1:q:t` answers `'b
 a step-by-step chain leaves `beta.gamma.txt'` — and word splitting is the tokenizer's own break set
 with one addition: a non-whitespace break byte, a lone `;`, stands as a word of its own.
 
+Coverage records the NUL arm of `as_typed` in
+`safe/fdshell/src/history/expand/words.rs` as **unreachable by
+construction** — no byte the tail grammar parses can put a NUL into a
+designator's text — so the gap is recorded, not chased.
+
 Pins: `safe/fdshell/src/history/expand/scan/tests.rs`
 (`an_empty_run_opens_the_grammar_to_the_word_end`),
 `safe/fdshell/src/history/expand/scan/tail/tests.rs` (`the_word_designator_slot`,
