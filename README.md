@@ -1304,6 +1304,20 @@ An unset variable expands to the empty string; `set -u` makes that an error
 instead. `local name=value` (inside a function) scopes a variable to the
 current call. `read name` reads a line from stdin into a variable.
 
+The **name** a variable write takes is `[A-Za-z_][A-Za-z0-9_]*` — ASCII letters, digits
+and underscore, never a leading digit, never empty — the set bash measures, and one rule in
+`src/ident.rs` states it for `export`, `read`, the `for` variable and the `getopts` variable names. A
+rejected name prints bash's line (sh: export: `'x-y'`: not a valid identifier, `$0` as given, no
+`line N:` field) and moves the status to 1, and every valid operand of the same call is still
+written: `export` prints one line per rejected operand, `read` prints the first and stops assigning
+there. The `for` variable is judged by the parse layer on the word **as written** (`for "xy"` and
+`for x\y` keep their quotes and backslash in the message), so its report is the parse-error shape —
+house rc 1, nothing runs. The function definer's word is the **wider** rule: bash defines `x-y()`,
+`1abc()` and `f[g]()`, and reports only a name carrying an expansion (`a$b()`). Left to their own
+older rules: `unset`, which validates nothing; `export`'s option words `-p`, `-n` and `--` (task
+#578); the `%` fd namespace ("File descriptor variables"); `read`'s `$name` targets; and the
+byte-level definer scan (task #368).
+
 `$RANDOM` is the one name this layer answers with a pseudo-random number: bash's
 measured range `0..=32767`, decimal, no leading zeros, one fresh number per
 reference — `"$RANDOM $RANDOM"` is two numbers. The generator is fdshell's own, so

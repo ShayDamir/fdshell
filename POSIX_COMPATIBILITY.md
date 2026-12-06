@@ -1081,6 +1081,49 @@ records only where the surface parts from POSIX.
   recorded one), with the standalone after-`bg` listing pin
   `tests/bg.rs::the_job_stays_in_the_list_after_bg`.
 
+## The name rule of `for`, `export`, `read` and the function definer (task #166)
+
+POSIX leaves the shape of these names to the implementation: XCU 2.14 (`export`) and 2.14.1
+(`read`) call their operands names without a grammar, and the shell grammar's `FOR_CLAUSE` never
+constrains the loop variable. bash's rule, measured on bash 5.3.20 on this host (2026-12-06), is
+`[A-Za-z_][A-Za-z0-9_]*` — ASCII, non-empty, never a leading digit — and fdshell states it once,
+in `safe/fdshell/src/ident.rs`, with the message and its writer next to it. Every row of the
+measurement is parity: `export x-y`, `export 1abc`, `export ""`, `export x-y=1`, `export éx`,
+`read x-y`, `read v x-y`, `read x-y v`, `for x-y`, `for 1abc`, `for "xy"`, `for 'xy'`, `for x\y`,
+`for ""` and `for $v` each print bash's line — `$0` as given, no `line N:` field (the shape
+`intercept/getopts/diagnostic.rs` states) — move the status to 1, and let the script continue.
+`export` prints one line per rejected operand and still applies the valid ones; `read` prints the
+first and stops assigning there.
+
+Two layers, because bash has two. The parse-level surfaces (`for`'s name slot, the function
+definer) judge the word **as written**, quotes and backslash included — `for "xy"` reports the
+word with its quotes — while the runtime builtins judge the **expanded** operand: `export "v"` is
+fine and `export "$n"` with `n=x-y` is the error, named there by the word fdshell's builtin was
+handed (the no-expansion divergence predates this rule, which measures identical). The definer's
+set is **wider** than the name rule and stays so: bash defines `x-y()`, `1abc()`, `x*y()`,
+`f[g]()`, `f/g()`, `f~g()`, `.fg()`, `..()` and a backtick name, and reports only a name carrying
+an expansion (`a$b()`, `$F()`, `function $F`) or an empty one.
+
+Retained divergences, each with its own owner:
+
+- The parse-level report is fdshell's parse-error shape — house rc 1, nothing runs — where bash
+  prints its identifier line and keeps going (the statement-by-statement parse, "Quoted keywords
+  are command words, quoted control keywords are not" above).
+- `unset` validates nothing (measured, task #387; LESSONS "A parse-level keyword inherits an
+  operand grammar"), so it gains no check.
+- `local` is the same rule on its own surface, with its own task (#700);
+  `declare`/`typeset`/`readonly`/`printf -v`/`select` have no fdshell builtin to fix.
+- `read $name` keeps fdshell's acceptance — bash rejects `read '$MYVAR'` (measured), pinned in
+  `intercept/read/tests.rs` — and `read %x`, `export %x` and the `for %x` fd-array spelling keep
+  the `%` namespace's rules ("`%` is a file descriptor namespace" above). `export`'s option words
+  (`-p`, `-n` and `--`) stay names (task #578), and the control-operator words of `for`'s name slot
+  stay with the answer pinned for them, where bash's tokenizer refuses the row at rc 2.
+
+Pinned in `safe/fdshell/src/ident/tests.rs`, `safe/fdshell/src/parse/for_block/tests.rs`,
+`safe/fdshell/src/parse/function_block/tests.rs`, `safe/fdshell/src/intercept/read/tests.rs`,
+`safe/fdshell/tests/envvars.rs`, `safe/fdshell/tests/read.rs` and `safe/fdshell/tests/loops.rs`;
+the pin names are listed in the LESSONS entry for this rule.
+
 ## Strict mode
 
 `shopt -s strict` is an opt-in FDSHELL extension: it bans absolute paths and

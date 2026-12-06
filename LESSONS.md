@@ -11875,3 +11875,44 @@ Pins: `safe/fdshell/src/history/expand/scan/tests.rs`
 `safe/fdshell/tests/history.rs` (`a_bad_word_specifier_runs_nothing_and_moves_nothing`,
 `the_current_line_designator_answers_the_line_so_far`,
 `the_quoting_steps_reach_the_command_as_data`).
+
+## A name rule has two layers: the parse keywords judge the word as written, the runtime builtins judge the operand (task #166)
+
+Measured on bash 5.3.20 on this host (2026-12-06). One rule — `[A-Za-z_][A-Za-z0-9_]*`,
+ASCII-only, non-empty, never a leading digit — but **two layers**, and they read different
+arguments. The parse-level keyword judges the word **as written**, quotes and backslash included
+(`for "xy"`, `for x\y`), because that is what bash names in its report. The runtime builtin judges
+the **expanded** operand: `export "v"` is fine, `export "$n"` with `n=x-y` is the error — and it
+judges the **name** part of a `NAME=value` word while the message names the **whole** word. fdshell
+hands its builtins the word as written, so that last row prints `$n` here where bash prints `x-y`
+(the expansion divergence is older than this rule, which measures identical). The rule sits once, in
+`safe/fdshell/src/ident.rs`, with the message and its writer next to it; the surfaces' exemptions are
+each surface's own fact and never this file's.
+
+The definer's set is **wider** than the identifier set, measured and not inferred: bash defines
+`x-y()`, `1abc()`, `x*y()`, `f[g]()`, `f/g()`, `f~g()`, `.fg()`, `..()` and a backtick name, and
+refuses only a name carrying an expansion (`a$b()`, `$F()`, `function $F`) or an empty one. So the
+definer predicate is not the identifier predicate; merging them would move rows bash runs. `unset`
+stays out — it validates nothing (LESSONS: "A parse-level keyword inherits an operand grammar").
+
+Each surface keeps its exemptions: `export`'s option words and `%`-fd names, `read`'s `$name` strip
+(the name that would be *written* is the one judged, so `read $MYVAR` assigns and a bare `$` does
+not), `for`'s fd-array spelling and the control-operator words of its name slot, which are the
+tokenizer-shape family with an answer pinned elsewhere. One measured fact about the builtins: bash
+applies every valid operand and **stops assigning at the first rejected one** — `export zz x-y` ships
+`zz`, `read v x-y` fills `v`, `read x-y v` fills nothing — and it prints one line per rejected
+`export` operand but only the first for `read`. Parse-level reports are the parse-error family (house
+rc 1, nothing runs) where bash prints its identifier line and keeps going; runtime lines are bash's
+message with `$0` as given and no `line N:` field, and they move the status without stopping the
+script.
+
+Pins: `safe/fdshell/src/ident/tests.rs` (`the_plain_rule_accepts_the_identifier_set`,
+`the_plain_rule_rejects_the_measured_set`, `the_definer_rule_is_wider_than_the_name_rule`,
+`a_non_ascii_name_is_rejected_and_echoed_verbatim`,
+`the_message_keeps_bashs_shape_without_the_line_field`, `the_print_reaches_the_redirected_stderr`),
+`safe/fdshell/src/parse/for_block/tests.rs` (`the_name_slot_judges_the_word_as_written`),
+`safe/fdshell/src/parse/function_block/tests.rs` (`the_definer_rule_reports_only_the_expansion_byte`),
+`safe/fdshell/src/intercept/read/tests.rs` (`the_first_rejected_target_is_the_one_bash_reports`),
+`safe/fdshell/tests/envvars.rs` (`a_rejected_export_name_prints_bashs_line_and_moves_the_status`),
+`safe/fdshell/tests/read.rs` (`a_rejected_target_prints_the_line_and_stops_the_assignments`),
+`safe/fdshell/tests/loops.rs` (`the_for_variable_name_is_judged_before_the_loop_runs`).
