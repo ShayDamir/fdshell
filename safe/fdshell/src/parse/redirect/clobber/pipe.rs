@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::redirect::clobber/)'
+// mutants: -C --lib -C --test -C heredoc -C --test -C redirect -C --test -C brace_expand -- -E 'test(/^parse::redirect::clobber/) | test(/^parse::token::/) | test(/^parse::heredoc::/) | test(/^scan::heredoc/) | binary(redirect) | binary(brace_expand)'
 
 //! The ONE pipeline-pipe rule: which `|` byte is the tokenizer's pipe token.
 //!
