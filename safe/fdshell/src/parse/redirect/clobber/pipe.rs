@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^parse::redirect::clobber/)'
+
 //! The ONE pipeline-pipe rule: which `|` byte is the tokenizer's pipe token.
 //!
 //! The tokenizer emits a pipe token for an unquoted, unescaped `|` that its
@@ -48,7 +50,11 @@ pub(crate) fn pipe_token_span(line: &[u8], start: usize, end: usize) -> bool {
 /// never break one, because an absorbed `|` is part of the operator word.
 pub(super) fn word_start(line: &[u8], k: usize) -> usize {
     let mut s = k;
-    while s > 0
+    // The zero guard is a `matches!`, not a comparison: the guard exists so the
+    // `s - 1` read at `s == 0` cannot underflow, and naming the predicate
+    // removes the boundary family and its debug/release asymmetry at once
+    // (CATCHING_MUTANTS rule 16; `is_zero` is not in this crate's core).
+    while !matches!(s, 0)
         && line
             .get(s - 1)
             .is_some_and(|&b| !matches!(b, b' ' | b'\t' | b';' | b'\n' | b')'))
