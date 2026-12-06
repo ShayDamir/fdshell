@@ -49,6 +49,7 @@ const BUILTINS: &[&str] = &[
     "[",
     "accept",
     "bind",
+    "command",
     "connect",
     "copy_file_range",
     "echo",

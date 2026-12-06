@@ -1,5 +1,8 @@
+// mutants: -C --lib -C --test -C builtin_first -- -E 'test(/^child::/) | binary(builtin_first)'
+
 mod accept;
 mod bind;
+mod command_cmd;
 mod connect;
 mod copy_file_range;
 mod delegated;

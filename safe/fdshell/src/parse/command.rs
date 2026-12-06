@@ -13,6 +13,17 @@ use crate::parse::heredoc::HeredocBody;
 use error_stack::{Report, ensure};
 use sys::Position;
 
+/// The option word directly after `command`, judged on the word text (this
+/// surface's own rule, task #692): the quotes-stripped text must be exactly
+/// `-v`/`-V`, so a quoted spelling still reads as the option (bash agrees)
+/// while a word whose text arrives from an expansion does not (bash parses
+/// options after expansion, and the divergence is documented).
+fn next_is_option(tokens: &[Token], prefix: usize) -> bool {
+    tokens
+        .get(prefix + 1)
+        .is_some_and(|t| t.word.eq_bytes(b"-v") || t.word.eq_bytes(b"-V"))
+}
+
 pub fn parse_command(
     tokens: &[Token],
     line: &[u8],
@@ -37,6 +48,12 @@ pub fn parse_command(
     // else falls through to the external (PATH) search.
     let (kw, cmd_prefix) = match tokens.get(prefix) {
         Some(t) if t.word.eq_bytes(b"builtin") => (1usize, BuiltinPrefix::Builtin),
+        // A `-v`/`-V` option word directly after `command` (task #692) keeps
+        // `command` the command word — the option is judged on the word as
+        // written, and the names behind it answer the lookup chain.
+        Some(t) if t.word.eq_bytes(b"command") && next_is_option(tokens, prefix) => {
+            (0usize, BuiltinPrefix::Command)
+        }
         Some(t) if t.word.eq_bytes(b"command") => (1usize, BuiltinPrefix::Command),
         Some(t) if is_builtin(&t.word) => (0usize, BuiltinPrefix::Builtin),
         _ => (0usize, BuiltinPrefix::None),

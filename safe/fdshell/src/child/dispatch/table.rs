@@ -8,6 +8,7 @@ use crate::child::Ctx;
 
 use crate::child::accept;
 use crate::child::bind;
+use crate::child::command_cmd;
 use crate::child::connect;
 use crate::child::copy_file_range;
 use crate::child::delegated;
@@ -65,6 +66,7 @@ pub(crate) const DISPATCH: &[(&[u8], Handler)] = &[
     (b"test", test::handle_test),
     (b"[", test::handle_test),
     (b"type", type_cmd::handle_type),
+    (b"command", command_cmd::handle_command),
     (b"verity", verity::handle_verity),
     (b"bind", bind::handle_bind),
     (b"listen", listen::handle_listen),

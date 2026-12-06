@@ -251,3 +251,220 @@ fn a_prefix_row_raises_no_loop_control() {
         );
     }
 }
+
+// ---- `command -v` / `command -V`: the POSIX option word (task #692) ----
+//
+// The bash column is bash 5.3.20 on this host (measured 2026-12-06); each
+// row below is re-verified against it. `command -v` answers through the
+// name-lookup chain (function, keyword, dispatch table, `PATH`); the parse
+// layer recognizes the option word on the word text, so a quoted spelling
+// counts (bash parses options post-quote-removal — parity) while a word
+// whose text arrives from an expansion does not (documented divergence).
+
+#[test]
+fn command_v_option_answers_dispatch_names() {
+    // bash column: each name, rc 0 — parity.
+    for name in ["echo", "test", "[", "printf", "pwd", "true", "help"] {
+        let (out, err, code) = run(&format!("command -v {name}"));
+        assert_eq!(
+            (out.as_str(), code),
+            (format!("{name}\n").as_str(), 0),
+            "{name}: stderr={err}"
+        );
+    }
+    // The in-process names have no arm in any lookup (the rule above this
+    // file's name owns): bash answers its builtin, fdshell answers
+    // not-found — the documented cost.
+    let (out, err, code) = run("command -v cd");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+}
+
+#[test]
+fn command_v_option_answers_keyword_function_and_path() {
+    // bash: `if` rc 0 — parity.
+    let (out, err, code) = run("command -v if");
+    assert_eq!((out.as_str(), code), ("if\n", 0), "stderr={err}");
+    // bash: `f` rc 0 — parity.
+    let (out, err, code) = run("f(){ :; }; command -v f");
+    assert_eq!((out.as_str(), code), ("f\n", 0), "stderr={err}");
+    // bash: the resolved path rc 0 — parity, via the file's own harness.
+    let (exe, _scratch) = make_external("vpath", "cmd_v_xyz", "#!/bin/sh\necho X\n");
+    let dir = exe.parent().unwrap().to_str().unwrap();
+    let (out, err, code) = run_with_path(&path_with(dir), "command -v cmd_v_xyz");
+    assert_eq!(
+        (out.as_str(), code),
+        (format!("{}\n", exe.display()).as_str(), 0),
+        "stderr={err}"
+    );
+    // The hash table is the same lookup (README "Command lookup table"): the
+    // pin answers rc 0 with the same path.
+    let (out, err, code) = run_with_path(
+        &path_with(dir),
+        "hash cmd_v_xyz > /dev/null; command -v cmd_v_xyz",
+    );
+    assert_eq!(
+        (out.as_str(), code),
+        (format!("{}\n", exe.display()).as_str(), 0),
+        "stderr={err}"
+    );
+}
+
+#[test]
+fn command_v_option_is_silent_on_not_found() {
+    // bash: no output rc 1 — parity, for one name and for many.
+    let (out, err, code) = run("command -v definitely_not_a_cmd_xyz");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+    let (out, err, code) = run("command -v nosuch1 nosuch2");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+    let (out, err, code) = run("command -v \"\"");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+}
+
+#[test]
+fn command_v_option_status_is_any_found_zero_none_one() {
+    // bash prints one line per found name; the status is 0 if at least one
+    // name was found, 1 if none — measured parity rows.
+    let (out, err, code) = run("command -v echo definitely_not_a_cmd_xyz");
+    assert_eq!((out.as_str(), code), ("echo\n", 0), "stderr={err}");
+    let (out, err, code) = run("command -v definitely_not_a_cmd_xyz echo");
+    assert_eq!((out.as_str(), code), ("echo\n", 0), "stderr={err}");
+    // No operand at all: rc 0 in both shells.
+    let (out, err, code) = run("command -v");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
+    let (out, err, code) = run("builtin command");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
+}
+
+#[test]
+fn command_v_option_prints_verbose_lines() {
+    // bash's verbose lines, byte-for-byte — parity for the dispatch, keyword
+    // and PATH classes.
+    let (out, err, code) = run("command -V echo");
+    assert_eq!(
+        (out.as_str(), code),
+        ("echo is a shell builtin\n", 0),
+        "stderr={err}"
+    );
+    let (out, err, code) = run("command -V if");
+    assert_eq!(
+        (out.as_str(), code),
+        ("if is a shell keyword\n", 0),
+        "stderr={err}"
+    );
+    let (exe, _scratch) = make_external("vpathV", "cmd_v_xyz", "#!/bin/sh\necho X\n");
+    let dir = exe.parent().unwrap().to_str().unwrap();
+    let (out, err, code) = run_with_path(&path_with(dir), "command -V cmd_v_xyz");
+    assert_eq!(
+        (out.as_str(), code),
+        (format!("cmd_v_xyz is {}\n", exe.display()).as_str(), 0),
+        "stderr={err}"
+    );
+    // The function line is the accepted divergence: bash adds the body, the
+    // single line is all fdshell prints (no body printer exists anywhere).
+    let (out, err, code) = run("f(){ :; }; command -V f");
+    assert_eq!(
+        (out.as_str(), code),
+        ("f is a shell function\n", 0),
+        "stderr={err}"
+    );
+}
+
+#[test]
+fn command_v_option_reports_not_found_in_the_house_family() {
+    // bash prints `command: NAME: not found` (its `line N:` field is the
+    // script-runner prefix, kept out of house reports); the rc matches.
+    let (out, err, code) = run("command -V definitely_not_a_cmd_xyz");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        ("", "command: definitely_not_a_cmd_xyz: not found\n", 1)
+    );
+    // One line per name, status by the any-found rule.
+    let (out, err, code) = run("command -V nosuch1 nosuch2");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        (
+            "",
+            "command: nosuch1: not found\ncommand: nosuch2: not found\n",
+            1
+        ),
+        "stderr={err}"
+    );
+    let (out, err, code) = run("command -V echo nosuch");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        (
+            "echo is a shell builtin\n",
+            "command: nosuch: not found\n",
+            0
+        )
+    );
+}
+
+#[test]
+fn the_option_word_is_judged_on_the_word_text() {
+    // Quoted spellings: the word text is the option, and bash parses options
+    // post-quote-removal — parity.
+    let (out, err, code) = run("command \"-v\" echo");
+    assert_eq!((out.as_str(), code), ("echo\n", 0), "stderr={err}");
+    let (out, err, code) = run("command '-V' echo");
+    assert_eq!(
+        (out.as_str(), code),
+        ("echo is a shell builtin\n", 0),
+        "stderr={err}"
+    );
+    // An expansion never reaches the parse layer, so the word is the command
+    // name here (the divergence documented in README; bash answers `echo`
+    // rc 0).
+    let (_out, err, code) = run("v=-v; command $v echo");
+    assert_eq!(code, 1);
+    assert!(err.contains("\"-v\" not found"), "stderr={err}");
+    // An option word in any later position is a name: `echo -v` runs, and
+    // echo prints the word (bash parity).
+    let (out, err, code) = run("command echo -v");
+    assert_eq!((out.as_str(), code), ("-v\n", 0), "stderr={err}");
+}
+
+#[test]
+fn command_v_option_keeps_the_prefix_surfaces() {
+    // `NAME=value` scopes to the command (POSIX 2.9.1) — parity.
+    let (out, err, code) = run("VAR=x command -v echo");
+    assert_eq!((out.as_str(), code), ("echo\n", 0), "stderr={err}");
+    // `builtin command -v` answers the same way — parity — and `builtin
+    // command NAME` now runs the name through the builtins table (`hi` is
+    // bash's answer, measured; the flip is this task's).
+    let (out, err, code) = run("builtin command -v echo");
+    assert_eq!((out.as_str(), code), ("echo\n", 0), "stderr={err}");
+    let (out, err, code) = run("builtin command echo hi");
+    assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err}");
+    // Joining the dispatch table flips `type command` to bash's answer.
+    let (out, err, code) = run("type command");
+    assert_eq!(
+        (out.as_str(), code),
+        ("command is a shell builtin\n", 0),
+        "stderr={err}"
+    );
+}
+
+#[test]
+fn command_v_option_through_the_launch_path() {
+    // Redirections keep working (bash writes the file — parity).
+    let (exe, scratch) = make_external("vredir", "x", "#!/bin/sh\necho X\n");
+    let _ = exe;
+    let path = scratch.join("f");
+    let (out, err, code) = run(&format!("command -v echo >{}", path.display()));
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
+    assert_eq!(std::fs::read(&path).unwrap(), b"echo\n");
+    // Pipelines too: the answer is one line, rc 0.
+    let (out, err, code) = run("command -v echo | cat");
+    assert_eq!((out.as_str(), code), ("echo\n", 0), "stderr={err}");
+}
+
+#[test]
+fn command_v_option_does_not_answer_aliases() {
+    // bash -c: no output rc 1 — parity. Interactive bash answers
+    // `alias ll='echo'` (pty-measured); fdshell's chain has no alias arm —
+    // the divergence README's option line owns, with the alias-expansion
+    // rule ([Aliases](README.md#aliases)) pointing here.
+    let (out, err, code) = run("alias ll=echo; command -v ll");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+}
