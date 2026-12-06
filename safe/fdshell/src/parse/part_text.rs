@@ -28,7 +28,7 @@ pub(crate) fn part_text(
     // at or past the slice's end are outside its text and must be appended.
     // Below that (extension mode, and the no-operator case) they are inline.
     let regions = claimed_regions(text, tokens);
-    if regions.first().is_none_or(|&(s, _)| s < end) {
+    if regions.first().is_none_or(|&(s, _)| !(s..end).is_empty()) {
         return owned_span(text, tokens);
     }
     let bodies = claimed_bodies(text, tokens);
