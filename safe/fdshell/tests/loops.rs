@@ -3025,3 +3025,49 @@ fn the_default_for_list_is_quoted_dollar_at() {
         assert_eq!((out.as_str(), code), (want, 0), "{script}: stderr={err}");
     }
 }
+
+/// The **name slot** of a word-form `for` is judged by `crate::ident`'s plain
+/// rule, before the loop runs. Accepted (both shells run the body): `xy`, `x_1`,
+/// `_x`, and a reserved word that lands in the slot (`if` — it is an identifier).
+/// Reported, each measured on bash 5.3.20: the quoted spellings (the message names
+/// the word **as written**, quotes and all), the escape fold, the leading digit,
+/// the empty name and an expansion. bash prints its identifier line and runs the
+/// rest of the input; fdshell's parse layer reports and stops — the repo-wide
+/// parse-error convention (bash rc 2, house rc 1), pinned here as measured.
+#[test]
+fn the_for_variable_name_is_judged_before_the_loop_runs() {
+    for script in [
+        "for xy in a; do echo x; done; echo after",
+        "for x_1 in a; do echo x; done; echo after",
+        "for _x in a; do echo x; done; echo after",
+        "for if in a; do echo x; done; echo after",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("x\nafter\n", 0), "{script}: {err}");
+    }
+    for (script, word) in [
+        (r#"for "xy" in a; do echo x; done; echo after"#, "\"xy\""),
+        (r#"for 'xy' in a; do echo x; done; echo after"#, "'xy'"),
+        (r#"for x\y in a; do echo x; done; echo after"#, r"x\y"),
+        ("for 1abc in a; do echo x; done; echo after", "1abc"),
+        (r#"for "" in a; do echo x; done; echo after"#, r#""""#),
+        ("for $v in a; do echo x; done; echo after", "$v"),
+        ("for x-y in a; do echo x; done; echo after", "x-y"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: {err}");
+        assert!(
+            err.contains(&format!("'{word}' is not a valid identifier"))
+                && err.contains("parse error"),
+            "{script}: {err}"
+        );
+    }
+    // The slot's two exemptions, each owned by its own rule: the fd-array spelling
+    // (README, "File descriptor variables") — bash reports `%x` and runs the rest —
+    // and the operator-word family, where fdshell's tokenizer keeps the word where
+    // bash's refuses the line (rc 2, nothing runs).
+    let (out, err, code) = run("for %x in a; do echo x; done; echo after");
+    assert_eq!((out.as_str(), code), ("x\nafter\n", 0), "{err}");
+    let (out, err, code) = run("for & do echo x; done; echo after");
+    assert_eq!((out.as_str(), code), ("after\n", 0), "{err}");
+}

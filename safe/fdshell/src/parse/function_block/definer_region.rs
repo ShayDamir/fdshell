@@ -24,7 +24,7 @@ pub(crate) fn definer_with_region<'a>(tokens: &'a [Token], line: &[u8]) -> Optio
 /// `function name [(]` pair, word 0 of the POSIX `name( )` pair — the two pairs
 /// `parse::function_block` accepts, brace token included. `None` = the statement
 /// does not match the production.
-fn name_slot<'a>(tokens: &'a [Token], line: &[u8]) -> Option<&'a Token> {
+pub(super) fn name_slot<'a>(tokens: &'a [Token], line: &[u8]) -> Option<&'a Token> {
     let brace = tokens.iter().any(|tok| keyword_word(tok, line, b"{"));
     let (first, second) = (tokens.first()?, tokens.get(1)?);
     if keyword_word(first, line, b"function") {

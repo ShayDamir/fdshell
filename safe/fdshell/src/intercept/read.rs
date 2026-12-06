@@ -30,7 +30,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use assign::assign_line;
-use collect::collect_targets;
+use collect::{collect_targets, first_rejected, report_rejected};
 use flags::SourceFd;
 use flags::parse_flags;
 use flags::source_is_tty;
@@ -49,6 +49,10 @@ pub(crate) fn run_read(
 
     let flags = parse_flags(&cmdline.args)?;
     let targets = collect_targets(&cmdline.args)?;
+    // The name rule (task #166): bash processes the names in order, prints one
+    // line for the first rejected one, and stops assigning there.
+    let rejected_at = first_rejected(&targets);
+    let assignable = rejected_at.unwrap_or(targets.len());
 
     let prompt_text = match flags.prompt_word {
         Some(index) => prompt_operand(index, cmdline, cell)?,
@@ -93,16 +97,22 @@ pub(crate) fn run_read(
     // its REPLY target at EOF, so the no-name path falls through.
     let leaves_untouched = matches!(end, LineEnd::Timeout) || !targets.is_empty();
     if failed && nothing_read && leaves_untouched {
+        report_rejected(&targets, cell)?;
         let mut state = cell.borrow_mut().change_context(CmdError::Read)?;
         state.set_last_exit(1);
         return Ok(true);
     }
 
     let origin = flags.source.origin();
-    assign_line(&targets, &data, text, &origin, cell)?;
+    assign_line(&targets, &data, text, &origin, cell, assignable)?;
+    report_rejected(&targets, cell)?;
 
     let mut state = cell.borrow_mut().change_context(CmdError::Read)?;
-    state.set_last_exit(if failed { 1 } else { 0 });
+    state.set_last_exit(if failed || rejected_at.is_some() {
+        1
+    } else {
+        0
+    });
     Ok(true)
 }
 

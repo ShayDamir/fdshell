@@ -493,3 +493,43 @@ fn a_prefix_of_plain_or_quoted_words_stays_a_definition() {
         );
     }
 }
+
+/// The definer-name rule is **wider** than the identifier rule, measured on bash
+/// 5.3.20: `x-y()`, `1abc()`, `x*y()`, `f[g]()`, `f/g()`, `.fg()`, `..()`, a
+/// backtick name and non-ASCII all define. What bash reports is a name carrying
+/// an expansion — `a$b()`, `$F()`, `function $F` — and the byte-level scan keeps
+/// claiming those words (the pin above), so the report is this rule's. The
+/// region-carrying rows belong to task #368's variant, and so does the empty name.
+#[test]
+fn the_definer_rule_reports_only_the_expansion_byte() {
+    for text in [
+        &b"x-y() { :; }"[..],
+        &b"1abc() { :; }"[..],
+        &b"x*y() { :; }"[..],
+        &b"f[g]() { :; }"[..],
+        &b"f/g() { :; }"[..],
+        &b".fg() { :; }"[..],
+        &b"\xC3\xA9x() { :; }"[..],
+        &b"f`b`() { :; }"[..],
+        &b"function x-y { :; }"[..],
+    ] {
+        assert!(
+            matches!(parse(text), crate::parse::ParsedLine::Function(_)),
+            "{text:?} defines a function"
+        );
+    }
+    for text in [
+        &b"a$b() { :; }"[..],
+        &b"$F() { :; }"[..],
+        &b"function a$b { :; }"[..],
+        &b"function $F { :; }"[..],
+    ] {
+        assert!(
+            matches!(
+                try_parse(text).map(|_| ()).unwrap_err().current_context(),
+                ParseError::DefinerNameNotAnIdentifier { .. }
+            ),
+            "{text:?} is not the definer-name report"
+        );
+    }
+}

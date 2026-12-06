@@ -1258,6 +1258,25 @@ fn test_collect_targets_dollar_var_allowed() {
     assert_eq!(targets, vec![c"$FOO".into()]);
 }
 
+/// The rule answers the FIRST name it rejects, in order, and it judges the name
+/// the write would use: a `$name` target is judged on its stripped remainder (the
+/// pin above), a bare `$` strips to the empty name and is the error. Both orders
+/// are measured on bash 5.3.20 — `read v x-y` assigns `v` then reports, `read x-y
+/// v` reports and assigns nothing — so the position is where assignment stops.
+#[test]
+fn the_first_rejected_target_is_the_one_bash_reports() {
+    let cases = [
+        (vec![c"v".into(), c"x-y".into()], Some(1)),
+        (vec![c"x-y".into(), c"v".into()], Some(0)),
+        (vec![c"v".into(), c"x_1".into()], None),
+        (vec![c"$FOO".into()], None),
+        (vec![c"$".into()], Some(0)),
+    ];
+    for (targets, want) in cases {
+        assert_eq!(first_rejected(&targets), want, "{targets:?}");
+    }
+}
+
 // run_read integration tests
 
 fn make_read_u_cmdline(args: &[ShortCStr], fd: i32) -> CommandLine {

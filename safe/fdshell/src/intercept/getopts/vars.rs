@@ -21,6 +21,7 @@ use sys::ImportedStr;
 use sys::ShortCStr;
 
 use crate::error::cmd::CmdError;
+use crate::ident;
 use crate::state::ShellState;
 
 use super::diagnostic;
@@ -80,22 +81,10 @@ pub(crate) fn report_name(
 /// `getopts "ab:c" "v"` is fine and `getopts "ab:c" "$n"` with `n=1abc` is the error.
 /// Accepted: `v`, `_v`, `v1`, `a_1`, `z9`, `Z_`. Rejected: `1abc`, `v.x`, `a-b`, `%x`,
 /// `-x`, `n=1`, and the empty operand. The rule sits with the write, not with the usage
-/// check, because a rejected name stops only the write.
+/// check, because a rejected name stops only the write; the rule itself is [`ident`]'s,
+/// and this is its `getopts` caller.
 pub(crate) fn is_valid_name(name: &ShortCStr) -> bool {
-    let Some(first) = name.get_byte(0) else {
-        return false;
-    };
-    if !matches!(first, b'a'..=b'z' | b'A'..=b'Z' | b'_') {
-        return false;
-    }
-    let mut offset = 1;
-    while let Some(byte) = name.get_byte(offset) {
-        if !matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'_') {
-            return false;
-        }
-        offset += 1;
-    }
-    true
+    ident::is_valid_identifier(name.as_bytes().unwrap_or(&[]))
 }
 
 /// Write the caller's `name`: the one byte this call reports, through the ordinary

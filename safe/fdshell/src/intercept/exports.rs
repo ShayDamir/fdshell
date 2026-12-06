@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C envvars -- -E 'binary(envvars)'
+
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
@@ -14,8 +16,10 @@ pub(crate) fn run_export(
     super::validation::validate_intercept(line, "export", cmdline)?;
 
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    crate::exports::handle_export(&cmdline.args, text, &mut state)
+    let rejected = crate::exports::handle_export(&cmdline.args, text, &mut state)
         .change_context(CmdError::ExportName)?;
-    state.set_last_exit(0);
+    // bash answers 1 for a call whose operand it rejected, and 0 otherwise
+    // (task #166); the script keeps running either way.
+    state.set_last_exit(if rejected { 1 } else { 0 });
     Ok(true)
 }

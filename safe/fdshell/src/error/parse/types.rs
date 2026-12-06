@@ -60,6 +60,9 @@ pub(crate) enum ParseError {
     /// '{word}' is not a valid function name (a command substitution is not
     /// part of a definer word)
     FunctionNameWithSubstitution { word: sys::ShortCStr },
+    /// '{word}' is not a valid identifier (a definer name cannot carry an
+    /// expansion)
+    DefinerNameNotAnIdentifier { word: sys::ShortCStr },
     /// '{word}' cannot be written between the function definer and its '{{'
     /// (a redirection belongs after the closing brace)
     FunctionRedirectBeforeBrace { word: sys::ShortCStr },
@@ -105,6 +108,9 @@ pub(crate) enum ParseError {
     ExpectedIn,
     /// expected variable name
     ExpectedVariableName,
+    /// '{word}' is not a valid identifier (a for-variable name is letters, digits
+    /// and underscore, not starting with a digit)
+    ForNameNotAnIdentifier { word: sys::ShortCStr },
     /// expected word list
     ExpectedWordList,
     /// malformed case block

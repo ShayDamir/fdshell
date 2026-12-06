@@ -28,6 +28,7 @@ use error_stack::Report;
 use sys::ShortCStr;
 
 use crate::error::cmd::CmdError;
+use crate::ident;
 use crate::state::ShellState;
 
 use super::optstring::Optstring;
@@ -102,14 +103,11 @@ fn build(prog: &ShortCStr, label: &'static CStr, ch: u8) -> Option<ShortCStr> {
 }
 
 /// `<prog>: getopts: \`<name>': not a valid identifier` — bash's line carries a
-/// `line N:` field before `getopts:`, dropped here (this file's header).
+/// `line N:` field before `getopts:`, dropped here (this file's header). The
+/// message builder and the writer are [`ident`]'s, shared with the other name
+/// surfaces (task #166); this is `getopts`'s caller.
 pub(crate) fn invalid_identifier(prog: &ShortCStr, name: &ShortCStr) -> ShortCStr {
-    ShortCStr::concat(&[
-        prog,
-        &ShortCStr::from(c": getopts: `"),
-        name,
-        &ShortCStr::from(c"': not a valid identifier\n"),
-    ])
+    ident::diagnostic(prog, c"getopts", name)
 }
 
 /// The usage line, verbatim as bash prints it: no shell prefix, no `line N:`.
@@ -119,7 +117,7 @@ pub(crate) fn usage() -> ShortCStr {
 
 /// Write one message to stderr, best-effort.
 pub(crate) fn print(message: &ShortCStr) {
-    let _ = sys::ERR.write_all(message.as_bytes().unwrap_or(&[]));
+    ident::print(message);
 }
 
 #[cfg(test)]

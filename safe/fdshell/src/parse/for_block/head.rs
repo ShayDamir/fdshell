@@ -7,16 +7,18 @@
 //! terminator **or** — task #521, only for this wordless clause — the clause
 //! keyword `do`, POSIX's empty `newline_list`, which bash accepts (and the
 //! caller's [`crate::parse::semi::Term::SemiOrEmpty`] is the same fact). The
-//! head is the whole `for [name [in]]` prefix, and its three errors are the
-//! parse contract of that prefix (`ExpectedFor`, `ExpectedVariableName`,
-//! `ExpectedIn`, STYLE.md §4 — `ExpectedIn` is now the error of a word sitting
-//! where the optional `in` would be); the word list, the body and the closer
-//! walk stay with [`super::tokens_to_for`], the only caller.
+//! head is the whole `for [name [in]]` prefix, and its errors are the parse
+//! contract of that prefix (`ExpectedFor`, `ExpectedVariableName`, `ExpectedIn`,
+//! `ForNameNotAnIdentifier` — STYLE.md §4; `ExpectedIn` is now the error of a
+//! word sitting where the optional `in` would be); the word list, the body and
+//! the closer walk stay with [`super::tokens_to_for`], the only caller.
 
 use crate::error::parse::ParseError;
+use crate::ident;
 use crate::parse::Token;
-use crate::parse::word_quoted::keyword_word;
-use error_stack::{Report, ensure};
+use crate::parse::word_quoted::{keyword_word, slot_rejects};
+use builtins::error::Suggestion;
+use error_stack::{Report, ResultExt, ensure};
 use sys::ShortCStr;
 
 /// The slot behind the name of a wordless `for` clause: the span-gated `;` of
@@ -27,6 +29,41 @@ use sys::ShortCStr;
 /// `ExpectedIn`.
 fn closes_the_wordless_clause(tok: &Token, line: &[u8]) -> bool {
     tok.span_word(b";") || keyword_word(tok, line, b"do")
+}
+
+/// The name slot's rule (task #166): bash judges the word **as written** — its raw
+/// span — so `for "xy"`, `for x\y`, `for x-y`, `for 1abc` and the empty name are
+/// its `` `x-y': not a valid identifier `` rows, while `xy`, `x_1`, `_x` and the
+/// reserved words that land in the slot (`if`, `in`, `done`) are plain identifiers
+/// and pass. A `%`-prefixed name is fdshell's fd-array spelling and keeps its own
+/// rule (README, "File descriptor variables"), so `for %x in %arr` still runs.
+fn check_name_slot(tok: &Token, line: &[u8], name: &ShortCStr) -> Result<(), Report<ParseError>> {
+    if name.starts_with(b"%") {
+        return Ok(());
+    }
+    // A control operator sitting in the name slot is the tokenizer-shape family
+    // (`for & do …`), whose pinned answer is to keep the word and run; the name
+    // rule judges words that are words.
+    let owns_nothing = |_w: &[u8]| false;
+    if slot_rejects(tok, line, &owns_nothing) {
+        return Ok(());
+    }
+    let written = written_as_it_stands(tok, line)?;
+    if ident::is_valid_identifier(written.as_bytes().unwrap_or(&[])) {
+        return Ok(());
+    }
+    let report = Report::new(ParseError::ForNameNotAnIdentifier { word: written });
+    Err(report.attach_opaque(Suggestion(
+        "spell the loop variable with letters, digits and underscore, not starting with a digit",
+    )))
+}
+
+/// The word **as written**: the token's raw span, which is what bash puts in its
+/// report (`"xy"` with its quotes, `x\y` with its backslash).
+fn written_as_it_stands(tok: &Token, line: &[u8]) -> Result<ShortCStr, Report<ParseError>> {
+    let Token { start, end, .. } = tok;
+    let span = line.get(*start..*end).ok_or(ParseError::Never)?;
+    ShortCStr::from_vec(span.to_vec()).change_context(ParseError::Never)
 }
 
 /// The `for` head: check the `for` keyword, take the variable name, and find
@@ -48,11 +85,9 @@ pub(super) fn head(
             .is_some_and(|Token { word: t, .. }| t.eq_bytes(b"for")),
         ParseError::ExpectedFor
     );
-    let var = tokens
-        .get(1)
-        .ok_or(ParseError::ExpectedVariableName)?
-        .word
-        .clone();
+    let slot = tokens.get(1).ok_or(ParseError::ExpectedVariableName)?;
+    let var = slot.word.clone();
+    check_name_slot(slot, line, &var)?;
     let Some(in_pos) = tokens
         .iter()
         .skip(2)

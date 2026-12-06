@@ -852,3 +852,77 @@ fn a_nested_shell_adds_one_and_a_command_substitution_does_not() {
     assert!(out.contains("sub=[6]"), "unchanged for the fork: {out:?}");
     assert!(out.contains("nested=[7]"), "the child's own seed: {out:?}");
 }
+
+/// The name rule of `export`, measured on bash 5.3.20. A rejected operand prints
+/// bash's line and moves the call's status, the operand is not written, and the
+/// script **keeps running**; every valid operand still gets its write, in order
+/// (`zz=1; export zz x-y` and `export x-y zz` both ship `zz`). A `NAME=value`
+/// operand is judged on its **name** part and named **whole**. The message carries
+/// `$0` as given (`sh` under `-c`) and no `line N:` field — the shape
+/// `intercept/getopts/diagnostic.rs` states — and a non-ASCII name is echoed
+/// **verbatim**. The two exemptions are this builtin's own facts, untouched: the
+/// option words (task #578) and the `%` fd namespace (README, "File descriptor
+/// variables"). One row still diverges for a reason that is not this rule: bash
+/// names the **expanded** operand, while fdshell hands its builtins the word as
+/// written, so `export "$n"` prints `$n` here where bash prints `x-y`.
+#[test]
+fn a_rejected_export_name_prints_bashs_line_and_moves_the_status() {
+    let dir = scratch("ident");
+    let (out, err, code) = run(&dir, &[], "export x-y; echo rc=$? after");
+    assert_eq!(err, "sh: export: `x-y': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1 after\n", 0), "bash: same");
+
+    let (out, err, code) = run(&dir, &[], "export x-y a-b; echo rc=$?");
+    assert_eq!(
+        err,
+        "sh: export: `x-y': not a valid identifier\n\
+         sh: export: `a-b': not a valid identifier\n"
+    );
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "bash: same");
+
+    // The valid operand keeps its write in both orders; the status is the call's.
+    for script in [
+        "zz=1; export zz x-y; echo rc=$?; env_print",
+        "zz=1; export x-y zz; echo rc=$?; env_print",
+    ] {
+        let (out, err, code) = run(&dir, &[], script);
+        assert_eq!(err, "sh: export: `x-y': not a valid identifier\n");
+        assert_eq!(child_row(&out, "zz").as_deref(), Some("zz=1"), "{script}");
+        assert_eq!(
+            code, 0,
+            "bash: same (the status of the last command): {script}"
+        );
+        assert!(out.lines().any(|line| line == "rc=1"), "{out:?}");
+    }
+
+    // Judged on the name part, named whole.
+    let (out, err, code) = run(&dir, &[], "export x-y=1; echo rc=$?");
+    assert_eq!(err, "sh: export: `x-y=1': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "bash: same");
+
+    // Accepted: the operand expands to a plain identifier.
+    let (out, err, code) = run(&dir, &[], "export \"v\"; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=0\n", 0), "{err}");
+
+    let (out, err, code) = run(&dir, &[], "n=x-y; export \"$n\"; echo rc=$?");
+    assert_eq!(err, "sh: export: `$n': not a valid identifier\n");
+    assert_eq!(
+        (out.as_str(), code),
+        ("rc=1\n", 0),
+        "bash: same, naming x-y"
+    );
+
+    // The name is echoed from its bytes.
+    let (out, err, code) = run(&dir, &[], "export éx; echo rc=$?");
+    assert_eq!(err, "sh: export: `éx': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "bash: same");
+
+    // The exemptions, and the name the store answers alone (task #652).
+    let (out, err, code) = run(&dir, &[], "export -p x-y; echo rc=$?");
+    assert_eq!(err, "sh: export: `x-y': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "bash: same");
+    let (out, err, code) = run(&dir, &[], "x=1; export %fd; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=0\n", 0), "{err}");
+    let (out, err, code) = run(&dir, &[], "export PIPESTATUS; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=0\n", 0), "{err}");
+}

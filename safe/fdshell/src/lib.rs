@@ -34,6 +34,7 @@ mod fd_read;
 mod function_call;
 mod glob;
 mod history;
+mod ident;
 mod init;
 mod intercept;
 mod interrupt;

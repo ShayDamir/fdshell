@@ -15,12 +15,18 @@ use super::words::split_fields;
 /// (task #604) — and it is this call that guarantees `split_fields` its
 /// `num_targets >= 1`; the empty-line bail (EOF/timeout, per kind) is the
 /// caller's.
+///
+/// `assignable` is how many of the collected names the write may touch: bash
+/// assigns **in order and stops at the first name it rejects** (`read v x-y`
+/// assigns `v`, `read x-y v` assigns nothing), while the split itself is done for
+/// the whole list — the rule `collect.rs` owns.
 pub(crate) fn assign_line(
     targets: &[ShortCStr],
     data: &[u8],
     text: &ScriptText,
     origin: &Origin,
     cell: &ForkCell<ShellState>,
+    assignable: usize,
 ) -> Result<(), Report<CmdError>> {
     let mut state = cell.borrow_mut().change_context(CmdError::Read)?;
     if targets.is_empty() {
@@ -32,7 +38,7 @@ pub(crate) fn assign_line(
     } else {
         let ifs = state.ifs.as_bytes().change_context(CmdError::Read)?;
         let fields = split_fields(data, targets.len(), ifs);
-        for (i, name) in targets.iter().enumerate() {
+        for (i, name) in targets.iter().enumerate().take(assignable) {
             let field = fields.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
             let var_name = name.strip_prefix(b"$").unwrap_or_else(|| name.clone());
             let s = ShortCStr::from_vec(field.to_vec()).change_context(CmdError::Read)?;

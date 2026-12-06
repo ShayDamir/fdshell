@@ -22,6 +22,15 @@ pub(super) fn dispatch_keyword(
 ) -> Result<Option<ParsedLine>, Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
     if function_block::is_function_def(raw, line) {
+        // A name slot carrying an expansion is bash's `` `a$b': not a valid
+        // identifier `` at parse time (task #166): the byte scan claims the word,
+        // the definer rule refuses it, and nothing runs.
+        if let Some(word) = function_block::invalid_name(raw, line) {
+            let report = Report::new(ParseError::DefinerNameNotAnIdentifier { word });
+            return Err(report.attach_opaque(Suggestion(
+                "spell the definer name without a `$`, e.g. f() { … }",
+            )));
+        }
         // POSIX #2.9 puts the `{` right behind the definer words, so a
         // redirection written in between is bash's syntax error at rc 2 and a
         // report here (task #433). The gate runs **before** the builder, so on

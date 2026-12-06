@@ -1254,3 +1254,46 @@ fn internal_newline_splits_under_the_default_ifs() {
     );
     assert_eq!(stdout(&out), "[a][b][c d] rc=1\n", "script={script}");
 }
+
+/// The target-name rule (task #166), measured on bash 5.3.20: a rejected target
+/// prints the line, the call answers 1, and **assignment stops there** — the order
+/// is the whole fact: `read v x-y` fills `v` and reports, `read x-y v` reports and
+/// fills nothing. One line names the first rejected target (`read x-y a-b`), where
+/// `export` prints one per operand. The accepted row is the plain identifier rule;
+/// the `$name` strip and the `%` fd spelling keep their own rules, pinned in
+/// `intercept/read/tests.rs`.
+#[test]
+fn a_rejected_target_prints_the_line_and_stops_the_assignments() {
+    let dir = Scratch::new();
+    for (script, want) in [
+        (
+            r#"printf 'hi\n' > in; exec < in; read v x-y; printf "[%s] rc=%s\n" "$v" "$?""#,
+            "[hi] rc=1\n",
+        ),
+        (
+            r#"printf 'hi\n' > in; exec < in; read x-y v; printf "[%s] rc=%s\n" "$v" "$?""#,
+            "[] rc=1\n",
+        ),
+        (
+            r#"printf 'hi\n' > in; exec < in; read x-y a-b; printf "[%s][%s] rc=%s\n" "$v" "$REPLY" "$?""#,
+            "[][] rc=1\n",
+        ),
+        (
+            r#"printf 'hi\n' > in; exec < in; read v; printf "[%s] rc=%s\n" "$v" "$?""#,
+            "[hi] rc=0\n",
+        ),
+    ] {
+        let out = run(&dir, script);
+        assert_eq!(stdout(&out), want, "script={script}");
+        if want.contains("rc=1") {
+            assert_eq!(
+                stderr(&out),
+                "sh: read: `x-y': not a valid identifier\n",
+                "bash: the same line with its `line 1:` field; script={script}"
+            );
+        } else {
+            assert_eq!(stderr(&out), "", "script={script}");
+        }
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}

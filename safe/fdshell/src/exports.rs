@@ -1,87 +1,85 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus)'
+// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -C --test -C envvars -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus) | binary(envvars)'
+
+//! `export`: the operand rule, and the store the accepted operands write
+//! ([`store`]).
+
+mod store;
 
 use crate::error::exports::ExportError;
+use crate::ident;
 use crate::state::ShellState;
 use crate::state::shell_arrays::pipestatus;
 use error_stack::{Report, ResultExt};
 
+use sys::ScriptText;
 use sys::ShortCStr;
-use sys::{ImportedStr, Origin, ScriptText, Trace};
 
+/// Handle one `export` call. With no operands it lists; otherwise it applies each
+/// operand in order and answers **"a name was rejected"**, which is what the call's
+/// status reports: bash prints one line per rejected operand, still applies the
+/// valid operands, and answers 1 for the call while the script keeps running
+/// (measured `export x-y a-b`, `zz=1; export zz x-y`, `zz=1; export x-y zz`).
 pub fn handle_export(
     args: &[ShortCStr],
     text: &ScriptText,
     state: &mut ShellState,
-) -> Result<(), Report<ExportError>> {
-    match args.first() {
-        None => {
-            state.list_exports()?;
-            Ok(())
-        }
-        Some(arg) => {
-            // bash's `export PIPESTATUS` reports nothing and puts no row in a child
-            // environment, and so does the assignment form (measured, task #652): the
-            // name is answered by the store, and the store keeps nothing for it.
-            if pipestatus::claims(arg)
-                || arg
-                    .split_once_byte(b'=')
-                    .is_some_and(|(name, _)| pipestatus::claims(&name))
-            {
-                return Ok(());
-            }
-            if let Some((name, value)) = arg.split_once_byte(b'=') {
-                state
-                    .set_export(name, value, text)
-                    .change_context(ExportError::NulByte)?;
-            } else {
-                state.mark_exported(arg);
-            }
-            Ok(())
-        }
+) -> Result<bool, Report<ExportError>> {
+    if args.is_empty() {
+        state.list_exports()?;
+        return Ok(false);
     }
+    let mut rejected = false;
+    for arg in args {
+        rejected |= apply_operand(arg, text, state)?;
+    }
+    Ok(rejected)
 }
 
-impl ShellState {
-    fn list_exports(&self) -> Result<(), Report<ExportError>> {
-        for (k, v) in &self.exports {
-            let line =
-                ShortCStr::concat(&[&c"export ".into(), k, &c"=".into(), &v.value, &c"\n".into()]);
-            sys::OUT.write_str(&line).change_context(ExportError::Io)?;
-        }
-        Ok(())
+/// One operand. The identifier rule runs on the operand **as expanded** —
+/// `export "v"` is fine, `export "$n"` with `n=x-y` is the error — and it judges
+/// the **name** part of a `NAME=value` word while the message names the **whole**
+/// word (measured `export x-y=1`). The answer is "this operand was rejected", so
+/// the write is skipped and the call's status moves; every other operand still
+/// gets its write, in order.
+fn apply_operand(
+    arg: &ShortCStr,
+    text: &ScriptText,
+    state: &mut ShellState,
+) -> Result<bool, Report<ExportError>> {
+    let assignment = arg.split_once_byte(b'=');
+    let name = assignment
+        .as_ref()
+        .map(|(name, _)| name.clone())
+        .unwrap_or_else(|| arg.clone());
+    // bash's `export PIPESTATUS` reports nothing and puts no row in a child
+    // environment, and so does the assignment form (measured, task #652): the
+    // name is answered by the store, and the store keeps nothing for it.
+    if pipestatus::claims(&name) {
+        return Ok(false);
     }
-
-    fn set_export(
-        &mut self,
-        name: ShortCStr,
-        value: ShortCStr,
-        text: &ScriptText,
-    ) -> Result<(), Report<ExportError>> {
-        let trace = Trace::at(text.start, text.origin.clone());
-        let v = ImportedStr::new(value, trace);
-        self.exports.insert(name.clone(), v.clone());
-        self.set_var(name, v);
-        Ok(())
+    let bytes = name.as_bytes().unwrap_or(&[]);
+    if !exempt(bytes) && !ident::is_valid_identifier(bytes) {
+        ident::print(&ident::diagnostic(
+            &state.program_name.value,
+            c"export",
+            arg,
+        ));
+        return Ok(true);
     }
-
-    /// Mark a bare `export NAME`: keep the existing traced value if the name is
-    /// already set (shell string first, then inherited environment); otherwise
-    /// export an empty shell value.
-    fn mark_exported(&mut self, arg: &ShortCStr) {
-        if let Some(existing) = self.strings.get(arg) {
-            self.exports.insert(arg.clone(), existing.clone());
-            return;
+    match assignment {
+        Some((name, value)) => {
+            state
+                .set_export(name, value, text)
+                .change_context(ExportError::NulByte)?;
         }
-        if let Some((_, v)) = self.environ.iter().find(|(k, _)| k == arg) {
-            self.exports
-                .insert(arg.clone(), ImportedStr::new(v.clone(), env_trace(arg)));
-            return;
-        }
-        self.exports
-            .insert(arg.clone(), ImportedStr::shell(ShortCStr::new()));
+        None => state.mark_exported(arg),
     }
+    Ok(false)
 }
 
-fn env_trace(name: &ShortCStr) -> Trace {
-    Trace::boundary(Origin::EnvVar(name.clone()))
+/// The operands the name rule leaves alone: fdshell's option words (no option
+/// parsing here — `-p`, `-n` and `--` are names, the divergence task #578 records)
+/// and the `%`-fd namespace (README, "File descriptor variables").
+fn exempt(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"-") || bytes.starts_with(b"%")
 }

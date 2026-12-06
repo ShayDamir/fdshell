@@ -3,10 +3,12 @@
 mod build_def;
 mod definer_prefix;
 mod definer_region;
+mod name;
 
 pub(crate) use build_def::tokens_to_function;
 pub(crate) use definer_prefix::redirect_before_the_brace;
 pub(crate) use definer_region::definer_with_region;
+pub(crate) use name::invalid_name;
 
 use super::Token;
 use super::word_quoted::{gated_word, keyword_word};

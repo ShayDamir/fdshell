@@ -5,6 +5,7 @@
 use super::*;
 use crate::parse::ParsedLine;
 use crate::parse::token::tokenize_statement;
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
 use sys::{Origin, Position, ScriptText};
@@ -719,4 +720,47 @@ fn a_second_do_behind_the_empty_newline_list_is_body_data() {
     assert!(fb.words.is_empty());
     assert!(fb.var.eq_bytes(b"i"));
     assert_eq!(fb.body.data, c"do echo x".into());
+}
+
+/// The name slot judges the word **as written** — bash's message names it with
+/// its quotes and its backslash (measured on bash 5.3.20: `for "xy"`, `for 'xy'`,
+/// `for x\y`, `for x-y`, `for 1abc`, `for ""`, `for x*y`, `for x@`, `for éx` and
+/// `for $v` are each its `` `x-y': not a valid identifier `` row, and the rest of
+/// the line still runs). The accepted set is the plain rule `crate::ident` states;
+/// the two exemptions are this slot's own facts — the fd-array spelling `for %x`
+/// (README, "File descriptor variables") and the operator-word family, the rows
+/// the test above pins.
+#[test]
+fn the_name_slot_judges_the_word_as_written() {
+    for (line, name) in [
+        (b"for xy in a; do :; done".as_slice(), b"xy".as_slice()),
+        (b"for x_1 in a; do :; done", b"x_1"),
+        (b"for _x in a; do :; done", b"_x"),
+        (b"for if in a; do :; done", b"if"),
+        (b"for %x in a; do :; done", b"%x"),
+        (b"for & in a; do :; done", b"&"),
+    ] {
+        assert!(word_for(line).var.eq_bytes(name), "{line:?} names {name:?}");
+    }
+    for (line, word) in [
+        (b"for \"xy\" in a; do :; done".as_slice(), "\"xy\""),
+        (b"for 'xy' in a; do :; done", "'xy'"),
+        (b"for x\\y in a; do :; done", "x\\y"),
+        (b"for x-y in a; do :; done", "x-y"),
+        (b"for 1abc in a; do :; done", "1abc"),
+        (b"for \"\" in a; do :; done", "\"\""),
+        (b"for x*y in a; do :; done", "x*y"),
+        (b"for x@ in a; do :; done", "x@"),
+        (b"for \xC3\xA9x in a; do :; done", "\u{e9}x"),
+        (b"for $v in a; do :; done", "$v"),
+    ] {
+        assert_eq!(
+            parse_err(line),
+            format!(
+                "'{word}' is not a valid identifier (a for-variable name is letters, \
+                 digits and underscore, not starting with a digit)"
+            ),
+            "{line:?}"
+        );
+    }
 }
