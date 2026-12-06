@@ -52,8 +52,12 @@ impl LineReader {
         loop {
             match sys::IN.read(&mut self.chunk) {
                 Ok(read) => return Ok(read),
-                Err(err) if policy::not_mine_yet(err) => continue,
-                Err(err) => return Err(err).change_context(AppError::Read),
+                Err(err) => {
+                    if policy::not_mine_yet(err) {
+                        continue;
+                    }
+                    return Err(err).change_context(AppError::Read);
+                }
             }
         }
     }
