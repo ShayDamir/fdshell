@@ -5,6 +5,14 @@
 //! next call starts from. The scan is a pure function so every measured shape of
 //! the plan §2 is pinned in-process; the driver in [`super`] only resolves the
 //! word list and commits the counters.
+//!
+//! The word boundary — data, `--`, option word — is [`crate::optparse`]'s rule,
+//! shared with the answering builtins (task #694). What stays this file's is the
+//! per-letter layer: `getopts` reports an unknown option and **continues**
+//! (`scan/tests.rs::the_continue_rule_is_bashs_measured_walk`), and it takes
+//! option-arguments.
+
+use crate::optparse;
 
 use sys::ShortCStr;
 
@@ -52,14 +60,15 @@ pub(crate) fn scan(
 ) -> Scan {
     let offset = if cursor == 0 { 1 } else { cursor };
     if cursor == 0 {
-        // End-of-options decisions: a word that is not an option word, the lone
-        // `-` (stays on its own index, bash measures), and the `--` terminator
-        // (consumed: the answer names the word after it).
-        if !word.starts_with(b"-") || word.eq_bytes(b"-") {
-            return Scan::End { index };
-        }
-        if word.eq_bytes(b"--") {
-            return Scan::End { index: index + 1 };
+        // The word boundary is `optparse`'s, said once for every scanner; the
+        // answer it gives each side is what differs here — a data word (and the
+        // lone `-`, which stays on its own index, bash measures) and the `--`
+        // terminator (consumed: the answer names the word after it) both end
+        // option processing, and only an option word has letters to walk.
+        match optparse::word_class(word.as_bytes().unwrap_or(&[])) {
+            optparse::Boundary::Data => return Scan::End { index },
+            optparse::Boundary::Terminator => return Scan::End { index: index + 1 },
+            optparse::Boundary::OptionWord => {}
         }
     }
     let Some(ch) = word.get_byte(offset) else {

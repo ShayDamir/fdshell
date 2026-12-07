@@ -49,6 +49,7 @@ pub mod main_cli;
 mod mask;
 mod nest;
 mod options;
+mod optparse;
 mod paren_scan;
 mod parse;
 mod pipeline;
