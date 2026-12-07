@@ -554,6 +554,88 @@ fn arith_deep_value_errors_keep_identity() {
     ));
 }
 
+// --- nounset (`set -u`) ---
+
+#[test]
+fn arith_nounset_bails_an_unbound_name() {
+    // Under `set -u` an unset name read bails (bash reports it and exits); a
+    // bound name is unaffected.
+    let c = cell();
+    c.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert!(matches!(
+        eval_err(&c, "nope+1").current_context(),
+        ResolveError::UnboundVariable { var } if var.eq_bytes(b"nope")
+    ));
+    set_var(&c, c"x", c"5");
+    assert_eq!(eval(&c, "x+1"), 6);
+}
+
+#[test]
+fn arith_nounset_keeps_an_empty_value_zero() {
+    // An empty value is a value, not unbound: the empty-value stay survives
+    // `set -u` (bash prints 1 at rc 0).
+    let c = cell();
+    set_var(&c, c"x", c"");
+    c.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert_eq!(eval(&c, "x+1"), 1);
+}
+
+#[test]
+fn arith_nounset_allows_pure_assignment() {
+    // A pure assignment does not read its target, so it is exempt from the
+    // nounset bail (bash: `(( q = 5 ))` on an unset name is rc 0, no report;
+    // `q=foo; (( q = 5 ))` is 5).
+    let c = cell();
+    c.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert_eq!(eval(&c, "q = 5"), 5);
+    assert_eq!(var_bytes(&c, c"q"), b"5");
+    set_var(&c, c"q", c"foo");
+    assert_eq!(eval(&c, "q = 7"), 7);
+}
+
+#[test]
+fn arith_nounset_bails_a_compound_target() {
+    // Compound assignments read their target before the RHS, so an unset
+    // target bails under `set -u` (bash names it).
+    let c = cell();
+    c.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert!(matches!(
+        eval_err(&c, "q += 5").current_context(),
+        ResolveError::UnboundVariable { var } if var.eq_bytes(b"q")
+    ));
+}
+
+#[test]
+fn arith_nounset_bails_an_increment_operand() {
+    // `++`/`--` evaluate their operand, so an unset operand bails under
+    // `set -u` (bash: `unsetx: unbound variable`).
+    let c = cell();
+    c.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert!(matches!(
+        eval_err(&c, "q++").current_context(),
+        ResolveError::UnboundVariable { var } if var.eq_bytes(b"q")
+    ));
+    assert!(matches!(
+        eval_err(&c, "++q").current_context(),
+        ResolveError::UnboundVariable { .. }
+    ));
+}
+
+#[test]
+fn arith_nounset_bails_the_inner_name_of_a_chain() {
+    // A variable whose value is re-evaluated as an expression reaches the
+    // inner lookup, and the bail names the inner name — the shared lookup
+    // produces bash's naming for free (measured 2026-12-07: bash reports
+    // `unsetinner`).
+    let c = cell();
+    set_var(&c, c"v2", c"unsetinner");
+    c.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert!(matches!(
+        eval_err(&c, "v2").current_context(),
+        ResolveError::UnboundVariable { var } if var.eq_bytes(b"unsetinner")
+    ));
+}
+
 #[test]
 fn arith_pid() {
     let c = cell();
@@ -667,6 +749,76 @@ fn arith_nested_depth_cap() {
         eval_err(&cell(), &body(101)).current_context(),
         ResolveError::ArithTooDeep
     ));
+}
+
+// One row per eval arm (mutation gate): the shared data-depth cap
+// (`depth.rs`, 1000) must bite *below* the arm. The additive chain is the one
+// construct the parser builds iteratively, so it is what each arm hangs below
+// (rows `(C)`/`q=(C)` keep the arm as the tree root); at the boundary the arm
+// reports `ArithTooDeep`, and one chain level shallower answers with the value
+// — which is what a `depth + 1`→`depth * 1` mutant returns, because it
+// freezes the walk's depth under the row's root arm. The increment arms take
+// only a name (`++(C)` would parse as two unary plus arms), so their chain
+// rides in the variable's value and the boundary sits one level shorter
+// (measured).
+#[test]
+fn arith_depth_cap_bites_below_each_eval_arm() {
+    let chain = |n: usize| {
+        let mut s = String::from("1");
+        for _ in 0..n {
+            s.push_str(" + 0");
+        }
+        s
+    };
+
+    // (arm form with the chain as `C`, boundary chain depth, control chain
+    // depth, value the arm answers below the boundary)
+    let rows: [(&str, usize, usize, i64); 17] = [
+        ("-(C)", 1000, 999, -1),
+        ("+(C)", 1000, 999, 1),
+        ("!(C)", 1000, 999, 0),
+        ("~(C)", 1000, 999, -2),
+        ("++x", 999, 998, 2),
+        ("x++", 999, 998, 1),
+        ("--x", 999, 998, 0),
+        ("x--", 999, 998, 1),
+        ("((C)),0", 1000, 999, 0),
+        ("0,(C)", 1000, 999, 1),
+        ("1&&(C)", 1000, 999, 1),
+        ("0||(C)", 1000, 999, 1),
+        ("0+(C)", 1000, 999, 1),
+        ("(C)?1:2", 1000, 999, 1),
+        ("1?(C):2", 1000, 999, 1),
+        ("0?1:(C)", 1000, 999, 1),
+        ("q=(C)", 1000, 999, 1),
+    ];
+    for (form, boundary, control, value) in rows {
+        // Rows without a `C` take a name operand; their chain rides in the
+        // variable's value (the lookup re-evaluates it).
+        let deep = cell();
+        if !form.contains('C') {
+            deep.borrow_mut()
+                .unwrap()
+                .set_var(nm("x"), ImportedStr::shell(nm(&chain(boundary))));
+        }
+        let body = form.replace("C", &chain(boundary));
+        assert!(
+            matches!(
+                eval_err(&deep, &body).current_context(),
+                ResolveError::ArithTooDeep
+            ),
+            "{body} should hit the cap"
+        );
+        let under = cell();
+        let body = form.replace("C", &chain(control));
+        if !form.contains('C') {
+            under
+                .borrow_mut()
+                .unwrap()
+                .set_var(nm("x"), ImportedStr::shell(nm(&chain(control))));
+        }
+        assert_eq!(eval(&under, &body), value, "{body} is under the cap");
+    }
 }
 
 #[test]

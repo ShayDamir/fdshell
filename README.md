@@ -2001,6 +2001,20 @@ end the run. bash reads the empty digit run as the value `0`: those prints give
 `0`, `0` and `1` at rc 0, and `((0x))`/`let 0x` are silent with status 1 and
 run on. Pin: `safe/fdshell/src/arith/tests.rs::arith_bare_x_is_error`.
 
+Under `set -u` a variable read in arithmetic bails like the parameter
+substitutions do: `set -u; echo $((unsetv+1))` reports
+`unsetv: unbound variable` — the failure is the forked child's, so `echo`
+prints nothing and the run goes on at rc 0, where bash 5.3.20 prints the same
+report and its `-c` exits 127 (the accepted `-c` quirk). The rule covers
+compound-assignment targets, `++`/`--` operands and names reached through a
+value re-evaluated as an expression; a pure assignment does not read its
+target and is exempt (`set -u; (( q = 5 ))` is rc 0, like bash). An empty
+value is a value, not unbound (`v=""; echo $((v+1))` prints `1` at rc 0), and
+bracket subscripts stay fdshell's syntax error (bash resolves them: an unbound
+index reports, an unset element is 0). Pins:
+`safe/fdshell/tests/set_opts.rs::nounset_arith_read_bails` and
+`safe/fdshell/tests/arith.rs::arith_nounset_*`.
+
 `$name`, `$$`, `$!`, `$(…)`, nested `$((…))` and `${…}` regions expand inside
 an expression before it is parsed (bash's model: expand first, then evaluate
 the resulting string) — on every surface at once: `$((…))`, the `((expr))`

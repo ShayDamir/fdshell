@@ -170,6 +170,18 @@ fn nounset_out_of_range_positional_fails() {
     assert!(err.contains("1: unbound variable"), "stderr={err:?}");
 }
 
+#[test]
+fn nounset_arith_read_bails() {
+    // The arithmetic lookup obeys `set -u` too (task #170). The `$((…))`
+    // failure is the forked child's, so `echo` prints nothing and the run
+    // goes on at rc 0; bash 5.3.20 prints the same report and its `-c`
+    // exits 127 (the accepted `-c` quirk, LESSONS).
+    let (out, err, code) = run("set -u; echo $((unsetv+1)); echo after");
+    assert!(err.contains("unsetv: unbound variable"), "stderr={err:?}");
+    assert_eq!(out, "after\n");
+    assert_eq!(code, 0, "out={out:?}");
+}
+
 // --- -f / +f (noglob) ---
 
 #[test]

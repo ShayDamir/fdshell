@@ -56,9 +56,9 @@ fn arith_ternary_branches() {
     assert_eq!(str::from_utf8(&f.stdout).unwrap().trim(), "3");
 }
 
-/// An unset variable in arithmetic is 0 (no error, no word-splitting).
-/// `set -u` does not change it: bash exits 127 with `unsetv: unbound
-/// variable`, fdshell prints `1` at rc 0 (the README divergence, task #170).
+/// An unset variable in arithmetic is 0 when `set -u` is off (no error, no
+/// word-splitting). Under `set -u` the read bails; the nounset pins live in
+/// `set_opts.rs` and the arith nounset tests below (task #170).
 #[test]
 fn arith_unset_variable_is_zero() {
     let output = run("echo $((unsetv+1))");
@@ -68,13 +68,98 @@ fn arith_unset_variable_is_zero() {
         str::from_utf8(&output.stderr).unwrap()
     );
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "1");
-    let output = run("set -u; echo $((unsetv+1))");
+}
+
+/// Under `set -u` an unbound variable read bails on every arithmetic
+/// surface (task #170). The in-shell surfaces — the `((…))` command and
+/// `let` — report and end the run; bash 5.3.20 prints the same report and
+/// its `-c` exits 127 (the accepted `-c` quirk, LESSONS). Compound ops read
+/// their target, and so do `++`/`--` operands.
+#[test]
+fn arith_nounset_bails_unbound_reads_in_shell() {
+    for script in [
+        "set -u; ((unsetv)); echo after",
+        "set -u; let unsetv+1; echo after",
+        "set -u; (( unsetx += 5 )); echo after",
+        "set -u; (( unsetx ++ )); echo after",
+    ] {
+        let output = run(script);
+        let stderr = str::from_utf8(&output.stderr).unwrap();
+        let name = if script.contains("unsetx") {
+            "unsetx"
+        } else {
+            "unsetv"
+        };
+        assert!(
+            stderr.contains(&format!("{name}: unbound variable")),
+            "{script:?} stderr={stderr}"
+        );
+        assert_eq!(output.status.code(), Some(1), "{script:?} stderr={stderr}");
+        assert!(
+            !str::from_utf8(&output.stdout).unwrap().contains("after"),
+            "{script:?}: the run ends, stdout={}",
+            str::from_utf8(&output.stdout).unwrap()
+        );
+    }
+}
+
+/// A pure assignment does not read its target, so it is exempt from the
+/// nounset bail — both surfaces give bash's answer (measured 2026-12-07).
+#[test]
+fn arith_nounset_exempts_pure_assignment() {
+    let output = run("set -u; (( q = 5 )); echo $?; echo after");
     assert!(
         output.status.success(),
         "stderr={}",
         str::from_utf8(&output.stderr).unwrap()
     );
-    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "1");
+    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "0\nafter");
+
+    let output = run("set -u; echo $((q = 5)); echo after");
+    assert!(
+        output.status.success(),
+        "stderr={}",
+        str::from_utf8(&output.stderr).unwrap()
+    );
+    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "5\nafter");
+}
+
+/// A name reached through a variable whose value is re-evaluated as an
+/// expression: the shared lookup bails the *inner* name, as bash does
+/// (measured 2026-12-07). On the `$((…))`-inside-`echo` surface the failure
+/// is the forked child's, so the command prints nothing and the run goes on
+/// at rc 0; bash reports and its `-c` exits 127.
+#[test]
+fn arith_nounset_names_the_inner_name() {
+    let output = run("v2=unsetinner; set -u; echo $((v2)); echo after");
+    assert!(
+        str::from_utf8(&output.stderr)
+            .unwrap()
+            .contains("unsetinner: unbound variable"),
+        "stderr={}",
+        str::from_utf8(&output.stderr).unwrap()
+    );
+    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "after\n");
+    assert_eq!(output.status.code(), Some(0));
+}
+
+/// Array subscripts stay fdshell's syntax error under `set -u` (the lexer
+/// rejects `[`): the report is the syntax error, the forked command prints
+/// nothing and the run goes on at rc 0. bash resolves subscripts and reports
+/// the unbound *index* name (`unsetidx: unbound variable`, exit 127) while an
+/// unset *element* stays 0 — pinned divergence (task #170).
+#[test]
+fn arith_nounset_bracket_subscript_divergence() {
+    let output = run("set -u; a=(10 20); echo $((a[unsetidx]+1)); echo after");
+    assert!(
+        str::from_utf8(&output.stderr)
+            .unwrap()
+            .contains("arithmetic expression has a syntax error"),
+        "stderr={}",
+        str::from_utf8(&output.stderr).unwrap()
+    );
+    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "after\n");
+    assert_eq!(output.status.code(), Some(0));
 }
 
 /// `$((…))` inside a quoted word expands in place, keeping the word whole.

@@ -1,5 +1,7 @@
-//! Variable resolution and write-back for arithmetic evaluation: unset/empty
-//! values are 0, non-empty values are re-evaluated as expressions (bash).
+// mutants: -C --lib -C --test -C arith -C --test -C set_opts -- -E 'test(/^arith::/) | binary(arith) | binary(set_opts)'
+//! Variable resolution and write-back for arithmetic evaluation: unset values
+//! are 0 — unless `set -u` bails the read — and empty values are 0; non-empty
+//! values are re-evaluated as expressions (bash).
 
 use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
@@ -11,8 +13,9 @@ use crate::state::ShellState;
 /// A variable-reference chain longer than this is treated as circular.
 const MAX_DEPTH: u32 = 100;
 
-/// Unset or empty variables are 0; a non-empty value is re-evaluated as an
-/// arithmetic expression (bash semantics), with a circularity cap.
+/// An unset variable is 0, or the nounset bail under `set -u`; an empty value
+/// is 0; a non-empty value is re-evaluated as an arithmetic expression (bash
+/// semantics), with a circularity cap.
 pub(super) fn eval_var(
     name: &ShortCStr,
     cell: &ForkCell<ShellState>,
@@ -20,11 +23,17 @@ pub(super) fn eval_var(
 ) -> Result<i64, Report<ResolveError>> {
     // The borrow must not live across the recursive re-evaluation: the value
     // may itself reference shell state.
-    let value = {
+    let (value, nounset) = {
         let state = crate::substitute::borrow_state(cell)?;
-        state.var_value(name).cloned()
+        (
+            state.var_value(name).cloned(),
+            state.option_on(crate::options::NOUNSET),
+        )
     };
     let Some(value) = value else {
+        if nounset {
+            bail!(ResolveError::UnboundVariable { var: name.clone() });
+        }
         return Ok(0);
     };
     if value.is_empty() {

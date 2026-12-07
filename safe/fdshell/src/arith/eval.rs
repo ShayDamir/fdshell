@@ -1,10 +1,11 @@
+// mutants: -C --lib -C --test -C arith -C --test -C set_opts -- -E 'test(/^arith::/) | binary(arith) | binary(set_opts)'
 //! AST evaluation: wrapping arithmetic, short-circuiting `&&`/`||` and the
 //! ternary, `++`/`--` side effects, the comma operator, and variable
 //! resolution in `var.rs`.
 
 use error_stack::Report;
 
-use super::ast::Ast;
+use super::ast::{AssOp, Ast};
 use super::binop;
 use super::op::Op;
 use super::var;
@@ -71,9 +72,14 @@ fn eval_node(node: &Ast, cell: &ForkCell<ShellState>, depth: u32) -> E {
             }
         }
         Ast::Assign(ass, name, rhs) => {
-            // The LHS value is read before the RHS is evaluated, so an
-            // increment in the RHS sees bash's order (`x+=++x` is 3+4 = 7).
-            let cur = var::eval_var(name, cell, depth)?;
+            // A pure assignment never reads its target (bash's nounset
+            // exemption, `q = 5` on an unset name is fine); the compound ops
+            // read the LHS before the RHS is evaluated, so an increment in
+            // the RHS sees bash's order (`x+=++x` is 3+4 = 7).
+            let cur = match ass {
+                AssOp::Set => 0,
+                _ => var::eval_var(name, cell, depth)?,
+            };
             let rhs_v = eval_ast(rhs, cell, depth + 1)?;
             let value = binop::apply(*ass, cur, rhs_v)?;
             var::set_var(name, value, cell)?;
