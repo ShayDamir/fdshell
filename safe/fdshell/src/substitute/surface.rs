@@ -38,6 +38,23 @@ pub(crate) enum TildeArm {
     Off,
 }
 
+/// The `\` arm's policy on one surface, threaded the same way as
+/// `PercentArm` (task #174, measured against bash 5.3.20 on 2026-12-07): one
+/// enum per arm, decided once at the surface and read at the arm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EscapeArm {
+    /// The arm folds: POSIX #4.1 — outside quotes `\X` removes the backslash
+    /// and `X` loses its meaning (LESSONS: "POSIX #4.1 escapes"). Every word
+    /// surface but one enters with this policy.
+    Folds,
+    /// The arm keeps the pair: the **pattern word** of a braced pattern
+    /// operator (task #174) — its grammar consumes escape pairs itself, so a
+    /// folded `a\]` inside a `[a\]]` class would hand the matcher `[a]]` where
+    /// bash matches the class (measured `[bcabc]`). The pair stays in the word
+    /// text, each byte keeping its own mask bit.
+    Keeps,
+}
+
 /// A word is fully quoted when every byte was consumed inside double quotes,
 /// or when the word is empty — an empty mask only arises from quoted
 /// material (a quoted empty word like `""`, or a quoted expansion that

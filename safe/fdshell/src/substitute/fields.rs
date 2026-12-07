@@ -23,7 +23,7 @@ use super::array_fields;
 use super::borrow_state;
 use super::positional::expand_positional_word;
 use super::split::split_word;
-use super::surface::{PercentArm, TildeArm};
+use super::surface::{EscapeArm, PercentArm, TildeArm};
 
 /// One word as the field list a caller globs: `$( … )`, `` ` … ` ``,
 /// `$(( … ))`, `$name`, `%fd` and `~` are substituted, the result is split on
@@ -69,6 +69,7 @@ pub(crate) fn word_fields(
         Join::Args,
         percent,
         TildeArm::Fires,
+        EscapeArm::Folds,
         cache,
         cell,
     )?;

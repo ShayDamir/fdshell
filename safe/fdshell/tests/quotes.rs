@@ -913,13 +913,12 @@ fn span_backslash_keeps_the_byte_level_scanners_in_step() {
     }
 }
 
-/// Documented divergence (README "Quoting" and "Nested regions inside double
-/// quotes"): a quote written inside a `${ … }` body is a marker, not content —
-/// the region scan drops **both** quote bytes and the body is then read as
-/// expansion text, so a span's protection is lost there. bash strips `"` bytes
-/// in an alternate word and keeps `'` bytes literal. The model is pre-existing
-/// for `"` (task #174) and #141 made `'…'` follow it; the common unquoted case
-/// matches bash exactly, and master printed the region literally.
+/// Task #174: a quote written inside a `${ … }` body keeps its bytes quoted —
+/// the mask makes the scanner treat them as data — so every row here is bash
+/// parity (`a b` for the plain spellings, the surviving `\}` pair for the last
+/// row). What the old divergence list owned — the unquoted-whitespace clause —
+/// is the tokenizer's gap of task #707, pinned in `tests/pattern.rs` and
+/// `tests/unset_expand.rs`.
 #[test]
 fn region_body_drops_the_span_quote_bytes() {
     // bash: `a b` — unquoted, the span is one word before the expansion runs.
@@ -931,12 +930,12 @@ fn region_body_drops_the_span_quote_bytes() {
     // bash: `'a b'` — fdshell drops the span's quotes from the body text.
     let (out, err, code) = run("v=; echo \"${v:-'a b'}\"");
     assert_eq!((out.as_str(), code), ("a b\n", 0), "stderr={err:?}");
-    // bash: `a\}b` — a literal `}` written in an alternate word diverges too
-    // (the region ends at the span's `}`, the body keeps a literal `\}`), and
-    // task #561 moves the last byte: the word `a\` is now expanded, so its
-    // unquoted `\` folds away (POSIX #2.2.1) and fdshell prints `a\b}`.
+    // bash: `a\}b` — task #174's scanner keeps the quoted span whole, so the
+    // region ends at its own `}` and the `\}` pair inside the quotes survives
+    // to the output (the fold-at-the-surface rule protects quoted pairs, so
+    // this row is bash parity).
     let (out, err, code) = run("v=; echo ${v:-'a\\}b'}");
-    assert_eq!((out.as_str(), code), ("a\\b}\n", 0), "stderr={err:?}");
+    assert_eq!((out.as_str(), code), ("a\\}b\n", 0), "stderr={err:?}");
 }
 
 /// Task #155: the shell performs no percent escaping — `%%` is data in every

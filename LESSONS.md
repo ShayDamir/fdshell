@@ -3713,6 +3713,14 @@ the empty mask that used to make the quoted `[` strip was the bug of
 "A value substituted with an empty mask folds quoted escape pairs as
 unquoted"). A mask-alignment test must bind the variable it probes — an
 expansion of an unset name prints empty and asserts nothing (existing rule).
+Since task #174 the slice is what the matcher reads only on the no-trigger
+identity path — a word that **carries** a trigger byte runs the pipeline and
+the matcher gets the pipeline's **output** mask, whose expansion bytes come
+back unquoted: an expansion's `*` stays a metacharacter while a quoted
+reference's result stays literal (the pinned pair in
+`tests/pattern.rs::the_matcher_sees_the_output_mask`; the pattern surface's
+policy — escape pairs kept, tilde and `%fd` off — is the module doc of
+`substitute/param_op/pattern.rs`).
 
 ## `printf` emits no trailing newline and `echo` drops empty unquoted words
 Pinning an expansion that can be empty needs the assignment form:
@@ -9980,9 +9988,12 @@ whatever the `IFS` is. The absent-word test is `literal.is_empty() &&
 empty, and it is the only thing that says so — the parser strips the pair, so
 no mask bit survives (the spans are rebased to the word's byte range and a
 span at the word's start or end is what the tilde gate reads). Guard a word
-that an unclosed `$(…)` or backtick cuts in half (the region body is still
-read to the first `}`, task #174): without the guard, expanding the fragment
-turns an accepted literal into an `UnclosedParen` / `UnclosedBacktick` bail.
+that an unclosed `$(…)` or backtick cuts in half: the guard is the **direct-
+feed** contract — since task #174 the body scanner reads nested regions whole
+and reports an unclosed region itself (printing it verbatim), so only a
+fragment fed straight to the pipeline reaches the guard; without it, expanding
+the fragment turns an accepted literal into an `UnclosedParen` /
+`UnclosedBacktick` bail (pinned in `param_op/word/truncated/tests.rs`).
 
 Pins: `substitute/tests.rs::colon_dash_word_expands_*`,
 `colon_assign_stores_the_expanded_word`,
@@ -9992,14 +10003,16 @@ Pins: `substitute/tests.rs::colon_dash_word_expands_*`,
 `colon_question_word_expands_unquoted`,
 `colon_question_message_respects_literal_emptiness`,
 `colon_word_positional_joins_match_bash`,
-`colon_word_truncated_paren_stays_literal`,
+`colon_word_truncated_paren_prints_verbatim`,
 `colon_word_mask_shorter_than_word_*`, `colon_word_spans_are_rebased`;
 `origin/tests.rs::append_boundaries_offsets_and_preserves_order`;
 `tests/unset_expand.rs::colon_word_expansion_matches_bash` (and its sibling
 tests, with bash 5.3.9's measured values), whose
 `nested_paren_inside_a_brace_region_is_expanded` row is the one pin this task
-moved to parity; the residuals it lists are task #174 (reader) and task #571
-(quoted zero-byte span inside a `${…}` body).
+moved to parity; of the residuals it lists, the reader is task #174 — built,
+and its pins moved to parity with it — while the quoted zero-byte span inside
+a `${…}` body stays task #571's (the `"?""` rows still print the default
+message).
 
 ## A `\`+newline pair at a word start is joined by the tokenizer (task #570)
 
@@ -12014,3 +12027,34 @@ grammar rows in `safe/fdshell/src/child/command_cmd/tests.rs`
 `clusters_the_terminator_and_the_spelling_layer`,
 `an_invalid_option_is_bashs_pair_and_the_script_continues`,
 `the_letters_beyond_t_and_a_are_recognized`).
+
+## The `${…}` body scanner keeps nested regions whole (task #174)
+
+The byte reader of a `${ … }` body (`substitute/brace/scan.rs`, the entry
+`brace.rs::read_until_close` delegates to) consumes the body and lets only the
+`}` that closes a nested region end it: bytes inside a quote region **opened
+inside the braces** are data (LESSONS: "A quoted region is a unit for *every*
+byte scanner, not just the tokenizer"), an unquoted `\X` pair is skipped whole
+(LESSONS: "POSIX #4.1 escapes: the pair must be skipped by every byte-level
+scanner, and folded at every word surface"), a `$(` span — which covers
+`$(( … ))`, one paren depth deeper — and a backtick span are skipped whole (the
+`closed_tick` rule of `param_op/word/truncated.rs`), a nested `${ … }` opens a
+level, and only then does the first remaining `}` close. Two deliberate
+differences from the models it is compared to: `brace_expand/gobbler.rs` and
+`region_scan/brace.rs` also count a plain `{`/`(` as a level — that is brace-
+*expansion*'s and the scan layer's rule, their own owners' pins — and the mask
+decides only for a region opened inside the braces: bytes marked by an
+*enclosing* quote span (`"x ${a[@]} y"`) follow the raw rules, because bash
+expands inside double quotes and the array-boundary pins of
+`substitute/array_fields/tests.rs` demand the raw reading there. Every consumed
+byte lands in the body text, so the word's mask, its quote spans and `origin`
+stay aligned with the text every arm slices (LESSONS: "The pattern's quote mask
+is the word's mask slice").
+
+Pins: `safe/fdshell/src/substitute/brace/scan/tests.rs` — one row per clause,
+each killed from a direct call (LESSONS: "A run scanner's quote/backtick/`$( )`
+arms are killable only from a direct `depth_delta` pin"); the plain-paren and
+plain-brace rows are the controls that kill a "count every brace" shortcut,
+exactly as task #520's `<VT>` control. End-to-end shapes live in
+`safe/fdshell/src/substitute/array_fields/tests.rs`, `tests/pattern.rs`,
+`tests/quotes.rs` and `tests/unset_expand.rs`.

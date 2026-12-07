@@ -1588,13 +1588,35 @@ first-`IFS` joining `$*`); `:?` expands its message word **unquoted** even insid
 a quoted reference, so `"${u:?~}"` reports `$HOME` and `"${u:?a\ b}"` reports
 `a b`, and its message space-joins whatever the `IFS` is. A word written as an
 empty quote pair is a word that is present and empty, so the unquoted `${u:?""}`
-reports the empty message. Two residuals: the region body is still read to the
-first `}` — a nested `${…}`, a `}` inside `$( … )` or inside a quote, and
-unquoted literal whitespace in the word are task #174's brace-aware scanner — and
-the **quoted** `"${u:?""}"` keeps the default message, because the parser strips
-the empty pair without recording the span (task #571) that would tell it apart
-from `${u:?}`; the same loss affects a quoted message written `~""`, while every
-unquoted spelling matches bash. Pinned in `tests/unset_expand.rs`.
+reports the empty message. The body scanner (task #174) keeps nested `${…}`,
+`$( … )` and backtick spans, escape pairs and mask-quoted bytes whole, so only
+the two gaps stay: unquoted literal whitespace in the word still splits it,
+because the tokenizer does not keep an unquoted `${…}` region whole (task #707),
+and the **quoted** `"${u:?""}"` keeps the default message, because the parser
+strips the empty pair without recording the span (task #571) that would tell it
+apart from `${u:?}`; the same loss affects a quoted message written `~""`, while
+every other spelling matches bash. Pinned in `tests/unset_expand.rs`.
+
+The four **pattern operators** (`#`/`##`/`%`/`%%`, task #174) route their word
+through the same word pipeline when it carries an expansion trigger, and the
+matcher then reads the **pipeline's output mask**: an expansion's `*` stays a
+metacharacter (`p='a*'; ${v#$p}` strips, `"${v#"$p"}"` does not), the `$`-arms
+fire (parameter, command — both spellings — and arithmetic), and the pipeline
+runs with the pattern surface's policy: `~` stays literal, `%fd` stays off,
+escape pairs survive the pipeline for the matcher to consume (`[a\]]` matches an
+`a`), and `$@`/`$*` keep the ordinary arg join (`set -- a b; v='a b'; ${v#$@}`
+strips the whole value; bash joins `$@` on spaces whatever `IFS` is while
+fdshell joins it on `IFS` — a named divergence). A word **without** a trigger
+byte takes the no-trigger identity path, so its own mask slice decides quoting
+and the byte-level quote rule stays an accepted divergence (bash removes the
+enclosing quotes before matching). No field splitting, no pathname expansion, no
+`FNM_PERIOD` dot rule; `set -f` does not affect the match. The name part before
+the operator is **not** expanded — bash rejects a name carrying an expansion
+(`bad substitution`, rc 1) while fdshell answers the store at rc 0, pinned as a
+measured divergence. Pinned in `tests/pattern.rs`
+(`pattern_word_expansion_matrix`, `the_matcher_sees_the_output_mask`,
+`pattern_word_policies`, `pattern_family_join_rows`,
+`name_arms_with_nested_regions_are_measured_divergences`).
 
 The two assignment arms **write**, and for a launched command the write is made by the
 forked child that expands its words — so it is reported back to the parent over the

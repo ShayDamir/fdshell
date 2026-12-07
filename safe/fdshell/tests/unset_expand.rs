@@ -861,28 +861,28 @@ fn colon_word_positional_join_rows() {
     }
 }
 
-/// The region body is still read to the first `}` (task #174), so the word of
-/// this row is a fragment; the truncation guard keeps it literal and the row
-/// stays at rc 0 instead of becoming an `UnclosedParen` bail. bash runs the
-/// substitution and prints `}`; fdshell's current literal is pinned.
+/// Task #174: the body scanner keeps nested `$( … )` and backtick spans whole,
+/// so the region closes at its own `}` and the word's expansion runs — these
+/// rows are bash parity. The word-level truncation guard is pinned by
+/// `substitute::tests::colon_word_truncated_paren_prints_verbatim` and
+/// `param_op::word::truncated::tests` (the scanner now catches an unclosed
+/// region before any arm runs, so the guard only fires on direct feeds).
 #[test]
-fn colon_word_truncated_nested_substitution_stays_literal() {
+fn colon_word_truncated_nested_substitution_is_expanded() {
+    // Task #174: the body scanner keeps the `$( … )` / backtick span whole, so
+    // the region ends at its own `}` and the nested substitution runs (bash's
+    // `<}>` for both spellings, re-measured).
     let (out, err, code) = run(r#"u=; printf "<%s>" "${u:=$(echo })}""#);
-    assert_eq!((out.as_str(), code), ("<$(echo )}>", 0), "stderr={err}");
-    // The backtick analogue cannot stay literal end to end: the whole quoted word
-    // reaches the substitution pass, so after the region ends at the `}` the
-    // word's own trailing backtick is an unclosed command substitution (bash runs
-    // `` `echo ` `` there and prints `}`). The guard on the word itself is pinned
-    // by `substitute::tests::colon_word_truncated_paren_stays_literal`.
+    assert_eq!((out.as_str(), code), ("<}>", 0), "stderr={err}");
     let (out, err, code) = run(r#"u=; printf "<%s>" "${u:=`echo }`}""#);
-    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
-    assert!(err.contains("unclosed backtick"), "stderr={err}");
+    assert_eq!((out.as_str(), code), ("<}>", 0), "stderr={err}");
 }
 
 /// The unquoted-word row is the tokenizer's gap, not the substitution's:
 /// `parse/token/step.rs` does not treat an unquoted `${…}` as one unit, so this
-/// word is two tokens and each keeps its own literal (task #174's body scanner
-/// owns it; bash has one word `a b`). The space-free spelling below is parity.
+/// word is two tokens and each keeps its own literal (task #707 owns that
+/// tokenizer clause; bash has one word `a b`). The space-free spelling below is
+/// parity.
 #[test]
 fn colon_word_unquoted_space_row_is_still_the_tokenizer_gap() {
     let (out, err, code) = run(r#"u=; printf "<%s>" ${u:=a b}"#);

@@ -1,8 +1,9 @@
-//! The truncation guard of `param_op/word.rs`: the first-`}` reader (task #174)
-//! can cut a word in the middle of a `$( … )` or a backtick span, and expanding
-//! that fragment would turn today's accepted literal output into an
-//! `UnclosedParen` / `UnclosedBacktick` bail, so the guard keeps it literal.
-//! LESSONS: "An operator word is a word"
+//! The truncation guard of `param_op/word.rs`: it keeps a word whose `$( … )`
+//! or backtick span never closes literal. Task #174's body scanner reads
+//! nested regions whole, so the word-level arm no longer sees the halves the
+//! old first-`}` reader cut; what still reaches the guard is a word the
+//! tokenizer hands over with an unclosed span, and the pins below feed the
+//! guard its fragments directly. LESSONS: "An operator word is a word"
 
 // mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
 
@@ -48,3 +49,6 @@ fn closed_tick(bytes: &[u8], mut i: usize) -> Option<usize> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests;

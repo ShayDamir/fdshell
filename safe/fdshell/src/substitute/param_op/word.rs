@@ -23,16 +23,18 @@ use crate::state::ShellState;
 use crate::substitute::Join;
 use crate::substitute::arg::substitute_arg_marked;
 use crate::substitute::origin::Origin;
-use crate::substitute::surface::{PercentArm, TildeArm};
+use crate::substitute::surface::{EscapeArm, PercentArm, TildeArm};
 
 mod truncated;
 
-/// The word of a colon operator, with the context its expansion needs: the
-/// outer word's mask and zero-byte quote spans sliced to the word's own bytes
-/// (`start` is the word's index in the outer text — the word text is a subslice
-/// of it), the shell state, the `$@`/`$*` join the arm measured, and
+/// The word of a word-carrying operator, with the context its expansion needs:
+/// the outer word's mask and zero-byte quote spans sliced to the word's own
+/// bytes (`start` is the word's index in the outer text — the word text is a
+/// subslice of it), the shell state, the `$@`/`$*` join the arm measured, and
 /// `force_unquoted`, true only for `:?`, whose message bash expands unquoted
-/// even when the reference is quoted (`"${u:?a\ b}"` reports `a b`).
+/// even when the reference is quoted (`"${u:?a\ b}"` reports `a b`). The three
+/// arm policies are the per-surface decision of `surface.rs` (tasks #371, #620
+/// and #174), set by the family at `apply_param_op` and read at the pipeline.
 pub(super) struct Word<'a> {
     pub literal: &'a ShortCStr,
     pub mask: &'a [MaskBit],
@@ -41,21 +43,29 @@ pub(super) struct Word<'a> {
     pub cell: &'a ForkCell<ShellState>,
     pub join: Join,
     pub force_unquoted: bool,
+    pub percent: PercentArm,
+    pub tilde: TildeArm,
+    pub escape: EscapeArm,
 }
 
-/// The word's expansion: its text, plus the `$@` boundaries it produced (its own
-/// output mask is deliberately not carried — the caller pads the whole `${ … }`
-/// range with the outer trigger bit, which is bash's rule for the result).
+/// The word's expansion: its text, the output mask the pipeline computed, and
+/// the `$@` boundaries it produced. The colon arm drops the mask (the caller
+/// pads the whole `${ … }` range with the outer trigger bit, which is bash's
+/// rule for the result); the pattern arm matches **with** it — the word's own
+/// quote bits govern its own bytes (task #174).
 pub(super) struct Expanded {
     pub text: ShortCStr,
+    pub mask: Vec<MaskBit>,
     pub origin: Origin,
 }
 
 impl Word<'_> {
-    /// Expand the word through the ordinary pipeline. A word cut short by the
-    /// first-`}` reader (task #174) stays **literal**: expanding the fragment
-    /// would turn today's accepted literal output into an `UnclosedParen` or
-    /// `UnclosedBacktick` bail. The fd cache is fresh, as
+    /// Expand the word through the ordinary pipeline. A word whose `$( … )` or
+    /// backtick span never closes stays **literal** (the guard): since task
+    /// #174 the body scanner reads nested regions whole, so the shapes that
+    /// reach this guard are words the tokenizer hands over with an unclosed
+    /// span; without the guard, expanding them would turn an accepted literal
+    /// into an `UnclosedParen` or `UnclosedBacktick` bail. The fd cache is fresh, as
     /// `arith/expand_brace.rs::splice_brace` does it — a `%fd` inside an operator
     /// word does not see the caller's cache (documented, not threaded).
     pub(super) fn expand(&self) -> Result<Expanded, Report<ResolveError>> {
@@ -63,31 +73,37 @@ impl Word<'_> {
             .literal
             .as_bytes()
             .change_context(ResolveError::RefNotFound)?;
-        if truncated::truncated(bytes) {
-            return Ok(Expanded {
-                text: self.literal.clone(),
-                origin: Origin::new(),
-            });
-        }
         let end = self.start + bytes.len();
         let mask = if self.force_unquoted {
             &[]
         } else {
             self.mask.get(self.start..end).unwrap_or(&[])
         };
+        if truncated::truncated(bytes) {
+            return Ok(Expanded {
+                text: self.literal.clone(),
+                mask: mask.to_vec(),
+                origin: Origin::new(),
+            });
+        }
         let spans = rebased(self.spans, self.start, end);
         let mut cache = HashMap::new();
-        let (text, _word_mask, origin) = substitute_arg_marked(
+        let (text, word_mask, origin) = substitute_arg_marked(
             self.literal,
             mask,
             &spans,
             self.join,
-            PercentArm::Fires,
-            TildeArm::Fires,
+            self.percent,
+            self.tilde,
+            self.escape,
             &mut cache,
             self.cell,
         )?;
-        Ok(Expanded { text, origin })
+        Ok(Expanded {
+            text,
+            mask: word_mask,
+            origin,
+        })
     }
 
     /// The `:?` test for "no word at all": the empty word **without** a zero-byte

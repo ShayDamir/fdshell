@@ -9,6 +9,7 @@ use crate::mask::MaskBit;
 use crate::state::ShellState;
 use crate::substitute::Join;
 use crate::substitute::origin::Origin;
+use crate::substitute::surface::{EscapeArm, PercentArm, TildeArm};
 
 mod op;
 mod scan;
@@ -25,7 +26,9 @@ pub(super) mod pattern;
 /// 5.3.9: `:=` stores the scalar it measured, so it joins into one text; `:?`
 /// reports a message, which always space-joins; `:-` and `:+` produce a value
 /// for the word surface, so they keep [`Join::Args`]. Keyed on the arm identity,
-/// so both spellings of an arm join the same way.
+/// so both spellings of an arm join the same way. The pattern family's positional
+/// words reach the join through the same arm (task #174 — `set -- a b; v='a b';
+/// "${v#$@}"` strips, `IFS=,` puts a comma into the `${v#$*}` pattern).
 fn join_of(op: ParamOp) -> Join {
     match op {
         ParamOp::Assign(_) => Join::Assign,
@@ -34,14 +37,30 @@ fn join_of(op: ParamOp) -> Join {
     }
 }
 
+/// The word-carrying arms' arm policies (`surface.rs`): the colon family
+/// entered with every arm live (task #561); the pattern family expands only
+/// the `$`-arms — a leading `~` stays literal (`HOME=/h; v=/h_zz; ${v#~*}`
+/// keeps the value), no `%fd` expands (`v=xy; x=1; ${v#%x}` keeps it), and the
+/// `\` arm keeps its pairs because the pattern grammar consumes them at the
+/// match (measured 2026-12-07 against bash 5.3.20, pinned in `tests/pattern.rs`).
+fn pattern_family(op: ParamOp) -> bool {
+    matches!(
+        op,
+        ParamOp::ShortestPrefix
+            | ParamOp::LongestPrefix
+            | ParamOp::ShortestSuffix
+            | ParamOp::LongestSuffix
+    )
+}
+
 /// Applies the operator, appending the expansion to `out`. `mask` is the word's
 /// quote mask, `spans` its zero-byte quote spans and `content_start` the word
 /// index of the first braced-content byte, so each arm can slice all three under
 /// its own bytes. The word-carrying arms — both spellings of each — hand their
 /// word to `word.rs`, which runs it through the ordinary word pipeline first
-/// (task #561); the pattern arm keeps its own mask slice, since a pattern is
-/// never expanded. `origin` is the outer word's provenance, which replays a
-/// quoted `$@`'s boundaries.
+/// (task #561); the pattern arm runs the same pipeline with its own surface
+/// policy (task #174) and matches with the **output** mask. `origin` is the
+/// outer word's provenance, which replays a quoted `$@`'s boundaries.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_param_op(
     name: &ShortCStr,
@@ -54,6 +73,7 @@ pub(super) fn apply_param_op(
     out: &mut ShortCStr,
     origin: &mut Origin,
 ) -> Result<(), Report<ResolveError>> {
+    let pattern = pattern_family(op);
     let w = Word {
         literal: source,
         mask,
@@ -62,6 +82,21 @@ pub(super) fn apply_param_op(
         cell,
         join: join_of(op),
         force_unquoted: matches!(op, ParamOp::Error(_)),
+        percent: if pattern {
+            PercentArm::Off
+        } else {
+            PercentArm::Fires
+        },
+        tilde: if pattern {
+            TildeArm::Off
+        } else {
+            TildeArm::Fires
+        },
+        escape: if pattern {
+            EscapeArm::Keeps
+        } else {
+            EscapeArm::Folds
+        },
     };
     match op {
         ParamOp::Default(_) | ParamOp::Alternate(_) | ParamOp::Error(_) => {
@@ -71,8 +106,6 @@ pub(super) fn apply_param_op(
         ParamOp::ShortestPrefix
         | ParamOp::LongestPrefix
         | ParamOp::ShortestSuffix
-        | ParamOp::LongestSuffix => {
-            pattern::apply(name, op, source, mask, content_start, cell, out)
-        }
+        | ParamOp::LongestSuffix => pattern::apply(name, op, &w, cell, out),
     }
 }

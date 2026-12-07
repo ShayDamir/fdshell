@@ -398,15 +398,125 @@ fn long_value_with_no_match_stays_whole() {
     assert_eq!(out, "");
 }
 
+#[test]
+fn pattern_word_expansion_matrix() {
+    // Task #174: all four operators run a trigger-carrying word through the
+    // word pipeline, so `$()`, `$name`, `$(( ))`, backtick and the mixed
+    // spelling reach the matcher as pattern text. Every value is bash
+    // 5.3.20's own, re-measured on this machine 2026-12-07.
+    assert_eq!(
+        strips(
+            "v=abcabc; n=abc",
+            &[
+                "${v#$(printf abc)}",
+                "${v##$(printf abc)}",
+                "${v%$(printf abc)}",
+                "${v%%$(printf abc)}",
+                "${v#$n}",
+                "${v#$((1+1))}",
+                "${v#`printf abc`}",
+                "${v##`printf abc`}",
+                "${v%`printf abc`}",
+                "${v%%`printf abc`}",
+                "${v#$n$(printf abc)}",
+            ]
+        ),
+        "[abc][abc][abc][abc][abc][abcabc][abc][abc][abc][abc][]"
+    );
+}
+
+#[test]
+fn the_matcher_sees_the_output_mask() {
+    // The pair that proves the matcher reads the **pipeline's output mask**:
+    // an expansion's `*` is a metacharacter (its bytes come out unquoted), a
+    // quoted reference's result stays literal (bash values, re-measured).
+    assert_eq!(
+        strips("v=abcabc; p='a*'", &["${v#$p}", "${v#\"$p\"}"]),
+        "[bcabc][abcabc]"
+    );
+}
+
+#[test]
+fn pattern_word_policies() {
+    // Surface policy, each row bash-measured 2026-12-07: tilde arm off,
+    // `%fd` arm off, the matcher consumes escape pairs, a plain `(`/`{` opens
+    // no level (the deliberate difference from the gobbler/region_scan rule,
+    // whose pins live in `substitute/brace/scan/tests.rs`), and a nested
+    // `$( … )` span swallows the `}` inside it.
+    assert_eq!(strips("HOME=/h; v=/h_zz", &["${v#~*}"]), "[/h_zz]");
+    assert_eq!(strips("v=xy; x=1", &["${v#%x}"]), "[xy]");
+    assert_eq!(strips("v=abcabc", &["${v#[a\\]]}"]), "[bcabc]");
+    assert_eq!(
+        strips("v=abcabc; p=a", &["${v#$(printf \"%s\" $p)}"]),
+        "[bcabc]"
+    );
+    assert_eq!(strips("v='a(b}c'", &["${v#a(b}"]), "[}c]");
+    assert_eq!(strips("v='a{b}c'", &["${v#a{b}"]), "[}c]");
+    assert_eq!(strips("v='ab}zzz'", &["${v#$(printf '%s}' ab)}"]), "[zzz]");
+    assert_eq!(strips("v=abcabc; n=v", &["${v#${n}}"]), "[abcabc]");
+    // With a trigger byte the word runs the pipeline and the arm-policy gate
+    // is live; each row is bash's own value, measured 2026-12-07. A pinned
+    // row without a trigger byte above never reaches the gate.
+    assert_eq!(
+        strips("HOME=/h; h=k; v='~akabc'", &[r#"${v#~a$h*}"#]),
+        "[abc]"
+    );
+    assert_eq!(strips("v=xy; p=y; y=1", &[r"${v#%$p}"]), "[xy]");
+    assert_eq!(strips("v=abcabc; p=a", &[r"${v#$p[a\]]}"]), "[abcabc]");
+    // A quoted region inside a trigger-carrying word keeps its bytes literal
+    // through the pipeline (the mask alignment of the byte-slice rule).
+    assert_eq!(strips("v=abcabc; p='a*'", &[r#"${v#"$p\]x"}"#]), "[abcabc]");
+    // The kept escape pair reaches the matcher through the pipeline (bash's
+    // value, measured 2026-12-07): the bracket members are `a` and `]`, and
+    // dropping the pair from the word text would empty the bracket.
+    assert_eq!(strips("v='a]x'; p=a", &[r"${v#$p[a\]]}"]), "[x]");
+}
+
+#[test]
+fn pattern_family_join_rows() {
+    // The `$@`/`$*` join for the pattern family (Join::Args, confirmed by the
+    // two default-IFS rows). Every value is bash 5.3.20's own, re-measured;
+    // the `$@`-under-`IFS=,` row is a named measured divergence: bash joins
+    // `$@` on spaces whatever `IFS` is, fdshell joins it on `IFS`.
+    assert_eq!(
+        strips("set -- a b; v='a b'", &["${v#$@}", "${v#$*}"]),
+        "[][]"
+    );
+    assert_eq!(
+        strips("IFS=,; set -- a b; v='a b'", &["${v#$*}"]),
+        "[a b]" // bash too: the pattern `a,b` matches nothing.
+    );
+    assert_eq!(
+        strips("IFS=,; set -- a b; v='a b'", &["${v#$@}"]),
+        "[a b]" // bash: [] — fdshell joins `$@` on IFS here.
+    );
+}
+
+#[test]
+fn name_arms_with_nested_regions_are_measured_divergences() {
+    // The scanner now reads these names whole; bash rejects the names that
+    // carry an expansion (`bad substitution`, rc 1) while fdshell answers the
+    // store at rc 0 (the name part is not expanded — the task #173/#176
+    // shape). `${!n}` answers empty in both shells at rc 0 (it is not a
+    // rejection there). Values re-measured 2026-12-07.
+    let (out, err, code) = run("v=abcabc; n=abc; printf \"[%s]\" \"${v$(printf x)}\"");
+    assert_eq!((out.as_str(), code), ("[]", 0), "stderr={err}"); // bash: rc 1, bad substitution
+    let (out, err, code) = run("v=abcabc; n=abc; printf \"[%s]\" \"${#v$(printf x)}\"");
+    assert_eq!((out.as_str(), code), ("[0]", 0), "stderr={err}"); // bash: rc 1, bad substitution
+    let (out, err, code) = run("v=abcabc; n=abc; printf \"[%s]\" \"${!n}\"");
+    assert_eq!((out.as_str(), code), ("[]", 0), "stderr={err}"); // bash parity
+}
+
 // --- accepted divergences from bash (README) ---
 
 #[test]
-fn pattern_word_is_not_expanded() {
-    // bash expands `$…`/`$(…)`/`$((…))` inside `${…}`; fdshell keeps the
-    // pattern bytes literal (task #174 documents this).
+fn pattern_word_is_expanded() {
+    // Task #174: a pattern word with a trigger byte runs the word pipeline,
+    // so `$()`/`$name`/`$(( ))`/backtick expansions reach the matcher as
+    // pattern text (every value here is bash 5.3.20's own, re-measured).
     assert_eq!(
         strips("v=abcabc", &["${v#$(printf abc)}", "${v#$v}"]),
-        "[abcabc][abcabc]"
+        "[abc][]"
     );
 }
 
@@ -458,14 +568,13 @@ fn unquoted_space_inside_the_braces_splits_the_word() {
 }
 
 #[test]
-fn escaped_brace_in_a_pattern_is_unreachable() {
-    // Accepted divergence (README, task #174): the brace reader stops at the
-    // first `}`, so a pattern containing `}` cannot be written — the escaped
-    // `\}` pair is matched as `}` and the rest of the word is literal.
-    // bash expands the escape and strips the whole prefix (`[abcabc]`).
-    let (out, err, code) = run("v=abcabc; printf \"[%s]\" \"${v#a\\}b}\"");
+fn escaped_brace_in_a_pattern_is_consumed_by_the_matcher() {
+    // Task #174: the scanner skips the escape pair whole, so the pattern
+    // reaches its `}` and the matcher consumes the pair — no match, the value
+    // stays whole (bash's `[abcabc]`, re-measured; the unquoted spelling too).
+    let (out, err, code) = run("v=abcabc; printf \"[%s]\" \"${v#a\\}b}\" ${v#a\\}b}");
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[abcabcb}]");
+    assert_eq!(out, "[abcabc][abcabc]");
 }
 
 #[test]

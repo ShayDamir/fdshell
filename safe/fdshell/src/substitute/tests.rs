@@ -20,7 +20,7 @@ use super::mask::Counting;
 use super::origin::Origin;
 use super::substitute_arg;
 use super::substitute_prompt_run;
-use super::surface::{PercentArm, TildeArm};
+use super::surface::{EscapeArm, PercentArm, TildeArm};
 
 fn fdvar(fd: sys::LocalFd) -> FdVar {
     FdVar {
@@ -280,6 +280,7 @@ fn expand_marked_cached(
         Join::Args,
         PercentArm::Fires,
         TildeArm::Fires,
+        EscapeArm::Folds,
         cache,
         cell,
     )
@@ -1089,6 +1090,30 @@ fn param_operator_scan_skips_non_operator_colon() {
     let mut cache = HashMap::new();
     let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
     assert_eq!(res.as_bytes().unwrap(), b"w");
+}
+
+#[test]
+fn pattern_word_expansion_unit_rows() {
+    // Task #174 at unit level (the integration pair is
+    // `tests/pattern.rs::the_matcher_sees_the_output_mask`): the matcher reads
+    // the pipeline's **output** mask. An unquoted `$p` expands and the result's
+    // `*` stays a metacharacter; a quoted `"$p"` never expands (the byte-level
+    // quote rule), so that pattern is the literal reference text.
+    let word = ShortCStr::from(c"${hello#$p}");
+    let cell = dummy_cell(); // the seeded state answers `p` with `w*`
+    cell.borrow_mut()
+        .unwrap()
+        .environ
+        .push((ShortCStr::from(c"p"), ShortCStr::from(c"w*")));
+    let mut cache = HashMap::new();
+    let (res, _) = substitute_arg(&word, &[], &[], &mut cache, &cell).unwrap();
+    assert_eq!(res.as_bytes().unwrap(), b"orld");
+    let mask = [
+        Unquoted, Unquoted, Unquoted, Unquoted, Unquoted, Unquoted, Unquoted, Unquoted, Quoted,
+        Quoted, Unquoted,
+    ];
+    let (res, _) = substitute_arg(&word, &mask, &[8], &mut cache, &cell).unwrap();
+    assert_eq!(res.as_bytes().unwrap(), b"world"); // the literal pattern matches nothing
 }
 
 #[test]
@@ -3966,6 +3991,7 @@ fn expand_origin(
         Join::Args,
         PercentArm::Fires,
         TildeArm::Fires,
+        EscapeArm::Folds,
         &mut cache,
         cell,
     )
@@ -4033,6 +4059,7 @@ fn percent_arm_records_its_fd_number() {
         Join::Args,
         PercentArm::Fires,
         TildeArm::Fires,
+        EscapeArm::Folds,
         &mut cache,
         &cell,
     )
@@ -4504,17 +4531,16 @@ fn colon_word_positional_joins_match_bash() {
 }
 
 #[test]
-fn colon_word_truncated_paren_stays_literal() {
-    // The region reader still stops at the first `}` (task #174), so the word is a
-    // fragment whose `$( … )` / backtick span never closes inside it; expanding it
-    // would turn today's accepted literal into an `UnclosedParen` /
-    // `UnclosedBacktick` bail, so the guard keeps the word literal. bash's own
-    // answers (`}` and `` `echo ` `` both run) belong to #174's body scanner; the
-    // integration pin is in `tests/unset_expand.rs`.
+fn colon_word_truncated_paren_prints_verbatim() {
+    // Task #174: the body scanner walks the `$( … )` / backtick span whole, so
+    // a feed whose span never closes ends as an unclosed region and prints
+    // verbatim before any arm (or the guard) runs. The guard itself is pinned
+    // by `param_op::word::truncated::tests`; its word-level contract still
+    // needs it for direct feeds like `u=; echo "${u:=a $(echo b}"`.
     let cell = env_cell();
-    assert_eq!(expand(&cell, c"${u:=$(echo }", &[]), b"$(echo ");
+    assert_eq!(expand(&cell, c"${u:=$(echo }", &[]), b"${u:=$(echo }");
     let cell = env_cell();
-    assert_eq!(expand(&cell, c"${u:=`echo }", &[]), b"`echo ");
+    assert_eq!(expand(&cell, c"${u:=`echo }", &[]), b"${u:=`echo }");
     // The guard skips `\X` pairs (the tokenizer writes a single-quoted `$` as
     // `\$`), so an escaped dollar in a cut word opens no span: the word expands
     // and the quoted-`\` arm keeps the dollar literal.
@@ -4543,11 +4569,11 @@ fn colon_word_truncated_paren_stays_literal() {
 }
 
 #[test]
-fn colon_word_nested_brace_stays_literal_until_174() {
-    // bash gives `x`; the region body is read to the first `}`, so the inner
-    // `${v:-x` is unclosed and the whole word stays literal (task #174's scanner).
+fn colon_word_nested_brace_is_expanded() {
+    // Task #174: the nested `${ … }` opens a level, so its `}` closes the
+    // nested op and the word expands — bash's `x` (re-measured).
     let cell = env_cell();
-    assert_eq!(expand(&cell, c"${u:=${v:-x}}", &[]), b"${v:-x}");
+    assert_eq!(expand(&cell, c"${u:=${v:-x}}", &[]), b"x");
 }
 
 #[test]

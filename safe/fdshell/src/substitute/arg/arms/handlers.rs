@@ -9,9 +9,10 @@
 use error_stack::{Report, ResultExt};
 
 use crate::error::resolve::ResolveError;
+use crate::mask::quoted_at;
 use crate::substitute::backtick;
 use crate::substitute::dollar::{self, Region};
-use crate::substitute::mask::realign;
+use crate::substitute::mask::{push_byte, realign};
 use crate::substitute::percent::percent_subst;
 use crate::substitute::proc_subst;
 use crate::substitute::subst_paren;
@@ -48,6 +49,22 @@ impl Ex<'_> {
         } else {
             escape::unquoted(peek, idx, out, out_mask)
         }
+    }
+
+    /// The `\` arm on a `Keeps` surface (task #174): the pair stays in the
+    /// word text byte for byte — the pattern grammar consumes escape pairs at
+    /// the match, so a folded pair would rename the grammar — and each byte
+    /// keeps its own mask bit, the pair consuming the stream like the fold
+    /// arms do.
+    pub(super) fn keep_pair(&mut self, quoted: bool) -> Result<(), Report<ResolveError>> {
+        let mask = self.mask;
+        let (peek, idx, out, out_mask, ..) = self.parts();
+        push_byte(out, out_mask, b'\\', quoted)?;
+        if let Some(b) = peek.next() {
+            push_byte(out, out_mask, b, quoted_at(mask, *idx))?;
+            *idx += 1;
+        }
+        Ok(())
     }
 
     /// The `%` arm: `%name` fd substitution. The dispatch guard runs it only

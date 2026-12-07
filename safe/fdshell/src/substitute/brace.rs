@@ -1,6 +1,6 @@
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+// mutants: -C --lib -C --test -C pattern -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(pattern) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
 
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -11,6 +11,7 @@ use crate::substitute::Join;
 use crate::substitute::dollar::at_star::pattern_arm;
 
 mod length;
+mod scan;
 
 // The `join` mode lets the braced `${@}`/`${*}` reach the shared pattern arm;
 // threading it through `substitute/resolve.rs` instead would put the argument on
@@ -31,9 +32,9 @@ pub(crate) fn handle_brace(
 ) -> Result<(), Report<ResolveError>> {
     peek.next();
     if peek.peek().copied() == Some(b'#') {
-        return length::length(peek, cell, out);
+        return length::length(peek, mask, start + 1, cell, out);
     }
-    let (content, closed) = read_until_close(peek)?;
+    let (content, closed) = read_until_close(peek, mask, start + 1)?;
     if !closed {
         out.push(c"${");
         out.push(&content);
@@ -95,17 +96,14 @@ pub(crate) fn handle_brace(
     state.resolve_var_name(&content, out)
 }
 
+// The thin entry `length.rs` already uses; the mask-aware scanner itself lives
+// in `brace/scan.rs` (task #174) — the body keeps its nested regions whole, so
+// a `}` behind a quote span, an escape pair, a `$( … )` span, a backtick span
+// or a nested `${ … }` is data, and only the first remaining `}` closes.
 pub(super) fn read_until_close(
     peek: &mut super::mask::Counting<'_>,
+    mask: &[MaskBit],
+    body_start: usize,
 ) -> Result<(ShortCStr, bool), Report<ResolveError>> {
-    let mut name = ShortCStr::new();
-    let mut closed = false;
-    for nc in peek.by_ref() {
-        if nc == b'}' {
-            closed = true;
-            break;
-        }
-        name.push_byte(nc).change_context(ResolveError::NulByte)?;
-    }
-    Ok((name, closed))
+    scan::scan_body(peek, mask, body_start)
 }

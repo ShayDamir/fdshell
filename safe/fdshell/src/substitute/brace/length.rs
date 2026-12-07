@@ -9,6 +9,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use crate::error::resolve::ResolveError;
+use crate::mask::MaskBit;
 use crate::state::ShellState;
 
 use crate::substitute::brace::read_until_close;
@@ -17,12 +18,14 @@ use crate::substitute::{array_fields, borrow_state};
 
 pub(crate) fn length(
     peek: &mut Counting<'_>,
+    mask: &[MaskBit],
+    body_start: usize,
     cell: &ForkCell<ShellState>,
     out: &mut ShortCStr,
 ) -> Result<(), Report<ResolveError>> {
     peek.next();
     let state = borrow_state(cell)?;
-    let (name, closed) = read_until_close(peek)?;
+    let (name, closed) = read_until_close(peek, mask, body_start)?;
     // `${#}` is the length of the empty name: bash prints `0` at rc 0 even
     // under `set -u`, so this case must not reach the nounset bail (an
     // `UnboundVariable` with an empty name names nothing, STYLE §4.7).

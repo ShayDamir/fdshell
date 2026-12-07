@@ -26,7 +26,7 @@ pub use words::substitute_args;
 
 pub(crate) use fields::word_fields;
 pub(crate) use join::Join;
-pub(crate) use surface::{PercentArm, TildeArm};
+pub(crate) use surface::{EscapeArm, PercentArm, TildeArm};
 
 // Test-only re-exports for the `read` splitter's cross-check pins (task #158):
 // the two call sites of one rule must not drift (LESSONS: "Verify bash's real
@@ -67,6 +67,7 @@ pub(crate) fn substitute_arg(
         Join::Args,
         PercentArm::Fires,
         TildeArm::Fires,
+        EscapeArm::Folds,
         cache,
         cell,
     )?;
@@ -98,6 +99,7 @@ pub(crate) fn substitute_prompt_run(
         Join::Pattern,
         PercentArm::Fires,
         TildeArm::Off,
+        EscapeArm::Folds,
         &mut cache,
         cell,
     )?;

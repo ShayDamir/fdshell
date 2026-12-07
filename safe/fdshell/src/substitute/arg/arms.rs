@@ -15,7 +15,7 @@ use crate::error::resolve::ResolveError;
 use crate::mask::quoted_at;
 use crate::mask::region_len;
 use crate::substitute::mask::push_byte;
-use crate::substitute::surface::PercentArm;
+use crate::substitute::surface::{EscapeArm, PercentArm};
 
 use super::Ex;
 
@@ -34,7 +34,10 @@ impl Ex<'_> {
         let limit = region_len(self.mask, self.idx).saturating_sub(1);
         self.idx += 1;
         match b {
-            b'\\' => self.backslash(quoted)?,
+            b'\\' => match self.escape {
+                EscapeArm::Folds => self.backslash(quoted)?,
+                EscapeArm::Keeps => self.keep_pair(quoted)?,
+            },
             b'%' if !quoted && self.percent == PercentArm::Fires => self.percent(limit)?,
             b'$' if self.peek.peek() == Some(&b'(') => {
                 self.peek.next();
