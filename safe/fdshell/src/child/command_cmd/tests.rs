@@ -78,6 +78,41 @@ fn an_option_in_any_later_position_is_a_name() {
     assert_eq!(std::fs::read(path).unwrap(), b"-v\n");
 }
 
+/// The option-word grammar (task #694), seen as this surface's answers: a cluster
+/// is the report, `--` ends the options so the name behind it runs, and an unknown
+/// letter is the usage error at bash's status 2. An option-shaped word behind an
+/// operand stays a name (the row `an_option_in_any_later_position_is_a_name` pins
+/// through the binary).
+#[test]
+fn the_grammar_reads_clusters_the_terminator_and_the_unknown_letter() {
+    let state = ShellState::new();
+    assert_eq!(run(&["-pv", "echo"], &state), 0);
+    assert_eq!(run(&["-vp", "echo"], &state), 0);
+    assert_eq!(run(&["-p", "echo", "hi"], &state), 0);
+    assert_eq!(run(&["--", "echo"], &state), 0);
+    assert_eq!(run(&["-p"], &state), 0);
+    assert_eq!(run(&["-x", "echo"], &state), 2);
+    assert_eq!(run(&["-px", "echo"], &state), 2);
+    assert_eq!(run(&["echo", "-v"], &state), 0);
+}
+
+/// The pair of lines byte-exact in the file stderr is redirected to (the
+/// `ident/tests.rs` shape), naming the letter bash names — `-x`, not the whole
+/// `-px` cluster — with no `line N:` field, and the script's status is bash's 2.
+#[test]
+fn the_invalid_option_pair_reaches_the_redirected_stderr() {
+    let dir = scratch("reject");
+    let path = dir.0.join("err");
+    let cell = ForkCell::new(ShellState::new());
+    let line = format!("command -px echo 2>{}", path.display());
+    let text = ScriptText::new(s(line.as_bytes()), Position::new(1, 1), Origin::Shell);
+    crate::run::run_one(&text, &cell, false).unwrap();
+    assert_eq!(
+        std::fs::read(path).unwrap(),
+        b"command: -x: invalid option\ncommand: usage: command [-pVv] command [arg ...]\n"
+    );
+}
+
 /// A scratch dir, removed on drop (the `ident/tests.rs` shape, so a
 /// concurrent suite run cannot collide).
 struct Scratch(std::path::PathBuf);

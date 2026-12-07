@@ -461,10 +461,122 @@ fn command_v_option_through_the_launch_path() {
 
 #[test]
 fn command_v_option_does_not_answer_aliases() {
-    // bash -c: no output rc 1 — parity. Interactive bash answers
+    // bash column: no output rc 1 — parity. Interactive bash answers
     // `alias ll='echo'` (pty-measured); fdshell's chain has no alias arm —
     // the divergence README's option line owns, with the alias-expansion
     // rule ([Aliases](README.md#aliases)) pointing here.
     let (out, err, code) = run("alias ll=echo; command -v ll");
     assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+}
+
+// ---- the option-word grammar (task #694): clusters, `--`, the invalid option ----
+//
+// The rows below are bash 5.3.20 on this host, measured 2026-12-07. The grammar
+// is said once (`src/optparse.rs`) and the accepted letters, the message's name
+// and the usage line are this surface's data, so the pair of lines bash prints
+// for a rejected letter is byte-for-byte bash's, minus the `line N:` field the
+// house rule drops — and the script keeps running.
+
+#[test]
+fn an_option_cluster_is_read_letter_by_letter() {
+    // bash answers the `-v` report for `-pv` and `-vp` alike, rc 0 — parity.
+    for script in ["command -pv echo", "command -vp echo", "command -pVv echo"] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), code),
+            ("echo\n", 0),
+            "{script}: stderr={err}"
+        );
+    }
+    // `-p` is recognized, and the name behind it runs through the shell's own
+    // `PATH` (bash's `CS_PATH` default path is task #704's) — parity.
+    let (out, err, code) = run("command -p echo hi");
+    assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err}");
+    // A cluster carrying a letter the set does not have is the usage error; the
+    // message names the letter, not the word (bash's shape, measured).
+    let (out, err, code) = run("command -px echo");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        (
+            "",
+            "command: -x: invalid option\ncommand: usage: command [-pVv] command [arg ...]\n",
+            2
+        )
+    );
+}
+
+#[test]
+fn the_terminator_ends_the_options() {
+    // bash runs the name behind `--`, rc 0 — parity (`echo` with no operand
+    // prints nothing, so the row uses an operand).
+    let (out, err, code) = run("command -- echo hi");
+    assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err}");
+    // With the options ended, an option-shaped word is an operand: bash runs
+    // `-v`, finds no such command, rc 127. fdshell's answer is the house report
+    // of the prefix layer's own divergence (rc 1, `command_unknown_name_falls_through_to_path`).
+    let (out, err, code) = run("command -- -v echo");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+    assert!(err.contains("is not a shell builtin"), "stderr={err}");
+}
+
+#[test]
+fn an_invalid_option_is_bashs_pair_and_the_script_continues() {
+    // bash: its pair of lines at rc 2 for the failing command, and the next
+    // command runs — parity, with the house no-`line N:`-field rule on the first
+    // line, part of the entry
+    //
+    // LESSONS: "A name rule has two layers: the parse keywords judge the word as written, the runtime builtins judge the operand"
+    let (out, err, code) = run("command -x echo; echo after");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        (
+            "after\n",
+            "command: -x: invalid option\ncommand: usage: command [-pVv] command [arg ...]\n",
+            0
+        )
+    );
+    // On its own the row is the pair and rc 2, exactly as bash measures it.
+    let (out, err, code) = run("command -x echo");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        (
+            "",
+            "command: -x: invalid option\ncommand: usage: command [-pVv] command [arg ...]\n",
+            2
+        )
+    );
+}
+
+#[test]
+fn the_name_and_its_operands_reach_the_table_as_two_lists() {
+    // The option-less shape hands the table the name and the operands *behind* it,
+    // in both spellings — a table builtin that reads the words as written (`test`,
+    // the raw-word layer) feels the slice start after the name. Both rows are bash
+    // parity, measured 2026-12-07.
+    let (out, err, code) = run("builtin command test -n hi; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=0\n", 0), "stderr={err}");
+    let (out, err, code) = run("builtin command test -z hi; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "stderr={err}");
+    // With one option word in front, the same slices start after *it*: bash runs
+    // `echo` through the search (its `-p` is the default-path rule, README's).
+    let (out, err, code) = run("builtin command -p test -n hi; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=0\n", 0), "stderr={err}");
+    let (out, err, code) = run("builtin command -p test -z hi; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "stderr={err}");
+    // And the as-written list is the one `explain` reads (fdshell's own builtin, so
+    // the row has no bash column): one operand, so the name answers with its
+    // provenance — a slice starting at the name itself would be a second operand
+    // and the one-argument rule.
+    let (out, err, code) = run("builtin command explain x; echo rc=$?");
+    assert_eq!(
+        (out.as_str(), code),
+        ("x is unset\nrc=0\n", 0),
+        "stderr={err}"
+    );
+    let (out, err, code) = run("builtin command -p explain x; echo rc=$?");
+    assert_eq!(
+        (out.as_str(), code),
+        ("x is unset\nrc=0\n", 0),
+        "stderr={err}"
+    );
 }

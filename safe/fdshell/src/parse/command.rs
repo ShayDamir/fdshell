@@ -4,6 +4,7 @@ pub(crate) mod collect_tail;
 mod redirect_first;
 
 use crate::error::parse::ParseError;
+use crate::optparse::{Boundary, word_class};
 use crate::parse::BuiltinPrefix;
 use crate::parse::CommandLine;
 use crate::parse::Token;
@@ -13,15 +14,19 @@ use crate::parse::heredoc::HeredocBody;
 use error_stack::{Report, ensure};
 use sys::Position;
 
-/// The option word directly after `command`, judged on the word text (this
-/// surface's own rule, task #692): the quotes-stripped text must be exactly
-/// `-v`/`-V`, so a quoted spelling still reads as the option (bash agrees)
-/// while a word whose text arrives from an expansion does not (bash parses
-/// options after expansion, and the divergence is documented).
+/// The option words in front of `command`, judged on the word as written (this
+/// surface's rule, task #692): the quotes-stripped text must be an option word, so
+/// a quoted spelling still reads as the option (bash agrees) while a word whose
+/// text arrives from an expansion does not (bash parses options after expansion,
+/// and the divergence is documented). The boundary is the shared grammar's
+/// (`crate::optparse`, task #694): a word of accepted letters, a cluster, and the
+/// `--` terminator all keep `command` the command word, and so does a word with a
+/// letter the surface will reject — the letters, the pair of lines and the status
+/// are the runtime surface's to answer.
 fn next_is_option(tokens: &[Token], prefix: usize) -> bool {
     tokens
         .get(prefix + 1)
-        .is_some_and(|t| t.word.eq_bytes(b"-v") || t.word.eq_bytes(b"-V"))
+        .is_some_and(|t| word_class(t.word.as_bytes().unwrap_or(&[])) != Boundary::Data)
 }
 
 pub fn parse_command(

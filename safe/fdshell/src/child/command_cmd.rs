@@ -1,104 +1,98 @@
 // mutants: -C --lib -C --test -C command -- -E 'test(/^child::command_cmd::/) | binary(command)'
 
-//! `command [-v/-V] NAME…` — the POSIX name-lookup answer (XCU `command`,
-//! task #692). A single `-v`/`-V` word directly after `command` (judged on
-//! the word as written — the parse layer's rule) sends the names behind it
-//! through the shared lookup chain with the name-lookup arm set: function,
-//! keyword, the dispatch table, `PATH` — no alias arm, no fd-variable arm.
-//! `-v` prints the name per class (the resolved path for `PATH` names) and
-//! is silent on not-found; `-V` prints `type`'s lines, with the function
-//! answered by the single line and no body (the accepted divergence — no
-//! body printer exists). One line per name; the status is 0 if at least one
-//! name was found, 1 if none, 0 with no operand. The option-less shape is
-//! reached by `builtin command NAME…`: the name goes through the builtins
-//! table as the prefix mechanism has always done. The rest of the option
-//! mechanism (`-p`, clusters, `--`, the usage error) is task #701's.
+//! `command [-pVv] NAME…` — the POSIX name-lookup answer (XCU `command`, task
+//! #692; its option grammar, task #694). The option words in front are read by
+//! the shared grammar ([`optparse`]) on the words **as written** — this surface's
+//! spelling layer — and what each letter means is this file's: `-v` and `-V` send
+//! the names behind them through the shared lookup chain with the name-lookup arm
+//! set (function, keyword, the dispatch table, `PATH` — no alias arm, no
+//! fd-variable arm), and `-p` is recognized and leaves the search the shell's own
+//! `PATH` (bash resolves `-p` through `CS_PATH`, task #704). A letter outside the
+//! set is bash's pair of lines at status 2 and the script continues. `-v` prints
+//! the name per class (the resolved path for a `PATH` name) and is silent on
+//! not-found; `-V` prints `type`'s lines, with the function answered by the single
+//! line and no body (the accepted divergence — no body printer exists). One line
+//! per name; the status is 0 if at least one name was found, 1 if none, 0 with no
+//! operand. The option-less shape is reached by `builtin command NAME…`: the name
+//! goes through the builtins table as the prefix mechanism has always done. The
+//! wording lives in [`render`].
 
-use crate::child::type_cmd::lookup::{self, Answer, Arm};
-use crate::state::ShellState;
+pub(crate) mod render;
+
+use crate::optparse::{self, Outcome, Spec};
 use builtins::error::BuiltinError;
-use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
+use alloc::vec::Vec;
+
 use super::Ctx;
 
-/// The arms this surface answers; the alias and fd-variable arms are the
-/// full chain's alone (measured: bash answers neither for `command -v`).
-const COMMAND_ARMS: &[Arm] = &[Arm::Function, Arm::Keyword, Arm::Dispatch, Arm::Path];
+/// What this surface accepts: bash's optstring `pvV`, the name its message
+/// carries, and the usage line bash renders from that same optstring — so the
+/// table and the message cannot drift.
+static SPEC: Spec = Spec {
+    letters: b"pvV",
+    name: b"command",
+    usage: b"command [-pVv] command [arg ...]",
+};
 
 pub(super) fn handle_command(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
-    let Some(first) = ctx.refs.first() else {
+    match optparse::scan(&written(ctx.args), &SPEC) {
+        Outcome::Rejected { letter } => reject(letter),
+        Outcome::Accepted {
+            letters,
+            operands_from,
+        } => answer(ctx, &letters, operands_from),
+    }
+}
+
+/// The list this surface reads — the words as written, which is why `command "-v"
+/// echo` is the option (bash parses options after quote removal) while
+/// `n=-v; command $n echo` is a name (the documented divergence).
+fn written(args: &[ShortCStr]) -> Vec<&[u8]> {
+    args.iter()
+        .map(|word| word.as_bytes().unwrap_or(&[]))
+        .collect()
+}
+
+/// What the letters mean here: `-v` and `-V` are the report, and anything else —
+/// `-p` alone, or no option word at all — is the name.
+fn answer(ctx: &Ctx, letters: &[u8], from: usize) -> Result<i32, Report<BuiltinError>> {
+    let names = ctx.refs.get(from..).unwrap_or(&[]);
+    if letters.contains(&b'v') {
+        return render::report(names, false, ctx.state);
+    }
+    if letters.contains(&b'V') {
+        return render::report(names, true, ctx.state);
+    }
+    run(ctx, from)
+}
+
+/// bash's pair of lines for a rejected letter and bash's status 2; the script
+/// continues (the house rule for runtime reports).
+fn reject(letter: u8) -> Result<i32, Report<BuiltinError>> {
+    sys::ERR
+        .write_all(&optparse::rejected_message(&SPEC, letter))
+        .change_context(BuiltinError::Io)?;
+    Ok(2)
+}
+
+/// The name goes to the builtins table: the first operand is the name and the
+/// rest are its arguments, in both spellings as the prefix mechanism has always
+/// taken them.
+fn run(ctx: &Ctx, from: usize) -> Result<i32, Report<BuiltinError>> {
+    let Some(first) = ctx.refs.get(from) else {
         return Ok(0);
     };
-    let verbose = first.to_bytes() == b"-V";
-    if first.to_bytes() == b"-v" || verbose {
-        return report(ctx.refs.get(1..).unwrap_or(&[]), verbose, ctx.state);
-    }
-    // No option word: `builtin command NAME…` — dispatch the name through
-    // the builtins table; anything else keeps the not-a-builtin report path.
     let name =
         ShortCStr::from_vec(first.to_bytes().to_vec()).change_context(BuiltinError::Never)?;
     super::dispatch::dispatch_builtin(
         name,
-        ctx.refs.get(1..).unwrap_or(&[]),
-        ctx.args.get(1..).unwrap_or(&[]),
+        ctx.refs.get(from + 1..).unwrap_or(&[]),
+        ctx.args.get(from + 1..).unwrap_or(&[]),
         ctx.state,
     )
-}
-
-fn report(names: &[&CStr], verbose: bool, state: &ShellState) -> Result<i32, Report<BuiltinError>> {
-    if names.is_empty() {
-        return Ok(0);
-    }
-    let mut found = false;
-    for name in names {
-        match lookup::what_runs(name, state, COMMAND_ARMS)? {
-            Some(answer) => {
-                found = true;
-                render(name, &answer, verbose)?;
-            }
-            None => {
-                if verbose {
-                    not_found(name)?;
-                }
-            }
-        }
-    }
-    Ok((!found) as i32)
-}
-
-/// The two render shapes. The alias and fd-variable classes are the full
-/// chain's arms — this surface's set never yields them, so they fall into the
-/// name-itself arm together with the three lookup classes it does answer
-/// (no unreachable arm to keep honest: the set is the guarantee).
-fn render(name: &CStr, answer: &Answer, verbose: bool) -> Result<(), Report<BuiltinError>> {
-    match answer {
-        Answer::Function if verbose => emit_line(name, b" is a shell function"),
-        Answer::Keyword if verbose => emit_line(name, b" is a shell keyword"),
-        Answer::Builtin if verbose => emit_line(name, b" is a shell builtin"),
-        Answer::Path(path) if verbose => {
-            let pb = path.as_bytes().change_context(BuiltinError::Never)?;
-            super::type_cmd::emit(&[name.to_bytes(), b" is ", pb])
-        }
-        Answer::Path(path) => {
-            let pb = path.as_bytes().change_context(BuiltinError::Never)?;
-            super::type_cmd::emit(&[pb])
-        }
-        _ => super::type_cmd::emit(&[name.to_bytes()]),
-    }
-}
-
-/// The `-V` not-found line, the house family `type`'s report belongs to.
-fn not_found(name: &CStr) -> Result<(), Report<BuiltinError>> {
-    let _ = sys::ERR.write_all(b"command: ");
-    let _ = sys::ERR.write_all(name.to_bytes());
-    let _ = sys::ERR.write_all(b": not found\n");
-    Ok(())
-}
-
-fn emit_line(name: &CStr, suffix: &[u8]) -> Result<(), Report<BuiltinError>> {
-    super::type_cmd::emit(&[name.to_bytes(), suffix])
 }
 
 #[cfg(test)]
