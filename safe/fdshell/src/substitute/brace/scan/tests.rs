@@ -6,6 +6,8 @@
 //! byte `i` of the text reads bit `i` of the mask, with `body_start` 0 — the
 //! mask's own `QuotedStart` bits place the region starts).
 
+#![allow(clippy::expect_used)]
+
 use alloc::vec::Vec;
 
 use super::*;
