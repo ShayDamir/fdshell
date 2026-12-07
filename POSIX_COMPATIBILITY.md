@@ -890,6 +890,35 @@ Pinned in `safe/fdshell/tests/getopts.rs`: `silent_mode_answers_without_a_diagno
 and `intercept/getopts/diagnostic/tests.rs::the_usage_line_has_no_shell_prefix`
 and `::the_identifier_message_keeps_bashs_shape_without_the_line_field`.
 
+## `command` and `type` follow bash's option-word grammar (task #694)
+
+POSIX XCU 2.9 gives `command` the options `-p`, `-v` and `-V` and treats a
+presentation error as a utility error — a diagnostic, a status above zero, the
+utility stopping there; XCU 2.95 gives `type` no options at all (the board tracks
+bash-extension surfaces per mechanism, cf. #510 for `unset`). fdshell follows the
+measurement (bash 5.3.20 on this host, 2026-12-07) in three places:
+
+- **The grammar.** Options are the words in front, a cluster is read letter by
+  letter (`-pv`, `-at`), `--` ends the options and is consumed, and a lone `-` is
+  data. The grammar is said once, in
+  `safe/fdshell/src/optparse.rs`; the accepted letters, the name in front of the
+  message and the usage line are each surface's data — bash renders its usage line
+  from that same optstring, so a surface's table and its message cannot drift.
+- **Report the letter and keep going.** bash names the *letter* (its message for
+  `-px` says `-x`), prints its usage pair, sets rc 2 and runs the next command; the
+  report carries `$0` as given and no `line N:` field. That is the treatment
+  `getopts follows bash's argument-presentation rules` gives its own presentation
+  rows, for the same reason.
+- **`-p` searches this shell's `PATH`.** POSIX wants the default path (`_CS_PATH`),
+  and the divergence is task **#704**'s: on this host both paths find `echo`, so the
+  row is parity by measurement and the mechanism is what differs.
+
+The two-layer spelling rule applies to both surfaces: `command`'s option is judged
+at the parse layer on the word as written, `type`'s at the runtime layer on the
+expanded operand. Pinned in `safe/fdshell/src/optparse/tests.rs`
+(`the_two_layers_hand_in_their_own_lists`, `the_message_is_bashs_pair`) and in the
+surface rows README's `command` and `type` paragraphs describe.
+
 ## Signals ignored on entry stay ignored
 
 POSIX XCU 2.15 gives a non-interactive shell one entry rule: a signal **ignored on

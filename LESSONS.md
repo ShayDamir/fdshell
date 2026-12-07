@@ -11959,3 +11959,56 @@ Pins: `safe/fdshell/src/child/type_cmd/lookup/tests.rs`
 `command_v_option_prints_verbose_lines`, `the_option_word_is_judged_on_the_word_text`,
 `command_v_option_does_not_answer_aliases`); `type`'s existing pins in
 `safe/fdshell/src/child/type_cmd/tests.rs` are the extraction's behaviour test.
+
+## The option-word grammar is said once; the spec is data and each surface keeps its meanings, status and wording (task #694)
+
+One grammar decides which leading words of a list are options
+(`safe/fdshell/src/optparse.rs`): a word of accepted letters, a **cluster** read
+letter by letter, `--` ending the options *and being consumed*, a lone `-` that is
+data, and the first non-option word starting the operand list. The spec — the
+letters of bash's optstring, the name in front of both message lines, and the
+usage line bash renders from that same optstring — is data the surface passes, so
+the table and its message cannot drift. A second parser for the second surface is
+what drifts.
+
+Three readers share the one boundary: `command`, `type`, and the `getopts`
+intercept (`safe/fdshell/src/intercept/getopts/scan.rs`), which already made this
+word decision and now asks `word_class` at the word head instead of saying the
+same lines again. The **letters** layer is where the surfaces legitimately differ —
+`getopts` reports an unknown option and continues (task #590), while an answering
+builtin stops at it with bash's usage pair at status 2 — so the kernel returns the
+decision (`Rejected { letter }`, naming the letter because bash's message for `-px`
+says `-x`) and each surface keeps its meanings, its wording and its status; the
+kernel assembles the message from the spec and never prints it.
+
+The word list is an argument because the two spelling layers hand in different
+lists —
+
+LESSONS: "A name rule has two layers: the parse keywords judge the word as written, the runtime builtins judge the operand"
+
+— `command` judges its option at the parse layer on the word as written and `type`
+on the expanded operand, so a quoted spelling counts in both and an expansion only
+in the second. The same shape of rule as
+
+LESSONS: "The shared lookup chain takes its arm set as data; each surface keeps its own wording, status rule and divergences"
+
+Pins: `safe/fdshell/src/optparse/tests.rs` (`word_class_names_the_three_sides`,
+`the_grammar_reads_the_leading_option_words`, `a_cluster_is_read_letter_by_letter`,
+`the_letter_set_belongs_to_the_surface`,
+`the_terminator_is_consumed_and_the_lone_dash_is_not`,
+`options_stop_at_the_first_operand`, `the_empty_list_has_no_letters_and_no_operands`,
+`the_two_layers_hand_in_their_own_lists`, `the_message_is_bashs_pair`); the surfaces'
+grammar rows in `safe/fdshell/src/child/command_cmd/tests.rs`
+(`the_grammar_reads_clusters_the_terminator_and_the_unknown_letter`,
+`the_invalid_option_pair_reaches_the_redirected_stderr`) and
+`safe/fdshell/src/child/type_cmd/tests.rs`
+(`the_grammar_decides_the_status_on_both_answers`,
+`an_unknown_letter_is_bashs_status_two`); and the binary rows in
+`safe/fdshell/tests/command.rs` (`an_option_cluster_is_read_letter_by_letter`,
+`the_terminator_ends_the_options`,
+`an_invalid_option_is_bashs_pair_and_the_script_continues`) and
+`safe/fdshell/tests/type_cmd.rs` (`t_option_prints_bashs_one_word_per_class`,
+`a_option_answers_every_arm_of_the_set`,
+`clusters_the_terminator_and_the_spelling_layer`,
+`an_invalid_option_is_bashs_pair_and_the_script_continues`,
+`the_letters_beyond_t_and_a_are_recognized`).
