@@ -458,8 +458,9 @@ fn pattern_word_policies() {
     // is live; each row is bash's own value, measured 2026-12-07. A pinned
     // row without a trigger byte above never reaches the gate.
     assert_eq!(
-        strips("HOME=/h; h=k; v='~akabc'", &[r#"${v#~a$h*}"#]),
-        "[abc]"
+        strips("HOME=/h; p=z; v='/h/zz'", &[r"${v#~/*$p}"]),
+        "[/h/zz]" // bash: [z] — bash's tilde arm fires on `~/`; this surface keeps
+                  // it literal (the documented policy — the gate's live row).
     );
     assert_eq!(strips("v=xy; p=y; y=1", &[r"${v#%$p}"]), "[xy]");
     assert_eq!(strips("v=abcabc; p=a", &[r"${v#$p[a\]]}"]), "[abcabc]");
@@ -470,6 +471,10 @@ fn pattern_word_policies() {
     // value, measured 2026-12-07): the bracket members are `a` and `]`, and
     // dropping the pair from the word text would empty the bracket.
     assert_eq!(strips("v='a]x'; p=a", &[r"${v#$p[a\]]}"]), "[x]");
+    // The counter's mask boundary: the pipeline's kept pair bytes feed the
+    // matcher and the quoted `*` stays literal; dropping or doubling the pair
+    // changes the match (bash value re-measured 2026-12-07).
+    assert_eq!(strips("v='a]*zz'; p=a", &[r#"${v#$p\]*"*"}"#]), "[zz]");
 }
 
 #[test]

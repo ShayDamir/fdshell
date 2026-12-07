@@ -91,10 +91,7 @@ fn an_escape_pair_inside_a_paren_span_survives() {
     // Clause 3: the `\(` pair is consumed whole, so the `(` adds no level and
     // the first `)` closes the span; the body runs to the plain `}`. Without
     // the escape arm the `(` would count a level and nothing would close.
-    assert_eq!(
-        scan(b"v#$(a\\(f)b)c}", &[]),
-        (b"v#$(a\\(f)b)c".to_vec(), true)
-    );
+    assert_eq!(scan(b"v#$(a\\()}", &[]), (b"v#$(a\\()".to_vec(), true));
 }
 
 #[test]
@@ -115,8 +112,8 @@ fn a_mask_quoted_backtick_inside_a_span_stays_data() {
     // mask index would close the span at the backtick and let the `}` close
     // the body.
     assert_eq!(
-        scan(b"a`b`}", &[U, U, QS, Q, U]),
-        (b"a`b`}".to_vec(), false)
+        scan(b"a``b}", &[U, U, QS, U, U]),
+        (b"a``b}".to_vec(), false)
     );
 }
 
