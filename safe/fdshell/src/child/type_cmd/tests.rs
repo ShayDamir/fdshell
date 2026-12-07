@@ -1,15 +1,21 @@
 #![allow(clippy::unwrap_used)]
 
 use alloc::ffi::CString;
+use alloc::format;
 use alloc::vec::Vec;
 
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
+use sys::{Origin, Position, ScriptText};
 
 use crate::child::Ctx;
 use crate::state::ShellState;
 
 use super::handle_type;
+
+fn s(b: &[u8]) -> ShortCStr {
+    ShortCStr::from_vec(b.to_vec()).unwrap()
+}
 
 fn with_refs<R, F>(args: &[&str], state: &ShellState, f: F) -> R
 where
@@ -95,4 +101,105 @@ fn no_argument_is_usage_error() {
         err.current_context(),
         builtins::error::BuiltinError::MissingArgument("name")
     ));
+}
+
+/// The grammar's answers, as this surface's statuses (task #694): the letters
+/// decide the renderer, the terminator ends the options so the word behind it is
+/// the name, a lone `-` is a name too, and an option-shaped word behind an operand
+/// stays a name. bash measures the same statuses on every row here.
+#[test]
+fn the_grammar_decides_the_status_on_both_answers() {
+    let state = ShellState::new();
+    assert_eq!(run(&["-t", "echo"], &state), 0);
+    assert_eq!(run(&["-a", "echo"], &state), 0);
+    assert_eq!(run(&["-at", "echo"], &state), 0);
+    assert_eq!(run(&["-ta", "echo"], &state), 0);
+    assert_eq!(run(&["-t", "--", "echo"], &state), 0);
+    assert_eq!(run(&["--", "-t", "echo"], &state), 1);
+    assert_eq!(run(&["-t", "-", "echo"], &state), 1);
+    assert_eq!(run(&["echo", "-t"], &state), 1);
+    assert_eq!(run(&["-t", "definitely_not_xyz"], &state), 1);
+}
+
+/// The invalid option is bash's status 2 — a letter outside `afptP`, wherever it
+/// sits in the cluster; the pair of lines it comes with is pinned through the
+/// binary, and the accepted set is the other answer of the same decision.
+#[test]
+fn an_unknown_letter_is_bashs_status_two() {
+    let state = ShellState::new();
+    assert_eq!(run(&["-x", "echo"], &state), 2);
+    assert_eq!(run(&["-tx", "echo"], &state), 2);
+    assert_eq!(run(&["-xt", "echo"], &state), 2);
+    assert_eq!(run(&["-p", "echo"], &state), 0);
+}
+
+/// The word renderer, one word per class, in the arm set's order — the classes
+/// bash measures (`function`, `keyword`, `builtin`, `file`) plus `alias`, the word
+/// bash documents for the class only fdshell answers. The bytes land in the file
+/// stdout is redirected to (the `ident/tests.rs` shape).
+#[test]
+fn the_word_renderer_prints_one_word_per_class() {
+    let dir = scratch("word");
+    let path = dir.0.join("out");
+    let cell = ForkCell::new(ShellState::new());
+    {
+        let mut st = cell.borrow_mut().unwrap();
+        st.functions
+            .insert(ShortCStr::from(c"myfunc"), ShortCStr::from(c"true"));
+        st.aliases
+            .insert(ShortCStr::from(c"ll"), ShortCStr::from(c"ls -l"));
+    }
+    let line = format!("type -t myfunc ll if echo sh >{}", path.display());
+    let text = ScriptText::new(s(line.as_bytes()), Position::new(1, 1), Origin::Shell);
+    crate::run::run_one(&text, &cell, false).unwrap();
+    assert_eq!(
+        std::fs::read(path).unwrap(),
+        b"function\nalias\nkeyword\nbuiltin\nfile\n"
+    );
+}
+
+/// fdshell's own class has no bash word, so `-t` keeps the house line for it — the
+/// one class the word renderer hands back to the line renderer.
+#[test]
+fn the_fd_variable_class_keeps_the_house_line() {
+    let dir = scratch("fdvar");
+    let path = dir.0.join("out");
+    let cell = ForkCell::new(ShellState::new());
+    {
+        let (fd, _wr) = sys::pipe::pipe2(0).unwrap();
+        cell.borrow_mut().unwrap().fds.insert(
+            ShortCStr::from(c"myfd"),
+            crate::state::FdVar {
+                fd,
+                trace: sys::Trace::boundary(Origin::Shell),
+            },
+        );
+    }
+    let line = format!("type -t myfd >{}", path.display());
+    let text = ScriptText::new(s(line.as_bytes()), Position::new(1, 1), Origin::Shell);
+    crate::run::run_one(&text, &cell, false).unwrap();
+    assert_eq!(std::fs::read(path).unwrap(), b"myfd is an fd variable\n");
+}
+
+/// A scratch dir, removed on drop (the `ident/tests.rs` shape, so a
+/// concurrent suite run cannot collide).
+struct Scratch(std::path::PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+fn scratch(tag: &str) -> Scratch {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "fdshell-type_cmd-{}-{}-{}",
+        tag,
+        std::process::id(),
+        c
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    Scratch(dir)
 }

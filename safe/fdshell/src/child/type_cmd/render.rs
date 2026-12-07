@@ -1,0 +1,70 @@
+// mutants: -C --lib -C --test -C type_cmd -- -E 'test(/^child::type_cmd::/) | binary(type_cmd)'
+
+//! The wording layer of `type` (task #694): the two render shapes and the
+//! not-found report. The chain that answers the names is the shared one
+//! ([`lookup`](super::lookup)), which never prints; the letters, the arm set and
+//! the status rule stay with [`super`].
+
+use crate::child::type_cmd::lookup::Answer;
+use crate::optparse::{self, Spec};
+use builtins::error::BuiltinError;
+use core::ffi::CStr;
+use error_stack::{Report, ResultExt};
+
+use super::emit;
+
+/// The renderer with two shapes: bash's one word per class when `-t` asks, and the
+/// line this surface has always printed otherwise.
+pub(super) fn line(name: &CStr, answer: &Answer, word: bool) -> Result<(), Report<BuiltinError>> {
+    if let Some(w) = word.then(|| word_of(answer)).flatten() {
+        return emit(&[w]);
+    }
+    match answer {
+        Answer::Alias(value) => {
+            let vb = value.as_bytes().change_context(BuiltinError::Never)?;
+            emit(&[name.to_bytes(), b" is aliased to '", vb, b"'"])
+        }
+        Answer::Function => emit(&[name.to_bytes(), b" is a shell function"]),
+        Answer::Keyword => emit(&[name.to_bytes(), b" is a shell keyword"]),
+        Answer::Builtin => emit(&[name.to_bytes(), b" is a shell builtin"]),
+        Answer::FdVariable => emit(&[name.to_bytes(), b" is an fd variable"]),
+        Answer::Path(path) => {
+            let pb = path.as_bytes().change_context(BuiltinError::Never)?;
+            emit(&[name.to_bytes(), b" is ", pb])
+        }
+    }
+}
+
+/// bash's one word per class it measures (`function`, `keyword`, `builtin`,
+/// `file`), measured on bash 5.3.20; `alias` is bash's documented word for the
+/// class fdshell answers and `bash -c` does not. fdshell's own class — the fd
+/// variable — has no bash word, so it stays with the line above.
+fn word_of(answer: &Answer) -> Option<&'static [u8]> {
+    match answer {
+        Answer::Alias(_) => Some(b"alias"),
+        Answer::Function => Some(b"function"),
+        Answer::Keyword => Some(b"keyword"),
+        Answer::Builtin => Some(b"builtin"),
+        Answer::Path(_) => Some(b"file"),
+        Answer::FdVariable => None,
+    }
+}
+
+/// The not-found line, printed for every shape but the word renderer's: bash
+/// measures silence for a `-t` miss and the report for the others.
+pub(super) fn not_found(name: &CStr) -> Result<(), Report<BuiltinError>> {
+    let _ = sys::ERR.write_all(b"type: ");
+    let _ = sys::ERR.write_all(name.to_bytes());
+    let _ = sys::ERR.write_all(b": not found\n");
+    Ok(())
+}
+
+/// bash's pair of lines for a rejected letter, assembled from the spec's own name
+/// and usage line, and bash's status 2; the script continues (the house rule for
+/// runtime reports, and the message's name and usage are the surface's data).
+pub(super) fn reject(spec: &Spec, letter: u8) -> Result<i32, Report<BuiltinError>> {
+    sys::ERR
+        .write_all(&optparse::rejected_message(spec, letter))
+        .change_context(BuiltinError::Io)?;
+    Ok(2)
+}
