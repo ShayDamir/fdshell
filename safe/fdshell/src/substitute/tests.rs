@@ -1662,6 +1662,85 @@ fn brace_hash_in_text() {
     assert_eq!(res.as_bytes().unwrap(), b"len=5 end");
 }
 
+// --- accepted divergences: the `${#…}` arm's names (task #173) ---
+
+#[test]
+fn the_length_arm_answers_a_name_the_program_would_reject() {
+    // The arm reads the body up to `}` as a plain name and consults the store,
+    // never the identifier predicate: bash rejects each of these names (`bad
+    // substitution`, rc 1) while the store answers them here. The unbound rows
+    // answer `0` at rc 0 (an environment cell keeps them
+    // environment-independent); task #706 owns the rejection, so this pin
+    // freezes today's answer, not the intended one.
+    let cell = env_cell();
+    for arg in [c"${# }", c"${#x:-y}", c"${#a b}"] {
+        assert_eq!(expand(&cell, arg, &[]), b"0", "{arg:?}");
+    }
+    // CATCHING_MUTANTS rule 19: a helper-level call may feed the arm a name the
+    // program cannot produce. Binding each odd name proves the arm reads the
+    // store by exact bytes rather than special-casing the shape of a name.
+    bind(&cell, c" ", c"xy");
+    bind(&cell, c"x:-y", c"abcd");
+    bind(&cell, c"a b", c"xyz");
+    assert_eq!(expand(&cell, c"${# }", &[]), b"2");
+    assert_eq!(expand(&cell, c"${#x:-y}", &[]), b"4");
+    assert_eq!(expand(&cell, c"${#a b}", &[]), b"3");
+}
+
+#[test]
+fn the_length_arm_ignores_the_parameter_layer_for_special_names() {
+    // The parameter layer lives in the shared lookup; the arm reads the store,
+    // so every special name answers the length of a name the store holds
+    // nothing for — `0` at rc 0 — while the plain braced arm on the same name
+    // answers the parameter: that contrast is the pin's teeth. Bash's numbers
+    // come from its own parameter layer (`[1]`, `[2]`, `[2]`, `[3]`, `[1]`,
+    // `[4]` measured 2026-12-07 on this host, bash 5.3.20, with `set -- a b`;
+    // the `-` and `0` numbers are bash's own flag string and `$0`, so they stay
+    // comments). The rows assume no ambient env var is named `1`, `0`, `?`,
+    // `*`, `-` or `@` (established for this family).
+    let cell = positional_cell();
+    for arg in [c"${#1}", c"${#*}", c"${#@}", c"${#-}", c"${#?}", c"${#0}"] {
+        assert_eq!(expand(&cell, arg, &[]), b"0", "{arg:?}");
+    }
+    assert_eq!(expand(&cell, c"${1}", &[]), b"arg1");
+    assert_eq!(expand(&cell, c"${0}", &[]), b"arg0");
+    assert_eq!(expand(&cell, c"${*}", &[]), b"arg1 arg2");
+    assert_eq!(expand(&cell, c"${@}", &[]), b"arg1 arg2");
+    // `${?}` and `${-}` have no value contrast from this cell — the shared
+    // lookup renders `0` and the empty flag string here — so their divergence
+    // rows live in the integration pins.
+}
+
+#[test]
+fn the_length_arm_bails_on_a_special_name_under_nounset() {
+    // With the positionals bound, `set -u` still bails every special name: the
+    // arm reads the store, where these names are unbound, so the parameter
+    // layer never rescues them — bash prints all six at rc 0. `${#}` — the
+    // empty name — is not part of this family (it prints `0` at rc 0 even
+    // under `set -u`); `nounset_empty_length_name_is_zero` owns that row. Same
+    // no-ambient-env assumption as the test above.
+    let cell = positional_cell();
+    cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    for (arg, want) in [
+        (c"${#1}", b"1"),
+        (c"${#*}", b"*"),
+        (c"${#@}", b"@"),
+        (c"${#-}", b"-"),
+        (c"${#?}", b"?"),
+        (c"${#0}", b"0"),
+    ] {
+        let e = substitute_arg(&ShortCStr::from(arg), &[], &[], &mut HashMap::new(), &cell)
+            .unwrap_err();
+        assert!(
+            matches!(
+                e.current_context(),
+                ResolveError::UnboundVariable { var } if var.as_bytes().unwrap() == want
+            ),
+            "{arg:?}"
+        );
+    }
+}
+
 fn positional_cell() -> ForkCell<ShellState> {
     positional_cell_with_n(3)
 }

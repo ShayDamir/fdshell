@@ -1541,6 +1541,36 @@ parameter lookup, and that lookup does not consult the array store, so
 `${a[1]-z}` answers as an unset name — `z`, where bash has the element `2`. Pinned in
 `tests/arrays.rs`.
 
+The **`${#name}`** arm reads the bytes up to `}` as a plain name and answers the
+store, so it consults neither the identifier predicate nor the parameter layer —
+an **accepted divergence** from bash, pinned as measured (2026-12-07, bash
+5.3.20); task #706 owns rejecting the invalid names and task #259 owns
+resolving the specials, and the pins must be updated consciously when they do:
+
+- `${# }`, `${#a b}` and `${#x:-y}` print `0` at rc 0 here, where bash rejects
+  each of them (`bad substitution`, rc 1); under `set -u` both shells bail at
+  rc 1, and the message names the swallowed body (`x:-y: unbound variable`,
+  `a b: unbound variable`) except for the space name, whose message names
+  nothing (` : unbound variable` — the one exception here, kept as measured).
+  `${#}` — the truly empty name — is not part of this family: it prints `0` at
+  rc 0 under `set -u` too.
+- `${#1}`, `${#*}`, `${#@}`, `${#-}`, `${#?}` and `${#0}` answer the length of
+  the *name* — `0`, since the store holds nothing for it — at rc 0, where bash
+  answers its special-parameter lengths (`[1]`, `[2]`, `[2]`, `[3]`, `[1]`,
+  `[4]`; bash's `-` and `0` numbers are its own flag string and `$0` on this
+  host, so they are never asserted). Under `set -u` fdshell bails at rc 1
+  naming the byte where bash prints at rc 0. These rows assume no environment
+  variable is named `1`, `0`, `?`, `*`, `-` or `@`.
+
+Pinned in `tests/unset_expand.rs`
+(`an_invalid_length_name_is_zero_where_bash_rejects_it`,
+`an_invalid_length_name_bails_under_nounset`,
+`special_parameter_lengths_answer_the_name_not_the_parameter`) and at helper
+level in `src/substitute/tests.rs`
+(`the_length_arm_answers_a_name_the_program_would_reject`,
+`the_length_arm_ignores_the_parameter_layer_for_special_names`,
+`the_length_arm_bails_on_a_special_name_under_nounset`).
+
 The eight word-carrying forms — the four colon forms and their bare spellings
 `-` `+` `=` `?` — are one set of arms, and the spelling decides a single thing:
 whether an empty value counts as unset (the colon forms say yes, the bare forms

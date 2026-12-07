@@ -168,6 +168,95 @@ fn nounset_off_restores_empty_for_every_arm() {
     assert_eq!(out, "0\n");
 }
 
+// --- accepted divergences: the `${#…}` arm's names (task #173) ---
+
+#[test]
+fn an_invalid_length_name_is_zero_where_bash_rejects_it() {
+    // The `#` arm reads the body up to `}` as a plain name — the operator bytes
+    // are swallowed — so the store answers an unset name with length 0 at rc 0
+    // where bash rejects each spelling (`bad substitution`, rc 1). The rows
+    // assume no ambient env var is named ` `, `a b` or `x:-y`. Task #706 owns
+    // the rejection, so this pin freezes today's answer, not the intended one.
+    for script in [
+        r#"printf "%s\n" "[${# }]""#,
+        r#"printf "%s\n" "[${#x:-y}]""#,
+        r#"printf "%s\n" "[${#a b}]""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must answer at rc 0, stderr={err}");
+        assert_eq!(out, "[0]\n", "{script:?}");
+    }
+}
+
+#[test]
+fn an_invalid_length_name_bails_under_nounset() {
+    // The same names under `set -u`: rc 1 in both shells, but bash says `bad
+    // substitution` while fdshell bails on the store lookup — and the message
+    // names the swallowed body (`x:-y`, `a b`) except the space name, whose
+    // message names nothing (the one STYLE §4.7 exception, kept as measured).
+    // `${#}` — the truly empty name — is not part of this family:
+    // `empty_length_name_is_zero_under_nounset` owns that row.
+    for (script, want) in [
+        (r#"set -u; printf "%s\n" "[${# }]""#, " : unbound variable"),
+        (
+            r#"set -u; printf "%s\n" "[${#x:-y}]""#,
+            "x:-y: unbound variable",
+        ),
+        (
+            r#"set -u; printf "%s\n" "[${#a b}]""#,
+            "a b: unbound variable",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        assert!(err.contains(want), "{script:?} stderr={err}");
+    }
+}
+
+#[test]
+fn special_parameter_lengths_answer_the_name_not_the_parameter() {
+    // The arm reads the store; the parameter layer lives in the shared lookup,
+    // so every special name answers the length of a name the store holds
+    // nothing for. Bash's column (measured 2026-12-07, bash 5.3.20, with
+    // `set -- a b`): `${#1}` `[1]`, `${#*}` `[2]`, `${#@}` `[2]`, `${#-}` `[3]`
+    // (its own flag string), `${#?}` `[1]`, `${#0}` `[4]` (its own `$0`) — rc 0
+    // on both shells, value divergence only; bash's host-dependent numbers stay
+    // comments. Task #259 owns resolving the specials, so this pin freezes
+    // today's answer. The rows assume no ambient env var is named `1`, `0`,
+    // `?`, `*`, `-` or `@`.
+    for script in [
+        r#"set -- a b; printf "%s\n" "[${#1}]""#,
+        r#"set -- a b; printf "%s\n" "[${#*}]""#,
+        r#"set -- a b; printf "%s\n" "[${#@}]""#,
+        r#"set -- a b; printf "%s\n" "[${#-}]""#,
+        r#"set -- a b; printf "%s\n" "[${#?}]""#,
+        r#"set -- a b; printf "%s\n" "[${#0}]""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must answer at rc 0, stderr={err}");
+        assert_eq!(out, "[0]\n", "{script:?}");
+    }
+    // The `set -u` face: fdshell bails at rc 1 naming the byte where bash
+    // prints at rc 0 (bash's measured rows `[1]`, `[2]`, `[4]`).
+    for (script, want) in [
+        (
+            r#"set -u; set -- a b; printf "%s\n" "[${#1}]""#,
+            "1: unbound variable",
+        ),
+        (
+            r#"set -u; set -- a b; printf "%s\n" "[${#*}]""#,
+            "*: unbound variable",
+        ),
+        (r#"set -u; printf "%s\n" "[${#-}]""#, "-: unbound variable"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        assert!(err.contains(want), "{script:?} stderr={err}");
+    }
+}
+
 // --- positionals and word splitting are unchanged by the rule ---
 
 #[test]

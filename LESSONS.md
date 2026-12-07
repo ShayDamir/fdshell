@@ -10992,7 +10992,9 @@ mechanism entries:
 LESSONS: "Special parameters render values, so the shared lookup returns owned `ShortCStr`s"
 and LESSONS: "The nounset rule is operator-family-dependent, the indirect rule is not".
 
-Pins: `src/substitute/resolve/param_name/tests.rs::dollar_and_braced_reference_answer_the_seeded_draw`, `tests/random.rs::the_length_arm_answers_the_stored_value`, `tests/random.rs::arithmetics_bare_name_answers_the_stored_value`, `tests/random.rs::the_indirect_arm_answers_the_stored_value`, `tests/random.rs::the_set_listing_answers_the_stored_value`.
+The length arm is the one store-reading arm that also answers without consulting the identifier predicate, so a name the program would reject (`${# }`, `${#a b}`, `${#x:-y}`) reaches the store as a plain name — and every row of that family is documented once (README *Parameter expansion*) and pinned twice, in integration bytes and at helper level (task #173). Its pins freeze today's answers because alignment has owners: task #706 rejects the invalid names, task #259 resolves the special parameters; update the pins consciously, do not "fix" them.
+
+Pins: `src/substitute/resolve/param_name/tests.rs::dollar_and_braced_reference_answer_the_seeded_draw`, `tests/random.rs::the_length_arm_answers_the_stored_value`, `tests/random.rs::arithmetics_bare_name_answers_the_stored_value`, `tests/random.rs::the_indirect_arm_answers_the_stored_value`, `tests/random.rs::the_set_listing_answers_the_stored_value`, `tests/unset_expand.rs::an_invalid_length_name_is_zero_where_bash_rejects_it`, `tests/unset_expand.rs::an_invalid_length_name_bails_under_nounset`, `tests/unset_expand.rs::special_parameter_lengths_answer_the_name_not_the_parameter`, `src/substitute/tests.rs::the_length_arm_answers_a_name_the_program_would_reject`, `src/substitute/tests.rs::the_length_arm_ignores_the_parameter_layer_for_special_names`, `src/substitute/tests.rs::the_length_arm_bails_on_a_special_name_under_nounset`.
 
 ## bash regenerates `PIPESTATUS` after every command; a write is unobservable, not an error (task #652)
 
