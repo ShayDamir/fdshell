@@ -107,6 +107,23 @@ fn function_write_redirect_applies_and_is_scoped() {
     assert_eq!(out, "A=[in-f] B=[after]\n", "stdout={out:?}");
 }
 
+/// The parent-side scope's simplest `> a 2>&1` (task #183; bash 5.3.20 measured
+/// 2026-12-08, stdout and stderr piped to files): the call's output lands in the
+/// file, both terminals stay silent, rc 0. It is the parent-side twin of
+/// `tests/redirect.rs::stderr_dup_after_a_write_redirect_lands_on_the_file`,
+/// which needs a second stream to be observable; here fd 1 is already the file at
+/// the `2>&1`'s turn, so the row is not observable on its own and guards the
+/// simplest shape — the lookup's killers are the pins in `tests/redirect.rs`.
+#[test]
+fn function_write_and_dup_redirect_lands_on_the_file() {
+    let (a, _sa) = temp_path("fn_write_dup");
+    let (out, err, code) = run(&format!("f(){{ echo in-f; }}; f > {a} 2>&1"));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "", "stdout={out:?}");
+    assert!(err.is_empty(), "stderr={err:?}");
+    assert_eq!(body(&a), "in-f\n");
+}
+
 /// `f < in` feeds the function body's stdin; the shell's stdin is untouched.
 #[test]
 fn function_stdin_redirect_applies() {
@@ -163,6 +180,41 @@ fn cd_redirect_applies_and_is_scoped() {
     let (out, err, code) = run(&format!("cd /tmp > {a}; pwd; echo after"));
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "/tmp\nafter\n", "stdout={out:?}");
+}
+
+/// The only in-process-builtin row with a `2>&1` after the write def (task #183;
+/// bash 5.3.20 measured 2026-12-08: `a` empty, `pwd` answers `/tmp`, rc 0). What
+/// it pins is the first def's side effect — the target is **created**, empty, even
+/// though the builtin writes nothing — plus the `cd` persisting past the scope.
+/// The dup source itself is not observable here, so the lookup's killers are the
+/// pins in `tests/redirect.rs`.
+#[test]
+fn cd_write_and_dup_redirect_lands_and_the_cd_persists() {
+    let (a, _sa) = temp_path("cd_write_dup");
+    let (out, err, code) = run(&format!("cd /tmp > {a} 2>&1; pwd"));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "/tmp\n", "stdout={out:?}");
+    assert!(err.is_empty(), "stderr={err:?}");
+    assert_eq!(
+        body(&a),
+        "",
+        "the builtin writes nothing; the file is created empty"
+    );
+}
+
+/// The scope restores **both** fds after a write def plus a dup source (task
+/// #183; bash 5.3.20 measured 2026-12-08): the call's output is in the file and
+/// the next statement's `after` is on stdout, rc 0. Integration twin of the unit
+/// pin `redirect/scope/tests.rs::interleaved_scope_restores_both_fds_after_a_dup`;
+/// a scope that leaves fd 1 (or fd 2) on the file prints `after` into the file.
+#[test]
+fn the_scope_restores_both_fds_after_a_write_and_dup() {
+    let (a, _sa) = temp_path("restore_after_dup");
+    let (out, err, code) = run(&format!("f(){{ echo in-f; }}; f > {a} 2>&1; echo after"));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "after\n", "the shell's stdout is back, stdout={out:?}");
+    assert!(err.is_empty(), "stderr={err:?}");
+    assert_eq!(body(&a), "in-f\n");
 }
 
 /// `eval` runs in the shell, so its redirect reaches the evaluated command.

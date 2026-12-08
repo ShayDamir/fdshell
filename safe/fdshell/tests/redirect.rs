@@ -1171,6 +1171,39 @@ fn dup_chain_after_a_write_redirect_shares_the_file_description() {
     );
 }
 
+/// Task #183's fork-path pins. The `cat` row is the killer of the resolver's
+/// fd-state lookup: `cat`'s own report is the child's stderr, and the `2>&1`
+/// writes it into the file the earlier def opened, so both terminals stay silent
+/// and rc is 1 — the message is `cat`'s, not fdshell's error chain, so it is
+/// compared byte for byte; with the lookup deleted, the report escapes to the
+/// terminal and this row fails. The `echo` row is the simplest spelling and a
+/// complement — fd 1 is already the file at the `2>&1`'s turn, so it guards the
+/// shape, while `stderr_dup_after_a_write_redirect_lands_on_the_file` above is
+/// the row the lookup was built for. Values are `bash -c` (5.3.20) measured
+/// 2026-12-08 with stdout and stderr piped to files, identical on this tree's
+/// build.
+#[test]
+fn forked_command_writes_its_error_into_the_file_of_a_write_redirect() {
+    let (path, _spath) = temp_path("error_into_write_redirect");
+    for (script, want_body, want_rc) in [
+        (
+            "cat /nonexistent-xyz > ",
+            "cat: /nonexistent-xyz: No such file or directory\n",
+            1,
+        ),
+        ("echo hi > ", "hi\n", 0),
+    ] {
+        let _ = std::fs::remove_file(&path);
+        let (out, err, code) = run(&format!("{script}{path} 2>&1"));
+        let body = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(code, want_rc, "{script}: stderr={err:?}");
+        assert!(out.is_empty(), "{script}: stdout={out:?}");
+        assert!(err.is_empty(), "{script}: stderr={err:?}");
+        assert_eq!(body, want_body, "{script}: the dup source is the file");
+    }
+}
+
 // --- the `/dev/fd/N` magic path (task #337) ---------------------------------
 //
 // bash opens a `/dev/fd/<n>` (`/proc/self/fd/<n>`) target with the operator's

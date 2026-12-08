@@ -393,7 +393,8 @@ fn saved_copy_survives_a_later_dup2() {
     // Both fds are on `a`: the write redirect wins fd 1, and `2>&1` copies the
     // fd 1 that the earlier redirection of the same command installed — the
     // state bash's one-by-one apply leaves, not the pre-scope stdout (LESSONS:
-    // "POSIX redirect order is observable"; task #183's divergence, closed).
+    // "A redirect source resolves against the fd state the earlier redirections
+    // left"; task #337 closed it).
     assert_eq!(link(1), std::path::Path::new(&a));
     assert_eq!(link(2), std::path::Path::new(&a));
     scope.restore().unwrap();
