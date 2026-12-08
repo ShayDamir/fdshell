@@ -7,7 +7,11 @@ use alloc::vec::Vec;
 
 /// The group span claims the whole statement it opens: the `{` to the next
 /// separator, comment, or end of input, so trailing redirections and the
-/// `&&`/`||`/`|` operators belong to the group. `start` is 0 (a group at the
+/// `&&`/`||`/`|` operators belong to the group — which is exactly how a group
+/// written with a trailing pipe reaches the pipeline parser (task #186: the byte
+/// layer claims the whole line as one run, the parse layer splits the stages
+/// *inside* it; `parse/pipeline.rs` and `tests/group.rs` pin the observable).
+/// `start` is 0 (a group at the
 /// start of the line), `pre_resume` and `line_start` are 0. The floor follows
 /// the keyword branch's rule: with trailing content on the physical line it is
 /// the end of the line's last body region (the line end when the line has no

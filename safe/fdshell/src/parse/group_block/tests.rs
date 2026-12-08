@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used)]
+use crate::parse::Stage;
 use alloc::string::ToString;
 use sys::{Origin, Position, ScriptText, ShortCStr};
 
@@ -172,7 +173,9 @@ fn appended_region_travels_with_the_stored_body() {
 /// (`tokenize_statement` blanks a body region's words and not a terminator's,
 /// task #266), so the tail analysis must not read it as a group tail word. A
 /// redirection the group's own text wrote after `}` stays, and with no appended
-/// region the tail is untouched (every pinned tail message byte-ident).
+/// region the tail is untouched (every pinned tail message byte-ident). The pipe is
+/// not one of the pinned messages any more: task #186 made the group a pipeline
+/// stage, so the text parses as a pipeline and the group's body keeps its region.
 #[test]
 fn appended_heredoc_structure_is_not_a_tail_word() {
     // The delimiter word and the newlines around the region are cut.
@@ -181,9 +184,16 @@ fn appended_heredoc_structure_is_not_a_tail_word() {
     // A tail redirect starts before the appended newline, so it survives.
     let g = group(b"{ cat <<T; } > out\nbody\nT");
     assert_eq!(g.redirects.len(), 1);
-    // The tail forms that must keep their messages: the pipe and the `&` are
-    // written **before** the region, and so is a tail `<<` operator.
-    assert_eq!(group_err(b"{ cat <<T; } | cat\nbody\nT"), "unexpected pipe");
+    // The group is stage 0 and `cat` stage 1: the split sits **outside** the braces,
+    // and the here-doc region still belongs to the group's own `cat <<T`.
+    let parsed = parse_group(b"{ cat <<T; } | cat\nbody\nT");
+    let crate::parse::ParsedLine::Pipeline(pipe) = parsed else {
+        panic!("a group is a pipeline stage now");
+    };
+    assert!(matches!(pipe.stages.first(), Some(Stage::Block(_))));
+    assert!(matches!(pipe.stages.get(1), Some(Stage::Command(_, _))));
+    // The tail forms that must keep their messages: the `&` is written **before**
+    // the region, and so is a tail `<<` operator.
     assert_eq!(
         group_err(b"{ cat <<T; } &\nbody\nT"),
         "unexpected character in this context"

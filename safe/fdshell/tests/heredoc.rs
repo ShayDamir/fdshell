@@ -2769,9 +2769,10 @@ fn group_body_heredoc_behind_a_statement_keeps_the_trailing_statement() {
 /// * the **multi-line** group with a `;`-terminated inner heredoc: bash rejects
 ///   the syntax at rc 2, fdshell reports the group missing its closing brace at
 ///   rc 1 (the rc-1-vs-2 family — the `}` sits inside the claimed region).
-/// * the group as a pipeline stage: `} | cat` is unsupported (tasks
-///   **#186**/**#190**, pinned as `unexpected pipe` by
-///   `tests/group.rs::pipeline_stage_group_is_a_parse_error`).
+/// * the group as a **pipeline stage** is parity now (task **#186**): the group runs
+///   in the stage's fork and its body's here-doc feeds it, so `cat <<T; } | cat`
+///   prints `body` at rc 0 as bash does. The family's pipeline pins are
+///   `tests/group.rs::the_group_runs_as_a_pipeline_stage`.
 /// * the **subshell** behind the group (task **#316**, no `( … )` parse
 ///   production): master stayed rc 0 because its trailing statement was dropped
 ///   and `(` was never reached; once #332 makes it run, fdshell reports
@@ -2797,6 +2798,11 @@ fn group_body_heredoc_divergences_keep_their_owners() {
     let (out, err, code) = run("{ cat <<}; }\nx");
     assert_eq!((out.as_str(), code), ("x\n", 0), "bash agrees");
     assert!(err.contains("delimited by end-of-file"), "stderr={err:?}");
+    // The group as a pipeline stage is parity since task #186: the group runs in the
+    // stage's fork, and the here-doc its own text claimed feeds it — bash's `body`
+    // at rc 0 (measured 2026-12-08).
+    let (out, _err, code) = run("{ cat <<T; } | cat\nbody\nT");
+    assert_eq!((out.as_str(), code), ("body\n", 0), "bash agrees");
     for (script, want) in [
         (
             "{ cat <<T; } <<EOF\nbody\nT\nEOF",
@@ -2806,7 +2812,6 @@ fn group_body_heredoc_divergences_keep_their_owners() {
             "{ echo a\ncat <<T;\n}\nbody\nT",
             "group is missing a closing brace",
         ),
-        ("{ cat <<T; } | cat\nbody\nT", "unexpected pipe"),
         (
             "cat <<X; { echo a; }; ( cat <<B )\nbodyX\nX\nbodyB\nB",
             "\"(\" not found",

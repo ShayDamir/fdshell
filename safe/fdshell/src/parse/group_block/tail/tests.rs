@@ -136,7 +136,11 @@ fn glued_redirect_after_brace_is_a_redirect() {
 }
 
 /// A trailing word, a pipe, a background `&`, and a here-doc / here-string
-/// operator after `}` are the pinned parse errors.
+/// operator after `}` are the pinned parse errors — the **builder's** answers. Task
+/// #186 moved only the parse entry: a top-level group with the tokenizer's pipe behind
+/// its closer yields to the pipeline arm (`tests/group.rs::the_group_runs_as_a_pipeline_stage`),
+/// so the builder is reached for such text only through a definer body or an
+/// arithmetic-`for` body, and both keep these rows.
 #[test]
 fn trailing_operators_and_words_are_pinned_errors() {
     assert_eq!(
@@ -161,7 +165,8 @@ fn trailing_operators_and_words_are_pinned_errors() {
         "group: here-doc on a group is not supported"
     );
     // The glued `}|` token splits at the brace, so the pipe is the group's
-    // trailing operator: the pipeline form is the pinned unsupported error.
+    // trailing operator: the pipeline form is the pinned unsupported error — the
+    // builder's; the parse entry reads the same text as a pipeline (task #186).
     assert_eq!(tail_err(b"{ echo a; }|cat"), "unexpected pipe");
 }
 

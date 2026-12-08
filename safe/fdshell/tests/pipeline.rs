@@ -540,8 +540,8 @@ fn heredoc_only_stage_is_a_redirect_only_stage() {
 // function first, then the builtin table, then `PATH`. Every row below was
 // measured against bash 5.3.9 and `target/debug/fdshell` with stdin
 // `/dev/null`; the assertions state **fdshell's** value with bash's named in the
-// message, and the group-shape members of the family stay parse errors owned by
-// tasks #190/#186 (`tests/group.rs`).
+// message, and the group-shape member of the family joined it with task #186 — a
+// group is a pipeline stage now, pinned by `tests/group.rs`.
 
 /// `run` with stdin from `/dev/null`: some rows below have a stage that **reads**
 /// stdin (`cat | f`), so the harness's stdin must not leak into them.

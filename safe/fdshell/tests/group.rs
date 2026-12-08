@@ -288,37 +288,87 @@ fn a_brace_at_the_end_of_input_reports_its_missing_closer() {
     assert!(err.contains("'{' is missing its closing '}'"), "{err}");
 }
 
-/// A brace in an argument position is a word: `echo {` prints the brace. The
-/// `{` after a pipeline `|` is a command word too, never a group opener — task
-/// #292's stage arm takes only a **keyword** block, so the brace stays word
-/// data (tasks #186/#190: a group as a pipeline stage is unsupported). bash runs
-/// the group in the stage's fork (prints `b`, rc 0). Task #467: the `}` that
-/// closes no open group is reported by the stray rule — bash's own rule for a
-/// lone closer, so the whole line is refused at the house rc 1 (bash runs it,
-/// this row's stdout divergence stands; the message is the rule's).
+/// A brace in an **argument** position is a word: `echo {` prints the brace, as bash
+/// does. The pipeline-stage twin of this row closed with task #186 — the byte rule
+/// now claims a brace behind the tokenizer's pipe as a group (the stage arm folded
+/// into `segment/group/prefix.rs::group_at_run`), so the stage half runs in the
+/// stage's fork; its parity rows are
+/// `the_group_runs_as_a_pipeline_stage`. The glued `{echo`/`{;`/`{}` words stay
+/// their own rows, and so does `glued_brace_stays_a_command_word`.
 #[test]
-fn brace_in_argument_or_pipeline_position_is_a_word() {
+fn a_brace_in_an_argument_position_is_a_word() {
     let (out, err, rc) = run("echo {");
     assert_eq!((out.as_str(), err.as_str(), rc), ("{\n", "", 0));
-    let (out, err, rc) = run("echo a| { echo b; }");
-    assert_eq!((out.as_str(), rc), ("", 1), "bash prints b at rc 0");
-    assert!(err.contains("stray '}' — it closes no open block"), "{err}");
 }
 
-/// `{ …; } | cat` is unsupported: a pipeline stage is not a group, and the parse
-/// error names the pipe.
+/// The group runs as a **pipeline stage**, at bash parity (task #186): every value
+/// below is bash 5.3.20's own output, measured 2026-12-08 on this tree, including
+/// the headline `echo a | { read l; echo got:$l; }` → `got:a`. The byte rule claims a
+/// brace behind the tokenizer's pipe as a group, the parse splitter keeps a group
+/// stage one unit (a pipe **inside** the braces is the body's own — the splitter's
+/// pins are `parse/pipeline/tests.rs`), and the group's own redirections apply **in
+/// the fork**, so a tail redirect files the stage's output and nothing reaches the
+/// terminal. Every stage forks, so an assignment written in a stage group dies with
+/// the child; bash's "Set -e" clause exempts every stage but the last, and the
+/// pipeline reports the last stage's status.
+///
+/// Two shapes stay pinned as they were: **two groups in one pipeline**
+/// (`{ …; } | { …; }`), where the group builder's own tail rule answers the pipe
+/// (bash prints `b` at rc 0), and the **multi-line** form — a `|` at the end of a
+/// physical line — which the pipeline parser cannot span (bash prints `b` at rc 0;
+/// the report is fdshell's, at the house rc 1). The here-doc and `&` tails, the
+/// quoted pipes and `time` behind the `|` keep their owners' rows.
 #[test]
-fn pipeline_stage_group_is_a_parse_error() {
-    let (out, err, rc) = run("{ echo a; } | cat");
-    assert_eq!((out.as_str(), rc), ("", 1));
+fn the_group_runs_as_a_pipeline_stage() {
+    for (script, want) in [
+        ("{ echo a; } | cat", "a\n"),
+        ("echo a | { echo b; } | cat", "b\n"),
+        ("echo a| { echo b; }", "b\n"),
+        ("{ echo a; }|cat", "a\n"),
+        ("echo a | { read l; echo got:$l; }", "got:a\n"),
+        ("echo a | { echo b | cat; }", "b\n"),
+        ("{ echo a | cat; } | wc -l", "1\n"),
+        ("true && { echo a; } | cat", "a\n"),
+        // The fork: the assignment is visible only inside the stage.
+        (
+            "echo a | { v=hit; echo $v; }; echo v=${v:-miss}",
+            "hit\nv=miss\n",
+        ),
+        // bash exempts every stage but the last from `set -e`; the pipeline reports
+        // the last stage's status, so the second row exits 1 and runs no `echo tail`.
+        ("set -e; { false; echo b; } | cat; echo tail", "tail\n"),
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!((out.as_str(), rc), (want, 0), "{script}: stderr={err}");
+    }
+
+    // A tail redirect is the group's, applied in the fork: the stage's output goes to
+    // the file and the terminal sees nothing (bash agrees, measured).
+    for script in ["echo a | { cat; } > {f}", "{ echo a; } > {f} | cat"] {
+        let (f, _scratch) = temp_path("stage");
+        let (out, err, rc) = run(&script.replace("{f}", &f));
+        assert_eq!((out.as_str(), rc), ("", 0), "{script}: stderr={err}");
+        assert_eq!(body(&f), "a\n", "{script}");
+    }
+
+    // `set -e` through a stage group that is the **last** stage: bash exits at rc 1
+    // with the failing status and runs nothing after; fdshell matches.
+    let (out, err, rc) = run("set -e; echo a | { false; echo b; }; echo tail");
+    assert_eq!((out.as_str(), rc), ("", 1), "bash agrees; stderr={err}");
+
+    // The pinned divergences, with bash's measured values in the messages.
+    let (out, err, rc) = run("{ echo a; } | { echo b; }");
+    assert_eq!((out.as_str(), rc), ("", 1), "bash prints `b` at rc 0");
     assert!(err.contains("unexpected pipe"), "{err}");
+    let (out, err, rc) = run("echo a |\n{ echo b; }");
+    assert_eq!((out.as_str(), rc), ("", 1), "bash prints `b` at rc 0");
+    assert!(err.contains("expected command after pipe"), "{err}");
 }
 
-/// A **quoted** `|` after `}` is word data, not the pipeline operator the group
-/// cannot take: the tail's `|` test reads the token's raw span
-/// (`parse::redirect::pipe_token_span`, task #261's ONE pipe-token predicate,
-/// moved to the group tail by task #346). The two measured signatures name
-/// different arms:
+/// A **quoted** `|` after `}` is word data, not the pipeline operator: the tail's `|`
+/// test reads the token's raw span (`parse::redirect::pipe_token_span`, task #261's ONE
+/// pipe-token predicate, moved to the group tail by task #346). The two measured
+/// signatures name different arms:
 ///
 /// * `{ true } "|" out` never reaches the tail's pipe test at all — POSIX #1.2
 ///   requires a list terminator before `}`, so the verdict is the terminator's
@@ -329,7 +379,8 @@ fn pipeline_stage_group_is_a_parse_error() {
 ///   error near unexpected token '"|"'`).
 ///
 /// Both are rc 1 vs bash's rc 2: the parse-error message family, the row task
-/// #346 records. The unquoted twin above keeps its `unexpected pipe`.
+/// #346 records. The unquoted twin is the pipeline form and is parity now
+/// `the_group_runs_as_a_pipeline_stage`).
 #[test]
 fn a_quoted_pipe_after_brace_is_a_trailing_word() {
     let (out, err, rc) = run(r#"{ true } "|" out"#);
@@ -338,10 +389,6 @@ fn a_quoted_pipe_after_brace_is_a_trailing_word() {
     let (out, err, rc) = run(r#"{ true; } "|" out"#);
     assert_eq!((out.as_str(), rc), ("", 1));
     assert!(err.contains("group: unexpected word after '}'"), "{err}");
-    // The unquoted twin is the pipeline form, unchanged.
-    let (out, err, rc) = run("{ echo a; } | cat");
-    assert_eq!((out.as_str(), rc), ("", 1));
-    assert!(err.contains("unexpected pipe"), "{err}");
 }
 
 /// A background group (`{ …; } &`) and a here-doc on a group are unsupported;

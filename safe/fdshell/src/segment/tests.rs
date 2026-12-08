@@ -1296,14 +1296,18 @@ fn check_segments(line: &[u8], want: &[(usize, usize, bool)]) {
     assert_eq!(blocks, want, "{line:?}");
 }
 
-/// A brace-shaped word is a command word, never a group opener: brace
-/// expansion, the glued command name, and the glued `{;` (a bash syntax
-/// error) stay statements, as does a group inside a pipeline stage. Task
-/// #467: on the glued rows the *word* stays a statement exactly as before,
+/// A brace-shaped **word** is a command word, never a group opener: brace
+/// expansion, the glued command name, and the glued `{;` (a bash syntax error)
+/// stay statements. A brace behind the tokenizer's pipe is the exception task #186
+/// made: it is an opener, so the `;` inside the braces sits inside the claimed span
+/// and the line stays a single run (its byte rule is
+/// `segment/group/prefix/tests.rs::pipeline_pipe_before_the_brace_is_the_stage_arm`).
+/// Task #467: on the glued rows the *word* stays a statement exactly as before,
 /// but the lone `}` that closes no open group is now the stray-closer segment
 /// of bash's rule (bash 5.3.9 rc 2, nothing run; house rc 1) — the rows whose
 /// brace is an **argument** (`echo {`, `echo }`) gain no stray at all, the
-/// place gate answers first there.
+/// place gate answers first there. The stage row's `}` closes the brace it opened,
+/// so it carries no stray either.
 #[test]
 fn scan_brace_words_are_statements() {
     for line in [

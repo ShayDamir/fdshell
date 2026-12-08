@@ -30,6 +30,33 @@ fn cond_operator_before_the_brace_starts_a_cond_part() {
     assert_eq!(group_at_run(b"echo a || { echo b; }", 0, 10), Some(false));
 }
 
+/// Task #186: the **pipeline-stage** arm answers the brace too, as the same
+/// opaque-mid-run `Some(false)` — only the run-start arm flushes, and a stage's text
+/// must stay inside the run so the pipeline parser can split the stages. Glued to the
+/// pipe is the same arm (the byte test is the tokenizer's pipe token, and the opener
+/// word's own glue rule is `segment/group/word.rs`). Every spelling that is not the
+/// tokenizer's pipe — a quoted `"|"`, an escaped `\|`, the `|` absorbed into a
+/// `>`-terminated operator — stays word data, and `||` stays the cond arm's.
+#[test]
+fn pipeline_pipe_before_the_brace_is_the_stage_arm() {
+    assert_eq!(group_at_run(b"echo a | { echo b; }", 0, 9), Some(false));
+    assert_eq!(group_at_run(b"echo a| { echo b; }", 0, 8), Some(false));
+    assert_eq!(group_at_run(b"echo a | {echo b; }", 0, 9), Some(false));
+    // A run that **starts** on the brace is the run-start arm, and it flushes: the
+    // stage arm never answers there.
+    assert_eq!(group_at_run(b"echo a | { echo b; }", 9, 9), Some(true));
+    // The cond arm is asked first: the `&&`/`||` pair is not the stage arm's.
+    assert_eq!(
+        group_at_run(b"echo a || { echo b; } | cat", 0, 10),
+        Some(false)
+    );
+    // Word data stays word data (the byte rule and the token rule agree).
+    assert_eq!(group_at_run(br##"echo "|" { a; }"##, 0, 9), None);
+    assert_eq!(group_at_run(br"echo \| { a; }", 0, 8), None);
+    assert_eq!(group_at_run(b"echo >| { a; }", 0, 8), None);
+    assert_eq!(group_at_run(b"echo a | echo {", 0, 14), None);
+}
+
 #[test]
 fn time_prefix_trailing_a_cond_operator_starts_a_cond_part() {
     assert_eq!(

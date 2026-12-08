@@ -3,7 +3,7 @@
 //! through the statement path's keyword dispatch, so a keyword block written as
 //! a stage is parsed as a block (with its clause texts sliced out of the
 //! statement), every keyword spelling joins the stage, a `{` at the stage
-//! position keeps its pinned parse error, and the heredoc spec shares stay
+//! position is a group stage on both layers since task #186, and the heredoc spec shares stay
 //! aligned across a block stage — whose share is counted on the **untrimmed**
 //! slice, because the block's first `;` sits inside it.
 
@@ -93,20 +93,29 @@ fn a_block_stage_in_the_middle_keeps_the_stage_count() {
     assert_eq!(pipe.stages.len(), 2);
 }
 
-/// The parse layer is permissive about a `{` stage (its dispatch knows the
-/// group parser); the accepted divergence of tasks #186/#190 lives one layer up
-/// — the segment scanner keeps a brace at a stage **word data**, so its `;`
-/// splits the run and the group is truncated: `tests/group.rs` and
-/// `tests/pipeline.rs` pin the measured parse error, and the scanner's rule is
-/// `group_at_run`, which the stage arm never consults.
+/// The parse layer dispatches a `{` stage as a group, and since task #186 the byte
+/// layer **agrees**: the run classifier's stage arm
+/// ([`crate::segment::group::group_at_run`], the fold of this file's own
+/// [`crate::segment::group::stage`] arm) claims the brace behind the tokenizer's
+/// pipe, so the whole `{ …; }` is one run and this parse is what the shell
+/// executes — glued pipe spelling included. The end-to-end observable is
+/// `tests/group.rs::the_group_runs_as_a_pipeline_stage`; the scanner's direct pin is
+/// `segment/group/prefix/tests.rs`.
 #[test]
-fn a_brace_stage_is_a_group_for_the_parser_and_a_word_for_the_scanner() {
-    let pipe = pipeline(b"echo a | { echo b; }");
-    assert_eq!(pipe.stages.len(), 2);
-    let Stage::Block(block) = pipe.stages.get(1).unwrap() else {
-        panic!("the parse layer dispatches a brace stage as a group");
-    };
-    assert!(matches!(&block.parsed, ParsedLine::Group(_)));
+fn a_brace_stage_is_a_group_for_both_layers() {
+    for (line, index, text) in [
+        (b"echo a | { echo b; }".as_slice(), 1, "{ echo b; }"),
+        (b"echo a| { echo b; }", 1, "{ echo b; }"),
+        (b"echo a | { echo b; }|cat", 1, "{ echo b; }"),
+    ] {
+        let pipe = pipeline(line);
+        let Stage::Block(block) = pipe.stages.get(index).unwrap() else {
+            panic!("{line:?}: the parse layer dispatches a brace stage as a group");
+        };
+        assert!(matches!(&block.parsed, ParsedLine::Group(_)), "{line:?}");
+        assert_eq!(block.text.as_bytes().unwrap(), text.as_bytes(), "{line:?}");
+    }
+    assert_eq!(pipeline(b"echo a | { echo b; }|cat").stages.len(), 3);
 }
 
 /// The spec shares stay aligned across a block stage: the block's own `<<`

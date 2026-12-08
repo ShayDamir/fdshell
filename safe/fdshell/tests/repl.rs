@@ -1046,19 +1046,30 @@ fn a_dangling_operator_at_the_end_of_the_repl_input_reports() {
 /// empty` where bash reports `syntax error near unexpected token '}'`, and the
 /// arithmetic-`for` row entered the group branch from the `done` frame, so its
 /// EOF report now names `}`: `'for' is missing its closing '}'` (bash: the
-/// same `unexpected end of file from '{'` wording, rc 2). The two guard rows
+/// same `unexpected end of file from '{'` wording, rc 2). The third buffering row
+/// is task #186's **pipeline-stage** arm — a brace behind the tokenizer's pipe is a
+/// group, so an unclosed one opens the mid-run flag and buffers like the other two,
+/// and the joined buffer prints `b` as bash does (measured 2026-12-08). The two guard rows
 /// stay answered at once — an **argument-position** brace stays word data in
 /// bash and here, the callers' command-position gate holding it.
 #[test]
 fn a_brace_at_the_end_of_input_buffers_in_command_position() {
     // Closer on the next line: the buffer joins the lines into ONE dispatch.
     // Piped rows are body-only (no prompt off-terminal); the pty rows pin the
-    // buffering shape (primary prompt, continuation prompts, one hint).
-    for input in ["{\necho a\n}\n", "true && {\necho a\n}\n"] {
+    // buffering shape (primary prompt, continuation prompts, one hint). The third
+    // row is the pipeline-stage arm of the run rule (task #186): a brace behind the
+    // tokenizer's pipe is a group, so an unclosed one opens the book's mid-run flag
+    // and buffers exactly like the run-start and cond-part rows (task #294's
+    // mechanism); bash prints `b` here too.
+    for (input, want) in [
+        ("{\necho a\n}\n", "a\n"),
+        ("true && {\necho a\n}\n", "a\n"),
+        ("echo a | { echo b;\n}\n", "b\n"),
+    ] {
         let (out, err, code) = run_repl(input);
         assert_eq!(code, 0, "{input}: stderr: {err}");
         assert!(!err.contains("parse error"), "parse error: {err}");
-        assert_eq!(out, "a\n", "{input}: the joined buffer ran: {out:?}");
+        assert_eq!(out, want, "{input}: the joined buffer ran: {out:?}");
         let (tty, code, alive) = run_tty(input, Event::Seen(HINT));
         assert!(alive, "{input}: pty: {tty:?}");
         assert_eq!(code, None, "{input}: pty: {tty:?}");

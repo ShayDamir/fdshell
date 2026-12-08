@@ -2,9 +2,11 @@
 //! Unit pins for the pipeline-stage arm of the command-position rule: the word
 //! that opens a stage is the one **directly behind the pipe byte**, and the pipe
 //! byte is the tokenizer's pipe token ([`crate::parse::pipeline_pipe`]'s rule on
-//! raw bytes) — never the token text. A `{`-brace at the position is *not* this
-//! rule's (the brace scorer keeps `group_at_run`), and a `case` pattern's
-//! alternation `|` never ends a run.
+//! raw bytes) — never the token text. Since task #186 the run classifier carries
+//! this arm, so a `{`-brace at the position answers through
+//! [`crate::segment::group::group_at_run`] (its direct pin is
+//! `segment/group/prefix/tests.rs`), and a `case` pattern's alternation `|`
+//! never ends a run.
 
 use super::{command_at_run, stage_at_run};
 

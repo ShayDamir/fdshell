@@ -33,7 +33,9 @@ fn arm(line: &[u8]) -> (usize, bool) {
 /// The arm fires for every closer of the family it walks (`done`, `fi`, `esac`,
 /// the fdshell-only `wait` twin included), past everything the walk's arms own —
 /// the path, the here-string, the `&>` family, the here-doc — and for a tail with
-/// two pipes, which is the same one step.
+/// two pipes, which is the same one step. The group's `{` joins the family with
+/// task #186: `parse/dispatch.rs` asks the walk **before** the group builder, so a
+/// pipe behind the closing brace is a split and the group becomes stage 0.
 #[test]
 fn the_arm_promotes_a_block_whose_tail_starts_with_a_pipe() {
     for (line, stages) in [
@@ -48,6 +50,7 @@ fn the_arm_promotes_a_block_whose_tail_starts_with_a_pipe() {
         (b"for x in 1; do :; done <<<x | cat".as_slice(), 2),
         (b"for x in 1; do :; done &>f | cat".as_slice(), 2),
         (b"for x in a; do :; done <<T | cat\nbody\nT".as_slice(), 2),
+        (b"{ echo a; } | cat".as_slice(), 2),
     ] {
         assert_eq!(arm(line), (stages, true), "{line:?}");
     }
@@ -55,9 +58,10 @@ fn the_arm_promotes_a_block_whose_tail_starts_with_a_pipe() {
 
 /// The arm answers no when the tail is not a pipe: no tail at all; a comment word
 /// (task #296's stop, which is why `done # c | cat` keeps the block's own parse);
-/// and the brace closers — the group and the definer have their own tails, and the
-/// arithmetic `for` is answered by whichever body it parsed, so none of them is
-/// asked (their readings of a pipe behind the closer are pinned at their layers).
+/// and the closers the walk is never asked about — the **definer** has its own tail
+/// (its reading of a pipe behind `}` stays the builder's `unexpected pipe`), and the
+/// arithmetic `for` is answered by whichever body it parsed. The group `{` is asked
+/// now (task #186), so its no-tail row sits here only as the plain "no tail" case.
 #[test]
 fn the_arm_answers_no_for_the_rest_of_the_family() {
     for line in [
