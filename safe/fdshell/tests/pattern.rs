@@ -253,14 +253,16 @@ fn stripped_result_is_a_normal_word_and_globs() {
 #[test]
 fn colon_and_pattern_operators_keep_their_positional_precedence() {
     // The first operator byte wins: `${v#a:}` is the pattern `a:` (no match),
-    // `${v:-x#y}` stops at the colon so `#` stays inside the colon word, and a
-    // name keeps its own `:` (`${var:x:-w}` reads the name `var:x`).
+    // `${v:-x#y}` stops at the colon so `#` stays inside the colon word, and
+    // `${var:x:-w}` is the substring arm from task #175 — the `:` is the marker
+    // and `x:-w` the body: offset `x` → 0, length `-w` → 0, so the empty slice
+    // (bash parity; the name no longer keeps its own `:`).
     let (out, err, code) = run("v=abcabc; printf \"[%s]\" ${v#a:} ${v:-x#y} ${v#a,b}");
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "[abcabc][abcabc][abcabc]");
     let (out, err, code) = run("var:x=v; printf \"[%s]\" \"${var:x:-w}\"");
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[v]");
+    assert_eq!(out, "[]");
 }
 
 #[test]
@@ -269,12 +271,12 @@ fn single_char_operators_are_not_pattern_operators() {
     // family's: `${v+a#y}` is the `+` arm with the word `a#y` and `${v=a#b}` the
     // `=` arm with `a#b`, both measured on bash 5.3.9 — and with `v` set
     // non-empty the value wins the `=` arm, so it is `[abcabc]` there. The
-    // `${v:v}` row is the lone-`:` case (no operator): bash reads the whole
-    // content as the name `v`, so it answers `abcabc`, and fdshell reads it as
-    // the name `v:v` and answers empty (task #175 owns that).
+    // `${v:v}` row is the lone-`:` substring from task #175: offset `v` is a
+    // non-numeric name, arithmetic answers 0, and the whole value is the slice
+    // (bash parity).
     assert_eq!(
         strips("v=abcabc", &["${v+a#y}", "${v=a#b}", "${v:v}"]),
-        "[a#y][abcabc][]"
+        "[a#y][abcabc][abcabc]"
     );
 }
 

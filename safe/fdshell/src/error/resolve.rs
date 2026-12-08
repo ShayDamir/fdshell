@@ -43,6 +43,9 @@ pub(crate) enum ResolveError {
     ArithNotInteger { var: ShortCStr },
     /// variable {var} refers to itself (circular reference)
     ArithCircular { var: ShortCStr },
+    /// substring expression < 0: the negative length reaches past the offset;
+    /// shorten the length or move the offset
+    SubstringNegative,
     /// no match: {word}
     GlobNoMatch { word: ShortCStr },
     /// resolution failed

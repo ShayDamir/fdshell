@@ -1084,12 +1084,15 @@ fn param_operator_on_environ_var_counts_set() {
 }
 
 #[test]
-fn param_operator_scan_skips_non_operator_colon() {
-    let cell = env_cell();
+fn a_lone_colon_in_the_scan_body_is_the_substring_marker() {
+    // Task #175: the `:` is the marker, `x:-w` the body — both operands are
+    // unset names, arithmetic answers 0 (bash's model), and offset 0 with
+    // length 0 is the empty slice. bash 5.3.20 answers the same, empty at rc 0.
+    let cell = env_cell(); // seeds `var` -> `value`
     let arg = ShortCStr::from(c"${var:x:-w}");
     let mut cache = HashMap::new();
     let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
-    assert_eq!(res.as_bytes().unwrap(), b"w");
+    assert_eq!(res.as_bytes().unwrap(), b"");
 }
 
 #[test]
@@ -3167,7 +3170,7 @@ fn bind(
 fn pattern_operator_scan_is_positional() {
     use ParamOp::{
         Alternate, Assign, Default, Error, LongestPrefix, LongestSuffix, ShortestPrefix,
-        ShortestSuffix,
+        ShortestSuffix, Substring,
     };
     use Spelling::{Bare, Colon};
     let b = |s: &'static core::ffi::CStr| ShortCStr::from(s).as_bytes().unwrap().to_vec();
@@ -3180,19 +3183,28 @@ fn pattern_operator_scan_is_positional() {
     // The first operator byte wins, so the colon after `#` is pattern content.
     assert_eq!(scan(c"v#a:"), Some((b(c"v"), ShortestPrefix, b(c"a:"))));
     assert_eq!(scan(c"v:-x#y"), Some((b(c"v"), Default(Colon), b(c"x#y"))));
-    // A colon that is not an operator byte does not stop the scan.
-    assert_eq!(scan(c"v:a#b"), Some((b(c"v:a"), ShortestPrefix, b(c"b"))));
+    // A `:` followed by a byte outside the four arm bytes is the substring
+    // marker (task #175), and the marker's whole width is its own byte — so the
+    // `#` here is body, not a pattern operator (bash agrees).
+    assert_eq!(scan(c"v:a#b"), Some((b(c"v"), Substring, b(c"a#b"))));
+    assert_eq!(scan(c"v:1"), Some((b(c"v"), Substring, b(c"1"))));
+    assert_eq!(scan(c"v:1:2"), Some((b(c"v"), Substring, b(c"1:2"))));
     assert_eq!(scan(c"v:=a"), Some((b(c"v"), Assign(Colon), b(c"a"))));
     // A bare operator byte wins over the `#` behind it: `${v+a#y}` is the `+`
     // arm with the word `a#y` (bash), and the pattern bytes it eats are lost.
     assert_eq!(scan(c"v+a#y"), Some((b(c"v"), Alternate(Bare), b(c"a#y"))));
-    // A `#`/`%` at index 0 gives the empty name, and a lone `:` is no operator.
-    // The empty scan name never reaches a dispatch: brace.rs resolves the whole
-    // content as the parameter name (pinned by scan_empty_name_resolves_the_content).
+    // A `#`/`%` at index 0 gives the empty name, and a `:` with nothing behind
+    // it opens nothing. Neither reaches a dispatch with an operator: the empty
+    // scan name never reaches a dispatch at all — brace.rs resolves the whole
+    // content as the parameter name (pinned by scan_empty_name_resolves_the_content) —
+    // and `v:` and `:1` read as names (bash rejects both: `bad substitution`).
     assert_eq!(scan(c"#x"), Some((b(c""), ShortestPrefix, b(c"x"))));
     assert_eq!(scan(c"%x"), Some((b(c""), ShortestSuffix, b(c"x"))));
-    assert_eq!(scan(c"v:a"), None);
-    assert_eq!(scan(c"v:a:-w"), Some((b(c"v:a"), Default(Colon), b(c"w"))));
+    assert_eq!(scan(c"v:"), None);
+    assert_eq!(scan(c":1"), None);
+    // The first `:` of the body is the offset/length separator's **owner** — the
+    // marker — so `a` is the offset and `:-w` the length, not the colon arm (bash).
+    assert_eq!(scan(c"v:a:-w"), Some((b(c"v"), Substring, b(c"a:-w"))));
     // A `:` at index 0 has no name in front of it, so it opens no operator and
     // the scan moves on — and one byte later both spellings catch it: `-` and `?`
     // are the bare arms, so `:-x` and `:?x` read as the name `:` with a word

@@ -1522,6 +1522,7 @@ precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
 | `${name?word}` | fail with `word` as the message, when `name` is unset |
 | `${name#pat}` / `${name##pat}` | remove the shortest/longest matching prefix |
 | `${name%pat}` / `${name%%pat}` | remove the shortest/longest matching suffix |
+| `${name:offset}` / `${name:offset:length}` | slice the value's bytes; each operand is an arithmetic expression |
 | `${#name}` | length of the value |
 | `${!name}` | value of the variable whose name is `name`'s value |
 | `${name[idx]}` | the element of a string array (a mere scalar answers index 0) |
@@ -1617,6 +1618,32 @@ measured divergence. Pinned in `tests/pattern.rs`
 (`pattern_word_expansion_matrix`, `the_matcher_sees_the_output_mask`,
 `pattern_word_policies`, `pattern_family_join_rows`,
 `name_arms_with_nested_regions_are_measured_divergences`).
+
+The **substring forms** `${name:offset}` / `${name:offset:length}` (POSIX XCU
+2.6.2, task #175) slice the value's **bytes**, and each operand is an arithmetic
+expression with bash's model: `$()`, `$(( ))`, `${}` and variable references
+fire inside it, and a non-integer variable value answers `0`. The scan's colon
+arms own only a colon followed by one of the four arm bytes; a colon followed by
+anything else is the substring marker, one byte wide, and the **next** `:` in
+the body is the offset/length separator — which is why `var="${var::-1}"` trims
+the last byte (empty offset, length `-1`). An empty operand text answers `0` —
+the empty side *is* the zero rule — while a present-but-empty length slices
+nothing and no second colon means the whole tail. A negative offset counts from
+the end and a negative length trims the end; a computed end before the start
+bails at rc 1 (bash's `substring expression < 0`, fdshell's own wording), while
+a computed length of exactly `0` is not an error and a start off either end of
+the value answers the empty result at rc 0. Kept divergences, bash 5.3.20
+(2026-12-08): bytes not characters (`é` is two bytes); a quote byte is
+arithmetic syntax in bash but is stripped by the tokenizer before the arm sees
+it; backticks do not splice into arithmetic here; the name's slice is the
+lookup's answer, and that lookup ignores the array store (element slices are
+bash-only) and reaches positionals only by plain name; a marker with nothing
+behind it (`${v:}`) and an operator at index 0 (`${:1}`) read as names, where
+bash rejects both (`bad substitution`, rc 1); unquoted whitespace inside the
+braces is task #707's tokenizer split. Pinned in `tests/substring.rs` and at
+helper level in `src/substitute/param_op/substring/tests.rs`; LESSONS: "The
+first `:` of a braced body is the marker; the next `:` is the offset/length
+separator (task #175)".
 
 The two assignment arms **write**, and for a launched command the write is made by the
 forked child that expands its words — so it is reported back to the parent over the

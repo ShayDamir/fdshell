@@ -21,6 +21,7 @@ use word::Word;
 
 pub(super) mod colon;
 pub(super) mod pattern;
+pub(super) mod substring;
 
 /// The join the operator word's `$@`/`$*` uses, per the rows measured in bash
 /// 5.3.9: `:=` stores the scalar it measured, so it joins into one text; `:?`
@@ -107,5 +108,6 @@ pub(super) fn apply_param_op(
         | ParamOp::LongestPrefix
         | ParamOp::ShortestSuffix
         | ParamOp::LongestSuffix => pattern::apply(name, op, &w, cell, out),
+        ParamOp::Substring => substring::apply(name, source, cell, out),
     }
 }

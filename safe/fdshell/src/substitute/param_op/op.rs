@@ -8,7 +8,7 @@
 //! whether a null value counts as unset (bash: `v=; ${v+x}` prints `x` and
 //! `${v:+x}` prints nothing, because a null value **is** set for the bare form).
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(substring)'
 
 use core::ffi::CStr;
 
@@ -70,6 +70,9 @@ pub(in crate::substitute) enum ParamOp {
     ShortestSuffix,
     /// `%%` — strip the longest matching suffix.
     LongestSuffix,
+    /// `:` + non-arm byte — the substring marker (task #175): everything behind
+    /// the single marker byte is `offset[:length]`, each side arithmetic.
+    Substring,
 }
 
 impl ParamOp {
@@ -80,6 +83,8 @@ impl ParamOp {
                 s.word_offset()
             }
             Self::ShortestPrefix | Self::ShortestSuffix => 1,
+            // The marker is one byte; everything behind it is the body (task #175).
+            Self::Substring => 1,
             _ => 2,
         }
     }

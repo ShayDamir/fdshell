@@ -282,7 +282,9 @@ fn pinned_as_measured() {
     check(r#"a=(1 2); echo "x${a[1]-z}";"#, "xz\n");
     check(r#"a=(1 2); echo "x${a[1]+z}";"#, "x\n");
     check(r#"a=(1 2); echo "x${a[5]-z}";"#, "xz\n");
-    // bash `[2]` — slices too.
+    // bash `[2]` — slices per element. The answer now runs through the
+    // substring arm (task #175) into the parameter lookup, and that lookup does
+    // not consult the store — an unset name, so nothing (the rows above).
     check(r#"a=(1 2); echo "[${a[@]:1:1}]";"#, "[]\n");
     // bash `1 2` — word ops on the whole list as well.
     check(r#"a=(1 2); echo "${a[@]:-x}";"#, "x\n");

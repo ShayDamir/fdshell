@@ -12058,3 +12058,22 @@ plain-brace rows are the controls that kill a "count every brace" shortcut,
 exactly as task #520's `<VT>` control. End-to-end shapes live in
 `safe/fdshell/src/substitute/array_fields/tests.rs`, `tests/pattern.rs`,
 `tests/quotes.rs` and `tests/unset_expand.rs`.
+
+## The first `:` of a braced body is the marker; the next `:` is the offset/length separator (task #175)
+
+In `${name:offset[:length]}` the colon arms of the positional scan own only a
+colon followed by one of the four arm bytes; a colon followed by any other byte
+is the substring marker, one byte wide, and everything behind it is the body —
+so the **next** `:` inside the body is the offset/length separator. That is why
+`var="${var::-1}"` trims the last byte (empty offset, length `-1`), why an empty
+operand text answers `0` — the empty side *is* the zero rule, not an `arith`
+expression, which rejects an empty body here — and why a negative length that
+computes an end before the start is bash's `substring expression < 0` (rc 1)
+while a computed length of exactly `0` is not an error. The operands run before
+the state is borrowed — arithmetic splices `$()`, which forks (LESSONS: "Never
+hold a ForkCell borrow across a recursive call that re-borrows") — and bash runs
+the body's substitutions before the name lookup, so the arm keeps that order.
+
+Pins: `safe/fdshell/src/substitute/param_op/substring/tests.rs` — the split and
+the slice arithmetic, each row asserting the helper's own answer;
+`safe/fdshell/tests/substring.rs` — one row per bash-measured form.

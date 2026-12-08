@@ -5,7 +5,7 @@
 //! one (`${v+a#y}` is the `+` arm with the word `a#y`, as in bash) — and a
 //! subscript's bytes belong to the name, never to an operator.
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(arith) | binary(quotes)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(arith) | binary(quotes) | binary(substring)'
 
 use sys::ShortCStr;
 
@@ -13,8 +13,9 @@ use super::{ParamOp, Spelling};
 
 /// Splits `${name<op>word}` content at the first operator, scanned
 /// left-to-right so the precedence is positional: `${v#a:}` takes the pattern
-/// `a:` (bash), `${var:x:-w}` takes the colon word `w` (a lone `:` is no
-/// operator), and `${v:-x#y}` stops at the colon so `#` is part of its word.
+/// `a:` (bash), `${v:-x#y}` stops at the colon so `#` is part of its word, and
+/// a `:` followed by a byte outside the four arm bytes is the substring marker
+/// (task #175), so `${var:x:-w}` is the substring body `x:-w`.
 /// A word-carrying operator needs a name in front of it, so one at index 0 opens
 /// nothing (`${?}`, `${-}` and `${:-x}` keep reading as names/specials) and the
 /// scan moves on; `#`/`%` keep their own index-0 reading.
@@ -51,15 +52,17 @@ pub(in crate::substitute) fn split_operator(
 
 /// The word-carrying operator at the scan position: a `:` followed by one of the
 /// four bytes is the colon spelling, the bare byte on its own is the other. The
-/// arms are one table (`arm_op`); only the spelling differs. A lone `:` (or `:x`)
-/// is no operator, so the scan continues.
+/// arms are one table (`arm_op`); only the spelling differs. A `:` followed by a
+/// byte outside the four is the substring marker (task #175) — only the colon
+/// spelling can miss its arm byte, since the four bare bytes are their own arms.
+/// A `:` with nothing behind it opens nothing, so the scan continues.
 fn word_op(op: u8, next: Option<u8>) -> Option<ParamOp> {
     let (byte, spelling) = match op {
         b':' => (next?, Spelling::Colon),
         b'-' | b'+' | b'=' | b'?' => (op, Spelling::Bare),
         _ => return None,
     };
-    arm_op(byte, spelling)
+    arm_op(byte, spelling).or(Some(ParamOp::Substring))
 }
 
 /// The four arms, each spelled twice (`:-`/`-`, `:=`/`=`, `:+`/`+`, `:?`/`?`).
