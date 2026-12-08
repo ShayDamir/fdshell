@@ -2568,14 +2568,18 @@ its call is the parse error (bash rejects the definition outright, rc 2 — the
 statement-by-statement parse rule,
 [POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md#quoted-keywords-are-command-words-quoted-control-keywords-are-not)).
 
-A definition ends at its `}`, and a **word** written behind it is fdshell's
-accepted define-and-call idiom: `function f { echo hi; } f` runs the body at rc 0
+A definition ends at its `}`, and a **word** written behind it is fdshell's accepted
+define-and-call idiom: `function f { echo hi; } f` runs the body at rc 0
 and `f() { echo hi; } $( echo x )` runs the trailing word at rc 1, where POSIX and
 bash want `;`, a newline or the end of input and reject both with a syntax error at
 rc 2. The `;`-twin control `f() { :; }; echo ok` runs in both shells at rc 0; the
 family is pinned in
 `tests/function_keyword.rs::a_definition_behind_a_trailing_word_runs_it` (task
-#368).
+#368). A **redirection** word behind the `}` is the one exception to "a word": it is
+claimed by the definition (task #180, POSIX #2.4), stored with it, and applied at every
+call — `f(){ echo f; } > a; f` files `f`, the definition itself writes nothing, and a
+target naming a variable or `"$1"` is expanded when the call runs. The boundary is
+pinned in `tests/redirect_scope.rs` and `keywords/function/tail/tests.rs`.
 
 POSIX and bash put the `{` right behind the definer words, so a **redirection**
 written between them is a syntax error (bash rc 2, naming the token it trips on), and
@@ -2584,11 +2588,15 @@ fdshell reports it at rc 1: `f() <<E { :; }`, `f() > /dev/null { :; }`,
 the io-number `f() 3<<T { :; }`, each in both definer spellings, are one report each
 — `'<word>' cannot be written between the function definer and its '{'` — with no
 definition made and nothing else in the script run. The **trailing** form
-`f(){ …; } > a` stays the accepted spelling (task #180); a quoted operator word
-stays word data (task #247) and a plain filler word in front of the `{` stays the
-documented leniency (`function f x { …; }`). The family is pinned in
+`f(){ …; } > a` stays the accepted spelling, and it is the behaviour as well (task
+#180, POSIX #2.4): the redirection written behind the closing `}` belongs to the
+definition, so the definition runs as if it had none and **every call** performs it —
+`f(){ echo f; } > a; f` files `f`. The claim covers redirect words only, so a quoted
+operator word stays word data (task #247), a plain filler word in front of the `{`
+stays the documented leniency (`function f x { …; }`), and a plain word behind the `}`
+is the define-and-call idiom above. The report family is pinned in
 `tests/function_keyword.rs::a_redirection_before_the_opening_brace_is_a_parse_error`
-(task #433).
+(task #433), the trailing rule in `tests/redirect_scope.rs`.
 
 ### Pipelines and lists
 
@@ -2680,7 +2688,14 @@ the stage's own fork with the upstream stage's output on its stdin, and
 keyword, and what is written behind it (`; echo tail`, `&& echo y`) is the next
 statement; a redirection written there belongs to the block, so
 `echo a | while :; do echo b; break; done > f` files the stage's output (see
-"Redirection" above). A `name() { … }` definition in a stage dies with the fork.
+"Redirection" above). A `name() { … }` definition in a stage dies with the fork:
+`f() { echo f; } > a | cat` defines `f` in the stage's subshell, so the definition's
+own redirection never runs in the parent and no file is created — and the call after
+the pipeline answers `command not found` (bash rc 127). fdshell agrees on the file
+and diverges on the answer: the definer's span claim stops at the `|`, so the
+redirection is the definition's and the stage tail is a parse error (`unexpected
+pipe`, rc 1) where bash forks the stage and reports the missing function. Pinned in
+`tests/redirect_scope.rs::definition_tail_in_a_pipeline_stage_creates_no_file`.
 Two shapes deviate: `time` behind the `|` is the stage's command name, not a
 prefix of the block's keyword (bash rejects that line outright, rc 2); and a
 `{ …; }` written as a stage stays a word, so the line is a parse error where

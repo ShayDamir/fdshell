@@ -4128,6 +4128,44 @@ Pins: `keywords/function/tests.rs`,
 **The walk between the definer and its `{` belongs to the parse layer** (task
 #433). A **redirection** word written there — the here-doc (`<<E`, `3<<T`),
 the path operator (bare and attached), the here-string, the dup, the `&>` family, in both definer spellings — is bash's `syntax error near unexpected token` at rc 2 and a report here (rc 1, naming the word), with no definition made and nothing else in the script run; a **plain** word there stays the documented leniency (task #247), so the rule is the redirect vocabulary and nothing wider. The report lives at the parse/dispatch layer (`parse/function_block/definer_prefix.rs`) while `keywords/function` keeps its span claim untouched: the claim is what puts the whole shape in front of the parser, and widening the byte rule instead drops the claim, moves the statement boundary and leaves the parse layer nothing to report. The word predicate is the same owners the collection loop uses, in the loop's own order (the principle `parse/command/redirect_first.rs::leads` states) — `parse_bg_redirect`, `parse_here_string`, `parse_redirect`, the here-doc `is_operator` — each carrying its own quote gate, so a quoted `">"` word stays word data for free and no vocabulary is re-derived. The rows that keep the rule honest are the ones on which each owner **passes**, one pin per arm (`parse/function_block/tests.rs::a_redirection_in_the_definer_prefix_is_reported`), plus the message-order pair `parse/function_block/tests.rs::the_prefix_gate_runs_before_the_empty_body_rule` (the gate runs before the builder, so `f() <<E { }` is the prefix message and `f() { }` keeps the empty body's) and the non-reporting controls `parse/function_block/tests.rs::a_prefix_of_plain_or_quoted_words_stays_a_definition`; the e2e family is `tests/function_keyword.rs::a_redirection_before_the_opening_brace_is_a_parse_error`.
+**The definer's claim extends over the redirect tail behind its closing brace —
+redirect words only** (task #180). POSIX #2.4 and bash perform a redirection written
+**on** a definition at every call, not at definition time, so `f() { …; } > a` is one
+statement: `keywords/function/tail.rs::claimed_tail_len` extends the definer's span over
+the redirect words (the byte rule stated over the tokenizer's word split, as this
+section's rule demands), and the parse layer collects them at the closer through the
+block tail's one owner (`parse/block_tail.rs`, the same call the `if`/`while`/`for`/
+`case`/`wait` arms make), so the definition stores body + redirects
+(`state/functions.rs::StoredFunction`) and each call opens them as a scope **inside**
+itself (`function_call/def_scope.rs`) — inside the call's own scope, so the definition
+wins a composition and restores first, back to the call-time state, then the caller's
+scope (the reverse-apply-order rule). The store keeps the **parsed** list, never a
+pre-expanded path, because the target word is expanded at call time (`> "$v"`, `> "$1"`
+name what the call supplies); the positional swap therefore precedes the scope. The claim
+is redirect-only and that is what keeps the neighbours intact: the plain-word
+define-and-call idiom (task #368), the glued-byte resume pin, and the prefix report
+(task #433) all stay exactly as pinned — at the parse layer a plain word behind the `}`
+is still `BlockTrailingWord`, and an empty stored list opens no scope at all so the
+per-command boundary (and the procsub drain of task #19) does not move. Pins, one row
+per arm on **both** sides so the byte rule and the collectors cannot drift:
+`keywords/function/tail/tests.rs` (every collected arm; the declines — a quoted `">"`
+word, a plain word, the pipeline `|`, the background `&`, a comment, and the
+region/escape rows that keep the walk's flags individually live),
+`keywords/function/tests.rs`, `brace/tests.rs::the_span_covers_the_redirect_tail`,
+`segment/tests.rs::the_definer_span_claims_its_redirect_tail` beside the untouched
+`scan_function_block_trailing_statement_offset` and
+`scan_function_block_resume_gap_eats_glued_byte`,
+`parse/function_block/tests.rs::every_collected_arm_survives_a_definer_tail` and
+`parse/function_block/tests.rs::a_word_behind_the_brace_that_is_not_a_redirect_is_reported`,
+`function_call/tests.rs` (the scope opens and is put back, an empty list opens nothing,
+a failed open fails the call with its body unrun and the frame popped),
+`state/tests.rs`, and the bash-measured end-to-end table in `tests/redirect_scope.rs`
+(per-call application, the definition-only row that creates no file, a failing target
+that fails the call not the definition, the definition winning a composition, append
+re-applied per call, call-time expansion, last-wins per fd, the backgrounded and
+pipeline-stage rows where bash loses the definition with the fork, and the plain-word
+control).
+
 
 ## `cargo mutants` dies with a nutmeg "View mutex" panic when the filesystem is full
 Symptom: the run aborts in its first two minutes with
