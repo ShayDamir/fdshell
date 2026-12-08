@@ -73,9 +73,13 @@ pub(crate) fn tokens_to_group(
     // A body region's words are blanked by the tokenizer (task #266) and a
     // terminator line's words are not, so an appended region leaves heredoc
     // **structure** in the tail; `tail::command_tail` cuts it off, and the tail
-    // analysis sees only what the group's own text wrote after `}`.
-    let tail_tokens = tail::command_tail(&split_close(tokens, close), &regions, !extension);
-    let redirects = tail::redirects(&tail_tokens, line)?;
+    // analysis sees only what the group's own text wrote after `}`. The cut reads
+    // the regions of the **whole** text, not the body slice's: the run layer hands
+    // this builder the reconstructed text, so the regions a *tail* operator claimed
+    // (task #187) sit behind `}` too, and their lines are that same structure.
+    let tail_regions = claimed_regions(text, tokens);
+    let tail_tokens = tail::command_tail(&split_close(tokens, close), &tail_regions, !extension);
+    let redirects = tail::redirects(&tail_tokens, text)?;
     Ok(GroupBlock { body, redirects })
 }
 

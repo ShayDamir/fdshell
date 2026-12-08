@@ -74,8 +74,6 @@ pub(crate) enum ParseError {
     ExpectedSemicolonBeforeCloseBrace,
     /// group: unexpected word after '}}'
     GroupTrailingWord,
-    /// group: here-doc on a group is not supported
-    GroupHereDocNotSupported,
     /// expected ';' before 'done'
     ExpectedSemicolonBeforeDone,
     /// expected ';' before 'fi'
