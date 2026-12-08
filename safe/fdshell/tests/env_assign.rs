@@ -482,3 +482,20 @@ fn assignment_value_tilde_follows_the_shell_variable_home() {
         assert_eq!(out, want, "{script}");
     }
 }
+
+/// A quoted operator word behind the assignment is the **command** word, not a
+/// redirection (task #181): the assignment does not become an assignment-only
+/// command, so the run reports the word and the assignment is not persisted —
+/// bash 5.3.20 answers `command not found` at rc 127, fdshell at its rc-1-vs-127
+/// shape, and the unquoted twin creates the file and keeps the assignment
+/// (`tests/redirect_scope.rs`).
+#[test]
+fn a_quoted_operator_word_stays_the_command_word() {
+    let (out, err, code) = run("x=1 '>a'; echo rc=$?; echo \"x=[$x]\"");
+    assert_eq!(
+        (out.as_str(), code),
+        ("rc=1\nx=[]\n", 0),
+        "bash 5.3.20 (measured): \"rc=127\\nx=[]\" — the rc-1-vs-127 family; stderr={err:?}"
+    );
+    assert!(err.contains("not found"), "stderr={err:?}");
+}

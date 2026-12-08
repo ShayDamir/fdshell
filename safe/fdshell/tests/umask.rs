@@ -3,6 +3,24 @@
 use std::process::{Command, Stdio};
 use std::str;
 
+/// A per-test scratch path (pid + counter) under the temp dir; the file is the
+/// redirect target, and `read_and_remove` takes it back.
+fn scratch_path(tag: &str) -> String {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir()
+        .join(format!("fdshell-umask-{tag}-{}-{}", std::process::id(), c))
+        .to_str()
+        .unwrap()
+        .to_string()
+}
+
+fn read_and_remove(path: &str) -> String {
+    let text = std::fs::read_to_string(path).unwrap();
+    let _ = std::fs::remove_file(path);
+    text
+}
+
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
 fn run(script: &str) -> (String, String, i32) {
@@ -264,5 +282,70 @@ fn the_quote_bytes_of_the_new_spellings_are_transparent() {
     ] {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), (want, 0), "{script}: stderr={err}");
+    }
+}
+
+/// A **quoted** operator word stays word data (task #181): the parser's byte rule
+/// sees the quote byte, so the word is the operand and never a redirection — no
+/// file is created, and each row answers through the operand grammar it always
+/// did. bash 5.3.20 (measured): the first row errors the same way, the second is
+/// the silent-extra-operand row the test above pins.
+#[test]
+fn a_quoted_operator_word_stays_the_operand() {
+    for (script, want) in [
+        ("umask '>x'", "invalid umask symbolic mode operator '>'"),
+        ("umask 022 '>a'", "takes at most one argument"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err}");
+        assert!(err.contains(want), "{script}: stderr={err}");
+    }
+}
+
+/// Unquoted, the operator family is a redirection of the statement — POSIX #2.4 —
+/// and the operand scan stops at it. Every row measured against bash 5.3.20
+/// (fdshell agrees byte for byte): the file is created, the mask is set by the
+/// operand in front of the operator, and the report forms still answer.
+#[test]
+fn the_operator_family_lets_the_statement_keep_its_operand() {
+    for (script, want_stdout, want_file) in [
+        ("umask 022 >> $a; echo rc=$?", "rc=0\n", ""),
+        ("umask 022 >| $a; echo rc=$?", "rc=0\n", ""),
+        ("umask 022 <> $a; echo rc=$?", "rc=0\n", ""),
+        ("umask 022; umask >> $a; echo rc=$?", "rc=0\n", "0022\n"),
+        (
+            "umask 022; umask -p > $a; echo rc=$?",
+            "rc=0\n",
+            "umask 0022\n",
+        ),
+    ] {
+        let path = scratch_path("quoted_op");
+        let (out, err, code) = run(&script.replace("$a", &path));
+        assert_eq!(
+            (out.as_str(), code),
+            (want_stdout, 0),
+            "{script}: stderr={err}"
+        );
+        assert_eq!(read_and_remove(&path), want_file, "{script}");
+    }
+}
+
+/// The heredoc operators on this statement are the accepted divergence recorded in
+/// the README: bash feeds the delimiter word and answers silently (the report rows
+/// print the mask), fdshell's operand grammar sees the operator bytes first and
+/// reports them — `022 <<EOF` is the second-operand error, `<<EOF` the symbolic
+/// operator error. rc 1, nothing runs.
+#[test]
+fn the_heredoc_operators_stay_fdshells_parse_error() {
+    for (script, want) in [
+        ("umask 022 <<EOF\nhi\nEOF", "takes at most one argument"),
+        (
+            "umask <<EOF\nhi\nEOF",
+            "invalid umask symbolic mode operator '<'",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err}");
+        assert!(err.contains(want), "{script}: stderr={err}");
     }
 }

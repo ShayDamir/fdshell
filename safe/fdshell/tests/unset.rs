@@ -449,3 +449,18 @@ fn a_second_unset_ifs_reaches_the_function_store() {
     );
     assert!(err.contains("not found"), "stderr={err:?}");
 }
+
+/// A **quoted** operator word is word data, so it names an operand and the
+/// statement creates no file (task #181): `unset '>x'` answers exactly like
+/// `unset nosuchname` — rc 0, silent, nothing to unset. bash 5.3.20 (measured) is
+/// the same. Unquoted, the same word is a redirection and the row lives in
+/// `tests/redirect_scope.rs`.
+#[test]
+fn a_quoted_operator_word_stays_an_operand() {
+    let (out, err, code) = run("v=keep; unset '>x'; test -e x; echo created=$?; echo v=[$v]");
+    assert_eq!(
+        (out.as_str(), code),
+        ("created=1\nv=[keep]\n", 0),
+        "stderr={err:?}"
+    );
+}

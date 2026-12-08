@@ -721,3 +721,173 @@ fn a_quoted_operator_word_behind_the_brace_stays_word_data() {
         "bash rc 2: stderr={err:?}"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Task #181: the assignment / `unset` / `umask` statement forms are simple
+// commands, so POSIX #2.4 gives their redirections to the scope. Rows measured
+// against bash 5.3.20 (default mode) and the new binary.
+// ---------------------------------------------------------------------------
+
+/// `x=1 > a` is the assignment form's own redirect: the file is created and
+/// truncated, the assignment survives the statement, and the shell's stdout is
+/// back for the next word.
+#[test]
+fn an_assignment_statement_applies_its_redirect() {
+    let (a, _sa) = temp_path("assign_stmt");
+    let (out, err, code) = run(&format!("x=1 > {a}; echo \"x=[$x]\"; echo rc=$?"));
+    assert_eq!((out.as_str(), code), ("x=[1]\nrc=0\n", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "", "the file is created and truncated");
+}
+
+/// A redirect in the middle belongs to the whole command: every assignment word
+/// applies, and the operator word is not a command word.
+#[test]
+fn an_assignment_word_behind_a_redirect_applies_too() {
+    let (a, _sa) = temp_path("assign_behind");
+    let (out, err, code) = run(&format!(
+        "x=1 > {a} y=2; echo \"x=[$x] y=[$y]\"; echo rc=$?"
+    ));
+    assert_eq!(
+        (out.as_str(), code),
+        ("x=[1] y=[2]\nrc=0\n", 0),
+        "stderr={err:?}"
+    );
+    assert_eq!(body(&a), "");
+}
+
+/// `unset x > a`: the file is created for the statement's duration and the
+/// builtin's own name is what `$_` reports afterwards; the unset itself took
+/// effect.
+#[test]
+fn an_unset_statement_applies_its_redirect() {
+    let (a, _sa) = temp_path("unset_stmt");
+    let (out, err, code) = run(&format!(
+        "x=keep; unset x > {a}; echo \"[$_]\"; echo \"x=[$x]\"; echo rc=$?"
+    ));
+    assert_eq!(
+        (out.as_str(), code),
+        ("[x]\nx=[]\nrc=0\n", 0),
+        "stderr={err:?}"
+    );
+    assert_eq!(body(&a), "");
+}
+
+/// `unset > a` — no operands at all: bash answers `$_` = `unset`, rc 0, file
+/// created. The detector still has to run the redirect it found.
+#[test]
+fn a_bare_unset_statement_applies_its_redirect() {
+    let (a, _sa) = temp_path("unset_bare");
+    let (out, err, code) = run(&format!("unset > {a}; echo \"[$_]\"; echo rc=$?"));
+    assert_eq!(
+        (out.as_str(), code),
+        ("[unset]\nrc=0\n", 0),
+        "stderr={err:?}"
+    );
+    assert_eq!(body(&a), "");
+}
+
+/// `umask 022 > a`: the operand stays the operand, the mask is set, and the file
+/// is the redirect's. The following report prints to the shell's stdout again.
+#[test]
+fn an_umask_statement_applies_its_redirect() {
+    let (a, _sa) = temp_path("umask_stmt");
+    let (out, err, code) = run(&format!(
+        "umask 022 > {a}; echo \"mask=[$(umask)]\"; echo rc=$?"
+    ));
+    assert_eq!(
+        (out.as_str(), code),
+        ("mask=[0022]\nrc=0\n", 0),
+        "stderr={err:?}"
+    );
+    assert_eq!(body(&a), "");
+}
+
+/// The three `umask` report forms write their report into the file, and the shell's
+/// stdout is back for the next statement — the report is the builtin's own output,
+/// so the redirect is the only way to see it.
+#[test]
+fn the_umask_report_forms_write_to_the_file() {
+    for (script, want) in [
+        ("umask 022; umask > {a}; echo rc=$?", "0022\n"),
+        ("umask 022; umask -p > {a}; echo rc=$?", "umask 0022\n"),
+        ("umask 022; umask -S > {a}; echo rc=$?", "u=rwx,g=rx,o=rx\n"),
+    ] {
+        let (a, _sa) = temp_path("umask_report");
+        let (out, err, code) = run(&script.replace("{a}", &a));
+        assert_eq!(
+            (out.as_str(), code),
+            ("rc=0\n", 0),
+            "{script}: stderr={err:?}"
+        );
+        assert_eq!(body(&a), want, "{script}");
+    }
+}
+
+/// `umask 2> a`: the fd prefix moves only that stream — the report still comes to
+/// the shell's stdout, the file stays empty, rc 0.
+#[test]
+fn an_fd_prefixed_redirect_on_umask_lands() {
+    let (a, _sa) = temp_path("umask_fd");
+    let (out, err, code) = run(&format!("umask 022; umask 2> {a}; echo rc=$?"));
+    assert_eq!((out.as_str(), code), ("0022\nrc=0\n", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "");
+}
+
+/// The scope closes when the statement ends: the next statement's redirect writes
+/// to its own file, and the assignment from the first statement is gone again —
+/// exactly the neighbour's behavior the parser now shares.
+#[test]
+fn the_scope_closes_before_the_next_statement() {
+    let (a, _sa) = temp_path("scope_a");
+    let (b, _sb) = temp_path("scope_b");
+    let (out, err, code) = run(&format!("x=1 > {a}; echo hi > {b}; echo rc=$?"));
+    assert_eq!((out.as_str(), code), ("rc=0\n", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "");
+    assert_eq!(body(&b), "hi\n");
+}
+
+/// A redirect that cannot be opened on a *regular* word reports and continues with
+/// status 1 — bash's default-mode answer, which fdshell already gave (the file is
+/// never created, so nothing to read back).
+#[test]
+fn a_failing_open_on_an_assignment_reports_and_continues() {
+    let (_s, scratch) = temp_path("failing_assign");
+    let (out, err, code) = run(&format!(
+        "cd {} 2>/dev/null; x=1 > nodir-x/y; echo rc=$?; echo after",
+        scratch.display()
+    ));
+    assert_eq!(
+        (out.as_str(), code),
+        ("rc=1\nafter\n", 0),
+        "bash 5.3.20 continues the script; stderr={err:?}"
+    );
+    assert!(err.contains("redirection failed"), "stderr={err:?}");
+}
+
+/// A failing open on `unset` or `umask` — the SPECIAL list — ends the shell with
+/// status 1 after the report, per POSIX #2.14 (the assignment row above is the
+/// non-special twin). bash's default mode continues for both rows; `bash --posix`
+/// agrees with fdshell for `unset` (nothing printed, rc 1). For `umask` even
+/// `bash --posix` continues — it is not a POSIX special builtin, and fdshell's
+/// SPECIAL list has it as the documented UNIX extension (README accepted
+/// divergence).
+#[test]
+fn a_failing_open_on_a_special_statement_ends_the_shell() {
+    for script in [
+        "cd {scratch} 2>/dev/null; x=1; unset x > nodir-x/y; echo rc=$?; echo after",
+        "cd {scratch} 2>/dev/null; umask 022 > nodir-x/y; echo rc=$?; echo after",
+    ] {
+        let (_s, scratch) = temp_path("failing_special");
+        let dir = scratch.display().to_string();
+        let (out, err, code) = run(&script.replace("{scratch}", &dir));
+        assert_eq!(
+            (out.as_str(), code),
+            ("", 1),
+            "{script}: stdout={out:?} stderr={err:?}"
+        );
+        assert!(
+            err.contains("redirection failed"),
+            "{script}: stderr={err:?}"
+        );
+    }
+}

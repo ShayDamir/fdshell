@@ -1070,6 +1070,31 @@ closer's word (`done<<T`) stays word data, as above: the byte scan counts no
 operator there, so nothing is claimed and the body lines run as commands — bash
 feeds them to the block, and that row keeps its measured value.
 
+The three statement forms of the simple command — a `NAME=value` prefix with no
+command word, `unset`, and `umask` — are simple commands too, so their
+redirections run through the same scope: `x=1 > f`, `x=1 > f y=2`, `unset x > f`,
+`unset > f`, `umask 022 > f`, `umask > f`, `umask -p > f`, `umask -S > f` and
+`umask 2> f` each create `f` for the statement's duration and hand the shell's
+descriptors back to the next statement (bash 5.3.20 measures every row at rc 0).
+The report forms write *into* the file — `umask > f` puts `0022` in it, `umask -p`
+the reusable line, `umask -S` the symbolic one — and a descriptor prefix moves
+only its own stream, so `umask 2> f` leaves the report on the terminal and `f`
+empty, and `umask <> f` the report and `f` untouched. The operand scan stops at
+the first unquoted operator byte, and the walk reads the operators in source
+order, so the path family, the here-string and the `&>` family all answer here
+(`umask 022 <<< hi`, `unset x &> f`); the quoted-operator rows above stay data,
+so `umask 022 '>f'` is the second-operand error and `unset '>x'` a name to forget.
+A failing open on these statements follows the scope's rule quoted above: the
+report ends the run for `unset`, and for `umask` — the POSIX special-builtin rule
+covers `unset` (bash's default mode continues, `set -o posix` agrees), while
+`umask` is on the list as fdshell's UNIX extension and bash continues there in
+both modes. The assignment form is no special builtin, so it reports and continues
+exactly as bash does. A **here-document** operator on these two statements stays
+fdshell's parse error — `umask 022 <<EOF` reports the second operand, `umask <<EOF`
+the unknown operator `<`, both at rc 1 — where bash feeds the body to the builtin
+and answers at rc 0: the statement's own operand grammar sees the operator byte
+first, and no here-document collector runs on that path.
+
 ### Here-documents
 
 A here-document feeds a command's stdin from the lines that follow it, up to

@@ -8254,6 +8254,39 @@ pinned on rc only.
 
 **Pins of the old rule moved:** `word0_empty_expansion_consumes_the_next_field` split its loop — the quoted `"$(true)" echo hi` keeps the message, the unquoted `$(echo )` row is silent rc 0; `empty_dollar_at_alone_in_word_zero_reports_the_empty_name` became `empty_dollar_at_alone_in_word_zero_omits_the_command_name` (bash prints nothing at rc 0); `word0_deep_nesting_is_bounded`'s depth-101 row answers **0** with no report, because past the cap no substitution runs to record a status — bash, which has no cap, answers 127 through its own lookup, and *under* the cap the status now travels up the chain, which is how bash's 127 travels. New pins: `command_word/tests.rs::only_a_vanished_word_marks_the_name_omitted` (both sides of the flag), `state/tests.rs::the_word_scratch_is_per_command`, `cmd_subst/tests.rs::the_reap_records_the_substitution_status`, `tests/redirect.rs::a_word_that_expands_to_no_word_is_the_omitted_command_name`, `tests/cmd_subst.rs::the_omitted_command_name_reports_the_last_substitution_status`.
 
+**The shared collectors answer for the *statement* detectors now (task #181).**
+`unset`, `umask` and the assignment form read their operands out of them, so a
+word that *begins* with an unquoted operator byte is a redirection and the operand
+scan must stop there: taking it as data is what makes `umask 022 > f` the
+second-operand error and `unset > f` an empty name. The classifier is
+`parse/statement_redirect.rs`, run by both statement detectors and by the
+assignment collectors; it answers through the owners' own parsers —
+`parse_bg_redirect`, `parse_here_string`, `parse_redirect`, in the order the words
+are written — and stops at the `;` that ends the statement's token list, so it
+adds no operator vocabulary of its own. Its arm list is exactly the owners the
+statement path can execute: the here-doc arm is **not** on it, because a
+here-document body is collected at the parse layer, which these detectors never
+enter, so `umask <<EOF` and `umask 022 <<EOF` stay the operand grammar's own errors
+at rc 1 where bash feeds the body at rc 0 — measured and documented in the README,
+not an oversight. Rule: a word-consuming statement parser consults the shared
+classifier before it takes a word as data, and every arm it cannot run is pinned as
+the divergence it is. The collector's caller contract is part of the rule too:
+**the open word-0 slot takes an assignment-shaped word into the scoped prefix**
+(POSIX #2.9 — `x=1 > f y=2` applies both assignments), so `word()` asks
+`envassign`'s own judgement before filling the slot and leaves the slot open for
+the next word; with the slot already closed, an assignment word is an ordinary
+argument. Both answers are pinned at the collector's own granularity.
+
+Pins: `safe/fdshell/src/parse/tests.rs` (`an_unset_statement_carries_its_words_and_its_redirect`,
+`an_unset_statement_keeps_the_written_order`,
+`an_umask_statement_carries_its_operand_and_its_redirect`),
+`parse/detect_keyword/tests.rs` (`the_owners_mask_gate_answers_for_both_statements`),
+the arm tables in `parse/detect_keyword/unset/tests.rs` and
+`parse/detect_keyword/umask/tests.rs`, and `parse/command/collect_tail/tests.rs`
+(the three slot answers). End-to-end rows: `tests/redirect_scope.rs`,
+`tests/umask.rs`, `tests/unset.rs`, `tests/env_assign.rs`.
+
+
 ## A function-definition body is a block body for the region rule too: claim at the branch, re-attach at the builder (task #305)
 
 `f() { cat <<E; }; f` + body + `E` reports
