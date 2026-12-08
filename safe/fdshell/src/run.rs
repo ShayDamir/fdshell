@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -C --test -C pipeline -C --test -C loops -C --test -C time -- -E 'test(/^tests::run::/) | binary(trap) | binary(pipeline) | binary(loops) | binary(time)'
+// mutants: -C --lib -C --test -C trap -C --test -C pipeline -C --test -C loops -C --test -C time -C --test -C group -- -E 'test(/^tests::run::/) | binary(trap) | binary(pipeline) | binary(loops) | binary(time) | binary(group)'
 
 use error_stack::{Report, ResultExt};
 use sys::ScriptText;
@@ -55,16 +55,20 @@ pub(crate) fn run_one(
         }
     };
     let parsed = crate::parse::parse(&text).change_context(CmdError::Parse)?;
+    // A group carries its own bare-`&` flag (task #188): the parse layer sets it
+    // at the closer's tail, and this is where it joins the async family.
+    let background = background || matches!(&parsed, ParsedLine::Group(group) if group.background);
     run_parsed(&parsed, &text, cell, background)
 }
 
 /// Dispatch an already-parsed statement. Split out of [`run_one`] so the
 /// `time` hook can run its inner statement through the identical path.
-/// `background` is the plain-`&` flag: a `Cmd`/`Pipeline` or a loop-control
-/// keyword with it becomes an async job (see [`async_job`], whose child runs the
-/// keyword and lets its signal die with the child — task #362); every other arm
-/// runs foreground (measured divergence, task #326 — compound background is a
-/// filed follow-up).
+/// `background` is the plain-`&` flag: a `Cmd`/`Pipeline`, a **`Group`** carrying
+/// its closer's flag (task #188), or a loop-control keyword with it becomes an
+/// async job (see [`async_job`], whose child runs the statement and lets its
+/// signal die with the child — task #362); every other compound arm runs
+/// foreground (measured divergence, task #326 — the general compound background
+/// is a filed follow-up, task #352).
 pub(crate) fn run_parsed(
     parsed: &ParsedLine,
     text: &ScriptText,
@@ -79,6 +83,11 @@ pub(crate) fn run_parsed(
         ParsedLine::Break(_) | ParsedLine::Continue(_) | ParsedLine::Return(_) if background => {
             async_job::spawn(parsed, text, cell)
         }
+        // The group's own flag (task #188): the child re-enters here with
+        // `background = false`, so it takes the unguarded `Group` arm and the
+        // redirect scope opens **in the child** (LESSONS: "A field-based
+        // background guard recurses in the fork child").
+        ParsedLine::Group(group) if background => async_job::spawn(parsed, text, cell),
         ParsedLine::Cmd(cmdline) => run_at_boundary(cmd::run_cmd(cmdline, text, cell), cell),
         ParsedLine::Pipeline(pipeline) => {
             run_at_boundary(pipeline::run_pipeline(pipeline, text, cell), cell)

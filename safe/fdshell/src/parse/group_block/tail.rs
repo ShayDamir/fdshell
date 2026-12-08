@@ -12,6 +12,10 @@
 //! drives, at the group's granularity: the builder hands this walk the
 //! **reconstructed** text (the group's own bytes, `\n`, the regions its operators
 //! claimed), so the tail's operator claims its own region of that text's stream.
+//!
+//! Since task #188 the tail also takes the **bare** `&` behind `}` — the group's
+//! background flag (POSIX #3.2), and the one shape the walk accepts and keeps
+//! walking. `&&`, the pidvar half and a trailing word stay refusals.
 
 use super::Token;
 use crate::error::parse::ParseError;
@@ -58,35 +62,36 @@ pub(super) fn command_tail(tail: &[Token], regions: &[(usize, usize)], append: b
         .collect()
 }
 
-/// The redirections written after `}`, in source order. The dispatch order is
-/// the one `parse/block_tail.rs` and `parse/command/collect_tail.rs` keep —
-/// here-doc → here-string → `&>` → path — so the families stay one rule with
-/// four readers, and it is provably non-contending: [`heredoc::def_at`] reads the
-/// raw-span shape of a `<<` (its `is_chevron` excludes a `<<<`),
-/// [`parse_here_string`] only fires on a `<<<` span, and [`parse_redirect`]
-/// declines a `&`-prefixed token. A here-doc/here-string written behind the `}`
-/// belongs to the whole group (task #187): `text` is the reconstructed text, so
-/// the tail arm claims the region of **its own** operator at the group's
-/// granularity, and a delimiter word the group's own text wrote after `}` is a
-/// tail word, not heredoc structure. What stays a refusal is a pipeline, a
-/// **bare** `&`/`&&`, and a trailing plain word on the group (each is a separate
-/// task), and so is the `&>` family's pidvar half (`&>&name`), which bash rejects
-/// behind a closer exactly as it rejects the bare `&` here — the pidvar is a
-/// simple-command position.
+/// The redirections written after `}`, in source order, and the group's
+/// **background** flag the bare `&` behind the closer sets (task #188) — the walk
+/// **keeps judging** the tokens behind it, so no shape is silently dropped. The
+/// dispatch order is the one `parse/block_tail.rs` and
+/// `parse/command/collect_tail.rs` keep — here-doc → here-string → `&>` → path —
+/// so the families stay one rule with four readers, and it is provably
+/// non-contending: [`heredoc::def_at`] reads the raw-span shape of a `<<` (its
+/// `is_chevron` excludes a `<<<`), [`parse_here_string`] only fires on a `<<<`
+/// span, and [`parse_redirect`] declines a `&`-prefixed token. A here-doc or
+/// here-string behind the `}` belongs to the whole group (task #187): `text` is the
+/// reconstructed text, so the arm claims the region of **its own** operator at the
+/// group's granularity. What stays a refusal is a pipeline, `&&`, a **second** bare
+/// `&`, a trailing plain word, and the `&>` family's pidvar half (`&>&name`) — the
+/// pidvar is a simple-command position.
 pub(super) fn redirects(
     tail: &[Token],
     text: &ScriptText,
-) -> Result<Vec<RedirectDef>, Report<ParseError>> {
+) -> Result<(Vec<RedirectDef>, bool), Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
     let mut redirects = Vec::new();
+    let mut background = false;
     let mut i = 0;
     while i < tail.len() {
+        let tok = tail.get(i).ok_or(ParseError::Never)?;
         let Token {
             word: t,
             start,
             end,
             ..
-        } = tail.get(i).ok_or(ParseError::Never)?;
+        } = tok;
         if let Some((def, extra)) = heredoc::def_at(text, tail, i)? {
             redirects.push(def);
             i += extra + 1;
@@ -126,12 +131,27 @@ pub(super) fn redirects(
         if pipe_token_span(line, *start, *end) {
             bail!(ParseError::UnexpectedPipe);
         }
+        // The **bare** `&` behind the closer is the group's background flag (POSIX
+        // #3.2, task #188), through the one span predicate the separator family
+        // reads ([`Token::span_word`]): a quoted `"&"` / `'&'` and an escaped `\&`
+        // keep their quote byte or backslash, so the gate declines them and the
+        // prefix refusal below answers. A **second** bare `&` bails the
+        // invalid-split rule, matching the body's pinned `& &` (LESSONS: "A
+        // separator-shaped word needs the span gate").
+        if tok.span_word(b"&") {
+            if background {
+                bail!(ParseError::UnexpectedChar { ch: b'&' });
+            }
+            background = true;
+            i += 1;
+            continue;
+        }
         if t.starts_with(b"&") {
             bail!(ParseError::UnexpectedChar { ch: b'&' });
         }
         bail!(ParseError::GroupTrailingWord);
     }
-    Ok(redirects)
+    Ok((redirects, background))
 }
 
 #[cfg(test)]

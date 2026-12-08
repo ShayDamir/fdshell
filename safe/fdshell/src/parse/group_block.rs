@@ -18,11 +18,13 @@ mod comment;
 mod tail;
 
 /// The `{ …; }` group command (POSIX #1.2): the body text to run in the
-/// current shell, and the redirections written after the closing brace.
+/// current shell, the redirections written after the closing brace, and the
+/// background flag a bare `&` behind the closer sets (task #188).
 #[cfg_attr(test, derive(Debug))]
 pub struct GroupBlock {
     pub body: ScriptText,
     pub redirects: Vec<RedirectDef>,
+    pub background: bool,
 }
 
 /// Parse the group tokens: the body between the braces, the required list
@@ -79,8 +81,12 @@ pub(crate) fn tokens_to_group(
     // (task #187) sit behind `}` too, and their lines are that same structure.
     let tail_regions = claimed_regions(text, tokens);
     let tail_tokens = tail::command_tail(&split_close(tokens, close), &tail_regions, !extension);
-    let redirects = tail::redirects(&tail_tokens, text)?;
-    Ok(GroupBlock { body, redirects })
+    let (redirects, background) = tail::redirects(&tail_tokens, text)?;
+    Ok(GroupBlock {
+        body,
+        redirects,
+        background,
+    })
 }
 
 /// The tokens after the closing brace, with `}` split off the glued form

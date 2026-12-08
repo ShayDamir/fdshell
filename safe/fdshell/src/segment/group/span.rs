@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^segment::/)'
+
 //! The two byte scans that size a `{ …; }` group's span: the end of the
 //! **statement** the group opens, and the opaque skip of a nested group.
 //! Extracted from `segment/group.rs` for the line budget (task #315); the
@@ -42,8 +44,9 @@ pub(crate) fn statement_end(
             Boundary::Comment => return (i, skip_comment(line, i), tail_closed),
             // A group swallows a trailing `&` as word data (word_active is set
             // by the scan), exactly like a `Char`: the group's text carries the
-            // `&` to the parse layer, which keeps its pinned group `&` error
-            // (task #326 — group backgrounding stays #188/#192's).
+            // `&` to the parse layer, which since task #188 turns the **bare**
+            // tail `&` into the group's background flag (`&&` stays a refusal,
+            // task #352).
             Boundary::Char | Boundary::Async => {
                 i = if state.at_word_start()
                     && opens_at(line, i)

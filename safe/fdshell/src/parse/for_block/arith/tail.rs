@@ -43,6 +43,9 @@ pub(super) fn tail_body(
     // list, so a group opener standing behind the region is the loop's body. The
     // group parse answers it — its terminator rule, its emptiness rule, its
     // trailing redirections and its quote gates are the group's own, not a copy.
+    // The group's **background** flag is not the loop's: a compound's own `&`
+    // runs it foreground (task #326; task #352 owns the general case), so the
+    // flag is dropped here and `for ((…)) { … } &` loops in the foreground.
     if tail
         .first()
         .is_some_and(|tok| keyword_word(tok, line, b"{"))
