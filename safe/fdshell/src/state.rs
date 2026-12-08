@@ -143,7 +143,7 @@ pub struct ShellState {
     pub(crate) capture_limit: usize,
     pub(crate) hash_table: HashMap<ShortCStr, ShortCStr>,
     pub(crate) aliases: HashMap<ShortCStr, ShortCStr>,
-    pub(crate) functions: HashMap<ShortCStr, ShortCStr>,
+    pub(crate) functions: HashMap<ShortCStr, functions::StoredFunction>,
     /// The trap table: condition number → disposition (task #583). The key is a
     /// signal number, or [`traps::EXIT`] — a table entry, and the only one never
     /// `sigaction`ed. An **absent** entry means [`TrapDisposition::Default`],
@@ -189,7 +189,7 @@ mod ctor;
 mod cwd;
 pub(crate) mod fds;
 pub(crate) mod frames;
-mod functions;
+pub(crate) mod functions;
 pub(crate) mod jobs;
 mod options;
 pub(crate) mod procsub;

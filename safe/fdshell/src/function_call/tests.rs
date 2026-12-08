@@ -1,5 +1,8 @@
 #![allow(clippy::unwrap_used)]
+use alloc::format;
+use alloc::string::ToString;
 use alloc::vec;
+use std::os::unix::ffi::OsStrExt;
 
 use sys::fork_cell::ForkCell;
 use sys::{Origin, Position, ScriptText, ShortCStr};
@@ -207,4 +210,97 @@ fn strings(cell: &ForkCell<ShellState>, name: &[u8]) -> Option<ShortCStr> {
         .strings
         .get::<ShortCStr>(&ShortCStr::from_vec(name.to_vec()).unwrap())
         .map(|v| v.value.clone())
+}
+
+// ── task #180: the redirections stored with the definition ─────────────────
+//
+// The definer's tail is stored (`StoredFunction`), so the call applies it and puts
+// it back. Every row is bash-measured (bash 5.3.20) and runs the in-process path:
+// `run_script` defines, `try_call` calls.
+
+/// A scratch dir removed on drop (the pid-suffix rule of LESSONS/task #255: the
+/// scratch dies with its process).
+fn scratch(tag: &str) -> std::path::PathBuf {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!(
+        "fdshell_fcall_{tag}_{}-{}",
+        std::process::id(),
+        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// What fd `n` points at: `/proc/self/fd/N` is a symlink to the open file.
+fn link(n: i32) -> std::path::PathBuf {
+    std::fs::read_link(format!("/proc/self/fd/{n}")).unwrap()
+}
+
+#[test]
+fn definition_redirect_applies_inside_the_call_and_is_put_back() {
+    let dir = scratch("applies");
+    let target = dir.join("a");
+    let before = link(1);
+    let cell = make_cell();
+    let script = format!("f() {{ echo hi; }} > {}", target.display());
+    crate::script::run_script(&text(script.as_bytes()), &cell).unwrap();
+    assert!(
+        !target.exists(),
+        "the definition itself answers as if it had none"
+    );
+    try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap();
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "hi\n");
+    assert_eq!(link(1), before, "the call puts stdout back");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// An empty stored list opens no scope at all: nothing is allocated, the body runs,
+/// and the caller's stdout never moves (the per-command boundary of a plain call
+/// stays exactly as every existing pin measures it).
+#[test]
+fn an_empty_definition_list_opens_no_scope() {
+    let dir = scratch("empty");
+    let target = dir.join("a");
+    let before = link(1);
+    let cell = make_cell();
+    crate::script::run_script(&text(b"f() { ran=1; }"), &cell).unwrap();
+    try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap();
+    assert_eq!(strings(&cell, b"ran"), Some(c"1".into()));
+    assert_eq!(link(1), before, "no scope, no move");
+    assert!(!target.exists());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The positional swap happens **before** the def scope opens, so a definition
+/// target naming `"$1"` is the call's argument (bash-measured).
+#[test]
+fn a_definition_target_names_the_call_argument() {
+    let dir = scratch("positional");
+    let target = dir.join("x");
+    let cell = make_cell();
+    crate::script::run_script(&text(b"f() { echo hi; } > \"$1\""), &cell).unwrap();
+    let mut cl = cmdline(b"f");
+    let arg = target.as_os_str().as_bytes().to_vec();
+    cl.args = vec![ShortCStr::from_vec(arg.clone()).unwrap()];
+    // The per-word side tables the argument carries: all-unquoted mask, one empty
+    // quote span, not quoted — what a bare absolute path parses to.
+    cl.args_mask = vec![vec![crate::mask::MaskBit::Unquoted; arg.len()]];
+    cl.args_span = vec![vec![]];
+    cl.args_quoted = vec![false];
+    try_call(&text(b"f \"$1\""), &cl, &cell).unwrap();
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "hi\n");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A target that cannot be opened fails the call with its body unrun, and the
+/// caller's frame is popped on the way out (the LESSONS rule for every `try_call`
+/// exit path).
+#[test]
+fn a_failed_definition_open_fails_the_call_with_the_body_unrun() {
+    let cell = make_cell();
+    crate::script::run_script(&text(b"f() { ran=1; } > /nope/x"), &cell).unwrap();
+    let report = try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap_err();
+    assert_eq!(strings(&cell, b"ran"), None, "bash: the body never runs");
+    assert!(!cell.borrow().unwrap().in_frame(), "the frame is popped");
+    assert!(!report.current_context().to_string().is_empty());
 }

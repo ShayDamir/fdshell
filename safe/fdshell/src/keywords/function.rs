@@ -2,9 +2,13 @@
 //! scanner (`brace::scan_function_block`) and the token-level parse dispatch
 //! (`parse::function_block`), so the two layers accept the same shapes.
 
+// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^keywords::function::/) | test(/^segment::/) | binary(function_keyword)'
+
+mod tail;
 mod walk;
 
 use super::quoted_word;
+pub(crate) use tail::claimed_tail_len;
 use walk::{region_end, skip_word};
 
 /// The definer name length in a definer word: non-empty, no whitespace, `{`,

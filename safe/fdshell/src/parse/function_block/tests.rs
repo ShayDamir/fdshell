@@ -1,4 +1,7 @@
 #![allow(clippy::unwrap_used)]
+use alloc::vec;
+use alloc::vec::Vec;
+
 use crate::error::parse::ParseError;
 use error_stack::Report;
 use sys::{Origin, Position, ScriptText, ShortCStr};
@@ -532,4 +535,107 @@ fn the_definer_rule_reports_only_the_expansion_byte() {
             "{text:?} is not the definer-name report"
         );
     }
+}
+
+// ── task #180: the tail the definer's span claims ──────────────────────────
+
+/// `(fd, direction, target)` of the definition's collected redirects. The byte
+/// rule (`keywords/function/tail.rs`) decides how far the span reaches; the
+/// collectors then read the tail with the block tail's one rule, shared with the
+/// keyword-block arms (LESSONS "Byte-level definer words must be the tokenizer's
+/// tokens"), so every arm the collectors take must survive a definer's tail.
+fn shapes(b: &[u8]) -> Vec<(i32, crate::redirect::RedirectDirection, Vec<u8>)> {
+    use crate::redirect::RedirectSource;
+    let crate::parse::ParsedLine::Function(def) = parse(b) else {
+        panic!("{b:?} is not a function definition");
+    };
+    def.redirects
+        .iter()
+        .map(|r| {
+            let target = match &r.source {
+                RedirectSource::Path { path, .. }
+                | RedirectSource::Var(path)
+                | RedirectSource::HereString { word: path, .. } => {
+                    path.as_bytes().unwrap_or(&[]).to_vec()
+                }
+                RedirectSource::Dup(from) => alloc::format!("dup{from}").into_bytes(),
+                RedirectSource::Close => Vec::from(b"close".as_slice()),
+                RedirectSource::HereDoc { .. } => Vec::from(b"heredoc".as_slice()),
+            };
+            (r.export_to, r.direction, target)
+        })
+        .collect()
+}
+
+/// One row per family the tail can hold, each claimed by the byte rule and
+/// collected at the closer — the same list `keywords/function/tail/tests.rs`
+/// measures in bytes, seen from the collector side.
+#[test]
+fn every_collected_arm_survives_a_definer_tail() {
+    use crate::redirect::RedirectDirection::*;
+    assert_eq!(shapes(b"f() { :; } > a"), vec![(1, Write, b"a".to_vec())]);
+    assert_eq!(shapes(b"f() { :; } >a"), vec![(1, Write, b"a".to_vec())]);
+    assert_eq!(shapes(b"f() { :; } >> a"), vec![(1, Append, b"a".to_vec())]);
+    assert_eq!(shapes(b"f() { :; } >|a"), vec![(1, Clobber, b"a".to_vec())]);
+    assert_eq!(shapes(b"f() { :; } < a"), vec![(0, Read, b"a".to_vec())]);
+    assert_eq!(shapes(b"f() { :; } >&1"), vec![(1, Read, b"dup1".to_vec())]);
+    assert_eq!(
+        shapes(b"f() { :; } 2>&1"),
+        vec![(2, Read, b"dup1".to_vec())]
+    );
+    assert_eq!(shapes(b"f() { :; } 3>a"), vec![(3, Write, b"a".to_vec())]);
+    assert_eq!(shapes(b"f() { :; } &>a"), vec![(1, Write, b"a".to_vec())]);
+    assert_eq!(
+        shapes(b"f() { :; } >&-"),
+        vec![(1, Read, b"close".to_vec())]
+    );
+    assert_eq!(shapes(b"f() { :; } >&v"), vec![(1, Write, b"v".to_vec())]);
+}
+
+/// Two redirections in one definition are kept in source order (last-wins per
+/// target fd is the run rule, not the parse rule).
+#[test]
+fn a_definer_keeps_its_whole_redirect_list() {
+    use crate::redirect::RedirectDirection::*;
+    assert_eq!(
+        shapes(b"f() { :; } > a > b"),
+        vec![(1, Write, b"a".to_vec()), (1, Write, b"b".to_vec())]
+    );
+    assert_eq!(
+        shapes(b"f() { :; } > a 2>&1"),
+        vec![(1, Write, b"a".to_vec()), (2, Read, b"dup1".to_vec())]
+    );
+    assert_eq!(
+        shapes(b"f() { :; } 2>&1 > a"),
+        vec![(2, Read, b"dup1".to_vec()), (1, Write, b"a".to_vec())]
+    );
+}
+
+/// The byte rule is **redirect-only**, and that is what the word rule enforces: a
+/// word behind the closing brace that is not a redirection is the
+/// `BlockTrailingWord` report (the define-and-call idiom survives end-to-end only
+/// because the segment scan ends the definer's span at its brace — the pinned rows
+/// `definer_extra_words_and_trailing_run_are_dropped` and
+/// `a_definition_behind_a_trailing_word_runs_it`, and the redirect-only control in
+/// `tests/redirect_scope.rs`). A quoted operator word is word data (task #247's
+/// rule), so it is a word too.
+#[test]
+fn a_word_behind_the_brace_that_is_not_a_redirect_is_reported() {
+    for line in [
+        &b"f() { :; } echo hi"[..],
+        &b"f() { :; } f"[..],
+        &b"f() { :; } > a echo hi"[..],
+        &b"f() { :; } \">\" /dev/null"[..],
+    ] {
+        let err = try_parse(line).map(|_| ()).unwrap_err();
+        assert!(
+            matches!(
+                err.current_context(),
+                ParseError::BlockTrailingWord { closer } if closer.eq_bytes(b"}")
+            ),
+            "{line:?} is not the trailing-word report: {err:?}"
+        );
+    }
+    // No tail at all: the definition ends at its brace with an empty list.
+    assert_eq!(shapes(b"f() { :; }"), vec![]);
 }

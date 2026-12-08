@@ -6,6 +6,7 @@
 
 use crate::error::cmd::CmdError;
 use crate::parse::function_block::FunctionDef;
+use crate::state::functions::StoredFunction;
 use crate::state::{FdVar, ShellState};
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
@@ -30,16 +31,22 @@ pub(super) fn assign_fd(
     Ok(())
 }
 
-/// A function definition stores its body under the definer's name; the run
-/// succeeded, so it leaves `$?` = 0.
+/// A function definition stores its body **and the redirections written on the
+/// definition** under the definer's name; the run succeeded, so it leaves `$?` = 0.
+/// The stored redirections are applied at every call, not here (POSIX #2.4, task
+/// #180) — the definition itself runs as if it had none.
 pub(super) fn function_def(
     def: &FunctionDef,
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    state
-        .functions
-        .insert(def.name.clone(), def.body.data.clone());
+    state.functions.insert(
+        def.name.clone(),
+        StoredFunction {
+            body: def.body.data.clone(),
+            redirects: def.redirects.clone(),
+        },
+    );
     state.set_last_exit(0);
     Ok(())
 }

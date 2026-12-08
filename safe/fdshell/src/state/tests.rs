@@ -9,6 +9,7 @@ use crate::command_word::expand;
 use crate::intercept::getopts::{DEFAULT_OPTIND, counter};
 use crate::mask::MaskBit;
 use crate::parse::{BuiltinPrefix, CommandLine};
+use crate::state::functions::StoredFunction;
 
 use super::ctor::seeds::{seeded_environ, seeded_strings};
 use super::*;
@@ -101,7 +102,11 @@ fn end_eval_saturates_at_zero() {
 /// Seeds the function store, which every `unset_name` pin below needs: the
 /// namespace choice is only observable from a name that lives there (task #386).
 fn with_function(state: &mut ShellState, name: &ShortCStr) {
-    state.functions.insert(name.clone(), ShortCStr::from(c":"));
+    let stored = StoredFunction {
+        body: ShortCStr::from(c":"),
+        redirects: vec![],
+    };
+    state.functions.insert(name.clone(), stored);
 }
 
 /// A name in both stores is a variable first: `unset_name` empties the variable

@@ -922,6 +922,41 @@ fn scan_function_block_trailing_statement_offset() {
     }
 }
 
+/// The byte rule of task #180: a redirect tail written behind the closing brace is
+/// **part of the definer's span**, so the scan claims the whole tail (bare, glued,
+/// io-number, a second redirection) and the parse layer collects it as the
+/// definition's own list. A tail that stops at a plain word stops the span there,
+/// and the plain word becomes the next statement — the idiom's own rule
+/// (`scan_function_block_trailing_statement_offset`) one byte-list earlier.
+#[test]
+fn the_definer_span_claims_its_redirect_tail() {
+    check_block(b"f() { :; } > a", (0, 14, true));
+    check_block(b"f() { :; } >a", (0, 13, true));
+    check_block(b"f() { :; } 2>&1", (0, 15, true));
+    check_block(b"f() { :; } > a > b", (0, 18, true));
+    check_block(b"f() { :; } >>a", (0, 14, true));
+    // Stopped mid-list: the redirection in front of the plain word is the
+    // definition's, the plain word is the statement the scan resumes on.
+    let segments = scan_segments(b"f() { :; } > a f", false);
+    assert_eq!(segments.len(), 2);
+    match (&segments[0], &segments[1]) {
+        (
+            Segment::Block {
+                block_start,
+                end_pos,
+                closed,
+                ..
+            },
+            Segment::Statement { cmd, off, .. },
+        ) => {
+            assert_eq!((*block_start, *end_pos, *closed), (0, 14, true));
+            assert_eq!(cmd, b"f");
+            assert_eq!(*off, 15);
+        }
+        _ => panic!("expected Block + Statement"),
+    }
+}
+
 // The block's exclusive end is the byte after the `}` and the scan resumes
 // one byte further: with no separating space, the first byte of the next
 // word sits in the resume gap (`}echo` yields the statement `cho hi` — a

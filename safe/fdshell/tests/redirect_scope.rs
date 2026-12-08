@@ -506,3 +506,218 @@ fn clobber_call_restores_the_closed_fd_target() {
     assert_eq!(out, "hello\nafter\n", "stdout={out:?}");
     assert_eq!(body, "x\n");
 }
+
+// ── task #180: a redirection written on a function DEFINITION ──────────────
+//
+// POSIX #2.4 / bash: the tail of `f() { …; } > a` belongs to the definition, so
+// the definition stores it and every call applies it — the definition itself runs
+// as if it had none. Every expectation below is bash 5.3.20's answer, measured
+// against `result/bin/fdshell`; the rows bash and fdshell disagree on say so.
+
+/// The definition's write applies at the call, and the shell's stdout is back for
+/// the next command (the call scope restores; the definition's scope sits inside
+/// it, so a definition and a call redirect compose in that order).
+#[test]
+fn definition_redirect_applies_at_the_call() {
+    let (a, _sa) = temp_path("def_write_a");
+    let (out, err, code) = run(&format!("f(){{ echo f; }} > {a}; f; echo after"));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "after\n", "stdout={out:?}");
+    assert_eq!(body(&a), "f\n");
+}
+
+/// A definition that only redirects runs no command: nothing is written at
+/// definition time and the file is never created (bash: no file, and the `ls`
+/// after it fails at rc 2).
+#[test]
+fn a_redirect_only_definition_creates_no_file() {
+    let (a, _sa) = temp_path("def_only_a");
+    let (out, err, code) = run(&format!("f(){{ :; }} > {a}; ls {a}"));
+    assert_eq!(out, "", "stdout={out:?}");
+    assert_eq!(
+        code, 2,
+        "bash rc 2 (the `ls` of a missing file): stderr={err:?}"
+    );
+    assert!(!std::path::Path::new(&a).exists(), "bash creates no file");
+}
+
+/// A target that cannot be opened fails the **call**, not the definition: bash
+/// defines at rc 0 and fails the call at rc 1 with its body unrun. fdshell's own
+/// message rides stderr; the codes are what the row pins.
+#[test]
+fn a_failing_target_fails_the_call_not_the_definition() {
+    let (out, err, code) =
+        run("f(){ echo f; } > /nope/x; echo def=$?; f; echo call=$?; echo last=$?");
+    assert_eq!(out, "def=0\ncall=1\nlast=0\n", "stderr={err:?}");
+    assert_eq!(code, 0);
+    assert!(
+        !err.is_empty(),
+        "both shells report the failed open on stderr, each in its own words"
+    );
+}
+
+/// A call-time redirect composes with the definition's: bash lets the
+/// **definition** win (its scope opens inside the call, so it applies last), and
+/// both files are still created — the loser was opened too.
+#[test]
+fn the_definition_wins_over_a_call_time_redirect() {
+    let (a, _sa) = temp_path("def_win_a");
+    let (b, _sb) = temp_path("def_win_b");
+    let (out, err, code) = run(&format!("f(){{ echo f; }} > {a}; f > {b}"));
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "f\n", "bash: the definition's target wins");
+    assert_eq!(body(&b), "", "the call's own target is opened, empty");
+}
+
+/// An append on the definition is re-applied at every call: two calls, two lines
+/// (bash's `f\nf`).
+#[test]
+fn definition_append_is_reapplied_at_every_call() {
+    let (a, _sa) = temp_path("def_append_a");
+    let (out, err, code) = run(&format!("f(){{ echo f; }} >> {a}; f; f"));
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "f\nf\n");
+}
+
+/// `2>` on the definition sends the call's stderr to the file while stdout is
+/// untouched, and `2>&1` on the definition follows stdout (bash measures both
+/// rows, fdshell answers identically).
+#[test]
+fn definition_stderr_and_dup_redirects_match_bash() {
+    let (e, _se) = temp_path("def_stderr_e");
+    let (out, err, code) = run(&format!(
+        "f(){{ echo f; echo e >&2; }} 2> {e}; f; echo after"
+    ));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "f\nafter\n", "the body's stdout is untouched");
+    assert_eq!(body(&e), "e\n", "the body's stderr lands in the file");
+    let (out, err, code) = run("f(){ echo f; } 2>&1; f; echo after");
+    assert_eq!((out.as_str(), code), ("f\nafter\n", 0), "stderr={err:?}");
+}
+
+/// A here-doc and a here-string written on the definition feed the body at every
+/// call (bash: the body line, then the here-string word).
+#[test]
+fn definition_heredoc_and_herestring_tails_feed_the_body() {
+    let (out, err, code) = run("f(){ cat; } <<E\nbody\nE\nf; echo after");
+    assert_eq!((out.as_str(), code), ("body\nafter\n", 0), "stderr={err:?}");
+    let (out, err, code) = run("f(){ cat; } <<<hs; f; echo after");
+    assert_eq!((out.as_str(), code), ("hs\nafter\n", 0), "stderr={err:?}");
+}
+
+/// The `&>` family on the definition: one open shared by fd 1 and fd 2, so the
+/// body's two streams land in the file in the order they were written (bash's
+/// `o\ne`).
+#[test]
+fn definition_combined_redirect_shares_one_open() {
+    let (a, _sa) = temp_path("def_combined_a");
+    let (out, err, code) = run(&format!("f(){{ echo o; echo e >&2; }} &> {a}; f; echo out"));
+    assert_eq!((out.as_str(), code), ("out\n", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "o\ne\n");
+}
+
+/// A definition target is expanded **at call time** (bash measures the file named
+/// by the variable's value then, and the file named by the **call's** argument),
+/// which is why the store keeps the parsed list, never a pre-expanded path.
+#[test]
+fn definition_target_words_expand_at_call_time() {
+    let (a, _sa) = temp_path("def_expand_a");
+    let (b, _sb) = temp_path("def_expand_b");
+    let (out, err, code) = run(&format!(
+        "v={a}; f(){{ echo f; }} > \"$v\"; v={b}; f; f; echo done; test -e {a}; echo rc=$?"
+    ));
+    assert_eq!((out.as_str(), code), ("done\nrc=1\n", 0), "stderr={err:?}");
+    assert_eq!(
+        body(&b),
+        "f\n",
+        "both calls wrote it — the stored list is not consumed, and `>` truncates per call"
+    );
+    let (x, _sx) = temp_path("def_expand_x");
+    let (out, err, code) = run(&format!("f(){{ echo f; }} > \"${{1}}\"; f {x}; echo done"));
+    assert_eq!((out.as_str(), code), ("done\n", 0), "stderr={err:?}");
+    assert_eq!(body(&x), "f\n", "the file named by the call's argument");
+}
+
+/// Last-wins **inside** the definition's own list, per target fd (bash leaves `a`
+/// empty and `b` holds the output; both files exist).
+#[test]
+fn definition_list_is_last_wins_per_fd() {
+    let (a, _sa) = temp_path("def_last_a");
+    let (b, _sb) = temp_path("def_last_b");
+    let (out, err, code) = run(&format!("f(){{ echo f; }} > {a} > {b}; f"));
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "");
+    assert_eq!(body(&b), "f\n");
+}
+
+/// A backgrounded definition with a tail: bash loses the definition with the fork
+/// (no file, and the call reports `command not found` at rc 127). fdshell's
+/// divergence is the compound-`&` one it already documents (task #326): the
+/// definition runs in the parent, so the store has the function and the call
+/// writes the file. README's definer-prefix paragraph owns the divergence.
+#[test]
+fn backgrounded_definition_keeps_its_tail_in_fdshell() {
+    let (a, _sa) = temp_path("def_bg_a");
+    let (out, err, code) = run(&format!("f(){{ echo f; }} > {a} & sleep 0.3; f"));
+    assert_eq!(
+        (out.as_str(), code),
+        ("", 0),
+        "bash: nothing runs, rc 127; stderr={err:?}"
+    );
+    assert_eq!(body(&a), "f\n", "bash creates no file at all");
+}
+
+/// A definition with a tail as a pipeline stage: bash forks the stage, so the
+/// definition dies there and the file never appears. fdshell's span claim stops at
+/// the pipeline `|`, so the tail is the definition's and the stage tail is the
+/// parse layer's `unexpected pipe` — both agree that no file is created.
+#[test]
+fn definition_tail_in_a_pipeline_stage_creates_no_file() {
+    let (a, _sa) = temp_path("def_pipe_a");
+    let (out, err, code) = run(&format!("f(){{ echo f; }} > {a} | cat"));
+    assert_eq!(
+        (out.as_str(), code),
+        ("", 1),
+        "bash: rc 127 (no function), no file; stderr={err:?}"
+    );
+    assert!(
+        err.contains("pipe"),
+        "bash's own answer is no file; stderr={err:?}"
+    );
+    assert!(!std::path::Path::new(&a).exists(), "bash: no file");
+}
+
+/// The control that keeps the claim **redirect-only**: a plain word behind the
+/// closing brace is the documented define-and-call idiom (bash rejects the line at
+/// rc 2; fdshell defines and runs the word), so the byte rule must decline it and
+/// leave the definition ending at its brace.
+#[test]
+fn a_plain_word_behind_the_brace_is_not_part_of_the_definition() {
+    let (out, err, code) = run("f(){ echo hi; } echo tail");
+    assert_eq!(
+        (out.as_str(), code),
+        ("tail\n", 0),
+        "bash rc 2: stderr={err:?}"
+    );
+    assert_eq!(out, "tail\n");
+    let (out, err, code) = run("f(){ echo hi; } f");
+    assert_eq!(
+        (out.as_str(), code),
+        ("hi\n", 0),
+        "bash rc 2: stderr={err:?}"
+    );
+}
+
+/// A quoted operator word behind the brace is word data (task #247's rule for the
+/// definer words), so the byte rule declines it: the definition ends at its brace
+/// and the quoted word is the idiom's data — the row the byte rule and the
+/// collectors must agree on.
+#[test]
+fn a_quoted_operator_word_behind_the_brace_stays_word_data() {
+    let (out, err, code) = run("f(){ echo hi; } \">\" /dev/null; f");
+    assert_eq!(
+        (out.as_str(), code),
+        ("hi\n", 0),
+        "bash rc 2: stderr={err:?}"
+    );
+}

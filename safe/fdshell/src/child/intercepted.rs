@@ -14,27 +14,29 @@
 //! move the parent's base either). One rule, one gate: the five parse-keyword
 //! names (`break`, `continue`, `return`, `unset`, `umask`) have no builtins at
 //! all, so they keep their `not found` answer.
+// mutants: -C --test -C function_keyword -C --test -C redirect_scope -C --test -C alias -- -E 'binary(function_keyword) | binary(redirect_scope) | binary(alias)'
 
 use crate::error::child_process::ChildProcessError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
+use crate::state::functions::StoredFunction;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 use sys::{ScriptText, ShortCStr};
 
 /// The arm's gate, asked by `child_main` so the trace goes to the arm that runs
 /// it: the intercepted table answers this stage name, and the arms ahead of it —
-/// the forked table (`builtin`) and a user function (`fn_body`) — did not.
+/// the forked table (`builtin`) and a user function (`fn_def`) — did not.
 /// `stage` is task #481's gate: the plain launch resolves intercepts in the
 /// parent, so it never arrives here.
 pub(crate) fn answers(
     name: &ShortCStr,
     builtin: bool,
     stage: bool,
-    fn_body: &Option<ShortCStr>,
+    fn_def: &Option<StoredFunction>,
 ) -> bool {
     let raw = name.as_bytes().unwrap_or(&[]);
-    stage && !builtin && fn_body.is_none() && crate::intercept::commands::is_intercepted(raw)
+    stage && !builtin && fn_def.is_none() && crate::intercept::commands::is_intercepted(raw)
 }
 
 /// Run the stage's intercepted builtin in this child and report the code the

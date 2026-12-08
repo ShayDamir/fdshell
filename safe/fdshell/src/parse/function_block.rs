@@ -13,12 +13,19 @@ pub(crate) use name::invalid_name;
 use super::Token;
 use super::word_quoted::{gated_word, keyword_word};
 use crate::keywords::name_len;
+use crate::redirect::RedirectDef;
+use alloc::vec::Vec;
 use sys::{ScriptText, ShortCStr};
 
 #[cfg_attr(test, derive(Debug))]
 pub struct FunctionDef {
     pub name: ShortCStr,
     pub body: ScriptText,
+    /// The redirections written **on the definition** (POSIX #2.4): they belong to
+    /// the definition, not to the statement that defines it, so the definition
+    /// stores them and every call applies them (task #180). Empty when the
+    /// definition ends at its brace.
+    pub redirects: Vec<RedirectDef>,
 }
 
 /// A function-definition opener: an unquoted `{` token, and either the POSIX

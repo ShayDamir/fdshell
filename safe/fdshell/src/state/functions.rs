@@ -1,8 +1,22 @@
 // mutants: -C --lib -C --test -C unset -- -E 'test(/^state::/) | test(/^tests::run::/) | binary(unset)'
 
+use alloc::vec::Vec;
 use sys::ShortCStr;
 
 use super::ShellState;
+use crate::redirect::RedirectDef;
+
+/// What the function store keeps under a name: the body to run at every call, and
+/// the redirections written **on the definition** (POSIX #2.4, task #180) — those
+/// belong to the definition, so they are stored with it and applied inside every
+/// call, never at the moment the definition runs. The list is stored **parsed**, not
+/// pre-expanded: bash expands a definition's redirect target at call time, so
+/// `v=a; f() { echo f; } > "$v"; v=b; f` writes the file named by `b`.
+#[derive(Clone)]
+pub(crate) struct StoredFunction {
+    pub(crate) body: ShortCStr,
+    pub(crate) redirects: Vec<RedirectDef>,
+}
 
 impl ShellState {
     /// The delete path of a plain `unset` operand: **variable first, function

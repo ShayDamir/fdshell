@@ -164,3 +164,18 @@ fn a_quoted_operand_stays_with_the_quote_state() {
     let open = b"f() { cat <<{\"; echo }; }";
     assert_eq!(scan(open), Some((open.len(), false)));
 }
+
+/// The definer's span extends over the redirect words behind its brace (task
+/// #180): the tail travels inside the span, so the parse layer's collectors see
+/// the words the byte rule claimed (`keywords/function/tail`). A plain word behind
+/// the brace stays outside it, so the span ends at the brace plus the claimed
+/// redirections.
+#[test]
+fn the_span_covers_the_redirect_tail() {
+    assert_eq!(scan(b"f() { :; } > a"), Some((14, true)));
+    assert_eq!(scan(b"f() { :; } >a"), Some((13, true)));
+    assert_eq!(scan(b"f() { :; } 2>&1"), Some((15, true)));
+    assert_eq!(scan(b"f() { :; } > a > b"), Some((18, true)));
+    assert_eq!(scan(b"f() { :; } echo hi"), Some((10, true)));
+    assert_eq!(scan(b"f() { :; } > a echo hi"), Some((14, true)));
+}

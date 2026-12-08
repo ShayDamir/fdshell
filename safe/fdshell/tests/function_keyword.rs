@@ -433,9 +433,61 @@ fn a_redirection_before_the_opening_brace_is_a_parse_error() {
     assert_eq!((out.as_str(), err.as_str(), rc), ("hi\n", "", 0));
     let (out, err, rc) = run("function f x { echo hi; }; f");
     assert_eq!((out.as_str(), err.as_str(), rc), ("hi\n", "", 0));
-    // The **trailing** definition redirect is the accepted form and stays untouched
-    // (its owner is task #180, which pins the divergence): the prefix gate sees no
-    // operator word there.
+    // The **trailing** definition redirect is the accepted form (task #180): the
+    // prefix gate sees no operator word there, and the definition **stores** the
+    // redirection and applies it at every call — so bash's answer, nothing printed
+    // at rc 0, is what the row gives now.
     let (out, err, rc) = run("f(){ echo hi; } > /dev/null; f");
-    assert_eq!((out.as_str(), err.as_str(), rc), ("hi\n", "", 0));
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("", "", 0),
+        "stderr={err}"
+    );
+}
+
+// ── task #180: the stage arms that answer a function or an intercepted builtin ─
+//
+// `child/user_function.rs` and `child/intercepted.rs` are the arms a forked
+// pipeline stage dispatches through, and what they return is the child's exit code
+// — the pipeline's status. Every expectation is bash 5.3.20's answer; the rows
+// where fdshell answers differently say so.
+
+/// A function as the last stage runs its body in the child and reports its own
+/// status (the child's last status is the code `sys::exit` carries).
+#[test]
+fn a_function_stage_reports_its_own_status() {
+    let (out, err, rc) = run("f() { echo x; return 7; }; true | f");
+    assert_eq!((out.as_str(), rc), ("x\n", 7), "stderr={err}");
+}
+
+/// An intercepted builtin as the last stage: the handler's status is the code the
+/// child exits with. Both shells answer 2 for a malformed `test`; the message is
+/// each one's own.
+#[test]
+fn an_intercepted_stage_reports_its_own_status() {
+    let (out, err, rc) = run("true | eval \"test -e /nope -a\"");
+    assert_eq!((out.as_str(), rc), ("", 2), "stderr={err}");
+    assert!(!err.is_empty(), "both shells report the failure");
+}
+
+/// The prefix guard: a `builtin` prefix means the dispatch table, not the intercept
+/// arm — so an intercepted name that is not in fdshell's table answers "not a shell
+/// builtin" (bash's own table has `eval`, so it prints `hi` at rc 0).
+#[test]
+fn a_builtin_prefix_does_not_answer_the_intercept_arm() {
+    let (out, err, rc) = run("true | builtin eval \"echo hi\"");
+    assert_eq!(
+        (out.as_str(), rc),
+        ("", 1),
+        "bash prints `hi` at rc 0; stderr={err}"
+    );
+    assert!(err.contains("not a shell builtin"), "stderr={err}");
+}
+
+/// A user function shadows an intercepted builtin name: the guard's function arm
+/// answers before the intercept arm (`cd` is intercepted, and the function wins).
+#[test]
+fn a_function_shadows_an_intercepted_builtin_in_a_stage() {
+    let (out, err, rc) = run("cd() { echo shadow; return 5; }; true | cd");
+    assert_eq!((out.as_str(), rc), ("shadow\n", 5), "stderr={err}");
 }

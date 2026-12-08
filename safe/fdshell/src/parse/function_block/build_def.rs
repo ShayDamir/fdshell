@@ -10,6 +10,7 @@ use super::{FunctionDef, definer};
 use crate::error::parse::ParseError;
 use crate::keywords::{Closer, name_len};
 use crate::parse::Token;
+use crate::parse::block_tail;
 use crate::parse::part_text::part_text;
 use crate::parse::semi::{List, block_body, ensure_before_closer, walk_until};
 use crate::parse::word_quoted::keyword_word;
@@ -82,7 +83,19 @@ pub(crate) fn tokens_to_function(
         ParseError::ExpectedSemicolonBeforeCloseBrace,
     )?;
     let body = part_text(text, trimmed)?;
-    Ok(FunctionDef { name, body })
+    // The definition's **tail**: the redirections written behind the closing brace
+    // belong to the definition (POSIX #2.4), so they are parsed here, at the closer,
+    // by the block tail's one owner — the same call the keyword-block arms make.
+    // The definer's claim is redirect-only (`keywords/function/tail.rs`), so the
+    // tail holds nothing the walk's arms do not take, and the trailing-word judge
+    // never sees a definer's brace.
+    let at_closer = tokens.get(close..).ok_or(ParseError::Never)?;
+    let redirects = block_tail::redirects(b"}", at_closer, text)?;
+    Ok(FunctionDef {
+        name,
+        body,
+        redirects,
+    })
 }
 
 /// The definer word with its trailing POSIX `(` stripped.

@@ -4,7 +4,7 @@ mod block;
 
 pub(crate) use block::scan_brace_block;
 
-use crate::keywords::{function_def_name, opens_a_block};
+use crate::keywords::{claimed_tail_len, function_def_name, opens_a_block};
 use crate::scan::{Boundary, Quotes, boundary, skip_comment};
 
 /// If `part` opens a `name() { … }` block, return the exclusive end position
@@ -37,12 +37,20 @@ pub(crate) fn scan_arith_for_block(
 /// The `{ …; }` block written behind a head word, at or after the byte its own
 /// text starts at ([`scan_brace_block`]'s scan) — one body for the definer arm and
 /// the arithmetic-`for` arm, so the two cannot drift.
+///
+/// The span ends at the closing brace **plus the redirect words behind it**
+/// (task #180): a redirection written on a definition belongs to the definition
+/// and is applied at every call, so the tail must travel inside the span, exactly
+/// as a keyword block's tail does (POSIX #2.4, `parse/block_tail.rs`). The claim
+/// is redirect-only ([`claimed_tail_len`]); a plain word behind the brace stays
+/// outside, and the define-and-call idiom keeps its pin.
 fn brace_block_behind_a_head(line: &[u8], start: usize, quotes: Quotes) -> (usize, bool) {
     let brace = brace_opener(line, start, quotes);
     let mut quotes = quotes;
     let (close_pos, closed) = scan_brace_block(line, brace + 1, &mut quotes);
     let end = line.len().min(close_pos + 1);
-    (end, closed)
+    let tail = claimed_tail_len(line.get(end..).unwrap_or(b""), quotes);
+    (end + tail, closed)
 }
 
 /// The first `{` at or after `start`: the definer arm's naive byte search, with

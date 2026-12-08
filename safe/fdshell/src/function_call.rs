@@ -4,18 +4,21 @@ use crate::error::cmd::CmdError;
 use crate::loop_control::LoopControl;
 use crate::parse::BuiltinPrefix;
 use crate::state::ShellState;
+use crate::state::functions::StoredFunction;
 use alloc::collections::VecDeque;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 use sys::{ImportedStr, ScriptText, ShortCStr, Trace};
 
-/// Run a user function call, executing `body` in this shell. Arguments replace
-/// `$1..` for the duration of the call (`$0` is not rebound). `look_up` resolves
-/// the body once in the caller, which owns the command's redirect scope.
+/// Run a user function call, executing the stored body in this shell. Arguments
+/// replace `$1..` for the duration of the call (`$0` is not rebound). `look_up`
+/// resolves the stored record once in the caller, which owns the command's own
+/// redirect scope; the **definition's** redirections open inside the call, around
+/// the body run ([`def_scope`], POSIX #2.4, task #180).
 pub(crate) fn call(
     text: &ScriptText,
     cmdline: &crate::parse::CommandLine,
-    body: &ShortCStr,
+    def: &StoredFunction,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     let substituted = crate::substitute::substitute_args(
@@ -28,10 +31,8 @@ pub(crate) fn call(
     .change_context(CmdError::Resolve)?;
     let saved = swap_positional(cell, &substituted, text)?;
     crate::state::frames::cell::push_frame(cell)?;
-    let script = ScriptText::new(body.clone(), text.start, text.origin.clone());
-    let result = crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
-        crate::script::run_script(&script, cell)
-    });
+    let script = ScriptText::new(def.body.clone(), text.start, text.origin.clone());
+    let result = def_scope::run(&def.redirects, &script, cell);
     // Restore the caller's positional parameters and the `local` frame before
     // propagating, so a body that fails (or `return`s out) leaks nothing.
     restore_positional(cell, saved)?;
@@ -56,7 +57,7 @@ pub(crate) fn call(
 pub(crate) fn look_up(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<Option<ShortCStr>, Report<CmdError>> {
+) -> Result<Option<StoredFunction>, Report<CmdError>> {
     if cmdline.prefix != BuiltinPrefix::None {
         return Ok(None);
     }
@@ -90,6 +91,8 @@ fn restore_positional(
     state.set_positional(saved);
     Ok(())
 }
+
+mod def_scope;
 
 #[cfg(test)]
 mod tests;

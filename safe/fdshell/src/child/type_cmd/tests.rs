@@ -10,8 +10,17 @@ use sys::{Origin, Position, ScriptText};
 
 use crate::child::Ctx;
 use crate::state::ShellState;
+use crate::state::functions::StoredFunction;
 
 use super::handle_type;
+
+/// The store's record for a body, with no definition redirections.
+fn stored(body: &'static core::ffi::CStr) -> StoredFunction {
+    StoredFunction {
+        body: ShortCStr::from(body),
+        redirects: Vec::new(),
+    }
+}
 
 fn s(b: &[u8]) -> ShortCStr {
     ShortCStr::from_vec(b.to_vec()).unwrap()
@@ -45,7 +54,7 @@ fn function_and_alias_are_reported() {
     {
         let mut st = cell.borrow_mut().unwrap();
         st.functions
-            .insert(ShortCStr::from(c"myfunc"), ShortCStr::from(c"true"));
+            .insert(ShortCStr::from(c"myfunc"), stored(c"true"));
         st.aliases
             .insert(ShortCStr::from(c"ll"), ShortCStr::from(c"ls -l"));
     }
@@ -145,7 +154,7 @@ fn the_word_renderer_prints_one_word_per_class() {
     {
         let mut st = cell.borrow_mut().unwrap();
         st.functions
-            .insert(ShortCStr::from(c"myfunc"), ShortCStr::from(c"true"));
+            .insert(ShortCStr::from(c"myfunc"), stored(c"true"));
         st.aliases
             .insert(ShortCStr::from(c"ll"), ShortCStr::from(c"ls -l"));
     }

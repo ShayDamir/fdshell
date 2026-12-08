@@ -6,7 +6,16 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use super::{Answer, Arm, what_runs};
+
+/// The store's record for a body, with no definition redirections.
+fn stored(body: &'static core::ffi::CStr) -> StoredFunction {
+    StoredFunction {
+        body: ShortCStr::from(body),
+        redirects: alloc::vec::Vec::new(),
+    }
+}
 use crate::state::ShellState;
+use crate::state::functions::StoredFunction;
 
 const FULL: &[Arm] = &[
     Arm::Alias,
@@ -32,7 +41,7 @@ fn the_full_set_answers_every_arm_in_order() {
         st.aliases
             .insert(ShortCStr::from(c"both"), ShortCStr::from(c"echo"));
         st.functions
-            .insert(ShortCStr::from(c"both"), ShortCStr::from(c"true"));
+            .insert(ShortCStr::from(c"both"), stored(c"true"));
         st.hash_table
             .insert(ShortCStr::from(c"hashhit"), ShortCStr::from(c"/bin/sh"));
     }
@@ -80,7 +89,7 @@ fn the_command_set_answers_its_own_arms() {
     {
         let mut st = cell.borrow_mut().unwrap();
         st.functions
-            .insert(ShortCStr::from(c"myfunc"), ShortCStr::from(c"true"));
+            .insert(ShortCStr::from(c"myfunc"), stored(c"true"));
         st.hash_table
             .insert(ShortCStr::from(c"hashhit"), ShortCStr::from(c"/bin/sh"));
     }
