@@ -1,17 +1,25 @@
+// mutants: -C --lib -- -E 'test(/^segment::/)'
+
 //! The run tests a `{` is judged by, with the `time [-p]` prefix made
 //! transparent: a prefix is a statement prefix, never a word of its own, so a
 //! group written behind one is the same group.
 
 use crate::keywords::{definer_len, is_run_head, time_prefix_len};
 
+use super::stage::stage_at_run;
+
 /// What the `{` at `brace` is, seen from the run that starts at `start` (the
 /// byte after the last separator): `Some(true)` starts a new statement (the run
 /// before it is empty), so the group is a block; `Some(false)` starts a cond
-/// part mid-run (the run ends with `&&` / `||`), so the group's text is opaque
+/// part mid-run (the run ends with `&&` / `||`) **or a pipeline stage** (the run
+/// ends with the tokenizer's pipe byte, task #186), so the group's text is opaque
 /// data inside the statement; `None` is command word data — a brace in an
-/// argument position (`echo {`, `echo x{`), after `|` (a brace stays a word at a
-/// pipeline stage, the #186/#190 divergence; a *keyword* there is a stage,
-/// [`super::stage_at_run`]), or glued to a word, as in bash.
+/// argument position (`echo {`, `echo x{`) or glued to a word, as in bash.
+///
+/// Only the `Some(true)` arm flushes, and that is what makes the **stage** arm
+/// foldable here ([`super::stage_at_run`] is its byte rule): a stage's text must
+/// stay inside the run so the pipeline parser can split the stages, so the arm
+/// answers opaque-mid-run and the caller skips the group whole.
 ///
 /// A `time [-p]` prefix is transparent: `time { …; }` is a group statement and
 /// `x && time { …; }` a group cond part, exactly like the unprefixed forms. So is
@@ -22,7 +30,11 @@ pub(crate) fn group_at_run(line: &[u8], start: usize, brace: usize) -> Option<bo
     let body = strip_prefix(line.get(start..brace).unwrap_or(b"").trim_ascii());
     if body.is_empty() || is_run_head(body) {
         Some(true)
-    } else if ends_cond_op(body) || trails_cond_op(body) || trails_cond_head(body) {
+    } else if ends_cond_op(body)
+        || trails_cond_op(body)
+        || trails_cond_head(body)
+        || stage_at_run(line, start, brace)
+    {
         Some(false)
     } else {
         None

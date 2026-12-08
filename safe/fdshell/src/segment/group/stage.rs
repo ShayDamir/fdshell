@@ -1,16 +1,19 @@
+// mutants: -C --lib -- -E 'test(/^segment::/)'
+
 //! The **pipeline-stage** arm of the command-position rule (task #292): the
 //! word that follows a `|` is in command position, so a keyword there opens a
 //! block which is a whole stage — `echo a | while :; do echo b; break; done`.
-//! The rule is the fourth arm of the classification the run tests express
-//! ([`super::group_at_run`] carries the other three: run start, cond part
-//! mid-run, argument), and it is deliberately *not* folded into that function:
-//! its answer drives a segment flush, and a stage's text must stay inside the
-//! run so the pipeline parser can split the stages.
+//! The rule is the fourth arm of the classification the run tests express, and
+//! task #186 folded it into [`super::group_at_run`] as that function's
+//! `Some(false)` answer: only the run-start arm flushes, and a stage's text must
+//! stay inside the run so the pipeline parser can split the stages. [`command_at_run`]
+//! is the scorer the cond layer asks, so it carries the arm too.
 //!
-//! The `{ …; }` group keeps its word at this position (tasks #186/#190:
-//! `echo a | { echo b; }` is a parse error): the brace scorer is
-//! `cond/boundary::opens_group`, which asks [`super::group_at_run`] and
-//! [`super::definer_at_run`] only, never this rule.
+//! The `{ …; }` group joined the arm with the fold (task #186:
+//! `echo a | { echo b; }` runs the group in the stage's fork, as bash does), so
+//! the brace scorer `cond/boundary::opens_group` — which asks
+//! [`super::group_at_run`] and [`super::definer_at_run`] — now counts the stage
+//! brace, and the `}` closes *this* brace instead of reporting task #467's stray.
 
 use crate::parse::pipeline_pipe;
 
@@ -40,8 +43,9 @@ pub(crate) fn stage_at_run(line: &[u8], start: usize, word: usize) -> bool {
 
 /// A word in **command position** on the run that starts at `start`: a run
 /// start, a cond part, or a pipeline stage. This is the scorer the cond layer
-/// asks (one call, one rule for all three arms); the `{`-brace exclusion stays
-/// in `cond/boundary::opens_group`, which keeps asking [`group_at_run`].
+/// asks (one call, one rule for all three arms); the brace scorer
+/// `cond/boundary::opens_group` asks [`group_at_run`] — which carries this arm
+/// since task #186 — plus [`super::definer_at_run`].
 pub(crate) fn command_at_run(line: &[u8], start: usize, word: usize) -> bool {
     group_at_run(line, start, word).is_some() || stage_at_run(line, start, word)
 }

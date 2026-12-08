@@ -1,8 +1,8 @@
 // mutants: -C --lib -- -E 'test(/^parse::/)'
 
 use super::{
-    Token, case_block, for_block, function_block, group_block, if_block, wait_block, while_block,
-    word_quoted::keyword_word,
+    Token, block_tail, case_block, for_block, function_block, group_block, if_block, wait_block,
+    while_block, word_quoted::keyword_word,
 };
 use crate::error::parse::ParseError;
 use crate::parse::line::ParsedLine;
@@ -59,6 +59,14 @@ pub(super) fn dispatch_keyword(
     }
     let is = |kw: &[u8]| raw.first().is_some_and(|tok| keyword_word(tok, line, kw));
     if is(b"{") {
+        // A pipe behind the `}` makes the whole statement a pipeline whose first
+        // stage is the group (task #186), so the group arm yields to the pipeline
+        // arm **before** building: the group's own tail rule
+        // (`group_block/tail.rs`) refuses the pipe, and the walk answers that
+        // question for the family. The definer's brace arm stays as it is.
+        if block_tail::pipe::tail_starts_a_pipeline(b"}", raw, text)? {
+            return Ok(None);
+        }
         return Ok(Some(ParsedLine::Group(group_block::tokens_to_group(
             raw, text,
         )?)));

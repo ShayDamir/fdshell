@@ -26,9 +26,13 @@
 //! escaped `\|` and a `>|`-absorbed byte stay what the token layer says they are.
 //! A word the walk cannot read stays [`super::word`]'s report, which is why the arm
 //! is only ever asked for a block that parsed. And the closers it answers for are
-//! the keyword blocks whose tail [`super`] walks: the `{ …; }` group and the
-//! definer have their own tails, and their reading of a pipe behind the closer is
-//! pinned (#186/#190).
+//! the blocks whose tail [`super`] walks: the definer has its own tail, and its
+//! reading of a pipe behind the closer is pinned (#186/#190). The `{ …; }` group
+//! joined the family with task #186: a pipe behind its closer makes the whole
+//! statement a pipeline whose first stage is the group, exactly as `done | cat`
+//! does, and `parse/dispatch.rs` asks [`tail_starts_a_pipeline`] for that answer
+//! **before** the builder runs — `tokens_to_group`'s own tail rule is the one that
+//! bails on the pipe, and its other readings stay pinned there.
 
 use crate::error::parse::ParseError;
 use crate::parse::block_tail::{bg, close::split_close, closer_index, heredoc};
@@ -41,11 +45,14 @@ use sys::ScriptText;
 
 /// The closer of a block whose tail this module's family walks — the closers
 /// `crate::parse::dispatch` builds these arms with. `None` means the arm does not
-/// answer, and the two blocks written with a brace closer are `None` on purpose:
-/// the group and the definer have their own tails, and their reading of a pipe
-/// behind the closer is pinned (#186/#190); the arithmetic `for` answers through
-/// whichever body it parsed (task #394), so at this layer its closer is not one
-/// keyword. Every other statement has no closer at all.
+/// answer, and the definer written with a brace closer is `None` on purpose: its own
+/// tail rule keeps the pinned reading of a pipe behind the closer; the arithmetic
+/// `for` answers through whichever body it parsed (task #394), so at this layer its
+/// closer is not one keyword. Every other statement has no closer at all. The
+/// `{ …; }` group is not an arm here either (task #186): its answer is needed
+/// **before** the builder runs, so `parse/dispatch.rs` asks [`tail_starts_a_pipeline`]
+/// with the closer's bytes, and a group that reaches the builder was already answered
+/// `no` by that same walk.
 fn closer(parsed: &ParsedLine) -> Option<&[u8]> {
     match parsed {
         ParsedLine::If(_) => Some(b"fi"),
@@ -71,8 +78,24 @@ pub(crate) fn starts_a_pipeline(
     let Some(kw) = closer(parsed) else {
         return Ok(false);
     };
+    tail_starts_a_pipeline(kw, raw, text)
+}
+
+/// [`starts_a_pipeline`]'s walk, asked with the closer's bytes: the caller is a builder
+/// that has not run yet, so it cannot hand over a parsed block — the group arm of
+/// `parse/dispatch.rs` needs the answer **before** `tokens_to_group` refuses the pipe
+/// (task #186). A closer the rule cannot locate is the builder's own answer (the group
+/// closer glued to a `&`/`|`, which the family's [`closer_index`] leaves alone), so the
+/// walk says no.
+pub(crate) fn tail_starts_a_pipeline(
+    kw: &[u8],
+    raw: &[Token],
+    text: &ScriptText,
+) -> Result<bool, Report<ParseError>> {
+    let Some(at) = closer_index(raw, kw) else {
+        return Ok(false);
+    };
     let line = text.as_bytes().change_context(ParseError::Never)?;
-    let at = closer_index(raw, kw).ok_or(ParseError::Never)?;
     let tail = split_close(kw, raw.get(at..).ok_or(ParseError::Never)?);
     let mut i = 0;
     while i < tail.len() {

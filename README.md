@@ -2528,9 +2528,13 @@ not three (`for ((i=0))`, `for ((i=0;i<2;i++;))`) and any word between `))` and
 `do` (`))x`, `)) 2>/dev/null`, `)) ;;`) are parse errors, as they are in bash (rc
 2 there, rc 1 here) — so is a gap that breaks the rule: a second `;` (`; ;`), a
 `;` written **after** a newline, and the `&` family (`&`, `;&`). A pipe behind
-the body, the loop behind a pipe, a here-doc in the body and a trailing `&` are the
-**group layer's** pinned divergences for those positions (#186/#190, #188/#192), which
-the brace body inherits unchanged: bash runs them, fdshell reports the group's error.
+the body, the loop behind a pipe, a here-doc in the body and a trailing `&` stay
+pinned divergences for the brace body: bash runs them, fdshell reports an error at
+rc 1 (#188/#192 for the here-doc and the `&`). The plain group's own readings of the
+two pipeline positions are parity now — a group runs as a pipeline stage since #186
+(see "Functions and groups") — so what the brace body keeps from that layer is the
+group **tail**'s refusal of a pipe behind `}` and task #467's stray closer, not a
+pipeline split.
 
 `break` and `continue` accept an optional loop count (`break 2`), and are builtins
 whose own status is `0`: right after a loop that ends through one of them, `$?` is
@@ -2721,11 +2725,16 @@ and diverges on the answer: the definer's span claim stops at the `|`, so the
 redirection is the definition's and the stage tail is a parse error (`unexpected
 pipe`, rc 1) where bash forks the stage and reports the missing function. Pinned in
 `tests/redirect_scope.rs::definition_tail_in_a_pipeline_stage_creates_no_file`.
-Two shapes deviate: `time` behind the `|` is the stage's command name, not a
-prefix of the block's keyword (bash rejects that line outright, rc 2); and a
-`{ …; }` written as a stage stays a word, so the line is a parse error where
-bash runs the group in the stage's fork (`echo a | { echo b; }` prints `b`, rc 0
-— the group rule of tasks #186/#190, see "Functions and groups" above). A `|`
+One shape deviates: `time` behind the `|` is the stage's command name, not a
+prefix of the block's keyword (bash rejects that line outright, rc 2). A
+`{ …; }` written as a stage is parity since task #186 — the byte rule claims its
+brace behind the tokenizer's pipe, the parse splitter keeps the stage one unit (a
+pipe *inside* the braces is the body's own), and the group runs in the stage's fork:
+`echo a | { echo b; }` prints `b` at rc 0, as bash does (see "Functions and groups"
+above). Two group shapes stay pinned as they were: **two groups in one pipeline**
+(`{ …; } | { …; }`), where the group builder's own tail rule answers the pipe (bash
+prints `b` at rc 0), and the multi-line spelling `echo a |` + newline + `{ …; }`
+(bash prints `b` at rc 0; fdshell's report is the rule below). A `|`
 at the end of a line stays a hard parse error: a stage must begin on the line
 that opens the pipe, so `echo a |` + `while :; do :; done` is rejected where
 bash runs the loop.

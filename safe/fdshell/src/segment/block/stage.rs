@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^segment::/)'
+
 //! The **pipeline-stage** keyword block: a block that opens right behind a `|`
 //! is skipped **whole inside the run**, exactly as [`super::midrun`] skips a
 //! cond-part block — the run keeps the block's bytes, none of the block's own
@@ -8,10 +10,11 @@
 //!
 //! Two asymmetries vs. the cond arm, both measured against bash 5.3.9:
 //!
-//! - a `{ …; }` group at this position stays a **word** (tasks #186/#190:
-//!   `echo a | { echo b; }` is a parse error), while `&& { …; }` is an opaque
-//!   cond part — the brace rule is [`group::group_at_run`], which this arm
-//!   never consults;
+//! - a `{ …; }` group at this position is an opaque span **too** (task #186:
+//!   `echo a | { echo b; }` runs the group in the stage's fork, as bash does) —
+//!   the brace rule is [`group::group_at_run`], which now carries the stage arm as
+//!   its `Some(false)` answer, so `segment/group/opener.rs` skips the group whole
+//!   here exactly as `&& { …; }` does;
 //! - a `time [-p]` behind the `|` is **not** a transparent prefix of the
 //!   stage's keyword: the stage's word 0 is `time` (bash rejects
 //!   `echo a | time while :; do :; done` as a syntax error, rc 2), while

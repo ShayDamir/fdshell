@@ -2831,7 +2831,7 @@ and reports the name `echo:hi`. Documented in README, pinned by name in
 pins the bash-parity form `IFS=:; $(printf "echo:hi") zz` — the same split
 when `IFS` is set as its own statement), not by accident.
 9. **The rule holds at dispatch granularity too (task #481): the stage child keeps ONE decision point, `child_main`.**
-A name written as a pipeline stage is a full command, so it resolves the plain path's way — user function first, then **both** builtin tables, then `PATH` — and the function arm belongs at `child_main`'s existing decision, where the capture socket, the stage's redirects, arg substitution, the scoped prefix and the trace have already run; putting it in `pipeline/child.rs` would re-implement all of them. The arm is reached only through the caller that owns the **stage's own text** (the plain launch passes `None`): the parse layer carries each stage's slice — the block stage already carried one for `run_parsed`, and `parse/cmdline/stage.rs` now carries one per command stage — because `function_call::call` needs the text for the positional/frame traces, and an arm that synthesised one would lose the stage's position. The plain path's functions stay in `run/parent.rs` (they already run there), and fdshell's own forked keywords must not gain the arm: `timeout 1 f` resolves as an external command, as bash's coreutils `timeout` does. **Task #381 was the same rule, not an exception to it — the trap this entry set:** the intercepted table gains its own arm at the same decision, and the **whole** table moves, because the stage's fork is the child's own copy of the state, so every handler's mutation (cwd, options, positionals, exports, aliases, frames) dies with the fork — bash's stage-subshell rule, arrived at by the design instead of special-cased per builtin. The arm re-enters `intercept::try_intercept` with the stage's text so the owners stay put: `child_main` decides which arm runs, `try_intercept` keeps the intercepts' trace (raw arguments; `set` traces itself) and the `$_` set, and the generic trace is gated on the answer so one line is printed per command on both paths. A handler's own report maps to `ChildProcessError::StageFailed` because the parent cannot tell a stage's failure from a forked builtin's, while the `Ok` arm reports the child's own last status — which is why a middle stage's `exit 3` is invisible and only the last stage's is the pipeline's code. Pins: `safe/fdshell/tests/pipeline.rs::a_function_stage_runs_the_function` and the redirect/status/subshell/trace/prefix tests beside it, plus `parse/pipeline/stage/tests.rs::a_command_stage_carries_its_own_text_slice`, and task #381's family in `safe/fdshell/tests/pipeline.rs` (its headline pin `an_intercepted_stage_runs_the_intercept_table`); the fork is a subshell, so a `cd`, an assignment, `exit` and a loop control raised by the body die with the child. Neighbours that must not move: task **#490**, closed at parity (bash exempts every stage but the last from `set -e`), tasks **#190**/**#186** (a `{ … }` written as a stage stays a parse error), and task **#433** (the def-prefix redirection), closed at parity, the member that completed `safe/fdshell/tests/heredoc.rs::function_body_heredoc_shapes_that_stay_divergent`; the third member, a function stage with a here-doc in its body, is closed here and now pins bash parity.
+A name written as a pipeline stage is a full command, so it resolves the plain path's way — user function first, then **both** builtin tables, then `PATH` — and the function arm belongs at `child_main`'s existing decision, where the capture socket, the stage's redirects, arg substitution, the scoped prefix and the trace have already run; putting it in `pipeline/child.rs` would re-implement all of them. The arm is reached only through the caller that owns the **stage's own text** (the plain launch passes `None`): the parse layer carries each stage's slice — the block stage already carried one for `run_parsed`, and `parse/cmdline/stage.rs` now carries one per command stage — because `function_call::call` needs the text for the positional/frame traces, and an arm that synthesised one would lose the stage's position. The plain path's functions stay in `run/parent.rs` (they already run there), and fdshell's own forked keywords must not gain the arm: `timeout 1 f` resolves as an external command, as bash's coreutils `timeout` does. **Task #381 was the same rule, not an exception to it — the trap this entry set:** the intercepted table gains its own arm at the same decision, and the **whole** table moves, because the stage's fork is the child's own copy of the state, so every handler's mutation (cwd, options, positionals, exports, aliases, frames) dies with the fork — bash's stage-subshell rule, arrived at by the design instead of special-cased per builtin. The arm re-enters `intercept::try_intercept` with the stage's text so the owners stay put: `child_main` decides which arm runs, `try_intercept` keeps the intercepts' trace (raw arguments; `set` traces itself) and the `$_` set, and the generic trace is gated on the answer so one line is printed per command on both paths. A handler's own report maps to `ChildProcessError::StageFailed` because the parent cannot tell a stage's failure from a forked builtin's, while the `Ok` arm reports the child's own last status — which is why a middle stage's `exit 3` is invisible and only the last stage's is the pipeline's code. Pins: `safe/fdshell/tests/pipeline.rs::a_function_stage_runs_the_function` and the redirect/status/subshell/trace/prefix tests beside it, plus `parse/pipeline/stage/tests.rs::a_command_stage_carries_its_own_text_slice`, and task #381's family in `safe/fdshell/tests/pipeline.rs` (its headline pin `an_intercepted_stage_runs_the_intercept_table`); the fork is a subshell, so a `cd`, an assignment, `exit` and a loop control raised by the body die with the child. Neighbours that must not move: task **#490**, closed at parity (bash exempts every stage but the last from `set -e`), task **#186**, closed at parity by the fold this file's task #292 entry asks for (a `{ … }` written as a stage runs the group: `tests/group.rs::the_group_runs_as_a_pipeline_stage`), and its twin **#190**, the same scope, which moves with it, and task **#433** (the def-prefix redirection), closed at parity, the member that completed `safe/fdshell/tests/heredoc.rs::function_body_heredoc_shapes_that_stay_divergent`; the third member, a function stage with a here-doc in its body, is closed here and now pins bash parity.
 
 
 ## The redirect target is a substitution surface: expand to fields, glob with the redirect's own policy
@@ -4006,10 +4006,14 @@ the same group and `span_start` pulls the prefix into the span for the parser
 that owns it; behind a `&&` / `||` each is the cond part's group
 (`trails_cond_op`, `trails_cond_head`). The group's rules then own the body
 whole — its terminator, its emptiness rule, its trailing redirections — and
-the positions these rules never claimed (a pipe after the brace, a brace at a
-pipeline stage, a here-doc, a trailing `&`) stay the pinned divergences they
-are, which is exactly what an arithmetic-`for` brace body reports in those
-shapes.
+the positions these rules never claimed (a here-doc, a trailing `&`) stay the
+pinned divergences they are, which is exactly what an arithmetic-`for` brace
+body reports in those shapes. The two pipeline positions closed with task #186
+*for the group itself*: the parse layer asks the closer-tail walk before the
+group builder, so a pipe behind `}` splits a stage and a brace behind the
+tokenizer's pipe is an opener. The arithmetic-`for` body keeps its divergence
+there, because its own builder parses the group and the group tail's refusal of
+a pipe answers on its behalf (bash runs those lines, rc 0).
 
 The two predicates do **not** share the end-of-input boundary (task #402): the
 byte form counts it — a lone `{`, an `x && {` and the arithmetic-`for`'s
@@ -7997,10 +8001,15 @@ The gate's byte test is `parse::pipeline_pipe` — the tokenizer's own pipe rule
 — never a byte compare, so a quoted `"|"`, an escaped `\|` and a `|` absorbed
 into `>|` / `&>|` / `%>|` stay word data, exactly as the token layer reads
 them (the standing rule that the byte- and token-level scans must agree). The
-`||` pair is not this arm's (its payload belongs to the cond arm, task #236),
-and a `{ …; }` at the stage position stays a word: the brace is the group
-rule's own (tasks #186/#190), so `echo a | { echo b; }` keeps the group
-parse's failure.
+`||` pair is not this arm's (its payload belongs to the cond arm, task #236).
+A `{ …; }` at the stage position **joined** the arm with task #186, and it
+joined at the reader that owns the brace: `segment/group/stage.rs`'s arm is now
+the classification's `Some(false)` answer inside `group_at_run`, so
+`echo a | { echo b; }` runs the group in the stage's fork exactly as bash does —
+the fold this entry's "one rule, many readers" lesson asked for, not a second
+gate. Its pins: `tests/group.rs::the_group_runs_as_a_pipeline_stage`, the byte
+rule's direct pin `segment/group/prefix/tests.rs`, and the splitter's
+`parse/pipeline/tests.rs` (a pipe *inside* the braces is the body's own).
 
 Two consequences came from measuring, not from the design. `time` behind the
 `|` is seeded past by the *shared* span rule, so the span covers the loop

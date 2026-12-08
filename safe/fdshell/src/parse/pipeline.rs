@@ -3,6 +3,8 @@
 use super::Token;
 use crate::error::parse::ParseError;
 use crate::parse::heredoc::HeredocBody;
+use crate::parse::semi::closing_keyword_index;
+use crate::parse::word_quoted::keyword_word;
 use crate::parse::{ParsedLine, Pipeline, pipe_token_span};
 use alloc::vec::Vec;
 use error_stack::{Report, ensure};
@@ -21,14 +23,10 @@ pub fn parse_pipeline(
     let mut stages = Vec::new();
     let mut start = 0;
     let mut spec_at = 0;
-    for (
-        i,
-        Token {
-            start: ts, end: te, ..
-        },
-    ) in raw.iter().enumerate()
-    {
-        if pipe_token_span(line, *ts, *te) {
+    let mut i = 0;
+    while i < raw.len() {
+        let tok = raw.get(i).ok_or(ParseError::Never)?;
+        if !inside_stage_text(raw, line, start, i) && pipe_token_span(line, tok.start, tok.end) {
             ensure!(i != start, ParseError::UnexpectedPipe);
             stages.push(stage::parse_stage(
                 raw,
@@ -41,6 +39,7 @@ pub fn parse_pipeline(
             )?);
             start = i + 1;
         }
+        i += 1;
     }
     ensure!(start < raw.len(), ParseError::ExpectedCommandAfterPipe);
     stages.push(stage::parse_stage(
@@ -54,3 +53,24 @@ pub fn parse_pipeline(
     )?);
     Ok(ParsedLine::Pipeline(Pipeline { stages }))
 }
+
+/// Whether the token at `i` is **the stage's own text** rather than a split, so the
+/// pipe written there never separates stages: a stage that opens with the group's `{`
+/// is one unit — its closing brace is the parse layer's shared group closer rule
+/// ([`closing_keyword_index`], the same one `group_block` reads), and every pipe inside
+/// the braces is the body's own (`echo a | { echo b | cat; } | wc -l`, task #186).
+/// The group's *own* word rule is the quoted-span gate [`keyword_word`], so a quoted
+/// `"{"` stage opens nothing, and the stage's opener word is never a split either.
+fn inside_stage_text(raw: &[Token], line: &[u8], start: usize, i: usize) -> bool {
+    let Some(opener) = raw.get(start) else {
+        return false;
+    };
+    if i == start || !keyword_word(opener, line, b"{") {
+        return false;
+    }
+    let slice = raw.get(start..).unwrap_or(&[]);
+    closing_keyword_index(slice, line).is_some_and(|close| i <= start + close)
+}
+
+#[cfg(test)]
+mod tests;
