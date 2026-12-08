@@ -63,8 +63,14 @@ fn assign_word(tokens: &[Token], i: usize) -> Option<Assign> {
 
 /// The `Assign` for one word plus its word mask and zero-byte span list:
 /// `None` when the word is not an assignment word. The value's mask and spans
-/// are sliced here, once, by `value_mask` and `value_spans`.
-fn assign_of(word: &ShortCStr, word_mask: &[MaskBit], word_spans: &[usize]) -> Option<Assign> {
+/// are sliced here, once, by `value_mask` and `value_spans`. `pub(crate)` for
+/// `command::collect_tail`'s slot rule, which judges the word with
+/// `is_env_assign` and builds it here — one owner for the word rule (task #181).
+pub(crate) fn assign_of(
+    word: &ShortCStr,
+    word_mask: &[MaskBit],
+    word_spans: &[usize],
+) -> Option<Assign> {
     let (name, value) = word.split_once_byte(b'=')?;
     if name.is_empty() || name.starts_with(b"%") || name.contains(b'\\') {
         return None;

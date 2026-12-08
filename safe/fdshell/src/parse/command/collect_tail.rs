@@ -7,6 +7,7 @@
 use crate::error::parse::ParseError;
 use crate::parse::bg_redirect::{insert_redirect, parse_bg_redirect};
 use crate::parse::classify::{parse_capture, parse_redirect};
+use crate::parse::envassign;
 use crate::parse::here_string::parse_here_string;
 use crate::parse::heredoc::{HeredocBody, is_operator, parse_operator};
 use crate::parse::{CommandLine, Token};
@@ -84,6 +85,11 @@ pub(crate) fn collect(
 /// `>f g` — its mask, spans and quoted flag are word 0's, as `finish_command`
 /// builds them), into `args` otherwise.
 ///
+/// An assignment-shaped word never takes the **open** slot: POSIX #2.9 keeps it
+/// in the scoped prefix (`x=1 > a y=2` applies **both** assignments, as bash
+/// does), and the slot stays open for the next word. The judgement is
+/// `envassign`'s own, not a copy of it.
+///
 /// Stays free: its data is this module's `CommandLine`, not the token's own state
 /// (task #550).
 fn word(cmd: &mut CommandLine, tok: &Token, slot: &mut bool) {
@@ -97,6 +103,10 @@ fn word(cmd: &mut CommandLine, tok: &Token, slot: &mut bool) {
     } = tok;
     let quoted = t.is_shorter_than_span(*ts, *te);
     if *slot {
+        if let Some(assign) = envassign::assign_of(t, mask, spans) {
+            cmd.env_assigns.push(assign);
+            return;
+        }
         cmd.command = t.clone();
         cmd.command_mask = mask.to_vec();
         cmd.command_span = spans.to_vec();
@@ -109,3 +119,6 @@ fn word(cmd: &mut CommandLine, tok: &Token, slot: &mut bool) {
     cmd.args_span.push(spans.to_vec());
     cmd.args_quoted.push(quoted);
 }
+
+#[cfg(test)]
+mod tests;

@@ -9,7 +9,10 @@ use crate::parse::line::ParsedLine;
 use error_stack::Report;
 use sys::ShortCStr;
 
-pub(crate) fn detect(tokens: &[Token]) -> Result<Option<ParsedLine>, Report<ParseError>> {
+pub(crate) fn detect(
+    tokens: &[Token],
+    line: &[u8],
+) -> Result<Option<ParsedLine>, Report<ParseError>> {
     let first = match tokens.first() {
         Some(Token { word: t, .. }) => t,
         None => return Ok(None),
@@ -31,11 +34,11 @@ pub(crate) fn detect(tokens: &[Token]) -> Result<Option<ParsedLine>, Report<Pars
     }
 
     if first.eq_bytes(b"unset") {
-        return Ok(Some(detect_keyword::unset::detect(tokens)));
+        return Ok(Some(detect_keyword::unset::detect(tokens, line)?));
     }
 
     if first.eq_bytes(b"umask") {
-        return detect_keyword::umask::detect(tokens);
+        return detect_keyword::umask::detect(tokens, line);
     }
 
     detect_keyword::detect_control(tokens)

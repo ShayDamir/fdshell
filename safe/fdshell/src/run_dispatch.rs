@@ -12,6 +12,7 @@ mod array_ops;
 mod assign_array;
 mod assign_str;
 mod loop_ctl;
+mod scoped;
 mod state;
 mod umask;
 mod unset;
@@ -59,12 +60,19 @@ pub(crate) fn run_simple(
                 return Ok(None);
             };
         }
-        crate::parse::ParsedLine::Unset(targets) => unset::run(targets, cell)?,
+        crate::parse::ParsedLine::Unset { targets, redirects } => {
+            scoped::run(redirects, cell, || unset::run(targets, cell))?;
+        }
         crate::parse::ParsedLine::Umask {
             mode,
             dash_p,
             dash_s,
-        } => umask::run(mode.as_ref(), *dash_p, *dash_s, cell)?,
+            redirects,
+        } => {
+            scoped::run(redirects, cell, || {
+                umask::run(mode.as_ref(), *dash_p, *dash_s, cell)
+            })?;
+        }
         crate::parse::ParsedLine::Function(def) => state::function_def(def, cell)?,
         crate::parse::ParsedLine::Break(n) => return loop_ctl::raise_break(n, cell),
         crate::parse::ParsedLine::Continue(n) => return loop_ctl::raise_continue(n, cell),

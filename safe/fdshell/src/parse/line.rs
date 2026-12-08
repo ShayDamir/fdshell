@@ -10,6 +10,7 @@ use crate::parse::umask_mode::UmaskMode;
 use crate::parse::wait_block::WaitBlock;
 use crate::parse::while_block::{UntilBlock, WhileBlock};
 use crate::parse::{Assign, CommandLine, Pipeline};
+use crate::redirect::RedirectDef;
 use alloc::vec::Vec;
 use sys::ScriptText;
 use sys::ShortCStr;
@@ -42,18 +43,25 @@ pub enum ParsedLine {
     /// A statement of `name=(w1 w2 …)` words: each region's name (`+=` marked)
     /// and its element words, each kept as the tokenizer wrote it (task #422).
     AssignArray(Vec<ArrayAssign>),
-    /// `unset name…`: every operand word, in the order it was written.
-    Unset(Vec<UnsetTarget>),
+    /// `unset name…`: every operand word, in the order it was written (task
+    /// #290), plus the redirections written among them — POSIX #2.4 applies a
+    /// simple command's redirections to it.
+    Unset {
+        targets: Vec<UnsetTarget>,
+        redirects: Vec<RedirectDef>,
+    },
     /// `umask [-p] [-S] [mode]`: `mode` is the mode operand (`None` = report the current
     /// mask), `dash_p` selects the reusable `umask MODE` form of the report and
     /// `dash_s` its symbolic form. Without an operand the current mask is printed in
     /// the form the flags ask for; with one the mode is applied, and `-S` prints the
     /// resulting mode (POSIX XCU 2.95 wants no output for a mask operand — bash prints,
-    /// and fdshell follows bash).
+    /// and fdshell follows bash). `redirects` are the redirections written among the
+    /// words, applied for the statement's duration (POSIX #2.4).
     Umask {
         mode: Option<UmaskMode>,
         dash_p: bool,
         dash_s: bool,
+        redirects: Vec<RedirectDef>,
     },
     /// The `{ …; }` group command: the body text and the redirections written
     /// after the closing brace.

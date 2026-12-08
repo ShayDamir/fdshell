@@ -1,0 +1,30 @@
+// mutants: -C --lib -C --test -C umask -C --test -C unset -C --test -C last_arg -C --test -C redirect_scope -- -E 'test(/^run_dispatch::scoped::/) | binary(umask) | binary(unset) | binary(last_arg) | binary(redirect_scope)'
+
+//! The statement's redirect scope (POSIX #2.4): `unset` and `umask` are simple
+//! commands, so the redirections written on them apply for the statement's
+//! duration and the shell's fds come back when it finishes — the shape
+//! `run_group`, `run_if` and `run_case` already use.
+//!
+//! The open's failure **propagates**, it is not converted here: `unset` and
+//! `umask` are in `run/failing.rs::SPECIAL`, so their redirect failure keeps the
+//! abort scope (POSIX; bash's `set -o posix` agrees with fdshell). The status
+//! bookkeeping stays in each handler, where every other builtin sets its status.
+
+use crate::error::cmd::CmdError;
+use crate::redirect::{RedirectDef, Scope};
+use crate::state::ShellState;
+use error_stack::Report;
+use sys::fork_cell::ForkCell;
+
+/// Open the statement's scope and run `f` inside it, restoring on every exit
+/// path (`Scope::run`'s rule).
+pub(super) fn run<T, F>(
+    redirects: &[RedirectDef],
+    cell: &ForkCell<ShellState>,
+    f: F,
+) -> Result<T, Report<CmdError>>
+where
+    F: FnOnce() -> Result<T, Report<CmdError>>,
+{
+    Scope::open(redirects, cell)?.run(f)
+}

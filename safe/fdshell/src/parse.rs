@@ -37,6 +37,7 @@ mod quotes;
 mod redirect;
 mod redirect_op;
 mod semi;
+mod statement_redirect;
 mod stmt;
 pub(crate) mod time_block;
 pub(crate) mod token;

@@ -29,7 +29,7 @@ pub(crate) fn parse_statement(
     }
     let raw = token::tokenize_statement(line)?;
 
-    if let Some(pl) = detect::detect(&raw)? {
+    if let Some(pl) = detect::detect(&raw, line)? {
         return Ok(pl);
     }
 

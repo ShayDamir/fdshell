@@ -1,11 +1,28 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
+use crate::parse::detect::detect;
+use crate::parse::line::UnsetTarget;
 use crate::parse::token::tokenize_statement;
 
 /// Tokenize a whole statement and run the control-keyword detector on it.
 fn control(line: &[u8]) -> Result<Option<ParsedLine>, Report<ParseError>> {
     let tokens = tokenize_statement(line).unwrap();
     detect_control(&tokens)
+}
+
+/// `parse::detect` on a whole statement: the driver of the two statement
+/// detectors and the classifier they both ask (task #181).
+fn detect_line(line: &[u8]) -> Result<Option<ParsedLine>, Report<ParseError>> {
+    let tokens = tokenize_statement(line).unwrap();
+    detect(&tokens, line)
+}
+
+/// The detector's own error, through `parse::detect` (the statement rows).
+fn detect_fails_with(line: &[u8], pred: impl Fn(&ParseError) -> bool) -> bool {
+    match detect_line(line) {
+        Err(err) => pred(err.current_context()),
+        Ok(_) => panic!("{line:?} parsed"),
+    }
 }
 
 fn count_of(line: &[u8]) -> u32 {
@@ -121,4 +138,40 @@ fn the_quote_bytes_of_a_control_keyword_are_transparent() {
     // spelling whose text is not the name reaches no keyword at all.
     assert!(control(b"br\"ek\" 2").unwrap().is_none());
     assert_eq!(count_of(b"break 2"), 2);
+}
+
+/// The quoting gate belongs to the redirect owners, not to the statement layer
+/// (task #181): a **quoted** operator word stays word data for both statements —
+/// `unset`'s operand list keeps it and no def is collected, `umask` reports its
+/// second operand — and the pidvar spelling `&>&job` stays data too, because that
+/// arm's answer carries no redirect list (bash's own answer for the spelling is a
+/// syntax error, rc 2). The per-arm rows live in the two submodule test files.
+#[test]
+fn the_owners_mask_gate_answers_for_both_statements() {
+    let Some(ParsedLine::Unset { targets, redirects }) = detect_line(b"unset '>a' x").unwrap()
+    else {
+        panic!("expected Unset")
+    };
+    let [UnsetTarget::Var(operator_word), UnsetTarget::Var(name)] = targets.as_slice() else {
+        panic!("both words stay operands")
+    };
+    assert_eq!(*operator_word, c">a".into());
+    assert_eq!(*name, c"x".into());
+    assert!(redirects.is_empty());
+
+    assert!(detect_fails_with(b"umask 022 '>a'", |e| matches!(
+        e,
+        ParseError::UmaskTakesAtMostOneArgument
+    )));
+
+    let Some(ParsedLine::Unset { targets, redirects }) = detect_line(b"unset x &>&job").unwrap()
+    else {
+        panic!("expected Unset")
+    };
+    let [UnsetTarget::Var(name), UnsetTarget::Var(pidvar_word)] = targets.as_slice() else {
+        panic!("both words stay operands")
+    };
+    assert_eq!(*name, c"x".into());
+    assert_eq!(*pidvar_word, c"&>&job".into());
+    assert!(redirects.is_empty());
 }

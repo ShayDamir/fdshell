@@ -10,23 +10,35 @@
 //! is an **operand**, the symbolic no-op whose operator is that `-`. Scanning stops
 //! at the first operand, so a flag written after one is a second operand, and a
 //! second operand stays a parse error here where bash ignores it (task #472).
+//!
+//! The scan walks the statement's **data words**, so a word the redirect owners
+//! classify is the statement's redirection and not an operand: `umask 022 > a`
+//! applies the mask and creates `a` (POSIX #2.4).
 
 use crate::error::parse::ParseError;
 use crate::parse::Token;
 use crate::parse::line::ParsedLine;
+use crate::parse::statement_redirect;
 use crate::parse::umask_mode::UmaskMode;
 use error_stack::{Report, ResultExt, bail, ensure};
 use sys::ShortCStr;
 
-/// Parse the statement; `tokens[0]` is the keyword itself.
-pub(crate) fn detect(tokens: &[Token]) -> Result<Option<ParsedLine>, Report<ParseError>> {
+/// Parse the statement; `tokens[0]` is the keyword itself. The option scan and
+/// the single operand read the statement's **data words**: a word the shared
+/// classifier's owners report is a redirection, applied for the statement's
+/// duration (POSIX #2.4, `parse::statement_redirect`).
+pub(crate) fn detect(
+    tokens: &[Token],
+    line: &[u8],
+) -> Result<Option<ParsedLine>, Report<ParseError>> {
+    let (words, redirects) = statement_redirect::collect_data_words(tokens, line)?;
     let mut flags = Flags {
         dash_p: false,
         dash_s: false,
     };
     let mut mode: Option<UmaskMode> = None;
     let mut options = true;
-    for Token { word, .. } in tokens.iter().skip(1) {
+    for word in &words {
         if options && word.eq_bytes(b"--") {
             options = false;
             continue;
@@ -43,6 +55,7 @@ pub(crate) fn detect(tokens: &[Token]) -> Result<Option<ParsedLine>, Report<Pars
         mode,
         dash_p: flags.dash_p,
         dash_s: flags.dash_s,
+        redirects,
     }))
 }
 

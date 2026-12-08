@@ -1864,7 +1864,7 @@ fn test_assign_fd_non_numeric_index_is_plain_name() {
 
 #[test]
 fn test_unset_array_entry() {
-    let ParsedLine::Unset(targets) = parse(b"unset %arr[%conn]").unwrap() else {
+    let ParsedLine::Unset { targets, .. } = parse(b"unset %arr[%conn]").unwrap() else {
         panic!("expected Unset")
     };
     let [UnsetTarget::FdArrayEntry { var, source }] = targets.as_slice() else {
@@ -1876,7 +1876,7 @@ fn test_unset_array_entry() {
 
 #[test]
 fn test_unset_array_entry_malformed_is_plain_unset() {
-    let ParsedLine::Unset(targets) = parse(b"unset %arr[conn]").unwrap() else {
+    let ParsedLine::Unset { targets, .. } = parse(b"unset %arr[conn]").unwrap() else {
         panic!("expected Unset")
     };
     let [UnsetTarget::Fd(var)] = targets.as_slice() else {
@@ -1939,7 +1939,7 @@ fn test_assign_str_percent_value_is_literal() {
 
 #[test]
 fn test_unset() {
-    let ParsedLine::Unset(targets) = parse(b"unset %client").unwrap() else {
+    let ParsedLine::Unset { targets, .. } = parse(b"unset %client").unwrap() else {
         panic!("expected Unset")
     };
     let [UnsetTarget::Fd(var)] = targets.as_slice() else {
@@ -1952,7 +1952,7 @@ fn test_unset() {
 fn test_unset_missing_is_ok() {
     // The run layer decides "unbound" (rc 0, silent); the parse layer has no
     // operand it can reject, so `%nonexistent` parses like any other word.
-    let ParsedLine::Unset(targets) = parse(b"unset %nonexistent").unwrap() else {
+    let ParsedLine::Unset { targets, .. } = parse(b"unset %nonexistent").unwrap() else {
         panic!("expected Unset")
     };
     let [UnsetTarget::Fd(var)] = targets.as_slice() else {
@@ -1965,7 +1965,7 @@ fn test_unset_missing_is_ok() {
 fn test_unset_plain_names() {
     // `unset name…` is bash's spelling: every word is a target, in order, and a
     // plain word is a shell variable (task #290).
-    let ParsedLine::Unset(targets) = parse(b"unset v %f w").unwrap() else {
+    let ParsedLine::Unset { targets, .. } = parse(b"unset v %f w").unwrap() else {
         panic!("expected Unset")
     };
     let [UnsetTarget::Var(v), UnsetTarget::Fd(f), UnsetTarget::Var(w)] = targets.as_slice() else {
@@ -1980,10 +1980,49 @@ fn test_unset_plain_names() {
 fn test_unset_no_operand_is_empty_list() {
     // bash runs a bare `unset` as a no-op at rc 0, so the parse layer must
     // produce a statement, not an error.
-    let ParsedLine::Unset(targets) = parse(b"unset").unwrap() else {
+    let ParsedLine::Unset { targets, .. } = parse(b"unset").unwrap() else {
         panic!("expected Unset")
     };
     assert!(targets.is_empty());
+}
+
+/// POSIX #2.4: the statement forms carry their redirections — the operand words
+/// stay the statement's data, and a word the redirect owners classify is a def,
+/// kept in the order it was written (`parse::statement_redirect`).
+#[test]
+fn an_unset_statement_carries_its_words_and_its_redirect() {
+    let ParsedLine::Unset { targets, redirects } = parse(b"unset x > a").unwrap() else {
+        panic!("expected Unset")
+    };
+    let [UnsetTarget::Var(name)] = targets.as_slice() else {
+        panic!("expected one variable target")
+    };
+    assert_eq!(*name, c"x".into());
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+}
+
+#[test]
+fn an_unset_statement_keeps_the_written_order() {
+    let ParsedLine::Unset { targets, redirects } = parse(b"unset > a x").unwrap() else {
+        panic!("expected Unset")
+    };
+    let [UnsetTarget::Var(name)] = targets.as_slice() else {
+        panic!("expected one variable target")
+    };
+    assert_eq!(*name, c"x".into());
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+}
+
+#[test]
+fn an_umask_statement_carries_its_operand_and_its_redirect() {
+    let ParsedLine::Umask {
+        mode, redirects, ..
+    } = parse(b"umask 022 > a").unwrap()
+    else {
+        panic!("expected Umask")
+    };
+    assert_eq!(mode, Some(UmaskMode::Octal(0o022)));
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
 }
 
 #[test]

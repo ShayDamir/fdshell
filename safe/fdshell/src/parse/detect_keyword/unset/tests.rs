@@ -1,15 +1,55 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+//! The detector's own rows (task #290) plus the redirect-word rows of task #181:
+//! a word the owners classify is the statement's redirection, so it leaves the
+//! operand list.
+
 use super::*;
 use crate::parse::token::tokenize_statement;
+use crate::redirect::RedirectSource;
+use alloc::format;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-/// `detect` on a whole statement: `unset`'s operand list.
-fn targets(line: &[u8]) -> Vec<UnsetTarget> {
+/// `detect` on a whole statement.
+fn parse_line(line: &[u8]) -> ParsedLine {
     let tokens = tokenize_statement(line).unwrap();
-    match detect(&tokens) {
-        ParsedLine::Unset(targets) => targets,
+    detect(&tokens, line).unwrap()
+}
+
+/// `detect`'s operand list of a whole statement.
+fn targets(line: &[u8]) -> Vec<UnsetTarget> {
+    match parse_line(line) {
+        ParsedLine::Unset { targets, .. } => targets,
         _ => panic!("expected ParsedLine::Unset for {line:?}"),
+    }
+}
+
+/// `(fd, extra fd, target)` of each def the detector carries — the shape
+/// `redirect_first/tests.rs` uses for a `CommandLine`.
+fn defs(line: &[u8]) -> Vec<(i32, Option<i32>, String)> {
+    match parse_line(line) {
+        ParsedLine::Unset { redirects, .. } => redirects
+            .iter()
+            .map(|r| (r.export_to, r.extra_to, target(&r.source)))
+            .collect(),
+        _ => panic!("expected ParsedLine::Unset for {line:?}"),
+    }
+}
+
+/// The target of one def: the path text, `dupN`, `close`, `heredoc`, the
+/// here-string word.
+fn target(source: &RedirectSource) -> String {
+    match source {
+        RedirectSource::Path { path, .. }
+        | RedirectSource::Var(path)
+        | RedirectSource::HereString { word: path, .. } => {
+            String::from_utf8(path.as_bytes().unwrap_or(&[]).to_vec()).unwrap()
+        }
+        RedirectSource::Dup(from) => format!("dup{from}"),
+        RedirectSource::Close => String::from("close"),
+        RedirectSource::HereDoc { .. } => String::from("heredoc"),
     }
 }
 
@@ -150,4 +190,80 @@ fn the_quote_bytes_of_the_keyword_are_transparent() {
         shape(&targets(b"'unset' \"v w\"")),
         vec![(b'v', c"v w".into())]
     );
+}
+
+/// POSIX #2.4: the statement is a simple command, so every operator word the
+/// collectors' owners answer for is a **redirection** and leaves the operand
+/// list — one row per arm, in `collect_tail`'s order. The two controls stay word
+/// data: a **quoted** operator word (the owners' mask gate answers it), and the
+/// pidvar spelling `&>&job`, whose answer carries no redirect list (bash rejects
+/// that spelling outright, rc 2, so nothing observable is lost). The def's shape
+/// is the owners' own, pinned in their files; only its presence is pinned here.
+#[test]
+fn a_redirect_word_leaves_the_operand_list() {
+    for (line, names, defs_of_line) in [
+        (
+            &b"unset x > a"[..],
+            vec![(b'v', c"x".into())],
+            vec![(1, None, String::from("a"))],
+        ),
+        (
+            b"unset x >> a",
+            vec![(b'v', c"x".into())],
+            vec![(1, None, String::from("a"))],
+        ),
+        (
+            b"unset x < a",
+            vec![(b'v', c"x".into())],
+            vec![(0, None, String::from("a"))],
+        ),
+        (
+            b"unset x <> a",
+            vec![(b'v', c"x".into())],
+            vec![(0, None, String::from("a"))],
+        ),
+        (
+            b"unset x >| a",
+            vec![(b'v', c"x".into())],
+            vec![(1, None, String::from("a"))],
+        ),
+        (
+            b"unset x 2> a",
+            vec![(b'v', c"x".into())],
+            vec![(2, None, String::from("a"))],
+        ),
+        (
+            b"unset x >&1",
+            vec![(b'v', c"x".into())],
+            vec![(1, None, String::from("dup1"))],
+        ),
+        (
+            b"unset x &> a",
+            vec![(b'v', c"x".into())],
+            vec![(1, Some(2), String::from("a"))],
+        ),
+        (
+            b"unset x &>> a",
+            vec![(b'v', c"x".into())],
+            vec![(1, Some(2), String::from("a"))],
+        ),
+        (
+            b"unset x <<< y",
+            vec![(b'v', c"x".into())],
+            vec![(0, None, String::from("y"))],
+        ),
+        (
+            b"unset '>a' x",
+            vec![(b'v', c">a".into()), (b'v', c"x".into())],
+            Vec::new(),
+        ),
+        (
+            b"unset x &>&job",
+            vec![(b'v', c"x".into()), (b'v', c"&>&job".into())],
+            Vec::new(),
+        ),
+    ] {
+        assert_eq!(shape(&targets(line)), names, "line {line:?}");
+        assert_eq!(defs(line), defs_of_line, "line {line:?}");
+    }
 }
