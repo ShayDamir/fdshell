@@ -89,6 +89,27 @@ fn amp_before_brace_is_a_list_terminator() {
     assert!(g.body.data.eq_bytes(b"echo a & echo b &"));
 }
 
+/// The builder carries the group's **background** flag (task #188): the bare `&`
+/// behind the closer sets it and nothing else does. The glued `}&` is split at the
+/// brace by `split_close`, so the walk is handed a one-byte `&` token and the flag
+/// fires there too — bash backgrounds both spellings.
+#[test]
+fn the_bare_ampersand_behind_the_closer_sets_the_flag() {
+    let g = group(b"{ echo a; } &");
+    assert!(g.background);
+    assert!(g.body.data.eq_bytes(b"echo a"));
+    assert!(g.redirects.is_empty());
+    assert!(!group(b"{ echo a; }").background);
+    assert!(group(b"{ echo a; }&").background);
+    // The flag coexists with a tail redirect, in either written order.
+    let g = group(b"{ echo a; } > out &");
+    assert!(g.background);
+    assert_eq!(g.redirects.len(), 1);
+    let g = group(b"{ echo a; } & > out");
+    assert!(g.background);
+    assert_eq!(g.redirects.len(), 1);
+}
+
 /// The terminator after a **compound command** is optional (the rule task #301
 /// measured; the group arm adopted it for task #425, reading the shared
 /// closer-predecessor set through `comment::terminates_closer`): the body is the
@@ -198,7 +219,8 @@ fn appended_region_travels_with_the_stored_body() {
 /// region the tail is untouched (every pinned tail message byte-ident). The pipe is
 /// not one of the pinned messages any more: task #186 made the group a pipeline
 /// stage, so the text parses as a pipeline and the group's body keeps its region.
-/// The `&` is written **before** the append's newline, so it keeps its message too.
+/// The `&` is written **before** the append's newline, so it reaches the walk and
+/// becomes the group's background flag (task #188) — the group still parses.
 #[test]
 fn appended_heredoc_structure_is_not_a_tail_word() {
     // The delimiter word and the newlines around the region are cut.
@@ -215,12 +237,13 @@ fn appended_heredoc_structure_is_not_a_tail_word() {
     };
     assert!(matches!(pipe.stages.first(), Some(Stage::Block(_))));
     assert!(matches!(pipe.stages.get(1), Some(Stage::Command(_, _))));
-    // The tail form that must keep its message: the `&` is written **before** the
-    // append's newline, so it reaches the walk.
-    assert_eq!(
-        group_err(b"{ cat <<T; } &\nbody\nT"),
-        "unexpected character in this context"
-    );
+    // The `&` written **before** the append's newline reaches the walk, so it is
+    // the background flag (task #188) and the group parses: the `&` rides ahead of
+    // the appended newline, and the region's structure stays cut.
+    let g = group(b"{ cat <<T; } &\nbody\nT");
+    assert!(g.background);
+    assert!(g.body.data.eq_bytes(b"cat <<T\nbody\nT"));
+    assert!(g.redirects.is_empty());
     // Two operators on one physical line, in the global per-line order: the **body**
     // slice claims the first region (its bytes travel inside the stored body, the
     // rule task #315 pins), and the tail's arm claims the second — the claim and the

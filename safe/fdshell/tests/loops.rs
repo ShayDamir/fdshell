@@ -2838,21 +2838,21 @@ fn c_style_for_a_brace_body_at_a_pipeline_boundary_is_a_divergence() {
     assert!(err.contains("stray '}' — it closes no open block"), "{err}");
 }
 
-/// A here-doc **and** a trailing `&` inside the construct are the group layer's pinned
-/// divergences too: bash runs both at rc 0 (the here-doc with a warning about the
-/// delimiter), fdshell reports the group's own parse error. `&` on a group stays
-/// #188/#192's; a `}` with a word after it is the group tail's.
+/// A here-doc inside the construct, and a trailing `&` on it. The here-doc is the
+/// group layer's pinned divergence: bash runs it at rc 0 (with a warning about the
+/// delimiter), fdshell reports the group's own parse error. A `}` with a word after
+/// it is the group tail's. The trailing `&` is a **different** answer now: the
+/// group's background flag is **not** the loop's — a compound's own `&` runs it
+/// foreground (task #326, dropped at `parse/for_block/arith/tail.rs`), so
+/// `for ((…)) { … } &` loops in the foreground at rc 0 where bash backgrounds it
+/// (owner **#352**, measured against bash 5.3.20 on 2026-12-08).
 #[test]
 fn c_style_for_a_brace_body_with_a_heredoc_or_a_ampersand_is_a_divergence() {
     let (out, err, rc) = run("for ((i=0;i<2;i++)) { cat <<E; }; echo rc=$?");
     assert_eq!((out.as_str(), rc), ("", 1), "{err}");
     assert!(err.contains("group: unexpected word after '}'"), "{err}");
     let (out, err, rc) = run("for ((i=0;i<2;i++)) { echo $i; } &");
-    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
-    assert!(
-        err.contains("unexpected character in this context"),
-        "{err}"
-    );
+    assert_eq!((out.as_str(), rc), ("0\n1\n", 0), "{err}");
 }
 
 /// The head on its own line, the body on the next: bash reads the newline after the

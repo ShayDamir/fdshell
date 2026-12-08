@@ -391,17 +391,85 @@ fn a_quoted_pipe_after_brace_is_a_trailing_word() {
     assert!(err.contains("group: unexpected word after '}'"), "{err}");
 }
 
-/// A background group (`{ …; } &`) stays unsupported; the here-doc half of this
-/// pinned pair became parity in task **#187** and lives in
-/// `a_here_doc_or_here_string_after_the_group_closer_runs_the_group`. The `&` is
-/// the bare background operator (task #188's owner), not a redirect.
+/// The bare `&` on the group's closing brace runs the group as a **background
+/// job** (POSIX #3.2 / #3.9.4.1, task **#188**): the tail's bare-`&` arm sets the
+/// group's background flag, `run/async_job` forks it, and the child runs the group
+/// through the identical foreground path with its redirect scope open **in the
+/// child**. Every value below is bash 5.3.20's own answer for the same script,
+/// measured 2026-12-08; rows that are **not** parity name their owner. The
+/// here-doc half of this pinned pair became parity earlier, in task **#187**, and
+/// lives in `a_here_doc_or_here_string_after_the_group_closer_runs_the_group`.
+/// The `&` is the bare background operator, never a redirect.
 #[test]
-fn the_bare_ampersand_on_the_group_closer_stays_a_parse_error() {
-    let (out, err, rc) = run("{ echo a; } &");
-    assert_eq!((out.as_str(), rc), ("", 1));
+fn the_bare_ampersand_on_the_group_closer_runs_the_group_as_a_background_job() {
+    // The body runs in the child: its output is the file's, and stdout stays clean.
+    let (a, _sa) = temp_path("bg_group");
+    let (out, err, rc) = run(&format!("{{ builtin echo hi >{a}; }} &\nwait"));
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
+    assert_eq!(body(&a), "hi\n");
+
+    // The job is recorded: `$!` on the **next** line is the background pid, and
+    // the body's own output stays in its file so stdout holds nothing but the pid
+    // (the child shares the pipe, so its line may land before or after — only the
+    // digits of a line are read, never the order).
+    let (a, _sa) = temp_path("bg_group_pid");
+    let (out, err, rc) = run(&format!("{{ builtin echo hi >{a}; }} &\necho $!\nwait"));
+    assert_eq!(err.as_str(), "", "{err}");
+    assert_eq!(rc, 0);
     assert!(
-        err.contains("unexpected character in this context"),
+        out.lines()
+            .any(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_digit())),
+        "$! is the background pid: stdout={out:?}"
+    );
+    assert_eq!(body(&a), "hi\n");
+
+    // The child's assignment stays in the child — the group is forked, so the
+    // parent's `v` survives (bash parity). `wait` carries its next statement on the
+    // **same** line: a word on a following line is the event-`wait` block arm's
+    // (`keywords/wait.rs`), which wants a `done` and is no part of this row.
+    let (out, err, rc) = run("{ v=inner; } &\nwait; echo v=${v:-outer}");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("v=outer\n", "", 0),
         "{err}"
+    );
+
+    // The tail redirect applies to the group and its scope opens in the child:
+    // the file gets the body and stdout stays clean.
+    let (a, _sa) = temp_path("bg_group_redirect");
+    let (out, err, rc) = run(&format!("{{ echo hi; }} >{a} &\nwait"));
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
+    assert_eq!(body(&a), "hi\n");
+
+    // The **glued** closer `{ … }&` splits at the brace, so the flag fires there
+    // too (bash backgrounds it at rc 0).
+    let (a, _sa) = temp_path("bg_group_glued");
+    let (out, err, rc) = run(&format!("{{ builtin echo hi >{a}; }}&\nwait"));
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
+    assert_eq!(body(&a), "hi\n");
+}
+
+/// The statement-level `&` behind a group **condition** (task **#188**): the
+/// condition's flag reaches the group arm, so the group is backgrounded. bash
+/// backgrounds the whole AND-list; fdshell backgrounds its **last part**, so the
+/// recorded job's `cmd` text is the part's (`{ … }`) where bash shows the list —
+/// a cosmetic divergence owner **#352** keeps. Measured against bash 5.3.20 on
+/// 2026-12-08: rc 0 and the body in the file either way.
+#[test]
+fn a_group_condition_with_a_trailing_ampersand_is_backgrounded() {
+    let (c, _sc) = temp_path("bg_group_cond");
+    let (out, err, rc) = run(&format!("true && {{ builtin echo x >{c}; }} &\nwait"));
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
+    assert_eq!(body(&c), "x\n");
+    // The short-circuited twin runs nothing and creates no file: the part never
+    // runs, so its flag is never consulted — exactly as every other backgrounded
+    // condition (owner #352). bash agrees (rc 0, no file).
+    let (c, _sc) = temp_path("bg_group_cond_false");
+    let (out, err, rc) = run(&format!("false && {{ builtin echo x >{c}; }} &\nwait"));
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
+    assert!(
+        !std::path::Path::new(&c).exists(),
+        "the short-circuited part never runs"
     );
 }
 
@@ -490,8 +558,9 @@ fn a_here_doc_or_here_string_after_the_group_closer_runs_the_group() {
 /// the one open and the shell's own fds are back at the group's end (`echo tail`
 /// prints). Every value below is bash 5.3.9's own output for the same script,
 /// measured 2026-11-03 on this build; the rows that are **not** parity name their
-/// owner. The bare `&`/`&&` and the `<<EOF` bails stay their owners' (#188/#192 —
-/// `the_bare_ampersand_on_the_group_closer_stays_a_parse_error` and
+/// owner. The bare `&` on the closer is the group's background flag since task
+/// **#188** (`the_bare_ampersand_on_the_group_closer_runs_the_group_as_a_background_job`);
+/// `&&` and the `<<EOF` bails stay their owners' (see
 /// `ampersand_does_not_loosen_the_group_closer_rule`); the unit rows naming
 /// `extra_to` are `parse/group_block/tail/tests.rs`.
 #[test]

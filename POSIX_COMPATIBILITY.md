@@ -99,8 +99,10 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   (POSIX 2.14; `false & wait; echo $?` → `0`, bash 5.3.9 measured identical).
 - Measured divergences, all pinned: a top-level **compound** with a trailing
   `&` (`if :; then echo x; fi & echo y`, `time cmd &`) and an
-  **assignment-only** statement (`x=1 &`) run **foreground** — only `Cmd` and
-  `Pipeline` become async jobs; bash backgrounds the whole thing as one job
+  **assignment-only** statement (`x=1 &`) run **foreground** — only `Cmd`,
+  `Pipeline`, a loop-control keyword and a `Group` carrying the bare `&` at its
+  closer become async jobs (the group's arm landed in task #188); bash
+  backgrounds the whole thing as one job
   (owners #352, #353). `echo a && echo b &` is two jobs where bash makes one
   (identical output set and rc). A `%>%name` capture on a backgrounded command
   commits in the discarded child, so the parent never sees the fd variable —
@@ -168,9 +170,11 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   Measured divergences of the condition family, all pinned: a condition whose last part
   is **short-circuited away** records no job and gates on that part's status
   (`if false && true & then echo x; fi` prints nothing where bash prints `x`,
-  and `if cd a && cd a &` cds in the parent) and a **compound** last part
-  (`{ … } &`, `for … done &` written as a condition) runs foreground — bash
-  backgrounds the whole list/compound, owner **#352**; a `&` on its **own
+  and `if cd a && cd a &` cds in the parent) and a **compound** last part other
+  than a group (`for … done &` written as a condition) runs foreground — bash
+  backgrounds the whole list/compound, owner **#352**; a **group** last part
+  (`{ … } &`) is a background job since task **#188** (fdshell backgrounds the
+  group's last part, bash the whole list); a `&` on its **own
   line** behind the condition is the deferral family, owner **#313**; an
   **empty** condition (`if & then`, `while & do`) is a parse error since task
   **#299** (bash rc 2, rc 1 here), so it has no job to record;

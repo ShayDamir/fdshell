@@ -9186,9 +9186,11 @@ exactly as they do on a simple command, while the **pidvar** arms (`&>&name`,
 `&>|&name`) stay a simple-command position: bash rejects the family's pidvar
 spelling behind a closer (rc 2), so the house answer is fdshell's rc-1 parse
 error — the same `UnexpectedChar { ch: b'&' }` the group's tail already gave
-every `&` shape — and not a backgrounded block. The `&` and `&&` shapes at the
-same position stay their owners' (#352 for the async list, #188/#192 for the
-group). The `%var` target is not a gap either: it is POSIX_COMPATIBILITY's
+every `&` shape — and not a backgrounded block. The `&&` shape at the same
+position stays #352's (the async list); the **bare** `&` at the group's closer
+became the group's background flag in task #188, so the sentence's "every `&`
+shape" is the pidvar family's, not the bare operator's. The `%var` target is not
+a gap either: it is POSIX_COMPATIBILITY's
 documented fd-variable divergence of the whole family, pinned with its owner
 at the closer and not "fixed" there.
 
@@ -12177,3 +12179,30 @@ the body's substitutions before the name lookup, so the arm keeps that order.
 Pins: `safe/fdshell/src/substitute/param_op/substring/tests.rs` — the split and
 the slice arithmetic, each row asserting the helper's own answer;
 `safe/fdshell/tests/substring.rs` — one row per bash-measured form.
+
+## A background guard reads the `background` parameter, never a field on the parsed line (task #188)
+
+`run/async_job.rs::spawn` forks the shell and its child re-enters the dispatcher
+through `run_and_exit`, which calls `run::run_parsed(parsed, text, cell, false)`
+with the **same** `parsed` it was handed. The child's only discriminator against
+recursion is therefore that `false`: a guard written on a field of `parsed` —
+`if parsed.background`, or a `Group` arm that reads its own flag — fires **again**
+in the child, so the child forks a child and the shell never reaches a prompt;
+the chain ends only at the address space. The group's bare `&` (task #188) is the
+first flag the parse layer sets on a *compound*, so it is the first shape that
+could be written either way; the parameter guard keeps one rule for `Cmd`,
+`Pipeline`, the loop-control keywords and `Group` alike.
+
+The child taking the **unguarded** arm is what implements "fork the group body
+with its redirect scope applied in the child". `run/group_exec.rs::run_group`
+opens `Scope::open(&group.redirects)` in the child, runs the body one nesting
+level deeper and restores the fds, so `{ echo hi; } >f &` files `hi` through the
+child's own open and the parent's fds are untouched; the child's assignments stay
+in the child, which is the fork's observable proof.
+
+Pins: `safe/fdshell/src/run.rs` — the guarded `Group` arm beside the `Cmd` and
+`Pipeline` arms, and `run_one`'s surfacing of the group's flag into the parameter;
+`safe/fdshell/tests/group.rs::the_bare_ampersand_on_the_group_closer_runs_the_group_as_a_background_job`
+— the parent's `v` survives the child's assignment and the tail redirect lands in
+the file; `safe/fdshell/tests/async.rs` — the `Cmd`/`Pipeline` rows the same rule
+already carries, and the group-condition row it gained.

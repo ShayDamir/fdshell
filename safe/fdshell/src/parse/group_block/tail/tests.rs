@@ -34,7 +34,7 @@ fn st(b: &[u8]) -> ScriptText {
 /// ([`command_tail`] on the text's own regions, append mode — every row here is a
 /// single-line group, so the mode is append; the extension arm is the builder's
 /// own and is pinned in `parse/group_block/tests.rs`).
-fn run(b: &[u8]) -> Result<Vec<RedirectDef>, Report<ParseError>> {
+fn run(b: &[u8]) -> Result<(Vec<RedirectDef>, bool), Report<ParseError>> {
     let text = st(b);
     let tokens = tokenize_statement(b).unwrap();
     let regions = claimed_regions(&text, &tokens);
@@ -42,7 +42,14 @@ fn run(b: &[u8]) -> Result<Vec<RedirectDef>, Report<ParseError>> {
 }
 
 fn tail_redirects(b: &[u8]) -> Vec<RedirectDef> {
-    run(b).unwrap()
+    run(b).unwrap().0
+}
+
+/// Whether the group's **bare** `&` behind the closer sets the background flag
+/// (task #188): the tail's second answer, read next to the redirections so the two
+/// shapes cannot be confused.
+fn tail_bg(b: &[u8]) -> bool {
+    run(b).unwrap().1
 }
 
 /// The tail rule's parse error, as the user sees it.
@@ -61,6 +68,7 @@ fn tail_err(b: &[u8]) -> alloc::string::String {
 fn targets(b: &[u8]) -> Vec<(i32, Vec<u8>)> {
     run(b)
         .unwrap()
+        .0
         .iter()
         .map(|d| (d.export_to, target(&d.source)))
         .collect()
@@ -80,6 +88,7 @@ fn target(source: &RedirectSource) -> Vec<u8> {
 fn expands(b: &[u8]) -> Vec<bool> {
     run(b)
         .unwrap()
+        .0
         .iter()
         .map(|d| match &d.source {
             RedirectSource::HereDoc { expand: true, .. } => true,
@@ -191,14 +200,16 @@ fn glued_redirect_after_brace_is_a_redirect() {
     );
 }
 
-/// A trailing word, a pipe and a background `&` after `}` are the pinned parse
-/// errors — the **builder's** answers. Task
+/// A trailing word, a pipe and a background `&` after `}` — the **builder's**
+/// answers. Task
 /// #186 moved only the parse entry: a top-level group with the tokenizer's pipe behind
 /// its closer yields to the pipeline arm (`tests/group.rs::the_group_runs_as_a_pipeline_stage`),
 /// so the builder is reached for such text only through a definer body or an
 /// arithmetic-`for` body, and both keep these rows. The here-doc and here-string
 /// operators left this list for task #187 (they are the tail's arms now; their
-/// matrix is below), and a **glued** `<<` stays word data — the byte scan counts no
+/// matrix is below), the **bare** `&` left it for task #188 (it is the group's
+/// background flag now, pinned in `the_bare_ampersand_is_the_groups_background_flag`),
+/// and a **glued** `<<` stays word data — the byte scan counts no
 /// operator inside a word, so the group's own word report answers it (bash prints
 /// the body, rc 0).
 #[test]
@@ -212,9 +223,9 @@ fn trailing_operators_and_words_are_pinned_errors() {
         "group: unexpected word after '}'"
     );
     assert_eq!(tail_err(b"{ echo a; } | cat"), "unexpected pipe");
-    assert_eq!(
-        tail_err(b"{ echo a; } &"),
-        "unexpected character in this context"
+    assert!(
+        tail_bg(b"{ echo a; } &"),
+        "the bare `&` is the group's background flag (task #188)"
     );
     assert_eq!(tail_err(b"{ echo a; }|cat"), "unexpected pipe");
     // The glued closer: the splitter hands the walk a `<<T` word, but the byte scan
@@ -240,12 +251,10 @@ fn redirect_syntax_error_propagates_through_the_group_tail() {
 /// pipe-token predicate, moved here by #346): only the one-`|`-byte span is the
 /// tokenizer's pipe token, so a quoted `"|"` / `'|'` and an escaped `\|` are
 /// trailing **words**, the same error a plain word after `}` gives, where the
-/// real `|` is the pipeline operator the group cannot take. The `&` rows are the
-/// deliberately ungated neighbours: their tests are prefix tests, so the bare `&`
-/// and `&&` keep their pinned errors. The `&>` family left that pair when task
-/// #409 taught the tail its redirect arms — only its pidvar half still answers
-/// here, in this same wording (see
-/// `the_family_at_the_closer_names_its_extra_to`).
+/// real `|` is the pipeline operator the group cannot take. The bare `&` is gated
+/// by [`Token::span_word`] since task #188 (it is the group's background flag),
+/// so a quoted `"&"` and an escaped `\&` keep their own answers: the span gate
+/// declines them and the prefix refusal / the word arm report.
 #[test]
 fn a_quoted_pipe_word_is_a_trailing_word() {
     assert_eq!(tail_err(b"{ echo a; } | cat"), "unexpected pipe");
@@ -279,9 +288,18 @@ fn a_quoted_pipe_word_is_a_trailing_word() {
         tail_err(b"{ echo a; } &&"),
         "unexpected character in this context"
     );
+    assert!(tail_bg(b"{ echo a; } &"));
+    // The quoted and escaped spellings of the `&` are **word data**, so the span
+    // gate declines them: the quoted one falls to the prefix refusal and the
+    // escaped one (whose text keeps the backslash) to the word arm. bash 5.3.20
+    // is rc 2 on both.
     assert_eq!(
-        tail_err(b"{ echo a; } &"),
+        tail_err(b"{ echo a; } \"&\""),
         "unexpected character in this context"
+    );
+    assert_eq!(
+        tail_err(b"{ echo a; } \\&"),
+        "group: unexpected word after '}'"
     );
 }
 
@@ -289,9 +307,11 @@ fn a_quoted_pipe_word_is_a_trailing_word() {
 /// `extra_to`, because that field is what makes a combined def: the `shape()` above
 /// cannot see it, so a `&>` def would pass for a plain `>` def (LESSONS "The `&>`
 /// family is one operator, so one open, so one description shared by fd 1 and fd
-/// 2"). The bare `&`/`&&` rows stay the pinned parse errors (owners #188/#192), and
-/// the family's **pidvar** half is refused here too, in the same wording: the pidvar
-/// is a simple-command position. Values measured 2026-11-03 against bash 5.3.9 in
+/// 2"). The bare `&` is the group's background flag since task #188 (see
+/// `the_bare_ampersand_is_the_groups_background_flag`); `&&` stays this file's
+/// refusal, and the family's **pidvar** half is refused here too, in the same
+/// wording: the pidvar is a simple-command position. Values measured 2026-11-03
+/// against bash 5.3.9 in
 /// `tests/group.rs::the_combined_redirect_family_on_the_group_closer`.
 #[test]
 fn the_family_at_the_closer_names_its_extra_to() {
@@ -447,4 +467,36 @@ fn a_word_behind_the_operator_is_the_groups_report() {
 fn an_operator_with_no_delimiter_word_is_the_redirect_error() {
     assert_eq!(tail_err(b"{ cat; } <<"), "invalid redirect syntax");
     assert_eq!(tail_err(b"{ cat; } 3<<"), "invalid redirect syntax");
+}
+
+// ── The bare `&` behind the closer (task #188) ────────────────────────────────
+
+/// The flag matrix of the group's tail. Measured against bash 5.3.20 on
+/// 2026-12-08: the bare `&` is the group's background flag and the walk **keeps
+/// judging** behind it, so a redirect still attaches in either written order and
+/// a second `&` or a trailing word is still this file's report.
+#[test]
+fn the_bare_ampersand_is_the_groups_background_flag() {
+    assert!(tail_bg(b"{ echo a; } &"));
+    assert!(tail_redirects(b"{ echo a; } &").is_empty());
+    assert!(!tail_bg(b"{ echo a; }"), "no `&`, no flag");
+    // The glued closer: `split_close` splits the `}&` token at the brace, so the
+    // walk is handed a one-byte `&` and the span gate accepts it (bash parity).
+    assert!(tail_bg(b"{ echo a; }&"));
+    // The flag and a redirect coexist, in both written orders.
+    assert!(tail_bg(b"{ echo a; } > out &"));
+    assert_eq!(shape(&tail_redirects(b"{ echo a; } > out &")).len(), 1);
+    assert!(tail_bg(b"{ echo a; } & > out"));
+    assert_eq!(shape(&tail_redirects(b"{ echo a; } & > out")).len(), 1);
+    // The refusals behind the flag, unchanged by it: a **second** bare `&` is the
+    // invalid split — the same wording the group body's `& &` row gives — and a
+    // trailing word is the group's own report. bash 5.3.20 is rc 2 on both.
+    assert_eq!(
+        tail_err(b"{ echo a; } & &"),
+        "unexpected character in this context"
+    );
+    assert_eq!(
+        tail_err(b"{ echo a; } & echo b"),
+        "group: unexpected word after '}'"
+    );
 }

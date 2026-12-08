@@ -316,9 +316,12 @@ in the discarded child (`if cd /tmp & then :; fi` leaves the cwd alone), and the
 AND-list condition is the job too: `if true && false & then echo x; fi` prints
 `x` like bash. What stays divergent: a condition whose last part is
 short-circuited away (`if false && true & then echo x; fi`) records no job and
-gates on that part's status, and a **compound** condition (`{ … } &`,
-`for … done &`) runs foreground — bash backgrounds the whole list/compound
-(owner #352). The fully **empty** condition of this family (`if & then`,
+gates on that part's status, and a **compound** condition other than a group
+(`for … done &`) runs foreground — bash backgrounds the whole list/compound
+(owner #352). A **group** condition (`{ … } &`) is a background job since task
+#188: its own `&` sets the group's background flag and the async arm takes it, so
+fdshell backgrounds the group's last part where bash backgrounds the whole list.
+The fully **empty** condition of this family (`if & then`,
 `while & do`) is a parse error since task #299 — there is no condition to
 background (see "Conditionals and loops").
 
@@ -2528,9 +2531,11 @@ not three (`for ((i=0))`, `for ((i=0;i<2;i++;))`) and any word between `))` and
 `do` (`))x`, `)) 2>/dev/null`, `)) ;;`) are parse errors, as they are in bash (rc
 2 there, rc 1 here) — so is a gap that breaks the rule: a second `;` (`; ;`), a
 `;` written **after** a newline, and the `&` family (`&`, `;&`). A pipe behind
-the body, the loop behind a pipe, a here-doc in the body and a trailing `&` stay
-pinned divergences for the brace body: bash runs them, fdshell reports an error at
-rc 1 (#188/#192 for the here-doc and the `&`). The plain group's own readings of the
+the body, the loop behind a pipe and a here-doc in the body stay pinned divergences
+for the brace body: bash runs them, fdshell reports an error at rc 1 (#188/#192 for
+the here-doc). A trailing `&` is no longer an error but it does **not** background
+the loop: the group's background flag is not the loop's, so a compound's own `&`
+runs it foreground (owner #352). The plain group's own readings of the
 two pipeline positions are parity now — a group runs as a pipeline stage since #186
 (see "Functions and groups") — so what the brace body keeps from that layer is the
 group **tail**'s refusal of a pipe behind `}` and task #467's stray closer, not a

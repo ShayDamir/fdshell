@@ -1114,9 +1114,12 @@ fn a_conditional_records_one_job_per_iteration() {
 /// The residual divergences of the family, pinned as measured with their owners
 /// (all measured against bash 5.3.9 the same way as the rows above):
 ///
-/// * a **compound** condition runs foreground — `run_parsed` backgrounds only
-///   `Cmd`/`Pipeline`, so `{ … } &` / `for … done &` as a condition records no
-///   job and prints in the parent (owner **#352**);
+/// * a **compound** condition other than a group runs foreground — `run_parsed`
+///   backgrounds `Cmd`/`Pipeline`, a `Group` carrying its closer's flag, and a
+///   loop-control keyword, so `for … done &` as a condition records no job and
+///   prints in the parent (owner **#352**). A **group** condition left this row in
+///   task **#188**: its own `&` sets the group's background flag and the async arm
+///   takes it, so it now matches bash (the row is pinned below);
 /// * a condition whose last part is **short-circuited away** records no job and
 ///   gates on that part's status, where bash backgrounds the whole AND-list
 ///   (owner **#352**);
@@ -1135,7 +1138,6 @@ fn a_conditional_records_one_job_per_iteration() {
 #[test]
 fn a_conditional_family_pins_the_measured_divergences() {
     for shape in [
-        "if { builtin echo g; } & then builtin echo x; fi",
         "if for i in 1; do builtin echo y; done & then builtin echo x; fi",
         "if false && true & then builtin echo x; else builtin echo f; fi",
     ] {
@@ -1158,15 +1160,21 @@ fn a_conditional_family_pins_the_measured_divergences() {
         "",
         "the report fires before the flag's run"
     );
-    // The compound condition prints in the parent, in order, where bash
-    // backgrounds the whole compound (#352): `g` before `x`.
-    let out = run("if { builtin echo g; } & then builtin echo x; fi\nwait");
-    let stdout = str::from_utf8(&out.stdout).unwrap().to_string();
-    assert_eq!(
-        (stdout.find('g'), stdout.find('x')),
-        (Some(0), Some(2)),
-        "stdout={stdout}"
-    );
+    // The group condition is the compound that **did** leave this family (task
+    // #188): its own `&` backgrounds it, so the job is recorded and `$!` reports
+    // it, and the child runs the group body — its output goes to a file the
+    // parent's `wait` closes over, so the pin is deterministic. The relative
+    // **stdout** order of the two echoes races (the child shares the pipe —
+    // `reported_pid`'s own note), so it is not asserted. Measured against bash
+    // 5.3.20 on 2026-12-08: bash records the job too.
+    let (f, _s) = scratch("cond-group");
+    let out = run(&format!(
+        "if {{ builtin echo g >{f}; }} & then builtin echo x; fi\nbuiltin echo pid=$!; wait"
+    ));
+    assert_eq!(rc(&out), 0, "{out:?}");
+    assert!(reported_pid(&out) > 0, "stdout={}", lines(&out).join(" "));
+    assert_eq!(contents(&f), "g\n");
+    contains_all(&out, &["x"]);
     // The `&` on its own line and the `; &` form: accepted here, and the slice
     // ends in the plain `&`, so the job is recorded (#313; bash stops rc 2).
     for shape in [
