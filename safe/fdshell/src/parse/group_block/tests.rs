@@ -1,6 +1,9 @@
 #![allow(clippy::unwrap_used)]
 use crate::parse::Stage;
+use crate::redirect::RedirectSource;
 use alloc::string::ToString;
+use alloc::vec;
+use alloc::vec::Vec;
 use sys::{Origin, Position, ScriptText, ShortCStr};
 
 fn text(b: &[u8]) -> ScriptText {
@@ -30,6 +33,25 @@ fn group_err(b: &[u8]) -> alloc::string::String {
         Ok(_) => panic!("expected a parse error for {b:?}"),
         Err(e) => e.current_context().to_string(),
     }
+}
+
+/// `(fd, claimed bytes)` of each redirect of a parsed group: the here-family bodies
+/// are what the tail's arms claim, so the rows that pin them read the bytes and not
+/// just the count (`parse/group_block/tail/tests.rs::targets` is the tail's twin).
+fn targets(g: &crate::parse::group_block::GroupBlock) -> Vec<(i32, Vec<u8>)> {
+    g.redirects
+        .iter()
+        .map(|r| {
+            let target = match &r.source {
+                RedirectSource::HereDoc { body, .. }
+                | RedirectSource::HereString { word: body, .. } => {
+                    body.as_bytes().unwrap_or(&[]).to_vec()
+                }
+                other => panic!("not a here-family source: {other:?}"),
+            };
+            (r.export_to, target)
+        })
+        .collect()
 }
 
 /// The body is the text of the `compound_list` between the braces: the bracketing
@@ -176,6 +198,7 @@ fn appended_region_travels_with_the_stored_body() {
 /// region the tail is untouched (every pinned tail message byte-ident). The pipe is
 /// not one of the pinned messages any more: task #186 made the group a pipeline
 /// stage, so the text parses as a pipeline and the group's body keeps its region.
+/// The `&` is written **before** the append's newline, so it keeps its message too.
 #[test]
 fn appended_heredoc_structure_is_not_a_tail_word() {
     // The delimiter word and the newlines around the region are cut.
@@ -192,16 +215,26 @@ fn appended_heredoc_structure_is_not_a_tail_word() {
     };
     assert!(matches!(pipe.stages.first(), Some(Stage::Block(_))));
     assert!(matches!(pipe.stages.get(1), Some(Stage::Command(_, _))));
-    // The tail forms that must keep their messages: the `&` is written **before**
-    // the region, and so is a tail `<<` operator.
+    // The tail form that must keep its message: the `&` is written **before** the
+    // append's newline, so it reaches the walk.
     assert_eq!(
         group_err(b"{ cat <<T; } &\nbody\nT"),
         "unexpected character in this context"
     );
-    assert_eq!(
-        group_err(b"{ cat <<T; } <<EOF\nbody\nT\nEOF"),
-        "group: here-doc on a group is not supported"
-    );
+    // Two operators on one physical line, in the global per-line order: the **body**
+    // slice claims the first region (its bytes travel inside the stored body, the
+    // rule task #315 pins), and the tail's arm claims the second — the claim and the
+    // cut stay disjoint, so the delimiter words behind the append never reach the
+    // walk as tail words (task #187 flipped this row from the deleted
+    // `here-doc on a group is not supported` message to the parse it now gives).
+    let g = group(b"{ cat <<T; } <<EOF\nbody\nT\nEOF");
+    assert!(g.body.data.eq_bytes(b"cat <<T\nbody\nT\n"));
+    // The tail's operator is the line's **second** one, so it claims the second
+    // region — the `EOF` line, which is its own delimiter line, so its body is
+    // empty. A claim shifted by one hands the tail `body` and the body's own `cat`
+    // the empty one (the same pair `parse/block_tail/heredoc/tests.rs` pins at the
+    // keyword block).
+    assert_eq!(targets(&g), vec![(0, vec![])]);
     // No region at all: the tail words are the group's own text.
     assert_eq!(
         group_err(b"{ echo a; } b"),

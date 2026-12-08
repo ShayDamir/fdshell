@@ -213,6 +213,19 @@ fn a_multi_line_group_claims_no_bodies() {
     claim(b"{ cat <<EOF\nhi\nEOF\n; }", 22, 22, 0, &[]);
 }
 
+/// An operator written in the group's **tail** (after the `}`) is the group's own
+/// operator, so its line claims its region exactly like a body one and the
+/// append-mode pair is unchanged (task #187: the parse layer reads the claim from
+/// the reconstructed text — `parse/block_tail/heredoc/tests.rs` is the keyword
+/// block's twin of this table). The `;`-terminated twin keeps the trailing
+/// statement's rule intact: the group's resume is its own statement end, and the
+/// region it claimed lands in the floor.
+#[test]
+fn an_operator_in_the_group_tail_claims_its_region() {
+    claim(b"{ cat; } <<T\nbody\nT", 12, 19, 0, &[b"body\nT"]);
+    claim(b"{ cat; } <<T; echo t\nbody\nT", 12, 13, 27, &[b"body\nT"]);
+}
+
 /// The byte just after a group's closing brace is inside the span: a body that
 /// ends with its required `;` (`{ echo a;}`) keeps that `;` in the span, and the
 /// statement-end scan starts *past* the brace, never at the body's `;`.

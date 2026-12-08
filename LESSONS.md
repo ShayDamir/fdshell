@@ -8342,10 +8342,25 @@ region's heredoc structure lands right where the tail analysis looks: a
 **body** region's words are blanked and a **terminator** line's words stay
 (#266's asymmetry), so the delimiter word and the newlines around the region
 are tokens and `tail::redirects` bails `GroupTrailingWord` on them. The cut is
-the newline the append inserts **before** the first claimed region — every
-token at/after it is heredoc structure, and every pinned tail message
-(`GroupHereDocNotSupported`, `UnexpectedPipe`, the `&`, `} > out`) survives
-because its word starts **before** that newline. The `block_body` terminator
+the newline the append inserts **before** the first claimed region that has
+**bytes** — every token at/after it is heredoc structure, and every pinned tail
+message (`GroupTrailingWord`, `UnexpectedPipe`, the `&`, `} > out`) survives
+because its word starts **before** that newline. The bytes test is what keeps an
+**empty** claim uncut: task **#364**'s accept-and-warn rule hands a
+delimiter-less operator the empty claim it covers, so its region appended no
+line, and the tail's own operator word has to stay in the walk to be judged
+(`parse/group_block/tail/tests.rs::an_eof_starved_operator_is_accepted_with_an_empty_body`).
+Since task **#187** the tail is no longer only a *victim* of the append: it takes
+the two here-family arms the keyword block's tail drives — one dispatch order,
+here-doc → here-string → `&>` → path, four readers — and reads its claim from the
+**reconstructed** text the builder is handed, because `cond/part.rs::reconstruct`
+appends the regions the run's operators claimed, so a tail operator's region sits
+in that text exactly like a body one. That is why the cut's `regions` list is the
+whole **text**'s, not the body slice's: the two lists coincide whenever the body
+has the operator, and only the tail's is left when it does not — and a delimiter
+word the group's own text wrote after `}` is a tail word, never heredoc structure
+(the glued `{ echo a; }<<T` counts no operator at all and stays the group's
+trailing-word report, where bash prints `a` at rc 0). The `block_body` terminator
 trim follows the same discriminator: trim only when the mode is **not**
 extension, because in extension mode the slice's **last token** is what makes
 `verbatim` cover the region, and trimming the bracketing `;` truncates the

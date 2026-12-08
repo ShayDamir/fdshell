@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
+use crate::parse::cond_bodies::claimed_regions;
 use crate::parse::group_block::split_close;
 use crate::parse::semi::closing_keyword_index;
 use crate::parse::token::tokenize_statement;
@@ -8,6 +9,7 @@ use alloc::format;
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
+use sys::{Origin, Position, ScriptText, ShortCStr};
 
 /// The group's tail tokens: everything the closing brace leaves behind, with the
 /// glued form split off the brace (`split_close`, the closer's own rule).
@@ -17,9 +19,26 @@ fn tail_of(b: &[u8]) -> Vec<Token> {
     split_close(&tokens, close)
 }
 
-/// The tail rule on a whole group line: the tail of `b` through [`redirects`].
+fn st(b: &[u8]) -> ScriptText {
+    ScriptText::new(
+        ShortCStr::from_vec(b.to_vec()).unwrap(),
+        Position::new(1, 1),
+        Origin::Shell,
+    )
+}
+
+/// The tail rule on a whole group line: the tail of `b` through [`redirects`], on
+/// the text as the builder is handed it (`block_tail/heredoc/tests.rs::st` — the
+/// here-doc rows need a `ScriptText`, since the claim is read from the text). A
+/// row whose line carries a **region** is run through the builder's cut
+/// ([`command_tail`] on the text's own regions, append mode — every row here is a
+/// single-line group, so the mode is append; the extension arm is the builder's
+/// own and is pinned in `parse/group_block/tests.rs`).
 fn run(b: &[u8]) -> Result<Vec<RedirectDef>, Report<ParseError>> {
-    redirects(&tail_of(b), b)
+    let text = st(b);
+    let tokens = tokenize_statement(b).unwrap();
+    let regions = claimed_regions(&text, &tokens);
+    redirects(&command_tail(&tail_of(b), &regions, true), &text)
 }
 
 fn tail_redirects(b: &[u8]) -> Vec<RedirectDef> {
@@ -32,6 +51,43 @@ fn tail_err(b: &[u8]) -> alloc::string::String {
         Ok(_) => panic!("expected a parse error for {b:?}"),
         Err(e) => e.current_context().to_string(),
     }
+}
+
+/// `(fd, claimed bytes)` of each here-family def: the body bytes for a here-doc,
+/// the word for a here-string. The claim is what the two arms are for, so every
+/// row reads it and not just the operator's shape — [`shape`] collapses every
+/// here-doc to `b"heredoc"`, so it cannot pin a claim (the
+/// `block_tail/heredoc/tests.rs::targets` twin at the group's granularity).
+fn targets(b: &[u8]) -> Vec<(i32, Vec<u8>)> {
+    run(b)
+        .unwrap()
+        .iter()
+        .map(|d| (d.export_to, target(&d.source)))
+        .collect()
+}
+
+fn target(source: &RedirectSource) -> Vec<u8> {
+    match source {
+        RedirectSource::HereDoc { body, .. } | RedirectSource::HereString { word: body, .. } => {
+            body.as_bytes().unwrap_or(&[]).to_vec()
+        }
+        other => panic!("not a here-doc/here-string source: {other:?}"),
+    }
+}
+
+/// Whether the body's `$`/backtick expansion runs — the delimiter's quoting decides
+/// it, so the flag is the half of the def the claimed bytes cannot show.
+fn expands(b: &[u8]) -> Vec<bool> {
+    run(b)
+        .unwrap()
+        .iter()
+        .map(|d| match &d.source {
+            RedirectSource::HereDoc { expand: true, .. } => true,
+            RedirectSource::HereDoc { .. } => false,
+            RedirectSource::HereString { .. } => true,
+            other => panic!("not a here-doc/here-string source: {other:?}"),
+        })
+        .collect()
 }
 
 /// `(fd, direction, target)` of each redirect, ignoring the tokenizer's quote
@@ -135,12 +191,16 @@ fn glued_redirect_after_brace_is_a_redirect() {
     );
 }
 
-/// A trailing word, a pipe, a background `&`, and a here-doc / here-string
-/// operator after `}` are the pinned parse errors — the **builder's** answers. Task
+/// A trailing word, a pipe and a background `&` after `}` are the pinned parse
+/// errors — the **builder's** answers. Task
 /// #186 moved only the parse entry: a top-level group with the tokenizer's pipe behind
 /// its closer yields to the pipeline arm (`tests/group.rs::the_group_runs_as_a_pipeline_stage`),
 /// so the builder is reached for such text only through a definer body or an
-/// arithmetic-`for` body, and both keep these rows.
+/// arithmetic-`for` body, and both keep these rows. The here-doc and here-string
+/// operators left this list for task #187 (they are the tail's arms now; their
+/// matrix is below), and a **glued** `<<` stays word data — the byte scan counts no
+/// operator inside a word, so the group's own word report answers it (bash prints
+/// the body, rc 0).
 #[test]
 fn trailing_operators_and_words_are_pinned_errors() {
     assert_eq!(
@@ -156,18 +216,15 @@ fn trailing_operators_and_words_are_pinned_errors() {
         tail_err(b"{ echo a; } &"),
         "unexpected character in this context"
     );
-    assert_eq!(
-        tail_err(b"{ echo a; } <<EOF"),
-        "group: here-doc on a group is not supported"
-    );
-    assert_eq!(
-        tail_err(b"{ echo a; } <<<x"),
-        "group: here-doc on a group is not supported"
-    );
-    // The glued `}|` token splits at the brace, so the pipe is the group's
-    // trailing operator: the pipeline form is the pinned unsupported error — the
-    // builder's; the parse entry reads the same text as a pipeline (task #186).
     assert_eq!(tail_err(b"{ echo a; }|cat"), "unexpected pipe");
+    // The glued closer: the splitter hands the walk a `<<T` word, but the byte scan
+    // counts no operator on the line (a `}` is no word break), so the arm declines
+    // and the word reports — the pinned house rule a `<<` glued inside a word is
+    // word data, and bash's rc-0 body is the glued family's divergence.
+    assert_eq!(
+        tail_err(b"{ echo a; }<<T\nbody\nT"),
+        "group: unexpected word after '}'"
+    );
 }
 
 /// A redirect operator with no target after `}` propagates the redirect parse
@@ -292,4 +349,102 @@ fn the_family_at_the_closer_names_its_extra_to() {
     assert_eq!(tail_err(b"{ echo a; } &>|f"), "invalid redirect syntax");
     assert_eq!(tail_err(b"{ echo a; } &>"), "invalid redirect syntax");
     assert_eq!(tail_err(b"{ echo a; } &>>"), "invalid redirect syntax");
+}
+
+// ── The here-family arms at the group's closer (task #187) ──────────────────
+//
+// One row per arm spelling, each asserting the arm's own answer — the table
+// `parse/block_tail/heredoc/tests.rs` is for the keyword block, at the group's
+// granularity. The arm claims the region of **its own** operator from the text the
+// builder is handed (the window/rank pair of `parse/cond_bodies`, LESSONS "A heredoc
+// body is a property of the logical line, not of a contiguous span"), so every row
+// reads the claimed bytes: `shape()` cannot see them.
+
+/// Each here-doc spelling claims its own region: the bare `<< word` form consumes
+/// the delimiter token, the attached ones do not, and the io-number prefix lands the
+/// def on that descriptor.
+#[test]
+fn each_heredoc_spelling_claims_its_own_region() {
+    for (line, fd, body) in [
+        (b"{ cat; } <<T\nbody\nT".as_slice(), 0, b"body\n".to_vec()),
+        (b"{ cat; } << T\nbody\nT".as_slice(), 0, b"body\n".to_vec()),
+        (
+            b"{ cat; } <<-T\n\tbody\n\tT".as_slice(),
+            0,
+            b"body\n".to_vec(),
+        ),
+        (b"{ cat; } 3<<T\nbody\nT".as_slice(), 3, b"body\n".to_vec()),
+    ] {
+        assert_eq!(targets(line), vec![(fd, body)], "{line:?}");
+    }
+}
+
+/// The here-string arm: its word sits on the group's own line, so no body region is
+/// involved — the attached form keeps its word, the bare form takes the next token,
+/// and the io-number prefix lands the def on that descriptor.
+#[test]
+fn the_here_string_arm_takes_its_word_off_the_line() {
+    for (line, fd) in [
+        (b"{ cat; } <<<hi".as_slice(), 0),
+        (b"{ cat; } <<< hi".as_slice(), 0),
+        (b"{ cat; } 0<<<hi".as_slice(), 0),
+        (b"{ cat; } 3<<<hi".as_slice(), 3),
+    ] {
+        assert_eq!(targets(line), vec![(fd, b"hi".to_vec())], "{line:?}");
+    }
+}
+
+/// The delimiter's quoting decides whether expansion runs in the body: the same rule
+/// the simple-command level has, reached through the shared `body_for`.
+#[test]
+fn the_delimiter_quote_flag_decides_expansion() {
+    assert_eq!(expands(b"{ cat; } <<T\n$(echo x)\nT"), vec![true]);
+    assert_eq!(expands(b"{ cat; } <<'T'\n$(echo x)\nT"), vec![false]);
+    assert_eq!(
+        targets(b"{ cat; } <<'T'\n$(echo x)\nT"),
+        vec![(0, b"$(echo x)\n".to_vec())]
+    );
+}
+
+/// A body-position operator written **before** the closer's one on the same physical
+/// line owns the first region of the line's stream; the closer's operator claims the
+/// second, in global per-line operator order. A claim shifted by one hands the
+/// closer `bodyA` and prints the wrong body.
+#[test]
+fn a_body_position_operator_before_the_closer_keeps_the_global_order() {
+    assert_eq!(
+        targets(b"{ cat <<A; } <<T\nbodyA\nA\nbodyT\nT"),
+        vec![(0, b"bodyT\n".to_vec())]
+    );
+}
+
+/// Task #364's rule at this granularity: the delimiter line never arrived, so the
+/// operator claims what the stream left — nothing — and the parse accepts it (the
+/// end-of-file warning is printed, never returned).
+#[test]
+fn an_eof_starved_operator_is_accepted_with_an_empty_body() {
+    assert_eq!(targets(b"{ cat; } <<T"), vec![(0, vec![])]);
+    assert_eq!(targets(b"{ cat; } << T"), vec![(0, vec![])]);
+}
+
+/// A word behind a tail operator is the group's own report (bash rc 2, the
+/// rc-1-vs-2 family): the arms take their operators, the walk keeps its refusals.
+#[test]
+fn a_word_behind_the_operator_is_the_groups_report() {
+    assert_eq!(
+        tail_err(b"{ cat; } <<T x"),
+        "group: unexpected word after '}'"
+    );
+    assert_eq!(
+        tail_err(b"{ cat; } <<<x y"),
+        "group: unexpected word after '}'"
+    );
+}
+
+/// The parse layer owns an operator whose delimiter word never arrived: the house
+/// redirect syntax error (bash rc 2), the one `def_at` gives at every granularity.
+#[test]
+fn an_operator_with_no_delimiter_word_is_the_redirect_error() {
+    assert_eq!(tail_err(b"{ cat; } <<"), "invalid redirect syntax");
+    assert_eq!(tail_err(b"{ cat; } 3<<"), "invalid redirect syntax");
 }

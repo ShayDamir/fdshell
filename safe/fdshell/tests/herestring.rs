@@ -489,23 +489,23 @@ fn prefixed_here_string_operator_tail_and_empty_word() {
     assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
 }
 
-/// Divergences pinned as measured, each owned by the task named in its
-/// comment: a redirect after a group's `}` is not attached to the group
-/// (#187/#191). The first row's `&` half closed with task #326 (the plain-`&`
-/// async operator): `cat 3<<<x &` is now a background job, bash-parity
-/// (measured: empty — the herestring feeds descriptor 3, closed in bash's `-c`
-/// too, and the child's write error dies in the discarded child), rc 0.
-/// Task #323 fixed the third row of this test (the guard read the operand's
-/// *word text*, so a quoted `<x` was a syntax error); it is now a bash-parity
-/// row pinned in `prefixed_here_string_quoted_operator_word_is_a_word`.
+/// The rows this test used to pin as **measured divergences**, each now at bash's value:
+/// the plain-`&` async operator closed with task #326 (`cat 3<<<x &` is a background job —
+/// the here-string feeds descriptor 3, closed in bash's `-c` too, and the child's write
+/// error dies in the discarded child), and a redirect written **after a group's `}`**,
+/// attached to the group since task **#187** (`{ cat; } 3<<<x` runs the group, whose `cat`
+/// reads the harness's empty stdin, so both shells print nothing at rc 0 — the row is
+/// harness-sensitive *by* stdin, so no fd-3 openness assertion rides on it). Task #323
+/// fixed the third row of this test (the guard read the operand's *word text*, so a quoted
+/// `<x` was a syntax error); it is now a bash-parity row pinned in
+/// `prefixed_here_string_quoted_operator_word_is_a_word`.
 #[test]
-fn prefixed_here_string_measured_divergences_name_their_owner() {
+fn prefixed_here_string_rows_that_are_parity_now() {
     let (out, _err, code) = run("cat 3<<<x &");
     assert_eq!((out.as_str(), code), ("", 0));
 
-    let (out, err, code) = run("{ cat; } 3<<<x");
-    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
-    assert!(err.contains("group: unexpected word after '}'"), "{err}");
+    let (out, _err, code) = run("{ cat; } 3<<<x");
+    assert_eq!((out.as_str(), code), ("", 0), "bash agrees");
 }
 
 /// Task #323: the bare form's operand guard is mask-gated, so a *quoted*

@@ -269,6 +269,15 @@ The keyword side of a word start is a boundary check, not a
 word split, so nothing is split off; the *operand* side keeps the no-split rule,
 so `done>f>g` opens the single file `f>g` where bash opens `f` and then `g`.
 
+A group's `}` keeps the no-split rule on **both** sides, so a closer glued to the
+operator still counts no operator and the group's tail reports its trailing word
+(`{ echo a; }<<T`, rc 1; bash prints `a` at rc 0). A **spaced** operator after `}`
+is the group's own redirect, at parity since task **#187** gave the group's tail the
+two here-family arms the keyword blocks already had: `{ cat; } <<T` + body + `T` and
+`{ cat; } <<<hi` run the group, the body the operator claimed is its stdin, and the
+scope is undone at the group's end (pinned in
+`tests/group.rs::a_here_doc_or_here_string_after_the_group_closer_runs_the_group`).
+
 A **closing keyword closes its own kind of block** (task #309): `fi` an `if`,
 `done` a `while`/`until`/`for`, `esac` a `case`, `}` a group. POSIX #2.9.1's
 grammar keeps those words reserved, so a `fi` written inside a `while` body is a
@@ -526,8 +535,6 @@ The `<<<` form's remaining differences from bash:
 - An expansion failure in the word is an error (`cat 3<<<$99999999999999999999`
   reports `index or value too large`); bash expands it to the empty word and
   prints a newline.
-- A redirect written after a group's `}` is not attached to the group
-  (`{ cat; } 3<<<x` is a parse error); owning tasks: #187/#191.
 
 ## A `/dev/fd/N` target is opened, not duplicated
 

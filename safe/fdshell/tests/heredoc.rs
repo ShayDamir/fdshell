@@ -2753,10 +2753,11 @@ fn group_body_heredoc_behind_a_statement_keeps_the_trailing_statement() {
 
 /// Measured divergences of the group-body shape that stay with their owners:
 ///
-/// * the **tail** `{ …; } <<EOF` (the group's own here-doc): bash feeds the body
-///   to the group, fdshell keeps its `here-doc on a group is not supported`
-///   message (tasks **#187**/**#191**). The claim never reaches the tail: the tail
-///   operator's region is not part of the group's body text.
+/// * the **tail** `{ …; } <<EOF` is parity now (task **#187**): the tail's here-doc arm
+///   takes the operator, and its line's claim reaches it through the reconstructed text,
+///   so `{ cat <<T; } <<EOF` prints the body its **inner** operator claimed (`body` for
+///   `T`) at rc 0, as bash does; the global per-line order is what makes the two claims
+///   provably distinct. The matrix is `tests/group.rs`.
 /// * the **EOF-starved** stream is parity now (task **#364**): the delimiter
 ///   line never arrives, the claim covers the body, and both shells print it at
 ///   rc 0 with the end-of-file warning (fdshell's wording).
@@ -2803,11 +2804,12 @@ fn group_body_heredoc_divergences_keep_their_owners() {
     // at rc 0 (measured 2026-12-08).
     let (out, _err, code) = run("{ cat <<T; } | cat\nbody\nT");
     assert_eq!((out.as_str(), code), ("body\n", 0), "bash agrees");
+    // The tail shape is parity since task #187: bash prints `body` at rc 0 (measured
+    // 2026-12-08) — the body its inner `<<T` claimed, because the tail's own operator
+    // takes the line's **second** region.
+    let (out, _err, code) = run("{ cat <<T; } <<EOF\nbody\nT\nEOF");
+    assert_eq!((out.as_str(), code), ("body\n", 0), "bash agrees");
     for (script, want) in [
-        (
-            "{ cat <<T; } <<EOF\nbody\nT\nEOF",
-            "here-doc on a group is not supported",
-        ),
         (
             "{ echo a\ncat <<T;\n}\nbody\nT",
             "group is missing a closing brace",

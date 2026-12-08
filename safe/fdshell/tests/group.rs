@@ -391,21 +391,96 @@ fn a_quoted_pipe_after_brace_is_a_trailing_word() {
     assert!(err.contains("group: unexpected word after '}'"), "{err}");
 }
 
-/// A background group (`{ …; } &`) and a here-doc on a group are unsupported;
-/// each pinned parse error names what is missing.
+/// A background group (`{ …; } &`) stays unsupported; the here-doc half of this
+/// pinned pair became parity in task **#187** and lives in
+/// `a_here_doc_or_here_string_after_the_group_closer_runs_the_group`. The `&` is
+/// the bare background operator (task #188's owner), not a redirect.
 #[test]
-fn background_and_here_doc_on_group_are_parse_errors() {
+fn the_bare_ampersand_on_the_group_closer_stays_a_parse_error() {
     let (out, err, rc) = run("{ echo a; } &");
     assert_eq!((out.as_str(), rc), ("", 1));
     assert!(
         err.contains("unexpected character in this context"),
         "{err}"
     );
-    let (out, err, rc) = run("{ echo a; } <<EOF");
-    assert_eq!((out.as_str(), rc), ("", 1));
-    assert!(
-        err.contains("here-doc on a group is not supported"),
-        "{err}"
+}
+
+/// A here-doc or here-string written **after** the group's closing brace belongs to
+/// the whole group (task **#187**): the tail's arms are the shared ones —
+/// `block_tail::heredoc::def_at` and `here_string::parse_here_string` — reading the
+/// claim from the text the scan layer reconstructs (`cmd + "\n" + bodies`), exactly as
+/// the keyword block's tail does (tasks #408/#409). Every value below is bash 5.3.20's
+/// own output for the same script, measured 2026-12-08; rows that are **not** parity
+/// name their owner. Rows that read the shell's inherited stdin, or assert an fd's
+/// openness, stay out of this file — they are harness-sensitive (the mutation sweep is
+/// where their determinism gets tested), so the io-number spellings live in the unit
+/// arm matrix `parse/group_block/tail/tests.rs`.
+#[test]
+fn a_here_doc_or_here_string_after_the_group_closer_runs_the_group() {
+    for (script, want) in [
+        ("{ cat; } <<T\nbody\nT", "body\n"),
+        ("{ cat; } << T\nbody\nT", "body\n"),
+        ("{ cat; } <<-T\n\tbody\n\tT", "body\n"),
+        ("{ cat; } <<<hi", "hi\n"),
+        (r#"{ cat; } <<<"hi""#, "hi\n"),
+        ("{ cat; } 0<<<hi", "hi\n"),
+        ("{ cat; } <<T; echo tail\nbody\nT", "body\ntail\n"),
+        ("{ cat; } <<T; cat <<U\nbT\nT\nbU\nU", "bT\nbU\n"),
+        ("{ cat; } <<T; { cat; } <<U\nbT\nT\nbU\nU", "bT\nbU\n"),
+        ("{ cat <<T; } <<EOF\nbT\nT\nbEOF\nEOF", "bT\n"),
+        ("{ cat; } <<T\n}\nT", "}\n"),
+        ("for x in a; do { cat; } <<T; done\nbody\nT", "body\n"),
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!(
+            (out.as_str(), rc),
+            (want, 0),
+            "script={script:?} stderr={err}"
+        );
+    }
+
+    // Source order of the two redirects is observable either way: the file gets the
+    // body, and the group's own stdout is the redirect's.
+    for script in ["{ cat; } <<T > {f}\nbody\nT", "{ cat; } > {f} <<T\nbody\nT"] {
+        let (f, _scratch) = temp_path("tail_body");
+        let (out, err, rc) = run(&script.replace("{f}", &f));
+        assert_eq!(
+            (out.as_str(), rc),
+            ("", 0),
+            "script={script:?} stderr={err}"
+        );
+        assert_eq!(body(&f), "body\n", "{script}");
+    }
+
+    // A `<<` glued inside the closer's word opens no word, so the byte scan counts no
+    // operator and the tail's **word** arm reports — the row the unit pin
+    // `parse/group_block/tail/tests.rs` keeps. bash 5.3.20 prints `a` at rc 0 (the
+    // keyword block's glued twin is `tests/block_redirect.rs`).
+    let (out, err, rc) = run("{ echo a; }<<T\nbody\nT");
+    assert_eq!((out.as_str(), rc), ("", 1), "bash: `a` at rc 0");
+    assert!(err.contains("group: unexpected word after '}'"), "{err}");
+
+    // The rc-1-vs-2 family (the house parse-error convention), the unit rows'
+    // integration twins: a word behind the tail operator, then an operator with no
+    // delimiter word. bash stops on the whole construct at rc 2.
+    let (out, err, rc) = run("{ cat; } <<T x\nbody\nT");
+    assert_eq!((out.as_str(), rc), ("", 1), "bash: rc 2");
+    assert!(err.contains("group: unexpected word after '}'"), "{err}");
+    let (out, err, rc) = run("{ cat; } <<");
+    assert_eq!((out.as_str(), rc), ("", 1), "bash: rc 2");
+    assert!(err.contains("invalid redirect syntax"), "{err}");
+
+    // Task #364's rule at this granularity, accepted: an operator whose delimiter line
+    // never arrived is accepted with the empty claim it covers, at rc 0 — but fdshell
+    // warns **twice** where bash warns once, the warning-**count** family #364 owns (the
+    // keyword-block twin `while :; do cat; break; done <<T` warns twice for the same
+    // reason).
+    let (out, err, rc) = run("{ cat; } <<T");
+    assert_eq!((out.as_str(), rc), ("", 0), "bash agrees: stdout and rc");
+    assert_eq!(
+        err.matches("here-doc delimited by end-of-file").count(),
+        2,
+        "bash warns once: stderr={err}"
     );
 }
 
@@ -416,7 +491,7 @@ fn background_and_here_doc_on_group_are_parse_errors() {
 /// prints). Every value below is bash 5.3.9's own output for the same script,
 /// measured 2026-11-03 on this build; the rows that are **not** parity name their
 /// owner. The bare `&`/`&&` and the `<<EOF` bails stay their owners' (#188/#192 —
-/// `background_and_here_doc_on_group_are_parse_errors` and
+/// `the_bare_ampersand_on_the_group_closer_stays_a_parse_error` and
 /// `ampersand_does_not_loosen_the_group_closer_rule`); the unit rows naming
 /// `extra_to` are `parse/group_block/tail/tests.rs`.
 #[test]
