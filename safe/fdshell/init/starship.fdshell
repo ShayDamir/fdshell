@@ -15,12 +15,11 @@
 if hash starship >/dev/null 2>&1; then
     export STARSHIP_SHELL=fdshell
 
-    # Only when unset, so nested shells keep sharing one session key. Assigned
-    # first, then exported: an `export NAME="$( … )"` declaration stores the
-    # substitution literally here, while a plain assignment runs it.
+    # Only when unset, so nested shells keep sharing one session key. The
+    # declaration expands: an `export NAME="$( … )"` runs the substitution and
+    # stores its output, as bash does (task #667).
     if [ -z "${STARSHIP_SESSION_KEY:-}" ]; then
-        STARSHIP_SESSION_KEY="$(starship session)"
-        export STARSHIP_SESSION_KEY
+        export STARSHIP_SESSION_KEY="$(starship session)"
     fi
 
     starship_precmd() {

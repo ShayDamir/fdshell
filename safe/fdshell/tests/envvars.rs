@@ -926,3 +926,90 @@ fn a_rejected_export_name_prints_bashs_line_and_moves_the_status() {
     let (out, err, code) = run(&dir, &[], "export PIPESTATUS; echo rc=$?");
     assert_eq!((out.as_str(), code), ("rc=0\n", 0), "{err}");
 }
+
+/// The **declaration** form of `export` expands the value the way a plain
+/// assignment does (task #667): `export x="$(echo OUT)"` stores `OUT`, quoted and
+/// unquoted alike, and so does every other substitution arm — parameter
+/// expansion, an unset name, the tilde (per the value's own mask), a quoted value
+/// kept whole, and a quoted escape pair keeping its backslash (task #217). The
+/// **name** stays as written: `export x-y=$(echo OUT)` prints bash's line naming
+/// the *expanded* word and answers 1 (measured bash 5.3.20, 2026-12-09), while
+/// `export "$n"` still names `$n` (#166's record, pinned above). The expanded
+/// value reaches a child, the expansion runs inside a function, and `explain`
+/// reports the value's own source — "from command output", exactly the trace a
+/// plain assignment gives it. The rc rows are the pin `tests/cmd_subst.rs` keeps:
+/// `export x=$(false); echo rc=$?` stays 0 because the builtin's status wins.
+#[test]
+fn an_export_declaration_expands_its_value_like_an_assignment() {
+    let dir = scratch("decl");
+
+    for (script, wanted) in [
+        ("export x=\"$(echo OUT)\"; echo \"[$x]\"", "[OUT]\n"),
+        ("export x=$(echo OUT); echo \"[$x]\"", "[OUT]\n"),
+        ("v=hi; export x=$v; echo \"[$x]\"", "[hi]\n"),
+        ("export x=\"a b\"; echo \"[$x]\"", "[a b]\n"),
+        ("export x=$(echo a b); echo \"[$x]\"", "[a b]\n"),
+        ("export x=\"a\\bc\"; echo \"[$x]\"", "[a\\bc]\n"),
+        ("export x=$UNSETV; echo \"[$x]\"", "[]\n"),
+        (
+            "f(){ export x=\"$(echo IN)\"; }; f; echo \"[$x]\"",
+            "[IN]\n",
+        ),
+    ] {
+        let (out, err, code) = run(&dir, &[], script);
+        assert_eq!(
+            (out.as_str(), code),
+            (wanted, 0),
+            "{script:?}: stderr={err:?}"
+        );
+        assert_eq!(err, "", "{script:?}: bash is silent");
+    }
+
+    // The value the child receives is the substitution's output, not the call.
+    let (out, err, code) = run(&dir, &[], "export x=$(echo OUT); env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "x").as_deref(),
+        Some("x=OUT"),
+        "the expanded value reaches a child"
+    );
+
+    // The trace travels with the value: `explain` names its source, exactly as a
+    // plain assignment's does.
+    let (out, err, code) = run(&dir, &[], "export x=$(echo OUT); explain x");
+    assert_eq!(code, 0, "stderr={err:?}");
+    let (plain, _, _) = run(&dir, &[], "x=$(echo OUT); explain x");
+    assert_eq!(
+        out, plain,
+        "the declaration's trace is a plain assignment's"
+    );
+    assert!(
+        out.contains("from command output"),
+        "the value's own source, not the statement's: {out:?} ({err:?})"
+    );
+
+    // The tilde arm fires per the value's own mask; a quoted `~` is data.
+    let home = printed(&dir);
+    let rows = [("HOME", home.as_str())];
+    let (out, err, code) = run(&dir, &rows, "export x=~; echo \"[$x]\"");
+    let wanted = format!("[{home}]\n");
+    assert_eq!(
+        (out.as_str(), code),
+        (wanted.as_str(), 0),
+        "bash: same: stderr={err:?}"
+    );
+    let (out, err, code) = run(&dir, &rows, "export x=\"~\"; echo \"[$x]\"");
+    assert_eq!(
+        (out.as_str(), code),
+        ("[~]\n", 0),
+        "bash: same: stderr={err:?}"
+    );
+
+    // A rejected name is judged on its raw name and named with the expanded value.
+    let (out, err, code) = run(&dir, &[], "export x-y=$(echo OUT); echo rc=$? after");
+    assert_eq!(
+        err, "sh: export: `x-y=OUT': not a valid identifier\n",
+        "bash names the expanded word"
+    );
+    assert_eq!((out.as_str(), code), ("rc=1 after\n", 0), "bash: same");
+}

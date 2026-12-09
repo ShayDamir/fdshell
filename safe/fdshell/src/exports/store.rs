@@ -8,8 +8,7 @@ use crate::error::exports::ExportError;
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt};
 
-use sys::ShortCStr;
-use sys::{ImportedStr, Origin, ScriptText, Trace};
+use sys::{ImportedStr, Origin, ShortCStr, Trace};
 
 impl ShellState {
     pub(super) fn list_exports(&self) -> Result<(), Report<ExportError>> {
@@ -21,17 +20,12 @@ impl ShellState {
         Ok(())
     }
 
-    pub(super) fn set_export(
-        &mut self,
-        name: ShortCStr,
-        value: ShortCStr,
-        text: &ScriptText,
-    ) -> Result<(), Report<ExportError>> {
-        let trace = Trace::at(text.start, text.origin.clone());
-        let v = ImportedStr::new(value, trace);
-        self.exports.insert(name.clone(), v.clone());
-        self.set_var(name, v);
-        Ok(())
+    /// Store one accepted `NAME=value` operand: the traced value the intercept's
+    /// substitution pass built (task #667), written whole to the export table and
+    /// to the shell's strings. Infallible — both writes are table inserts.
+    pub(super) fn set_export(&mut self, name: ShortCStr, value: ImportedStr) {
+        self.exports.insert(name.clone(), value.clone());
+        self.set_var(name, value);
     }
 
     /// Mark a bare `export NAME`: keep the existing traced value if the name is

@@ -1,7 +1,8 @@
 // mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -C --test -C envvars -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus) | binary(envvars)'
 
 //! `export`: the operand rule, and the store the accepted operands write
-//! ([`store`]).
+//! ([`store`]). The value the operands carry arrives already expanded by the
+//! intercept's substitution pass; the **name** is judged as written.
 
 mod store;
 
@@ -9,10 +10,9 @@ use crate::error::exports::ExportError;
 use crate::ident;
 use crate::state::ShellState;
 use crate::state::shell_arrays::pipestatus;
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 
-use sys::ScriptText;
-use sys::ShortCStr;
+use sys::{ImportedStr, ShortCStr};
 
 /// Handle one `export` call. With no operands it lists; otherwise it applies each
 /// operand in order and answers **"a name was rejected"**, which is what the call's
@@ -20,8 +20,7 @@ use sys::ShortCStr;
 /// valid operands, and answers 1 for the call while the script keeps running
 /// (measured `export x-y a-b`, `zz=1; export zz x-y`, `zz=1; export x-y zz`).
 pub fn handle_export(
-    args: &[ShortCStr],
-    text: &ScriptText,
+    args: &[(ShortCStr, Option<ImportedStr>)],
     state: &mut ShellState,
 ) -> Result<bool, Report<ExportError>> {
     if args.is_empty() {
@@ -29,52 +28,49 @@ pub fn handle_export(
         return Ok(false);
     }
     let mut rejected = false;
-    for arg in args {
-        rejected |= apply_operand(arg, text, state)?;
+    for (name, value) in args {
+        rejected |= apply_operand(name, value.as_ref(), state);
     }
     Ok(rejected)
 }
 
-/// One operand. The identifier rule runs on the operand **as expanded** —
-/// `export "v"` is fine, `export "$n"` with `n=x-y` is the error — and it judges
-/// the **name** part of a `NAME=value` word while the message names the **whole**
-/// word (measured `export x-y=1`). The answer is "this operand was rejected", so
-/// the write is skipped and the call's status moves; every other operand still
-/// gets its write, in order.
-fn apply_operand(
-    arg: &ShortCStr,
-    text: &ScriptText,
-    state: &mut ShellState,
-) -> Result<bool, Report<ExportError>> {
-    let assignment = arg.split_once_byte(b'=');
-    let name = assignment
-        .as_ref()
-        .map(|(name, _)| name.clone())
-        .unwrap_or_else(|| arg.clone());
+/// One operand. The identifier rule runs on the name **as written** —
+/// `export "v"` is fine, `export "$n"` with `n=x-y` is the error (task #166's
+/// record) — while the message names the **whole** word with its **expanded**
+/// value (measured `export x-y=$(echo OUT)` → bash names `x-y=OUT`). The answer
+/// is "this operand was rejected", so the write is skipped and the call's status
+/// moves; every other operand still gets its write, in order.
+fn apply_operand(name: &ShortCStr, value: Option<&ImportedStr>, state: &mut ShellState) -> bool {
     // bash's `export PIPESTATUS` reports nothing and puts no row in a child
     // environment, and so does the assignment form (measured, task #652): the
     // name is answered by the store, and the store keeps nothing for it.
-    if pipestatus::claims(&name) {
-        return Ok(false);
+    if pipestatus::claims(name) {
+        return false;
     }
     let bytes = name.as_bytes().unwrap_or(&[]);
     if !exempt(bytes) && !ident::is_valid_identifier(bytes) {
         ident::print(&ident::diagnostic(
             &state.program_name.value,
             c"export",
-            arg,
+            &named(name, value),
         ));
-        return Ok(true);
+        return true;
     }
-    match assignment {
-        Some((name, value)) => {
-            state
-                .set_export(name, value, text)
-                .change_context(ExportError::NulByte)?;
-        }
-        None => state.mark_exported(arg),
+    match value {
+        Some(v) => state.set_export(name.clone(), v.clone()),
+        None => state.mark_exported(name),
     }
-    Ok(false)
+    false
+}
+
+/// The whole word the diagnostic names: the name and the value it would have
+/// stored. A bare operand is the name alone.
+fn named(name: &ShortCStr, value: Option<&ImportedStr>) -> ShortCStr {
+    let eq: ShortCStr = c"=".into();
+    match value {
+        Some(v) => ShortCStr::concat(&[name, &eq, &v.value]),
+        None => name.clone(),
+    }
 }
 
 /// The operands the name rule leaves alone: fdshell's option words (no option

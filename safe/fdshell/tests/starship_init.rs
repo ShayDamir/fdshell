@@ -14,12 +14,13 @@
 //! the divergence table are #638's; and `PWD`/`SHLVL`/`TERM`/`HOME`/`STARSHIP_*`
 //! behaviour belongs to #656, so it is only *set* here, never pinned.
 //!
-//! Two grammar facts the pins rest on, both measured on this box against bash 5.3.9
-//! (2026-11-28): `$?` and `${PIPESTATUS[*]}` on a function's **first line** are the
-//! caller's values — which is why the hook saves them first — and an `export
-//! NAME="$( … )"` declaration stores the substitution **literally**, where a plain
-//! assignment runs it (bash runs it in both). The script therefore assigns the session
-//! key and exports the name in two statements; the row below is the reproduction.
+//! Two grammar facts the pins rest on, both measured on this box against bash
+//! 5.3.20 (2026-12-09): `$?` and `${PIPESTATUS[*]}` on a function's **first line**
+//! are the caller's values — which is why the hook saves them first — and an
+//! `export NAME="$( … )"` declaration runs the substitution and stores its output,
+//! exactly like a plain assignment (task #667 fixed that; bash does both). The
+//! script therefore uses the upstream one-statement shape, and the row below is
+//! the proof that the declaration's value reaches the child.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -174,8 +175,10 @@ fn the_guard_leaves_the_shell_alone_without_starship() {
 }
 
 /// The session key is the documented source's output — the stub's — so the export path
-/// and the source are both proven by the child's row. It also pins the two-statement
-/// shape: an `export NAME="$( … )"` declaration would ship the literal text here.
+/// and the source are both proven by the child's row. It also pins the script's
+/// one-statement shape: the key arrives through `export NAME="$(starship session)"`,
+/// which runs the substitution and stores its output (task #667), so the declaration
+/// is the load-bearing surface here, not a workaround around it.
 #[test]
 fn the_session_key_comes_from_starship_session() {
     let dir = scratch("session", true);
