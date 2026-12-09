@@ -7,6 +7,8 @@
 //! measures no alias arm there) and without the fd-variable arm (a variable
 //! is not a command). One implementation, no second scanner.
 
+mod types;
+
 use crate::child::dispatch;
 use crate::exec::resolve_path_str;
 use crate::state::ShellState;
@@ -15,28 +17,7 @@ use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
-/// One arm of the chain; the caller passes the set it owns, in its order.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Arm {
-    Alias,
-    Function,
-    Keyword,
-    Dispatch,
-    FdVariable,
-    Path,
-}
-
-/// The class the chain answers; the payloads serve the full-set renderer
-/// (`type`), the subset renderer needs only the class and the `PATH` path.
-#[derive(Debug)]
-pub(crate) enum Answer {
-    Alias(ShortCStr),
-    Function,
-    Keyword,
-    Builtin,
-    FdVariable,
-    Path(ShortCStr),
-}
+pub(crate) use types::{Answer, Arm};
 
 /// The keyword arm's set — the words answered as shell keywords (bash's list).
 const KEYWORDS: &[&[u8]] = &[
