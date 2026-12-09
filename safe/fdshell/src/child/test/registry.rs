@@ -65,6 +65,7 @@ pub(super) static UNARY: &[UnaryRow] = &[
     unary_row(b"-k", filetest::stat_row),
     unary_row(b"-O", filetest::stat_row),
     unary_row(b"-G", filetest::stat_row),
+    unary_row(b"-N", filetest::stat_row),
     unary_row(b"-t", filetest::tty_test),
     unary_row(b"-r", perm::access_test),
     unary_row(b"-w", perm::access_test),

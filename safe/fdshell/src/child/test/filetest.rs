@@ -1,7 +1,7 @@
 //! File-system operators of `test`. Each operand is a path or a `%var` fd:
-//! kinds, size, mode bits and the owner/group credentials
-//! (`-e -f -d -b -c -p -S -L -s -u -g -k -O -G`), the terminal test (`-t`),
-//! permissions (`-r -w -x`), and the binary comparisons
+//! kinds, size, mode bits and the owner/group credentials, and the modified-
+//! since-read test (`-e -f -d -b -c -p -S -L -s -u -g -k -O -G -N`), the terminal
+//! test (`-t`), permissions (`-r -w -x`), and the binary comparisons
 //! (`-nt -ot -ef -fdeq -fdne`).
 
 // mutants: -C --lib -C --test -C test -- -E 'test(/^child::test::/) | binary(test)'
@@ -88,6 +88,10 @@ pub(super) fn stat_test(op: &[u8], st: Option<&FileStat>) -> Result<bool, Report
             // *effective* credentials; bash does the same.
             b"-O" => Ok(st.uid == geteuid()),
             b"-G" => Ok(st.gid == getegid()),
+            // bash/POSIX: `-N` is true when the file's mtime is newer than its
+            // atime (modified since last read); both halves compare, as `-nt`
+            // and `-ot` do.
+            b"-N" => Ok((st.mtime, st.mtime_nsec) > (st.atime, st.atime_nsec)),
             _ => bail!(BuiltinError::Never),
         },
     }

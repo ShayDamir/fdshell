@@ -17,9 +17,9 @@ pub const S_ISVTX: u32 = libc::S_ISVTX;
 // cross-crate integration test `safe/builtins/tests/openat2.rs` asserts
 // `assert_eq!(before, after)` while `sys` is compiled as a dependency (no test
 // cfg). All fields are primitives, so no trait-propagation concern.
-// `mtime`/`mtime_nsec` are the two halves of the same timestamp
-// (`st_mtime`/`st_mtime_nsec`); callers that order mtimes must compare both,
-// the kernel keeps nanoseconds.
+// `mtime`/`mtime_nsec` and `atime`/`atime_nsec` are the two halves of the same
+// timestamps (`st_mtime`/`st_mtime_nsec`, `st_atime`/`st_atime_nsec`); callers
+// that order timestamps compare both halves, the kernel keeps nanoseconds.
 #[derive(PartialEq, Debug)]
 pub struct FileStat {
     pub ino: u64,
@@ -30,6 +30,8 @@ pub struct FileStat {
     pub dev: u64,
     pub rdev: u64,
     pub size: u64,
+    pub atime: i64,
+    pub atime_nsec: i64,
     pub mtime: i64,
     pub mtime_nsec: i64,
 }
@@ -43,6 +45,8 @@ fn to_filestat(raw: &libc::stat) -> FileStat {
         dev: raw.st_dev,
         rdev: raw.st_rdev,
         size: raw.st_size as u64,
+        atime: raw.st_atime,
+        atime_nsec: raw.st_atime_nsec,
         mtime: raw.st_mtime,
         mtime_nsec: raw.st_mtime_nsec,
     }

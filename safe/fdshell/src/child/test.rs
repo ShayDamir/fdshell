@@ -4,9 +4,9 @@
 //!
 //! A single string is true when non-empty. File tests take a path or a `%var`
 //! fd variable: kinds, size, size bounds (`-fdsize+N` / `-fdsize-N`,
-//! fdshell-only), mode bits, owner/group credentials, tty, permissions
-//! (`-e -f -d -b -c -p -S -L -s -u -g -k -O -G -t -r -w -x`) and binary
-//! comparisons (`-nt -ot -ef -fdeq -fdne`).
+//! fdshell-only), mode bits, owner/group credentials, modified-since-read, tty,
+//! permissions (`-e -f -d -b -c -p -S -L -s -u -g -k -O -G -N -t -r -w -x`) and
+//! binary comparisons (`-nt -ot -ef -fdeq -fdne`).
 //! String tests `= !=` and `-z -n`; the lexicographic `<` `>` compare
 //! operand bytes, no numeric coercion. Integer tests `-eq -ne -lt -le -gt
 //! -ge`.
