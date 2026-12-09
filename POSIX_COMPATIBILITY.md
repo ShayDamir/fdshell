@@ -302,6 +302,24 @@ the wordless clause print `[a]` at bash parity, `done` bound as the name. Pins:
 `parse/semi/closing/tests.rs` (parse level),
 `tests/loops.rs::for_clause_without_in_iterates_the_positional_parameters`.
 
+A brace word is gated by the **same** rule (task **#189**, POSIX #1.2): `{` and
+`}` are reserved words, so they score only where the grammar allows a clause
+start — command position for an opener, command position or a `case` pattern
+list for a closer. A literal brace written as an **argument** inside a block
+body is therefore word data and the enclosing block keeps its own closer:
+`if true; then echo { x; fi` prints `{ x`, `if true; then echo }; fi` prints `}`
+and `for i in a; do echo }; done` prints `}`, all at rc 0 as bash does. A
+comment-terminated body line keeps the separator its newline earned, so
+`{ echo a # c` + `}` runs at rc 0. The one carve-out is a **definition's body
+brace**: `function f { … }` writes the `{` in argument position and the definer
+head claims it, so `function f { echo a; }; f` runs and a nested
+`function f { function g { echo in; }; g; }; f` nests; the POSIX `f() { … }`
+spelling needs no carve-out, its `)` already ending the word in command
+position. What still diverges is the **byte-level** brace counter
+(`segment/group.rs::opens`), which counts bare brace bytes with no place
+knowledge: `{ { echo a; } && { echo b; }; }` is a parse error here at rc 1 where
+bash prints `a b` at rc 0 — task **#193** owns that layer.
+
 A **fully quoted** operator word is never an operator — the gate every fdshell
 redirect parser opens with, the `&>` family included: `echo '&>f'` prints `&>f`
 and opens nothing, `echo hi '&>' f` prints `hi &> f` and opens nothing, and

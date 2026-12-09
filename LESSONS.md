@@ -4030,20 +4030,55 @@ arm and buffers where bash answers at once (`{ echo a; } && echo {`). Pins:
 `tests/repl.rs::a_brace_at_the_end_of_input_buffers_in_command_position`,
 `tests/group.rs::a_brace_at_the_end_of_input_reports_its_missing_closer`.
 
-## Count brace depth per exact `{`/`}` word, not per clause position
-The POSIX grammar puts `{` in clause position (`;`/`then`/`else`/`do`), so a
-depth rule that counted braces only in clause position would drop the `+1` for
-a group in a keyword-block body, and
-`closing_keyword_index`/`comment::depth_delta` would close
-`if`/`case`/`function` at the group's `}`. `keyword_delta` gives `+1` for the
-`{` word and `-1` for the `}` word with the same boundary set the scanner
-uses, so `if { true; }; then echo yes; fi` and `f() { { echo nested; }; }; f`
-close at their own keyword. The accepted cost is a literal brace argument
-inside a block body: `if true; then echo {; fi` prints `{` (bash agrees), and
-`if true; then echo }; fi` reports `"fi" not found` rc 1 because the `}` word
-eats the `fi` at depth — pinned by
-`tests/group.rs::literal_brace_argument_in_a_block_body` with both sides
-measured against bash. A clause-position-aware rule is a separate task.
+## Gate the brace word by the clause rule; a definition's body brace is the carve-out
+
+A `{`/`}` is a keyword like every other, so `keywords/position/score.rs::scores`
+gates it by **place** and no longer short-circuits on `opens || closes` (task
+#189, POSIX #1.2): an opener scores in command position, a closer in command
+position or at a `case` pattern list. A literal brace written as an argument
+inside a block body is therefore word data — `if true; then echo { x; fi` prints
+`{ x` and `if true; then echo }; fi` prints `}`, both at rc 0 as bash does —
+while a command-position brace still opens, so `if { true; }; then echo yes; fi`
+and `f() { { echo nested; }; }; f` close at their own keyword.
+
+The one carve-out is a **definition's body brace**. `function f { … }` writes the
+`{` at `Place::Data` (`function` is an ordinary word to the place machine), so
+the opener gate would refuse it; `definer_body_brace` claims it by asking
+`segment::group::definer_at_run` — the one implementation of "this text is a
+definer head" — about the brace's run read as its **tail**. Reading the tail is
+load-bearing for a nested definition: the inner head is `function g`, and a
+whole-run read only ever sees the outer head, whose `{` is no definer filler.
+The POSIX `f() { … }` form needs no carve-out — its `()` already ends the word
+in command position. Pins:
+`keywords/position/tests.rs::brace_words_follow_the_clause_rule` and
+`tests/group.rs::literal_brace_argument_in_a_block_body`.
+
+What this does **not** reach is the byte-level brace counter
+(`segment/group.rs::opens`, `brace/block.rs::scan_brace_block`), which counts
+bare `{`/`}` bytes with no place knowledge: `{ { echo a; } && { echo b; }; }` is
+a parse error here where bash prints `a b`, and `f() { echo {; }; f` stays rc 1.
+Task #193 owns that layer.
+
+## A comment swallows the newline that ends its line: emit the separator it earned
+
+`skip_comment` consumes the comment **and** the `\n` that ends it, so the word
+behind a comment-terminated line never sees the separator its line earned. Once
+the brace gate became clause-aware that swallow was observable: the `}` of
+`{ echo a # c` + `}` landed in argument position and the group went unclosed
+(task #189). The tokenizer's comment arm now emits `;` when the byte behind the
+comment is a `\n`, guarded on `!self.tokens.is_empty()`: the segment layer
+splits a cond continuation before the tokenizer runs, so `echo a && #c` +
+`echo b` hands the comment arm an **empty** token list, and an unguarded
+separator there is a leading `;` the cond layer rejects with `expected command`.
+Measured, not guessed: emitting unconditionally fixed the five comment-body rows
+and broke seven cond/heredoc/tokenizer rows (21 failures against 19). The
+keyword-block rows keep their old answers — `if true; then # c` + `fi` still
+reports at rc 1 where bash stops at rc 2 — so the guard is what keeps the
+predecessor set of `parse/semi/preceded.rs` unchanged. Pins:
+`parse/tests.rs::tokenize_comment_shifts_positions`,
+`parse/tests.rs::tokenize_comment_with_trailing_token_position`,
+`parse/semi/gap/tests.rs`,
+`tests/group.rs::a_comment_line_inside_the_body_terminates_the_group`.
 
 ## A group after `&&` is a cond part: skip its span, never flush the run before it
 Flushing the text before a mid-run group opener as a statement and pushing the
@@ -9103,18 +9138,28 @@ nowhere else. Those gap bytes sit outside every quote — what is quoted,
 escaped or substituted is inside a token — so the shared
 `boundary`/`ScanState` walk starts fresh there and its word-start rule is the
 tokenizer's own; a byte compare would be a second rule. The body slice stays
-the tokens' own span, so the comment's words are excluded and never run. Do
-**not** fix this by emitting a separator token for a comment's newline: it is
-global, it would make fdshell *accept* the keyword rows above (a new
-divergence, in the wrong direction), and it rewrites the tokenizer's comment
-pins.
+the tokens' own span, so the comment's words are excluded and never run.
+
+Task **#189** does emit a separator token for a comment's newline — the
+tokenizer's comment arm pushes `;` when the byte behind the comment is a `\n` —
+and the guard is what keeps the keyword rows above answering: the separator is
+emitted **only where the text already holds a token**, because the segment layer
+splits a cond continuation before the tokenizer runs, so `echo a && #c` +
+newline + `echo b` reaches the comment arm with an **empty** token list and a
+separator there is a leading `;` the cond layer rejects with `expected command`.
+With that guard `if true; then # c` + newline + `fi` still reports at rc 1 where
+bash stops at rc 2, so the predecessor set of `parse/semi/preceded.rs` is
+unchanged. Emitting unconditionally is the measured loser: it fixes the five
+comment-body rows and breaks seven cond/heredoc/tokenizer rows (21 failures
+against 19).
 
 The **function-definition body's** `}` is the other brace closer, and bash
-reads a comment line in front of it the same way (rc 0); the def site reads
-the shared predecessor set, so it reports there — the extra half belongs to
-the group arm, so this row is pinned as a measured divergence (task #424).
+reads a comment line in front of it the same way (rc 0). Task #189 brings that
+row to parity: the def site runs too, so `f() { echo a # c` + newline + `}` and
+`f() { echo a # c` + newline + `}; f` are rc 0 in both shells, and the measured
+divergence task #424 pinned is closed.
 
-Pins: `tests/group.rs::a_comment_line_inside_the_body_terminates_the_group` (every row measured against bash 5.3.9; the `{ false # c` row's rc 1 is **earned by running**, so its pin asserts the parse message is **gone** — the only shape that tells "runs and fails" from "always errors") and `parse/group_block/comment/tests.rs` — the arm from both sides of the gap: a comment-terminated line, and `{ echo a }` without one. The def site: `tests/block_bodies.rs::the_def_site_needs_a_terminator_before_its_closing_brace`.
+Pins: `tests/group.rs::a_comment_line_inside_the_body_terminates_the_group` (every row measured against bash 5.3.9; the `{ false # c` row's rc 1 is **earned by running**, so its pin asserts the parse message is **gone** — the only shape that tells "runs and fails" from "always errors") and `parse/group_block/comment/tests.rs` — the arm from both sides of the gap: a comment-terminated line, and `{ echo a }` without one. The def site: `tests/block_bodies.rs::the_def_site_needs_a_terminator_before_its_closing_brace`, whose comment rows are now rc 0 in both shells.
 
 ## The closer tail's stop is load-bearing: only an ordinary word bails
 

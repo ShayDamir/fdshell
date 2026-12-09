@@ -2256,14 +2256,16 @@ then :; fi done`, `for i in a; do if :; then echo f; fi done`,
 **runs** is task #316's gap), mid-run (`true && if …; fi`) and as a pipeline
 stage (`echo a | while …; done`) alike, all run at rc 0. The rule reaches a
 function definition's **own** `}` too (task **#424**): `f() { echo a }` reports
-`expected ';' before '}'` — the group's message, reused — at rc 1 where bash
-stops at rc 2, and nothing of the statement runs (`f() { echo a } ; f` prints
-nothing, `f() { echo a } >f` opens no file), while the compound-command exception
-applies at the def site as everywhere else, so `f() { if :; then :; fi }` and
-`f() { { :; } }` run at rc 0; the glued spellings the tokenizer never reads as a
-def (`f() {}`, `f() {:;}`) and the comment-line predecessor — the group arm's half
-of the set, so a def body ending on one reports where bash runs — are pinned as
-measured in `safe/fdshell/tests/block_bodies.rs`. A block keyword written as an
+`function definition is missing a closing brace` — the `}` is a **keyword**, so
+the place rule of task #189 leaves it as word data behind the argument and the
+body never sees a closer — at rc 1 where bash stops at rc 2, and nothing of the
+statement runs (`f() { echo a } ; f` prints nothing, `f() { echo a } >f` opens no
+file), while the compound-command exception applies at the def site as
+everywhere else, so `f() { if :; then :; fi }` and `f() { { :; } }` run at rc 0;
+the glued spellings the tokenizer never reads as a def (`f() {}`, `f() {:;}`) and
+the comment-line predecessor — the group arm's half of the set, which task #189
+brought to parity — are pinned as measured in
+`safe/fdshell/tests/block_bodies.rs`. A block keyword written as an
 **argument** is word data and never swallows the closer, so
 `if true; then echo a else fi` and `while false; do echo a else done` are parse
 errors (bash rc 2, fdshell rc 1 with its own
@@ -2342,6 +2344,25 @@ shapes too (`while :; do echo while; done; echo after`); where such a line keeps
 a second closer of the block's kind, bash escapes at rc 2 — and so does fdshell,
 at rc 1, since the stray report covers it (the bash-parity hangs are pinned
 separately in `safe/fdshell/tests/cond_blocks.rs`).
+
+A brace word is gated by the **same place rule** as every other keyword (task
+#189, POSIX #1.2): `{`/`}` score only where the grammar allows a clause start,
+so a literal brace written as an argument inside a block body is word data —
+`if true; then echo { x; fi` prints `{ x`, `if true; then echo }; fi` prints
+`}`, `while :; do echo }; break; done` prints `}`, and `case x in x) echo {;;
+esac` prints `{`, all at rc 0 as bash does. A comment-terminated body line keeps
+the separator its newline earned, so `{ echo a # c` + `}` runs at rc 0 too. The
+one carve-out is a **definition's body brace**: `function f { … }` writes its
+`{` in argument position and the definer head claims it
+(`keywords/position/score.rs::definer_body_brace`), so `function f { echo a; };
+f` runs and a nested `function f { function g { echo in; }; g; }; f` nests; the
+POSIX `f() { … }` spelling needs no carve-out, its `)` already ending the word
+in command position. What this does **not** change is the byte-level brace
+counter (`segment/group.rs::opens`), which still counts exact brace words
+whatever the place: `{ { echo a; } && { echo b; }; }` stays a divergence and
+task #193 owns it. Pinned by
+`keywords/position/tests.rs::brace_words_follow_the_clause_rule` and
+`tests/group.rs::literal_brace_argument_in_a_block_body`.
 
 A `case` **arm may be empty**: bash reads an arm body as a command list, and an
 empty list is a list, so an arm closed straight at `esac` is a complete clause —
@@ -2588,7 +2609,10 @@ survives that one.
 
 A group's closing `}` obeys the closer rule of "Conditionals and loops": a
 statement the group opened must be terminated before it — `{ echo a }` is the
-parse error `expected ';' before '}'`, `{ echo a; }` runs.
+parse error `group is missing a closing brace`, `{ echo a; }` runs. The message
+is the unclosed-group one because the `}` is a **keyword**, so the place rule
+gates it like every other keyword (task #189, below): written behind an argument
+it is word data, and the group never sees a closer.
 
 A function's body obeys the block-body rule, the same one the arms and the
 group follow: it must be a non-empty list, so `f() { }`, `f() {; }`,
