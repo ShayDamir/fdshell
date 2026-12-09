@@ -2269,7 +2269,19 @@ brought to parity — are pinned as measured in
 **argument** is word data and never swallows the closer, so
 `if true; then echo a else fi` and `while false; do echo a else done` are parse
 errors (bash rc 2, fdshell rc 1 with its own
-`'if' is missing its closing 'fi'`). A closer glued straight behind a clause
+ `'if' is missing its closing 'fi'`). The same optional terminator reaches the
+**clause** keywords: bash makes the `;` in front of `then`/`elif`/`else`/`do`
+optional behind a **compound command** too (task **#711**), so
+`if :; then { echo a; } else { echo b; } fi`, its `;`-terminated twin,
+`if :; then { echo a; } else echo b; fi` and the `} elif` spelling all run at
+rc 0 as bash does. The gate is the clause keyword's **place**, not the
+predecessor byte alone — a `}` written as a command's word keeps the keyword
+behind it a word, so `if :; then echo a } else echo b; fi` is one `echo`
+printing `} else echo b` — and a `for` word list keeps the `;`-only rule, its
+`do` taking no compound exception. `} then` and `} do` stay the accepted
+rc-1-vs-bash-2 family: those words are not valid continuations there. Pinned by
+`safe/fdshell/tests/block_closers.rs::a_clause_keyword_behind_a_compound_closer_is_accepted`.
+A closer glued straight behind a clause
 keyword reports the missing `;` first — `if true; then fi` is
 `expected ';' before 'fi'`, `while true; do done` is
 `expected ';' before 'done'` (the message `for` pinned first) — while a real

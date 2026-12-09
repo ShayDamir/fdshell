@@ -12311,3 +12311,53 @@ atime/mtime relation is the filesystem's (relatime ties them at creation), so
 that one integration row derives its expectation from `std`'s own `stat` instead
 of pinning it — LESSONS: "Verify bash's real output before pinning a test, not
 the task text".
+
+## A clause keyword's optional terminator is the closer rule's predecessor set, gated by the keyword's place (task #711)
+
+POSIX #2.9.1 puts a command-list terminator in front of `then`/`elif`/`else`
+and `while`/`until`'s `do`, and bash makes that `;` optional **after a compound
+command** — the same exception it makes in front of a block's closing keyword
+(LESSONS: "A block's closing keyword has a rule of its own"). `} else` was the
+row the closer half never reached: the top-level block scan already found the
+whole `if … fi` span, but `parse/semi/preceded.rs::find_preceded_by` looked for
+`else`/`elif` behind a `;` or a plain `&` only, so the `then` body came back as
+`{ echo a; } else …`, was re-run as a nested script, and reported a stray `}`.
+
+The rule is two halves read from data that already exists, never a third rule:
+
+- **The predecessor set is task #301's.** `behind_a_compound`
+  (`safe/fdshell/src/parse/semi/preceded.rs`) admits exactly
+  `is_closer_predecessor` — a `;` byte, the newline token, the plain `&`, or a
+  compound command's closer (`fi`, `done`, `esac`, `}`, `)`) — so `} else`,
+  `} elif` and a `case`/subshell/definer body behind the clause keyword run at
+  bash parity. Sharing the predicate is the point: what counts as a compound
+  closer moves the clause row and the closer row together.
+- **The gate is the place the clause keyword sits in**, `!Place::Data` — the
+  guard `keywords/position.rs::after`'s clause rows already read (LESSONS: "One clause rule, three scorers").
+  The predecessor byte alone mis-slices the
+  one row that decides the design: `if :; then echo a } else echo b; fi` is bash
+  rc 0 printing `} else echo b`, because there the `}` is `echo`'s *word* and the
+  `else` behind it is data too. The place is not re-derived:
+  `safe/fdshell/src/parse/semi/closing/walk.rs::walk_until` hands its `stop`
+  predicate the place **before** the current token is applied — the place the
+  token's own word sits in, exactly what `after` reads — captured at the same
+  spot the loop already captures the pairing depth for task #309's gate, so
+  every caller's predicate keeps its own answer and only the one that reads the
+  new argument changes.
+
+Scope limits, each measured: `Term::SemiAmp` only — `Term::Semi`/`Term::SemiOrEmpty`
+keep the `;`-only rule, because a `for` word list is not a compound list and
+nothing but a terminator may precede its `do`. `} then` / `} do` stay the accepted
+rc-1-vs-bash-2 family (those words are not valid continuations there), and a
+subshell as a condition (`if (true) then`, `while (true) do`) is task #316's gap,
+so those rows are unchanged by this rule. A body that never runs is never parsed,
+so `while false; do { echo a; } do echo b; done` is rc 0 before and after; the
+discriminating row is `while true`.
+
+Pins: `safe/fdshell/src/parse/semi/preceded/tests.rs::a_clause_keyword_behind_a_compound_closer_is_found_in_clause_position`
+(the clause row at token 9 and the place-gate `None` — the `None` row is what
+holds the gate, so dropping it mis-slices the body instead of failing),
+`safe/fdshell/tests/block_closers.rs::a_clause_keyword_behind_a_compound_closer_is_accepted`
+(the four task rows at rc 0, the `echo a } else echo b` row printing its words,
+and the `} then`/`} do` rows kept as rc-1 parse errors, the loop row under a
+bounded child).
