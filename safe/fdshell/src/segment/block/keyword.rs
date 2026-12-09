@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C async -C --test -C block_bodies -C --test -C block_closers -C --test -C block_conditions -C --test -C cond_blocks -- -E 'test(/^segment::/) | binary(async) | binary(block_bodies) | binary(block_closers) | binary(block_conditions) | binary(cond_blocks)'
+
 //! The keyword block span (`if`/`for`/`while`/`until`/`case`/`wait`): the
 //! closing-keyword scan and the heredoc-body region bookkeeping. The
 //! append/extension claim itself is shared with the function-definition branch

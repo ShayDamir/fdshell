@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C async -C --test -C group -- -E 'test(/^segment::/) | binary(async) | binary(group)'
+
 //! The `{ …; }` **block builder** of the group branch: the `Segment::Block`
 //! with its span, resume and floor. Extracted from `segment/group.rs` for the
 //! line budget (task #456); the scan-branch bookkeeping stays in the parent.

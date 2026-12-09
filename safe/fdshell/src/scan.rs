@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C async -- -E 'test(/^scan::/) | test(/^segment::/) | binary(async)'
+
 /// What sits at position `i`: a comment, a separator, an async-`&` boundary,
 /// or an ordinary char.
 #[derive(Debug, PartialEq)]

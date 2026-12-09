@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C async -- -E 'test(/^scan::/) | test(/^segment::/) | binary(async)'
+
 //! The plain `&` background boundary (task #326): the predicate the boundary
 //! scan classifies at a byte. "bg" names the plain `&` async operator —
 //! `async` is a Rust reserved word, so the module takes the shell name
