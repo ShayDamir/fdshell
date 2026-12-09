@@ -52,17 +52,25 @@ pub(crate) fn closer_matches(
 /// one carve-out is a definition's body brace, [`definer_body_brace`]. The
 /// `for` **list** gates braces too (bash runs `for i in { 1 2` and `for i in };
 /// do echo x; done`), which is a list rule, not this one.
+///
+/// The sign test reads [`keyword_delta`]'s projection, which has **no zero
+/// row** — `Opens` is `1`, `Closes` is `-1`, and a non-keyword is `None` — so
+/// both arms are `if`s over the sign predicates: the rule stays, and neither an
+/// operator nor a match guard is left for a mutant to fold (CATCHING_MUTANTS
+/// rules 16 and 30). The invariant is pinned by
+/// `keywords/tests.rs::keyword_delta_group_delimiters`.
 pub(crate) fn scores(word: &[u8], line: &[u8], word_end: usize, place: Place) -> bool {
     if !list::scores(place) {
         return false;
     }
-    match keyword_delta(word, line, word_end) {
-        Some(delta) if delta > 0 => {
-            matches!(place, Place::Command) || definer_body_brace(word, line, word_end)
-        }
-        Some(delta) if delta < 0 => matches!(place, Place::Command | Place::Pattern),
-        _ => false,
+    let delta = keyword_delta(word, line, word_end);
+    if delta.is_some_and(i32::is_positive) {
+        return matches!(place, Place::Command) || definer_body_brace(word, line, word_end);
     }
+    if delta.is_some_and(i32::is_negative) {
+        return matches!(place, Place::Command | Place::Pattern);
+    }
+    false
 }
 
 /// The number of tail words of the brace's run the definer head is read over:
