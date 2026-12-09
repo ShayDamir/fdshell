@@ -2357,12 +2357,20 @@ one carve-out is a **definition's body brace**: `function f { … }` writes its
 (`keywords/position/score.rs::definer_body_brace`), so `function f { echo a; };
 f` runs and a nested `function f { function g { echo in; }; g; }; f` nests; the
 POSIX `f() { … }` spelling needs no carve-out, its `)` already ending the word
-in command position. What this does **not** change is the byte-level brace
-counter (`segment/group.rs::opens`), which still counts exact brace words
-whatever the place: `{ { echo a; } && { echo b; }; }` stays a divergence and
-task #193 owns it. Pinned by
-`keywords/position/tests.rs::brace_words_follow_the_clause_rule` and
-`tests/group.rs::literal_brace_argument_in_a_block_body`.
+in command position. The byte-level brace counter is gated by the **same** rule (task #193): the group
+scanner's walk (`brace/block.rs::scan_brace_block`) and the cond-list walk
+(`cond/boundary.rs`, `cond/boundary/gate.rs`) count a brace only in command
+position, read through the one predicate `segment/group/depth.rs` shares with the
+run rule — an empty run, a cond operator, a pipeline stage, an arith-`for` head,
+a definer head, a clause keyword, or (for a `}`) a compound command's closer. So
+`{ { echo a; } && { echo b; }; }` runs at rc 0 as bash does, `f() { { echo a; }
+&& echo b; }; f` too, and an argument brace inside a group or definer body
+(`{ echo x{; }`, `{ echo }; echo b; }`, `f() { echo {; }; f`) is word data. The
+carve-out stays: a definition's body brace is still claimed by the definer head.
+Pinned by
+`keywords/position/tests.rs::brace_words_follow_the_clause_rule`,
+`tests/group.rs::literal_brace_argument_in_a_block_body` and
+`tests/group.rs::nested_group_at_the_body_start_keeps_the_depth`.
 
 A `case` **arm may be empty**: bash reads an arm body as a command list, and an
 empty list is a list, so an arm closed straight at `esac` is a complete clause —

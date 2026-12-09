@@ -4053,11 +4053,34 @@ in command position. Pins:
 `keywords/position/tests.rs::brace_words_follow_the_clause_rule` and
 `tests/group.rs::literal_brace_argument_in_a_block_body`.
 
-What this does **not** reach is the byte-level brace counter
-(`segment/group.rs::opens`, `brace/block.rs::scan_brace_block`), which counts
-bare `{`/`}` bytes with no place knowledge: `{ { echo a; } && { echo b; }; }` is
-a parse error here where bash prints `a b`, and `f() { echo {; }; f` stays rc 1.
-Task #193 owns that layer.
+The byte-level brace counter reaches the same rule (task #193). Both counters
+counted every bare `{`/`}` byte with no place knowledge: `brace/block.rs::scan_brace_block`
+and the cond-list walk (`cond/boundary.rs`, `cond/boundary/gate.rs`), so
+`{ { echo a; } && { echo b; }; }` was a parse error where bash prints `a b` and
+`f() { echo {; }; f` stayed rc 1. Both now read **one** predicate —
+`segment/group/depth.rs` — built from the run rules (`segment/group/prefix.rs`'s
+`group_at_run` and `definer_at_run`) and the recognition table
+(`keywords/position/clause.rs`, `keywords/kind.rs`), so a rule fixed at one
+granularity cannot diverge at the other. Two constraints the gate had to keep:
+
+* **A counted opener restarts the run.** A nested group written at the group or
+  definer body start otherwise sees the enclosing `{` inside its own run, so the
+  run rule answers "not a clause" and the opener never counts — the depth reaches
+  0 at the inner `}` and the `&&` behind it splits the line. Restarting the run
+  makes the nested group a run start, and it is also what keeps the
+  closer-after-a-closer case (`{ { echo a; } }`) closing.
+* **The clause row reads the whole run tail, not its last word.** `while :; do
+  { …; }` counts because the walk restarts the run at every `;`, so the tail
+  *is* the keyword; `echo then {` does not count, because its tail is `echo then`
+  and bash rejects that line at rc 2. A last-word reading would count the
+  keyword-shaped argument and lose the rejection.
+
+A `}` adds one row the opener does not carry: a **compound command's closer**
+(`fi`/`done`/`esac`/`}`/`)`, the set `parse/semi/preceded.rs` reads at the token
+layer, because bash makes the separator before a closer optional. Pins:
+`tests/group.rs::nested_group_at_the_body_start_keeps_the_depth`,
+`tests/group.rs::literal_brace_argument_in_a_block_body` and
+`tests/block_bodies.rs::the_def_site_needs_a_terminator_before_its_closing_brace`.
 
 ## A comment swallows the newline that ends its line: emit the separator it earned
 
@@ -6421,8 +6444,8 @@ group counter (`cond/boundary.rs`) judged the brace by the *run* rule alone:
 `function f `) in front of the `{` is none of those, so the brace was word
 data, the depth stayed 0, and the body's operator cut the definition in half
 (`function definition is missing a closing brace` rc 1). The fix is the `time`
-transparency's twin (`segment/group/prefix.rs::definer_at_run`, consumed only
-by `cond/boundary.rs::opens_group`): a `{` is a group opener when the run
+transparency's twin (`segment/group/prefix.rs::definer_at_run`, consumed by
+`cond/boundary.rs` through `segment/group/depth.rs`): a `{` is a group opener when the run
 before it is exactly the definer words (`definer_len` in
 `keywords/function.rs` — one implementation with `function_def_name`) plus
 `(`/`)`/whitespace filler.
@@ -6650,13 +6673,15 @@ the
    `keyword_delta` already strips the prefix for the score, so the double
    transparency is deliberate); `#` moves it to Data, which is what makes a
    `# done` comment line inert (no comment rule of its own).
-3. **Braces stay ungated:** `scores` is true for `{`/`}` in every place.
-Gating
-   them would silently fix the accepted divergence
-   `tests/group.rs::literal_brace_argument_in_a_block_body` (`echo }` in a
-body
-   eats the closer, rc 1, bash rc 0) and rewrite its pin. The asymmetry (`echo
-   done` is data, `echo }` is not) is in the README divergence list.
+3. **Braces are gated by the same place
+rule** (task #189): `scores` counts `{`/`}` only where the grammar allows a
+clause start — an opener in command position, a closer in command position or a
+`case` pattern list — with a definition's body brace as the one carve-out
+(`definer_body_brace`). The asymmetry (`echo done` is data, `echo }` is not) is
+gone, and `tests/group.rs::literal_brace_argument_in_a_block_body` was rewritten
+to the gated shape. The **byte-level** counters reach the same rule too (task
+#193, `segment/group/depth.rs`), so an argument brace is word data at every
+granularity.
 4. **The closer's kind is the second gate.** The `i32` depth each scorer kept
 is
    now a typed stack of the open blocks (`keywords::Closer`,
@@ -8457,7 +8482,7 @@ never matches.
 
 **The block's own list needs a seed; a nested one needs the row — measure both halves.** The scan starts *after* the opener, so no opener word is in the scanned text: `segment/block/keyword.rs` and `segment/block/midrun.rs` seed `Place::Words` for a `for` opener, using the `FOR_LEN` the opener scan already measured (derived from `b"for".len()`, no second keyword table). Seeding alone left the nested rows broken (`while :; do for i in done; …`), the row alone left the top-level rows broken. The seed is read by the **first run only** — a word list never crosses a separator, so the block's body runs start at command position again. That boundary is also the blast-radius bound: `if done; then echo T; fi` and `while done; do echo W; break; done` keep their messages, which is exactly the pair that kills the `kw_len == FOR_LEN` `!=` mutant (it would seed every block as a list).
 
-**Gate the list on places, not on words, and keep the two lists asymmetric on purpose:** at `Place::Words` nothing scores — no opener, no closer, **no brace** (bash reads `for i in { 1 2` and `for i in }` as words). The brace gate is list-only; the accepted body divergence of `tests/group.rs::literal_brace_argument_in_a_block_body` stays ungated. `Place::Pattern` keeps scoring `esac`, so `case x in esac` stays a complete `case` and the `case` seed stays **#310**'s. Write the pins that *name* the divergence (`…_until_310`, `tests/block_redirect.rs::closer_shaped_words_stay_word_data`) so they **flip**: the flip is how the parity rows were recognised as real. The family grows accepted-divergent in the same direction: a closer-shaped list word glued to an operator (`for x in done>f; do echo A; done>f2`) is word data, so fdshell runs at rc 0 what bash rejects at rc 2 — measured and pinned beside `tests/cond_blocks.rs::for_list_with_and_is_a_parse_error` (task #524 flipped that row to parity); rejecting them instead would have kept every parity row broken.
+**Gate the list on places, not on words, and keep the two lists asymmetric on purpose:** at `Place::Words` nothing scores — no opener, no closer, **no brace** (bash reads `for i in { 1 2` and `for i in }` as words). The brace gate is list-only; the body divergence of `tests/group.rs::literal_brace_argument_in_a_block_body` is gated by the place rule since **#189**, and by the byte-level counters since **#193**. `Place::Pattern` keeps scoring `esac`, so `case x in esac` stays a complete `case` and the `case` seed stays **#310**'s. Write the pins that *name* the divergence (`…_until_310`, `tests/block_redirect.rs::closer_shaped_words_stay_word_data`) so they **flip**: the flip is how the parity rows were recognised as real. The family grows accepted-divergent in the same direction: a closer-shaped list word glued to an operator (`for x in done>f; do echo A; done>f2`) is word data, so fdshell runs at rc 0 what bash rejects at rc 2 — measured and pinned beside `tests/cond_blocks.rs::for_list_with_and_is_a_parse_error` (task #524 flipped that row to parity); rejecting them instead would have kept every parity row broken.
 
 **Mechanics notes.** Budget the 90 LoC of a shared machine **before** writing
 rows into it: with the new rows `keywords/position.rs` measured 95, so the
@@ -9546,8 +9571,8 @@ once
   and `scan::heredoc::terminator_spans` — exactly what `brace_expand/protect`
   protects, for the same reason.
 
-Braces stay **ungated** by the place rule for ordinary words, so the detector
-of the rule is a **pair that differs only in the operand's shape**: a
+Braces are gated by the place rule for ordinary words (**#189**), and the
+detector of that rule is a **pair that differs only in the operand's shape**: a
 `}`-shaped operand must not close the block, a `{`-shaped operand must not
 open it, at both spellings. The definer and the group are the only builders
 whose closer is a brace word, so they are the only builders the rule can reach

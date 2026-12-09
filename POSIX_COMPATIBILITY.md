@@ -315,10 +315,14 @@ brace**: `function f { … }` writes the `{` in argument position and the define
 head claims it, so `function f { echo a; }; f` runs and a nested
 `function f { function g { echo in; }; g; }; f` nests; the POSIX `f() { … }`
 spelling needs no carve-out, its `)` already ending the word in command
-position. What still diverges is the **byte-level** brace counter
-(`segment/group.rs::opens`), which counts bare brace bytes with no place
-knowledge: `{ { echo a; } && { echo b; }; }` is a parse error here at rc 1 where
-bash prints `a b` at rc 0 — task **#193** owns that layer.
+position. The byte-level brace counter is gated by the **same** rule too (task **#193**):
+the group scanner's walk (`brace/block.rs::scan_brace_block`) and the cond-list
+walk (`cond/boundary.rs`, `cond/boundary/gate.rs`) count a bare brace byte only
+in command position, read through the one predicate `segment/group/depth.rs`
+shares with the run rule, so `{ { echo a; } && { echo b; }; }` and
+`f() { { echo a; } && echo b; }; f` run at rc 0 as bash does, and an argument
+brace inside a group or definer body (`{ echo x{; }`, `{ echo }; echo b; }`,
+`f() { echo {; }; f`) is word data.
 
 A **fully quoted** operator word is never an operator — the gate every fdshell
 redirect parser opens with, the `&>` family included: `echo '&>f'` prints `&>f`
