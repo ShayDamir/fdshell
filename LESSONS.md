@@ -8856,14 +8856,11 @@ an operator: `<<EOF` with **no body** is the end-of-file shape of task
 a `>`-led statement keeps its own rc-1 reading for the **bare** operator words
 `> <<EOF`, `>| <<EOF` (bash rc 2), whose report is now the collection loop's
 own parse error — the same one `cat >| <<EOF` gives; and the **glued** word
-keeps its lookup rc 1 with the body free. Task **#488** decided the row that
-was listed here as the divergence: `>f <<EOF` (bash rc 0) **is** the family,
-because `>f` written alone already is (task #303) — the gate no longer refuses
-an operator word that carries its operand, and `leads()` is one disjunction of
-the loop's own predicates with the here-doc arm as a member (a spec count is
-not a predicate: it decided which slot word 0 landed in, which is exactly what
-the loop's predicates already answer). The surviving guards are the
-bare-operator words, nothing else.
+keeps its lookup rc 1 with the body free. Task **#488** decided the row listed
+here as the divergence: `>f <<EOF` **is** the family because `>f` written alone
+already is, per the entry above — and a spec count is not a predicate, it
+decided which slot word 0 landed in, which is exactly what `leads()`'s
+disjunction of the loop's own predicates already answers.
 
 Pins: `tests/redirect.rs::a_heredoc_only_statement_is_a_redirect_only_statement` (every position: run start, cond part, block arm, group, pipeline stage, io-number, `&`, the persisting `NAME=` prefix), `…_with_a_word_runs_that_word`, `a_heredoc_word_zero_keeps_its_owner_guards`, `tests/pipeline.rs::heredoc_only_stage_is_a_redirect_only_stage`, `tests/heredoc.rs::numbered_heredoc_known_divergences`, `scan/heredoc/ops/tests.rs::word_break_bytes_and_the_run_start_open_the_operator`, `parse/heredoc/tests.rs::operator_count_counts_word_zero` / `operator_count_pipe_position_is_an_operator`, `parse/command/redirect_first/tests.rs::the_gate_fires_on_a_heredoc_word_zero` / `a_heredoc_operator_without_a_body_never_reaches_the_gate`, `tests/heredoc.rs::a_heredoc_word_in_another_owner_family_keeps_its_reading` (task **#488**: the three shapes whose here-doc word sits in another owner's position, pinned as measured, with the with-operand rows in `tests/redirect.rs::a_heredoc_only_statement_is_a_redirect_only_statement`).
 
@@ -9160,18 +9157,12 @@ escaped or substituted is inside a token — so the shared
 tokenizer's own; a byte compare would be a second rule. The body slice stays
 the tokens' own span, so the comment's words are excluded and never run.
 
-Task **#189** does emit a separator token for a comment's newline — the
-tokenizer's comment arm pushes `;` when the byte behind the comment is a `\n` —
-and the guard is what keeps the keyword rows above answering: the separator is
-emitted **only where the text already holds a token**, because the segment layer
-splits a cond continuation before the tokenizer runs, so `echo a && #c` +
-newline + `echo b` reaches the comment arm with an **empty** token list and a
-separator there is a leading `;` the cond layer rejects with `expected command`.
-With that guard `if true; then # c` + newline + `fi` still reports at rc 1 where
-bash stops at rc 2, so the predecessor set of `parse/semi/preceded.rs` is
-unchanged. Emitting unconditionally is the measured loser: it fixes the five
-comment-body rows and breaks seven cond/heredoc/tokenizer rows (21 failures
-against 19).
+Task **#189** does emit a separator token for a comment's newline, and the
+guard that keeps the keyword rows above answering is that it is emitted
+**only where the text already holds a token**.
+LESSONS: "A comment swallows the newline that ends its line: emit the separator it earned"
+owns the mechanism, the measurement and the unchanged predecessor set of
+`parse/semi/preceded.rs`.
 
 The **function-definition body's** `}` is the other brace closer, and bash
 reads a comment line in front of it the same way (rc 0). Task #189 brings that
