@@ -498,6 +498,116 @@ fn touch_nsec(path: &std::path::Path, secs: u64, nsec: u32) {
         .unwrap();
 }
 
+/// Create `path` with **both** its timestamps pinned — atime `a`, mtime `m`, each
+/// `(sec, nsec)` since the epoch. `-N` orders the two, so a pin that sets only
+/// the mtime (`touch_nsec`) leaves the answer to the mount's atime mode; setting
+/// both in-process keeps every row deterministic (same "spawns nothing but
+/// fdshell" rationale).
+fn touch_both(path: &std::path::Path, atime: (u64, u32), mtime: (u64, u32)) {
+    let f = std::fs::File::create(path).unwrap();
+    let when = |t: (u64, u32)| std::time::UNIX_EPOCH + std::time::Duration::new(t.0, t.1);
+    f.set_times(
+        std::fs::FileTimes::new()
+            .set_accessed(when(atime))
+            .set_modified(when(mtime)),
+    )
+    .unwrap();
+}
+
+/// `-N`: bash answers true when the file's mtime is newer than its atime
+/// (modified since last read), comparing both timestamp halves strictly — the
+/// `-nt`/`-ot` rule applied to the other pair. Every pinned row sets both times
+/// in-process, so nothing depends on when the test process read the file or on
+/// the mount's atime mode; the answers are what bash 5.3.20 gives on this host
+/// for the same timestamps (measured 2026-12-09).
+///
+/// Two rows are **derived** rather than measured, because they depend on the
+/// runner: a freshly created file (its atime/mtime relation is the mount's atime
+/// mode — relatime ties them at creation, a write then moves the mtime), and the
+/// `%fd` shape (bash has no fd variables, so it is a pin of the fdshell extension
+/// against the shell's own `utimensat` builtin, like the `-O %f`/`-G %f` rows).
+#[test]
+fn modified_since_read_primary_matches_bash() {
+    let dir = scratch("nprimary");
+    let (newer, older, equal, ns_new, ns_old, missing) = (
+        dir.join("newer"),
+        dir.join("older"),
+        dir.join("equal"),
+        dir.join("ns-newer"),
+        dir.join("ns-older"),
+        dir.join("missing"),
+    );
+    touch_both(&newer, (100, 0), (200, 0));
+    touch_both(&older, (200, 0), (100, 0));
+    touch_both(&equal, (100, 0), (100, 0));
+    touch_both(&ns_new, (100, 100_000_000), (100, 900_000_000));
+    touch_both(&ns_old, (100, 900_000_000), (100, 100_000_000));
+    let p = |path: &std::path::Path| path.to_str().unwrap().to_string();
+    for (expr, want) in [
+        // Seconds apart: the newer side is the mtime.
+        (format!("test -N {}", p(&newer)), 0),
+        (format!("test -N {}", p(&older)), 1),
+        // Equal halves: neither newer than the other (strict `>`).
+        (format!("test -N {}", p(&equal)), 1),
+        // One whole second: the seconds half wins over a newer nsec half.
+        (format!("test -N {}", p(&ns_new)), 0),
+        (format!("test -N {}", p(&ns_old)), 1),
+        // A missing path and an empty operand are false, not usage errors.
+        (format!("test -N {}", p(&missing)), 1),
+        ("test -N \"\"".to_string(), 1),
+        // The `[ ]` spelling of the same operands.
+        (format!("[ -N {} ]", p(&newer)), 0),
+        (format!("[ -N {} ]", p(&older)), 1),
+        (format!("[ -N {} ]", p(&equal)), 1),
+    ] {
+        assert_eq!(run(&expr).2, want, "{expr}");
+    }
+    // A freshly created file: the atime/mtime relation is the mount's (relatime
+    // ties them at creation), so derive the answer from `std`'s own `stat`
+    // (the `effective_ids` shape) instead of pinning it. `SystemTime` compares
+    // `(sec, nsec)`, the same order the primary uses.
+    let fresh = dir.join("fresh");
+    std::fs::write(&fresh, b"x").unwrap();
+    let md = std::fs::metadata(&fresh).unwrap();
+    let modified_since_read = md.modified().unwrap() > md.accessed().unwrap();
+    assert_eq!(
+        run(&format!("test -N {}", p(&fresh))).2,
+        i32::from(!modified_since_read),
+        "freshly created file"
+    );
+    // `[ … ]` inside a cond list: the usage error used to stop the list, so the
+    // `&&` arm never ran. bash runs it.
+    for (script, want_out, want_code) in [
+        (format!("[ -N {} ] && echo readnewer", p(&older)), "", 1),
+        (
+            format!("[ -N {} ] && echo readnewer", p(&newer)),
+            "readnewer\n",
+            0,
+        ),
+    ] {
+        let (out, err, code) = run(&script);
+        assert_eq!(code, want_code, "{script:?} stderr={err:?}");
+        assert_eq!(err, "", "{script:?}");
+        assert_eq!(out, want_out, "{script:?}");
+    }
+    // The `%fd` shape rides the same stat path: `fstat` must carry the atime
+    // halves. `utimensat` takes integer epoch seconds only, so this row stays at
+    // second granularity.
+    let fdfile = dir.join("fdfile");
+    std::fs::write(&fdfile, b"x").unwrap();
+    let fdpath = p(&fdfile);
+    for (atime, mtime, want) in [(100, 200, "rc=0\n"), (200, 100, "rc=1\n")] {
+        let script = format!(
+            "builtin utimensat --atime {atime} --mtime {mtime} {fdpath}; \
+             builtin openat2 --flags O_RDONLY {fdpath} %>%f; \
+             test -N %f; echo rc=$?"
+        );
+        let (out, err, code) = run(&script);
+        assert_eq!(code, 0, "stderr={err:?}");
+        assert_eq!(out, want, "atime={atime} mtime={mtime} stderr={err:?}");
+    }
+}
+
 /// `-nt`/`-ot`/`-ef` statuses. Every expected value is what `bash -c "test
 /// <expr>"` gives for the same expression on this machine (bash 5.3.9, measured
 /// 2026-11-20), so each row is a measurement, not a guess.

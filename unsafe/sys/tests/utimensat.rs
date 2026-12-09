@@ -95,25 +95,33 @@ fn utimensat_sets_epoch() {
     assert_eq!(mtime_secs(&dir.join("f")), 1234567890);
 }
 
-/// Both halves of the timestamp survive the round trip through `sys::stat`:
-/// `FileStat::mtime_nsec` is populated, not just `mtime` — the shell's
-/// `-nt`/`-ot` order needs it (bash compares nanoseconds).
+/// Both halves of **both** timestamps survive the round trip through
+/// `sys::stat`: `mtime_nsec` and `atime_nsec` are populated, not just the second
+/// halves — the shell orders `-nt`/`-ot` on mtime against mtime and `-N` on
+/// mtime against atime, and bash compares nanoseconds. The atime and mtime are
+/// set to *distinct* values, so a field swap in `to_filestat` fails here.
 #[test]
 fn stat_reports_both_halves_of_the_mtime() {
     let dir = scratch();
     std::fs::write(dir.join("f"), b"x").unwrap();
     let dirfd = open_dir(&dir);
     let path = std::ffi::CString::new("f").unwrap();
-    let when = sys::fileat::Timespec {
+    let atime = sys::fileat::Timespec {
+        tv_sec: 100,
+        tv_nsec: 100_000_000,
+    };
+    let mtime = sys::fileat::Timespec {
         tv_sec: 100,
         tv_nsec: 900_000_000,
     };
-    sys::fileat::utimensat(dirfd.at(), &path, &when, &when, 0).unwrap();
+    sys::fileat::utimensat(dirfd.at(), &path, &atime, &mtime, 0).unwrap();
     let cpath = std::ffi::CString::new(dir.join("f").to_str().unwrap()).unwrap();
     let st = sys::stat::stat(&cpath).unwrap();
     assert_eq!((st.mtime, st.mtime_nsec), (100, 900_000_000));
+    assert_eq!((st.atime, st.atime_nsec), (100, 100_000_000));
     let lst = sys::stat::lstat(&cpath).unwrap();
     assert_eq!((lst.mtime, lst.mtime_nsec), (100, 900_000_000));
+    assert_eq!((lst.atime, lst.atime_nsec), (100, 100_000_000));
 }
 
 #[test]

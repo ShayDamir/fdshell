@@ -130,9 +130,44 @@ fn fst(mode: u32, size: u64, mtime: i64, dev: u64, ino: u64) -> FileStat {
         dev,
         rdev: 0,
         size,
+        atime: 0,
+        atime_nsec: 0,
         mtime,
         mtime_nsec: 0,
     }
+}
+
+/// As `fst`, but with both timestamp halves pinned — the rows `-N` orders.
+fn fst_times(mtime: (i64, i64), atime: (i64, i64)) -> FileStat {
+    FileStat {
+        atime: atime.0,
+        atime_nsec: atime.1,
+        mtime: mtime.0,
+        mtime_nsec: mtime.1,
+        ..fst(S_IFREG, 0, mtime.0, 1, 1)
+    }
+}
+
+fn epoch(secs: i64, nsec: u32) -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + std::time::Duration::new(secs as u64, nsec)
+}
+
+/// Create (or rewrite) a file and pin **both** its atime and mtime: `-N` orders
+/// the two, so a pin that sets only one leaves the answer to the mount's atime
+/// mode and to whatever read the file (relatime sets atime = mtime at creation).
+fn touch_both(path: &Path, atime: (i64, u32), mtime: (i64, u32)) {
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .unwrap();
+    f.set_times(
+        std::fs::FileTimes::new()
+            .set_accessed(epoch(atime.0, atime.1))
+            .set_modified(epoch(mtime.0, mtime.1)),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -429,6 +464,116 @@ fn kind_and_mode_ops() {
     // A `None` stat is false for every stat-derived op.
     assert!(!super::filetest::stat_test(b"-f", None).unwrap());
     assert!(!super::filetest::stat_test(b"-e", None).unwrap());
+    assert!(!super::filetest::stat_test(b"-N", None).unwrap());
+}
+
+/// `-N`: bash answers true when the file's mtime is newer than its atime
+/// (modified since last read), comparing both timestamp halves strictly — the
+/// `-nt`/`-ot` rule applied to the other pair. The rows carry both answers of
+/// each half, so the `>` mutants die: `>=` on the equal row, `<`/`<=` on the
+/// newer row, and the seconds-vs-nanoseconds pair pins the lexicographic order.
+#[test]
+fn modified_since_read_primaries() {
+    // Seconds apart: the newer side is the mtime.
+    assert!(super::filetest::stat_test(b"-N", Some(&fst_times((200, 0), (100, 0)))).unwrap());
+    assert!(!super::filetest::stat_test(b"-N", Some(&fst_times((100, 0), (200, 0)))).unwrap());
+    // Equal halves: neither newer than the other — kills `>` → `>=`.
+    assert!(!super::filetest::stat_test(b"-N", Some(&fst_times((100, 0), (100, 0)))).unwrap());
+    // One whole second: the seconds half wins over a newer nanosecond half.
+    assert!(
+        super::filetest::stat_test(
+            b"-N",
+            Some(&fst_times((101, 100_000_000), (100, 900_000_000)))
+        )
+        .unwrap()
+    );
+    assert!(
+        !super::filetest::stat_test(
+            b"-N",
+            Some(&fst_times((100, 100_000_000), (101, 900_000_000)))
+        )
+        .unwrap()
+    );
+    // Same second: the nanosecond half decides, in both directions.
+    assert!(
+        super::filetest::stat_test(
+            b"-N",
+            Some(&fst_times((100, 900_000_000), (100, 100_000_000)))
+        )
+        .unwrap()
+    );
+    assert!(
+        !super::filetest::stat_test(
+            b"-N",
+            Some(&fst_times((100, 100_000_000), (100, 900_000_000)))
+        )
+        .unwrap()
+    );
+}
+
+/// `-N` through the real entry point: files whose both timestamps are pinned
+/// in-process, so no row depends on when anything read the file or on the
+/// mount's atime mode. The `%fd` rows are the fdshell extension — bash has no fd
+/// variables, so they pin that `fstat` carries the atime halves too, like the
+/// existing `-O %f`/`-G %f` rows.
+#[test]
+fn modified_since_read_on_paths_and_fd_vars() {
+    let _scratch = scratch("nprim");
+    let mut state = ShellState::new();
+    let (newer, older, equal) = (
+        _scratch.join("n-newer"),
+        _scratch.join("n-older"),
+        _scratch.join("n-equal"),
+    );
+    touch_both(&newer, (100, 0), (200, 0));
+    touch_both(&older, (200, 0), (100, 0));
+    touch_both(&equal, (100, 0), (100, 0));
+    for (path, want) in [
+        (newer.to_str().unwrap(), 0),
+        (older.to_str().unwrap(), 1),
+        (equal.to_str().unwrap(), 1),
+        // A missing path and an empty operand are false, not usage errors.
+        ("/nonexistent-fdshell-test", 1),
+        ("", 1),
+    ] {
+        assert_eq!(run(&["-N", path], &state).unwrap(), want, "{path:?}");
+        // The `[ ]` spelling of the same operand (`ctx.refs` is the args after
+        // the command name, so the leading `[` is not among them).
+        assert_eq!(
+            with_refs(&["-N", path, "]"], |r, o| {
+                handle_test(&Ctx::new(c"[".into(), r, o, &state))
+            })
+            .unwrap(),
+            want,
+            "{path:?}"
+        );
+    }
+    // The fd form rides the shared `stat_operand` fd path.
+    ins(
+        &mut state,
+        c"f",
+        sys::openat2::open(cstr(&newer), O_RDONLY).unwrap(),
+    );
+    ins(
+        &mut state,
+        c"g",
+        sys::openat2::open(cstr(&equal), O_RDONLY).unwrap(),
+    );
+    assert_eq!(
+        with_refs(&["-N", "%f"], |r, o| eval(r, o, &state)).unwrap(),
+        0,
+        "the fd's file was modified after its atime"
+    );
+    assert_eq!(
+        with_refs(&["-N", "%g"], |r, o| eval(r, o, &state)).unwrap(),
+        1,
+        "the fd's file has equal timestamps"
+    );
+    // An unset name is not a file.
+    assert_eq!(
+        with_refs(&["-N", "%missing"], |r, o| eval(r, o, &state)).unwrap(),
+        1
+    );
 }
 
 #[test]
