@@ -12280,3 +12280,34 @@ Pins: `safe/fdshell/src/run.rs` — the guarded `Group` arm beside the `Cmd` and
 — the parent's `v` survives the child's assignment and the tail redirect lands in
 the file; `safe/fdshell/tests/async.rs` — the `Cmd`/`Pipeline` rows the same rule
 already carries, and the group-condition row it gained.
+
+## A stat surface carries both halves of every timestamp a primary orders (task #689)
+
+bash orders timestamps lexicographically on `(sec, nsec)`, strictly: `-nt`/`-ot`
+compare mtime against mtime (task #611) and `-N` compares mtime against atime —
+true when the file was modified since it was last read. The kernel keeps
+nanoseconds, so a surface carrying only the seconds half cannot answer either
+family, and a comparison that carries only one half ties a same-second pair.
+`unsafe/sys/src/stat.rs::FileStat` therefore carries `atime`/`atime_nsec` beside
+`mtime`/`mtime_nsec`, and `to_filestat` fills all four from one `libc::stat`:
+every entry point (`stat`, `lstat`, both `fstat`s) hands the shell the same pair,
+so the `%fd` form rides it for free and no per-op plumbing is needed.
+
+The comparison lives in `safe/fdshell/src/child/test/filetest.rs::stat_test` as
+`(l.mtime, l.mtime_nsec) > (r.mtime, r.mtime_nsec)` — strict, both halves taking
+part. Strictness is the whole rule: an equal pair is false, so a `>=` mutant
+survives unless a row pins equal timestamps on both halves.
+
+Pins: `safe/fdshell/src/child/test/tests.rs::modified_since_read_primaries`
+(both answers of each half; the equal row kills `>=`, the seconds-versus-
+nanoseconds pair pins the lexicographic order) and
+`modified_since_read_on_paths_and_fd_vars` (the real entry point, both
+spellings, the `%fd` form); `safe/fdshell/tests/test.rs::modified_since_read_primary_matches_bash`
+(the bash-measured rows); `unsafe/sys/tests/utimensat.rs::stat_reports_both_halves_of_the_mtime`
+sets **distinct** atime and mtime so a field swap in `to_filestat` fails.
+
+The measurement caveat is the mount's atime mode: a freshly created file's
+atime/mtime relation is the filesystem's (relatime ties them at creation), so
+that one integration row derives its expectation from `std`'s own `stat` instead
+of pinning it — LESSONS: "Verify bash's real output before pinning a test, not
+the task text".
