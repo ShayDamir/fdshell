@@ -78,20 +78,21 @@ Three match arms and one file, no clap change:
   name as a plain string (dispatch at 217-226), so **no** clap change is needed.
 
 The content of `src/init/starship.fdshell` **is** fdshell's
-`safe/fdshell/init/starship.fdshell` (#635, 51 lines) with the two deltas its own
+`safe/fdshell/init/starship.fdshell` (#635, 50 lines) with the two deltas its own
 header names (lines 1-5): the wrapping rule and the `--dirfd` hand-off. Two
 fdshell constraints travel with it:
 
-- **The `export` word rule.** `export NAME="$( … )"` stores the substitution
-  *literally* here — fdshell bug **#667**, open — so the script's two-statement
-  shape (assign, then export; `safe/fdshell/init/starship.fdshell:18-24`) is
-  mandatory until #667 decides otherwise; LESSONS: "`export` hands its words to
-  the store raw, so a ported bash init must assign, then export (task #635)".
-  Upstream, this is a real difference from `src/init/starship.bash`, which does
-  `export STARSHIP_SESSION_KEY=$(starship session)`.
+- **The `export` word rule — closed by #667.** An `export NAME="$( … )"`
+  declaration expands its value like a plain assignment, so the script takes the
+  session key in the one statement upstream's `src/init/starship.bash` uses,
+  `export STARSHIP_SESSION_KEY=$(starship session)`
+  (`safe/fdshell/init/starship.fdshell:18-23`); LESSONS: "`export` expands the
+  declaration's value through the assignment substitution pass". What stays
+  different is the **name**: `export "$n"` names `$n` here, task #166's record,
+  which this script never reaches for.
 - **The fork/capture bounds of a `$( … )` inside `PS1`** (#199's): the script's
   own `timeout 2` on both prompt lines
-  (`safe/fdshell/init/starship.fdshell:46-50`) is the policy bound, ~100× the
+  (`safe/fdshell/init/starship.fdshell:45-49`) is the policy bound, ~100× the
   measured p95 (§3), and it stays a single literal in both places.
 
 ### 2.3 The width-wrapping rule, stated precisely
@@ -233,7 +234,7 @@ fdshell's supplier status for each:
 
 - **Continuation — yes.** fdshell's `PS2` layer landed with #197 and the init script
   sets it from `starship prompt --continuation`
-  (`safe/fdshell/init/starship.fdshell:50`), pinned by
+  (`safe/fdshell/init/starship.fdshell:49`), pinned by
   `safe/fdshell/tests/starship_pty.rs::the_continuation_prompt_renders_for_a_wrapped_line`
   (:516). An `fdshell` row belongs in the list as soon as the shell name resolves
   (§2.1) — the flag already answers standalone (#634 log item 10).

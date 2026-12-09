@@ -11454,32 +11454,36 @@ and that artifact is what had made this row look like a divergence.
 Pins: `safe/fdshell/src/envvars/tests.rs` (`the_level_is_the_parsed_number_plus_one`, `a_negative_row_answers_one`, `whitespace_and_a_plus_sign_answer_one`, `the_int_max_row_answers_the_next_number`) and the pty row `safe/fdshell/tests/envvars.rs::a_nested_shell_adds_one_and_a_command_substitution_does_not`
 (LESSONS: "A pty golden row pins only what the row itself caused").
 
-## `export` hands its words to the store raw, so a ported bash init must assign, then export (task #635)
+## `export` expands the declaration's value through the assignment substitution pass; the name stays as written (tasks #635, #667)
 
-`export x="$(echo OUT)"` stores the **literal** text `$(echo OUT)` (quoted and
-unquoted alike), while a plain `x="$(echo OUT)"` assignment runs the
-substitution and stores `OUT` — bash runs it in both shapes (measured against
-bash 5.3.9 on this box). The mechanism is which intercepts own a substitution
-pass: `hash`, `cd`, `source`, `set --` and `local` each call `substitute_args`
-(or their own `expand::expand_words`, in `local`'s case) before touching the
-store, and `exports.rs::handle_export` does not — it splits `cmdline.args` on
-the first `=` and stores the raw word. `declare`/`readonly` are not intercepts
-at all, so they fall through to `$PATH` and answer `not found`.
+`export x="$(echo OUT)"` stores `OUT`, quoted and unquoted alike, exactly like a
+plain `x="$(echo OUT)"` assignment (measured against bash 5.3.20 on this box,
+2026-12-09). The mechanism is which intercepts own a substitution pass: `hash`,
+`cd`, `source`, `set --` and `local` each expand their words before touching the
+store, while `export` did not — `handle_export` split `cmdline.args` on the first
+`=` and stored the raw word, so a ported bash init had to assign and then
+export (task #635's record, and the reason the starship script shipped the
+two-statement shape). Task #667 closed that by giving the **declaration's value**
+the expansion a plain assignment gives it: `intercept/exports.rs` splits each
+operand at the `=` and runs `substitute_arg` on the value with **its own** mask
+and zero-byte spans sliced at that `=` (`parse/envassign/value.rs` is the one
+place the `name.len() + 1` offset exists), then traces it with
+`run_origin::assign_origin` so `explain` names the value's own source. The
+expansion runs **before** `cell.borrow_mut()` — the substitution forks and
+`assign_origin` reads state, so a borrow cannot span it.
 
-Nothing noticed for two years because the only existing pin of this shape
-(`safe/fdshell/tests/cmd_subst.rs::…`, the `export x=$(false); echo rc=$?`
-row) asserts the **exit code**, and a substitution that never runs also leaves
-`rc 0` — the rc cannot tell the two behaviors apart, so the value needs its
-own row.
+The **name** stays as written: `export "$n"` with `n=x-y` names `$n`, and a bare
+`export $n` is untouched — task #166's record, and whole-word expansion is still
+an open decision. The value's mask is why `export x="a\bc"` keeps its backslash
+(task #217) and why `export x=~` expands while `export x="~"` does not. The
+call's status is the builtin's, never the substitution's: the substitution runs
+and records its status, then `run_export` overwrites it, so
+`export x=$(false); echo rc=$?` is `rc=0` in both shells — which is also why the
+old rc pin could not see the bug, since an unexecuted substitution leaves `rc 0`
+too. `declare`/`readonly` are still not intercepts at all and fall through to
+`$PATH`.
 
-The consequence is not cosmetic: every bash init script in the wild writes
-`export STARSHIP_SESSION_KEY=$(starship session)`, and here that exports the
-call, not the key. The script under test writes the two-statement shape
-(assign, then `export NAME`) and its pin is the reproduction; task #667 owns
-deciding whether this becomes a fix or a documented divergence, and that pin
-must be updated when it does.
-
-Pins: `safe/fdshell/tests/starship_init.rs::the_session_key_comes_from_starship_session` (the stub answers `session`, and only the expanded value reaches the child's environment) beside `safe/fdshell/tests/starship_init.rs::an_inherited_session_key_is_kept`.
+Pins: `safe/fdshell/tests/envvars.rs::an_export_declaration_expands_its_value_like_an_assignment` (every arm of the expansion, the child row, the in-function row, the `explain` trace, the rejected name named with its expanded value) beside `safe/fdshell/tests/envvars.rs::a_rejected_export_name_prints_bashs_line_and_moves_the_status`, the rc pin `safe/fdshell/tests/cmd_subst.rs::a_command_substitution_updates_the_exit_status`, and the script's one-statement shape `safe/fdshell/tests/starship_init.rs::the_session_key_comes_from_starship_session` beside `::an_inherited_session_key_is_kept`.
 
 ## A real decorator answers through host channels, so a pty row states every one it depends on (task #636)
 

@@ -3702,12 +3702,13 @@ With no `starship` to resolve, sourcing changes nothing
 sourcing twice installs the hook once
 (`::sourcing_twice_installs_the_hook_once`); a pre-existing `PROMPT_COMMAND`
 is preserved, moved to `STARSHIP_PROMPT_COMMAND`
-(`::a_pre_existing_hook_is_preserved`). One script-level constraint is the
-user's business: `export NAME="$( … )"` stores the substitution **literally**
-here (bug #667, still open), which is why the script assigns and then exports
-(`tests/starship_init.rs::the_session_key_comes_from_starship_session`;
-LESSONS: "`export` hands its words to the store raw, so a ported bash init
-must assign, then export (task #635)").
+(`::a_pre_existing_hook_is_preserved`). The session key arrives in the one
+statement upstream uses — `export STARSHIP_SESSION_KEY="$(starship session)"` —
+because an `export NAME="$( … )"` declaration runs the substitution and stores
+its output, exactly like a plain assignment (task #667;
+`tests/starship_init.rs::the_session_key_comes_from_starship_session`;
+LESSONS: "`export` expands the declaration's value through the assignment
+substitution pass").
 
 The starship version and config assumptions the user is buying, from task
 #634's record on 1.25.1: `starship.toml` is read on **every** `prompt` call,
@@ -3805,7 +3806,6 @@ Only the divergences this integration inherits, each pointing at its owner.
   [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.3 owns the argument.
 - The **per-prompt fork plus config read** — the cost stated in
   [Loading the init script](#loading-the-init-script).
-- The **two-statement export shape** while **#667** stands.
 
 Language-level bash divergences this section merely leans on — `COLUMNS`/`LINES`
 reaching a child, `PS0` displayed-not-executed, quoted keywords — stay where
