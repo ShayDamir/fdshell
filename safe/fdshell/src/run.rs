@@ -10,6 +10,7 @@ use crate::parse::ParsedLine;
 use crate::state::ShellState;
 
 mod async_job;
+mod boundary;
 mod case_exec;
 mod cmd;
 pub(crate) mod failing;
@@ -18,25 +19,6 @@ mod group_exec;
 mod if_exec;
 mod parent;
 mod pipeline;
-
-/// Run pending traps at the boundary of a completed simple command or
-/// pipeline, then propagate the command's own result. The action runs
-/// **before** a failing command's report is printed (bash measured, task
-/// #585: a signal landing during a blocking `read` shows the action, then the
-/// report — the plan's pin), and control flows merge with the action's
-/// `break`/`continue` winning over the command's own (the plan's rule).
-fn run_at_boundary(
-    result: Result<Option<LoopControl>, Report<CmdError>>,
-    cell: &ForkCell<ShellState>,
-) -> Result<Option<LoopControl>, Report<CmdError>> {
-    match result {
-        Ok(control) => crate::trap_exec::run_pending(cell).map(|raised| raised.or(control)),
-        Err(report) => {
-            crate::trap_exec::run_pending(cell)?;
-            Err(report)
-        }
-    }
-}
 
 pub(crate) fn run_one(
     text: &ScriptText,
@@ -88,9 +70,11 @@ pub(crate) fn run_parsed(
         // redirect scope opens **in the child** (LESSONS: "A field-based
         // background guard recurses in the fork child").
         ParsedLine::Group(group) if background => async_job::spawn(parsed, text, cell),
-        ParsedLine::Cmd(cmdline) => run_at_boundary(cmd::run_cmd(cmdline, text, cell), cell),
+        ParsedLine::Cmd(cmdline) => {
+            boundary::run_at_boundary(cmd::run_cmd(cmdline, text, cell), cell)
+        }
         ParsedLine::Pipeline(pipeline) => {
-            run_at_boundary(pipeline::run_pipeline(pipeline, text, cell), cell)
+            boundary::run_at_boundary(pipeline::run_pipeline(pipeline, text, cell), cell)
         }
         ParsedLine::For(forblock) => {
             if let Some(control) = for_run::run_for(forblock, text, cell)? {
