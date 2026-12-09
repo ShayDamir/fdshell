@@ -3287,9 +3287,8 @@ bash joins the word across the pair (delimiter `a b`, ` b`, `a<TAB>b`, and
 fdshell splits the word at the whitespace byte and reports a parse error at rc
 1. `bytes/fold.rs` is not the fix for those rows: the span is built by
 `scan/heredoc/lines/word.rs::word_span`/`lines.rs::delimiter_span`, which step
-one byte at a time. The owner was task #349 (measured at review, no
-prerequisite relation to #263; the flag flip then left every one of those rows
-rc 1, unchanged).
+one byte at a time. The owner was task #349 (the flag flip then left every one
+of those rows rc 1, unchanged).
 
 **Closed by task #347 for the pair half, and the boundary is narrower now**
 (measured against bash 5.3.9): `word_span` consumes an unquoted `\X` pair
@@ -10163,7 +10162,7 @@ Pins: `substitute/tests.rs::colon_dash_word_expands_*`,
 `tests/unset_expand.rs::colon_word_expansion_matches_bash` (and its sibling
 tests, with bash 5.3.9's measured values), whose
 `nested_paren_inside_a_brace_region_is_expanded` row is the one pin this task
-moved to parity; of the residuals it lists, the reader is task #174 — built,
+moved to parity; of the residuals it lists, the reader was task #174 — built,
 and its pins moved to parity with it — while the quoted zero-byte span inside
 a `${…}` body stays task #571's (the `"?""` rows still print the default
 message).
