@@ -12,9 +12,11 @@ use super::prefix::group_at_run;
 use super::word::opens_at;
 
 /// The end of the statement the group opens: the next separator (`;`, newline,
-/// end of input) or `#` comment at or after `i`. A comment ends the statement
-/// at its own byte and the scan resumes past the comment, so the comment's
-/// words are never run and the next line stays outside the group's span.
+/// end of input), a bare `&` or `#` comment at or after `i`. A comment ends the
+/// statement at its own byte and the scan resumes past the comment, so the
+/// comment's words are never run and the next line stays outside the group's
+/// span. A bare `&` ends the statement **at** its own byte, with the resume at
+/// it, so the scanner's `&` arm marks the group as the job (task #705).
 /// A second `{ …; }` group in the same statement (after `&&` / `||`) is opaque:
 /// its text is skipped whole, so the span ends past its closing brace and the
 /// `cond` scan splits the statement into one part per group.
@@ -42,12 +44,18 @@ pub(crate) fn statement_end(
             // stray decision belongs to the parse layer's one predicate.
             Boundary::Separator | Boundary::SemiSemi => return (i, i + 1, tail_closed),
             Boundary::Comment => return (i, skip_comment(line, i), tail_closed),
-            // A group swallows a trailing `&` as word data (word_active is set
-            // by the scan), exactly like a `Char`: the group's text carries the
-            // `&` to the parse layer, which since task #188 turns the **bare**
-            // tail `&` into the group's background flag (`&&` stays a refusal,
-            // task #352).
-            Boundary::Char | Boundary::Async => {
+            // A bare `&` ends the statement the group opens, exactly like a
+            // separator: the span stops **at** the `&` and the resume is **at**
+            // it, so the scanner's own `&` arm marks the group's block as the
+            // job (`Segment::Block::background`, task #705) and the word behind
+            // the `&` becomes a new statement (task #313's rule). Task #188's
+            // parse-layer flag is the same decision one layer down; the
+            // carrier moves to the segment so the group rides the rule every
+            // other block rides. `&&`, `&>` and the glued family never reach
+            // this arm — `scan::bg::is_bg` excludes them, so the second-bare-`&`
+            // refusal and the `&>`/pidvar family are untouched.
+            Boundary::Async => return (i, i, tail_closed),
+            Boundary::Char => {
                 i = if state.at_word_start()
                     && opens_at(line, i)
                     && group_at_run(line, run_start, i).is_some()

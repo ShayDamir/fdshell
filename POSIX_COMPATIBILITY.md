@@ -110,8 +110,10 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   backgrounded command commits in the discarded child, so the parent never sees
   the fd variable — the named capture form for background stays `cmd &>&name`.
   `$!` for a backgrounded pipeline is the job's shell pid, not the last stage's.
-  A group with a tail behind its `&` (`{ echo g; } & echo y`) is still a parse
-  error where bash runs (owner #352). `echo a &` followed by a `;` line
+  A group with a tail behind its `&` (`{ echo g; } & echo y`) is a job plus a
+  parent statement since task #705: the group's span stops at the `&`, so the
+  tail is no longer the parse layer's `group: unexpected word after '}'`.
+  `echo a &` followed by a `;` line
   (`echo a &\n; echo b`) streams: line 1 executes and the `;` line is fdshell's
   accepted empty statement, where bash stops with rc 2 (the same-line `& ;` form
   matches bash). Task #487 decided the family and kept this multi-line

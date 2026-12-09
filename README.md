@@ -2637,7 +2637,12 @@ statement the group opened must be terminated before it — `{ echo a }` is the
 parse error `group is missing a closing brace`, `{ echo a; }` runs. The message
 is the unclosed-group one because the `}` is a **keyword**, so the place rule
 gates it like every other keyword (task #189, below): written behind an argument
-it is word data, and the group never sees a closer.
+it is word data, and the group never sees a closer. A **bare `&`** behind the
+closer ends the statement the group opened: the group's span stops at it, the
+scanner marks the group as one background job (the same carrier every other
+block rides, task #705), and a word written behind the `&` is a statement of its
+own — `{ echo g; } & echo y` runs both, as bash does. A **second** bare `&`, a
+`&&`, a `|` and the `&>`/pidvar family keep their own readings.
 
 A function's body obeys the block-body rule, the same one the arms and the
 group follow: it must be a non-empty list, so `f() { }`, `f() {; }`,

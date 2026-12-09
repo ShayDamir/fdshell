@@ -453,6 +453,45 @@ fn the_bare_ampersand_on_the_group_closer_runs_the_group_as_a_background_job() {
     assert_eq!(body(&a), "hi\n");
 }
 
+/// A **tail behind** the group's `&` is a statement of its own (task **#705**):
+/// the group's span stops at the bare `&` and the scanner marks the closed block
+/// as the job, so the word behind it runs in the parent. Before this the tail
+/// parser bailed `group: unexpected word after '}'` at rc 1 where bash runs both
+/// (measured 2026-12-09 against bash 5.3.20). The child and the parent share the
+/// pipe, so the rows pin the **set** and the job record, never the order.
+#[test]
+fn a_tail_behind_the_groups_ampersand_runs_in_the_parent() {
+    for script in [
+        "{ builtin echo g; } & builtin echo after",
+        "time { builtin echo g; } & builtin echo after",
+        "for ((i=0; i<1; i=i+1)) { builtin echo g; } & builtin echo after",
+        "{ builtin echo g; } & { builtin echo h; }",
+    ] {
+        let (out, err, rc) = run(&format!("{script}\nwait"));
+        assert_eq!(rc, 0, "{script}: {err}");
+        let lines: Vec<&str> = out.lines().collect();
+        assert!(lines.contains(&"g"), "{script}: stdout={out:?}");
+        assert!(
+            lines.contains(&"after") || lines.contains(&"h"),
+            "{script}: stdout={out:?}"
+        );
+    }
+    // The job record: `$!` reports the group, and the tail redirect's scope
+    // still opens in the child (the child's output lands in the file).
+    let (a, _sa) = temp_path("bg_group_tail");
+    let (out, err, rc) = run(&format!(
+        "{{ builtin echo g >{a}; }} & builtin echo pid=$!; wait"
+    ));
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(body(&a), "g\n");
+    assert!(
+        out.lines()
+            .filter_map(|l| l.strip_prefix("pid="))
+            .any(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())),
+        "stdout={out:?}"
+    );
+}
+
 /// The statement-level `&` behind a group **condition** (task **#188**): the
 /// condition's flag reaches the group arm, so the group is backgrounded. bash
 /// backgrounds the whole AND-list; fdshell backgrounds its **last part**, so the

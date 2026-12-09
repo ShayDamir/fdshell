@@ -2222,6 +2222,8 @@ fn a_trailing_ampersand_marks_the_closed_block() {
         b"case x in x) echo y;; esac &".as_slice(),
         b"f() { echo d; } &".as_slice(),
         b"time while :; do echo y; break; done &".as_slice(),
+        b"{ echo g; } &".as_slice(),
+        b"{ echo g; } & echo h".as_slice(),
     ] {
         let segments = scan_segments(line, false);
         assert_eq!(blocks(&segments), vec![(true, true)], "{line:?}");
@@ -2230,7 +2232,9 @@ fn a_trailing_ampersand_marks_the_closed_block() {
 
 /// A statement written behind the block's `&` is a **separate** segment (task
 /// #313's rule): the block keeps its flag, the trailing statement is scanned on
-/// its own, and neither carries the `&`.
+/// its own, and neither carries the `&`. The `{ …; }` group is the same carrier
+/// as every other block since task #705 — its span stops at the `&` too, so the
+/// tail behind it is no longer the parse layer's `GroupTrailingWord` refusal.
 #[test]
 fn the_statement_behind_a_blocks_ampersand_is_a_separate_segment() {
     let line = b"for i in 1; do echo y; done & echo z";
