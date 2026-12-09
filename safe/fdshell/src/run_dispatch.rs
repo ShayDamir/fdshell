@@ -45,7 +45,7 @@ pub(crate) fn run_simple(
             let Some(()) = failing::pass(assign_str::set(assign, text, cell), cell)? else {
                 return Ok(None);
             };
-            finish_assignment(cell)?;
+            state::finish_assignment(cell)?;
         }
         crate::parse::ParsedLine::AssignStrs(assigns) => {
             for assign in assigns {
@@ -53,7 +53,7 @@ pub(crate) fn run_simple(
                     return Ok(None);
                 };
             }
-            finish_assignment(cell)?;
+            state::finish_assignment(cell)?;
         }
         crate::parse::ParsedLine::AssignArray(assigns) => {
             let Some(()) = failing::pass(assign_array::run(assigns, text, cell), cell)? else {
@@ -86,19 +86,4 @@ pub(crate) fn run_simple(
         _ => {}
     }
     Ok(None)
-}
-
-/// The state a bare assignment statement leaves behind: `$_` cleared (as
-/// bash does) and the exit status set to the last substitution the statement
-/// performed — 0 when it performed none (POSIX #2.9.1, task #533). The `$_`
-/// half is unchanged.
-fn finish_assignment(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
-    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let code = state
-        .last_substitution
-        .as_ref()
-        .map_or(0, |s| s.exit_code());
-    state.clear_last_arg();
-    state.set_last_exit(code);
-    Ok(())
 }

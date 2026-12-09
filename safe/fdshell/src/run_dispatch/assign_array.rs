@@ -4,6 +4,8 @@
 //! elements, `a=("x y")` one, `a=("*")` one, `a=(*.nonexistent)` the literal
 //! pattern. Indices are then sequential from 0, in the order written.
 
+// mutants: -C --lib -C --test -C arrays -- -E 'binary(arrays)'
+
 use alloc::vec::Vec;
 
 use core::slice;
@@ -16,7 +18,7 @@ use crate::parse::{ArrayAssign, ArrayWord};
 use crate::state::ShellState;
 
 /// Run the whole statement, then leave the state a bare assignment leaves it
-/// (`$_` cleared, exit status zeroed — [`super::finish_assignment`]).
+/// (`$_` cleared, exit status zeroed — [`super::state::finish_assignment`]).
 pub(crate) fn run(
     assigns: &[ArrayAssign],
     text: &ScriptText,
@@ -31,7 +33,7 @@ pub(crate) fn run(
             state.set_str_array(&assign.name, elements);
         }
     }
-    super::finish_assignment(cell)
+    super::state::finish_assignment(cell)
 }
 
 /// One region's elements, in the order the words were written, each with the

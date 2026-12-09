@@ -8288,9 +8288,9 @@ bash's update happens at completion time — `echo "$(false) $?"` answers ` 1`,
 `echo "$? $(false)"` answers `0 `. The two `$?` renderers stay untouched (they
 already read `last_status`), and the slot's `None` is the only thing that can
 answer "none ran → 0": that answer is the **bare assignment's** POSIX #2.9.1
-decision (`run_dispatch::finish_assignment`), not the renderer's, so both
-halves land. A statement whose own command or builtin runs takes *that* status
-— bash's `local x=$(false)` and `export x=$(false)` rows stay 0.
+decision (`run_dispatch::state::finish_assignment`), not the renderer's, so
+both halves land. A statement whose own command or builtin runs takes *that*
+status — bash's `local x=$(false)` and `export x=$(false)` rows stay 0.
 
 **An assignment statement never reaches `command_word::expand`**, so the
 per-command scratch reset needs a per-statement twin at the top of the

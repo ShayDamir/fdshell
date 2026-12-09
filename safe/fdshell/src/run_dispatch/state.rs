@@ -1,6 +1,6 @@
-//! The dispatch arms that only change shell state: the `%fd` assignment and the
-//! function definition. The dispatcher in `run_dispatch.rs` keeps the routing and
-//! the bare-assignment bookkeeping its sibling modules call.
+//! The dispatch helpers that only change shell state: the `%fd` assignment, the
+//! function definition, and the bookkeeping a bare assignment leaves behind. The
+//! dispatcher in `run_dispatch.rs` keeps the routing.
 
 // mutants: -C --lib -C --test -C umask -C --test -C last_arg -C --test -C arrays -C --test -C unset -C --test -C loops -C --test -C function_keyword -C --test -C cmd_subst -- -E 'test(/^tests::run::/) | binary(umask) | binary(last_arg) | binary(arrays) | binary(unset) | binary(loops) | binary(function_keyword) | binary(cmd_subst)'
 
@@ -48,5 +48,20 @@ pub(super) fn function_def(
         },
     );
     state.set_last_exit(0);
+    Ok(())
+}
+
+/// The state a bare assignment statement leaves behind: `$_` cleared (as
+/// bash does) and the exit status set to the last substitution the statement
+/// performed — 0 when it performed none (POSIX #2.9.1, task #533). The `$_`
+/// half is unchanged.
+pub(super) fn finish_assignment(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
+    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+    let code = state
+        .last_substitution
+        .as_ref()
+        .map_or(0, |s| s.exit_code());
+    state.clear_last_arg();
+    state.set_last_exit(code);
     Ok(())
 }
