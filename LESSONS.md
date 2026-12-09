@@ -508,8 +508,7 @@ the `'` toggle — since task #519 the arm is symmetric and its run exits its
 scope at the closing byte like the other two — and the backtick arm's `!=`),
 `a_glued_open_paren_is_word_data_not_a_substitution` (the `$(` arm's `&&`,
 with `$(fi` as the measured non-kill control). All six measured by hand in a
-scratch worktree, `-1`/`+1` against the pinned `0`/`-1`; the focused
-`-f safe/fdshell/src/comment/depth_delta.rs --iterate` gate is now clean.
+scratch worktree, `-1`/`+1` against the pinned `0`/`-1`.
 `a_span_opened_in_a_run_swallows_the_closer_behind_it` and
 `span_opened_in_a_run_keeps_the_closer_from_scoring` keep their values but no
 longer kill the `'` toggle (the kill is the closing-byte test's, task #519):
@@ -530,7 +529,7 @@ spaces split the run. Its two guards are `comment/depth_delta.rs:126`'s
 `$(`-detection (`raw.get(i + 1) == Some(&b'(')`: the `i + 1` offset and the
 `==`) and `:129`'s nested-paren (`b == b'(' && depth > 0`: the `==` and the
 `>`) — four mutants, two per guard. The split arm reads the counter, and a
-split is what moves `place` (only `word_step` moves it), so a mutant of these
+split is what moves `place`, so a mutant of these
 arms reaches an assertion **only** through a row that shows the counter's
 answer, never through a row that shows a fragment's content. The substitution
 seeds itself, which is cheaper than the `quotes`/`in_backtick` seeding above:
@@ -5029,11 +5028,9 @@ at
 and
     the window widens. `region_window_is_the_runs_own_physical_line` no longer
     kills the helper's literal mutants `→ 0` and `→ 1`;
-    those are killed by
-    `scan/heredoc/opaque/tests.rs::a_window_starting_on_the_claiming_line_blinds_the_terminator_chevron`
-    and
+    those are killed by the opaque pin above and by
 `scan/heredoc/line/tests.rs::line_start_anchors_past_the_preceding_newline`,
-    which also kill the `+`→`*` mutant above (both fail under it). The anchor
+    which also kill the `+`→`*` mutant (both fail under it). The anchor
 is
     the run's **own physical line**, and widening it to the
     text start drags an earlier line's unterminated heredoc into the region
@@ -5065,9 +5062,8 @@ the new module: the sites left outside the touched files were
 every byte) and `scan/heredoc/ops.rs` (`while i < next` → `<=`, one `advance`
 past the delimiter word) — tracked as task #431 with the probes that failed to
 kill them (CATCHING_MUTANTS rule 23 covers false kills from probes leaked into
-the crate root). The gate.rs site is resolved — the redundant conjunct is
-deleted and the arm folds onto the callee's own answer (entry:
-"A guard duplicated inside the callee is an equivalent mutant"); the ops.rs
+ the crate root). The gate.rs site is resolved (entry:
+ "A guard duplicated inside the callee is an equivalent mutant"); the ops.rs
 residual stands.
 
 **Rule:** a `+ 1` identity is never accepted on a program-level reachability
