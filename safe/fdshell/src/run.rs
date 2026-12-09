@@ -13,6 +13,7 @@ mod async_job;
 mod boundary;
 mod case_exec;
 mod cmd;
+mod dispatch;
 pub(crate) mod failing;
 mod for_run;
 mod group_exec;
@@ -20,6 +21,10 @@ mod if_exec;
 mod parent;
 mod pipeline;
 
+pub(crate) use dispatch::run_parsed;
+
+/// Run one statement of the script text: expand it, parse it, and hand the
+/// parsed form to [`run_parsed`].
 pub(crate) fn run_one(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
@@ -41,66 +46,4 @@ pub(crate) fn run_one(
     // at the closer's tail, and this is where it joins the async family.
     let background = background || matches!(&parsed, ParsedLine::Group(group) if group.background);
     run_parsed(&parsed, &text, cell, background)
-}
-
-/// Dispatch an already-parsed statement. Split out of [`run_one`] so the
-/// `time` hook can run its inner statement through the identical path.
-/// `background` is the plain-`&` flag: a `Cmd`/`Pipeline`, a **`Group`** carrying
-/// its closer's flag (task #188), or a loop-control keyword with it becomes an
-/// async job (see [`async_job`], whose child runs the statement and lets its
-/// signal die with the child — task #362); every other compound arm runs
-/// foreground (measured divergence, task #326 — the general compound background
-/// is a filed follow-up, task #352).
-pub(crate) fn run_parsed(
-    parsed: &ParsedLine,
-    text: &ScriptText,
-    cell: &ForkCell<ShellState>,
-    background: bool,
-) -> Result<Option<LoopControl>, Report<CmdError>> {
-    match parsed {
-        ParsedLine::Cmd(cmdline) if background => async_job::spawn(parsed, text, cell),
-        ParsedLine::Pipeline(pipeline) if background => async_job::spawn(parsed, text, cell),
-        // A loop-control keyword is a job too: its signal dies with the child
-        // (task #362), which is what keeps the parent's loop running.
-        ParsedLine::Break(_) | ParsedLine::Continue(_) | ParsedLine::Return(_) if background => {
-            async_job::spawn(parsed, text, cell)
-        }
-        // The group's own flag (task #188): the child re-enters here with
-        // `background = false`, so it takes the unguarded `Group` arm and the
-        // redirect scope opens **in the child** (LESSONS: "A field-based
-        // background guard recurses in the fork child").
-        ParsedLine::Group(group) if background => async_job::spawn(parsed, text, cell),
-        ParsedLine::Cmd(cmdline) => {
-            boundary::run_at_boundary(cmd::run_cmd(cmdline, text, cell), cell)
-        }
-        ParsedLine::Pipeline(pipeline) => {
-            boundary::run_at_boundary(pipeline::run_pipeline(pipeline, text, cell), cell)
-        }
-        ParsedLine::For(forblock) => {
-            if let Some(control) = for_run::run_for(forblock, text, cell)? {
-                return Ok(Some(control));
-            }
-            Ok(None)
-        }
-        // The arithmetic `for`'s control flows out exactly as the word form's.
-        ParsedLine::ArithFor(block) => for_run::arith::run(block, cell),
-        ParsedLine::While(whileblock) => {
-            if let Some(control) = crate::loop_::run_loop(whileblock, true, cell)? {
-                return Ok(Some(control));
-            }
-            Ok(None)
-        }
-        ParsedLine::Until(untilblock) => {
-            if let Some(control) = crate::loop_::run_loop(untilblock, false, cell)? {
-                return Ok(Some(control));
-            }
-            Ok(None)
-        }
-        ParsedLine::Case(caseblock) => case_exec::run_case(caseblock, cell),
-        ParsedLine::If(ifblock) => if_exec::run_if(ifblock, cell),
-        ParsedLine::Group(group) => group_exec::run_group(group, cell),
-        ParsedLine::Wait(waitblock) => crate::wait::run_wait(waitblock, cell),
-        ParsedLine::Time(block) => crate::time_exec::run_time(block, cell),
-        _ => crate::run_dispatch::run_simple(parsed, text, cell),
-    }
 }
