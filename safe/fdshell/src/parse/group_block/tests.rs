@@ -144,7 +144,14 @@ fn empty_group_is_an_error() {
     assert_eq!(group_err(b"{ }"), "group is empty");
     assert_eq!(group_err(b"{ ; }"), "group is empty");
     assert_eq!(group_err(b"{ ; ; }"), "group is empty");
-    assert_eq!(group_err(b"{  2> out }"), "expected ';' before '}'");
+    // Task #189 moved this row: the closer of `{ …; }` is a **keyword**, so the
+    // `}` of `{  2> out }` sits in argument position and no longer closes the
+    // group — the group is simply unclosed (the row below keeps the real
+    // closer-predecessor gate).
+    assert_eq!(
+        group_err(b"{  2> out }"),
+        "group is missing a closing brace"
+    );
     // The emptiness test is `semi::block_body`'s, run on the **trimmed** slice —
     // the block-arm helper every block body shares (task #315 moved the group to
     // it): a body of only bracketing `;`s is empty, and a body with one statement
@@ -159,14 +166,23 @@ fn empty_group_is_an_error() {
     );
 }
 
+/// The closer of a group is a **keyword**, so it only closes where the clause
+/// rule allows one (task #189, POSIX #1.2): a `}` written as an argument is
+/// word data and the group is left unclosed. The closer-predecessor gate
+/// ([`super`] / task #425) still answers where the `}` **is** in command
+/// position.
 #[test]
 fn missing_semicolon_before_brace_is_an_error() {
-    assert_eq!(group_err(b"{ echo a }"), "expected ';' before '}'");
-    // The two gates of the shared closer-predecessor set, at the group arm
-    // (task #425): a quoted `"fi"` is word data (`keyword_word`'s raw-span gate),
-    // and a closer glued behind a redirect is not the bare keyword either —
-    // bash rejects both rc 2, so they stay parse errors here.
-    assert_eq!(group_err(b"{ echo a; \"fi\" }"), "expected ';' before '}'");
+    assert_eq!(group_err(b"{ echo a }"), "group is missing a closing brace");
+    // A quoted `"fi"` is word data (`keyword_word`'s raw-span gate), so the
+    // `}` behind it is an argument too: bash rejects it rc 2, fdshell keeps the
+    // parse error, and the message is the unclosed group's.
+    assert_eq!(
+        group_err(b"{ echo a; \"fi\" }"),
+        "group is missing a closing brace"
+    );
+    // The nested group's `}` **is** in command position, so the closer-
+    // predecessor gate answers here as before: bash rejects rc 2.
     assert_eq!(group_err(b"{ { echo a; }>out }"), "expected ';' before '}'");
 }
 

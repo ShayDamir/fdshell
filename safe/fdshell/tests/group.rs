@@ -370,10 +370,11 @@ fn the_group_runs_as_a_pipeline_stage() {
 /// pipe-token predicate, moved to the group tail by task #346). The two measured
 /// signatures name different arms:
 ///
-/// * `{ true } "|" out` never reaches the tail's pipe test at all — POSIX #1.2
-///   requires a list terminator before `}`, so the verdict is the terminator's
-///   `expected ';' before '}'` at rc 1 (bash 5.3.9: rc 2, `syntax error:
-///   unexpected end of file from '{' command on line 1`).
+/// * `{ true } "|" out` never reaches the tail's pipe test at all — the group's
+///   closer is a **keyword**, so the `}` of `{ true }` sits in argument position
+///   and no longer closes the group (task #189, POSIX #1.2): the verdict is the
+///   unclosed group's `group is missing a closing brace` at rc 1 (bash 5.3.9:
+///   rc 2, `syntax error: unexpected end of file from '{' command on line 1`).
 /// * `{ true; } "|" out` reaches the tail, whose **word** arm fires on the quoted
 ///   `|`: `group: unexpected word after '}'` at rc 1 (bash 5.3.9: rc 2, `syntax
 ///   error near unexpected token '"|"'`).
@@ -385,7 +386,7 @@ fn the_group_runs_as_a_pipeline_stage() {
 fn a_quoted_pipe_after_brace_is_a_trailing_word() {
     let (out, err, rc) = run(r#"{ true } "|" out"#);
     assert_eq!((out.as_str(), rc), ("", 1));
-    assert!(err.contains("expected ';' before '}'"), "{err}");
+    assert!(err.contains("group is missing a closing brace"), "{err}");
     let (out, err, rc) = run(r#"{ true; } "|" out"#);
     assert_eq!((out.as_str(), rc), ("", 1));
     assert!(err.contains("group: unexpected word after '}'"), "{err}");
@@ -640,12 +641,14 @@ fn the_combined_redirect_family_on_the_group_closer() {
 }
 
 /// bash requires the `;` before `}`, an empty group is a syntax error, and a word
-/// after the closing brace is not part of the group.
+/// after the closing brace is not part of the group. Task #189 moved the first
+/// row's message: the group's closer is a **keyword**, so the `}` of `{ echo a }`
+/// is an argument and the group is left unclosed.
 #[test]
 fn malformed_groups_are_parse_errors() {
     let (out, err, rc) = run("{ echo a }");
     assert_eq!((out.as_str(), rc), ("", 1));
-    assert!(err.contains("expected ';' before '}'"), "{err}");
+    assert!(err.contains("group is missing a closing brace"), "{err}");
     let (out, err, rc) = run("{ }");
     assert_eq!((out.as_str(), rc), ("", 1));
     assert!(err.contains("group is empty"), "{err}");
@@ -781,9 +784,11 @@ fn a_lone_brace_closer_reports_like_the_other_closers() {
 /// closer rule of task #301 rejected the closer glued behind an argument word:
 /// rc 1 `expected ';' before 'fi'`).
 ///
-/// Braces stay **ungated** by the place rule (a `{`/`}` in argument position
-/// still moves the depth, [`STYLE`] §"braces"): a `}` is still a real closer for
-/// a brace block, which is why the group rows below keep their own answers.
+/// **Task #189 closes the rest of it** (POSIX #1.2): the brace word is gated by
+/// the same clause rule as every other keyword, so a `{`/`}` in argument position
+/// is word data and never moves the depth. The rows below are measured against
+/// bash 5.3.20; the nested-group rows keep their own answers because a
+/// command-position brace still opens.
 #[test]
 fn literal_brace_argument_in_a_block_body() {
     let (out, err, rc) = run("if true; then echo {; fi");
@@ -794,6 +799,26 @@ fn literal_brace_argument_in_a_block_body() {
     assert_eq!((out.as_str(), err.as_str(), rc), ("}\nafter\n", "", 0));
     let (out, err, rc) = run("case x in x) echo {;; esac");
     assert_eq!((out.as_str(), err.as_str(), rc), ("{\n", "", 0));
+    // The rows task #189 fixes: an argument brace behind a multi-word argument,
+    // and a comment-terminated body line (the tokenizer emits the separator its
+    // newline earned).
+    let (out, err, rc) = run("if true; then echo { x; fi");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("{ x\n", "", 0));
+    let (out, err, rc) = run("for i in a; do echo }; done");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("}\n", "", 0));
+    let (out, err, rc) = run("{ echo a # c\n}");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
+    // The nested group keeps opening: a command-position brace is a clause start.
+    let (out, err, rc) = run("if true; then { echo a; }; fi");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
+    // The definition carve-out: a keyword-form definer body brace sits in
+    // argument position, and the definer head claims it.
+    let (out, err, rc) = run("function f { echo a; }; f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
+    let (out, err, rc) = run("function f { function g { echo inner; }; g; }; f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("inner\n", "", 0));
+    let (out, err, rc) = run("f() { function g { echo inner; }; g; }; f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("inner\n", "", 0));
 }
 
 /// `wait` at the end of a line absorbs the group on the next line as an
@@ -1075,11 +1100,16 @@ fn ampersand_in_the_group_body_is_a_background_job() {
 /// (`& &`, `& ;`, and the `& ;` forms with more statements) run nothing —
 /// bash rc 2, fdshell rc 1 (task #355: the group body slice has always
 /// carried the `;`, its scan is what rejects the split).
+///
+/// Task #189 moved the first row's message: the group's closer is a **keyword**,
+/// so the `}` of `{ echo a }` sits in argument position and no longer closes the
+/// group — the group is simply unclosed. The invalid splits keep their own
+/// answer, untouched by the rule.
 #[test]
 fn ampersand_does_not_loosen_the_group_closer_rule() {
     let (out, err, rc) = run("{ echo a }");
     assert_eq!((out.as_str(), rc), ("", 1));
-    assert!(err.contains("expected ';' before '}'"), "{err}");
+    assert!(err.contains("group is missing a closing brace"), "{err}");
     for script in [
         "{ echo a & & echo b; }",
         "{ echo hi & ; }",
@@ -1194,12 +1224,11 @@ fn a_compound_closer_before_the_group_brace_is_accepted() {
     // The rule answers only the closer's **predecessor** question (README): the
     // parse accepts `{ echo A; fi }`, the body runs, and its `fi` reports like
     // top-level `echo A; fi` — bash rejects this line at parse (rc 2). Task #436
-    // moves the row to the preflight: the stray `fi` is reported before the body
-    // runs, so nothing runs — bash's shape, at fdshell's house rc 1.
+    // moved the row to the preflight; task #189 moves it again: the group's
+    // closer is a **keyword**, so the `}` behind the stray `fi` is an argument
+    // and no longer closes the group — the group is missing its closer, and
+    // nothing runs. bash's shape, at fdshell's house rc 1.
     let (out, err, rc) = run("{ echo A; fi }");
     assert_eq!((out.as_str(), rc), ("", 1), "{err}");
-    assert!(
-        err.contains("stray 'fi' — it closes no open block"),
-        "{err}"
-    );
+    assert!(err.contains("group is missing a closing brace"), "{err}");
 }

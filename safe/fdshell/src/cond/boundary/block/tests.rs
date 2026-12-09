@@ -218,10 +218,9 @@ fn command_position_keywords_still_open_the_block() {
 /// and a `case` list scores a closer (`esac`) but no opener (`if)` is a
 /// pattern word, killing "closers and openers share one gate"). A `for` word
 /// list is the third place ([`Place::Words`], task #306): its opener scores,
-/// and nothing behind it does. Braces are
-/// scored by neither gate — the group arm counts them with the same clause
-/// rule — so an argument brace (`echo {`, `echo }`) stays word data and
-/// `echo { && echo b` keeps splitting (task #236).
+/// and nothing behind it does. Braces follow the same clause rule as every
+/// keyword (task #189, POSIX #1.2), so an argument brace (`echo {`, `echo }`)
+/// is word data and `echo { && echo b` keeps splitting.
 #[test]
 fn in_block_words_follow_the_clause_rule() {
     // `do echo if &&`: the `if` behind `echo` is an argument → the body's
@@ -342,10 +341,10 @@ fn in_block_words_follow_the_clause_rule() {
         word_delta(l, 8, &mut in_block(Closer::Done), 0, Place::Pattern),
         (0, Place::Command)
     );
-    // Braces score 0 at every place (the group arm counts them); the
-    // transition keeps the master behavior: an argument brace keeps data, a
-    // command-position opener opens a command, and the keyword behind it
-    // scores in-block nesting as before.
+    // Braces follow the clause rule like every other keyword (task #189): an
+    // argument brace scores 0 and leaves the argument place, a command-position
+    // opener opens a command, and the keyword behind it scores as in-block
+    // nesting.
     let l = b"echo }";
     assert_eq!(
         word_delta(l, 5, &mut in_block(Closer::Done), 0, Place::Data),
@@ -354,7 +353,7 @@ fn in_block_words_follow_the_clause_rule() {
     let l = b"echo { if";
     assert_eq!(
         word_delta(l, 5, &mut in_block(Closer::Done), 0, Place::Data),
-        (0, Place::Command)
+        (0, Place::Data)
     );
     assert_eq!(
         word_delta(l, 7, &mut in_block(Closer::Done), 0, Place::Command),

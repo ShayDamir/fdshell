@@ -376,9 +376,8 @@ fn a_quoted_semicolon_word_closes_no_block() {
 /// brace word: a brace-shaped delimiter word (`cat << }`, `cat << {`) is not the
 /// closer, and neither is a brace-shaped word on a terminator line — the `<<-`
 /// row's terminator is tab-indented (the tabs rule). The control is an ordinary
-/// brace **argument** word, which still scores: the gate covers structure
-/// positions only, and the argument-brace accepted divergence
-/// `tests/group.rs::literal_brace_argument_in_a_block_body` keeps its answer.
+/// brace word written outside any structure position, which still scores through
+/// [`crate::keywords::scores`]' place rule.
 #[test]
 fn a_heredoc_structure_word_never_scores() {
     let idx = |line: &[u8]| closing_keyword_index(&toks(line), line);
@@ -395,9 +394,11 @@ fn a_heredoc_structure_word_never_scores() {
     // The `<<-` form: its terminator line is indented with a tab, and the gate
     // reads the span start inside the terminator span, tabs included.
     assert_eq!(idx(b"{ cat <<-\t}\ny\n\t}\n}"), Some(7));
-    // The control: an ordinary brace argument word still scores, so the group
-    // closes at it.
-    assert_eq!(idx(b"{ echo }; }"), Some(2));
+    // The control: the brace row is live for a word that is no structure word.
+    // Task #189 moved its answer — the `}` of `{ echo }; }` sits in argument
+    // position, so it is word data, and the walk reaches the command-position
+    // `}` behind the `;` (token 4).
+    assert_eq!(idx(b"{ echo }; }"), Some(4));
 }
 
 /// Task #530 (bug #474): the cond-pair rows read **both** neighbours through the ONE

@@ -60,6 +60,16 @@ impl State {
                 self.pos += consumed - 1;
                 self.fq = false;
                 self.word_started = false;
+                // The comment swallows the newline that ends its line, so the
+                // word behind it would never see the separator the line earned
+                // (task #189): emit it, and only where the text already holds a
+                // token. A cond continuation is split by the *segment* layer, so
+                // the tokenizer is handed the tail `#c\necho b` with none, and a
+                // separator there is a **leading** `;` — the cond layer reports
+                // `expected command` for it.
+                if line.get(self.pos.saturating_sub(1)) == Some(&b'\n') && !self.tokens.is_empty() {
+                    self.push_separator(c";");
+                }
                 self.start = self.pos;
             }
             // An unquoted escape pair: the pair is a word byte pair, so an

@@ -51,7 +51,7 @@ pub(crate) use clause::{
 };
 pub(crate) use paren::closer_payload;
 pub(crate) use place::{Glue, Place};
-pub(crate) use score::{closer_matches, scores};
+pub(crate) use score::{closer_matches, definer_body_brace, scores};
 pub(crate) use separators::{separator_shape, word_place};
 
 /// The place of the word written after `word`: separators, cond operators, a
@@ -136,7 +136,9 @@ pub(crate) fn after(
         if separator_shape(w) || (w.ends_with(b")") && !list_opener(w)) {
             return Place::Command;
         }
-        if opens(word, line, word_end) {
+        if opens(word, line, word_end)
+            && (matches!(place, Place::Command) || definer_body_brace(word, line, word_end))
+        {
             return Place::Command;
         }
         // A closer in command position ends the compound command it closes, and

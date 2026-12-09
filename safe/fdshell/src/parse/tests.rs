@@ -3684,12 +3684,19 @@ fn tokenize_close_paren_position() {
     assert_eq!(paren_token.start, 11);
 }
 
+/// A comment swallows the newline that ends its line, so the tokenizer emits the
+/// line's separator itself (task #189): the comment-terminated line keeps the
+/// `;` token the newline earned, and the word behind it keeps its position.
 #[test]
 fn tokenize_comment_shifts_positions() {
     let tokens = token::tokenize(b"hello # comment\nworld").unwrap();
-    assert_eq!(tokens.len(), 2);
+    assert_eq!(tokens.len(), 3);
     assert_eq!(tokens[0].word, c"hello".into());
-    assert_eq!(tokens[1].word, c"world".into());
+    assert_eq!(tokens[0].start, 0);
+    assert_eq!(tokens[1].word, c";".into());
+    assert_eq!((tokens[1].start, tokens[1].end), (15, 16));
+    assert_eq!(tokens[2].word, c"world".into());
+    assert_eq!(tokens[2].start, 16);
 }
 
 #[test]
@@ -3702,11 +3709,13 @@ fn tokenize_comment_no_newline_shifts_positions() {
 #[test]
 fn tokenize_comment_with_trailing_token_position() {
     let tokens = token::tokenize(b"a # comment\nb").unwrap();
-    assert_eq!(tokens.len(), 2);
+    assert_eq!(tokens.len(), 3);
     assert_eq!(tokens[0].word, c"a".into());
     assert_eq!(tokens[0].start, 0);
-    assert_eq!(tokens[1].word, c"b".into());
-    assert_eq!(tokens[1].start, 12);
+    assert_eq!(tokens[1].word, c";".into());
+    assert_eq!((tokens[1].start, tokens[1].end), (11, 12));
+    assert_eq!(tokens[2].word, c"b".into());
+    assert_eq!(tokens[2].start, 12);
 }
 
 #[test]

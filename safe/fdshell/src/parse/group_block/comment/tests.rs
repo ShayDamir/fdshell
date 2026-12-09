@@ -68,11 +68,16 @@ fn a_comment_behind_a_quoted_word_terminates_the_body() {
 }
 
 /// The negative control, from the other side of the gap: the bytes between the body's
-/// last word and the closer hold no comment, so the `;`-before-`}` rule still reports.
+/// last word and the closer hold no comment. Task #189 moved the message the row
+/// reports — the `}` of both scripts sits in argument position, so it is word
+/// data and the group is left unclosed rather than missing its `;`.
 #[test]
 fn a_gap_without_a_comment_is_still_an_error() {
-    assert_eq!(group_err(b"{ echo a }"), "expected ';' before '}'");
-    assert_eq!(group_err(b"{  2> out }"), "expected ';' before '}'");
+    assert_eq!(group_err(b"{ echo a }"), "group is missing a closing brace");
+    assert_eq!(
+        group_err(b"{  2> out }"),
+        "group is missing a closing brace"
+    );
 }
 
 /// The closer's redirections still belong to the group when the body's last line is a

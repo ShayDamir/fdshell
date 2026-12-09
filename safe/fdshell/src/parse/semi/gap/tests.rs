@@ -35,8 +35,10 @@ fn the_byte_test_separates_the_semi_byte_from_the_newline() {
 /// `for` list, task #559). The directions are not mirrors: what the other
 /// direction's run starts with is list data for this one (a `;` behind a
 /// newline, a second `;` behind a `;`), and the quote/escape spellings stay out
-/// of both runs. A comment row needs no arm: the tokenizer drops it with its
-/// own newline, so the row **before** it is what stands in the gap. Each cell
+/// of both runs. A comment needs no arm of its own: the tokenizer emits the
+/// separator its terminating newline earned (task #189), so a comment-terminated
+/// row is a blank line to the gap — the two comment rows are the `;\n\n` row's
+/// answer. Each cell
 /// is the byte test's kill: swap the byte parameters and the `0`/asymmetric
 /// rows flip; drop the byte arm and the escaped row joins the run; drop the
 /// span gate and the quoted row does.
@@ -65,8 +67,8 @@ fn the_gap_is_one_rule_read_from_both_ends() {
         (b"\";\"\n".as_slice(), (0, 1)),
         (b"\\;\n".as_slice(), (0, 1)),
         (b"\\; ;".as_slice(), (0, 1)),
-        (b";\n# c\n".as_slice(), (2, 2)),
-        (b";\n# c\nx".as_slice(), (2, 0)),
+        (b";\n# c\n".as_slice(), (3, 3)),
+        (b";\n# c\nx".as_slice(), (3, 0)),
         (b"x".as_slice(), (0, 0)),
         (b"".as_slice(), (0, 0)),
     ] {

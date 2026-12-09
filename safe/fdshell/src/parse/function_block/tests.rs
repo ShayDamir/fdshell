@@ -83,9 +83,13 @@ fn non_empty_bodies_stay_definitions() {
 /// The def-site twin of the `;`-before-closer rule task #301 wrote (the group's
 /// own twin is `group_block.rs`): the body is a `compound_list`, so the `}` needs
 /// a command-list terminator in front of it — `;` (the newline's token), the plain
-/// `&`, or the closer of a compound command. The message is the group's variant,
-/// reused. A **quoted** `";"` word in front of `}` is word data and terminates
-/// nothing (task #336), so it reports too. Glued-brace spellings (`f() {}`,
+/// `&`, or the closer of a compound command.
+///
+/// Task #189 moved the message these three rows report: the definer's closer is
+/// a **keyword**, so a `}` written as an argument is word data and the walk never
+/// finds it — the definition is missing its closing brace, not its `;`. The
+/// terminator gate itself is unchanged; what moves is which of the two errors a
+/// body without a terminator reaches. Glued-brace spellings (`f() {}`,
 /// `f() {:;}`) never reach this layer — the tokenizer's gate is what rejects them,
 /// pinned in `tests/block_bodies.rs`.
 #[test]
@@ -99,9 +103,9 @@ fn a_body_without_a_terminator_reports_the_missing_semicolon() {
         assert!(
             matches!(
                 try_parse(text).map(|_| ()).unwrap_err().current_context(),
-                ParseError::ExpectedSemicolonBeforeCloseBrace
+                ParseError::FunctionMissingCloseBrace
             ),
-            "{text:?} is not the missing-terminator error"
+            "{text:?} is not the unclosed-definition error"
         );
     }
     // The accepted predecessors keep the definition: the plain `&`, and two closers

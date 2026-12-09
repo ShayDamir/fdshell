@@ -538,10 +538,12 @@ fn a_group_behind_the_region_is_the_body() {
             .len(),
         1
     );
-    // The group's own rules answer the group's own shapes.
+    // The group's own rules answer the group's own shapes. Task #189 moved the
+    // first row: the group's closer is a keyword, so the `}` of `{ echo a }` is
+    // an argument and the group is left unclosed.
     assert_eq!(
         parse_err(b"for ((i=0;i<2;i++)) { echo a }"),
-        "expected ';' before '}'"
+        "group is missing a closing brace"
     );
     assert_eq!(parse_err(b"for ((i=0;i<2;i++)) { ; }"), "group is empty");
     // A pipe behind the body is the group tail's pinned divergence (#186/#190); the

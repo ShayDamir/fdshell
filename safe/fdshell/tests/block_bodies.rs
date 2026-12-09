@@ -441,9 +441,15 @@ fn a_line_ending_on_a_cond_operator_continues_an_if_body() {
 /// function-definition body is the group's `compound_list`, so its `}` needs a
 /// command-list terminator in front of it — `;` (the newline's token), the plain
 /// `&`, or the closer of a compound command (the accepted half stays green in
-/// `bash_parity_forms_stay_green`). The group's message is reused, no new variant,
-/// and bash's rc 2 stays fdshell's rc 1 — the documented family — with nothing run:
-/// `f() { echo a }; f` prints nothing, `f() { echo a } >f` opens no file.
+/// `bash_parity_forms_stay_green`). bash's rc 2 stays fdshell's rc 1 — the
+/// documented family — with nothing run: `f() { echo a }; f` prints nothing,
+/// `f() { echo a } >f` opens no file.
+///
+/// Task #189 moved the message of that family: the definer's closer is a
+/// **keyword**, so the `}` of `f() { echo a }` sits in argument position and the
+/// walk never finds it — the definition is missing its closing brace, not its
+/// `;`. The terminator gate itself is unchanged; what moves is which of the two
+/// errors a body without a terminator reaches.
 ///
 /// The glued-brace rows are tokenizer triage: the def gate never fires on them, so
 /// they never reach the parse layer, and they are pinned **as measured** — `f() {}`
@@ -452,29 +458,39 @@ fn a_line_ending_on_a_cond_operator_continues_an_if_body() {
 /// body keeps its own message (the group's `{ ; }` is `group is empty` for the same
 /// reason).
 ///
-/// The one row where **bash accepts and fdshell reports**: a `#` comment closing the
-/// body's last line. The tokenizer drops the comment and the newline that ends it, so
-/// no `;` token ever stands in the predecessor slot, while bash's brace grammar reads
-/// that newline as the terminator and runs — rc 0, both spellings, and rc 0 on `master`
-/// before this task. The group arm reads a comment line as a predecessor
-/// (`parse/group_block/comment.rs`, LESSONS: "A comment-terminated line ends a brace
-/// group's body"); the def site reads the shared predecessor set, so it reports here.
-/// Pinned as measured, both spellings (task #424).
+/// The comment rows closed with task #189: a comment swallows the newline that
+/// ends its line, so the tokenizer now emits the separator that newline earned
+/// and the def site's predecessor rule is satisfied — bash rc 0, fdshell rc 0,
+/// both spellings (task #424 pinned them as a divergence).
 #[test]
 fn the_def_site_needs_a_terminator_before_its_closing_brace() {
     // Both definer forms, at the def; the tail behind the row runs nothing.
-    run_err("f() { echo a }; f", "expected ';' before '}'");
-    run_err("function f { echo a }; f", "expected ';' before '}'");
+    run_err(
+        "f() { echo a }; f",
+        "function definition is missing a closing brace",
+    );
+    run_err(
+        "function f { echo a }; f",
+        "function definition is missing a closing brace",
+    );
     // A separator spaced behind the closer: the def is what reports first, so the
     // call is never reached.
-    run_err("f() { echo a } ; f", "expected ';' before '}'");
+    run_err(
+        "f() { echo a } ; f",
+        "function definition is missing a closing brace",
+    );
     // The redirection written behind the closer reports and opens no file.
-    run_err("f() { echo a } >f", "expected ';' before '}'");
+    run_err(
+        "f() { echo a } >f",
+        "function definition is missing a closing brace",
+    );
     // The tokenizer's rows, pinned as measured.
     run_err("f() {}", "\"f(\" not found");
     run_err("f(){ }", "function definition body is empty");
     run_err("f() {:;}", "\"f(\" not found");
-    // bash rc 0, fdshell rc 1 — see the doc comment.
-    run_err("f() { echo a # c\n}", "expected ';' before '}'");
-    run_err("f() { echo a # c\n}; f", "expected ';' before '}'");
+    // The comment rows: bash rc 0, and now fdshell too (task #189).
+    let (out, err, rc) = run("f() { echo a # c\n}");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
+    let (out, err, rc) = run("f() { echo a # c\n}; f");
+    assert_eq!((out.as_str(), rc), ("a\n", 0), "{err}");
 }

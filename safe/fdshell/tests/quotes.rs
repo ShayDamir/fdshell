@@ -1454,7 +1454,9 @@ fn a_quoted_semicolon_does_not_split_a_block() {
             "if :; then echo x; \"&&\" fi",
             "'if' is missing its closing 'fi'",
         ),
-        ("{ echo a \";\" }", "expected ';' before '}'"),
+        // Task #189: the group's closer is a keyword, so the `}` behind the
+        // quoted `;` is an argument and the group is left unclosed.
+        ("{ echo a \";\" }", "group is missing a closing brace"),
     ] {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");

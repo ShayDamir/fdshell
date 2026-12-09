@@ -10,8 +10,8 @@
 
 use super::list;
 use super::{
-    Glue, Place, after, arm_clause_block, body_keyword, clause_keyword, list_keyword, list_opener,
-    scores, separator_shape, word_place,
+    Glue, Place, after, arm_clause_block, body_keyword, clause_keyword, definer_body_brace,
+    list_keyword, list_opener, scores, separator_shape, word_place,
 };
 use crate::keywords::{Closer, first_word_end};
 use crate::mask::MaskBit;
@@ -47,7 +47,7 @@ fn arm(word: &[u8]) -> bool {
 
 #[test]
 fn command_starters_move_the_place_to_command() {
-    for word in [b"".as_slice(), b";", b"&&", b"||", b"&", b"(", b")", b"{ "] {
+    for word in [b"".as_slice(), b";", b"&&", b"||", b"&", b"(", b")"] {
         assert_eq!(
             after_word(word, Place::Data),
             Place::Command,
@@ -55,6 +55,24 @@ fn command_starters_move_the_place_to_command() {
         );
         assert_eq!(after_word(word, Place::Pattern), Place::Command);
     }
+    // A brace word starts a command **only** where the clause rule allows one
+    // (task #189): in command position it opens, and as an argument it leaves
+    // the argument place — `echo {` prints `{` without eating the block.
+    assert_eq!(
+        after_word(b"{ ", Place::Command),
+        Place::Command,
+        "a command-position brace opens a command"
+    );
+    assert_eq!(
+        after_word(b"{ ", Place::Data),
+        Place::Data,
+        "an argument brace is word data"
+    );
+    assert_eq!(
+        after_word(b"{ ", Place::Pattern),
+        Place::Data,
+        "a brace in a `case` list is a pattern word, like every other word"
+    );
 }
 
 /// The clause keywords (`if`/`while`/`until` and `then`/`do`/`else`/`elif`)
@@ -210,7 +228,7 @@ fn a_for_list_keeps_its_place_for_every_word() {
 /// `for i in esac`, `for i in { 1 2` and `for i in }` as words — task #306).
 /// The gate is the *place*, which is why the `case` list keeps its opposite
 /// rule (`case x in esac` is a complete `case`) and why the list gate runs
-/// before the brace carve-out of [`brace_words_are_ungated`].
+/// before the place rule of [`brace_words_follow_the_clause_rule`].
 #[test]
 fn nothing_scores_at_a_for_word_list() {
     for word in [
@@ -641,27 +659,56 @@ fn closers_score_in_command_and_pattern_positions() {
     }
 }
 
-/// The brace carve-out (task #236 §5): `{`/`}` stay ungated in every place,
-/// the divergence `tests/group.rs::literal_brace_argument_in_a_block_body`
-/// pins. `case x in if)` stays a pattern: the opener gate covers keywords,
-/// not braces.
+/// The brace rule **is** the place rule (task #189, POSIX #1.2): a `{`/`}`
+/// counts only where the POSIX grammar allows a clause start, so a literal brace
+/// written as an argument inside a block body is word data — `if true; then echo
+/// { x; fi` prints `{ x` as bash does. A command-position brace still opens, a
+/// closer scores in command position and at a `case` list, and the one carve-out
+/// is a definition's body brace ([`definer_body_brace`]).
 #[test]
-fn brace_words_are_ungated() {
-    for place in [Place::Command, Place::Pattern, Place::Data] {
+fn brace_words_follow_the_clause_rule() {
+    assert!(
+        scores(b"{ ", b"{ ", 1, Place::Command),
+        "a command-position brace opens"
+    );
+    assert!(
+        scores(b"}", b"}", 1, Place::Command),
+        "a command-position brace closes"
+    );
+    for place in [Place::Data, Place::Pattern] {
         assert!(
-            scores(b"{ ", b"{ ", 1, place),
-            "a group opener scores at {place:?}"
-        );
-        assert!(
-            scores(b"}", b"}", 1, place),
-            "a literal closer scores at {place:?}"
+            !scores(b"{ ", b"{ ", 1, place),
+            "an opener scores nothing at {place:?}"
         );
     }
-    // The `for` **list** gates braces (task #306): bash reads `for i in { 1 2`
-    // and `for i in }` as words. The list gate runs first, so this body
-    // divergence stops at the list's edge.
+    assert!(
+        scores(b"}", b"}", 1, Place::Pattern),
+        "a closer scores at a `case` list"
+    );
+    assert!(
+        !scores(b"}", b"}", 1, Place::Data),
+        "a closer in an argument is data"
+    );
+    // The `for` **list** gates braces too (task #306): bash reads `for i in { 1 2`
+    // and `for i in }` as words. The list gate runs first, so nothing scores.
     assert!(!scores(b"{ ", b"{ ", 1, Place::Words));
     assert!(!scores(b"}", b"}", 1, Place::Words));
+    // The definition carve-out: `function f { … }` writes its body brace at
+    // [`Place::Data`] (`function` is an ordinary word to the place machine), so
+    // the definer head — read as the run's tail — claims it. An ordinary word
+    // behind the brace is no definer.
+    assert!(
+        definer_body_brace(b"{", b"function f {", 12),
+        "a keyword-form definer body brace opens"
+    );
+    assert!(
+        !definer_body_brace(b"{", b"echo {", 6),
+        "an argument brace is no definer body"
+    );
+    assert!(
+        definer_body_brace(b"{", b"function f { function g {", 25),
+        "a nested definition's inner body brace opens"
+    );
 }
 
 #[test]
