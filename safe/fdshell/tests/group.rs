@@ -457,33 +457,43 @@ fn the_bare_ampersand_on_the_group_closer_runs_the_group_as_a_background_job() {
 /// the group's span stops at the bare `&` and the scanner marks the closed block
 /// as the job, so the word behind it runs in the parent. Before this the tail
 /// parser bailed `group: unexpected word after '}'` at rc 1 where bash runs both
-/// (measured 2026-12-09 against bash 5.3.20). The child and the parent share the
-/// pipe, so the rows pin the **set** and the job record, never the order.
+/// (measured 2026-12-09 against bash 5.3.20). The child writes to **its own**
+/// file, so the parent is the pipe's only writer and stdout is deterministic —
+/// the family's rule (LESSONS, task #463): a shared pipe can split a line,
+/// because `builtin echo` writes its words and its newline separately.
 #[test]
 fn a_tail_behind_the_groups_ampersand_runs_in_the_parent() {
     for script in [
-        "{ builtin echo g; } & builtin echo after",
-        "time { builtin echo g; } & builtin echo after",
-        "for ((i=0; i<1; i=i+1)) { builtin echo g; } & builtin echo after",
-        "{ builtin echo g; } & { builtin echo h; }",
+        "{ builtin echo g >{f}; } & builtin echo after",
+        "time { builtin echo g >{f}; } & builtin echo after",
+        "for ((i=0; i<1; i=i+1)) { builtin echo g >{f}; } & builtin echo after",
     ] {
+        let (f, _sf) = temp_path("bg_group_tail");
+        let script = script.replace("{f}", &f);
         let (out, err, rc) = run(&format!("{script}\nwait"));
         assert_eq!(rc, 0, "{script}: {err}");
-        let lines: Vec<&str> = out.lines().collect();
-        assert!(lines.contains(&"g"), "{script}: stdout={out:?}");
-        assert!(
-            lines.contains(&"after") || lines.contains(&"h"),
-            "{script}: stdout={out:?}"
-        );
+        assert!(out.contains("after"), "{script}: stdout={out:?}");
+        assert_eq!(body(&f), "g\n", "{script}");
     }
-    // The job record: `$!` reports the group, and the tail redirect's scope
-    // still opens in the child (the child's output lands in the file).
-    let (a, _sa) = temp_path("bg_group_tail");
+    // Two groups, the second behind the first's `&`: both are jobs, each with
+    // its own file (a shared pipe would race the two children).
+    let (a, _sa) = temp_path("bg_group_tail_a");
+    let (b, _sb) = temp_path("bg_group_tail_b");
+    let script = format!("{{ builtin echo g >{a}; }} & {{ builtin echo h >{b}; }}\nwait");
+    let (out, err, rc) = run(&script);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(out.as_str(), "", "{err}");
+    assert_eq!(
+        (body(&a), body(&b)),
+        (String::from("g\n"), String::from("h\n"))
+    );
+    // The job record: `$!` reports the group.
+    let (f, _sf) = temp_path("bg_group_tail_pid");
     let (out, err, rc) = run(&format!(
-        "{{ builtin echo g >{a}; }} & builtin echo pid=$!; wait"
+        "{{ builtin echo g >{f}; }} & builtin echo pid=$!; wait"
     ));
     assert_eq!(rc, 0, "{err}");
-    assert_eq!(body(&a), "g\n");
+    assert_eq!(body(&f), "g\n");
     assert!(
         out.lines()
             .filter_map(|l| l.strip_prefix("pid="))
