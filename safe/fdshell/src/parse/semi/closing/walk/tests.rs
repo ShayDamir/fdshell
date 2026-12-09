@@ -27,7 +27,7 @@ fn window(t: &[crate::parse::Token], i: usize) -> bool {
 fn start_is_the_first_token_the_walk_reads() {
     let line = b"case b in b) echo y;; esac;; echo x";
     let t = toks(line);
-    let at_zero = &|i, _, _| i == 0;
+    let at_zero = &|i, _, _, _| i == 0;
     assert_eq!(
         walk_until(&t, line, Some(Closer::Esac), List::Case, 0, at_zero),
         Some(0)
@@ -48,7 +48,7 @@ fn the_seed_is_part_of_the_stop_answer() {
     let t = toks(line);
     // The nested `case` word is the first token at depth 2 for a seeded walk; a
     // walk seeded with nothing never reaches depth 2.
-    let at_two = &|_, depth, _| depth == 2;
+    let at_two = &|_, depth, _, _| depth == 2;
     assert_eq!(
         walk_until(&t, line, Some(Closer::Esac), List::Case, 0, at_two),
         Some(0)
@@ -57,7 +57,7 @@ fn the_seed_is_part_of_the_stop_answer() {
     // Back at the seed: for the seeded walk that is its `esac` (the nested
     // clause's terminator, `List::Case`'s own rule), for the top-level walk it is
     // the same token, reached from depth 0 by the same pop.
-    let at_seed = &|_, depth, seed| depth == seed;
+    let at_seed = &|_, depth, seed, _| depth == seed;
     assert_eq!(
         walk_until(&t, line, Some(Closer::Esac), List::Case, 0, at_seed),
         Some(9)
@@ -74,8 +74,8 @@ fn the_seed_is_part_of_the_stop_answer() {
 fn the_window_test_reads_the_walk_s_own_level() {
     let line = b"case b in b) echo y;; esac;; echo x";
     let t = toks(line);
-    let blind = &|i, _, _| window(&t, i);
-    let at_seed = &|i, depth, seed| depth == seed && window(&t, i);
+    let blind = &|i, _, _, _| window(&t, i);
+    let at_seed = &|i, depth, seed, _| depth == seed && window(&t, i);
     assert_eq!(
         walk_until(&t, line, Some(Closer::Esac), List::Case, 0, blind),
         Some(7),
@@ -89,7 +89,7 @@ fn the_window_test_reads_the_walk_s_own_level() {
     // A region whose windows all belong to a block it never closes: the walk ends
     // without an answer.
     let region = toks(b"case b in b) echo y");
-    let at_seed = &|i, depth, seed| depth == seed && window(&region, i);
+    let at_seed = &|i, depth, seed, _| depth == seed && window(&region, i);
     assert_eq!(
         walk_until(&region, line, Some(Closer::Esac), List::Case, 0, at_seed),
         None

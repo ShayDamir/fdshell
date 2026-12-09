@@ -502,3 +502,34 @@ fn a_glued_keyword_word_is_recognized_at_the_boundary() {
         err(script, msg);
     }
 }
+
+/// The clause keyword behind a **compound command's closer** (task #711): the
+/// optional `;` this file pins for a block's *closing* keyword applies to the
+/// *clause* keywords too — bash accepts `if :; then { echo a; } else { echo b; } fi`
+/// and its `;`-terminated twin, the `else echo b` spelling and the `} elif`
+/// spelling all at rc 0 (bash 5.3.9, measured 2026-12-09). `master` read the
+/// group's `}` as the end of the `then` body and reported a stray `}` /
+/// `group: unexpected word after '}'`, because [`find_preceded_by`] looked for
+/// `else`/`elif` behind a `;` or a plain `&` only.
+///
+/// The rule is the **place** the clause keyword sits in, not the predecessor
+/// byte alone: a `}` written as a command's word keeps the keyword behind it a
+/// word, so `if :; then echo a } else echo b; fi` is one `echo` (bash rc 0,
+/// prints `} else echo b`). The `} then` / `} do` spellings stay the accepted
+/// rc-1-vs-bash-2 family — those words are not valid continuations there.
+#[test]
+fn a_clause_keyword_behind_a_compound_closer_is_accepted() {
+    ok("if :; then { echo a; } else { echo b; } fi", "a\n");
+    ok("if :; then { echo a; } else { echo b; }; fi", "a\n");
+    ok("if :; then { echo a; } else echo b; fi", "a\n");
+    ok("if :; then { echo a; } elif :; then { echo b; }; fi", "a\n");
+    ok("if :; then echo a } else echo b; fi", "a } else echo b\n");
+    bounded_err(
+        "while true; do { echo a; } do echo b; done",
+        "group: unexpected word after '}'",
+    );
+    err(
+        "if :; then { echo a; } then echo b; fi",
+        "group: unexpected word after '}'",
+    );
+}

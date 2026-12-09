@@ -26,18 +26,22 @@ use super::word::{List, glue_at, next_word, scores_at, seed_place, structure_fla
 use crate::keywords::{Closer, Glue, Pairing, Place, after, pair_payload, scores, word_place};
 
 /// Walk `tokens` from `start` and answer the first index at which `stop` accepts
-/// the walk's state: `(index, depth, seed_depth)`. The predicate is asked at
-/// every moment the pairing can have moved (a glued payload's apply, the word's
+/// the walk's state: `(index, depth, seed_depth, place)`. The predicate is asked
+/// at every moment the pairing can have moved (a glued payload's apply, the word's
 /// own apply) and once at the end of every token, so each caller's stop test
 /// sees exactly the state its own rule reads — and the pairing gate of the
 /// closer row is read **before** the word, as always.
+///
+/// `place` is the place the walk is in **before** the current token is applied —
+/// the place the token's own word sits in — which is the state [`after`]'s
+/// clause rows read (task #711).
 pub(crate) fn walk_until(
     tokens: &[Token],
     line: &[u8],
     open: Option<Closer>,
     list: List,
     start: usize,
-    stop: &dyn Fn(usize, usize, usize) -> bool,
+    stop: &dyn Fn(usize, usize, usize, Place) -> bool,
 ) -> Option<usize> {
     let mut pairing = Pairing::new();
     let seed = match open {
@@ -90,6 +94,7 @@ pub(crate) fn walk_until(
         // A separator-shaped **word** leaves the place an ordinary word leaves
         // ([`word_place`]: an argument, a `for` list stays a list), never the
         // command restart the separator earns (task #336).
+        let here = place;
         place = if tok.separator_data() {
             word_place(place)
         } else {
@@ -110,7 +115,7 @@ pub(crate) fn walk_until(
             // walk seeded with the `if` (the pin
             // `closing_index_walks_the_block_depth` stops there — the scan the
             // payload rule was written for).
-            if stop(i, pairing.depth(), seed) {
+            if stop(i, pairing.depth(), seed, here) {
                 return Some(i);
             }
         }
@@ -121,7 +126,7 @@ pub(crate) fn walk_until(
         // clause walk's `;;` window sits on separator words, which score
         // nothing (task #418). A scored word's answer is the same one the arm
         // above reads, so the closing search is untouched by it.
-        if stop(i, pairing.depth(), seed) {
+        if stop(i, pairing.depth(), seed, here) {
             return Some(i);
         }
     }

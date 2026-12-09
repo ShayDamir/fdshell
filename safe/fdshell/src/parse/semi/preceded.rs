@@ -13,6 +13,7 @@
 use super::Token;
 use crate::error::parse::ParseError;
 use crate::keywords::Closer;
+use crate::keywords::Place;
 use crate::parse::semi::gap::semi_byte;
 use crate::parse::semi::{List, walk_until};
 use crate::parse::word_quoted::keyword_word;
@@ -106,6 +107,26 @@ fn precedes(tok: &Token, term: Term) -> bool {
     }
 }
 
+/// The clause keyword stands behind a **compound command's closer**: bash makes
+/// the list terminator before `then`/`elif`/`else`/`do` optional behind a
+/// compound command, exactly as it does before a block's closing keyword
+/// ([`is_closer_predecessor`], task #301) — `if (true) then …`,
+/// `while (true) do …`, `if :; then { echo a; } else …` and
+/// `if :; then case x in a) : ;; esac else …` all run (bash 5.3, rc 0,
+/// measured). The gate is the **place** the needle sits in: the shared state
+/// machine ([`after`](crate::keywords::after)) admits a clause keyword only where
+/// it is not an argument, so a `}` written as a command's word keeps the keyword
+/// behind it a word too — `if :; then echo a } else echo b` is one `echo`
+/// (bash rc 0), and the coarse predecessor set alone would read its `else` as a
+/// clause. `Term::Semi`/[`Term::SemiOrEmpty`] keep the `;`-only rule: a `for`
+/// word list is not a compound list, so nothing but a terminator may precede its
+/// `do`.
+fn behind_a_compound(tokens: &[Token], line: &[u8], idx: usize, place: Place, term: Term) -> bool {
+    matches!(term, Term::SemiAmp)
+        && !matches!(place, Place::Data)
+        && is_closer_predecessor(tokens, line, idx)
+}
+
 /// The keyword word `needle` preceded by a terminator of `term`, at or after
 /// `start`: `needle` is a keyword only when it carries no quote byte
 /// ([`keyword_word`], task #247), so a quoted `then`/`do`/`else` is a command
@@ -130,15 +151,23 @@ pub(crate) fn find_preceded_by(
     seed: Option<Closer>,
     list: List,
 ) -> Option<usize> {
-    walk_until(tokens, line, seed, list, start, &|i, depth, walk_seed| {
-        let own_level = depth == walk_seed;
-        let is_needle = tokens
-            .get(i)
-            .is_some_and(|tok| keyword_word(tok, line, needle));
-        let preceded = i > 0 && tokens.get(i - 1).is_some_and(|prev| precedes(prev, term));
-        let empty_list = matches!(term, Term::SemiOrEmpty) && i == start + 1;
-        own_level && is_needle && (preceded || empty_list)
-    })
+    walk_until(
+        tokens,
+        line,
+        seed,
+        list,
+        start,
+        &|i, depth, walk_seed, place| {
+            let own_level = depth == walk_seed;
+            let is_needle = tokens
+                .get(i)
+                .is_some_and(|tok| keyword_word(tok, line, needle));
+            let preceded = i > 0 && tokens.get(i - 1).is_some_and(|prev| precedes(prev, term));
+            let compound = i > 0 && behind_a_compound(tokens, line, i - 1, place, term);
+            let empty_list = matches!(term, Term::SemiOrEmpty) && i == start + 1;
+            own_level && is_needle && (preceded || compound || empty_list)
+        },
+    )
 }
 
 #[cfg(test)]

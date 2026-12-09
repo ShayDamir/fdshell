@@ -84,7 +84,9 @@ pub(crate) fn list_closing_keyword_index(
 /// predicate is `depth == 0`), reading from token 1 — the block's own opener
 /// word is never a candidate closer.
 fn closing_index(tokens: &[Token], line: &[u8], open: Closer, list: List) -> Option<usize> {
-    walk_until(tokens, line, Some(open), list, 1, &|_, depth, _| depth == 0)
+    walk_until(tokens, line, Some(open), list, 1, &|_, depth, _, _| {
+        depth == 0
+    })
 }
 
 /// The block's tokens up to and including its closing keyword; `err` when the

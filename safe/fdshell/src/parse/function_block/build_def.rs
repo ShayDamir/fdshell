@@ -46,7 +46,7 @@ pub(crate) fn tokens_to_function(
         Some(Closer::Brace),
         List::Plain,
         open + 1,
-        &|_, depth, _| depth == 0,
+        &|_, depth, _, _| depth == 0,
     )
     .ok_or(ParseError::FunctionMissingCloseBrace)?;
     let body_tokens = tokens

@@ -55,7 +55,7 @@ pub(crate) fn body(
         Some(Closer::Esac),
         List::Case,
         0,
-        &|i, depth, seed| depth == seed && terminator::kind_at(body_slice, line, i).is_some(),
+        &|i, depth, seed, _| depth == seed && terminator::kind_at(body_slice, line, i).is_some(),
     )
     .map(|i| body_start + i);
     // The bound is the window's index **in the region**, so the next clause's

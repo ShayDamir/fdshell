@@ -451,7 +451,7 @@ fn an_operator_word_at_index_zero_gets_no_glue() {
     let line = b"| x";
     let t = toks(line);
     assert_eq!(
-        walk_until(&t, line, None, List::Plain, 0, &|i, _, _| i == 0),
+        walk_until(&t, line, None, List::Plain, 0, &|i, _, _, _| i == 0),
         Some(0)
     );
 }

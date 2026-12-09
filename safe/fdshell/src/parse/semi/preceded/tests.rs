@@ -494,3 +494,39 @@ fn semi_or_empty_admits_the_first_slot_behind_the_clause_word() {
         "the needle at `start` is not in the first slot behind it"
     );
 }
+
+/// The clause keyword behind a **compound command's closer** (task #711): bash
+/// makes the list terminator before `then`/`elif`/`else`/`do` optional behind a
+/// compound command, exactly as it does before a block's closing keyword
+/// (task #301), so [`behind_a_compound`] admits the [`is_closer_predecessor`]
+/// row at [`Term::SemiAmp`] — `if :; then { echo a; } else echo b; fi` runs
+/// (bash rc 0, measured). The **place** gate is the other half of the rule: the
+/// shared state machine admits a clause keyword only where it is not an
+/// argument, so a `}` written as a command's word keeps the keyword behind it a
+/// word too — `if :; then echo a } else echo b; fi` is one `echo` (bash rc 0,
+/// prints `} else echo b`). A coarse predecessor set alone would read that
+/// `else` as a clause and slice the body at the wrong place.
+#[test]
+fn a_clause_keyword_behind_a_compound_closer_is_found_in_clause_position() {
+    let find = |line: &[u8], start: usize, needle: &[u8]| {
+        find_preceded_by(
+            &tokenize(line).unwrap(),
+            start,
+            needle,
+            line,
+            Term::SemiAmp,
+            None,
+            List::Plain,
+        )
+    };
+    // The group's `}` precedes the `else`: the clause is found (token 9).
+    assert_eq!(
+        find(b"if :; then { echo a; } else echo b; fi", 3, b"else"),
+        Some(9)
+    );
+    // The `}` is `echo`'s word, so the `else` behind it is a word, not a clause.
+    assert_eq!(
+        find(b"if :; then echo a } else echo b; fi", 3, b"else"),
+        None
+    );
+}

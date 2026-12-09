@@ -60,7 +60,7 @@ pub(crate) fn pair_at_byte(line: &[u8], i: usize, state: &ScanState) -> bool {
 /// before it reports.
 pub(crate) fn first_stray(tokens: &[Token], line: &[u8]) -> Option<usize> {
     let lead = tokens.iter().take_while(|t| t.span_word(b";")).count();
-    walk_until(tokens, line, None, List::Plain, 0, &|i, depth, seed| {
+    walk_until(tokens, line, None, List::Plain, 0, &|i, depth, seed, _| {
         depth == seed
             && i >= lead
             && terminator::kind_at(tokens, line, i) == Some(Terminator::Stop)
