@@ -9631,10 +9631,11 @@ family, every row bash-measured),
 `cmd_subst/tests.rs::the_reap_records_the_substitution_status`,
 `state/tests.rs::the_word_scratch_is_per_command`, `tests/last_arg.rs` (the
 `$_` half) and `src/tests/run.rs::the_substitution_scratch_is_per_statement`.
-The `&` row cannot move here — a backgrounded **assignment** runs foreground
-(owners **#352**, **#353**), so `$?` after the `&` is the statement's own
-answer and `wait $!` has no job; pinned at both values by
-`tests/async.rs::a_backgrounded_assignment_keeps_the_foreground_status_rule`.
+The `&` row cannot move here — the backgrounded **assignment** is a job
+(task **#705** closed owners **#352**, **#353**), so the substitution runs in
+the child and `$?` after the `&` is the async 0 while `wait $!` reports the
+job's own status; pinned by
+`tests/async.rs::a_backgrounded_assignment_reports_the_job_status`.
 
 **The arm must not swallow an async statement.** A `&` job is a fork in bash
 too, so the gate says "not background" (`bg_force`/`pidvar`) and the forked
@@ -14349,13 +14350,37 @@ child, runs the body one nesting level deeper and restores the fds, so
 fds are untouched; the child's assignments stay in the child, which is the
 fork's observable proof.
 
-Pins: `safe/fdshell/src/run.rs` — the guarded `Group` arm beside the `Cmd` and
-`Pipeline` arms, and `run_one`'s surfacing of the group's flag into the
-parameter;
+**The per-arm copies of that guard are what drifted** (task #705). The guard
+was written arm by arm, and the arms nobody copied — `For`, `While`, `Until`,
+`Case`, `If`, `Wait`, `Time`, `Function`, `ArithCommand` and the whole
+`run_simple` family (`AssignStr`, `AssignStrs`, `Unset`, `Umask`, …) — ran
+foreground, so `for … done &`, `x=1 &`, `unset v &` and `f() { … } &`
+recorded no job where bash forks one. Copying the guard into the remaining
+arms reproduces the drift; the fix consumes the flag **above** the match
+(`if background { return async_job::spawn(…) }`), so every `ParsedLine`
+variant inherits it by construction. The wrap sits outside the child's
+re-entry, so the rule above is unchanged — the child still takes the
+unguarded arms with `false`.
+
+The block half is the same question one layer up: a closed block's trailing
+`&` must stay **outside** the block's span, or the scanner never sees it as a
+boundary and nobody marks the segment. `segment/block/keyword.rs` therefore
+stops the span at a trailing bare `&` (asked of `scan::bg::is_bg`, the one
+owner of the byte rule) and resumes **at** it, so `segment/bg/split.rs`'s
+`Split::mark` can hand `Segment::Block` its own `background` flag; the
+builders pass `false` because they run before the split can mark.
+
+Pins: `safe/fdshell/src/run.rs` — `run_one`'s surfacing of the group's flag
+into the parameter, and `run/dispatch.rs`'s wrap above the match;
+`safe/fdshell/src/segment/tests.rs::a_trailing_ampersand_marks_the_closed_block`
+and `::the_statement_behind_a_blocks_ampersand_is_a_separate_segment`;
+`safe/fdshell/src/segment/bg/split/tests.rs::mark_marks_a_flushed_closed_block`;
+`safe/fdshell/src/tests/run.rs::every_statement_form_with_the_ampersand_records_a_job`;
 `safe/fdshell/tests/group.rs::the_bare_ampersand_on_the_group_closer_runs_the_group_as_a_background_job`
 — the parent's `v` survives the child's assignment and the tail redirect lands
 in the file; `safe/fdshell/tests/async.rs` — the `Cmd`/`Pipeline` rows the
-same rule already carries, and the group-condition row it gained.
+same rule already carries, the group-condition row it gained, and the
+statement-form rows task #705 added.
 
 ## A stat surface carries both halves of every timestamp a primary orders (task #689)
 

@@ -53,6 +53,9 @@ pub(super) fn function_block(
         Segment::Block {
             block_start: start,
             end_pos: end,
+            // The builders run before the scanner's `&` split can mark this
+            // segment; `Split::mark` lands the flag here afterwards (task #705).
+            background: false,
             closed,
             // The definer's span ends at its own closing brace, so an unclosed
             // tail is scanned as a mid-run opener and lands on the book's flag,

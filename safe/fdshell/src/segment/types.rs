@@ -75,8 +75,14 @@ pub(crate) enum Segment<'a> {
     Block {
         block_start: usize,
         end_pos: usize,
+        /// The plain-`&` flag marking the **closed block** to run as one async
+        /// job (`for … done &`, `f() { … } &`, `{ … } &` — task #352), set by
+        /// the scanner's split (`bg/split.rs::Split::mark`) and consumed by the
+        /// uniform wrap above the dispatch match (task #705). The builders
+        /// construct before the split can mark, so they pass `false`.
+        background: bool,
         /// Whether the construct's **own** closer was found — the runner's and
-        /// the `&`-split's signal, unchanged by the flag below.
+        /// the `&`-split's signal, unchanged by the flag above.
         closed: bool,
         /// A `{ …; }` group whose own brace closed swallowed a statement tail
         /// holding an **unclosed** group (`{ echo a; } && { echo b`, task #401):

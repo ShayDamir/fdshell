@@ -7,7 +7,6 @@
 
 // mutants: -C --lib -C --test -C cond_blocks -C --test -C async -- -E 'test(/^script::/) | binary(cond_blocks) | binary(async)'
 
-use alloc::vec::Vec;
 use error_stack::Report;
 use sys::ScriptText;
 use sys::fork_cell::ForkCell;
@@ -63,18 +62,34 @@ pub(super) fn run_statement(
     Ok(None)
 }
 
-/// Run one closed keyword block: its **command** bytes only, its body bytes
+/// Run one block segment: its **command** bytes only, its body bytes
 /// travelling as `run_cond_list`'s bodies exactly like a statement's.
+/// `background` is the plain-`&` flag the scanner marked on a closed block
+/// (`for … done &`, `{ … } &` — task #352): the block runs as one async job,
+/// through the same wrap every statement form rides (task #705). The segment is
+/// taken whole so the dispatch in `script.rs` stays one arm per shape.
 pub(super) fn run_block(
     line: &[u8],
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
-    block_start: &usize,
-    end_pos: &usize,
-    closed: &bool,
-    bodies: &[Vec<u8>],
+    segment: &Segment<'_>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
-    if !closed {
+    let Segment::Block {
+        block_start,
+        end_pos,
+        background,
+        closed,
+        // The group span's tail-closedness flag is the REPL's signal (task
+        // #401); the parse layer owns the runner's report (tasks #232/#236/
+        // #294), so it is not read here.
+        midrun_open: _,
+        bodies,
+    } = segment
+    else {
+        // Unreachable: `script.rs` routes only block units here.
+        return Ok(None);
+    };
+    if !*closed {
         // Named, not bare: `'if' is missing its closing 'fi'` with
         // the caret under the opener (task #277, STYLE §4.7).
         return Err(report(line, *block_start));
@@ -91,9 +106,8 @@ pub(super) fn run_block(
     // An extension-mode block (a condition's bodies are inside the
     // span) claims no bodies here and keeps its verbatim text.
     let full = sub(text, cmd_start, raw.trim_ascii().len())?;
-    // A block statement's own `&` runs it foreground (measured
-    // divergence, task #326 — compound background is a follow-up).
-    if let Some(control) = crate::cond::run_cond_list(&full, bodies, cell, false)? {
+    // The block's own `&` makes the whole block one job (task #352).
+    if let Some(control) = crate::cond::run_cond_list(&full, bodies, cell, *background)? {
         return Ok(Some(control));
     }
     Ok(None)

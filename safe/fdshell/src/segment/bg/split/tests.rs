@@ -55,6 +55,7 @@ fn has_target_accepts_a_run_a_pending_word_a_flushed_statement_a_closed_block() 
     let mut closed: Vec<Segment> = vec![Segment::Block {
         block_start: 0,
         end_pos: 4,
+        background: false,
         closed: true,
         midrun_open: false,
         bodies: Vec::new(),
@@ -64,6 +65,7 @@ fn has_target_accepts_a_run_a_pending_word_a_flushed_statement_a_closed_block() 
     let mut open: Vec<Segment> = vec![Segment::Block {
         block_start: 0,
         end_pos: 4,
+        background: false,
         closed: false,
         midrun_open: false,
         bodies: Vec::new(),
@@ -260,4 +262,37 @@ fn mark_pushes_the_pending_word_of_a_sep_closed_run() {
         "the pending word's own offset, not the run's"
     );
     assert!(marked.background);
+}
+
+/// The last mark arm: a **closed block** flushed as the line's last segment is
+/// the `&`'s target and carries the flag (`for … done &`, `f() { … } &` — task
+/// #352's family, the mechanism task #705 lands). The open block is not a
+/// target ([`Split::has_target`]), so it is never marked either; the arm reads
+/// no `closed` of its own because that match is the gate.
+#[test]
+fn mark_marks_a_flushed_closed_block() {
+    let mut runs = Vec::new();
+    let mut segs: Vec<Segment> = vec![Segment::Block {
+        block_start: 0,
+        end_pos: 20,
+        background: false,
+        closed: true,
+        midrun_open: false,
+        bodies: Vec::new(),
+    }];
+    split(
+        b"for i in 1; do echo y; done &",
+        23,
+        24,
+        b"",
+        &mut runs,
+        &mut segs,
+        false,
+    )
+    .mark();
+    match segs.first() {
+        Some(Segment::Block { background, .. }) => assert!(*background),
+        _ => panic!("block expected"),
+    }
+    assert!(runs.is_empty(), "the block is marked, not a run");
 }

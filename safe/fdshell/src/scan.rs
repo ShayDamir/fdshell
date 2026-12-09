@@ -39,7 +39,7 @@ pub(crate) fn boundary(line: &[u8], i: usize, state: &ScanState) -> Boundary {
     if is_sep {
         return Boundary::Separator;
     }
-    if bare && state.paren_depth == 0 && bg::is_bg(line, i, state) {
+    if bare && state.paren_depth == 0 && bg::is_bg(line, i) {
         return Boundary::Async;
     }
     Boundary::Char

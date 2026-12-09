@@ -80,19 +80,14 @@ pub(crate) fn run_script(
                     return Ok(Some(control));
                 }
             }
-            Segment::Block {
-                block_start,
-                end_pos,
-                closed,
-                // The group span's tail-closedness flag is the REPL's signal
-                // (task #401); the parse layer owns the runner's report, exactly
-                // as the `Statement` arm's flag (tasks #232/#236/#294).
-                midrun_open: _,
-                bodies,
-            } => {
-                if let Some(control) =
-                    segments::run_block(line, text, cell, block_start, end_pos, closed, bodies)?
-                {
+            // The block's own fields are read by `segments::run_block`, which
+            // owns the closed-closer report and the plain-`&` flag (the block is
+            // one job, task #352, consumed by the wrap above the dispatch match,
+            // task #705); `midrun_open` is the group span's REPL signal (task
+            // #401) and the parse layer owns the runner's report, exactly as the
+            // `Statement` arm's flag (tasks #232/#236/#294).
+            Segment::Block { .. } => {
+                if let Some(control) = segments::run_block(line, text, cell, unit.segment)? {
                     return Ok(Some(control));
                 }
             }

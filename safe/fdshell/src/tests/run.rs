@@ -3243,15 +3243,15 @@ fn ampersand_terminated_condition_side_effects_die_with_the_child() {
 }
 
 /// A loop-control **keyword** written with the plain `&` is a job too (task
-/// #362): `run_parsed`'s arm list is the single owner of what the flag does, the
-/// child runs the keyword in its own copy of the state — where its signal dies —
-/// and the parent records the job and continues with the async 0. The **job
-/// record** is the observable, never the output (LESSONS). One row per keyword
-/// (each is a pattern arm of the same guard), plus the **body** position (without
-/// the arm the parent's loop ends at the signal and records nothing), the
-/// iteration count as the pin that the loop was **not** broken, the **condition**
-/// position reached through `cond_background`, and the function frame. `wait`
-/// (POSIX, no operands) drains the deque.
+/// #362): the wrap **above** `run_parsed`'s arm list is the single owner of what
+/// the flag does (task #705), the child runs the keyword in its own copy of the
+/// state — where its signal dies — and the parent records the job and continues
+/// with the async 0. The **job record** is the observable, never the output
+/// (LESSONS). One row per keyword (each is a pattern arm of the same guard), plus
+/// the **body** position (without the arm the parent's loop ends at the signal
+/// and records nothing), the iteration count as the pin that the loop was **not**
+/// broken, the **condition** position reached through `cond_background`, and the
+/// function frame. `wait` (POSIX, no operands) drains the deque.
 #[test]
 fn a_loop_control_keyword_with_the_ampersand_records_a_job() {
     for (script, want) in [
@@ -3275,6 +3275,43 @@ fn a_loop_control_keyword_with_the_ampersand_records_a_job() {
             assert_eq!(
                 state.last_bg_pid,
                 state.jobs.anon_pids()[want - 1].into(),
+                "{script:?}: $! reports the job"
+            );
+            assert!(
+                matches!(state.last_status, WaitStatus::Exited(0)),
+                "{script:?}: the parent continues with the async 0"
+            );
+            crate::task::posix_wait(&[], &mut state).unwrap();
+            assert!(state.jobs.is_empty(), "{script:?}: wait reaps it");
+        });
+    }
+}
+
+/// Every statement form is a job (task #705): the plain-`&` flag is consumed by
+/// the wrap **above** the dispatch match, so no arm can skip it. One row per
+/// form the per-arm guards used to leave foreground — the assignment family,
+/// `unset`, `umask`, the array literal, the arithmetic command and the
+/// definition — each pinned on the **job record** (`jobs`, `$!`, the async 0 and
+/// the reap), never on the output (LESSONS).
+#[test]
+fn every_statement_form_with_the_ampersand_records_a_job() {
+    for script in [
+        b"x=1 &".as_slice(),
+        b"x=1 y=2 &",
+        b"unset nosuchvar &",
+        b"umask 077 &",
+        b"x=(1 2) &",
+        b"((1+1)) &",
+        b"f(){ builtin true; } &",
+    ] {
+        child_test(|| {
+            let cell = make_cell();
+            run_script(script, &cell).unwrap();
+            let mut state = borrow_state_mut(&cell);
+            assert_eq!(state.jobs.anon_len(), 1, "{script:?}");
+            assert_eq!(
+                state.last_bg_pid,
+                state.jobs.anon_pids()[0].into(),
                 "{script:?}: $! reports the job"
             );
             assert!(

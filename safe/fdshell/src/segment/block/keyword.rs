@@ -73,13 +73,22 @@ pub(super) fn keyword_block<'a>(
         opener_closer(keyword, line, after_kw),
         list_seed(kw_len),
     );
-    // The span's exclusive end: the closing keyword's separator (`;`/`\n`)
-    // at `block_start_pos - 1` is excluded, or the line end when the closing
-    // keyword is the last thing on the input (no separator to step past).
-    let mut end = if block_start_pos >= line.len() {
-        line.len()
-    } else {
+    // The block's closing run ended at a **bare `&`**: that `&` is the
+    // statement's operator, not the block's text. `scan_block` leaves the
+    // resume anchor one past it, so the span stops **at** the `&` and the scan
+    // resumes there — the scanner's own `&` arm then marks this closed block as
+    // the job ([`Segment::Block::background`], task #705; #352's family). The
+    // byte predicate is [`crate::scan::bg::is_bg`]'s, the one owner of the rule.
+    let tail_async = closed && crate::scan::bg::is_bg(line, block_start_pos - 1);
+    // The span's exclusive end: the byte the closing keyword's run ended at —
+    // its separator (`;`/`\n`), or a trailing bare `&` — is excluded, or the
+    // line end when the closing keyword is the last thing on the input (no
+    // separator to step past). The `&` is never swallowed: it belongs to the
+    // statement, so the block runs as the job it was marked to be.
+    let mut end = if tail_async || block_start_pos < line.len() {
         block_start_pos - 1
+    } else {
+        line.len()
     };
     let (resume, floor, bodies) = if closed {
         let line_end = heredoc::line_end_after(line, start);
@@ -97,14 +106,23 @@ pub(super) fn keyword_block<'a>(
         let (claimed, extended) =
             claim::claimed_bodies(line, line_start, start, end, line_end, line_resume, true);
         end = extended;
-        if block_start_pos < line_end {
+        // The resume anchor: past the closing keyword — or, when a bare `&`
+        // ended the block, **at** the `&`, which the scanner's `&` arm owns
+        // (task #705). Both are "trailing content on the line", so the floor
+        // keeps the line's final flush out of the body regions.
+        let anchor = if tail_async {
+            block_start_pos - 1
+        } else {
+            block_start_pos
+        };
+        if anchor < line_end {
             // Trailing content on the same line: scan it; the line's final
             // flush must not re-enter the body regions.
-            (block_start_pos, line_resume.max(pre_resume), claimed)
+            (anchor, line_resume.max(pre_resume), claimed)
         } else {
             // The block ends the line (or continues on later lines): resume
             // just past the closing keyword, never inside a body region.
-            (block_start_pos.max(line_resume).max(pre_resume), 0, claimed)
+            (anchor.max(line_resume).max(pre_resume), 0, claimed)
         }
     } else {
         (end + 1, 0, Vec::new())
@@ -113,6 +131,9 @@ pub(super) fn keyword_block<'a>(
         Segment::Block {
             block_start: start,
             end_pos: end,
+            // The builders run before the scanner's `&` split can mark this
+            // segment; `Split::mark` lands the flag here afterwards (task #705).
+            background: false,
             closed,
             // The keyword block's own scan walks the statement tail, so an
             // unclosed group there keeps the depth up and `closed` already

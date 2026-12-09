@@ -97,22 +97,26 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   `echo a & & b`) — is a parse error (rc 1) that runs **nothing**.
 - `wait` with no operands returns 0 whatever the reaped jobs' statuses were
   (POSIX 2.14; `false & wait; echo $?` → `0`, bash 5.3.9 measured identical).
-- Measured divergences, all pinned: a top-level **compound** with a trailing
-  `&` (`if :; then echo x; fi & echo y`, `time cmd &`) and an
-  **assignment-only** statement (`x=1 &`) run **foreground** — only `Cmd`,
-  `Pipeline`, a loop-control keyword and a `Group` carrying the bare `&` at its
-  closer become async jobs (the group's arm landed in task #188); bash
-  backgrounds the whole thing as one job
-  (owners #352, #353). `echo a && echo b &` is two jobs where bash makes one
-  (identical output set and rc). A `%>%name` capture on a backgrounded command
-  commits in the discarded child, so the parent never sees the fd variable —
-  the named capture form for background stays `cmd &>&name`. `$!` for a
-  backgrounded pipeline is the job's shell pid, not the last stage's.
-  `echo a &` followed by a `;` line (`echo a &\n; echo b`) streams: line 1
-  executes and the `;` line is fdshell's accepted empty statement, where bash
-  stops with rc 2 (the same-line `& ;` form matches bash). Task #487 decided
-  the family and kept this multi-line divergence: its mark fires at a scan
-  unit's head, and `-c` delivers multi-line shapes as one ScriptText.
+- Every statement form is a job: the plain `&` is consumed by one wrap above
+  the dispatch match, so a top-level **compound** (`if :; then echo x; fi &`,
+  `for … done &`, `time cmd &`), an **assignment-only** statement (`x=1 &`),
+  `unset`, `umask`, an array literal (`x=(1 2) &`), an arithmetic command
+  (`((1+1)) &`) and a **definition** (`f() { echo d; } &`) all fork — bash
+  backgrounds the whole statement as one job, and the child's state changes die
+  with it (task #705 closed owners #352 and #353; a backgrounded definition
+  leaves the parent without the function, as bash does). `echo a && echo b &`
+  is two jobs where bash makes one (identical output set and rc): the cond list
+  backgrounds its **last** part, not the whole list. A `%>%name` capture on a
+  backgrounded command commits in the discarded child, so the parent never sees
+  the fd variable — the named capture form for background stays `cmd &>&name`.
+  `$!` for a backgrounded pipeline is the job's shell pid, not the last stage's.
+  A group with a tail behind its `&` (`{ echo g; } & echo y`) is still a parse
+  error where bash runs (owner #352). `echo a &` followed by a `;` line
+  (`echo a &\n; echo b`) streams: line 1 executes and the `;` line is fdshell's
+  accepted empty statement, where bash stops with rc 2 (the same-line `& ;` form
+  matches bash). Task #487 decided the family and kept this multi-line
+  divergence: its mark fires at a scan unit's head, and `-c` delivers multi-line
+  shapes as one ScriptText.
 - The **status-change report** (POSIX 2.11, Austin Group #1254) is fdshell's prompt
   boundary's: **stderr**, before the **primary** prompt, once per change, and only while the
   monitor bit and interactivity both hold (README's job-control section owns the mechanism).
@@ -170,10 +174,10 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   Measured divergences of the condition family, all pinned: a condition whose last part
   is **short-circuited away** records no job and gates on that part's status
   (`if false && true & then echo x; fi` prints nothing where bash prints `x`,
-  and `if cd a && cd a &` cds in the parent) and a **compound** last part other
-  than a group (`for … done &` written as a condition) runs foreground — bash
-  backgrounds the whole list/compound, owner **#352**; a **group** last part
-  (`{ … } &`) is a background job since task **#188** (fdshell backgrounds the
+  and `if cd a && cd a &` cds in the parent) — bash backgrounds the whole
+  list, owner **#352**; every **compound** last part is a job since task
+  **#705** (`for … done &` written as a condition records one, like the
+  **group** last part has since task **#188** — fdshell backgrounds the
   group's last part, bash the whole list); a `&` on its **own
   line** behind the condition is the deferral family, owner **#313**; an
   **empty** condition (`if & then`, `while & do`) is a parse error since task

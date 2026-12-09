@@ -27,6 +27,7 @@ fn span(line: &[u8], end: usize, resume: usize, floor: usize, tail_open: bool) {
             end_pos,
             closed,
             midrun_open,
+            background: _,
             bodies: _,
         } => {
             assert_eq!(block_start, 0, "span of {line:?}");

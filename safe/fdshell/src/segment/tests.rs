@@ -2194,3 +2194,64 @@ fn names(line: &[u8], in_block: bool) -> alloc::vec::Vec<&'static str> {
         })
         .collect()
 }
+
+/// The `(background, closed)` pair of every `Segment::Block` in `segments`.
+fn blocks(segments: &[Segment<'_>]) -> alloc::vec::Vec<(bool, bool)> {
+    segments
+        .iter()
+        .filter_map(|seg| match seg {
+            Segment::Block {
+                background, closed, ..
+            } => Some((*background, *closed)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A bare `&` behind a closed block's closer marks the block: the `&` is the
+/// statement's operator, not the block's text, so the span stops before it and
+/// the scanner's split hands the block its background flag (task #705, #352's
+/// family). One row per block kind, `time` included.
+#[test]
+fn a_trailing_ampersand_marks_the_closed_block() {
+    for line in [
+        b"for i in 1; do echo y; done &".as_slice(),
+        b"while :; do echo y; break; done &".as_slice(),
+        b"until :; do echo y; break; done &".as_slice(),
+        b"if :; then echo x; fi &".as_slice(),
+        b"case x in x) echo y;; esac &".as_slice(),
+        b"f() { echo d; } &".as_slice(),
+        b"time while :; do echo y; break; done &".as_slice(),
+    ] {
+        let segments = scan_segments(line, false);
+        assert_eq!(blocks(&segments), vec![(true, true)], "{line:?}");
+    }
+}
+
+/// A statement written behind the block's `&` is a **separate** segment (task
+/// #313's rule): the block keeps its flag, the trailing statement is scanned on
+/// its own, and neither carries the `&`.
+#[test]
+fn the_statement_behind_a_blocks_ampersand_is_a_separate_segment() {
+    let line = b"for i in 1; do echo y; done & echo z";
+    let segments = scan_segments(line, false);
+    assert_eq!(
+        names(line, false),
+        vec!["Block", "Statement"],
+        "the `&` splits the line into two segments"
+    );
+    assert_eq!(
+        blocks(&segments),
+        vec![(true, true)],
+        "the block is the job"
+    );
+    match &segments[1] {
+        Segment::Statement {
+            cmd, background, ..
+        } => {
+            assert_eq!(cmd, b"echo z");
+            assert!(!background, "the trailing statement runs foreground");
+        }
+        _ => panic!("expected a statement"),
+    }
+}

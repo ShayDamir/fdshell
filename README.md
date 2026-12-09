@@ -256,12 +256,17 @@ of the shell and the signal dies with it, so the parent's loop, function frame
 or script runs on with status 0 (`for i in 1; do break & echo x; done` prints
 `x`, as bash does). Bash parity there is stdout and status only: bash warns for
 a top-level `break`/`continue`/`return`, fdshell prints its own report from the
-child and nothing for a `return` that escaped. `&` is only the operator at a
-word's start: `a&b` stays one word, `"&"` is data, `&&`, `&>file`, `N>&N` and
-`|&` keep their meanings, and a `>` before it owns the byte (`cat > &f` is a
-redirect). A `&` must terminate a command — `& echo b`, `echo a ; & b`,
-`echo a & ; echo b` and `echo a & | cat` are parse errors that run **nothing**,
-as in bash.
+child and nothing for a `return` that escaped. **Every** statement form is a
+job: the `&` is consumed by one wrap above the dispatch, so a top-level
+compound (`for … done &`, `time cmd &`), an assignment-only statement (`x=1 &`),
+`unset`, `umask`, an array literal (`x=(1 2) &`), an arithmetic command
+(`((1+1)) &`) and a definition (`f() { echo d; } &` — the parent loses the
+function, as bash does) all fork, and their state changes die with the child.
+`&` is only the operator at a word's start: `a&b` stays one word, `"&"` is data,
+`&&`, `&>file`, `N>&N` and `|&` keep their meanings, and a `>` before it owns
+the byte (`cat > &f` is a redirect). A `&` must terminate a command —
+`& echo b`, `echo a ; & b`, `echo a & ; echo b` and `echo a & | cat` are parse
+errors that run **nothing**, as in bash.
 
 A **here-doc** belongs to the statement the `&` terminates: the body lines under
 that line are its body, not statements of the shell. A second here-doc written
@@ -314,16 +319,15 @@ status 0 (`if true & then echo x; fi` prints `x`, and so does
 in the discarded child (`if cd /tmp & then :; fi` leaves the cwd alone), and the
 `&`-newline form is the same shape (`if true &` newline `then echo x; fi`). An
 AND-list condition is the job too: `if true && false & then echo x; fi` prints
-`x` like bash. What stays divergent: a condition whose last part is
-short-circuited away (`if false && true & then echo x; fi`) records no job and
-gates on that part's status, and a **compound** condition other than a group
-(`for … done &`) runs foreground — bash backgrounds the whole list/compound
-(owner #352). A **group** condition (`{ … } &`) is a background job since task
-#188: its own `&` sets the group's background flag and the async arm takes it, so
-fdshell backgrounds the group's last part where bash backgrounds the whole list.
-The fully **empty** condition of this family (`if & then`,
-`while & do`) is a parse error since task #299 — there is no condition to
-background (see "Conditionals and loops").
+`x` like bash. Every compound condition is a job too (`if for i in 1; do echo
+y; done & then echo x; fi` records one, task #705); what stays divergent is a
+condition whose last part is short-circuited away (`if false && true & then
+echo x; fi`) — it records no job and gates on that part's status, where bash
+backgrounds the whole list (owner #352). A **group** condition (`{ … } &`) has
+been a background job since task #188: fdshell backgrounds the group's last part
+where bash backgrounds the whole list. The fully **empty** condition of this
+family (`if & then`, `while & do`) is a parse error since task #299 — there is
+no condition to background (see "Conditionals and loops").
 
 The POSIX `wait [pid…]` builtin reaps background tasks by pid (or every task
 when given no argument) and sets `$?` to the last reaped status; `$!` holds
@@ -2574,9 +2578,10 @@ not three (`for ((i=0))`, `for ((i=0;i<2;i++;))`) and any word between `))` and
 `;` written **after** a newline, and the `&` family (`&`, `;&`). A pipe behind
 the body, the loop behind a pipe and a here-doc in the body stay pinned divergences
 for the brace body: bash runs them, fdshell reports an error at rc 1 (#188/#192 for
-the here-doc). A trailing `&` is no longer an error but it does **not** background
-the loop: the group's background flag is not the loop's, so a compound's own `&`
-runs it foreground (owner #352). The plain group's own readings of the
+the here-doc). A trailing `&` backgrounds the whole brace loop as one job since
+task #705 (owner #352): the compound carries the flag through the wrap above the
+dispatch match, so the loop's body runs in the forked child and the parent
+records the job. The plain group's own readings of the
 two pipeline positions are parity now — a group runs as a pipeline stage since #186
 (see "Functions and groups") — so what the brace body keeps from that layer is the
 group **tail**'s refusal of a pipe behind `}` and task #467's stray closer, not a

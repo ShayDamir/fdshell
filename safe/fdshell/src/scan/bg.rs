@@ -3,8 +3,11 @@
 //! `async` is a Rust reserved word, so the module takes the shell name
 //! (LESSONS: "`become` is a reserved keyword — rename modules").
 //! Statement *validation* lives in `segment/bg.rs`.
-
-use super::ScanState;
+//!
+//! [`is_bg`] reads **no** scanner state — it is a pure question about the bytes
+//! around `i` — so it is `pub(crate)`: the keyword-block span owner asks it at
+//! a byte its own walk never classified (task #705), and the rule stays in one
+//! place.
 
 /// `true` when the byte `&` at `i` (bare, paren depth 0, outside quotes and
 /// backticks — checked by the caller) is the plain async operator. Glue
@@ -15,7 +18,7 @@ use super::ScanState;
 /// `(&` / `)&` family), and not owned by a `>`/`<` written before it across
 /// spaces (bash's `>&` operator token: `cat > &f` is a redirect, never a
 /// split).
-pub(super) fn is_bg(line: &[u8], i: usize, _state: &ScanState) -> bool {
+pub(crate) fn is_bg(line: &[u8], i: usize) -> bool {
     line.get(i) == Some(&b'&')
         && !glued_before(i.checked_sub(1).and_then(|j| line.get(j)))
         && !glued_after(line, i)

@@ -101,6 +101,9 @@ pub(super) fn group_block<'a>(
         Segment::Block {
             block_start,
             end_pos: end,
+            // The builders run before the scanner's `&` split can mark this
+            // segment; `Split::mark` lands the flag here afterwards (task #705).
+            background: false,
             closed,
             midrun_open,
             bodies,

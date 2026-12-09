@@ -242,42 +242,163 @@ fn and_list_with_trailing_ampersand_runs_both_elements() {
     assert_eq!(got, (String::from("a\n"), String::from("b\n")));
 }
 
-/// A top-level compound with a trailing `&` runs **foreground** in fdshell
-/// (bash backgrounds the whole compound as one job; measured divergence,
-/// owner #352): `x` prints before `y`, both print, rc 0.
+/// A top-level compound with a trailing `&` is **one job** (bash parity,
+/// measured 2026-12-09 against bash 5.3.20): the whole compound runs in the
+/// forked child, `$!` reports the job, and the parent continues (owner #352,
+/// closed by task #705's uniform wrap). The output order races (the child
+/// shares the pipe), so only the record is pinned.
 #[test]
-fn compound_with_trailing_ampersand_runs_foreground() {
-    let out = run("if :; then builtin echo x; fi & builtin echo y");
+fn compound_with_trailing_ampersand_is_one_job() {
+    let out = run("if :; then builtin echo x; fi & builtin echo pid=$!; wait");
     assert_eq!(rc(&out), 0);
-    let stdout = str::from_utf8(&out.stdout).unwrap().to_string();
-    assert_eq!(
-        (stdout.find('x'), stdout.find('y')),
-        (Some(0), Some(2)),
-        "stdout={stdout}"
+    contains_all(&out, &["x"]);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
+    let out = run("for i in 1; do builtin echo y; done & builtin echo pid=$!; wait");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["y"]);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
     );
 }
 
-/// An assignment-only statement with a trailing `&` runs foreground in fdshell
-/// (bash runs it in the async child, so `x` stays unset; measured divergence,
-/// owner #353).
+/// An assignment-only statement with a trailing `&` is a job (bash parity): the
+/// assignment dies with the child, so the parent's `x` stays unset, and `$!`
+/// reports the job (owner #353, closed by task #705).
 #[test]
-fn assignment_only_statement_runs_foreground() {
-    let out = run("x=1 & builtin echo v=$x; wait");
+fn assignment_only_statement_with_ampersand_is_a_job() {
+    let out = run("x=1 & builtin echo v=$x; builtin echo pid=$!; wait");
     assert_eq!(rc(&out), 0);
-    contains_all(&out, &["v=1"]);
+    contains_all(&out, &["v="]);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
 }
 
-/// The substitution half of that divergence (owners #352/#353,
-/// POSIX_COMPATIBILITY "assignment-only"): bash forks the job, so `$?` right after
-/// the `&` is 0 and `wait $!` reports the **job's** status; fdshell runs the
-/// assignment in the foreground, so `$?` renders the statement's own answer — the
-/// last substitution's (task #533) — and `wait $!` has no job to report.
-/// `bash -c` 5.3.9 measures `rc0=0`, `rc=1`; fdshell measures `rc0=1`, `rc=0`.
+/// The substitution half of that shape (bash parity, measured 2026-12-09: bash
+/// 5.3.20 prints `rc0=0` then `rc=1`): the shell forks the job, so `$?` right
+/// after the `&` is 0 and `wait $!` reports the **job's** status — the last
+/// substitution's, run inside the child (task #533's rule rides along).
 #[test]
-fn a_backgrounded_assignment_keeps_the_foreground_status_rule() {
+fn a_backgrounded_assignment_reports_the_job_status() {
     let out = run("x=$(false) & builtin echo rc0=$?; wait $!; builtin echo rc=$?");
     assert_eq!(rc(&out), 0);
-    contains_all(&out, &["rc0=1", "rc=0"]);
+    contains_all(&out, &["rc0=0", "rc=1"]);
+}
+
+// --- the statement forms the per-arm guards used to skip (task #705) ---
+//
+// Each row below is a shape that had **no board task**: the `&` guard was copied
+// per dispatch arm and these forms never got the copy, so they ran foreground
+// and recorded no job. Measured against bash 5.3.20 on 2026-12-09 the same way
+// as the rows above; every pin is record-based (the job record: `$!` + `wait`),
+// because the child's output and the parent's status are deliberately the
+// foreground run's.
+
+/// `unset nosuchvar &` is a job (bash parity, measured 2026-12-09: `$!`
+/// numeric, rc 0) — the statement form the `_ => run_simple` arm skipped.
+#[test]
+fn an_unset_statement_with_ampersand_is_a_job() {
+    let out = run("unset nosuchvar & builtin echo pid=$!; wait");
+    assert_eq!(rc(&out), 0);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
+}
+
+/// `umask 077 &` is a job (bash parity, measured 2026-12-09): the child's
+/// umask never reaches the parent, and `$!` reports the job.
+#[test]
+fn a_umask_statement_with_ampersand_is_a_job() {
+    let out = run("umask 077 & builtin echo pid=$!; wait");
+    assert_eq!(rc(&out), 0);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
+}
+
+/// An array-literal assignment with a trailing `&` is a job whose assignment
+/// dies with the child (bash parity, measured 2026-12-09: the parent's `x`
+/// stays unset and `$!` reports the job).
+#[test]
+fn an_array_assignment_with_ampersand_is_a_job() {
+    let out = run("x=(1 2) & builtin echo pid=$!; wait; builtin echo v=${x-unset}");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["v=unset"]);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
+}
+
+/// An arithmetic command with a trailing `&` is a job (bash parity, measured
+/// 2026-12-09): the statement form the `ArithCommand` arm skipped.
+#[test]
+fn an_arithmetic_command_with_ampersand_is_a_job() {
+    let out = run("((1+1)) & builtin echo pid=$!; wait");
+    assert_eq!(rc(&out), 0);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
+}
+
+/// A definition with a trailing `&` is a job whose definition dies with the
+/// child (bash parity, measured 2026-12-09): the parent loses the function and
+/// the call reports it. bash prints `f: command not found` at rc 127; fdshell
+/// reports its own "not found" at rc 1 — the wording and rc are fdshell's, the
+/// **state fact** (the function is gone) is the parity.
+#[test]
+fn a_definition_with_ampersand_is_a_job_and_the_parent_loses_it() {
+    let out = run("f() { builtin echo d; } & builtin echo pid=$!; wait; f");
+    assert_eq!(rc(&out), 1);
+    contains_all(&out, &["pid="]);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
+    assert!(
+        str::from_utf8(&out.stderr)
+            .unwrap()
+            .contains("\"f\" not found"),
+        "stderr={:?}",
+        str::from_utf8(&out.stderr)
+    );
+}
+
+/// The fd-variable copy (`%dst=%src`) with a trailing `&` is a job too —
+/// fdshell's own extension, so there is **no bash analogue** (bash reads
+/// `%dst=%src` as a job specification); the pin is the family's consistency:
+/// every statement form is a job, which is what the uniform wrap above the
+/// dispatch match guarantees (task #705). Measured 2026-12-09.
+#[test]
+fn an_fd_variable_copy_with_ampersand_is_a_job() {
+    let dir = scratch_dir();
+    let path = dir.join("fdvar-job").to_str().unwrap().to_string();
+    let out = run(&format!(
+        "builtin mkdirat --dirfd %CWD --mode 0755 {path} %>%src; %copy=%src & builtin echo pid=$!; wait; builtin echo done"
+    ));
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["done"]);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
 }
 
 /// bash's preflight property: an invalid split runs **nothing** and exits 1 —
@@ -469,13 +590,19 @@ fn exit_in_background_leaves_the_parent_alive() {
     contains_all(&out, &["alive"]);
 }
 
-/// `time cmd &` is the same family as the compound divergence: `time` is not a
-/// `Cmd`/`Pipeline`, so its statement runs foreground (owner #352).
+/// `time cmd &` is a job too (bash parity, measured 2026-12-09): the report is
+/// the child's, `$!` reports the job and the parent continues (owner #352,
+/// closed by task #705).
 #[test]
-fn time_with_trailing_ampersand_runs_foreground() {
-    let out = run("time builtin echo t & builtin echo after");
+fn time_with_trailing_ampersand_is_a_job() {
+    let out = run("time builtin echo t & builtin echo pid=$!; wait");
     assert_eq!(rc(&out), 0);
-    contains_all(&out, &["t", "after"]);
+    contains_all(&out, &["t"]);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
 }
 
 /// A capture on a backgrounded command commits in the **discarded child**: the
@@ -1112,14 +1239,12 @@ fn a_conditional_records_one_job_per_iteration() {
 }
 
 /// The residual divergences of the family, pinned as measured with their owners
-/// (all measured against bash 5.3.9 the same way as the rows above):
+/// (all measured against bash the same way as the rows above, 2026-12-09):
 ///
-/// * a **compound** condition other than a group runs foreground — `run_parsed`
-///   backgrounds `Cmd`/`Pipeline`, a `Group` carrying its closer's flag, and a
-///   loop-control keyword, so `for … done &` as a condition records no job and
-///   prints in the parent (owner **#352**). A **group** condition left this row in
-///   task **#188**: its own `&` sets the group's background flag and the async arm
-///   takes it, so it now matches bash (the row is pinned below);
+/// * a **compound** condition other than a group used to run foreground; since
+///   task **#705** every statement form carries the flag through the wrap above
+///   the dispatch match, so `for … done &` as a condition records a job like the
+///   group condition did in task **#188** (the row is pinned below);
 /// * a condition whose last part is **short-circuited away** records no job and
 ///   gates on that part's status, where bash backgrounds the whole AND-list
 ///   (owner **#352**);
@@ -1137,19 +1262,30 @@ fn a_conditional_records_one_job_per_iteration() {
 ///   the plain `&`, so the job is recorded where bash stops with rc 2.
 #[test]
 fn a_conditional_family_pins_the_measured_divergences() {
-    for shape in [
-        "if for i in 1; do builtin echo y; done & then builtin echo x; fi",
-        "if false && true & then builtin echo x; else builtin echo f; fi",
-    ] {
-        let out = run(&format!("{shape}\nbuiltin echo pid=$!; wait"));
-        assert_eq!(rc(&out), 0, "shape {shape:?}");
-        assert_eq!(
-            reported_pid(&out),
-            -1,
-            "shape {shape:?}: no job is recorded here, stdout={}",
-            str::from_utf8(&out.stdout).unwrap_or_default()
-        );
-    }
+    // The short-circuited part: the flag never reaches a run, so no job is
+    // recorded and the gate is that part's own status.
+    let out = run(
+        "if false && true & then builtin echo x; else builtin echo f; fi\nbuiltin echo pid=$!; wait",
+    );
+    assert_eq!(rc(&out), 0);
+    assert_eq!(
+        reported_pid(&out),
+        -1,
+        "no job is recorded here, stdout={}",
+        str::from_utf8(&out.stdout).unwrap_or_default()
+    );
+    // The compound condition is the shape task #705 moved to parity: the `for`
+    // is one job, `$!` reports it and the child runs the body.
+    let out = run(
+        "if for i in 1; do builtin echo y; done & then builtin echo x; fi\nbuiltin echo pid=$!; wait",
+    );
+    assert_eq!(rc(&out), 0);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={}",
+        str::from_utf8(&out.stdout).unwrap_or_default()
+    );
+    contains_all(&out, &["x"]);
     // The empty-last-part shape, reported since task #367: the report fires before
     // the flag's run, so the script dies there and no job record is produced (bash
     // rc 2, fdshell rc 1).

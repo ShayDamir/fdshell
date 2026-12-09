@@ -33,8 +33,8 @@ impl<'a, 'b> Split<'a, 'b> {
     /// scanned becomes a marked run (`echo hi &` — its run is not buffered
     /// yet, and in `echo a; echo b &` it is the pending `echo b`, never the run
     /// the `;` closed); else the last buffered run; else the last flushed
-    /// statement (a multi-line split); a closed block is marked by nobody (it
-    /// runs foreground).
+    /// statement; else the last flushed closed block (`for … done &`,
+    /// `{ … } &` — task #352).
     pub(super) fn mark(&mut self) {
         if !self.pending.is_empty() {
             self.runs.push(Run {
@@ -49,6 +49,13 @@ impl<'a, 'b> Split<'a, 'b> {
             return;
         }
         if let Some(Segment::Statement { background, .. }) = self.segments.last_mut() {
+            *background = true;
+        } else if let Some(Segment::Block { background, .. }) = self.segments.last_mut() {
+            // `has_target` accepted a **closed** block as the `&`'s target, so
+            // the flush above it is the one this arm marks: the block is the
+            // job, and the uniform wrap above the dispatch match runs it (task
+            // #705). No re-check of `closed` — the match in `has_target` is the
+            // gate.
             *background = true;
         }
     }
@@ -66,7 +73,7 @@ impl<'a, 'b> Split<'a, 'b> {
     /// the `&` has no word of its own (`echo a ; & b` — bash's syntax error).
     /// The other targets are a buffered run, a statement flushed by the
     /// deferral above (no `;` closed it), or a closed block (`fi &` —
-    /// foreground: blocks carry no background flag).
+    /// `Split::mark` marks its flag, so the block is the job).
     fn has_target(&self) -> bool {
         if !self.pending.is_empty() {
             return true;

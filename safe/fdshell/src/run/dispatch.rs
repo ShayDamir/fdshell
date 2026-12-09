@@ -16,31 +16,24 @@ use super::{async_job, boundary, case_exec, cmd, for_run, group_exec, if_exec, p
 
 /// Dispatch an already-parsed statement. Split out of [`run_one`] so the
 /// `time` hook can run its inner statement through the identical path.
-/// `background` is the plain-`&` flag: a `Cmd`/`Pipeline`, a **`Group`** carrying
-/// its closer's flag (task #188), or a loop-control keyword with it becomes an
-/// async job (see [`async_job`], whose child runs the statement and lets its
-/// signal die with the child — task #362); every other compound arm runs
-/// foreground (measured divergence, task #326 — the general compound background
-/// is a filed follow-up, task #352).
+/// `background` is the plain-`&` flag: the statement becomes an async job (see
+/// [`async_job`], whose child runs the statement and lets its signal die with
+/// the child — task #362). The wrap sits **above** the match — one owner of the
+/// rule — so **every** form, present and future, inherits the flag and no arm
+/// can forget it (task #705). The `Group`'s closer flag (task #188) joins it in
+/// [`super::run_one`], and the child re-enters here with `background = false`,
+/// so the group's redirect scope opens **in the child** (LESSONS: "A field-based
+/// background guard recurses in the fork child").
 pub(crate) fn run_parsed(
     parsed: &ParsedLine,
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
     background: bool,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
+    if background {
+        return async_job::spawn(parsed, text, cell);
+    }
     match parsed {
-        ParsedLine::Cmd(cmdline) if background => async_job::spawn(parsed, text, cell),
-        ParsedLine::Pipeline(pipeline) if background => async_job::spawn(parsed, text, cell),
-        // A loop-control keyword is a job too: its signal dies with the child
-        // (task #362), which is what keeps the parent's loop running.
-        ParsedLine::Break(_) | ParsedLine::Continue(_) | ParsedLine::Return(_) if background => {
-            async_job::spawn(parsed, text, cell)
-        }
-        // The group's own flag (task #188): the child re-enters here with
-        // `background = false`, so it takes the unguarded `Group` arm and the
-        // redirect scope opens **in the child** (LESSONS: "A field-based
-        // background guard recurses in the fork child").
-        ParsedLine::Group(group) if background => async_job::spawn(parsed, text, cell),
         ParsedLine::Cmd(cmdline) => {
             boundary::run_at_boundary(cmd::run_cmd(cmdline, text, cell), cell)
         }

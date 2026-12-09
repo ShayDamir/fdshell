@@ -703,20 +703,26 @@ fn definition_list_is_last_wins_per_fd() {
 }
 
 /// A backgrounded definition with a tail: bash loses the definition with the fork
-/// (no file, and the call reports `command not found` at rc 127). fdshell's
-/// divergence is the compound-`&` one it already documents (task #326): the
-/// definition runs in the parent, so the store has the function and the call
-/// writes the file. README's definer-prefix paragraph owns the divergence.
+/// (no file, and the call reports `command not found`). Task **#705** moved
+/// fdshell to that parity: the definition is a job, so the parent's store never
+/// learns the function and the call reports it. bash's rc is 127, fdshell's own
+/// "command not found" is rc 1 — the rc wording is fdshell's, the **state fact**
+/// (no file, no function) is the parity. Measured 2026-12-09 against bash
+/// 5.3.20.
 #[test]
-fn backgrounded_definition_keeps_its_tail_in_fdshell() {
+fn backgrounded_definition_loses_its_tail_in_the_child() {
     let (a, _sa) = temp_path("def_bg_a");
     let (out, err, code) = run(&format!("f(){{ echo f; }} > {a} & sleep 0.3; f"));
     assert_eq!(
         (out.as_str(), code),
-        ("", 0),
+        ("", 1),
         "bash: nothing runs, rc 127; stderr={err:?}"
     );
-    assert_eq!(body(&a), "f\n", "bash creates no file at all");
+    assert!(
+        !std::path::Path::new(&a).exists(),
+        "bash creates no file at all: {:?}",
+        std::fs::read_to_string(&a)
+    );
 }
 
 /// A definition with a tail as a pipeline stage: bash forks the stage, so the

@@ -94,6 +94,7 @@ fn a_block_follower_stops_the_chain() {
         Segment::Block {
             block_start: 0,
             end_pos: 10,
+            background: false,
             closed: true,
             midrun_open: false,
             bodies: Vec::new(),
