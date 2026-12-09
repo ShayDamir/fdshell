@@ -4,7 +4,9 @@
 //! while the heredoc **body** regions it carries inline stay scanned
 //! (`boundary/body.rs`). The group counter recognizes a function
 //! definition's body opener as well as the plain group opener, so a body's
-//! operators stay body data of the definition ([`opens_group`], task #235).
+//! operators stay body data of the definition (task #235), and it counts a brace
+//! only in **command position** (`segment/group/depth.rs`, task #193) — an
+//! argument brace (`echo {`, `echo }`) is word data at every depth.
 //! In-block keyword scoring follows bash's clause rule through the segment
 //! scanner's run rule: command position is read from the word's run, which
 //! restarts at every `;`/newline, so a block keyword written as an argument
@@ -18,9 +20,11 @@
 //! claimed it sits in the block's *clause* text; a region claimed by a word of
 //! the block's body is the body's own data ([`block::Modes`], task #304).
 
+// mutants: -C --lib -C --test -C cond_blocks -C --test -C group -C --test -C loops -C --test -C errexit -- -E 'test(/^cond::/) | binary(cond_blocks) | binary(group) | binary(loops) | binary(errexit)'
+
 use crate::keywords::{Pairing, Place};
 use crate::scan::{ScanState, comment_end};
-use crate::segment::group::{definer_at_run, group_at_run, opens_at};
+use crate::segment::group::{depth, opens_at};
 
 mod block;
 mod body;
@@ -94,14 +98,18 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
                 modes.scan(line, i, place, delta);
                 place = next;
             }
-            // Only a brace that opens a group counts: at a cond-list part start
-            // (the run is empty, or the run ends with `&&` / `||`) or as a
-            // function definition's body opener. A brace in an argument position
-            // (`echo x{`, `echo {`) is word data, exactly as the segment
-            // scanner's `group_at_run` rule requires.
-            if opens_at(line, i) && opens_group(line, run_start, i) {
+            // Only a brace in **command position** moves the depth (task #193,
+            // [`depth`]): at a cond-list part start (the run is empty, or the run
+            // ends with `&&` / `||` / a pipe), as a function definition's body
+            // opener, behind a clause keyword, or — for a `}` — behind a closer.
+            // A brace in an argument position (`echo x{`, `echo {`, `echo }`) is
+            // word data, exactly as the segment scanner's run rule requires. A
+            // counted opener restarts the run, so a nested group written at the
+            // body start is a run start and counts too.
+            if opens_at(line, i) && depth::opens(line, run_start, i) {
                 group_depth += 1;
-            } else if b == b'}' {
+                run_start = i + 1;
+            } else if b == b'}' && depth::closes(line, run_start, i) {
                 // A stray closer must clamp at 0, not go negative: a negative
                 // depth would make the `group_depth == 0` test false for every
                 // later `&&`/`||` and swallow the operator into the arguments.
@@ -143,15 +151,4 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
         i = state.advance(line, i);
     }
     (line.len(), false)
-}
-
-/// A `{` at `brace` opens an opaque group on the run that starts at
-/// `run_start`: the cond-list clause rule [`group_at_run`] (empty run, a run
-/// ending with `&&` / `||`, `time [-p]` transparent), plus a function
-/// definition's body opener — the definer word in front of the `{` keeps the
-/// opener off the run start, and the segment scanner claims the body from the
-/// definer, so the body's `&&` / `||` is body data (task #235,
-/// [`definer_at_run`]).
-fn opens_group(line: &[u8], run_start: usize, brace: usize) -> bool {
-    group_at_run(line, run_start, brace).is_some() || definer_at_run(line, run_start, brace)
 }

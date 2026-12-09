@@ -262,7 +262,8 @@ fn line_start_words_keep_the_closer_and_argument_gates() {
 
 // Task #235: a function definition's body is one cond-list part. The definer
 // word keeps the body's `{` off the run start, so the group arm needs the
-// definer rule (`opens_group`) to count it; the body's `&&` is body data.
+// definer rule (`segment/group/depth.rs`) to count it; the body's `&&` is body
+// data.
 #[test]
 fn definer_body_operators_stay_inside_the_definition() {
     // One part for every definer spelling, glued brace and multi-line form.
@@ -361,9 +362,14 @@ fn gate_end_skips_the_gated_and_list_to_its_separator() {
         gate_of(b"echo a || { :; { echo b; } ; echo c", 10, false),
         35
     );
+    // A counted opener restarts the gate's run (task #193), so a nested group
+    // written at the body start is a run start and counts too: with the restart
+    // gone the inner `{` is not counted, its `}` drives the depth to 0, and the
+    // `;` behind it ends the gate (the scan would return 23, not the text end).
+    assert_eq!(gate_of(b"true || { { echo a; } ; echo b; }", 7, false), 33);
     // A stray `}` clamps the group depth at 0, never below it.
     assert_eq!(gate_of(b"echo a || echo x} && echo c", 10, false), 27);
-    // A brace in *argument* position opens no group (`opens_group` is
+    // A brace in *argument* position opens no group (`segment/group/depth.rs` is
     // load-bearing, so the gate's `&&` arm is too): the `;` right after it ends
     // the gate, exactly as a `;` with no brace at all.
     assert_eq!(gate_of(b"echo a || echo {; echo b", 9, false), 17);

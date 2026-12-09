@@ -40,9 +40,10 @@ use error_stack::{Report, bail};
 /// `";"` from being that restart (task #336): bash reads
 /// `while :; do echo a ";" done` with `done` an **argument**, so the block stays
 /// open and the byte-level scan's unclosed-block report is the verdict both
-/// levels agree on. Braces stay ungated, as every
-/// scorer of this rule leaves a literal `{`/`}` argument to the accepted
-/// divergence `tests/group.rs::literal_brace_argument_in_a_block_body` pins.
+/// levels agree on. Braces are gated by the **same** place rule (task #189), so
+/// a literal `{`/`}` argument is word data here too, and the byte-level counters
+/// reach the same rule (task #193, `segment/group/depth.rs`):
+/// `tests/group.rs::literal_brace_argument_in_a_block_body` pins the gated shape.
 pub(crate) fn closing_keyword_index(tokens: &[Token], line: &[u8]) -> Option<usize> {
     let open = opened_closer(tokens, line);
     closing_index(tokens, line, open, List::Plain)

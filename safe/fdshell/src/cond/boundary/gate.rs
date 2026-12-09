@@ -1,13 +1,15 @@
 //! The gate scan of a short-circuited cond-list operator (task #236): the
 //! byte just past the `;` that ends the gated AND-list.
 
+// mutants: -C --lib -C --test -C cond_blocks -C --test -C group -C --test -C loops -C --test -C errexit -- -E 'test(/^cond::/) | binary(cond_blocks) | binary(group) | binary(loops) | binary(errexit)'
+
 use crate::keywords::{Pairing, Place};
 use crate::scan::{ScanState, comment_end, last_op};
-use crate::segment::group::opens_at;
+use crate::segment::group::{depth, opens_at};
 
 use super::{
     block::{self, Modes},
-    body, opens_group,
+    body,
 };
 
 /// The byte just past the separator that ends the gated AND-list starting at
@@ -56,9 +58,13 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
                 modes.scan(line, i, place, delta);
                 place = next;
             }
-            if opens_at(line, i) && opens_group(line, run_start, i) {
+            // The gate's brace rule is the boundary scan's own (task #193): a
+            // brace moves the depth only in command position, and a counted
+            // opener restarts the run, so the two scans cannot disagree.
+            if opens_at(line, i) && depth::opens(line, run_start, i) {
                 group_depth += 1;
-            } else if b == b'}' {
+                run_start = i + 1;
+            } else if b == b'}' && depth::closes(line, run_start, i) {
                 group_depth = group_depth.saturating_sub(1).max(0);
             }
             if let Some(body::Step::Skip(resume)) =

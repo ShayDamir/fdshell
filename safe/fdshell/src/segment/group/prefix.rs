@@ -146,8 +146,10 @@ fn last_cond_op(text: &[u8]) -> Option<usize> {
 }
 
 /// `body` without its trailing `time` / `-p` prefix words (the whitespace
-/// between them goes with the words).
-fn strip_trailing_prefix(body: &[u8]) -> &[u8] {
+/// between them goes with the words). [`super::depth`] reads the same
+/// transparency on the clause side, so a brace written behind a prefix run is
+/// judged on the clause the prefix's own statement is in.
+pub(super) fn strip_trailing_prefix(body: &[u8]) -> &[u8] {
     let mut rest = body.trim_ascii_end();
     while let Some(shorter) = rest
         .strip_suffix(b"-p")

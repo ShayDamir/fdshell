@@ -5,6 +5,7 @@
 // mutants: -C --lib -C --test -C group -C --test -C loops -- -E 'test(/^brace::/) | binary(group) | binary(loops)'
 
 use crate::scan::{Boundary, Quotes, boundary, heredoc, skip_comment};
+use crate::segment::group::depth;
 
 /// Scan forward from `i` (just after an opening `{`) to the matching `}`,
 /// tracking quotes, backticks, `$( )` and nested braces. Updates `quotes`.
@@ -12,6 +13,13 @@ use crate::scan::{Boundary, Quotes, boundary, heredoc, skip_comment};
 ///
 /// Two callers share it: the `name() { … }` function body in `brace.rs`, and the
 /// `{ …; }` group command in `segment/group.rs`.
+///
+/// A brace moves the depth only in **command position** (task #193,
+/// [`depth`]): a literal brace written as an argument (`echo {`, `echo }`,
+/// `echo x{`) is word data, so the block closes at its own closer. A counted
+/// opener restarts the run, so a nested group at the body start is a run start;
+/// a closer written behind a completed compound command (`{ { echo a; } }`) is
+/// [`depth`]'s closer row, not a run reset — the reset there is dead weight.
 pub(crate) fn scan_brace_block(line: &[u8], mut i: usize, quotes: &mut Quotes) -> (usize, bool) {
     let mut state = quotes.scan_state();
     let mut depth = 1;
@@ -26,12 +34,13 @@ pub(crate) fn scan_brace_block(line: &[u8], mut i: usize, quotes: &mut Quotes) -
             i = next;
             continue;
         }
-        if bare && b == b'{' {
+        if bare && b == b'{' && depth::opens(line, run_start, i) {
             depth += 1;
+            run_start = i + 1;
             i += 1;
             continue;
         }
-        if bare && b == b'}' {
+        if bare && b == b'}' && depth::closes(line, run_start, i) {
             depth -= 1;
             if depth == 0 {
                 break;

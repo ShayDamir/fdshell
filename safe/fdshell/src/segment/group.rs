@@ -6,6 +6,7 @@ use block::group_block;
 use core::cmp::Ordering;
 
 mod block;
+pub(crate) mod depth;
 pub(super) mod opener;
 mod prefix;
 mod span;

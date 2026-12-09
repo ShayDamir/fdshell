@@ -18,6 +18,8 @@
 //! [`Modes`] stack's, fed by the same word walk and built on the clause rule of
 //! `keywords/position::after` — its twin ([`clause`]).
 
+// mutants: -C --lib -C --test -C cond_blocks -C --test -C group -C --test -C loops -C --test -C case -- -E 'test(/^cond::/) | binary(cond_blocks) | binary(group) | binary(loops) | binary(case)'
+
 use crate::keywords::{Glue, Pairing, Place, after, first_word_end, scores};
 use crate::segment::group::command_at_run;
 
@@ -34,7 +36,7 @@ pub(in crate::cond) use clause::{Mode, Modes};
 /// word's run by the segment scanner's own rule [`command_at_run`] (its
 /// redirect, assignment and **pipeline-stage** halves included — the stage arm
 /// is task #292, and its `{`-brace exclusion stays in
-/// `cond/boundary::opens_group`); inside a block it is the scan's [`Place`]
+/// `segment/group/depth.rs`); inside a block it is the scan's [`Place`]
 /// flag ([`after`]/[`scores`], task #236), because a run cannot see the clause
 /// keywords (`then`/`do`/`else`/`elif`) that restart command position
 /// mid-run. Both halves answer the same rule: a

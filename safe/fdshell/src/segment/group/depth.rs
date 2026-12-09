@@ -1,0 +1,95 @@
+// mutants: -C --lib -C --test -C group -C --test -C loops -C --test -C cond_blocks -- -E 'test(/^segment::/) | test(/^cond::/) | test(/^brace::/) | binary(group) | binary(loops) | binary(cond_blocks)'
+
+//! The **clause-position gate** of the byte-level brace counter (task #193).
+//!
+//! A `{`/`}` byte moves the depth of the block it is written in **iff it sits in
+//! command position** — the rule every word-level scorer already reads
+//! (LESSONS: "One clause rule, three scorers"). A brace counts when the run in
+//! front of it is empty, ends with a cond operator, a pipeline stage or an
+//! arith-`for` head (`super::prefix::group_at_run`), is a definer head written
+//! alone in it (`super::prefix::definer_at_run`), **is** a clause keyword
+//! (`then`/`else`/`do` open a body, `elif` a fresh clause — the rows of
+//! `keywords/position/clause.rs`), or — for a `}` — ends with a **compound
+//! command's closer** (`fi`/`done`/`esac`/`}`/`)`, because bash makes the
+//! separator before a closer optional. A brace glued into argument position
+//! (`echo {`, `echo }`, `echo x{`) or written behind a keyword-shaped argument
+//! (`echo then {`) is word data and moves nothing.
+//!
+//! One predicate for **both** byte counters — the group scanner's walk
+//! (`brace/block.rs::scan_brace_block`) and the cond-list walk
+//! (`cond/boundary.rs`, `cond/boundary/gate.rs`) — built from the run rules and
+//! the recognition table they already share, so a rule fixed at one granularity
+//! cannot diverge at the other.
+
+use crate::keywords::{Keyword, body_keyword, clause_keyword, keyword_kind};
+
+use super::prefix::{definer_at_run, group_at_run, strip_trailing_prefix};
+
+/// Does the `{` at `brace` open a block on the run that starts at `run_start`?
+pub(crate) fn opens(line: &[u8], run_start: usize, brace: usize) -> bool {
+    clause_tail(line, run_start, brace) || run_opens(line, run_start, brace)
+}
+
+/// Does the `}` at `brace` close a block on the run that starts at `run_start`?
+/// The row [`opens`] does not carry is the **closer behind a compound command**:
+/// `{ { echo a; } }` and `{ ( echo A ) }` close at the brace written behind one,
+/// with no separator between them.
+pub(crate) fn closes(line: &[u8], run_start: usize, brace: usize) -> bool {
+    clause_tail(line, run_start, brace)
+        || compound_closer(line, run_start, brace)
+        || run_opens(line, run_start, brace)
+}
+
+/// The run's own clause rows: an empty run, a run behind a cond operator, a
+/// pipeline stage or an arith-`for` head, or a definer head written alone in it.
+fn run_opens(line: &[u8], run_start: usize, brace: usize) -> bool {
+    group_at_run(line, run_start, brace).is_some() || definer_at_run(line, run_start, brace)
+}
+
+/// The run's tail **is** a clause keyword, so the brace starts a clause. The
+/// whole tail is read, not its last word: `echo then {` puts `then` in argument
+/// position, where bash rejects the line, so a keyword-shaped argument must not
+/// count — while `while :; do { …; }` does count, because the walk restarts the
+/// run at every `;`/newline and the tail there *is* the keyword.
+fn clause_tail(line: &[u8], run_start: usize, brace: usize) -> bool {
+    let (tail, _) = run_tail(line, run_start, brace);
+    body_keyword(tail) || clause_keyword(tail)
+}
+
+/// The word in front of the brace is a **compound command's closer** — the set
+/// `crate::parse::semi::preceded::CLOSERS` reads at the token layer, so the byte
+/// counter and the block builders cannot disagree about what may precede a
+/// closer without a separator. A subshell's `)` is not a keyword word, so its
+/// row reads the tail's own word ({`( echo A )`}).
+fn compound_closer(line: &[u8], run_start: usize, brace: usize) -> bool {
+    let (tail, end) = run_tail(line, run_start, brace);
+    let word = last_word(tail);
+    matches!(word, b")") || matches!(keyword_kind(word, line, end), Some(Keyword::Closes(_)))
+}
+
+/// The run's text — both ends trimmed, its trailing `time [-p]` prefix words
+/// removed (the transparency [`strip_trailing_prefix`] gives on the cond side,
+/// so a brace behind a prefix run is judged on the clause the prefix's statement
+/// is in) — and the offset just past its last byte in `line`, the pair the
+/// recognition table's quote gate reads (`crate::keywords::keyword_kind`).
+fn run_tail(line: &[u8], run_start: usize, brace: usize) -> (&[u8], usize) {
+    let raw = line.get(run_start..brace).unwrap_or(b"");
+    let base = run_start + (raw.len() - raw.trim_ascii_start().len());
+    let tail = strip_trailing_prefix(raw.trim_ascii());
+    (tail, base + tail.len())
+}
+
+/// The tail's **last word**: cut at whitespace, the reading a closer row needs
+/// where the tail carries a compound command's own body (`( echo A )`).
+fn last_word(tail: &[u8]) -> &[u8] {
+    let cut = tail.len()
+        - tail
+            .iter()
+            .rev()
+            .take_while(|b| !b.is_ascii_whitespace())
+            .count();
+    tail.get(cut..).unwrap_or(b"")
+}
+
+#[cfg(test)]
+mod tests;

@@ -451,6 +451,15 @@ fn a_line_ending_on_a_cond_operator_continues_an_if_body() {
 /// `;`. The terminator gate itself is unchanged; what moves is which of the two
 /// errors a body without a terminator reaches.
 ///
+/// Task #193 moves it one layer further down: the byte-level brace counter counts
+/// a brace only in command position, so the argument `}` of `f() { echo a }` never
+/// closes the body and the **scan** layer reports the unclosed block
+/// (`script/unclosed.rs`, which names the opener word) at the same rc 1 — closer
+/// to bash's own rc 2 "unexpected end of file from `{' command". The report is
+/// `f() { echo a }`'s `'f()' is missing its closing '}'` and `function f`'s
+/// `'function' is missing its closing '}'`: the opener word is the statement's
+/// first word, so the two definer spellings are named differently.
+///
 /// The glued-brace rows are tokenizer triage: the def gate never fires on them, so
 /// they never reach the parse layer, and they are pinned **as measured** — `f() {}`
 /// and `f() {:;}` end at the command-not-found the tokenizer's word leaves behind,
@@ -465,25 +474,16 @@ fn a_line_ending_on_a_cond_operator_continues_an_if_body() {
 #[test]
 fn the_def_site_needs_a_terminator_before_its_closing_brace() {
     // Both definer forms, at the def; the tail behind the row runs nothing.
-    run_err(
-        "f() { echo a }; f",
-        "function definition is missing a closing brace",
-    );
+    run_err("f() { echo a }; f", "'f()' is missing its closing '}'");
     run_err(
         "function f { echo a }; f",
-        "function definition is missing a closing brace",
+        "'function' is missing its closing '}'",
     );
     // A separator spaced behind the closer: the def is what reports first, so the
     // call is never reached.
-    run_err(
-        "f() { echo a } ; f",
-        "function definition is missing a closing brace",
-    );
+    run_err("f() { echo a } ; f", "'f()' is missing its closing '}'");
     // The redirection written behind the closer reports and opens no file.
-    run_err(
-        "f() { echo a } >f",
-        "function definition is missing a closing brace",
-    );
+    run_err("f() { echo a } >f", "'f()' is missing its closing '}'");
     // The tokenizer's rows, pinned as measured.
     run_err("f() {}", "\"f(\" not found");
     run_err("f(){ }", "function definition body is empty");

@@ -1455,8 +1455,10 @@ fn a_quoted_semicolon_does_not_split_a_block() {
             "'if' is missing its closing 'fi'",
         ),
         // Task #189: the group's closer is a keyword, so the `}` behind the
-        // quoted `;` is an argument and the group is left unclosed.
-        ("{ echo a \";\" }", "group is missing a closing brace"),
+        // quoted `;` is an argument and the group is left unclosed. Task #193
+        // moves the report one layer down — the byte counter counts a brace only
+        // in command position, so the **scan** layer reports the unclosed group.
+        ("{ echo a \";\" }", "'{' is missing its closing '}'"),
     ] {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");

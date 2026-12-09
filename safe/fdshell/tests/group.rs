@@ -372,9 +372,12 @@ fn the_group_runs_as_a_pipeline_stage() {
 ///
 /// * `{ true } "|" out` never reaches the tail's pipe test at all — the group's
 ///   closer is a **keyword**, so the `}` of `{ true }` sits in argument position
-///   and no longer closes the group (task #189, POSIX #1.2): the verdict is the
-///   unclosed group's `group is missing a closing brace` at rc 1 (bash 5.3.9:
-///   rc 2, `syntax error: unexpected end of file from '{' command on line 1`).
+///   and no longer closes the group (task #189, POSIX #1.2). Task #193 moves the
+///   report one layer down: the byte-level brace counter counts a brace only in
+///   command position, so the argument `}` never closes the body and the **scan**
+///   layer reports the unclosed group — `'{' is missing its closing '}'` at rc 1
+///   (`script/unclosed.rs`), closer to bash 5.3.9's own rc 2 `syntax error:
+///   unexpected end of file from '{' command on line 1`.
 /// * `{ true; } "|" out` reaches the tail, whose **word** arm fires on the quoted
 ///   `|`: `group: unexpected word after '}'` at rc 1 (bash 5.3.9: rc 2, `syntax
 ///   error near unexpected token '"|"'`).
@@ -386,7 +389,7 @@ fn the_group_runs_as_a_pipeline_stage() {
 fn a_quoted_pipe_after_brace_is_a_trailing_word() {
     let (out, err, rc) = run(r#"{ true } "|" out"#);
     assert_eq!((out.as_str(), rc), ("", 1));
-    assert!(err.contains("group is missing a closing brace"), "{err}");
+    assert!(err.contains("'{' is missing its closing '}'"), "{err}");
     let (out, err, rc) = run(r#"{ true; } "|" out"#);
     assert_eq!((out.as_str(), rc), ("", 1));
     assert!(err.contains("group: unexpected word after '}'"), "{err}");
@@ -643,12 +646,16 @@ fn the_combined_redirect_family_on_the_group_closer() {
 /// bash requires the `;` before `}`, an empty group is a syntax error, and a word
 /// after the closing brace is not part of the group. Task #189 moved the first
 /// row's message: the group's closer is a **keyword**, so the `}` of `{ echo a }`
-/// is an argument and the group is left unclosed.
+/// is an argument and the group is left unclosed. Task #193 moves it one layer
+/// down: the byte-level brace counter counts a brace only in command position, so
+/// the argument `}` never closes the body and the **scan** layer reports the
+/// unclosed group (`script/unclosed.rs`) — still rc 1, and closer to bash's own
+/// rc 2 `syntax error: unexpected end of file from '{' command`.
 #[test]
 fn malformed_groups_are_parse_errors() {
     let (out, err, rc) = run("{ echo a }");
     assert_eq!((out.as_str(), rc), ("", 1));
-    assert!(err.contains("group is missing a closing brace"), "{err}");
+    assert!(err.contains("'{' is missing its closing '}'"), "{err}");
     let (out, err, rc) = run("{ }");
     assert_eq!((out.as_str(), rc), ("", 1));
     assert!(err.contains("group is empty"), "{err}");
@@ -789,6 +796,12 @@ fn a_lone_brace_closer_reports_like_the_other_closers() {
 /// is word data and never moves the depth. The rows below are measured against
 /// bash 5.3.20; the nested-group rows keep their own answers because a
 /// command-position brace still opens.
+///
+/// **Task #193 reaches the byte-level counter**: `brace/block.rs::scan_brace_block`
+/// counted every bare brace byte whatever the place, so an argument brace inside a
+/// **group** or a definer body moved the depth and the block closed at the wrong
+/// brace. The counter now reads the same clause rule
+/// (`segment/group/depth.rs`), so those rows are bash's rc 0 too.
 #[test]
 fn literal_brace_argument_in_a_block_body() {
     let (out, err, rc) = run("if true; then echo {; fi");
@@ -808,6 +821,20 @@ fn literal_brace_argument_in_a_block_body() {
     assert_eq!((out.as_str(), err.as_str(), rc), ("}\n", "", 0));
     let (out, err, rc) = run("{ echo a # c\n}");
     assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
+    // The rows task #193 fixes: the same argument brace inside a **group** body
+    // and a definer body, where the byte counter used to count it.
+    let (out, err, rc) = run("{ echo x{; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("x{\n", "", 0));
+    let (out, err, rc) = run("{ echo }; echo b; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("}\nb\n", "", 0));
+    let (out, err, rc) = run("{ echo {; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("{\n", "", 0));
+    let (out, err, rc) = run("{ echo { && echo b; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("{\nb\n", "", 0));
+    let (out, err, rc) = run("{ echo } && echo b; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("}\nb\n", "", 0));
+    let (out, err, rc) = run("f() { echo {; }; f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("{\n", "", 0));
     // The nested group keeps opening: a command-position brace is a clause start.
     let (out, err, rc) = run("if true; then { echo a; }; fi");
     assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
@@ -1026,6 +1053,45 @@ fn nested_group_at_a_cond_part_start_keeps_the_body_depth() {
     assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
 }
 
+/// **Task #193**, the cond-walk twin of
+/// [`nested_group_at_a_cond_part_start_keeps_the_body_depth`]: a nested group
+/// written at the group or definer **body start** saw the enclosing `{` inside its
+/// own run, so the run rule answered "not a clause" and the opener never counted.
+/// The depth then went to 0 at the inner `}` and the `&&` behind it split the
+/// line, so the first part was an unclosed group. A counted opener now restarts
+/// the run, so the nested group is a run start and counts. Every row is measured
+/// against bash 5.3.20 (rc 0, printing `a` and `b`); on `master` all three were
+/// rc 1 `group is missing a closing brace`.
+#[test]
+fn nested_group_at_the_body_start_keeps_the_depth() {
+    let (out, err, rc) = run("{ { echo a; } && { echo b; }; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\nb\n", "", 0));
+    let (out, err, rc) = run("{ { echo a; } && echo b; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\nb\n", "", 0));
+    let (out, err, rc) = run("f() { { echo a; } && echo b; }; f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\nb\n", "", 0));
+}
+
+/// **Task #193**, the clause rows of the byte counter's gate: a brace written
+/// behind a clause keyword **inside** a group body counts, because the walk
+/// restarts the run at every `;`/newline and the tail there *is* the keyword —
+/// `then`/`else`/`do` open a body, `elif` a fresh clause. The whole tail is read
+/// rather than its last word, so `echo then {` keeps its brace as argument data
+/// while these do count. Every row is measured against bash 5.3.20 (rc 0).
+#[test]
+fn a_group_behind_a_clause_keyword_counts() {
+    let (out, err, rc) = run("{ if :; then { echo a; }; fi; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
+    let (out, err, rc) = run("{ if :; then { :; } fi; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0));
+    let (out, err, rc) = run("{ while false; do { echo a; } done; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0));
+    let (out, err, rc) = run("{ if :; then { echo a; }; elif :; then { echo b; }; fi; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
+    let (out, err, rc) = run("{ for i in 1; do { echo a; } done; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
+}
+
 // Task #130: a quoted region is one unit inside a group and inside an `if`
 // condition — its `;` and `&&` are region data, so the group's body and the
 // condition stay intact.
@@ -1103,13 +1169,16 @@ fn ampersand_in_the_group_body_is_a_background_job() {
 ///
 /// Task #189 moved the first row's message: the group's closer is a **keyword**,
 /// so the `}` of `{ echo a }` sits in argument position and no longer closes the
-/// group — the group is simply unclosed. The invalid splits keep their own
-/// answer, untouched by the rule.
+/// group — the group is simply unclosed. Task #193 moves it one layer down: the
+/// byte-level brace counter counts a brace only in command position, so the
+/// argument `}` never closes the body and the **scan** layer reports the unclosed
+/// group (`script/unclosed.rs`) at the same rc 1. The invalid splits keep their
+/// own answer, untouched by the rule.
 #[test]
 fn ampersand_does_not_loosen_the_group_closer_rule() {
     let (out, err, rc) = run("{ echo a }");
     assert_eq!((out.as_str(), rc), ("", 1));
-    assert!(err.contains("group is missing a closing brace"), "{err}");
+    assert!(err.contains("'{' is missing its closing '}'"), "{err}");
     for script in [
         "{ echo a & & echo b; }",
         "{ echo hi & ; }",

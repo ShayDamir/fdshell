@@ -1,6 +1,8 @@
 //! One word of the run scored through the keyword gates — task #236's
 //! command-position rule, moved out of `depth_delta.rs`.
 
+// mutants: -C --lib -C --test -C case -- -E 'test(/^comment::/) | binary(case)'
+
 use crate::keywords::{Glue, Pairing, Place, after, closer_payload, pair_payload, scores};
 
 /// Score one word of the run and move the command-position flag with it
@@ -8,8 +10,8 @@ use crate::keywords::{Glue, Pairing, Place, after, closer_payload, pair_payload,
 /// so a keyword-shaped *argument* (`echo if`, `echo done`) is word data, and
 /// only the words behind a run start, a cond operator, `then`/`do`/`else`/
 /// `elif`, a condition-taking opener, a group opener or a `case` clause's `)`
-/// can open or close a nested block. A brace word stays ungated, the accepted
-/// divergence `tests/group.rs::literal_brace_argument_in_a_block_body` pins.
+/// can open or close a nested block. A brace word is gated by the **same** place
+/// rule (task #189), so a literal `{`/`}` argument is word data here too.
 ///
 /// The score is [`Pairing::apply`]'s (task #309): an opener pushes its own kind,
 /// a closer pops only the block it belongs to, and a closer of another kind
