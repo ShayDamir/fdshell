@@ -1399,8 +1399,7 @@ goes red on `buffer_too_small → true` and on the guard's second `==` → `!=` 
 becomes 27), `getcwd_over_cap_returns_error` asserts `E2BIG` and goes red on
 the guard → `false`, on its first `==` → `!=` and on `||` → `&&`, and
 `getcwd_returns_deep_path_over_4k` / `getcwd_returns_deep_path_under_cap` pin
-the cap's three directions. A focused `cargo mutants` run of the file reports
-0 missed (13 caught, 3 unviable). The deleted-CWD tests
+the cap's three directions. The deleted-CWD tests
 (`unsafe/sys/tests/env.rs`, `safe/fdshell/tests/pwd.rs`) still pin the
 observable outcome (errno 2, silent exit). User-visible: a CWD whose path
 needs more than `MAX_GETCWD_SIZE` (1 MiB) now fails 27 (`E2BIG`) where it
@@ -1638,8 +1637,8 @@ gate quote-removed text with the *raw* span end, so its `word.len()` is not
 the span's length and the keyword's own bytes have to be located in `line` — a
 fully quoted word whose text carries a break byte (`"done x"`, `"fi>y"`) then
 reads its own bytes, finds them inside the quote, and stays data as bash does;
-taking the length off `word` instead moves exactly those words, silently (the
-#413 re-work). Pin both answers:
+taking the length off `word` instead moves exactly those words, silently. Pin
+both answers:
 `keywords/kind/tests.rs::closers_carry_their_block_closer` (glue, quoted
 operand, `>>`/`>&`),
 `keywords/kind/tests.rs::a_glued_opener_with_a_quoted_operand_is_scored`,
@@ -2693,7 +2692,7 @@ source — `end_eof()` and its call site are gone (the empty-read arm is a bare
 is consumed into `esc` and no byte follows to store it), not by the reset.
 Rule: a state reset that runs after the last observable input, on a field no
 later code reads, is dead weight — delete it rather than test around it (task
-#112 re-work, review finding F1).
+#112).
 
 ## POSIX #4.1 escapes: the pair must be skipped by every byte-level scanner, and folded at every word surface
 POSIX #4.1's
@@ -3320,7 +3319,7 @@ text pass and not to `parse/heredoc/strip.rs`. The arm landed as planned (task
 
 
 ## `finish_command`'s `spec_at += 1` mutant became killable when duplicate redirect targets became legal; its `args_from - 1` neighbour is killable too
-`cargo mutants` on `parse/command_args.rs` (task #109 re-work) found two
+`cargo mutants` on `parse/command_args.rs` (task #109) found two
 mutants on lines that are not escape-fold code:
 
 1. `command_args.rs:33:73` `collect_range(tokens, args_from - 1)`: the `-`→`/`
@@ -11457,8 +11456,8 @@ Pins: `safe/fdshell/src/envvars/tests.rs` (`the_level_is_the_parsed_number_plus_
 ## `export` expands the declaration's value through the assignment substitution pass; the name stays as written (tasks #635, #667)
 
 `export x="$(echo OUT)"` stores `OUT`, quoted and unquoted alike, exactly like a
-plain `x="$(echo OUT)"` assignment (measured against bash 5.3.20 on this box,
-2026-12-09). The mechanism is which intercepts own a substitution pass: `hash`,
+plain `x="$(echo OUT)"` assignment (measured against bash 5.3.20 on this box).
+The mechanism is which intercepts own a substitution pass: `hash`,
 `cd`, `source`, `set --` and `local` each expand their words before touching the
 store, while `export` did not — `handle_export` split `cmdline.args` on the first
 `=` and stored the raw word, so a ported bash init had to assign and then
@@ -12029,7 +12028,7 @@ Pins: `safe/fdshell/src/intercept/read/tests.rs`
 
 ## A designator's name run stops where the word grammar begins, and each failure names only its own layer (task #686)
 
-Measured against bash 5.3.20 on this host (2026-12-05), with a seeded list and **one designator per
+Measured against bash 5.3.20 on this host, with a seeded list and **one designator per
 session** — two designators in one session are not two measurements, because the first row's
 expansion is in the list the second one looks at — and with `HISTCONTROL` unset so nothing is dropped
 from that list. The name run of `!string` is `[A-Za-z0-9_]` and stops at the punctuation the
@@ -12069,7 +12068,7 @@ Pins: `safe/fdshell/src/history/expand/scan/tests.rs`
 
 ## A name rule has two layers: the parse keywords judge the word as written, the runtime builtins judge the operand (task #166)
 
-Measured on bash 5.3.20 on this host (2026-12-06). One rule — `[A-Za-z_][A-Za-z0-9_]*`,
+Measured on bash 5.3.20 on this host. One rule — `[A-Za-z_][A-Za-z0-9_]*`,
 ASCII-only, non-empty, never a leading digit — but **two layers**, and they read different
 arguments. The parse-level keyword judges the word **as written**, quotes and backslash included
 (`for "xy"`, `for x\y`), because that is what bash names in its report. The runtime builtin judges
