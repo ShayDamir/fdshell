@@ -8316,28 +8316,22 @@ mutants in `ops.rs` plus the two new-code ones the pins now kill
 `heredoc_pipeline_spec_window_survives_a_two_operator_stage`, `io.rs`
 `run == start`→`true` by the quoted-space rows of
 `operator_count_io_number_forms_agree`/`io_number_prefixed_operators_carry_their_fd`
-+ `numbered_heredoc_shape_inside_a_quoted_word_is_word_data`). The four are
-accepted equivalents, unkillable because of scanner invariants:
++ `numbered_heredoc_shape_inside_a_quoted_word_is_word_data`). The four were
+accepted equivalents, unkillable by scanner invariants; all four are now
+resolved — items 1–3 by task #513, item 4 by task #525:
 
 - `ops.rs` `while i < to`→`<=`: **killed** (task #698, re-derived) by
   `scan/heredoc/ops/tests.rs::window_end_is_exclusive`, which asserts
   `operator_count(b"cat <<A <<B", 0, 8) == 1` — the bound is load-bearing, and
   the phantom site the extra iteration reads at `to` makes the count 2. The
   task #513 entry above owns this re-derivation.
-- `ops.rs` `while i < next`→`<=`: the extra `advance` consumes the byte at
-  `next`, and the only state the operator branch derives from that byte is
-  `seen_token`, already true whenever the branch is entered (`token_before`
-  implies a consumed token byte, and every jump in `ScanState::advance`
-  starts on one); quote/escape state is identical because both paths `advance`
-  over it. **Task #345 rewrote this body** (the flags are gone: the site test
-  is `opens_word`), so this argument describes deleted code — re-prove the
-  equivalence by applying the mutation.
-- `ops.rs` `while k > 0`→`>=` in `precedes_pipe`: it is reached only after
-  `preceded`, which implies a token byte before `run`, so the backward scan
-  returns at that byte and never decrements `k` past 0 — the underflow the
-  mutant causes is unreachable. **Task #345 deleted `preceded`**: `opens_word`
-  calls `precedes_pipe` directly as its `|` arm, so a window starting on a `|`
-  reaches `k == 0` — re-prove.
+- `ops.rs` `while i < next`→`<=`: **resolved** (task #513) — the inner walk
+  ends through the range's own `is_empty`, so the bound carries no operator
+  (rules 18/24); the `seen_token`/`token_before` argument above describes
+  deleted code.
+- `ops.rs` `while k > 0`→`>=` in `precedes_pipe`: **resolved** (task #513) —
+  the walk is written over the exact range `(0..i).rev()`, which carries no
+  operators (rule 18); the `preceded` argument above describes deleted code.
 - Resolved by task #525 — the comment skip: **the recorded mutant is now the
   source** (`Some(p) => i = i + p,`, rule 1). The entry's own proof licensed
 it —
