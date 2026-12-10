@@ -19,15 +19,6 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
-/// A pipeline whose downstream stage never reads stdin (e.g. `echo | echo`)
-/// can produce a benign "Broken pipe" on the upstream: the downstream exits
-/// before the upstream writes, and nothing else holds the pipe's read end.
-/// The real failure these tests care about is an unexpanded alias ("not
-/// found"), so assert on that instead of requiring empty stderr.
-fn assert_no_alias_error(err: &str) {
-    assert!(!err.contains("not found"), "stderr={err:?}");
-}
-
 #[test]
 fn alias_expands_command_word() {
     let (out, err, code) = run(r#"alias ll="echo aliased"; ll"#);
@@ -133,10 +124,12 @@ fn alias_expands_after_unspaced_pipe() {
 #[test]
 fn alias_expands_in_every_pipeline_segment() {
     // The first segment's stdout flows into the pipe; an unexpanded `g` there
-    // would surface as "not found" on stderr.
+    // would surface as "not found" on stderr. Empty stderr is deterministic
+    // now: SIGPIPE is SIG_DFL at both hand-offs (task #128, LESSONS: "Rust std
+    // ignores SIGPIPE"), so a stage losing the race dies silently, no report.
     let (out, err, code) = run(r#"alias g="echo got"; g x | g y"#);
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_no_alias_error(&err);
+    assert!(err.is_empty(), "stderr={err:?}");
     assert_eq!(out, "got y\n");
 }
 
@@ -144,7 +137,7 @@ fn alias_expands_in_every_pipeline_segment() {
 fn alias_expands_after_pipe_and_cond_operators() {
     let (out, err, code) = run(r#"alias g="echo got"; g x && g y | g z"#);
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_no_alias_error(&err);
+    assert!(err.is_empty(), "stderr={err:?}");
     assert_eq!(out, "got x\ngot z\n");
 }
 
@@ -152,7 +145,7 @@ fn alias_expands_after_pipe_and_cond_operators() {
 fn alias_chains_after_pipe() {
     let (out, err, code) = run(r#"alias a=b; alias b="echo deep"; a | b"#);
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_no_alias_error(&err);
+    assert!(err.is_empty(), "stderr={err:?}");
     assert_eq!(out, "deep\n");
 }
 
