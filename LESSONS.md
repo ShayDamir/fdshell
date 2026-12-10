@@ -14531,3 +14531,33 @@ Pins: `safe/fdshell/tests/loops.rs::break_in_a_function_body_does_not_break_the_
 `set -e` row, `a_group_is_not_a_loop_boundary` and
 `break_n_in_a_body_with_its_own_loops_is_clamped_to_the_global_depth`), and
 `safe/fdshell/src/function_call/tests.rs::break_out_of_the_body_is_dropped_at_the_call_boundary`.
+
+## bash's time report aborts the whole report on one bad format character (task #206)
+
+bash's `print_formatted_time` builds the **whole** report text first and
+prints it once at the end (`fprintf(fp, "%s\n")`), so an invalid format
+character answers with the diagnostic only — no layout, no newline — and the
+statement's rc is unchanged. The trailing newline is unconditional: a format
+ending in a space prints `NN.NNN \n`, and one ending in a newline prints
+`NN.NNN\n\n`. An empty `TIMEFORMAT` prints **nothing at all**
+(`if (time_format && *time_format)`), and `-p` wins over it
+(`if (posix_time) time_format = POSIX_TIMEFORMAT`).
+
+`mkfmt` rounds half-up (`rest >= maxval/2 → frac++`) and the rounded second
+does **not** carry into the seconds digit: 999_999 µs at prec 3 prints
+`0.:00` — the digit slot holds 10 and `'0' + 10` is `:` (measured live).
+`%P`'s fraction always renders `00`: `sum_frac = (cpu % 100) * 10` is at most
+990, below `maxval / 2` = 5000, so the half-up round never fires — the operand
+is dead and fdshell drops it (CATCHING_MUTANTS rule 6; the rendered shape is
+unchanged). bash has no `%p` (processor) and no `%L` (max RSS) — measured, so
+fdshell has neither; the specifier set is exactly bash's (`%%`, `%[p][l]R/U/S`,
+`%E` as real, `%P`).
+
+Pins: `safe/fdshell/tests/time.rs::custom_timeformat_replaces_the_layout`,
+`custom_timeformat_appends_its_own_newline`,
+`invalid_timeformat_character_warns_and_drops_the_report`,
+`empty_timeformat_prints_nothing`, `dash_p_beats_timeformat`,
+`timeformat_shell_variable_is_read`, `timeformat_percent_percent_is_literal`,
+and the formatter unit rows in
+`safe/fdshell/src/time_exec/report/format/timeformat/tests.rs` and
+`safe/fdshell/src/time_exec/report/format/timespec/tests.rs`.

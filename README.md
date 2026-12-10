@@ -2744,6 +2744,18 @@ statements (bash rc 2, fdshell rc 1, and nothing on the line runs — the prefli
 shape; the full rule, its two readers and its boundaries are in "Conditionals and
 loops" above).
 
+The `time` report honors `TIMEFORMAT` (bash's variable): the value is
+rendered with bash's specifier set — `%%` (a literal `%`), `%[p][l]R/U/S`
+(real/user/sys at an optional one-digit precision, default 3, clamped at 6;
+`l` is the minutes form `MMmSS.FFs`), `%E` as real, and `%P` (the CPU
+percent, whose fraction always renders `00`). `-p` wins over `TIMEFORMAT`
+(bash's order), an unset value keeps the default layout, an empty value
+prints nothing, and a trailing newline is always appended. An invalid format
+character prints a `time: TIMEFORMAT: …: invalid format character` diagnostic
+and **no report at all** (bash's `internal_error` + `return`), rc unchanged.
+The specifier set is exactly bash's: bash has no `%p` (processor) and no
+`%L` (max RSS), so neither does fdshell (measured).
+
 `set -e` (`set -o errexit`) ends the shell at a failing command, with that
 command's own status. Three positions are exempt, as in bash: a command run in an
 `if`/`elif`/`while`/`until` **condition**, any command that is part of a
