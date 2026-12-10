@@ -49,8 +49,16 @@ pub(super) fn parse(args: &[ShortCStr]) -> Result<Parsed, Report<CmdError>> {
             continue;
         }
         let bytes = arg.as_bytes().change_context(CmdError::Never)?;
-        if bytes.first() == Some(&b'-') && bytes.len() > 1 {
-            for &ch in bytes.get(1..).unwrap_or(&[]) {
+        // A `-` word is a flag cluster only when it carries flag bytes; a lone
+        // `-` has none, so it is a value word (LESSONS: "A slice-range `get` is
+        // `Some(empty)` at the length, so write the length guard as a filter").
+        // The filter folds the length guard into the `Option`, so there is no
+        // `len() > 1` operator for a `>=`/`==`/`<` twin to move and no
+        // `unwrap_or` fallback arm to leave dead (rules 11/24).
+        if bytes.first() == Some(&b'-')
+            && let Some(flags) = bytes.get(1..).filter(|flags| !flags.is_empty())
+        {
+            for &ch in flags {
                 match ch {
                     b'H' => hard = true,
                     b'S' => soft = true,
@@ -63,7 +71,9 @@ pub(super) fn parse(args: &[ShortCStr]) -> Result<Parsed, Report<CmdError>> {
                     },
                 }
             }
-        } else if value.is_none() {
+            continue;
+        }
+        if value.is_none() {
             value = Some(value::parse_value(arg)?);
         }
     }
