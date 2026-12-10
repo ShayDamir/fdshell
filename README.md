@@ -821,6 +821,61 @@ builtin openat2 --flags O_RDONLY file %>%ref
 builtin openat2 --same-as %ref --flags O_RDONLY file %>%f   # fails if file changed
 ```
 
+`signalfd` is one of the **shell commands**, not a row of the table above: `help`
+lists it under "Shell commands", and the `builtin`/`command` prefix is rejected on
+it — `builtin signalfd %s INT` reports ``signalfd: `builtin`/`command` prefix is
+not supported`` at rc 1. The prefix is no formality here: the fd is created in the
+shell process and the listed signals are blocked there, so a forked child would
+block them in itself and exit.
+
+`signalfd %var <sig1> [sig2 …] [--flags F]` requires the `%` on `%var` and at
+least one signal operand. The descriptor it returns is bound to `%var` as every
+other fd source is; it is close-on-exec
+([STYLE.md §5](STYLE.md#5-file-descriptor-types)) and so never crosses an `exec()`,
+rebinding replaces the old fd, and `unset %var` closes it. A signal operand is a
+decimal number or a name from the shared signal table
+(`safe/fdshell/src/intercept/signalfd_cmd/signals.rs`) — the POSIX XCU spelling
+without the `SIG` prefix: `HUP INT QUIT ILL TRAP ABRT BUS FPE SEGV PIPE ALRM TERM
+CHLD CONT STOP TSTP TTIN TTOU URG XCPU XFSZ VTALRM PROF WINCH IO PWR SYS USR1
+USR2`. Case is not folded and, unlike `trap`, the `SIG` prefix is not accepted
+here. There is no `KILL` row — `signalfd` cannot watch `SIGKILL`, and the `trap`
+layer names that one itself — and the same table feeds `trap`'s condition parser,
+so the two never disagree about a name. The kernel silently ignores `KILL` and
+`STOP` in a signalfd mask (man 2 signalfd), so the `STOP` row is accepted at rc 0
+while the signal never arrives via the fd; a number is taken as written and the
+kernel answers for it, rejecting `0` and `999`. `--flags` follows the flags rule
+above: `SFD_NONBLOCK` is the one named flag, and `SFD_CLOEXEC` is always set by
+the wrapper, so it is not accepted as a flag value. Every report is at rc 1 and
+stops the script at the failing statement — `signalfd: missing %var argument
+(usage: signalfd %var <sig1> [sig2 ...])` for no argument, a var without `%` or a
+var with no signals, `signalfd: '<w>' is not a signal (name or number)`,
+`signalfd: '<w>' is not a valid flag` for any `-` word that is not `--flags`
+(`-5` included) and for a bad hex value, and `signalfd: failed to create the
+signalfd` for the kernel's `EINVAL`.
+
+The side effect is the mask. Before creating the fd the sys wrapper
+(`unsafe/sys/src/signalfd.rs`) blocks the listed signals in the **shell** with
+`sigprocmask(SIG_BLOCK)` — that is how the fd receives them at all, and a blocked
+signal reaches neither its default disposition nor a `trap` action ("The
+`signalfd` overlap", under "Signals and traps"). `fork` and `exec` carry the
+mask, so every forked child — pipeline stage, launched command, `$( … )` body,
+`wait` arm — and every program behind `exec`/`become` inherits the blocked
+signals, and nothing else clears them: `signalfd %s INT; sh -c 'grep -i sigblk
+/proc/self/status'` prints `SigBlk: 0000000000000002` in the child, and the same
+through `exec cat`. `SIGPIPE` is the one exception — both hand-off boundaries
+restore its default disposition and unblock it ("Security") — so a stage still
+dies of a broken pipe. In a pipeline stage the command runs in the stage's fork,
+so the fd var and the mask die with the stage
+(`safe/fdshell/tests/pipeline.rs::an_intercepted_stages_state_changes_die_with_the_fork`).
+
+```shell
+signalfd %s USR1          # block SIGUSR1; the fd becomes readable on delivery
+kill -USR1 $$             # deliver the signal to the shell itself
+wait
+    readable %s) echo got ;;
+done
+```
+
 ## Redirection
 
 A redirection sends one of a command's descriptors somewhere else:
