@@ -108,7 +108,9 @@ fn resolve_or() {
     assert_ok(
         &["--resolve", "RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS", "x"],
         |cfg| {
-            assert_eq!(cfg.how.resolve, 9);
+            // BENEATH (8) | NO_SYMLINKS (4) — the uapi bit values, not the
+            // name order (task #229).
+            assert_eq!(cfg.how.resolve, 12);
         },
     );
 }

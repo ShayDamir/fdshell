@@ -1,3 +1,5 @@
+// mutants: -C --test -C openat2 -- -E 'binary(openat2)'
+
 use crate::fcntl::{O_CLOEXEC, O_CREAT};
 use crate::{AtFd, LocalFd};
 use core::ffi::CStr;
@@ -20,9 +22,13 @@ impl OpenHow {
     }
 }
 
-pub const RESOLVE_NO_SYMLINKS: u64 = 1;
+/// The `RESOLVE_*` bit values, verbatim from the uapi header
+/// (`include/uapi/linux/openat2.h`): they are **not** in name order —
+/// `NO_XDEV` is bit 0 and `NO_SYMLINKS` is bit 2. A copy from memory swapped
+/// the two (task #229); the errno pins in `tests/openat2.rs` keep them honest.
+pub const RESOLVE_NO_XDEV: u64 = 1;
 pub const RESOLVE_NO_MAGICLINKS: u64 = 2;
-pub const RESOLVE_NO_XDEV: u64 = 4;
+pub const RESOLVE_NO_SYMLINKS: u64 = 4;
 pub const RESOLVE_BENEATH: u64 = 8;
 pub const RESOLVE_IN_ROOT: u64 = 16;
 pub const RESOLVE_CACHED: u64 = 32;

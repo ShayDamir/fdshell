@@ -36,3 +36,10 @@
 # substitute/brace.rs::handle_brace): the body start is now read once through
 # `peek.consumed()` into a local (CATCHING_MUTANTS rules 22/24/27), so no `+`
 # operator is left at either site. The rule sentence lives at the site.
+
+[[allow]]
+file = "unsafe/sys/src/openat2.rs"
+line = 38
+column = 25
+mutant = "replace & with | in open"
+reason = "Equivalent by construction (task #229): the mode is consumed by the kernel only when O_CREAT is in the flags, and then `flags & O_CREAT != 0` and `flags | O_CREAT != 0` are both true — the mode is 0o666 either way; for flags without O_CREAT the kernel ignores the mode, so the two answers differ only where nothing reads it. `open_create_carries_the_umask_masked_mode` pins both sides (O_CREAT alone and O_WRONLY|O_CREAT) at the exact umask-masked mode; the `&`->`^` and `!=`->`==` neighbours at the same site are killed by that test."

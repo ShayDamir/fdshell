@@ -226,7 +226,9 @@ fn resolve_or() {
     assert_ok(
         &["--resolve", "RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS", "x"],
         |cfg| {
-            assert_eq!(cfg.resolve, 9);
+            // BENEATH (8) | NO_SYMLINKS (4) — the uapi bit values, not the
+            // name order (task #229).
+            assert_eq!(cfg.resolve, 12);
         },
     );
 }
@@ -241,7 +243,8 @@ fn resolve_no_magiclinks() {
 #[test]
 fn resolve_no_xdev() {
     assert_ok(&["--resolve", "RESOLVE_NO_XDEV", "x"], |cfg| {
-        assert_eq!(cfg.resolve, 4);
+        // NO_XDEV is bit 0 in the uapi header (task #229).
+        assert_eq!(cfg.resolve, 1);
     });
 }
 
