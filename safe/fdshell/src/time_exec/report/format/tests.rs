@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
 use crate::time_exec::report::Start;
+use sys::ShortCStr;
 
 #[test]
 fn centis_truncates_to_hundredths() {
@@ -71,5 +72,35 @@ fn elapsed_report_layouts() {
     assert_eq!(
         report(false, elapsed.real, elapsed.user, elapsed.sys),
         "\nreal\t0m0.104s\nuser\t0m0.020s\nsys\t0m0.010s\n"
+    );
+}
+
+/// The dispatch of `render` (task #206): `-p` wins over a set `TIMEFORMAT`,
+/// unset keeps the default layout, an empty value prints nothing, a custom
+/// value goes through the formatter, and an invalid character answers the
+/// offending byte (the caller warns and prints nothing — bash's `internal_error`
+/// + `return` drops the whole report).
+#[test]
+fn render_dispatch_follows_bashs_rules() {
+    let (real, user, sys_us) = (104_000, 20_000, 10_000);
+    assert_eq!(
+        render(Some(&ShortCStr::from(c"%R")), true, real, user, sys_us).unwrap(),
+        b"real 0.10\nuser 0.02\nsys 0.01\n"
+    );
+    assert_eq!(
+        render(None, false, real, user, sys_us).unwrap(),
+        "\nreal\t0m0.104s\nuser\t0m0.020s\nsys\t0m0.010s\n".as_bytes()
+    );
+    assert_eq!(
+        render(Some(&ShortCStr::new()), false, real, user, sys_us).unwrap(),
+        b""
+    );
+    assert_eq!(
+        render(Some(&ShortCStr::from(c"%R")), false, real, user, sys_us).unwrap(),
+        b"0.104\n"
+    );
+    assert_eq!(
+        render(Some(&ShortCStr::from(c"%x")), false, real, user, sys_us),
+        Err(b'x')
     );
 }

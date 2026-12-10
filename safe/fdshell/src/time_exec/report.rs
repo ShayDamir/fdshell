@@ -1,15 +1,18 @@
-//! The `time` report: the start snapshot, the two layouts, and the write to
-//! stderr.
+// mutants: -C --lib -- -E 'test(/^time_exec::/)'
 
+//! The `time` report: the clock/CPU snapshots the report measures, plus the
+//! `emit`/`format` re-exports the dispatch calls — the `TIMEFORMAT` read and
+//! the stderr write live in `emit`, the layouts in `format`.
+
+mod emit;
 mod format;
 
 use crate::error::cmd::CmdError;
-use crate::loop_control::LoopControl;
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt};
-use format::report;
 use sys::fork_cell::ForkCell;
 
+pub(crate) use emit::emit;
 pub(crate) use format::centis;
 
 /// A snapshot of the clock and the CPU times a `time` report measures, in
@@ -62,21 +65,6 @@ pub(super) fn end(cell: &ForkCell<ShellState>) -> Start {
         user: own.utime + child_user,
         sys: own.stime + child_sys,
     }
-}
-
-/// Print the report to stderr and hand back the inner statement's result:
-/// the status and control flow belong to the inner, the report is attached.
-/// Infallible by design (§4.12): a failed stderr write is not user-fixable.
-pub fn emit(
-    posix: bool,
-    start: &Start,
-    cell: &ForkCell<ShellState>,
-    result: Result<Option<LoopControl>, Report<CmdError>>,
-) -> Result<Option<LoopControl>, Report<CmdError>> {
-    let elapsed = start.elapsed(&end(cell));
-    let out = report(posix, elapsed.real, elapsed.user, elapsed.sys);
-    sys::ERR.write_all(out.as_bytes()).ok();
-    result
 }
 
 #[cfg(test)]
