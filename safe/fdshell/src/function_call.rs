@@ -6,6 +6,7 @@ use crate::parse::BuiltinPrefix;
 use crate::state::ShellState;
 use crate::state::functions::StoredFunction;
 use alloc::collections::VecDeque;
+use core::fmt::Write;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 use sys::{ImportedStr, ScriptText, ShortCStr, Trace};
@@ -46,9 +47,25 @@ pub(crate) fn call(
         state.set_last_arg(crate::last_arg::last_word(&substituted, &cmdline.command));
     }
     let mut control = result?;
-    if matches!(control, Some(LoopControl::Return)) {
-        control = None;
-    }
+    // The function body is the loop boundary (bash-measured): a `break`/`continue`
+    // that escaped the body's own loops has no loop left to act on at the caller
+    // level. Report the outside-loop condition the site check prints and drop the
+    // signal, so the caller's loop keeps running; `$?` stays the 0 the raise left,
+    // which is what bash's failed `break`/`continue` leaves too (task #262).
+    control = match control {
+        Some(LoopControl::Return) => None,
+        Some(LoopControl::Break(_)) => {
+            let report = Report::new(CmdError::BreakOutsideLoop);
+            let _ = writeln!(crate::io::Stderr, "{report:?}");
+            None
+        }
+        Some(LoopControl::Continue(_)) => {
+            let report = Report::new(CmdError::ContinueOutsideLoop);
+            let _ = writeln!(crate::io::Stderr, "{report:?}");
+            None
+        }
+        other => other,
+    };
     Ok(control)
 }
 

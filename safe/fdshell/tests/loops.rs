@@ -212,8 +212,10 @@ fn scratch(tag: &str) -> Scratch {
     Scratch(dir)
 }
 
-/// `source` shares the caller's loop depth, so `break 2` in a sourced file exits
-/// both loops. Measured: only `end` printed (bash agrees).
+/// `source` is **not** a loop boundary — it shares the caller's loop depth, so
+/// `break 2` in a sourced file exits both loops (task #203 kept this: the
+/// function-call frame is the only boundary). Measured: only `end` printed, in
+/// bash too.
 #[test]
 fn source_break_2_exits_both_loops() {
     let dir = scratch("source");
@@ -231,20 +233,138 @@ fn source_break_2_exits_both_loops() {
     assert_eq!(out, "end\n");
 }
 
-/// Accepted divergence: the function body is NOT a loop boundary here — `break 2`
-/// in a function crosses it and exits the caller's loops. bash warns "only
-/// meaningful in a … loop" and keeps running. Task #203 owns this change; this
-/// test is its drift alarm (pinning current fdshell behavior).
+/// A `{ …; }` group is **not** a loop boundary either (task #203): its `break`
+/// reaches the caller's loop and ends it at the first call. Measured: `done`
+/// alone, rc 0, in bash too.
 #[test]
-fn break_2_in_function_body_crosses_the_boundary_current_fdshell_behavior() {
-    let (out, code) = {
-        let (out, _err, code) = run(
-            r#"f() { break 2; }; for a in 1 2; do for b in 1 2; do f; echo inner; done; echo outer; done; echo end"#,
-        );
-        (out, code)
-    };
-    assert_eq!(code, 0);
-    assert_eq!(out, "end\n");
+fn a_group_is_not_a_loop_boundary() {
+    let (out, err, code) = run(r#"for a in 1 2 3; do { break; }; echo "b-$a"; done; echo done"#);
+    assert_eq!((out.as_str(), code), ("done\n", 0), "stderr={err}");
+}
+
+/// The function body **is** the loop boundary (task #203, bash 5.3.20-measured):
+/// a `break` written in the body breaks no loop of the caller's. bash warns
+/// `break: only meaningful in a 'for', 'while', or 'until' loop` and keeps
+/// running; fdshell reports the outside-loop condition its own site check uses
+/// and keeps running too, at the same rc. The message wording is the accepted
+/// divergence (README "Accepted divergences").
+#[test]
+fn break_in_a_function_body_does_not_break_the_callers_loop() {
+    let (out, err, code) = run(
+        r#"f() { echo in-f; break; }; i=0; for a in 1 2 3; do i=$((i+1)); f; echo after; done; echo "i=$i""#,
+    );
+    assert_eq!(
+        (out.as_str(), code),
+        ("in-f\nafter\nin-f\nafter\nin-f\nafter\ni=3\n", 0),
+        "stderr={err}"
+    );
+    assert_eq!(
+        err.matches("'break' is not inside a loop").count(),
+        3,
+        "stderr={err}"
+    );
+}
+
+/// The `continue` twin (task #203): an escaped `continue` advances no loop of the
+/// caller's, so the statement after the call still runs. Measured in bash: the
+/// same output, rc 0, with its own warning.
+#[test]
+fn continue_in_a_function_body_does_not_advance_the_callers_loop() {
+    let (out, err, code) = run(
+        "f() { echo in-f; continue; }; i=0; for a in 1 2 3; do i=$((i+1)); f; echo after; done; echo i=$i",
+    );
+    assert_eq!(
+        (out.as_str(), code),
+        ("in-f\nafter\nin-f\nafter\nin-f\nafter\ni=3\n", 0),
+        "stderr={err}"
+    );
+    assert_eq!(
+        err.matches("'continue' is not inside a loop").count(),
+        3,
+        "stderr={err}"
+    );
+}
+
+/// The boundary holds at depth 2 (task #203): a `break` in a body called from
+/// two nested loops reaches neither. Measured: `in-f` ×4 then `done`, rc 0, with
+/// one warning per call in both shells.
+#[test]
+fn break_in_a_function_body_called_from_depth_two_reaches_no_loop() {
+    let (out, err, code) = run(
+        "f() { echo in-f; break; }; for a in 1 2; do for b in x y; do f; done; done; echo done",
+    );
+    assert_eq!(
+        (out.as_str(), code),
+        ("in-f\nin-f\nin-f\nin-f\ndone\n", 0),
+        "stderr={err}"
+    );
+    assert_eq!(
+        err.matches("'break' is not inside a loop").count(),
+        4,
+        "stderr={err}"
+    );
+}
+
+/// The boundary holds for a counted signal too (task #203): `break 2` in a body
+/// with no loop of its own is an outside-loop `break` — every caller iteration
+/// runs. Measured: `inner inner outer` twice then `end`, rc 0 (this row was the
+/// drift alarm that pinned the crossing behaviour before task #203).
+#[test]
+fn break_2_in_a_function_body_does_not_cross_the_boundary() {
+    let (out, err, code) = run(
+        r#"f() { break 2; }; for a in 1 2; do for b in 1 2; do f; echo inner; done; echo outer; done; echo end"#,
+    );
+    assert_eq!(
+        (out.as_str(), code),
+        ("inner\ninner\nouter\ninner\ninner\nouter\nend\n", 0),
+        "stderr={err}"
+    );
+    assert_eq!(
+        err.matches("'break' is not inside a loop").count(),
+        4,
+        "stderr={err}"
+    );
+}
+
+/// `eval` is not a frame of its own (task #203): a `break` inside an `eval` in a
+/// function body hits the same boundary. Measured: `after-f` ×3 then `done`, rc 0.
+#[test]
+fn eval_in_a_function_body_does_not_break_the_callers_loop() {
+    let (out, err, code) =
+        run(r#"f(){ eval "break"; }; for a in 1 2 3; do f; echo after-f; done; echo done"#);
+    assert_eq!(
+        (out.as_str(), code),
+        ("after-f\nafter-f\nafter-f\ndone\n", 0),
+        "stderr={err}"
+    );
+    assert_eq!(
+        err.matches("'break' is not inside a loop").count(),
+        3,
+        "stderr={err}"
+    );
+}
+
+/// The failed `break` leaves status **0** — the status its own run left — so
+/// `set -e` does not fire on the call and the caller's loop keeps running.
+/// Measured: `after`, rc 0, in both shells.
+#[test]
+fn a_failed_break_in_a_function_body_does_not_trip_errexit() {
+    let (out, err, code) = run("set -e; f(){ break; }; for a in 1 2 3; do f; done; echo after");
+    assert_eq!((out.as_str(), code), ("after\n", 0), "stderr={err}");
+}
+
+/// Accepted divergence (task #203, measured): when the **body has its own loops**
+/// the count is clamped to the *global* depth, so the body's loop consumes one
+/// level and the remainder escapes the boundary and is reported — bash clamps to
+/// the body's own depth, prints nothing, and continues the body. The clamp
+/// redesign is out of this task's scope.
+#[test]
+fn break_n_in_a_body_with_its_own_loops_is_clamped_to_the_global_depth() {
+    let (out, err, code) = run(
+        "f(){ for x in 1 2; do break 2; done; echo after; }; for a in 1 2; do for b in 1 2; do f; done; done; echo end",
+    );
+    assert_eq!((out.as_str(), code), ("end\n", 0), "stderr={err}");
+    assert!(err.contains("'break' is not inside a loop"), "stderr={err}");
 }
 
 /// Accepted divergence: count 0 is rejected (rc 1, parse abort) where bash warns
@@ -1180,10 +1300,10 @@ fn continue_leaves_the_loop_status_for_the_next_cond_part() {
     assert_eq!((out.as_str(), code), ("after\nrc=0\n", 0), "stderr={err}");
 }
 
-/// A `break` that leaves a function frame carries the same 0 — it is the function's
-/// status. Only the status is pinned: fdshell keeps its accepted function-boundary
-/// divergence (task #203) — the loop exits at the first call where bash warns and
-/// keeps running. Measured `rc=0` in both shells (master `rc=1`).
+/// A `break` that leaves a function frame carries the same 0 — it is the status
+/// the raise left, and task #203 made the body the boundary, so the loop now runs
+/// every call exactly as bash does (the escaped signal is reported at the call and
+/// dropped). Measured `rc=0` in both shells (master `rc=1`).
 #[test]
 fn break_leaving_a_function_frame_leaves_status_zero() {
     let (out, err, code) = run("f() { false; break; }; for a in 1 2; do f; done; echo rc=$?");

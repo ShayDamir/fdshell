@@ -130,7 +130,7 @@ fn return_in_body_restores_the_frame() {
     let cell = make_cell();
     crate::script::run_script(&text(b"v=pre; f() { local v=1; return 3; }"), &cell).unwrap();
     let r = try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap();
-    assert!(r.is_some());
+    assert_eq!(r, Some(None), "the call ran and carries no control");
     assert_eq!(strings(&cell, b"v"), Some(c"pre".into()));
     assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 3);
 }
@@ -161,6 +161,47 @@ fn break_out_of_the_body_restores_the_frame() {
     .unwrap();
     assert_eq!(strings(&cell, b"v"), Some(c"pre".into()));
     assert!(!cell.borrow().unwrap().in_frame());
+}
+
+/// The function body is the **loop boundary** (bash-measured, task #203): a
+/// `break` that escaped the body does not reach the caller's loop. The call
+/// reports the outside-loop condition and returns **no** control, and leaves
+/// exactly what the `Return` exit path leaves — the frame popped, the caller's
+/// positionals back, and `$?` = 0 the raise already set (so `set -e` does not
+/// fire on the call).
+#[test]
+fn break_out_of_the_body_is_dropped_at_the_call_boundary() {
+    let cell = make_cell();
+    crate::script::run_script(&text(b"v=pre; f() { local v=1; break; }"), &cell).unwrap();
+    // One loop level in the caller: the body's `break` is raised inside a loop.
+    cell.borrow_mut().unwrap().loop_depth = 1;
+    let r = try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap();
+    assert_eq!(
+        r,
+        Some(None),
+        "the escaped break is reported, not propagated"
+    );
+    assert_eq!(strings(&cell, b"v"), Some(c"pre".into()));
+    assert!(!cell.borrow().unwrap().in_frame());
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 0);
+}
+
+/// The `continue` twin of the boundary rule: an escaped `continue` is reported
+/// and dropped too, so the caller's loop advances on its own (bash-measured).
+#[test]
+fn continue_out_of_the_body_is_dropped_at_the_call_boundary() {
+    let cell = make_cell();
+    crate::script::run_script(&text(b"v=pre; f() { local v=1; continue; }"), &cell).unwrap();
+    cell.borrow_mut().unwrap().loop_depth = 1;
+    let r = try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap();
+    assert_eq!(
+        r,
+        Some(None),
+        "the escaped continue is reported, not propagated"
+    );
+    assert_eq!(strings(&cell, b"v"), Some(c"pre".into()));
+    assert!(!cell.borrow().unwrap().in_frame());
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 0);
 }
 
 /// The call rebinds `$1..` only: the function name is never a positional, so
