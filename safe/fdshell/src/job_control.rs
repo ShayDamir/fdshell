@@ -20,17 +20,43 @@ use sys::signalfd::{SIGINT, SIGQUIT};
 
 use crate::state::ShellState;
 
-/// The mode **is** the monitor bit (`set -m` / `set -o monitor`, task #684); the
-/// interactive seed is what seeds it on. Measured against bash 5.3.20 on this host
-/// (2026-12-02): `set -m` in a non-interactive shell gives every job it launches its
-/// own group with no tty anywhere, and `set +m` inside an interactive bash really does
-/// turn the mode back off. The pid half is the shell-itself rule, unchanged: a forked
-/// `$(…)` subshell is not the shell, and bash leaves its children in the group they
-/// were born into (measured against bash 5.3.9: the subshell and the command it runs
-/// share the shell's group, while a foreground job, a pipeline and a backgrounded job
-/// each own one).
-pub(crate) fn job_control(state: &ShellState, self_pid: &sys::Pid) -> bool {
-    state.monitor() && self_pid == &state.shell_pid
+impl ShellState {
+    /// The mode **is** the monitor bit (`set -m` / `set -o monitor`, task #684); the
+    /// interactive seed is what seeds it on. Measured against bash 5.3.20 on this host
+    /// (2026-12-02): `set -m` in a non-interactive shell gives every job it launches its
+    /// own group with no tty anywhere, and `set +m` inside an interactive bash really does
+    /// turn the mode back off. The pid half is the shell-itself rule, unchanged: a forked
+    /// `$(…)` subshell is not the shell, and bash leaves its children in the group they
+    /// were born into (measured against bash 5.3.9: the subshell and the command it runs
+    /// share the shell's group, while a foreground job, a pipeline and a backgrounded job
+    /// each own one).
+    pub(crate) fn job_control(&self, self_pid: &sys::Pid) -> bool {
+        self.monitor() && self_pid == &self.shell_pid
+    }
+
+    /// Hand the terminal to the group a foreground job owns, for the duration of its run
+    /// (task #18). The prompt session has already put the terminal back into the mode the child
+    /// inherits — the module doc keeps that rule — so this call is the whole hand-over. Background
+    /// jobs get none: the kernel stops them when they touch the terminal, which is what produces
+    /// the `Stopped` rows the shell reports. Best-effort like every call here: `EPERM` is the answer
+    /// of a caller whose session does not own the terminal, and `ENOTTY` of one that has no terminal
+    /// (a shell that started off a terminal says so aloud in bash and says nothing here — README).
+    pub(crate) fn hand_over(&self, group: &ProcessGroup) {
+        if let Some(ref tty) = self.tty {
+            let _ = sys::tcsetpgrp::tcsetpgrp(tty, group);
+        }
+    }
+
+    /// Take the terminal back for the group the shell runs in, once the job is gone (task #18).
+    /// Without it the next thing the shell does — read the terminal for the next line — is a read
+    /// made by a group that does not hold the terminal, and the kernel stops the shell for it.
+    pub(crate) fn reclaim(&self) {
+        if let Some(ref tty) = self.tty
+            && let Ok(own) = ProcessGroup::of_self()
+        {
+            let _ = sys::tcsetpgrp::tcsetpgrp(tty, &own);
+        }
+    }
 }
 
 /// Austin Group #750's decision, as data: with the mode **off**, the commands of an
@@ -42,7 +68,7 @@ pub(crate) fn job_control(state: &ShellState, self_pid: &sys::Pid) -> bool {
 /// forked child, where the two differ, and the child's own pid would silently turn the mode off
 /// for its lists. Pinned in `job_control/tests.rs`.
 pub(crate) fn async_list_ignores(state: &ShellState) -> bool {
-    !job_control(state, &state.shell_pid)
+    !state.job_control(&state.shell_pid)
 }
 
 /// The two conditions #750 names — each one pinned by its own row of `tests/async.rs`.
@@ -88,7 +114,7 @@ pub(crate) fn give_the_group(cell: &ForkCell<ShellState>, child: &sys::Pid, lead
     let Ok(state) = cell.borrow() else {
         return;
     };
-    if !job_control(&state, &sys::env::getpid()) {
+    if !state.job_control(&sys::env::getpid()) {
         return;
     }
     let _ = setpgid(child, &job_group(leader));
@@ -107,6 +133,10 @@ pub(crate) fn give_the_group(cell: &ForkCell<ShellState>, child: &sys::Pid, lead
 /// against bash 5.3.20 on this host (2026-12-02), a non-interactive bash with `-m` on a
 /// pty does not take a group of its own — `set -m` moves the group decision for *jobs*,
 /// never the shell's own group (task #684).
+///
+/// Stays free: `repl/run/seed.rs`'s startup seed is its only caller, so the census's
+/// multi-file criterion is not met (LESSONS: "A predicate whose only data is the
+/// domain type's state is a method").
 pub(crate) fn take_the_group(state: &ShellState) {
     let me = sys::env::getpid();
     if !state.interactive {
@@ -127,30 +157,6 @@ pub(crate) fn take_the_group(state: &ShellState) {
         let _ = sys::tcsetpgrp::tcsetpgrp(tty, &own);
     }
     let _ = setpgid(&me, &own);
-}
-
-/// Hand the terminal to the group a foreground job owns, for the duration of its run
-/// (task #18). The prompt session has already put the terminal back into the mode the child
-/// inherits — the module doc keeps that rule — so this call is the whole hand-over. Background
-/// jobs get none: the kernel stops them when they touch the terminal, which is what produces
-/// the `Stopped` rows the shell reports. Best-effort like every call here: `EPERM` is the answer
-/// of a caller whose session does not own the terminal, and `ENOTTY` of one that has no terminal
-/// (a shell that started off a terminal says so aloud in bash and says nothing here — README).
-pub(crate) fn hand_over(state: &ShellState, group: &ProcessGroup) {
-    if let Some(ref tty) = state.tty {
-        let _ = sys::tcsetpgrp::tcsetpgrp(tty, group);
-    }
-}
-
-/// Take the terminal back for the group the shell runs in, once the job is gone (task #18).
-/// Without it the next thing the shell does — read the terminal for the next line — is a read
-/// made by a group that does not hold the terminal, and the kernel stops the shell for it.
-pub(crate) fn reclaim(state: &ShellState) {
-    if let Some(ref tty) = state.tty
-        && let Ok(own) = ProcessGroup::of_self()
-    {
-        let _ = sys::tcsetpgrp::tcsetpgrp(tty, &own);
-    }
 }
 
 pub(crate) mod notify;

@@ -34,8 +34,6 @@ use crate::state::jobs::list::{JobRow, JobState};
 use crate::state::jobs::spec;
 use crate::task;
 
-use super::job_control;
-
 /// What the boundary does with one row of the snapshot: say nothing, say it and keep the row,
 /// or reap first and say it only if the reap **took** the child.
 #[derive(Debug, PartialEq)]
@@ -63,7 +61,7 @@ fn action(state: &JobState) -> Action {
 /// back off) — plus the pid half the mode has always had: a forked `$(…)` subshell is not
 /// the shell.
 fn speaks(state: &ShellState, self_pid: &sys::Pid) -> bool {
-    state.interactive && job_control(state, self_pid)
+    state.interactive && state.job_control(self_pid)
 }
 
 /// The scan, asked for at the top of the prompt reader's loop. Every row the table says

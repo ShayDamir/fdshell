@@ -35,7 +35,7 @@ pub(crate) fn finish_the_wait(
     outcome: LaunchOutcome,
     state: &mut ShellState,
 ) -> Result<Finished, Report<LaunchError>> {
-    if !crate::job_control::job_control(state, &sys::env::getpid()) {
+    if !state.job_control(&sys::env::getpid()) {
         let (status, times) = outcome
             .pidfd
             .wait_pidfd_rusage()
@@ -63,13 +63,13 @@ pub(crate) fn finish_the_job(
 ) -> Result<Finished, Report<LaunchError>> {
     let child_pid = outcome.child_pid;
     let capture_fd = outcome.capture_fd;
-    crate::job_control::hand_over(state, &crate::job_control::job_group(&child_pid));
+    state.hand_over(&crate::job_control::job_group(&child_pid));
     let (status, times) = outcome
         .pidfd
         .wait_stop_or_exit_rusage()
         .change_context(LaunchError::Fork)?;
     if !matches!(status, WaitStatus::Stopped(_)) {
-        crate::job_control::reclaim(state);
+        state.reclaim();
         return Ok((status, times, capture_fd, child_pid, cmdline.captures));
     }
     record_and_report(cmdline, text, outcome.pidfd, capture_fd, child_pid, state)?;
@@ -112,7 +112,7 @@ fn record_and_report(
     let count = state.jobs.named_len() + state.jobs.anon_len();
     let marker = spec::marker_at(count, count - 1);
     let line = format::render(&row, marker, false).change_context(LaunchError::Never)?;
-    crate::job_control::reclaim(state);
+    state.reclaim();
     sys::OUT
         .write_all(&line)
         .change_context(LaunchError::ReportWriteFailed)?;

@@ -44,7 +44,7 @@ pub(crate) fn run_fg(
 ) -> Result<bool, Report<CmdError>> {
     super::validation::validate_intercept_no_builtin(line, "fg", cmdline)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    if !crate::job_control::job_control(&state, &sys::env::getpid()) {
+    if !state.job_control(&sys::env::getpid()) {
         bail!(CmdError::NoJobControl("fg"));
     }
     let job = match cmdline.args.first() {
@@ -86,13 +86,13 @@ fn bring_forward(
     // running simply ignores it. It goes to the whole group (a negative pid), because a
     // background job is a subshell plus the command it runs and the leader alone is not the
     // job.
-    crate::job_control::hand_over(state, &crate::job_control::job_group(&row.pid));
+    state.hand_over(&crate::job_control::job_group(&row.pid));
     let group = sys::Pid::from_raw(-row.pid.as_raw());
     sys::signal::kill(group, sys::signalfd::SIGCONT).change_context(CmdError::Task)?;
     let (status, times) = pidfd
         .wait_stop_or_exit_rusage()
         .change_context(CmdError::Task)?;
-    crate::job_control::reclaim(state);
+    state.reclaim();
     if matches!(status, WaitStatus::Stopped(_)) {
         emit(&report_line(row, spec::marker_at(rows.len(), index))?)?;
     } else {

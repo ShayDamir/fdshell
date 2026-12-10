@@ -55,7 +55,7 @@ pub(crate) fn run_bg(
 ) -> Result<bool, Report<CmdError>> {
     super::validation::validate_intercept_no_builtin(line, "bg", cmdline)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    if !crate::job_control::job_control(&state, &sys::env::getpid()) {
+    if !state.job_control(&sys::env::getpid()) {
         bail!(CmdError::NoJobControl("bg"));
     }
     let rows = state.jobs.list()?;
