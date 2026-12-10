@@ -10,6 +10,16 @@ fn run(script: &str) -> std::process::Output {
     Command::new(BIN).args(["-c", script]).output().unwrap()
 }
 
+/// Run with `TIMEFORMAT` in the environment — the inherited-environment rows
+/// of task #206 (bash reads the variable through `get_string_value`).
+fn run_with_timeformat(script: &str, timeformat: &str) -> std::process::Output {
+    Command::new(BIN)
+        .args(["-c", script])
+        .env("TIMEFORMAT", timeformat)
+        .output()
+        .unwrap()
+}
+
 fn stdout(out: &std::process::Output) -> String {
     str::from_utf8(&out.stdout).unwrap().to_string()
 }
@@ -461,4 +471,94 @@ fn quiet_statement_after_child_cpu_reports_zero_cpu() {
             stderr(&out)
         );
     }
+}
+
+/// A custom `TIMEFORMAT` replaces the layout entirely (task #206): bash's
+/// specifier set renders the values, the format's own trailing space is kept,
+/// and bash appends its newline after it. `real` is a clock delta — bounded,
+/// never exact (LESSONS: "A test that measures wall-clock under load cannot
+/// pin the number").
+#[test]
+fn custom_timeformat_replaces_the_layout() {
+    let out = run_with_timeformat("time sleep 0.2", "R=%R U=%U S=%S ");
+    assert_eq!(out.status.code(), Some(0));
+    let report = stderr(&out);
+    assert!(report.starts_with("R="), "stderr={report:?}");
+    assert!(report.contains(" U="), "stderr={report:?}");
+    assert!(report.contains(" S="), "stderr={report:?}");
+    assert!(report.ends_with(" \n"), "stderr={report:?}");
+    let value = report
+        .strip_prefix("R=")
+        .and_then(|rest| rest.split_once(' '))
+        .map(|(value, _)| value)
+        .unwrap();
+    assert!(
+        seconds(value) >= 0.15,
+        "real must cover the sleep: {}",
+        value
+    );
+}
+
+/// The format's own trailing newline is kept and bash appends a second one:
+/// a format ending in a newline prints `NN.NNN\n\n`.
+#[test]
+fn custom_timeformat_appends_its_own_newline() {
+    let out = run_with_timeformat("time sleep 0.1", "%R\n");
+    let report = stderr(&out);
+    assert!(report.ends_with("\n\n"), "stderr={report:?}");
+    assert_eq!(fields(&report), vec![], "no default layout: {report:?}");
+}
+
+/// An invalid format character prints the diagnostic and **drops the whole
+/// report** (bash: `internal_error` + `return` — no layout, no newline), rc
+/// unchanged (measured).
+#[test]
+fn invalid_timeformat_character_warns_and_drops_the_report() {
+    let out = run_with_timeformat("time sleep 0.1", "%x");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        stderr(&out),
+        "time: TIMEFORMAT: `x': invalid format character\n"
+    );
+    assert_eq!(fields(&stderr(&out)), vec![]);
+}
+
+/// An empty `TIMEFORMAT` prints nothing at all — not even a newline (bash:
+/// `if (time_format && *time_format)`).
+#[test]
+fn empty_timeformat_prints_nothing() {
+    let out = run_with_timeformat("time sleep 0.1", "");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(stderr(&out), "");
+}
+
+/// `-p` wins over `TIMEFORMAT` (bash: `if (posix_time) time_format =
+/// POSIX_TIMEFORMAT`): the POSIX layout prints, the custom format is ignored.
+#[test]
+fn dash_p_beats_timeformat() {
+    let out = run_with_timeformat("time -p sleep 0.1", "%R");
+    let report = stderr(&out);
+    assert!(report.starts_with("real "), "stderr={report:?}");
+    assert_eq!(fields(&report).len(), 3, "stderr={report:?}");
+}
+
+/// A shell variable (not exported) is read too: the strings store answers the
+/// same lookup bash's `get_string_value` performs.
+#[test]
+fn timeformat_shell_variable_is_read() {
+    let out = run("TIMEFORMAT=\"%R\"; time sleep 0.1");
+    let report = stderr(&out);
+    let lines: Vec<&str> = report.lines().collect();
+    assert_eq!(lines.len(), 1, "stderr={report:?}");
+    assert!(
+        seconds(lines[0]) >= 0.10,
+        "real must cover the sleep: {report:?}"
+    );
+}
+
+/// `%%` renders one literal `%` (bash's source, the `s[1] == '%'` arm).
+#[test]
+fn timeformat_percent_percent_is_literal() {
+    let out = run_with_timeformat("time sleep 0.1", "a%%b");
+    assert_eq!(stderr(&out), "a%b\n");
 }
