@@ -5957,9 +5957,11 @@ the new module: the sites left outside the touched files were
 every byte) and `scan/heredoc/ops.rs` (`while i < next` → `<=`, one `advance`
 past the delimiter word) — tracked as task #431 with the probes that failed to
 kill them (CATCHING_MUTANTS rule 23 covers false kills from probes leaked into
- the crate root). The gate.rs site is resolved (entry:
+the crate root). The gate.rs site is resolved (entry:
  "A guard duplicated inside the callee is an equivalent mutant"); the ops.rs
-residual stands.
+ residual is resolved too — task #513 ends the inner walk through the range's
+ own `is_empty`, so the `while i < next` site is gone (entry:
+ "The `scan/heredoc/ops.rs` walker … seven families resolved").
 
 **Rule:** a `+ 1` identity is never accepted on a program-level reachability
 argument: pin the helper with the very text the program rejects
@@ -8317,9 +8319,11 @@ mutants in `ops.rs` plus the two new-code ones the pins now kill
 + `numbered_heredoc_shape_inside_a_quoted_word_is_word_data`). The four are
 accepted equivalents, unkillable because of scanner invariants:
 
-- `ops.rs` `while i < to`→`<=`: at `i == to` the gate reads `line.get(to)`,
-  `None` at the end of the span and the run's terminating `\n` (never `<`,
-  never a word-start `#`) inside the extra iteration.
+- `ops.rs` `while i < to`→`<=`: **killed** (task #698, re-derived) by
+  `scan/heredoc/ops/tests.rs::window_end_is_exclusive`, which asserts
+  `operator_count(b"cat <<A <<B", 0, 8) == 1` — the bound is load-bearing, and
+  the phantom site the extra iteration reads at `to` makes the count 2. The
+  task #513 entry above owns this re-derivation.
 - `ops.rs` `while i < next`→`<=`: the extra `advance` consumes the byte at
   `next`, and the only state the operator branch derives from that byte is
   `seen_token`, already true whenever the branch is entered (`token_before`
