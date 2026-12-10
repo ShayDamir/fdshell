@@ -428,9 +428,20 @@ fn strict_bans_absolute_path() {
 #[test]
 fn strict_allows_explicit_dirfd_relative() {
     with_dirfd(|d| {
-        with_args(&["--dirfd", d, "newdir"], |a| {
+        with_args(&["--dirfd", d, "--mode", "755", "newdir"], |a| {
             let cfg = builtins::mkdirat::parse::mkdirat_parse(a, true).unwrap();
             assert!(cfg.dirfd.is_some());
+        });
+    });
+}
+
+/// Strict bans an implicit permission: a create with an explicit `--dirfd` but
+/// no `--mode` is refused (the mode ban, not the dirfd ban, fires).
+#[test]
+fn strict_requires_explicit_mode() {
+    with_dirfd(|d| {
+        strict_parse(&["--dirfd", d, "newdir"], |e| {
+            assert!(matches!(e, BuiltinError::StrictRequiresMode));
         });
     });
 }

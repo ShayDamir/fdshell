@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/child::error::/)'
+
 use crate::error::child_process::ChildProcessError;
 use builtins::error::BuiltinError;
 use core::fmt::Write;
@@ -18,6 +20,7 @@ pub(crate) fn handle_builtin_error(
         | BuiltinError::SameAsMismatch
         | BuiltinError::StrictRequiresDirfd
         | BuiltinError::StrictAbsolutePath
+        | BuiltinError::StrictRequiresMode
         | BuiltinError::ModeReopenDenied => {
             let _ = writeln!(crate::io::Stderr, "{report:?}");
             Ok(1)

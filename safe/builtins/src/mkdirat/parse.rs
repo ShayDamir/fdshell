@@ -1,3 +1,5 @@
+// mutants: -C --test -C mkdirat -- -E 'package(builtins) & binary(mkdirat)'
+
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt, bail};
 use sys::ImportedFd;
@@ -78,6 +80,9 @@ pub fn mkdirat_parse<'a>(
 
     crate::strict::require_dirfd(strict, dirfd.as_ref())?;
     crate::strict::require_relative(strict, path)?;
+
+    // Strict mode bans implicit permissions: a create must carry an explicit --mode.
+    crate::strict::require_mode(strict, mode.is_some())?;
 
     // A mode-less invocation creates the directory with the `mkdir(1)` default;
     // the guard below rejects modes the reopen cannot survive, before mkdirat runs.

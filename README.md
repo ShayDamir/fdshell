@@ -3930,7 +3930,12 @@ shopt -u strict
 
 While `strict` is on, `openat2`, `mkdirat`, `mkfifoat`, `renameat2`,
 `unlinkat`, `symlinkat` and `utimensat` reject an omitted `--dirfd` (or
-`--dirfd AT_FDCWD`) and an absolute path. Redirect targets and program words
+`--dirfd AT_FDCWD`) and an absolute path. The three create builtins go
+further: `mkdirat`, `mkfifoat` and `openat2 --flags O_CREAT` reject an
+implicit permission — an omitted `--mode` — so strict bans implicit
+permissions as well as implicit path resolution, and a strict create must
+name its mode (the example above does: `--mode 0755`, `--mode 0644`).
+Redirect targets and program words
 have no per-command `--dirfd`, so strict resolves them through the shell's
 pinned `%CWD` descriptor and bans filesystem-root paths: a redirect target, a
 program word containing `/`, a `hash` pin, and every absolute `PATH` entry

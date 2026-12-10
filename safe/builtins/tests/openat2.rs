@@ -93,6 +93,37 @@ fn scratch(name: &str) -> Scratch {
 }
 
 #[test]
+fn help_long() {
+    with_args(
+        &["--help"],
+        |a| match builtins::openat2::parse::openat2_parse(a, false) {
+            Err(e) => assert!(matches!(e.current_context(), BuiltinError::Help)),
+            _ => panic!("expected Err"),
+        },
+    );
+}
+
+#[test]
+fn help_short() {
+    with_args(&["-h"], |a| {
+        match builtins::openat2::parse::openat2_parse(a, false) {
+            Err(e) => assert!(matches!(e.current_context(), BuiltinError::Help)),
+            _ => panic!("expected Err"),
+        }
+    });
+}
+
+#[test]
+fn empty_args() {
+    with_args(&[], |a| {
+        match builtins::openat2::parse::openat2_parse(a, false) {
+            Err(e) => assert!(matches!(e.current_context(), BuiltinError::Help)),
+            _ => panic!("expected Err"),
+        }
+    });
+}
+
+#[test]
 fn parse_same_as_numeric() {
     let (num, _fd) = numeric_fd();
     let cpath = CString::new("x").unwrap();
@@ -208,4 +239,90 @@ fn test_openat2_exec_same_as_mismatch_sends_nothing() {
     }
 
     drop(receiver);
+}
+
+// --- strict (capability) mode ------------------------------------------------
+
+fn with_args<F: FnOnce(&[&CStr])>(strings: &[&str], f: F) {
+    let owned: Vec<CString> = strings.iter().map(|s| CString::new(*s).unwrap()).collect();
+    let refs: Vec<&CStr> = owned.iter().map(|cs| cs.as_c_str()).collect();
+    f(&refs);
+}
+
+fn with_dirfd<R, F: FnOnce(&str) -> R>(f: F) -> R {
+    let (rd, _wr) = sys::pipe::pipe2(0).unwrap();
+    rd.verify().unwrap();
+    let s = rd.export().unwrap().as_raw().to_string();
+    f(&s)
+}
+
+/// Parses `args` in strict mode and hands the error context to `f`; panics if
+/// the parse succeeds.
+fn strict_parse(args: &[&str], f: impl FnOnce(&BuiltinError)) {
+    with_args(args, |a| {
+        match builtins::openat2::parse::openat2_parse(a, true) {
+            Err(e) => f(e.current_context()),
+            _ => panic!("expected Err"),
+        }
+    });
+}
+
+/// Parses `args` in strict mode and hands the config to `f`; panics on Err.
+fn strict_parse_ok<F: FnOnce(&builtins::openat2::parse::Openat2Config)>(args: &[&str], f: F) {
+    with_args(args, |a| {
+        match builtins::openat2::parse::openat2_parse(a, true) {
+            Ok(cfg) => f(&cfg),
+            Err(e) => panic!("expected Ok, got Err({e})"),
+        }
+    });
+}
+
+#[test]
+fn strict_bans_missing_dirfd() {
+    strict_parse(&["--flags", "O_RDONLY", "f"], |e| {
+        assert!(matches!(e, BuiltinError::StrictRequiresDirfd));
+    });
+}
+
+#[test]
+fn strict_bans_absolute_path() {
+    with_dirfd(|d| {
+        strict_parse(&["--dirfd", d, "/abs"], |e| {
+            assert!(matches!(e, BuiltinError::StrictAbsolutePath));
+        });
+    });
+}
+
+/// Strict bans an implicit permission: an `O_CREAT` open with an explicit
+/// `--dirfd` but no `--mode` is refused (the mode ban, not the dirfd ban).
+#[test]
+fn strict_requires_mode_for_o_creat() {
+    with_dirfd(|d| {
+        strict_parse(&["--dirfd", d, "--flags", "O_CREAT", "f"], |e| {
+            assert!(matches!(e, BuiltinError::StrictRequiresMode));
+        });
+    });
+}
+
+#[test]
+fn strict_allows_o_creat_with_mode() {
+    with_dirfd(|d| {
+        strict_parse_ok(
+            &["--dirfd", d, "--flags", "O_CREAT", "--mode", "644", "f"],
+            |cfg| {
+                assert_eq!(cfg.how.mode, 0o644);
+            },
+        );
+    });
+}
+
+/// A non-creating open needs no `--mode`: the kernel ignores it without
+/// `O_CREAT`, so strict must not ban it (kills the `!creating` arm).
+#[test]
+fn strict_allows_non_creat_without_mode() {
+    with_dirfd(|d| {
+        strict_parse_ok(&["--dirfd", d, "--flags", "O_RDONLY", "f"], |cfg| {
+            assert_eq!(cfg.how.mode, 0);
+        });
+    });
 }

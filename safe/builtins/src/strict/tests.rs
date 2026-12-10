@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::error::BuiltinError;
-use crate::strict::{require_dirfd, require_relative};
+use crate::strict::{require_dirfd, require_mode, require_relative};
 
 /// An explicit (non-`AT_FDCWD`) dirfd: a live pipe end parsed to an
 /// [`ImportedFd`]. The pipe is returned so the caller holds it for the test's
@@ -50,4 +50,22 @@ fn path_allows_relative_when_strict() {
 #[test]
 fn path_allows_absolute_when_not_strict() {
     require_relative(false, c"/etc/passwd").unwrap();
+}
+
+#[test]
+fn mode_bans_implicit_when_strict() {
+    assert!(matches!(
+        require_mode(true, false).unwrap_err().current_context(),
+        BuiltinError::StrictRequiresMode
+    ));
+}
+
+#[test]
+fn mode_allows_explicit_when_strict() {
+    require_mode(true, true).unwrap();
+}
+
+#[test]
+fn mode_allows_implicit_when_not_strict() {
+    require_mode(false, false).unwrap();
 }

@@ -132,6 +132,30 @@ fn strict_bans_missing_dirfd() {
     assert!(err.contains("dirfd"), "stderr={err:?}");
 }
 
+/// Strict mode requires an explicit `--mode` on a create builtin: an omitted
+/// `--mode` is refused (the mode ban, not the dirfd ban, fires).
+#[test]
+fn strict_requires_explicit_mode_for_create() {
+    let dir = Scratch::new();
+    let out = run(
+        &dir,
+        "shopt -s strict; builtin mkdirat --dirfd %CWD sub %>%d",
+    );
+    assert!(
+        !out.status.success(),
+        "stdout={:?} stderr={:?}",
+        stdout(&out),
+        stderr(&out)
+    );
+    let err = stderr(&out);
+    assert!(err.contains("strict"), "stderr={err:?}");
+    assert!(err.contains("mode"), "stderr={err:?}");
+    assert!(
+        !dir.join("sub").exists(),
+        "the directory must not be created"
+    );
+}
+
 /// Strict mode accepts `renameat2` with both dirfds pinned and relative paths.
 #[test]
 fn strict_allows_renameat2_with_dirfds() {

@@ -81,6 +81,9 @@ pub fn mkfifoat_parse<'a>(
     crate::strict::require_dirfd(strict, dirfd.as_ref())?;
     crate::strict::require_relative(strict, path)?;
 
+    // Strict mode bans implicit permissions: a create must carry an explicit --mode.
+    crate::strict::require_mode(strict, mode.is_some())?;
+
     // A mode-less invocation creates the FIFO with the `mkfifo(1)` default; the
     // guard below rejects modes the reopen cannot survive, before mkfifoat runs.
     let mode = mode.unwrap_or(crate::mode::CREATE_MODE);
