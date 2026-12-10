@@ -212,7 +212,17 @@ keeps the reusable proof. A "registry" below means that allowlist.
     every run. Resolution (task #476): the tests now leave the crate root clean
     even when a run is aborted; the anchored `safe/fdshell/` `.gitignore` entries
     for the artifact prefixes are the commit backstop, and the pre-probe habit
-    above stands.
+    above stands. A second leak path, and it does not need an abort: an
+    integration test that spawns the binary without `current_dir` leaves the
+    crate root as the child's CWD, so a bare-relative redirect target resolves
+    there — `tests/procsub.rs`'s `cat <(echo hi) 5>z` leaked an empty `z` on
+    **every** run, green or aborted, and the tracked empty file kept `git status`
+    clean enough to commit it (task #722). Fix the source, not only the
+    backstop: scratch-root the run (`.current_dir` over a temp dir, the script
+    byte-identical) so the artifact cannot reach the crate root, and anchor the
+    exact name in the `.gitignore` block too. Standing habit: a bare-relative
+    redirect target in a test that spawns the binary is scratch-rooted or
+    absolute.
 
 24. **When an entry's own proof shows an operand can never matter, delete the
     operand and the family dies with it.** Prove the operand dead by hand (rule 1),
