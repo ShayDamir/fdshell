@@ -2,7 +2,7 @@
 //! operator that ends a text with no command behind it.
 
 use super::boundary::next_boundary;
-use super::parts::{dangling_operator, empty_left_side, take_bodies};
+use super::parts::{dangling_operator, empty_left_side, skip_to_or, take_bodies};
 use crate::scan::ScanState;
 use alloc::vec;
 use sys::ShortCStr;
@@ -689,4 +689,18 @@ fn an_operator_that_opens_the_text_is_the_report_s() {
     // its command — a definition's body (`f() { echo hi; } && echo done`) is the pin.
     assert_eq!(empty_left_side(b" && echo done", false), None);
     assert_eq!(empty_left_side(b"&& echo done", false), None);
+}
+
+/// The `&&`-failure skip resumes past each `&&` to the next `||` (or the line
+/// end): the resume is the operator's own tail, `p + 2`. A `p * 2` resume jumps
+/// past the `||` and answers with the line end (16 here); a `p - 2` resume
+/// re-reads the same `&&` and livelocks. The row pins the skip's own answer at
+/// the helper (rule 9) — the cursor the end-to-end `false && … || …` row
+/// (`tests/run.rs::and_fail_chain_with_or_fallback`) normalizes away, and the
+/// only row in the `cond::` scope that sees the step (task #698).
+#[test]
+fn skip_to_or_resumes_past_the_operator_to_the_next_or() {
+    let line = b"a && b && c || d";
+    let mut state = ScanState::new();
+    assert_eq!(skip_to_or(line, 4, &mut state, &[], &mut 0), 12);
 }

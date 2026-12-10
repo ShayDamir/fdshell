@@ -6,6 +6,8 @@
 //! order (LESSONS.md: "A heredoc body is a property of the logical line, not of
 //! a contiguous span"); the boundary scanning itself is `boundary`.
 
+// mutants: -C --lib -C --test -C cond_blocks -C --test -C group -C --test -C loops -C --test -C errexit -- -E 'test(/^cond::/) | binary(cond_blocks) | binary(group) | binary(loops) | binary(errexit)'
+
 use super::boundary;
 use crate::scan::{ScanState, heredoc, last_op};
 use alloc::vec::Vec;
@@ -113,7 +115,12 @@ fn op_name(line: &[u8], at: usize) -> Option<ShortCStr> {
 /// name is the report's parameter, and the caller reports **before** any part of
 /// the list runs, as bash runs nothing of a list it refuses.
 pub(crate) fn dangling_operator(line: &[u8]) -> Option<ShortCStr> {
-    let (start, _len) = last_op::walk(line, line.len() + 1).1?;
+    // The line's own end is the bound: the end-of-input byte is a `Separator`
+    // (`scan::boundary` returns it at `i == line.len()`), and the walk's
+    // separator arm never touches `last_op`, so the `+ 1` that includes it (the
+    // REPL's bound) is last_op-neutral here — the operator's own start is the
+    // answer either way (CATCHING_MUTANTS rule 24).
+    let (start, _len) = last_op::walk(line, line.len()).1?;
     // Bash's and-list is `command (AND-IF-TERMINATOR command) …`, so an operator
     // needs a command on **both** sides: the empty *right* side is this rule, the
     // empty *left* side — an operator that opens the text it is handed — is
