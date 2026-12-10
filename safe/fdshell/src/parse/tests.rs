@@ -698,6 +698,28 @@ fn test_heredoc_pipeline_spec_window_advances_by_operator_count() {
     );
 }
 
+/// The plain two-stage shape at stage granularity: every stage carries **one**
+/// `<<`, and the walk must hand each stage its own body — stage 1 gets `y\n`,
+/// never `x\n`. The bodies must be *distinct*: a walk that resets or multiplies
+/// the cursor (`*spec_at *= count`) hands stage 1 the first body, exactly as
+/// `test_heredoc_twice_keeps_both_bodies_in_order` does inside one command.
+/// Integration twin `heredoc_pipeline_stages_each_read_their_own_body`.
+#[test]
+fn test_heredoc_pipeline_two_stages_keep_their_own_bodies() {
+    let ParsedLine::Pipeline(pl) = parse(b"cat <<A | cat <<B\nx\nA\ny\nB").unwrap() else {
+        panic!("expected Pipeline")
+    };
+    assert_eq!(pl.stages.len(), 2);
+    assert_eq!(
+        pl.command_at(0).unwrap().redirects,
+        vec![RedirectDef::here_doc(0, c"x\n", true)]
+    );
+    assert_eq!(
+        pl.command_at(1).unwrap().redirects,
+        vec![RedirectDef::here_doc(0, c"y\n", true)]
+    );
+}
+
 #[test]
 fn test_here_string_bare_takes_next_token() {
     let ParsedLine::Cmd(cmd) = parse(b"cat <<< word").unwrap() else {

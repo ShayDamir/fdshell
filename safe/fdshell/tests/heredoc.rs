@@ -3416,6 +3416,20 @@ fn heredoc_pipeline_spec_window_survives_a_two_operator_stage() {
     assert_eq!(out, "4\n");
 }
 
+/// The **plain** two-stage shape: each stage carries one `<<`, and each reads
+/// its own body — `cat <<A | cat <<B` prints `y`, bash 5.3 identical. A spec
+/// walk that does not advance by the stage's operator count hands stage 2 the
+/// first body and prints `x` (the `*=`/`-=` mutants of
+/// `safe/fdshell/src/parse/pipeline/stage.rs:77`). Unit twin
+/// `test_heredoc_pipeline_two_stages_keep_their_own_bodies`.
+#[test]
+fn heredoc_pipeline_stages_each_read_their_own_body() {
+    let (out, err, code) = run("cat <<A | cat <<B\nx\nA\ny\nB");
+    assert_eq!(code, 0);
+    assert_eq!(out, "y\n");
+    assert!(err.is_empty(), "stderr: {err:?}");
+}
+
 /// A `#` comment at word-start index 1 on the run's first **line**, its
 /// newline the very next byte (`i = 1`, `p = 1`): the skip lands on
 /// `i + p + 1 = 3`, the first byte of the next line, and that line's operator

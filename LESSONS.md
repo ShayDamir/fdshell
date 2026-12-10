@@ -3979,6 +3979,12 @@ mask, and a quoted command word with an escape pair (`"e\cho" hi`) exposes
 them — the mask must be word 0's, so the pair stays in the name and the lookup
 misses. Pinned by `command_name_folds_escape_pairs`.
 
+The stage-level twin is `parse/pipeline/stage.rs`'s `*spec_at += count` (`:53`
+block, `:77` command); its `*=`/`-=` mutants hand the next stage the first
+body, caught by `parse/pipeline/stage/tests.rs` and, for `count`,
+`test_heredoc_pipeline_spec_window_advances_by_operator_count`
+(`parse/tests.rs`); the plain shape is pinned by the new rows.
+
 ## A function-call frame must be popped on **every** `try_call` exit path
 `local` needs a per-call variable frame (`state/frames.rs`).
 `function_call::try_call` pushes it right after `swap_positional` and pops it
