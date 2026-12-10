@@ -16,9 +16,12 @@
 //! is invisible: the kernel ignores it for every non-regular type, and every
 //! regular case is refused before the open.
 //!
-//! The strict route's stat follows symlinks out of the pinned `%CWD` root
-//! (`statx` flags `0`), matching the `openat2` it feeds (`resolve: 0`, no
-//! `RESOLVE_*` constraints today) — one consistent pair, like bash's `stat()`.
+//! The strict route's stat follows symlinks out of the base (`statx` flags
+//! `0`, like bash's `stat()`), but the `openat2` it feeds does **not**: it
+//! carries `RESOLVE_NO_SYMLINKS` (task #229), so a symlink target the stat
+//! gate let through is refused by the open as the strict violation. The pair is
+//! deliberately asymmetric — the stat classifies (bash's rule), the open
+//! enforces the strict symlink ban.
 
 // mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
 

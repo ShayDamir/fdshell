@@ -4006,7 +4006,8 @@ permissions as well as implicit path resolution, and a strict create must
 name its mode (the example above does: `--mode 0755`, `--mode 0644`).
 Redirect targets and program words
 have no per-command `--dirfd`, so strict resolves them through the shell's
-pinned `%CWD` descriptor and bans filesystem-root paths: a redirect target, a
+resolution base — the pinned `%CWD` descriptor by default, or a user pin
+(below) — and bans filesystem-root paths: a redirect target, a
 program word containing `/`, a `hash` pin, and every absolute `PATH` entry
 must stay relative — the check runs on the **expanded** word, so a target
 expanding to `/etc/x` is refused as well, and so is a `hash` pin whose path
@@ -4016,6 +4017,34 @@ exactly as a relative path does. `cd`'s operand is not covered by the ban, on
 the raw word or on the expanded value (`shopt -s strict; d=/tmp; cd $d` moves
 the base): the ban list names redirects, program words and `hash` pins, and
 moving the base is what `cd` is for.
+
+The resolution base can also be pinned explicitly:
+
+```shell
+shopt -s strict --dirfd %X
+```
+
+looks `%X` up in the fd table and stores a frozen clone of its directory fd,
+so relative redirect targets and `PATH`-relative programs resolve against the
+directory `%X` names regardless of `cd` — the clone refers to the directory
+inode, so `cd`, a later re-bind of `%X` and `unset X` cannot move it. The
+base is decided by the command that turns strict **on**: `shopt -s strict`
+without `--dirfd` resets the base to `%CWD`, and `shopt -s strict --dirfd %X`
+pins `%X`; `shopt -u strict` leaves the stored pin alone. The `*at` builtins
+are unaffected — they still take the user's explicit `--dirfd`, never the
+pin. Two residuals: argument-word and command-name globs stay CWD-rooted (the
+pin does not follow them), and a child's working directory is the shell's cwd
+(`cd`'s `fchdir`), not the pin.
+
+Every `openat2` the shell performs through the strict base — a redirect
+target, the program/`PATH` search and the base-rooted glob walk — carries
+`RESOLVE_NO_SYMLINKS`, so a symlink component is rejected instead of followed
+across the base: a redirect target that resolves through a symlink is refused
+as a strict violation, a symlinked program is reported rather than silently
+skipped, and the glob walk drops a symlinked branch silently (bash's shape).
+`RESOLVE_BENEATH` is deliberately **not** applied, so `..` stays CWD semantics
+and `cd ..` remains the escape hatch above. The `*at` builtins keep their own
+`--resolve` flag; strict mode adds no resolve flags to them.
 
 `strict` is inherited by the forked command-substitution child, so the program
 word and `PATH` bans apply inside `$( … )` and `` ` … ` `` as well: with an

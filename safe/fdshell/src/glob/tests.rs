@@ -311,6 +311,44 @@ fn relative_pattern_walks_from_the_base_fd() {
     assert!(matches(&word("a*"), &[], &cell, None).unwrap().is_empty());
 }
 
+/// The base-rooted walk is the strict walk: it carries `RESOLVE_NO_SYMLINKS`,
+/// so a symlinked component drops its branch (silent, bash-shaped). The
+/// CWD-rooted walk (base `None`) carries no resolve flag and follows the link
+/// — the two arms must keep answering differently (the LESSONS divergence
+/// shape).
+#[test]
+fn base_rooted_walk_rejects_a_symlinked_component() {
+    let cell = ForkCell::new(ShellState::new());
+    let (dir, _scratch) = scratch();
+    // `slink` is the only entry `sl*` matches, so the pattern's middle
+    // component is exactly the symlink (a pattern component, walked through
+    // the listing — the real `sub` does not match `sl*`).
+    std::os::unix::fs::symlink("sub", format!("{dir}/slink")).unwrap();
+    let base = sys::openat2::open(
+        CString::new(dir.as_str()).unwrap().as_c_str(),
+        sys::fcntl::O_DIRECTORY,
+    )
+    .unwrap();
+    // Base-rooted: the symlinked middle component drops its branch — no match.
+    let names = matches(&word("sl*/a*"), &[], &cell, Some(&base))
+        .unwrap()
+        .iter()
+        .map(|s| s.as_bytes().unwrap().to_vec())
+        .collect::<Vec<_>>();
+    assert!(
+        names.is_empty(),
+        "the symlinked branch must drop: {names:?}"
+    );
+    // CWD-rooted at the same scratch: the walk follows the link and matches.
+    std::env::set_current_dir(&dir).unwrap();
+    let names = matches(&word("sl*/a*"), &[], &cell, None)
+        .unwrap()
+        .iter()
+        .map(|s| s.as_bytes().unwrap().to_vec())
+        .collect::<Vec<_>>();
+    assert_eq!(names, vec![b"slink/alpha".to_vec()]);
+}
+
 /// The leak this file had (task #255): a scratch dir named `fdshell-glob-{pid}-{counter}`
 /// outlives its process, and a later suite run with a recycled pid inherits it with
 /// another test's files in it. The guard removes the dir on drop, so the naming is

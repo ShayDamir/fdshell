@@ -147,6 +147,27 @@ fn strict_base_falls_back_to_process_cwd() {
     assert!(open_checked(&word("Cargo.toml"), true, None).is_ok());
 }
 
+/// The strict open carries `RESOLVE_NO_SYMLINKS`: a symlinked pathname is the
+/// violation (`ELOOP` → `StrictSymlink`), and the non-strict open carries no
+/// resolve flag and follows the link (task #229).
+#[test]
+fn strict_open_rejects_a_symlinked_pathname() {
+    let dir = scratch();
+    std::os::unix::fs::symlink("mybin", dir.join("link")).unwrap();
+    let base = dir_fd(&dir);
+    let err = open_checked(&word("link"), true, Some(&base))
+        .err()
+        .unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::StrictSymlink(_)
+    ));
+    // The non-strict open follows the link (an absolute pathname resolves the
+    // same from any process CWD).
+    let abs = format!("{}/link", dir.to_str().unwrap());
+    assert!(open_checked(&word(&abs), false, None).is_ok());
+}
+
 /// Strict bans an absolute pathname at the open site too; non-strict opens it
 /// verbatim (the pre-strict behavior, byte-for-byte).
 #[test]

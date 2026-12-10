@@ -702,3 +702,131 @@ fn shopt_strict_dirfd_glued_form_pins() {
         "the scratch root must not get the file"
     );
 }
+
+/// Strict's resolve flag rejects a symlink redirect target: the `ELOOP` is the
+/// strict violation, reported with the target word; the file the link names is
+/// unchanged (task #229).
+#[test]
+fn strict_redirect_rejects_a_symlink_target() {
+    let dir = Scratch::new();
+    std::os::unix::fs::symlink("f", dir.join("link")).unwrap();
+    let out = run_path(&dir, ".", "shopt -s strict; builtin echo hi > link");
+    assert!(!out.status.success(), "stdout={:?}", stdout(&out));
+    let err = stderr(&out);
+    assert!(err.contains("strict"), "stderr={err:?}");
+    assert!(err.contains("symlink"), "stderr={err:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("f")).unwrap(),
+        "hello\n",
+        "the link's target must be unchanged"
+    );
+}
+
+/// The same rejection for a symlinked middle component: `> d/f` where `d` is a
+/// symlink to a directory is the strict violation.
+#[test]
+fn strict_redirect_rejects_a_symlinked_parent() {
+    let dir = Scratch::new();
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    std::os::unix::fs::symlink("sub", dir.join("d")).unwrap();
+    let out = run_path(&dir, ".", "shopt -s strict; builtin echo hi > d/f");
+    assert!(!out.status.success(), "stdout={:?}", stdout(&out));
+    let err = stderr(&out);
+    assert!(err.contains("strict"), "stderr={err:?}");
+    assert!(err.contains("symlink"), "stderr={err:?}");
+    assert!(
+        !dir.join("sub").join("f").exists(),
+        "the symlinked parent must not receive the target"
+    );
+}
+
+/// The strict search rejects a symlinked program with the strict-symlink
+/// report, not `not found` — the ban escapes the search loop (LESSONS: "a ban
+/// inside a search loop must escape the loop").
+#[test]
+fn strict_program_search_rejects_a_symlinked_program() {
+    let dir = Scratch::new();
+    program(&dir, "fdprobe", EXEC_OK);
+    std::os::unix::fs::symlink("fdprobe", dir.join("probe")).unwrap();
+    let out = run_path(&dir, ".", "shopt -s strict; probe");
+    assert!(!out.status.success(), "stdout={:?}", stdout(&out));
+    let err = stderr(&out);
+    assert!(err.contains("strict"), "stderr={err:?}");
+    assert!(err.contains("symlink"), "stderr={err:?}");
+    assert!(!err.contains("not found"), "stderr={err:?}");
+}
+
+/// Strict's resolve flag reaches the glob walk: a pattern whose middle
+/// component is a symlink yields no match (the walk drops the branch, silent,
+/// bash-shaped), and the redirect then fails on the literal pattern word — the
+/// symlinked branch's target keeps its content.
+#[test]
+fn strict_glob_drops_a_symlinked_component() {
+    let dir = Scratch::new();
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("sub").join("g"), b"x").unwrap();
+    // `slink` is the only entry `sl*` matches, so the pattern's middle
+    // component is exactly the symlink (the real `sub` does not match `sl*`).
+    std::os::unix::fs::symlink("sub", dir.join("slink")).unwrap();
+    let out = run_path(&dir, ".", "shopt -s strict; builtin echo hi > sl*/g");
+    assert!(!out.status.success(), "stdout={:?}", stdout(&out));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("sub").join("g")).unwrap(),
+        "x",
+        "the dropped branch must not have written through the symlink"
+    );
+}
+
+/// The accepted residual: `..` is CWD semantics — `RESOLVE_BENEATH` is
+/// deliberately not applied, so `> ../f` still opens and `cd ..` remains the
+/// documented escape hatch.
+#[test]
+fn strict_allows_dotdot_traversal() {
+    let dir = Scratch::new();
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    let out = run_path(&dir, ".", "shopt -s strict; cd sub; builtin echo hi > ../f");
+    assert!(out.status.success(), "stderr={}", stderr(&out));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("f")).unwrap(),
+        "hi\n",
+        "the `..` traversal must reach the parent"
+    );
+}
+
+/// Strict off is byte-for-byte the old behavior: the same symlink shapes still
+/// follow the link — the redirect opens through it and the search finds the
+/// program.
+#[test]
+fn non_strict_symlinks_unchanged() {
+    let dir = Scratch::new();
+    std::os::unix::fs::symlink("f", dir.join("link")).unwrap();
+    let out = run_path(&dir, ".", "builtin echo hi > link");
+    assert!(out.status.success(), "stderr={}", stderr(&out));
+    assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "hi\n");
+    program(&dir, "fdprobe", EXEC_OK);
+    std::os::unix::fs::symlink("fdprobe", dir.join("probe")).unwrap();
+    let out = run_path(&dir, ".", "probe");
+    assert_eq!(code(&out), 42, "stderr={}", stderr(&out));
+}
+
+/// The two features compose: the pin directs the base, and the resolve flag
+/// still rejects a symlinked target inside the pinned directory. A base that
+/// followed `cd` would not find the link at all (a different error), so the
+/// strict-symlink report proves the pin was used.
+#[test]
+fn strict_pin_and_symlink_policy_together() {
+    let dir = pin_scratch();
+    let wd = dir.join("wd");
+    std::fs::write(dir.join("in").join("f"), b"orig\n").unwrap();
+    std::os::unix::fs::symlink("f", dir.join("in").join("link")).unwrap();
+    let out = run_path(
+        &wd,
+        ".",
+        "builtin openat2 --dirfd %CWD ../in --flags O_DIRECTORY %>%base; \
+         shopt -s strict --dirfd %base; cd ..; builtin echo hi > link",
+    );
+    assert!(!out.status.success(), "stdout={:?}", stdout(&out));
+    let err = stderr(&out);
+    assert!(err.contains("strict"), "stderr={err:?}");
+    assert!(err.contains("symlink"), "stderr={err:?}");
+}

@@ -14569,3 +14569,33 @@ Pins: `safe/fdshell/tests/time.rs::custom_timeformat_replaces_the_layout`,
 and the formatter unit rows in
 `safe/fdshell/src/time_exec/report/format/timeformat/tests.rs` and
 `safe/fdshell/src/time_exec/report/format/timespec/tests.rs`.
+
+## The kernel's `RESOLVE_*` bit values are not in name order — `NO_XDEV` is bit 0 and `NO_SYMLINKS` is bit 2
+
+`unsafe/sys/src/openat2.rs` declared `RESOLVE_NO_SYMLINKS = 1` and
+`RESOLVE_NO_XDEV = 4` — a copy from memory that swapped the two. The uapi
+header (`include/uapi/linux/openat2.h`, and torvalds/linux) gives
+`NO_XDEV 0x01`, `NO_MAGICLINKS 0x02`, `NO_SYMLINKS 0x04`, `BENEATH 0x08`,
+`IN_ROOT 0x10`, `CACHED 0x20`. Nothing caught the swap: the builtins' tests
+asserted the *parsed* value of `--resolve`, so a swapped constant still
+"parsed" to the same number, while every `--resolve RESOLVE_NO_SYMLINKS`
+asked the kernel for `NO_XDEV` and the other way around. The rule: never
+recall the bit order — read the uapi header or measure the errno — and pin a
+flag's **observable** errno, not only its parsed value. The measured errno
+table (task #229, Linux 7.3.7, `openat2(2)` on a real dirfd): `NO_SYMLINKS`
+over a symlink component (final or middle) answers `ELOOP` and leaves `..`
+alone; `NO_XDEV` over an absolute symlink target answers `EXDEV`; `BENEATH`
+over `..` answers `EXDEV`. A consequence for error classification: under the
+strict mode's resolve flag an `ELOOP` from a base-rooted open can only mean "a
+symlink was in the path", so the strict opens classify it as their own
+violation (`StrictSymlinkTarget` for a redirect target, `StrictSymlink` for a
+program) instead of a generic open failure — the errno is actionable exactly
+because the flag makes it unambiguous.
+
+Pins: `unsafe/sys/tests/openat2.rs::resolve_constants_are_the_uapi_values`,
+`resolve_no_symlinks_rejects_symlink_components`,
+`resolve_no_xdev_rejects_absolute_symlink_targets`;
+`safe/builtins/tests/parse.rs::resolve_or`, `safe/builtins/tests/mkdirat.rs::resolve_or`,
+`safe/builtins/tests/mkdirat.rs::resolve_no_xdev`,
+`safe/builtins/tests/mkfifoat.rs::resolve_or`,
+`safe/builtins/tests/mkfifoat.rs::resolve_no_xdev`.

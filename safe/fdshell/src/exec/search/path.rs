@@ -45,7 +45,10 @@ fn search_entry(
 /// Search `PATH` for `bin`: the first entry that yields an openable pathname.
 /// Strict bans an absolute `bin` outright and bans an absolute entry the
 /// moment the loop reaches it — a root-escaping `PATH` fails loudly instead of
-/// half-working.
+/// half-working. The strict-symlink ban **escapes the loop** too: a symlinked
+/// program is reported, not silently degraded to `NotFound` (LESSONS: "a ban
+/// inside a search loop must escape the loop"); every other open error keeps
+/// falling through to the next entry, as today.
 pub(super) fn search_path_str(
     bin: &ShortCStr,
     strict: bool,
@@ -64,8 +67,17 @@ pub(super) fn search_path_str(
         if strict && dir.starts_with(b"/") {
             bail!(ChildProcessError::StrictPath(dir));
         }
-        if let Ok(pathname) = search_entry(&dir, bin, strict, cwd) {
-            return Ok(pathname);
+        match search_entry(&dir, bin, strict, cwd) {
+            Ok(pathname) => return Ok(pathname),
+            Err(report)
+                if matches!(
+                    report.current_context(),
+                    ChildProcessError::StrictSymlink(_)
+                ) =>
+            {
+                return Err(report);
+            }
+            Err(_) => {}
         }
     }
     bail!(ChildProcessError::NotFound(bin.clone()))

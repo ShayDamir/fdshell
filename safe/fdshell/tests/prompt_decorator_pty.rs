@@ -23,7 +23,7 @@
 //! `prog --dirfd=%CWD` invocation work — resolves on this box but does not exist
 //! inside the nix sandbox, so no row depends on it, and the script keeps parsing the
 //! glued word as its own positional either way. Each row's script copy (0755) and
-//! `fdshell` symlink sit in its scratch root, so in the unlink row both stay
+//! `fdshell` copy sit in its scratch root, so in the unlink row both stay
 //! **reachable after the unlink**, reached by an absolute `PATH` (legal with strict
 //! off).
 //!
@@ -269,7 +269,7 @@ fn typed(lines: &[&str]) -> String {
 /// behind: the **prompt dir** the decorator renders (one entry — the `link` symlink
 /// whose target is the row's own marker, so the pin is data the row chose), the
 /// **search dir** the program word is found through (the script copy at 0755 and the
-/// `fdshell` symlink the shebang needs — here, the interpreter the rows name), and the
+/// `fdshell` copy — here, the interpreter the rows name), and the
 /// inode and mode of the prompt dir as the harness created them — pinned from that
 /// data, never from the filesystem.
 ///
@@ -299,7 +299,9 @@ fn layout(tag: &str, marker: &str, root_is_prompt: bool) -> Row {
     let copy = search.join("prompt-decorator.fdshell");
     std::fs::write(&copy, std::fs::read(SCRIPT).unwrap()).unwrap();
     std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::os::unix::fs::symlink(BIN, search.join("fdshell")).unwrap();
+    // A copy, not a symlink: strict's resolve flag rejects a symlinked program
+    // path, so the interpreter the program word resolves to must be a real file.
+    std::fs::copy(BIN, search.join("fdshell")).unwrap();
     std::os::unix::fs::symlink(marker, prompt.join("link")).unwrap();
     let md = std::fs::metadata(&prompt).unwrap();
     Row {
@@ -368,7 +370,7 @@ fn assert_ent_set(out: &str, names: &[&str], counts: usize) {
 const ENTRIES: [&str; 3] = [".", "..", "link"];
 
 /// The same, for the strict row, whose prompt dir also holds the script copy and the
-/// `fdshell` symlink (a bare program word found by a relative `PATH=.`).
+/// `fdshell` copy (a bare program word found by a relative `PATH=.`).
 const STRICT_ENTRIES: [&str; 5] = [".", "..", "fdshell", "link", "prompt-decorator.fdshell"];
 
 /// Row 1: the decorator installed as the prompt decorator draws the expected line for

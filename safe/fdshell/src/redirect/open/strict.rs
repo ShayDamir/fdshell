@@ -61,7 +61,7 @@ pub(super) fn target(
     let noclobber_flag = noclobber && def.write_flag();
     let opened = match noclobber_flag {
         true => openat::noclobber_open(def, &name, &target_name, base),
-        false => openat::open(&name, &openat::open_how(def), base),
+        false => openat::open(&name, &target_name, &openat::open_how(def), base),
     }?;
     let rehomed = opened
         .try_clone_above(min_fd)

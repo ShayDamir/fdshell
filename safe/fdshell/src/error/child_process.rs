@@ -24,6 +24,8 @@ pub(crate) enum ChildProcessError {
     /// strict mode forbids absolute program paths: run a bare name found by a
     /// relative `PATH`, or a path relative to the shell's working directory
     StrictPath(ShortCStr),
+    /// strict mode forbids a symlinked program path: '{0}'
+    StrictSymlink(ShortCStr),
     /// execveat failed
     ExecFailed,
     /// builtin execution failed
@@ -60,6 +62,7 @@ impl ChildProcessError {
             | Self::BorrowFailed
             | Self::ResolveFailed(_)
             | Self::StrictPath(_)
+            | Self::StrictSymlink(_)
             | Self::ExecFailed
             | Self::BuiltinExecutionFailed
             | Self::MissingArg

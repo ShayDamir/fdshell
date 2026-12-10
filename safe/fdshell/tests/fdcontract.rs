@@ -636,10 +636,11 @@ fn the_socket_form_works_under_strict() {
     // The capture word names a tag and a variable and no path, so strict mode is silent and the
     // answers are the control's. The `fdexplain` column is the one field that moves (the capture
     // sits at a different column in the two scripts), so the answers are compared without it — the
-    // pty file owns the column pins.
+    // pty file owns the column pins. The recursive shell is a **copy**, not a symlink: strict's
+    // resolve flag rejects a symlinked program path, so the copy is what the search can open.
     let row = layout("strict-socket");
     touch(&row.root, "marker");
-    symlink(&row.root, "fdshell-bin", BIN);
+    std::fs::copy(BIN, row.root.join("fdshell-bin")).unwrap();
     let call = "fdshell-bin -c 'builtin export_fd dirfd %CWD' %dirfd>%d; builtin ls %d; builtin statx %d; builtin fdexplain %d";
     let control = run(&row, Some("."), call);
     let strict = run(&row, Some("."), &format!("shopt -s strict; {call}"));

@@ -33,7 +33,13 @@ pub(super) fn walk(
         return Vec::new();
     };
     let parts = split::split(bytes, mask);
-    let dir = OpenHow::new(O_DIRECTORY as u64, 0);
+    let mut dir = OpenHow::new(O_DIRECTORY as u64, 0);
+    if base.is_some() {
+        // The base-rooted walk is the strict walk: `RESOLVE_NO_SYMLINKS`
+        // rejects a symlink component (the branch drops, silent, bash-shaped)
+        // instead of following it across the base (README "Strict mode").
+        dir.resolve = sys::openat2::RESOLVE_NO_SYMLINKS;
+    }
     let root = if parts.absolute {
         openat2(AtFd::cwd(), c"/", &dir)
     } else if let Some(fd) = base {

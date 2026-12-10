@@ -6,6 +6,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use std::ops::Deref;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
@@ -215,6 +216,52 @@ fn strict_relative_target_opens_through_the_base_fd() {
     let fds = open_redirect_files(&[write_def("a1")], &cell_with(&dir, STRICT)).unwrap();
     assert_eq!(fds.len(), 1);
     assert!(std::path::Path::new(&format!("{dir}/a1")).exists());
+}
+
+/// The strict write redirect creates its target with the `open()` wrapper's
+/// create mode — `0o666` masked by the umask — so the mode line's `*` is a
+/// multiply, not an add (task #229's gate run: `*`→`+` would answer `0o667`,
+/// the other-execute bit, `0o645` after the mask instead of `0o644`). The umask
+/// is pinned to a known value; no other row touches the process umask (the
+/// `umask` rows fork), so the set/restore is unobserved.
+#[test]
+fn strict_redirect_create_mode_is_the_umask_masked_mode() {
+    sys::umask::init();
+    let old = sys::umask::set(0o022);
+    let (dir, _scratch) = scratch();
+    std::fs::remove_file(format!("{dir}/a1")).unwrap();
+    let _fds = open_redirect_files(&[write_def("a1")], &cell_with(&dir, STRICT)).unwrap();
+    let mode = std::fs::metadata(format!("{dir}/a1"))
+        .unwrap()
+        .permissions()
+        .mode();
+    sys::umask::set(old);
+    // 0o666 masked by the umask 0o022 is 0o644.
+    assert_eq!(
+        mode & 0o7777,
+        0o644,
+        "the create mode is 0o666 masked by the umask"
+    );
+}
+
+/// The strict open carries `RESOLVE_NO_SYMLINKS`: a symlink target is the
+/// violation (`ELOOP` → `StrictSymlinkTarget`, the target word named), while
+/// the non-strict route follows the link (the pre-strict behavior, task #229).
+#[test]
+fn strict_redirect_rejects_a_symlink_target() {
+    let (dir, _scratch) = scratch();
+    std::os::unix::fs::symlink("a1", format!("{dir}/link")).unwrap();
+    let report = open_redirect_files(&[write_def("link")], &cell_with(&dir, STRICT))
+        .err()
+        .unwrap();
+    assert!(matches!(
+        report.current_context(),
+        OpenRedirectError::StrictSymlinkTarget { name } if name.eq_bytes(b"link")
+    ));
+    // The non-strict route follows the link: the target opens.
+    let abs = format!("{dir}/link");
+    let fds = open_redirect_files(&[write_def(&abs)], &cell_with(&dir, 0)).unwrap();
+    assert_eq!(fds.len(), 1);
 }
 
 /// Strict bans an absolute target before the glob walk (the filesystem-root
@@ -737,13 +784,22 @@ fn noclobber_opens_an_existing_character_device() {
     assert_eq!(fds.len(), 1, "the plain arm opens the character device");
 }
 
+/// An existing **character device** is not refused by the stat gate (bash rc 0,
+/// measured) — but under strict's resolve flag the symlink itself is the
+/// violation: the stat gate's plain arm reaches the open, and the open rejects
+/// the link with `ELOOP` → the strict violation (task #229). The non-strict
+/// twin above still opens through the link.
 #[test]
-fn strict_noclobber_opens_a_symlink_to_the_character_device() {
+fn strict_noclobber_rejects_a_symlink_to_the_character_device() {
     let (dir, _scratch) = scratch();
     std::os::unix::fs::symlink("/dev/null", format!("{dir}/lnull")).unwrap();
-    let fds =
-        open_redirect_files(&[write_def("lnull")], &cell_with(&dir, STRICT | NOCLOBBER)).unwrap();
-    assert_eq!(fds.len(), 1, "the plain arm opens through the link");
+    let report = open_redirect_files(&[write_def("lnull")], &cell_with(&dir, STRICT | NOCLOBBER))
+        .err()
+        .unwrap();
+    assert!(matches!(
+        report.current_context(),
+        OpenRedirectError::StrictSymlinkTarget { .. }
+    ));
 }
 
 /// A **pipe** reached through the magic form passes the stat gate on the plain
@@ -763,8 +819,11 @@ fn noclobber_opens_a_pipe_reached_through_the_magic_form() {
     assert!(fds.first().unwrap().fd.is_none(), "flags, does not open");
 }
 
+/// The non-strict pipe row's strict twin: the stat gate's plain arm reaches
+/// the open, and under strict's resolve flag the open rejects the link — the
+/// symlink is the violation, whatever it points at (task #229).
 #[test]
-fn strict_noclobber_opens_a_symlink_to_the_pipe() {
+fn strict_noclobber_rejects_a_symlink_to_the_pipe() {
     let (dir, _scratch) = scratch();
     let (_rd, wr) = pipe2(0).unwrap();
     std::os::unix::fs::symlink(
@@ -772,9 +831,13 @@ fn strict_noclobber_opens_a_symlink_to_the_pipe() {
         format!("{dir}/lpipe"),
     )
     .unwrap();
-    let fds =
-        open_redirect_files(&[write_def("lpipe")], &cell_with(&dir, STRICT | NOCLOBBER)).unwrap();
-    assert_eq!(fds.len(), 1, "the plain arm opens through the link");
+    let report = open_redirect_files(&[write_def("lpipe")], &cell_with(&dir, STRICT | NOCLOBBER))
+        .err()
+        .unwrap();
+    assert!(matches!(
+        report.current_context(),
+        OpenRedirectError::StrictSymlinkTarget { .. }
+    ));
 }
 
 /// A **directory** is not refused either: the plain arm opens it and the
@@ -790,15 +853,22 @@ fn noclobber_reports_the_errno_on_a_directory() {
     assert!(matches!(report.current_context(), OpenRedirectError::Open));
 }
 
+/// The non-strict directory row's strict twin: the stat gate's plain arm
+/// (a directory is not refused) reaches the open, and under strict's resolve
+/// flag the open rejects the link — the symlink is the violation, so the
+/// kernel's `EISDIR` no longer answers here (task #229).
 #[test]
-fn strict_noclobber_reports_the_errno_on_a_directory_via_symlink() {
+fn strict_noclobber_rejects_a_symlink_to_a_directory() {
     let (dir, _scratch) = scratch();
     std::fs::create_dir(format!("{dir}/sub")).unwrap();
     std::os::unix::fs::symlink("sub", format!("{dir}/ldir")).unwrap();
     let report = open_redirect_files(&[write_def("ldir")], &cell_with(&dir, STRICT | NOCLOBBER))
         .err()
         .unwrap();
-    assert!(matches!(report.current_context(), OpenRedirectError::Open));
+    assert!(matches!(
+        report.current_context(),
+        OpenRedirectError::StrictSymlinkTarget { .. }
+    ));
 }
 
 /// The exclusive-create arm, made deterministic by a **dangling symlink**: the

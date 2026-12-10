@@ -43,3 +43,17 @@ line = 38
 column = 25
 mutant = "replace & with | in open"
 reason = "Equivalent by construction (task #229): the mode is consumed by the kernel only when O_CREAT is in the flags, and then `flags & O_CREAT != 0` and `flags | O_CREAT != 0` are both true — the mode is 0o666 either way; for flags without O_CREAT the kernel ignores the mode, so the two answers differ only where nothing reads it. `open_create_carries_the_umask_masked_mode` pins both sides (O_CREAT alone and O_WRONLY|O_CREAT) at the exact umask-masked mode; the `&`->`^` and `!=`->`==` neighbours at the same site are killed by that test."
+
+[[allow]]
+file = "safe/fdshell/src/redirect/open/strict/openat.rs"
+line = 28
+column = 32
+mutant = "replace & with | in open_how"
+reason = "Equivalent by construction (task #229): the mode is consumed by the kernel only when O_CREAT is in the flags. Every strict redirect direction except Read sets O_CREAT together with other bits (O_WRONLY or O_RDWR), so `flags & O_CREAT != 0` and `flags | O_CREAT != 0` are both true and the mode is 0o666 either way; Read (O_RDONLY) carries no O_CREAT, so its mode (0 vs 0o666) is ignored by the kernel. `strict_redirect_create_mode_is_the_umask_masked_mode` pins the O_CREAT side at the exact umask-masked mode."
+
+[[allow]]
+file = "safe/fdshell/src/redirect/open/strict/openat.rs"
+line = 28
+column = 32
+mutant = "replace & with ^ in open_how"
+reason = "Equivalent by construction (task #229): same mechanism as the `&`->`|` entry above. For the O_CREAT directions `flags ^ O_CREAT` retains O_WRONLY/O_RDWR (nonzero), so the condition is true and the mode is 0o666 either way; for Read the mode is ignored (no O_CREAT). `strict_redirect_create_mode_is_the_umask_masked_mode` pins the O_CREAT side."

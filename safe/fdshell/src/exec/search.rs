@@ -2,7 +2,7 @@
 
 mod path;
 
-use error_stack::{Report, ResultExt, bail};
+use error_stack::{Report, bail};
 use hashbrown::HashMap;
 use sys::fcntl::O_PATH;
 use sys::openat2::OpenHow;
@@ -13,6 +13,9 @@ use crate::error::child_process::ChildProcessError;
 use path::search_path_str;
 
 /// Resolve `path` (O_PATH), banning an absolute pathname while strict is on.
+/// Under strict the open carries `RESOLVE_NO_SYMLINKS`, so an `ELOOP` can only
+/// mean "a symlink was in the path": it is the strict violation and gets its
+/// own variant, every other errno stays `NotFound` (task #229).
 pub(super) fn open_checked(
     pathname: &ShortCStr,
     strict: bool,
@@ -21,12 +24,17 @@ pub(super) fn open_checked(
     if strict && pathname.starts_with(b"/") {
         bail!(ChildProcessError::StrictPath(pathname.clone()));
     }
-    sys::openat2::openat2(
-        base(strict, cwd),
-        pathname.export(),
-        &OpenHow::new(O_PATH as u64, 0),
-    )
-    .change_context_lazy(|| ChildProcessError::NotFound(pathname.clone()))
+    let mut how = OpenHow::new(O_PATH as u64, 0);
+    if strict {
+        how.resolve = sys::openat2::RESOLVE_NO_SYMLINKS;
+    }
+    match sys::openat2::openat2(base(strict, cwd), pathname.export(), &how) {
+        Ok(fd) => Ok(fd),
+        Err(e) if strict && e.errno() == sys::errno::ELOOP => Err(Report::new(
+            ChildProcessError::StrictSymlink(pathname.clone()),
+        )),
+        Err(e) => Err(Report::new(e).change_context(ChildProcessError::NotFound(pathname.clone()))),
+    }
 }
 
 /// The PATH-search base: the strict resolution base under strict — the
