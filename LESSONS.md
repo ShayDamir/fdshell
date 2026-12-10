@@ -14490,3 +14490,44 @@ holds the gate, so dropping it mis-slices the body instead of failing),
 (the four task rows at rc 0, the `echo a } else echo b` row printing its
 words, and the `} then`/`} do` rows kept as rc-1 parse errors, the loop row
 under a bounded child).
+
+## A function body is the loop boundary; the escaped signal is converted at the call (task #203)
+
+bash counts loops **inside** a function body only, so a `break`/`continue`
+written in a body never reaches the caller's loop: with no loop of its own to
+act on, bash warns `only meaningful in a 'for', 'while', or 'until' loop`,
+leaves status `0` and carries on, and the caller's loop runs every call. fdshell
+propagated the signal out of the body instead, so the body's `break` broke the
+caller's loop at the first call.
+
+The conversion belongs at the call, not at the site. The raise in
+`safe/fdshell/src/run_dispatch/loop_ctl.rs` clamps `n` to the **global**
+`loop_depth`, which counts the caller's loops too, so inside a body the signal
+is raised and escapes. `safe/fdshell/src/function_call.rs::call` is the
+boundary: after the body runs, `Return` is dropped as before, and
+`Break`/`Continue` are reported with the very `CmdError::BreakOutsideLoop` /
+`ContinueOutsideLoop` the depth-0 site check bails with and then dropped, so
+the caller's loop continues. The status is **not** touched — the raise already
+set `$?` to `0` (LESSONS: "`break`/`continue` set the exit status where the signal is raised"), so `set -e` does not fire on the call, and the frame
+and the caller's positionals stay restored on that exit path. Returning it as
+an `Err` would not work: `run/failing.rs::converts` classifies only
+redirect-layer reports, so the report would abort the script at rc 1 instead of
+continuing at rc 0.
+
+`source` and `{ …; }` are **not** boundaries — they run their script through
+`run_script` and hand the control back unchanged, so a `break` in a sourced file
+or a group still reaches the caller's loop, as in bash. An `eval` inside a body
+is the body's own boundary.
+
+What stays divergent, measured: when the **body has its own loops** the clamp
+still uses the global depth, so the body's loop consumes one level and the
+remainder escapes and is reported, where bash clamps to the body's depth, prints
+nothing and continues the body. Resetting `loop_depth` at the boundary would be
+full parity, but it leaves the depth-0 bail as the only landing — a clamp
+redesign, out of this task's scope.
+
+Pins: `safe/fdshell/tests/loops.rs::break_in_a_function_body_does_not_break_the_callers_loop`
+(the `continue` twin, the depth-2 row, the counted row, the `eval` row, the
+`set -e` row, `a_group_is_not_a_loop_boundary` and
+`break_n_in_a_body_with_its_own_loops_is_clamped_to_the_global_depth`), and
+`safe/fdshell/src/function_call/tests.rs::break_out_of_the_body_is_dropped_at_the_call_boundary`.

@@ -2625,6 +2625,23 @@ make && echo built || echo "build failed"
 for x in 1 2 3; do false; break; done; echo $?   # 0
 ```
 
+A **function body is a loop boundary**, as in bash: a `break`/`continue` written
+in one refers only to loops inside that body. With no loop of its own to act on it
+is an outside-loop keyword, and the caller's loop runs every call —
+`f() { echo in-f; break; }; for a in 1 2 3; do f; done` prints `in-f` three times
+and finishes the loop at rc 0, reporting `'break' is not inside a loop` where bash
+warns `only meaningful in a 'for', 'while', or 'until' loop` (the wording is the
+accepted divergence; the rc is `0` in both shells, because the keyword's own run
+succeeded). `set -e` does not fire on the call, for the same reason. An `eval`
+inside the body hits the same boundary. `source` and `{ …; }` are **not**
+boundaries — they share the caller's loop depth, so a `break` in a sourced file or
+a group reaches the caller's loop as it does in bash. A counted signal in a body
+that has loops of its own stays clamped to the **global** depth, so its remainder
+escapes the boundary and is reported where bash clamps to the body's depth and
+says nothing. Pinned in `tests/loops.rs`
+(`break_in_a_function_body_does_not_break_the_callers_loop` and its twins,
+`a_group_is_not_a_loop_boundary`, `source_break_2_exits_both_loops`).
+
 Every loop's own status — `while`, `until` and both `for` forms — is the status of
 the **last command its body ran**, and `0` when the body never ran (POSIX #2.9.3).
 `i=0; while ((i++ < 3)); do echo $i; done; echo $?` answers `0` after the three
