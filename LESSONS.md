@@ -6623,7 +6623,9 @@ in `tests/env_assign.rs::single_quoted_value_is_mask_independent`), so task
 #141's claim that it needs nothing from #217 stands. The same `&[]` literal
 survived in `redirect/herestring.rs`, `redirect/heredoc.rs` and `case_exec.rs`
 (here-string word, here-doc body, `case` word) until task #269 threaded those
-masks too; `export` never substitutes at all (task #214).
+masks too; `export` substituted nothing at all until task #667 gave it the
+plain-assignment pass. LESSONS: "`export` expands the declaration's value
+through the assignment substitution pass".
 ## No substitution surface takes an empty mask: the mask travels with the text
 `substitute_arg(text, mask, …)` decides the *folding* of escape pairs from the
 mask alone, so a mask shorter than the text pads as unquoted and an empty mask

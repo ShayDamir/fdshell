@@ -1444,6 +1444,20 @@ An unset variable expands to the empty string; `set -u` makes that an error
 instead. `local name=value` (inside a function) scopes a variable to the
 current call. `read name` reads a line from stdin into a variable.
 
+`export NAME=value` expands its **value** exactly like the assignment does:
+parameter expansion, command substitution in both spellings, arithmetic
+`$(( … ))` and the tilde arm all fire, each under the word's own quoting mask —
+`export x="a\bc"` keeps its backslash and `export x="~"` is data where
+`export x=~` expands. The value is stored **whole**: no field splitting and no
+pathname expansion, and bash does not split or glob an `export` operand either
+(measured against bash 5.3.20 with files present: `export E=*` stores `*` in
+both shells, `export E=$(echo a b)` stores `a b` whole in both). The **name**
+stays as written — `export "$n"` names `$n` — the identifier rule below judges
+it. Pinned in `tests/envvars.rs`
+(`an_export_declaration_expands_its_value_like_an_assignment`) beside LESSONS:
+"`export` expands the declaration's value through the assignment substitution
+pass".
+
 The **name** a variable write takes is `[A-Za-z_][A-Za-z0-9_]*` — ASCII letters, digits
 and underscore, never a leading digit, never empty — the set bash measures, and one rule in
 `src/ident.rs` states it for `export`, `read`, the `for` variable and the `getopts` variable names. A
