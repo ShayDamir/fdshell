@@ -46,6 +46,18 @@ slow-timeout = { period = "10s", terminate-after = 4 }
 filter = 'test(case_body_counts_toward_limit) | test(while_body_counts_toward_limit) | test(for_body_counts_toward_limit)'
 slow-timeout = { period = "10s", terminate-after = 4 }
 
+# The bg jobspec matrix resumes a stopped job seven times and each row is a real
+# sleep-and-signal round trip, so its wall time is the sum of the sleeps and the
+# job-control waits; coverage instrumentation (`cargo llvm-cov nextest`) slows the
+# shell's job-control path and the row crosses the 10 s period. Quiet
+# 5.665-5.667 s (3 runs); the coverage build timed it out at 10.006 s in 2 of 3
+# runs while the plain suite passes it every run. Keep the 10 s "slow" period —
+# the suite bounds itself by it — and widen only the kill (10 s -> 40 s), for this
+# one test: 40 s leaves ~3.6x over the observed coverage max.
+[[profile.default.overrides]]
+filter = 'test(every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line)'
+slow-timeout = { period = "10s", terminate-after = 4 }
+
 # Cap each test binary at 128MB of virtual address space (RLIMIT_AS).
 # Allocation failures abort the test cleanly instead of tripping the host
 # OOM killer, which filters out infinite-allocation mutants (e.g. in semi.rs).
