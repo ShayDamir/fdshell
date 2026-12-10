@@ -1554,6 +1554,9 @@ precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
 | `${name?word}` | fail with `word` as the message, when `name` is unset |
 | `${name#pat}` / `${name##pat}` | remove the shortest/longest matching prefix |
 | `${name%pat}` / `${name%%pat}` | remove the shortest/longest matching suffix |
+| `${name^}` / `${name^^}` | upper-case the first byte's / every byte's ASCII case |
+| `${name,}` / `${name,,}` | lower-case the first byte's / every byte's ASCII case |
+| `${name~}` / `${name~~}` | toggle the first byte's / every byte's ASCII case |
 | `${name:offset}` / `${name:offset:length}` | slice the value's bytes; each operand is an arithmetic expression |
 | `${#name}` | length of the value |
 | `${!name}` | value of the variable whose name is `name`'s value |
@@ -1650,6 +1653,30 @@ measured divergence. Pinned in `tests/pattern.rs`
 (`pattern_word_expansion_matrix`, `the_matcher_sees_the_output_mask`,
 `pattern_word_policies`, `pattern_family_join_rows`,
 `name_arms_with_nested_regions_are_measured_divergences`).
+
+The six **case-modification operators** (`^` `^^` `,` `,,` `~` `~~`, bash 4.0;
+task #703) flip the value's **bytes**' ASCII case — `^`/`^^` upper, `,`/`,,`
+lower, `~`/`~~` toggle — the single spelling acting on one byte and the doubled
+one on every byte; every non-letter byte passes through unchanged, so the flip is
+bytes not characters (`x=aBé; ${x^^}` answers `ABé`, where bash flips the
+character to `ABÉ`, the substring arm's accepted precedent). Each carries the
+optional bash 5.2 **pattern argument**: a present pattern is matched against each
+candidate byte with the pattern family's matcher and only the matching bytes are
+converted, while an omitted pattern is `?`, which matches every byte — so the
+patternless spelling is the same code path. The pattern word runs the word
+pipeline with the pattern surface's policy and the matcher reads its output mask,
+so the byte-level quote rule is the pattern family's: an enclosing quote makes a
+metacharacter argument literal. The name goes through the shared nounset-checked
+lookup, so positionals work by name (`set -- Ab; ${1^}` answers `Ab`) and an unset
+name answers empty at rc 0, bailing under `set -u` like the pattern family. A
+name with an operator on it does not consult the array store, so the array rows
+(`a=(Ab Cd); ${a[0]^}`, `${a[@]^}`) answer empty where bash has the element, the
+same shape as the pinned `${a[1]-z}`; and an operator byte at index 0 opens
+nothing, so `${^x}` reads as the name `^x` (empty at rc 0) where bash rejects it
+(`bad substitution`, rc 1). `@`/`*` reach the arm as one joined scalar: the
+doubled spellings match bash and the single ones flip only the joined value's
+first byte where bash flips each element's. Pinned in `tests/case_modify.rs` and
+at helper level in `src/substitute/param_op/case/tests.rs`.
 
 The **substring forms** `${name:offset}` / `${name:offset:length}` (POSIX XCU
 2.6.2, task #175) slice the value's **bytes**, and each operand is an arithmetic

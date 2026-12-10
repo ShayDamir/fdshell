@@ -9,7 +9,7 @@
 
 use sys::ShortCStr;
 
-use super::{ParamOp, Spelling};
+use super::{CaseKind, ParamOp, Spelling};
 
 /// Splits `${name<op>word}` content at the first operator, scanned
 /// left-to-right so the precedence is positional: `${v#a:}` takes the pattern
@@ -29,6 +29,10 @@ pub(in crate::substitute) fn split_operator(
         let b1 = bytes.get(i + 1).copied();
         if i > 0 {
             if let Some(op) = word_op(b0, b1) {
+                let skip = op.word_offset();
+                return Some((content.get(0..i)?, op, content.get(i + skip..)?));
+            }
+            if let Some(op) = case_op(b0, b1) {
                 let skip = op.word_offset();
                 return Some((content.get(0..i)?, op, content.get(i + skip..)?));
             }
@@ -72,6 +76,20 @@ fn arm_op(op: u8, spelling: Spelling) -> Option<ParamOp> {
         b'=' => Some(ParamOp::Assign(spelling)),
         b'+' => Some(ParamOp::Alternate(spelling)),
         b'?' => Some(ParamOp::Error(spelling)),
+        _ => None,
+    }
+}
+
+/// The case-modification operator at the scan position: `^` upper, `,` lower,
+/// `~` toggle, the doubled byte the every-byte form. Like the word-carrying arms
+/// it needs a name in front, so it is only read at `i > 0`; the subscript keeps
+/// its bytes for the name (`${a[0]^}` is the name `a[0]` with the case arm).
+fn case_op(op: u8, next: Option<u8>) -> Option<ParamOp> {
+    let double = next == Some(op);
+    match op {
+        b'^' => Some(ParamOp::Case(CaseKind::Upper(double))),
+        b',' => Some(ParamOp::Case(CaseKind::Lower(double))),
+        b'~' => Some(ParamOp::Case(CaseKind::Toggle(double))),
         _ => None,
     }
 }

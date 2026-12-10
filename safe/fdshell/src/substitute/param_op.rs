@@ -15,10 +15,11 @@ mod op;
 mod scan;
 mod word;
 
-pub(in crate::substitute) use op::{ParamOp, Spelling};
+pub(in crate::substitute) use op::{CaseKind, ParamOp, Spelling};
 pub(super) use scan::split_operator;
 use word::Word;
 
+pub(super) mod case;
 pub(super) mod colon;
 pub(super) mod pattern;
 pub(super) mod substring;
@@ -44,6 +45,8 @@ fn join_of(op: ParamOp) -> Join {
 /// keeps the value), no `%fd` expands (`v=xy; x=1; ${v#%x}` keeps it), and the
 /// `\` arm keeps its pairs because the pattern grammar consumes them at the
 /// match (measured 2026-12-07 against bash 5.3.20, pinned in `tests/pattern.rs`).
+/// The case family's pattern argument is a pattern word too, so it takes the
+/// same policy.
 fn pattern_family(op: ParamOp) -> bool {
     matches!(
         op,
@@ -51,6 +54,7 @@ fn pattern_family(op: ParamOp) -> bool {
             | ParamOp::LongestPrefix
             | ParamOp::ShortestSuffix
             | ParamOp::LongestSuffix
+            | ParamOp::Case(_)
     )
 }
 
@@ -108,6 +112,7 @@ pub(super) fn apply_param_op(
         | ParamOp::LongestPrefix
         | ParamOp::ShortestSuffix
         | ParamOp::LongestSuffix => pattern::apply(name, op, &w, cell, out),
+        ParamOp::Case(kind) => case::apply(name, kind, &w, cell, out),
         ParamOp::Substring => substring::apply(name, source, cell, out),
     }
 }

@@ -64,7 +64,8 @@ pub(super) fn apply(
 /// the pipeline with this surface's policy (set on the `Word` at
 /// `apply_param_op`) and matches with the pipeline's output mask; a word
 /// without one is the identity, and [`pattern_mask`] rebuilds its mask slice.
-fn pattern_word(word: &Word) -> Result<(ShortCStr, Vec<MaskBit>), Report<ResolveError>> {
+/// The case family's pattern argument is a pattern word too, so it reads this.
+pub(super) fn pattern_word(word: &Word) -> Result<(ShortCStr, Vec<MaskBit>), Report<ResolveError>> {
     let bytes = word
         .literal
         .as_bytes()

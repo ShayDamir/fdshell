@@ -14328,6 +14328,29 @@ Pins: `safe/fdshell/src/substitute/param_op/substring/tests.rs` — the split
 and the slice arithmetic, each row asserting the helper's own answer;
 `safe/fdshell/tests/substring.rs` — one row per bash-measured form.
 
+## A braced-body operator byte outside the scan's set is a name byte: a missing family expands empty, never errors (task #703)
+
+The positional scan of a `${…}` body recognizes a fixed set of operator bytes —
+the word-carrying bytes (`:` `-` `+` `=` `?`), the pattern bytes (`#` `%`) and
+the subscript `[` — and every other byte is part of the name. The case family
+(`^` `,` `~`) was not in the set, so `x=abcDEF; ${x^}` read the whole body `x^`
+as an unset name and answered empty at rc 0, where bash flips the case: a
+silent wrong value, not a bail. The fix adds the three case bytes to the set,
+one arm flips the value's bytes' ASCII case, and the scan's index-0
+name-in-front rule — the rule the word-carrying arms already follow — covers
+them too, so `${^x}` keeps reading as the name `^x`. Rule: when a braced family
+is missing from the scan's byte set the symptom is an empty expansion, never a
+syntax error, so measure the family against bash's value before assuming it is
+unsupported. The case arm's optional pattern argument reuses the pattern
+family's word pipeline and matcher, and an omitted pattern is `?`, which matches
+every byte, so the patternless spelling is the same code path.
+
+Pins: `safe/fdshell/tests/case_modify.rs` — one row per bash-measured spelling,
+the pattern-argument rows and the pinned divergences (array store, index 0,
+bytes not characters); `safe/fdshell/src/substitute/param_op/case/tests.rs` —
+the flip, the per-byte pattern gate and the scan split, each asserting the
+helper's own answer.
+
 ## A background guard reads the `background` parameter, never a field on the parsed line (task #188)
 
 `run/async_job.rs::spawn` forks the shell and its child re-enters the

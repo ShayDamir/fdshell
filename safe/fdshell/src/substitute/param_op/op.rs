@@ -52,6 +52,37 @@ impl Spelling {
     }
 }
 
+/// One case arm's two facts, measured on bash 5.3.20: which byte flips which
+/// case, and whether the spelling acts on one byte (single) or every byte
+/// (doubled). The optional pattern argument is data on the word, not here. The
+/// arms are written once and the spelling is data on them — the same shape as
+/// [`Spelling`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::substitute) enum CaseKind {
+    /// `^` / `^^` — flip to upper case.
+    Upper(bool),
+    /// `,` / `,,` — flip to lower case.
+    Lower(bool),
+    /// `~` / `~~` — toggle each byte's case.
+    Toggle(bool),
+}
+
+impl CaseKind {
+    /// The operator's byte count: one for the single spellings, two for the
+    /// doubled ones. The arm's [`ParamOp::word_offset`] reads this, never the
+    /// `_ => 2` fallback.
+    pub(in crate::substitute) fn word_offset(self) -> usize {
+        usize::from(self.double()) + 1
+    }
+
+    /// Whether the spelling is the doubled form, which acts on every byte.
+    pub(in crate::substitute) fn double(self) -> bool {
+        match self {
+            Self::Upper(d) | Self::Lower(d) | Self::Toggle(d) => d,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::substitute) enum ParamOp {
     /// `:-` / `-` — the word when the parameter has nothing for this arm.
@@ -73,6 +104,10 @@ pub(in crate::substitute) enum ParamOp {
     /// `:` + non-arm byte — the substring marker (task #175): everything behind
     /// the single marker byte is `offset[:length]`, each side arithmetic.
     Substring,
+    /// `^` `^^` `,` `,,` `~` `~~` — the case-modification family (bash 4.0):
+    /// flip the value's bytes' ASCII case, single spelling one byte, doubled
+    /// every byte, with the optional bash 5.2 pattern argument on the word.
+    Case(CaseKind),
 }
 
 impl ParamOp {
@@ -85,6 +120,8 @@ impl ParamOp {
             Self::ShortestPrefix | Self::ShortestSuffix => 1,
             // The marker is one byte; everything behind it is the body (task #175).
             Self::Substring => 1,
+            // The case arm's width is its spelling's, read from the kind.
+            Self::Case(kind) => kind.word_offset(),
             _ => 2,
         }
     }
