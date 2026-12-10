@@ -930,15 +930,19 @@ fn a_rejected_export_name_prints_bashs_line_and_moves_the_status() {
 /// The **declaration** form of `export` expands the value the way a plain
 /// assignment does (task #667): `export x="$(echo OUT)"` stores `OUT`, quoted and
 /// unquoted alike, and so does every other substitution arm — parameter
-/// expansion, an unset name, the tilde (per the value's own mask), a quoted value
-/// kept whole, and a quoted escape pair keeping its backslash (task #217). The
-/// **name** stays as written: `export x-y=$(echo OUT)` prints bash's line naming
-/// the *expanded* word and answers 1 (measured bash 5.3.20, 2026-12-09), while
-/// `export "$n"` still names `$n` (#166's record, pinned above). The expanded
-/// value reaches a child, the expansion runs inside a function, and `explain`
-/// reports the value's own source — "from command output", exactly the trace a
-/// plain assignment gives it. The rc rows are the pin `tests/cmd_subst.rs` keeps:
-/// `export x=$(false); echo rc=$?` stays 0 because the builtin's status wins.
+/// expansion, an unset name, the tilde (per the value's own mask), arithmetic
+/// `$(( … ))` in bare and quoted form, command substitution in both spellings
+/// (`$( … )` and backticks), a quoted value kept whole, and a quoted escape pair
+/// keeping its backslash (task #217). The value is stored whole — no field
+/// splitting, no pathname expansion: files in the cwd leave `export E=*` a
+/// literal `*`, as bash does (task #214). The **name** stays as written:
+/// `export x-y=$(echo OUT)` prints bash's line naming the *expanded* word and
+/// answers 1 (measured bash 5.3.20, 2026-12-09), while `export "$n"` still names
+/// `$n` (#166's record, pinned above). The expanded value reaches a child, the
+/// expansion runs inside a function, and `explain` reports the value's own source
+/// — "from command output", exactly the trace a plain assignment gives it. The rc
+/// rows are the pin `tests/cmd_subst.rs` keeps: `export x=$(false); echo rc=$?`
+/// stays 0 because the builtin's status wins.
 #[test]
 fn an_export_declaration_expands_its_value_like_an_assignment() {
     let dir = scratch("decl");
@@ -949,6 +953,9 @@ fn an_export_declaration_expands_its_value_like_an_assignment() {
         ("v=hi; export x=$v; echo \"[$x]\"", "[hi]\n"),
         ("export x=\"a b\"; echo \"[$x]\"", "[a b]\n"),
         ("export x=$(echo a b); echo \"[$x]\"", "[a b]\n"),
+        ("export E=$((1+2)); echo \"[$E]\"", "[3]\n"),
+        ("export \"E=$((1+2))\"; echo \"[$E]\"", "[3]\n"),
+        ("export E=`echo 7`; echo \"[$E]\"", "[7]\n"),
         ("export x=\"a\\bc\"; echo \"[$x]\"", "[a\\bc]\n"),
         ("export x=$UNSETV; echo \"[$x]\"", "[]\n"),
         (
@@ -964,6 +971,18 @@ fn an_export_declaration_expands_its_value_like_an_assignment() {
         );
         assert_eq!(err, "", "{script:?}: bash is silent");
     }
+
+    // No globbing: files in the cwd make an expanded `*` observable, and bash
+    // does not glob an `export` operand either (measured, bash 5.3.20).
+    std::fs::write(dir.join("a"), b"").unwrap();
+    std::fs::write(dir.join("b"), b"").unwrap();
+    let (out, err, code) = run(&dir, &[], "export E=*; echo \"[$E]\"");
+    assert_eq!(
+        (out.as_str(), code),
+        ("[*]\n", 0),
+        "a globbing surface would expand: stderr={err:?}"
+    );
+    assert_eq!(err, "", "bash is silent");
 
     // The value the child receives is the substitution's output, not the call.
     let (out, err, code) = run(&dir, &[], "export x=$(echo OUT); env_print");
