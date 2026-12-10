@@ -55,6 +55,7 @@ pub(crate) fn build() -> ShellState {
         child_stime: 0,
         env_filter: EnvFilter::new(),
         shell_sock: None,
+        strict_dirfd: None,
         environ: seeds::seeded_environ(sys::env::environ_snapshot()),
         nesting: 0,
         loop_depth: 0,

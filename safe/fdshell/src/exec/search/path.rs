@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C strict -- -E 'test(/^exec::search::/) | binary(strict)'
+
 //! The PATH search: the pathname a bare `bin` resolves to.
 
 use error_stack::{Report, bail};
@@ -28,7 +30,7 @@ pub(super) fn entry(dir: ShortCStr, strict: bool) -> Option<ShortCStr> {
 }
 
 /// The openable pathname built from one PATH entry, opened against the
-/// strict `%CWD` base when `strict` (non-strict: the process CWD).
+/// strict resolution base when `strict` (non-strict: the process CWD).
 fn search_entry(
     dir: &ShortCStr,
     bin: &ShortCStr,

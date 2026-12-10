@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C readme_example -- -E 'test(/^child::resolve::/) | binary(readme_example)'
+
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
@@ -19,7 +21,7 @@ pub(super) fn handle_resolve(ctx: &Ctx) -> Result<i32, Report<builtins::error::B
         &name_short,
         &ctx.state.hash_table,
         ctx.state.strict(),
-        ctx.state.cwd_fd(),
+        ctx.state.strict_base_fd(),
     )
     .change_context(builtins::error::BuiltinError::InvalidArgument("path"))?;
     sock.send_fd(&fd, c"resolve")

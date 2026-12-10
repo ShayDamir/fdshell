@@ -31,7 +31,8 @@ use crate::state::ShellState;
 /// `[word]` without touching the filesystem; a pattern with no matches yields
 /// `[]`. `dotglob` is read from `cell` (block-scoped borrow) and threaded
 /// into the walk, which roots a relative pattern at `base` (the strict-mode
-/// pinned `%CWD` fd) or at the process CWD when `base` is `None`.
+/// resolution base — the user's pin or the pinned `%CWD` fd) or at the process
+/// CWD when `base` is `None`.
 pub(crate) fn matches(
     word: &ShortCStr,
     mask: &[MaskBit],

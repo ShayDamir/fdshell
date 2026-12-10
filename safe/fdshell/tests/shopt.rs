@@ -308,3 +308,74 @@ fn dollar_dash_expands_active_option_flags() {
     assert_eq!(code, 0);
     assert_eq!(out, "[]\n");
 }
+
+// The `--dirfd` pin of the strict resolution base (task #229): the usage rows.
+// A missing value and a value without `%` are the same actionable error; an
+// unset name is the fd table's own message. Each is rc 1, and the pin is
+// extracted and resolved before any option bit is applied, so a bad `--dirfd`
+// leaves the state untouched.
+#[test]
+fn shopt_dirfd_usage_rows() {
+    let (_out, err, code) = run("shopt -s strict --dirfd");
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("--dirfd needs an fd variable"),
+        "stderr={err:?}"
+    );
+    let (_out, err, code) = run("shopt -s strict --dirfd plain");
+    assert_eq!(code, 1);
+    assert!(
+        err.contains("--dirfd needs an fd variable"),
+        "stderr={err:?}"
+    );
+    let (_out, err, code) = run("shopt -s strict --dirfd %nosuchvar");
+    assert_eq!(code, 1);
+    assert!(err.contains("fd variable not set"), "stderr={err:?}");
+}
+
+// The pin is orthogonal to the option words: `--dirfd %CWD` rides along a
+// query and a toggle with their today's semantics, and a bare `shopt --dirfd
+// %CWD` pins without listing the options. The glued `--dirfd=%CWD` spelling
+// parses too (the behavioural pin that it pins is
+// `tests/strict.rs::shopt_strict_dirfd_glued_form_pins`).
+#[test]
+fn shopt_dirfd_is_orthogonal_to_the_option_words() {
+    // `-q` keeps its exit-code semantics with the pin present.
+    let (_out, _err, code) = run("shopt -q strict --dirfd %CWD");
+    assert_eq!(code, 1, "strict is off by default");
+    let (_out, err, code) = run("shopt -s strict --dirfd %CWD; shopt -q strict");
+    assert_eq!(code, 0, "stderr={err:?}");
+    let (_out, err, code) = run("shopt -s strict --dirfd=%CWD; shopt -q strict");
+    assert_eq!(code, 0, "stderr={err:?}");
+    // A bare `shopt` still lists; `shopt --dirfd %CWD` does not.
+    let (out, _err, code) = run("shopt");
+    assert_eq!(code, 0);
+    assert!(out.contains("strict off"), "stdout={out:?}");
+    let (out, err, code) = run("shopt --dirfd %CWD");
+    assert_eq!(code, 0, "a bare pin is accepted, stderr={err:?}");
+    assert!(out.is_empty(), "stdout={out:?}");
+}
+
+// The pin is applied and survives the commands that must not touch it (task
+// #229): `shopt -s strict --dirfd %base` pins the resolution base — a relative
+// redirect lands in the pinned directory after `cd` — and a `-q` query naming
+// strict does not reset it (the reset rule fires only on a strict-enable
+// without `--dirfd`, pinned in `tests/strict.rs`).
+#[test]
+fn shopt_strict_dirfd_pins_and_a_query_does_not_reset() {
+    let dir = scratch("pin");
+    let ind = dir.join("in");
+    std::fs::create_dir(&ind).unwrap();
+    let in_str = ind.to_str().unwrap();
+    let dir_str = dir.to_str().unwrap();
+    let (_out, err, code) = run(&format!(
+        "builtin openat2 --dirfd %CWD {in_str} --flags O_DIRECTORY %>%base; \
+         shopt -s strict --dirfd %base; shopt -q strict; cd {dir_str}; builtin echo hi > f"
+    ));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        std::fs::read_to_string(ind.join("f")).unwrap(),
+        "hi\n",
+        "the redirect must land in the pinned directory"
+    );
+}

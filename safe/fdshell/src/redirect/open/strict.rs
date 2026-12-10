@@ -1,9 +1,11 @@
 //! The strict-mode arms of redirect opening (README "Strict mode").
 //!
 //! Strict mode gives redirects the same capability model as the `*at`
-//! builtins: every target is opened through the shell's pinned `%CWD` fd and
-//! an absolute target (filesystem-root resolution) is banned. Non-strict
-//! redirect opening (redirect/open.rs) is byte-for-byte unchanged.
+//! builtins: every target is opened through the strict resolution base —
+//! the user's pin (`shopt -s strict --dirfd %X`) or, with no pin, the
+//! shell's pinned `%CWD` fd — and an absolute target (filesystem-root
+//! resolution) is banned. Non-strict redirect opening (redirect/open.rs) is
+//! byte-for-byte unchanged.
 
 // mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
 
@@ -21,9 +23,11 @@ use sys::fork_cell::ForkCell;
 
 use crate::state::ShellState;
 
-/// The pinned `%CWD` dirfd clone strict mode opens every target through;
-/// `None` for non-strict (the process-CWD `open()` calls, unchanged) and for
-/// the defensive case of an unseeded `%CWD` (startup is the only producer).
+/// The strict resolution base dirfd clone every target opens through: the
+/// user's pin (`shopt -s strict --dirfd %X`, frozen — `cd` cannot move it) or,
+/// with no pin, the pinned `%CWD` fd (which follows `cd`); `None` for
+/// non-strict (the process-CWD `open()` calls, unchanged) and for the
+/// defensive case of an unseeded `%CWD` (startup is the only producer).
 pub(super) fn strict_base(
     cell: &ForkCell<ShellState>,
     strict: bool,
@@ -33,13 +37,13 @@ pub(super) fn strict_base(
     }
     let state = cell.borrow().change_context(OpenRedirectError::Never)?;
     state
-        .cwd_fd()
+        .strict_base_fd()
         .map(|fd| fd.try_clone().change_context(OpenRedirectError::Open))
         .transpose()
 }
 
 /// One path redirect target under strict: expand and glob it rooted at the
-/// pinned `%CWD` fd `base` (the absolute ban runs on every **expanded**
+/// strict base `base` (the absolute ban runs on every **expanded**
 /// field), open it through `base`, clone it above every redirect target of the
 /// command (a `dup2` of another redirect must never clobber the open fd and
 /// then have this descriptor's drop close the target).

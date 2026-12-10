@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C strict -- -E 'test(/^glob::/) | binary(strict)'
+
 //! Component walk for one pattern word (explicit work stack, no recursion).
 
 mod descend;
@@ -18,8 +20,9 @@ use crate::mask::MaskBit;
 /// silently (bash behavior: no error, no stderr). `dotglob` lets unquoted
 /// pattern bytes match a name's leading `.`; `.`/`..` are never listed, for
 /// any pattern (bash: even `dotglob; echo .*` lists only real dotfiles).
-/// A relative pattern is rooted at `base` — the strict mode's pinned `%CWD`
-/// fd — or at the process CWD when `base` is `None`.
+/// A relative pattern is rooted at `base` — the strict mode's resolution base
+/// (the user's pin or the pinned `%CWD` fd) — or at the process CWD when
+/// `base` is `None`.
 pub(super) fn walk(
     word: &ShortCStr,
     mask: &[MaskBit],

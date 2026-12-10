@@ -69,6 +69,13 @@ pub struct ShellState {
     pub(crate) child_stime: u64,
     pub(crate) env_filter: EnvFilter,
     pub(crate) shell_sock: Option<LocalFd>,
+    /// The strict resolution base **pin**: `shopt -s strict --dirfd %X` stores
+    /// a frozen clone of `%X`'s directory fd here, so relative redirect
+    /// targets and PATH-relative programs resolve against a directory `cd`
+    /// cannot move ([`ShellState::strict_base_fd`]). `None` = the default: the
+    /// base is the pinned `%CWD` fd, which follows `cd`. A strict-enable
+    /// without `--dirfd` resets the field to `None` (the reset rule).
+    pub(crate) strict_dirfd: Option<LocalFd>,
     pub(crate) environ: Vec<(ShortCStr, ShortCStr)>,
     pub(crate) nesting: u32,
     /// Number of `for`/`while`/`until` loops enclosing the command being executed

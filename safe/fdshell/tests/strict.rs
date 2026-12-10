@@ -50,6 +50,19 @@ fn program(dir: &std::path::Path, name: &str, helper: &str) {
     std::fs::set_permissions(&dst, PermissionsExt::from_mode(0o755)).unwrap();
 }
 
+/// A scratch layout for the pin tests (task #229): the shell runs in `wd/`,
+/// and `in/` is the directory a pin names. `cd ..` from `wd` lands in the
+/// scratch root, so every file the test creates stays inside the guard, and
+/// neither `%CWD` nor the process CWD is ever at `in`. The scripts bind the
+/// pin's directory fd the way `tests/prompt_decorator_pty.rs` does:
+/// `builtin openat2 --dirfd %CWD ../in --flags O_DIRECTORY %>%base`.
+fn pin_scratch() -> Scratch {
+    let dir = Scratch::new();
+    std::fs::create_dir(dir.join("wd")).unwrap();
+    std::fs::create_dir(dir.join("in")).unwrap();
+    dir
+}
+
 fn run(dir: &std::path::Path, script: &str) -> Output {
     Command::new(BIN)
         .current_dir(dir)
@@ -562,4 +575,130 @@ fn non_strict_absolute_routes_unchanged() {
     assert_eq!(code(&out), 42, "stderr={}", stderr(&out));
     let out = run_path(&dir, "/bin", &abs);
     assert_eq!(code(&out), 42, "stderr={}", stderr(&out));
+}
+
+/// The pin is frozen: `shopt -s strict --dirfd %base` pins the resolution base
+/// to the directory `%base` names, and `cd` cannot move it. After `cd ..` the
+/// relative target still lands in the pinned directory, while neither AT_FDCWD
+/// nor `%CWD` (both moved by the `cd`) would (LESSONS: a capability base that
+/// tracks the process CWD must be pinned by a test that diverges them).
+#[test]
+fn strict_base_pin_is_independent_of_cd() {
+    let dir = pin_scratch();
+    let wd = dir.join("wd");
+    let out = run_path(
+        &wd,
+        ".",
+        "builtin openat2 --dirfd %CWD ../in --flags O_DIRECTORY %>%base; \
+         shopt -s strict --dirfd %base; cd ..; builtin echo hi > f",
+    );
+    assert!(out.status.success(), "stderr={}", stderr(&out));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("in").join("f")).unwrap(),
+        "hi\n",
+        "the pinned directory must receive the target"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("f")).unwrap(),
+        "hello\n",
+        "the scratch root must not get the file"
+    );
+    assert!(
+        !wd.join("f").exists(),
+        "the launch directory must not get the file"
+    );
+}
+
+/// The pin directs the PATH search: the pinned copy runs (42) after `cd ..`,
+/// while the decoys at the `cd` destination and the launch directory are
+/// readable but not executable — a search on `%CWD`, AT_FDCWD or the launch
+/// directory would find one and fail to exec it, so only 42 proves the pin.
+#[test]
+fn strict_base_pin_directs_the_program_search() {
+    let dir = pin_scratch();
+    let wd = dir.join("wd");
+    program(&dir.join("in"), "probe", EXEC_OK);
+    for decoy in [dir.join("probe"), wd.join("probe")] {
+        std::fs::write(&decoy, b"decoy").unwrap();
+        std::fs::set_permissions(&decoy, PermissionsExt::from_mode(0o644)).unwrap();
+    }
+    let out = run_path(
+        &wd,
+        ".",
+        "builtin openat2 --dirfd %CWD ../in --flags O_DIRECTORY %>%base; \
+         shopt -s strict --dirfd %base; cd ..; probe",
+    );
+    assert_eq!(code(&out), 42, "stderr={}", stderr(&out));
+}
+
+/// `hash` re-resolves the name through the same base: the first run hashes a
+/// relative pin and `type` prints it, and after `cd ..` the re-run still opens
+/// the pin through the frozen base (42) — a base that followed `cd` would find
+/// nothing at the `cd` destination and answer 127.
+#[test]
+fn strict_base_pin_survives_a_hash_pin() {
+    let dir = pin_scratch();
+    let wd = dir.join("wd");
+    program(&dir.join("in"), "fdprobe", EXEC_OK);
+    let out = run_path(
+        &wd,
+        ".",
+        "builtin openat2 --dirfd %CWD ../in --flags O_DIRECTORY %>%base; \
+         shopt -s strict --dirfd %base; fdprobe; type fdprobe; cd ..; fdprobe",
+    );
+    assert_eq!(code(&out), 42, "stderr={}", stderr(&out));
+    assert!(
+        stdout(&out).contains("fdprobe is fdprobe"),
+        "the hash pin must be relative, stdout={:?}",
+        stdout(&out)
+    );
+}
+
+/// The reset rule: `shopt -s strict` without `--dirfd` resets the base to
+/// `%CWD` — the pin does not survive a strict re-enable. After the reset the
+/// relative target lands in `%CWD`'s directory (the `cd ..` destination), not
+/// in the pinned one.
+#[test]
+fn shopt_strict_without_dirfd_resets_the_base() {
+    let dir = pin_scratch();
+    let wd = dir.join("wd");
+    let out = run_path(
+        &wd,
+        ".",
+        "builtin openat2 --dirfd %CWD ../in --flags O_DIRECTORY %>%base; \
+         shopt -s strict --dirfd %base; cd ..; shopt -s strict; builtin echo hi > f",
+    );
+    assert!(out.status.success(), "stderr={}", stderr(&out));
+    assert!(
+        !dir.join("in").join("f").exists(),
+        "the pin must be reset — the target must not land in it"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("f")).unwrap(),
+        "hi\n",
+        "the reset base is %CWD's directory"
+    );
+}
+
+/// The glued `--dirfd=%base` spelling pins exactly like the spaced one.
+#[test]
+fn shopt_strict_dirfd_glued_form_pins() {
+    let dir = pin_scratch();
+    let wd = dir.join("wd");
+    let out = run_path(
+        &wd,
+        ".",
+        "builtin openat2 --dirfd %CWD ../in --flags O_DIRECTORY %>%base; \
+         shopt -s strict --dirfd=%base; cd ..; builtin echo hi > f",
+    );
+    assert!(out.status.success(), "stderr={}", stderr(&out));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("in").join("f")).unwrap(),
+        "hi\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("f")).unwrap(),
+        "hello\n",
+        "the scratch root must not get the file"
+    );
 }

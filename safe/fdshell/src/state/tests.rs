@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used)]
-use alloc::vec;
+use alloc::{format, vec};
 
 use sys::Origin;
 use sys::fork_cell::ForkCell;
@@ -542,4 +542,49 @@ fn recorded(cell: &ForkCell<ShellState>) -> Option<i32> {
         .last_substitution
         .as_ref()
         .map(|s| s.exit_code())
+}
+
+/// A pid + counter temp dir, removed on drop (the LESSONS scratch shape: pids
+/// are recycled, so a dir that outlives its process is a later run's inherited
+/// dir).
+struct TempDir(std::path::PathBuf);
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+fn temp_dir() -> (std::path::PathBuf, TempDir) {
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("fdshell-state-{}-{}", std::process::id(), c));
+    std::fs::create_dir_all(&dir).unwrap();
+    (dir.clone(), TempDir(dir))
+}
+
+fn open_dir(path: &std::path::Path) -> sys::LocalFd {
+    let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+    sys::openat2::open(c.as_c_str(), sys::fcntl::O_DIRECTORY).unwrap()
+}
+
+/// The strict resolution base answers the pin when set and `%CWD` when not
+/// (task #229): the pin is a frozen clone that `cd` cannot move, and with no
+/// pin the base is the `%CWD` fd `cd` re-binds. With neither, no base (the
+/// defensive case callers fall back from).
+#[test]
+fn the_strict_base_answers_the_pin_then_the_cwd() {
+    let mut state = ShellState::new();
+    assert!(state.strict_base_fd().is_none());
+    let (cwd_dir, _cwd_guard) = temp_dir();
+    let (pin_dir, _pin_guard) = temp_dir();
+    state.insert_cwd(open_dir(&cwd_dir));
+    let cwd = state.cwd_fd().unwrap().as_raw();
+    assert_eq!(state.strict_base_fd().unwrap().as_raw(), cwd);
+    state.strict_dirfd = Some(open_dir(&pin_dir));
+    assert_eq!(
+        state.strict_base_fd().unwrap().as_raw(),
+        state.strict_dirfd.as_ref().unwrap().as_raw()
+    );
+    assert_ne!(state.strict_base_fd().unwrap().as_raw(), cwd);
 }

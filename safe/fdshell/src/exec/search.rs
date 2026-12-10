@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C strict -- -E 'test(/^exec::search::/) | binary(strict)'
+
 mod path;
 
 use error_stack::{Report, ResultExt, bail};
@@ -27,8 +29,10 @@ pub(super) fn open_checked(
     .change_context_lazy(|| ChildProcessError::NotFound(pathname.clone()))
 }
 
-/// The PATH-search base: the shell's pinned `%CWD` fd under strict (capability
-/// base, follows `cd`), the process CWD otherwise (non-strict is unchanged).
+/// The PATH-search base: the strict resolution base under strict — the
+/// caller's pin (`shopt -s strict --dirfd %X`) or the shell's pinned `%CWD`
+/// fd (capability base, follows `cd`) — the process CWD otherwise
+/// (non-strict is unchanged).
 fn base(strict: bool, cwd: Option<&LocalFd>) -> AtFd<'_> {
     if strict && let Some(fd) = cwd {
         return AtFd::from(fd);

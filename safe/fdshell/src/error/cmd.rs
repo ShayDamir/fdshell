@@ -89,6 +89,8 @@ pub enum CmdError {
     AliasNotFound { name: sys::ShortCStr },
     /// fd variable not set
     FdNotSet,
+    /// shopt: --dirfd needs an fd variable: --dirfd %name
+    ShoptDirfd,
     /// fd operation failed
     Fd,
     /// {name} is not an array

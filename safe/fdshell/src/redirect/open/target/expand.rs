@@ -28,8 +28,9 @@ use super::{ban_absolute, one_name};
 /// file-name data, so `> a%log$(echo x)` writes the literal `a%logx` as bash
 /// does. The two deltas from an argument word's pipeline, and the reason the
 /// target calls [`word_fields`] instead of `substitute_args`: the glob is
-/// rooted at the strict `%CWD` fd (`glob::matches(…, base)`, the base
-/// `target.rs` is handed) and not at the process CWD, and a pattern with
+/// rooted at the strict resolution base (`glob::matches(…, base)`, the base
+/// `target.rs` is handed — the user's pin or the pinned `%CWD` fd) and not at
+/// the process CWD, and a pattern with
 /// **no** match keeps its literal word — `nullglob` and `failglob` do not
 /// apply to a redirect target (task #369 owns that decision, measured against
 /// bash). So `> $(true)` yields 0 names and `n="a b"; > $n` yields 2, both

@@ -25,8 +25,13 @@ pub(super) fn run_external(
         .change_context(ChildProcessError::BorrowFailed)?;
     let name_exported = cmd.name.export();
     let name_cstr = name_exported.as_ref();
-    let fd = exec::resolve_path(&cmd.name, &state.hash_table, state.strict(), state.cwd_fd())
-        .change_context(ChildProcessError::ResolveFailed(cmd.name.clone()))?;
+    let fd = exec::resolve_path(
+        &cmd.name,
+        &state.hash_table,
+        state.strict(),
+        state.strict_base_fd(),
+    )
+    .change_context(ChildProcessError::ResolveFailed(cmd.name.clone()))?;
     let mut full_argv: Vec<&CStr> = alloc::vec![name_cstr];
     for r in refs {
         full_argv.push(*r);
