@@ -32,18 +32,7 @@
 # the load-sensitivity premise no longer holds and the fold retires the site.
 # The pins that keep the folded decisions' answers green are named in the
 # sources and in git.
-
-
-[[allow]]
-file = "safe/fdshell/src/substitute/brace.rs"
-line = 35
-column = 49
-mutant = "replace + with * in handle_brace"
-reason = "Equivalent by construction (task #174, CATCHING_MUTANTS rule 1): the mutant passes `start` where the real code passes `start + 1`, and that index only decides the `s >= body_start` region containment in `scan/span.rs::Quoter::quoted`. A flip needs a `QuotedStart` bit at the one index between the two values — the byte the gate dispatches on — and a dispatched trigger byte is unquoted by definition (`surface.rs`), so no such bit can exist. Applied as source, the file's full map set (439 tests) measured green on a quiet tree."
-
-[[allow]]
-file = "safe/fdshell/src/substitute/brace.rs"
-line = 37
-column = 64
-mutant = "replace + with * in handle_brace"
-reason = "Same construction as the entry above (task #174): the shifted `start + 1` feeds `read_until_close` → the scanner's `body_start`, observable only through the region-containment comparison, which the unquoted-trigger-byte gate keeps unfliipable. Applied as source, the file's full map set (439 tests) measured green on a quiet tree."
+# Task #698 retired the last two (the two `start + 1` sites in
+# substitute/brace.rs::handle_brace): the body start is now read once through
+# `peek.consumed()` into a local (CATCHING_MUTANTS rules 22/24/27), so no `+`
+# operator is left at either site. The rule sentence lives at the site.

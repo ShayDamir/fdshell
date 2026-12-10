@@ -31,10 +31,15 @@ pub(crate) fn handle_brace(
     spans: &[usize],
 ) -> Result<(), Report<ResolveError>> {
     peek.next();
+    // `peek` sits on the `{` at `start`, so the count *is* the body start —
+    // the index just past the `{` that both arms slice from. A method call
+    // carries no operator (CATCHING_MUTANTS rules 22/24), and one read feeds
+    // both arms (rule 27).
+    let body_start = peek.consumed();
     if peek.peek().copied() == Some(b'#') {
-        return length::length(peek, mask, start + 1, cell, out);
+        return length::length(peek, mask, body_start, cell, out);
     }
-    let (content, closed) = read_until_close(peek, mask, start + 1)?;
+    let (content, closed) = read_until_close(peek, mask, body_start)?;
     if !closed {
         out.push(c"${");
         out.push(&content);
