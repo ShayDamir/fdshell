@@ -614,7 +614,11 @@ fn word0_ifs_splitting_applies() {
 
 /// `$name` and `$(( … ))` are expansion triggers in word 0 as well: an unset
 /// variable yields the empty name (so the next field is consumed), `$((1+1))`
-/// looks up the command `2`. bash reports the same names, rc 127 there.
+/// looks up the command `2`. bash reports the same names, rc 127 there. The
+/// glued and quoted spellings are task #213's word-0 surface: the literal bytes
+/// of `x$((1+1))` concatenate with the expansion (the name `x2`), and `"` never
+/// suppresses an expansion (`"$((1+1))"` is the name `2`). Every row is
+/// `bash -c` 5.3.20, measured 2026-12-10.
 #[test]
 fn word0_parameter_and_arithmetic_expansion() {
     let (out, err, rc) = run("cmd=echo; $cmd hi");
@@ -622,6 +626,12 @@ fn word0_parameter_and_arithmetic_expansion() {
     assert_eq!(out, "hi\n");
     let (_out, err, rc) = run("$((1+1))");
     assert_ne!(rc, 0, "the command name is the arithmetic value");
+    assert!(err.contains("\"2\""), "{err}");
+    let (_out, err, rc) = run("x$((1+1))");
+    assert_ne!(rc, 0, "the arith value joins the literal bytes of the name");
+    assert!(err.contains("\"x2\""), "{err}");
+    let (_out, err, rc) = run(r#""$((1+1))""#);
+    assert_ne!(rc, 0, "quoting does not suppress the expansion");
     assert!(err.contains("\"2\""), "{err}");
     let (_out, err, rc) = run("$missingvar $((0+1))");
     assert_ne!(
@@ -842,13 +852,20 @@ fn word0_builtin_and_command_prefixes_see_the_expansion() {
 }
 
 /// Function lookup runs on the expanded word 0: the expanded name finds the
-/// function and its body runs (bash parity).
+/// function and its body runs (bash parity). The arithmetic row is task #213 —
+/// an arith value is a valid definer (`2()` defines the function `2`) and the
+/// lookup finds it on the **expanded** word 0. Every row is `bash -c` 5.3.20,
+/// measured 2026-12-10.
 #[test]
 fn word0_function_lookup_uses_the_expanded_name() {
     let (out, err, rc) = run("foo(){ builtin echo IN-FOO; }; $(echo foo) x");
     assert_eq!(rc, 0, "stderr={err}");
     assert_eq!(err, "", "stderr={err}");
     assert_eq!(out, "IN-FOO\n");
+    let (out, err, rc) = run("2(){ builtin echo IN-2; }; $((1+1))");
+    assert_eq!(rc, 0, "the expanded arith name must find its function");
+    assert_eq!(err, "", "stderr={err}");
+    assert_eq!(out, "IN-2\n");
 }
 
 /// The in-process builtins are dispatched on the expanded name: `cd` moves the

@@ -2446,7 +2446,10 @@ fn clean(dir: &str) {
 
 /// The expansions bash runs in a redirection word, each producing exactly one
 /// name. `> $(echo f)` is the report's headline: bash writes `f`, and fdshell
-/// used to create a file named `$(echo f)`.
+/// used to create a file named `$(echo f)`. The arithmetic rows (task #213) are
+/// the target's arith surface: `> $((1+1))` and the glued `>$((1+1))` both
+/// write `2`, and an attached `$(( … ))` in a longer name writes the expanded
+/// name (`>f$((1))` → `f1`). Every row is `bash -c` 5.3.20, measured 2026-12-10.
 #[test]
 fn substituted_target_creates_the_expanded_name() {
     let dir = seeded("sub_target");
@@ -2468,6 +2471,7 @@ fn substituted_target_creates_the_expanded_name() {
         ("echo hi > pre$(echo mid)post", "premidpost", ""),
         ("echo hi > $(echo a)$(echo b)", "ab", ""),
         ("echo hi > $((1+1))", "2", ""),
+        ("echo hi >$((1+1))", "2", ""),
         ("echo hi >f$((1))", "f1", ""),
         ("echo hi > a\\*b$(true)", "a*b", ""),
         ("echo hi >\\|$(echo f)", "|f", ""),
@@ -2486,7 +2490,10 @@ fn substituted_target_creates_the_expanded_name() {
 /// The two quoted-target rules bash draws between the quote kinds: double
 /// quotes do **not** suppress `$( … )` (`> "$(echo f)"` writes `f`), single
 /// quotes do (`> '$(echo f)'` writes `$(echo f)`), and a quoted pattern byte
-/// never globs (`> "$p"` with `p='a*'` writes the file `a*`).
+/// never globs (`> "$p"` with `p='a*'` writes the file `a*`). The same rule
+/// governs `$(( … ))` (task #213): `> "$((1+1))"` writes `2` — quoting never
+/// suppresses an arithmetic expansion — while `> '$((1+1))'` writes the literal
+/// text. Every row is `bash -c` 5.3.20, measured 2026-12-10.
 #[test]
 fn quoted_target_rules_follow_the_quote_kind() {
     let dir = seeded("sub_quoted");
@@ -2494,6 +2501,8 @@ fn quoted_target_rules_follow_the_quote_kind() {
     for (script, want) in [
         ("echo hi > \"$(echo f)\"", "f"),
         ("echo hi > '$(echo f)'", "$(echo f)"),
+        ("echo hi > \"$((1+1))\"", "2"),
+        ("echo hi > '$((1+1))'", "$((1+1))"),
         ("echo hi > \"$(echo a; echo b)\"", "a\nb"),
         ("p='a*'; echo hi > \"$p\"", "a*"),
         ("echo hi > '~'", "~"),
