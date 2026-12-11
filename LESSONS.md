@@ -14790,3 +14790,31 @@ Pins:
 `tests/unset_expand.rs::special_parameter_lengths_answer_the_parameter`,
 `tests/positional.rs::braced_positional_nounset_bails_and_specials_stay_bound`,
 `tests/random.rs::the_length_arm_answers_the_stored_value`.
+
+## A close hidden in a `Drop` is invisible to the cleanup module's audit — close by number and `forget` the stale owner
+
+Task #270's audit filed the stage's own capture pair's parent end as a leak:
+`close_inherited` skipped the whole own pair (the `j == i` guard), so the
+parent end "leaked for the whole stage". Measured, the steady state was
+already clean — `run_child`'s extraction `take()`d the pair out of
+`capture_pairs`, and the dropped `_` (parent end) ran `LocalFd::drop`: a
+close no audit of `safe/fdshell/src/pipeline/child/close_inherited.rs` could
+see, because the module's contract says its values are "never dropped" and
+the close happens in a `Drop` outside it. The fix makes the close explicit —
+the parent end closes by number for every stage, the own child end stays for
+`child_main` — and the extraction `mem::forget`s the already-closed parent
+end, so its drop cannot close a number the redirect setup reused
+(`safe/fdshell/src/redirect/open.rs` opens at the lowest free fd then re-homes
+above `MIN_SHELL_FD`; `safe/fdshell/src/redirect/resolve/fd_path.rs` opens at
+the lowest free — the freed parent-end number can be reused before the
+extraction's drop fires). Rule: an fd close that must survive an audit
+belongs in the cleanup module's numeric-close list; a value representing an
+already-closed number is `mem::forget`-ed at the site that takes it out.
+
+Pin: `safe/fdshell/tests/pipeline.rs::builtin_stage_does_not_hold_own_capture_parent_end`
+— every stage of a blocked pipeline captures
+(`builtin openat2 --flags O_RDWR lock %>%f; builtin openat2 --flags O_RDWR
+lock %>%g | builtin flock %f %>%m | builtin openat2 --flags O_RDWR lock %>%h`),
+so the guard's every inversion leaks a socket into the blocked stage; the
+end-to-end capture success stays pinned by
+`safe/fdshell/tests/pipeline.rs::builtin_stage_keeps_own_capture_pair`.
