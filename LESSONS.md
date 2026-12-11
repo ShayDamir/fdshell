@@ -370,6 +370,17 @@ contract. The bail's own `>=` is **not** redundant, and is pinned: with `>` a
 ending exactly at `done`, `;`-only tail, leading-`;` run, a call starting on
 the closer) fail under that mutation, measured by hand.
 
+Task #248 measured the same shield on a text walk's end bound:
+`scan/heredoc/line.rs::line_end_after`'s `while i < line.len()` head carried a
+`<`→`<=` family no test can kill — the extra iteration at `i == len` is inert
+(`line.get(len)` is `None`, and `ScanState::advance` returns `len + 1` in every
+state, so the mutant terminates and answers `line.len()` identically). The
+bound is load-bearing here (it ends the walk), so the fix is not a drop: the
+walk ends through the line's own `get` — `while let Some(&b) = line.get(i)`
+leaves no comparison operator at the head (CATCHING_MUTANTS rules 18/22; the
+shape `next_boundary` and `depth_delta` already use) — and the newline `==`
+mutant stays killable on the existing `line_end_after_*` rows.
+
 ## A conjunct mirroring the callee's own gate is measured only from the side where that gate passes
 `parse/time_block.rs::inner_text` decides the timed text with
 `!word_quoted(word, start, end) && keyword_delta(…).is_some_and(|d| d > 0)`.

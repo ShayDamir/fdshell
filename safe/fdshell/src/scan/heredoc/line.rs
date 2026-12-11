@@ -2,6 +2,8 @@
 //! line's `<<` operators (in operator order), so a `;`-terminated operator
 //! line still finds its body on the following lines.
 
+// mutants: -C --lib -- -E 'test(/^scan::/)'
+
 use crate::scan::ScanState;
 
 use super::full::{body_regions_full, contents};
@@ -19,10 +21,16 @@ use span::stream_start;
 pub(crate) fn line_end_after(line: &[u8], from: usize) -> usize {
     let mut state = ScanState::new();
     let mut i = from;
-    while i < line.len() {
+    // The bound is the line's own `get` (CATCHING_MUTANTS rules 18/22): a
+    // `while i < line.len()` head carries a `<`→`<=` family no test can kill —
+    // the extra iteration at `i == len` is inert (`get` is `None`; `advance`
+    // returns `len + 1` in every state), so the mutant answers `line.len()`
+    // identically. The shape `next_boundary` and `depth_delta` use; the
+    // newline `==` stays killable on the `line_end_after_*` rows.
+    while let Some(&b) = line.get(i) {
         let bare =
             !state.in_quote && !state.in_single && !state.in_backtick && state.paren_depth == 0;
-        if bare && line.get(i) == Some(&b'\n') {
+        if bare && b == b'\n' {
             return i + 1;
         }
         i = state.advance(line, i);
