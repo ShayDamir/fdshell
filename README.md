@@ -1779,6 +1779,25 @@ indirect-plus-`set -u` corners are parity, measured 2026-12-11 against bash
   measured: task #260 owns the target keeping the plain-name lookup and task
   #173 owns `${#!v}`. Pinned in `tests/unset_expand.rs`
   (`empty_indirect_name_with_a_pattern_operator_stays_rc1`).
+- **Accepted divergence, kept as measured** (bash 5.3.20, 2026-12-11): an
+  indirect target whose **value** is not a valid variable name. The `!name`
+  rule is per **arm** — the shared target lookup bails only on an unbound or an
+  empty target (tasks #172, #176, #256) — so every arm that resolves it acts on
+  the value as written, and both faces diverge from bash's `a b: invalid
+  variable name` at rc 1: the read face takes the family's word (`p="a b";
+  printf "[%s]" "${!p:-z}"` prints `[z]` at rc 0), and the **write face**
+  stores a variable literally named after the value — `:=` and its bare
+  spelling `=` write the parameter the reference points at (task #176), so
+  `p="a b"; r=${!p:=q}` prints `[q]` at rc 0, creates `a b`, and `${!p}` reads
+  it back; `p=a-b` and `set -u` behave the same, and no variable named `!p` is
+  ever made. Task #260 owns the target keeping the plain-name lookup, and
+  whether the target's name is validated at all is a behaviour decision of its
+  own. Pinned in `tests/unset_expand.rs`
+  (`indirect_target_that_is_not_a_name_is_empty`,
+  `indirect_target_that_is_not_a_name_with_a_word`,
+  `indirect_target_that_is_not_a_name_on_the_write_face`) and at helper level
+  in `src/substitute/tests.rs`
+  (`colon_assign_writes_a_target_that_is_not_a_name`).
 
 The six **case-modification operators** (`^` `^^` `,` `,,` `~` `~~`, bash 4.0;
 task #703) flip the value's **bytes**' ASCII case — `^`/`^^` upper, `,`/`,,`

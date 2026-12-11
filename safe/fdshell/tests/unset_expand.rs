@@ -542,6 +542,39 @@ fn indirect_target_that_is_not_a_name_with_a_word() {
     }
 }
 
+// Accepted divergence, kept as measured (task #258, bash 5.3.20, 2026-12-11):
+// the **write** face of the non-name indirect target. The shared target lookup
+// bails only on an unbound or an empty target (#172, #256), so `:=` — and its
+// bare spelling `=`, the same arm — write the parameter the reference points at
+// (#176); when that value is not a name, fdshell stores a variable literally
+// named after it and prints `[q]` at rc 0, where bash answers `a b: invalid
+// variable name` / `a-b: invalid variable name` at rc 1. `set -u` is the
+// family's exemption and `p=a-b` the same arm. The last row is the control that
+// makes the rows non-vacuous: an empty expansion asserts nothing, so the `${!p}`
+// read-back is what proves the bogus key really exists in the state (LESSONS:
+// "A mask-alignment test must bind the variable it probes"). The store facts
+// (no `!p` key, `p` keeps its value) are pinned at helper level in
+// `src/substitute/tests.rs`. Task #260 owns the target lookup and may re-decide
+// these rows.
+#[test]
+fn indirect_target_that_is_not_a_name_on_the_write_face() {
+    for (script, want) in [
+        (r#"p="a b"; r=${!p:=q}; printf "[%s]" "$r""#, "[q]"),
+        (r#"p=a-b; r=${!p:=q}; printf "[%s]" "$r""#, "[q]"),
+        (r#"p="a b"; r=${!p=q}; printf "[%s]" "$r""#, "[q]"),
+        (r#"set -u; p="a b"; r=${!p:=q}; printf "[%s]" "$r""#, "[q]"),
+        (
+            r#"p="a b"; r=${!p:=q}; printf "[%s][%s]" "$r" "${!p}""#,
+            "[q][q]",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must assign, stderr={err}");
+        assert_eq!(&out, want, "{script:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+    }
+}
+
 #[test]
 fn degenerate_empty_indirect_name_with_colon_operators() {
     // The scan name is exactly `!`: bash treats it as unset (`:-` takes the

@@ -4357,6 +4357,17 @@ and its `?` arm bails only on an unset name, with bash's `parameter not set`
 as its default message where the colon arm says `parameter null or not set`.
 Verify every one of these against bash before pinning it; the rows live in
 `safe/fdshell/tests/colon.rs`.
+The rule is per **arm**, so a target value that is not a valid name is a
+divergence of every arm that resolves it, and each face needs its own pin and
+its own README bullet (task #258, measured bash 5.3.20, 2026-12-11):
+`indirect_target` (`safe/fdshell/src/substitute/resolve/param_value/lookup.rs`)
+bails only on an unbound or an empty target, so `p="a b"` makes the read face
+take the family's word (`${!p:-z}` → `[z]` rc 0) while the write face of
+`param_op/colon.rs::assign` creates a variable literally named `a b` —
+`r=${!p:=q}` and the bare `r=${!p=q}` both print `[q]` at rc 0, `${!p}` reads
+the bogus key back, and no `!p` key is ever made — where bash reports `a b:
+invalid variable name` at rc 1 on both faces. Recording a divergence on one
+face only leaves the other face undocumented and unpinned.
 
 ## The pattern's quote mask is the word's mask slice
 The tokenizer strips `"` bytes from the word text, so a pattern byte is a

@@ -880,6 +880,50 @@ fn colon_assign_writes_the_indirect_target() {
     assert_eq!(var_of(&cell.borrow().unwrap(), c"y"), b"w");
 }
 
+// The **write** face of the non-name indirect target (task #258, measured bash
+// 5.3.20, 2026-12-11). The shared target lookup answers a value that is not a
+// name — `indirect_target` checks only unbound and empty (#172, #256) — so
+// `colon_target` hands the value back as written and `param_op/colon.rs::assign`
+// stores a variable literally named after it: bash answers `a b: invalid
+// variable name` / `a-b: invalid variable name` at rc 1, fdshell writes `a b` at
+// rc 0. Both spellings of the assignment arm take that path. Task #260 owns the
+// target lookup and may re-decide the row.
+#[test]
+fn colon_assign_writes_a_target_that_is_not_a_name() {
+    let cell = env_cell();
+    bind(&cell, c"p", c"a b");
+    // The lookup itself: a non-name target is accepted, not bailed.
+    {
+        let state = cell.borrow().unwrap();
+        assert_eq!(
+            state
+                .colon_target(&c"!p".into())
+                .unwrap()
+                .as_bytes()
+                .unwrap(),
+            b"a b"
+        );
+    }
+    let m = &[Unquoted; 11];
+    assert_eq!(expand(&cell, c"${!p:=q}", m), b"q");
+    {
+        let state = cell.borrow().unwrap();
+        // The store facts: the bogus key exists, the reference keeps its own
+        // value, and no variable named `!p` is ever made.
+        assert_eq!(var_of(&state, c"a b"), b"q");
+        assert_eq!(var_of(&state, c"p"), b"a b");
+        assert!(state.strings.get(&ShortCStr::from(c"!p")).is_none());
+    }
+    // The bare spelling `=` is the same arm, so it stores the same key. A fresh
+    // cell is required: on the one above the target already holds `q`, so the
+    // arm keeps the value it finds and would pass without writing anything
+    // (LESSONS: "A mask-alignment test must bind the variable it probes").
+    let cell = env_cell();
+    bind(&cell, c"p", c"a b");
+    assert_eq!(expand(&cell, c"${!p=q}", m), b"q");
+    assert_eq!(var_of(&cell.borrow().unwrap(), c"a b"), b"q");
+}
+
 #[test]
 fn colon_arms_stay_nounset_exempt_with_indirect_names() {
     // The target is unset: the family's word supplies the value, so `set -u`
