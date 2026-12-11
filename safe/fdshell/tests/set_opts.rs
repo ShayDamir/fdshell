@@ -338,22 +338,114 @@ fn cluster_error_reports_before_the_builtin_keyword_check() {
     assert!(err.contains("-z"), "stderr={err:?}");
 }
 
-/// Only the first word is a cluster (`set -eu -f` applies `-eu`); multi-word
-/// flag lists are task #249.
+/// Every word of a `set` line is an option word until a signless word or `--`
+/// ends option parsing (bash 5.3.20, measured 2026-12-11: `set -eu -f` applies
+/// all three). fdshell prints `$-` in its own table order.
 #[test]
-fn cluster_only_the_first_word_is_a_flag_list() {
-    let (out, _err, code) = run("set -eu -f; echo $-");
-    assert_eq!(code, 0, "stderr={_err:?}");
-    assert_eq!(out, "eu\n");
+fn multi_word_flag_lists_apply_every_word() {
+    let (out, err, code) = run("set -eu -f; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[euf]\n");
+    // A clearing sign behind a setting one clears only the bytes it names.
+    let (out, err, code) = run("set -eu -f; set -eu +f; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[eu]\n");
 }
 
-/// `set -`/`set +` are not clusters (task #249): they keep falling through.
+/// The words behind the option words are the positional parameters (POSIX 2.15,
+/// bash 5.3.20: `set -eu foo bar` → `$#`=2, `$1`=foo).
 #[test]
-fn lone_sign_still_falls_through_to_external_lookup() {
-    let (out, err, code) = run("set -; echo after");
-    assert!(out.contains("after"), "stdout={out:?}");
-    assert!(err.contains("resolve command path"), "stderr={err:?}");
-    assert_eq!(code, 0, "stdout={out:?}");
+fn operands_after_flags_rebind_the_positional_parameters() {
+    let (out, err, code) = run("set -eu foo bar; builtin echo $# $1");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "2 foo\n");
+    // A sign-shaped word behind an operand is an operand, not a flag.
+    let (out, err, code) = run("set -e foo -x; builtin echo $# $1 $2");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "2 foo -x\n");
+    // `--` ends option parsing and skips its own word.
+    let (out, err, code) = run("set -e -- foo; builtin echo $# $1");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "1 foo\n");
+    // A bare `set --` clears the positionals.
+    let (out, err, code) = run("set -- a; set -e --; builtin echo $#");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "0\n");
+}
+
+/// A signless word is an operand, every word behind it stays one, and the
+/// operands run the same expansion pipeline `set --` has always used.
+#[test]
+fn bare_words_are_operands() {
+    let (out, err, code) = run("set foo bar; builtin echo $# $1");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "2 foo\n");
+    let (out, err, code) = run("X=hello; set -e $X; builtin echo $# $1");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "1 hello\n");
+    let (out, err, code) = run("X='a b'; set -e $X; builtin echo $# $1 $2");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "2 a b\n");
+}
+
+/// `-o` is valid inside a cluster: the byte consumes the word behind it as the
+/// option name (bash 5.3.20: `set -eo pipefail` is rc 0). A sign-shaped or
+/// empty word is not a name — the option list prints and the walk continues.
+#[test]
+fn dash_o_works_inside_a_cluster() {
+    let (out, err, code) = run("set -eo errexit; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[e]\n");
+    let (out, err, code) = run("set -euo nounset; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[eu]\n");
+    // `set -o -e`: the list prints, then `-e` is applied (bash measures the same).
+    let (out, err, code) = run("set -o -e; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.ends_with("[e]\n"), "stdout={out:?}");
+    assert!(out.contains("errexit off"), "stdout={out:?}");
+    // `set -eo` with no name word lists the options, `-e` already applied
+    // (bash 5.3.20 prints `errexit on` there too).
+    let (out, err, code) = run("set -eo; builtin echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.contains("rc=0"), "stdout={out:?}");
+    assert!(out.contains("errexit on"), "stdout={out:?}");
+    // An empty word is not a name either: the list prints and it is an operand.
+    let (out, err, code) = run(r#"set -o ""; builtin echo $# "$1""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.ends_with("1 \n"), "stdout={out:?}");
+}
+
+/// `set -` and `set +` are accepted at rc 0 (they used to fall through to
+/// external lookup). `-` clears xtrace and verbose as bash does (measured
+/// 5.3.20: `set -x; set -` → `[$-]` `[hBc]`); `+` changes nothing.
+#[test]
+fn lone_sign_forms_are_accepted() {
+    let (out, err, code) = run("set -; builtin echo after");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "after\n");
+    assert!(!err.contains("resolve command path"), "stderr={err:?}");
+    let (out, err, code) = run("set +; builtin echo after");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "after\n");
+    assert!(!err.contains("resolve command path"), "stderr={err:?}");
+    let (out, err, code) = run("set -x; set -; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[]\n", "`-` cleared xtrace");
+    let (out, err, code) = run("set -x; set +; builtin echo [$-]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[x]\n", "`+` changed nothing");
+    let (out, err, code) = run("set -v; set -; builtin echo hi");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "hi\n");
+    assert!(
+        !err.contains("builtin echo hi"),
+        "`-` cleared verbosity too: stderr={err:?}"
+    );
+    // `-` ends option parsing: the words behind it are operands.
+    let (out, err, code) = run("set - -e foo; builtin echo $# $1");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "2 -e\n");
 }
 
 // --- -C / +C (noclobber) and -i / +i (ignoreeof): the table's short flags ---

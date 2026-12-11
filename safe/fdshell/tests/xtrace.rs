@@ -19,6 +19,10 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
+/// The accepted divergence, pinned here and in `set_plus_x_stops_tracing`:
+/// fdshell prints the **enabling** `set -x` itself, where measured bash 5.3.20
+/// prints nothing for it (xtrace is off when the command runs) and prints
+/// `set +x`. The trace of the commands that follow is the same in both.
 #[test]
 fn set_dash_x_traces_commands_on_stderr() {
     let (out, err, code) = run("set -x; builtin echo hi");

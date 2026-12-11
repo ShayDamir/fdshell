@@ -132,6 +132,29 @@ fn set_positional_updates_last_arg_expanded() {
     assert_eq!(out, "omega\n");
 }
 
+/// Every operand form of `set` reports its expanded words (task #249), so `$_`
+/// is the last **expanded** word — bash 5.3.20 measures the same. A form with no
+/// operands keeps the raw rule: `$_` is the last word it consumed (`-`, `+`).
+#[test]
+fn set_operand_forms_update_last_arg_expanded() {
+    for (script, want) in [
+        (
+            "a=zeta; set -e $a omega; builtin echo \"[$_]\"",
+            "[omega]\n",
+        ),
+        ("set -eu foo bar; builtin echo \"[$_]\"", "[bar]\n"),
+        ("set foo bar; builtin echo \"[$_]\"", "[bar]\n"),
+        ("set -e foo -x; builtin echo \"[$_]\"", "[-x]\n"),
+        ("set -; builtin echo \"[$_]\"", "[-]\n"),
+        ("set +; builtin echo \"[$_]\"", "[+]\n"),
+        ("set -e; builtin echo \"[$_]\"", "[-e]\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "stderr={err:?}");
+        assert_eq!(out, want, "{script}");
+    }
+}
+
 #[test]
 fn intercept_without_args_falls_back_to_command_name() {
     let (out, err, code) = run("cd /tmp; builtin echo $_");
