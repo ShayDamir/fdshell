@@ -457,6 +457,32 @@ fn indirect_colon_family_stays_nounset_exempt() {
 }
 
 #[test]
+fn indirect_bare_plus_counts_an_empty_target_as_set() {
+    // Task #256, case 2 — parity, measured against bash 5.3.20 on 2026-12-11.
+    // bash counts the empty indirect expansion as set-and-non-empty for the
+    // **bare** `+` but not for `:+`; fdshell reproduces it through the spelling
+    // rule (`op.null_counts_as_unset()`, `param_op/colon.rs::arm_value`) acting
+    // on the indirect value `Some("")`, so both spellings match bash with and
+    // without `set -u`. The task's prediction that the bare row diverged in
+    // value (fdshell `[]`) was wrong against the merged code. The non-empty
+    // control rows prove the arm runs (LESSONS: an empty expansion asserts
+    // nothing without a bound non-empty probe).
+    for (script, want) in [
+        (r#"set -u; x=; v=x; r=${!v+q}; printf "[%s]" "$r""#, "[q]"),
+        (r#"x=; v=x; r=${!v+q}; printf "[%s]" "$r""#, "[q]"),
+        (r#"set -u; x=; v=x; r=${!v:+q}; printf "[%s]" "$r""#, "[]"),
+        (r#"x=; v=x; r=${!v:+q}; printf "[%s]" "$r""#, "[]"),
+        (r#"set -u; x=ab; v=x; r=${!v+q}; printf "[%s]" "$r""#, "[q]"),
+        (r#"x=ab; v=x; r=${!v:+q}; printf "[%s]" "$r""#, "[q]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err}");
+        assert_eq!(&out, want, "{script:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+    }
+}
+
+#[test]
 fn indirect_colon_unresolvable_reference_errors() {
     // An unbound name, or a name bound to the empty string, names no target:
     // the word does not rescue it. bash: `undef: invalid indirect expansion` /
@@ -543,6 +569,43 @@ fn degenerate_empty_indirect_name_with_colon_operators() {
     let (out, err, code) = run(r#"r=${!:=z}; printf "[%s]" "$r""#);
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "[z]");
+}
+
+// Accepted divergence, kept as measured (task #256, case 3 — bash 5.3.20,
+// 2026-12-11; the task measured bash 5.3.9 and its rows agree on this host).
+// The pattern family's counterpart of the colon family's row above: the scan
+// name is exactly `!`, so every pattern spelling reads the empty indirect
+// target and `indirect_target` bails `: invalid indirect expansion` at rc 1,
+// under `set -u` too. bash's own answer is four-way and inconsistent: `%`/`%%`
+// accept the empty name (`[]` rc 0, and `!: unbound variable` rc 127 in `-c`
+// mode under `set -u`), `#` is bash's own special parameter (`${!#a}` →
+// `bad substitution` rc 1, so only the wording differs — the #172 class, see
+// `indirect_name_bound_to_empty_errors`), and `##` is the `${!#}` argc
+// indirection with the pattern operator applied to its result (`set -- p q` →
+// `[q]`, `set -- ax ay` → `[y]`). Aligning `%`/`%%` would flip `#`/`##` to rc 0
+// unless fdshell replicated bash's `!#` parse, so the row stays: task #260 owns
+// the target keeping the plain-name lookup and task #173 owns `${#!v}`.
+#[test]
+fn empty_indirect_name_with_a_pattern_operator_stays_rc1() {
+    for script in [
+        r#"r=${!%a}; printf "[%s]" "$r""#,
+        r#"r=${!%%a}; printf "[%s]" "$r""#,
+        r#"r=${!#a}; printf "[%s]" "$r""#,
+        r#"r=${!##a}; printf "[%s]" "$r""#,
+        r#"set -u; r=${!%a}; printf "[%s]" "$r""#,
+        r#"set -u; r=${!#a}; printf "[%s]" "$r""#,
+        // The `${!#}` argc indirection rows: bash resolves them, fdshell bails.
+        r#"set -- p q; r=${!##a}; printf "[%s]" "$r""#,
+        r#"set -- ax ay; r=${!##a}; printf "[%s]" "$r""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        assert!(
+            err.contains(": invalid indirect expansion"),
+            "{script:?} stderr={err}"
+        );
+    }
 }
 
 // Accepted divergence (task #177, the write face of the #172/#260 indirect

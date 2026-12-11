@@ -189,6 +189,43 @@ fn nounset_indirect_target_unbound_errors() {
 }
 
 #[test]
+fn nounset_indirect_empty_target_value_is_a_value() {
+    // Task #256, case 1: a target bound to the empty string is a **value**, so
+    // `set -u` does not bail and the pattern operator answers the empty result
+    // (`resolve/param_value/lookup.rs::indirect_value`, the `Some(val)` arm).
+    // bash 5.3.20 measures `[]` at rc 0 for `set -u; x=; v=x; "${!v#q}"`; the
+    // task's table claimed rc 1 against a pre-#106 master, and the bail needs
+    // an **unbound** target (the row below, and
+    // `tests/pattern.rs::empty_indirect_target_value_is_a_value_under_nounset`).
+    let cell = env_cell();
+    cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    bind(&cell, c"v", c"empty");
+    let arg = ShortCStr::from(c"${!v#q}");
+    let mut cache = HashMap::new();
+    let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
+    assert_eq!(res.as_bytes().unwrap(), b"");
+}
+
+#[test]
+fn nounset_indirect_unbound_target_bails_with_a_pattern() {
+    // The pattern family consults `set -u`, so an **unbound** indirect target
+    // bails through the same shared lookup and the message names the whole body
+    // (`!v`), exactly as the plain arm does above (`indirect_value`'s
+    // `None if nounset` arm). bash 5.3.20 measures rc 127 in `-c` mode and rc 1
+    // in script mode for the unbound-target row.
+    let cell = env_cell();
+    cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    bind(&cell, c"v", c"missing");
+    let arg = ShortCStr::from(c"${!v#q}");
+    let mut cache = HashMap::new();
+    let e = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap_err();
+    assert!(matches!(
+        e.current_context(),
+        ResolveError::UnboundVariable { var } if var.as_bytes().unwrap() == b"!v"
+    ));
+}
+
+#[test]
 fn indirect_empty_name_errors() {
     // A name bound to the empty string has no target: bash reports
     // `: invalid variable name`, fdshell the same rc with its own message.

@@ -353,6 +353,31 @@ fn nounset_bails_the_indirect_with_a_pattern() {
 }
 
 #[test]
+fn empty_indirect_target_value_is_a_value_under_nounset() {
+    // Task #256, case 1 — parity, measured against bash 5.3.20 on 2026-12-11
+    // (the task's own table was measured on bash 5.3.9 against a pre-#106
+    // master and claimed rc 1 here; since #106 the pattern family answers a
+    // bound-but-empty target through `param_value`'s `Some(val)` arm, so the
+    // empty target value is a value and the nounset bail needs an **unbound**
+    // target — the row above). Every operator spelling and the plain arm agree.
+    assert_eq!(
+        strips(
+            "set -u; x=; v=x",
+            &["${!v#q}", "${!v%q}", "${!v##q}", "${!v%%q}"]
+        ),
+        "[][][][]"
+    );
+    // The same without `set -u`: the value is empty either way.
+    assert_eq!(strips("x=; v=x", &["${!v#q}", "${!v%q}"]), "[][]");
+    // The plain `${!v}` arm is at parity too (LESSONS: "The nounset rule is
+    // operator-family-dependent, the indirect rule is not").
+    assert_eq!(strips("set -u; x=; v=x", &["${!v}"]), "[]");
+    // Control row: a **non-empty** target proves the expansion runs (LESSONS:
+    // an empty expansion asserts nothing without a bound non-empty probe).
+    assert_eq!(strips("set -u; x=ab; v=x", &["${!v#q}"]), "[ab]");
+}
+
+#[test]
 fn nounset_stays_exempt_for_the_colon_operators() {
     // The colon family supplies its own word, so `set -u` never bails it.
     let (out, err, code) =

@@ -4301,6 +4301,16 @@ re-measured
   gates `PS1`/`PS2`, and the plan's decision built on the row was wrong. Pins:
   `safe/fdshell/tests/xtrace.rs::ps4_follows_the_promptvars_shopt`,
   `safe/fdshell/src/repl/prompt/tests.rs::ps4_follows_the_promptvars_shopt`.
+- **Re-measure fdshell's `master` too, not only bash** (task #256). A task's
+  table is a claim about the codebase as it was when the task was *filed*, and
+  the codebase moves between filing and execution: #256's cases 1 and 2 had
+  already aligned by the time it was planned. #106 made the pattern family
+  answer a bound-but-empty target through `param_value`'s `Some(val)` arm, so
+  its claimed `rc 1 !v: unbound variable` row never reproduced on any master
+  since, and #176's merged spelling rule matched bash on the bare `+` row the
+  task predicted would diverge in value. Measure both shells on the current
+  `master` and pin the measured pair; a pins-only task whose divergence has
+  already closed documents the parity, it does not "fix" it.
 
 ## Word patterns have no `FNM_PERIOD` rule
 `${d#*c}` on `d=.abc` strips the whole value, while the pathname glob with
@@ -4330,9 +4340,18 @@ bails before writing when the reference is unresolvable; and the degenerate
 empty indirect name is *unset* for the colon family (bash `${!:-z}` → `z` rc
 0) while the pattern family keeps master's rc-1 bail — the
 `target_name.is_empty()` guard is colon-local, because a new bail must not
-steal an accepted literal divergence (task #256 owns the pattern side). The
-exemption follows from the arm **carrying a word**, not from the spelling: the
-bare family is exempt exactly like the colon family (`set -u; ${undef-x}`
+steal an accepted literal divergence. Task #256 measured the pattern side
+(bash 5.3.20, 2026-12-11) and **kept** it: every pattern spelling scans the
+name `!` plus the operator and `indirect_target("")` bails
+`: invalid indirect expansion` at rc 1, `set -u` or not, where bash answers
+`[]` rc 0 for `${!%a}`/`${!%%a}`, `bad substitution` rc 1 for `${!#a}` (its
+own special parameter) and the `${!#}` argc indirection for `${!##a}`
+(`set -- p q` → `[q]`); aligning `%`/`%%` would flip `#`/`##` to rc 0, so the
+row stays (#260 owns the target keeping the plain-name lookup, #173 owns
+`${#!v}`; pin
+`tests/unset_expand.rs::empty_indirect_name_with_a_pattern_operator_stays_rc1`).
+The exemption follows from the arm **carrying a word**, not from the spelling:
+the bare family is exempt exactly like the colon family (`set -u; ${undef-x}`
 prints `x`, `${undef+x}` prints nothing, `${undef=q}` assigns — all at rc 0),
 and its `?` arm bails only on an unset name, with bash's `parameter not set`
 as its default message where the colon arm says `parameter null or not set`.

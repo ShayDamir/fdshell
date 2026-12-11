@@ -1740,6 +1740,46 @@ measured divergence. Pinned in `tests/pattern.rs`
 `pattern_word_policies`, `pattern_family_join_rows`,
 `name_arms_with_nested_regions_are_measured_divergences`).
 
+An **indirect** reference `${!name}` goes through the same shared lookup, so it
+follows its operator family's `set -u` policy unchanged and its nounset message
+names the whole body (`!v: unbound variable`) — LESSONS: "The nounset rule is
+operator-family-dependent, the indirect rule is not". Two of the three
+indirect-plus-`set -u` corners are parity, measured 2026-12-11 against bash
+5.3.20; the third stays an accepted divergence:
+
+- A target **bound to the empty string is a value**, not unset: `set -u; x=;
+  v=x; "${!v#q}"` prints `[]` at rc 0 in both shells, as does the plain
+  `"${!v}"` arm, and the control `x=ab; v=x; "${!v#q}"` prints `[ab]`. The
+  nounset bail fires only on an **unbound** target (`set -u; v=x; "${!v#q}"`
+  → `!v: unbound variable` at rc 1 here, where bash `-c` exits 127 and its
+  script mode exits 1 — LESSONS: "Bash's `-c` mode exits 127 on an
+  unbound-variable expansion error; script mode exits 1"). The bare `+` corner
+  is parity too:
+  `x=; v=x; "${!v+q}"` prints `[q]` with and without `set -u`, `"${!v:+q}"`
+  prints nothing, and a non-empty target prints `[q]` for both spellings — the
+  spelling rule (`op.null_counts_as_unset()`) acts on the indirect **value**, so
+  the empty target's `Some("")` counts as set for the bare form exactly as bash
+  does. Pinned in `tests/pattern.rs`
+  (`empty_indirect_target_value_is_a_value_under_nounset`),
+  `tests/unset_expand.rs` (`indirect_bare_plus_counts_an_empty_target_as_set`)
+  and at helper level in `src/substitute/tests.rs`
+  (`nounset_indirect_empty_target_value_is_a_value`).
+- **Accepted divergence, kept as measured** (bash 5.3.20, 2026-12-11): the
+  **empty indirect name** with a pattern operator. All four spellings scan as
+  the name `!` plus the operator, and the empty target name bails at rc 1
+  `: invalid indirect expansion` — under `set -u` too — where bash accepts the
+  empty name in `${!%a}`/`${!%%a}` and prints `[]` at rc 0 (reporting
+  `!: unbound variable` at rc 127 in `-c` mode under `set -u`). `${!#a}` and
+  `${!##a}` answer rc 1 here as well, but bash resolves `#` as its own special
+  parameter: `${!#a}` is `bad substitution` at rc 1 (the rc agrees; the wording
+  is the #172 class), and `${!##a}` is the `${!#}` argc indirection with the
+  pattern operator applied to its result (`set -- p q` → `[q]`,
+  `set -- ax ay` → `[y]`). Aligning the `%`/`%%` rows would flip `#`/`##` to
+  rc 0 unless fdshell replicated bash's `!#` parse, so the row is kept as
+  measured: task #260 owns the target keeping the plain-name lookup and task
+  #173 owns `${#!v}`. Pinned in `tests/unset_expand.rs`
+  (`empty_indirect_name_with_a_pattern_operator_stays_rc1`).
+
 The six **case-modification operators** (`^` `^^` `,` `,,` `~` `~~`, bash 4.0;
 task #703) flip the value's **bytes**' ASCII case — `^`/`^^` upper, `,`/`,,`
 lower, `~`/`~~` toggle — the single spelling acting on one byte and the doubled
