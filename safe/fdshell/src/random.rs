@@ -33,10 +33,12 @@
 //! * Every fork that keeps running shell code reseeds its child (`$( … )`, a
 //!   pipeline stage, a `&` job, a `wait` arm) — bash reseeds each of these, measured;
 //!   the parent's sequence continues unaffected.
-//! * The store-reading arms (`${#…}`, arithmetic's bare name, the indirect arm, the
-//!   `set`/`export` value rows) answer the **stored** value, not the draw — they read
-//!   the store, not this gate (LESSONS: "Special parameters render values, so the
-//!   shared lookup returns owned `ShortCStr`s").
+//! * The store-reading arms (arithmetic's bare name, the indirect arm, the
+//!   `set`/`export` value rows, and `${#RANDOM}`) answer the **stored** value, not
+//!   the draw — they read the store, not this gate (LESSONS: "Special parameters
+//!   render values, so the shared lookup returns owned `ShortCStr`s"). Task #259 gave
+//!   the `${#…}` arm the parameter layer for **positional and special** names only, so
+//!   `RANDOM` — a dynamic variable, not a special parameter — keeps its store row.
 
 use core::fmt::Write;
 

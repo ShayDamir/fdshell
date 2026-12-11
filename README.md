@@ -1644,7 +1644,7 @@ precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
 | `${name,}` / `${name,,}` | lower-case the first byte's / every byte's ASCII case |
 | `${name~}` / `${name~~}` | toggle the first byte's / every byte's ASCII case |
 | `${name:offset}` / `${name:offset:length}` | slice the value's bytes; each operand is an arithmetic expression |
-| `${#name}` | length of the value |
+| `${#name}` | length of the value; a positional or special name answers its parameter |
 | `${!name}` | value of the variable whose name is `name`'s value |
 | `${name[idx]}` | the element of a string array (a mere scalar answers index 0) |
 | `${name[@]}` / `${name[*]}` | the elements as separate words / joined with the first `IFS` byte |
@@ -1663,35 +1663,54 @@ parameter lookup, and that lookup does not consult the array store, so
 `${a[1]-z}` answers as an unset name — `z`, where bash has the element `2`. Pinned in
 `tests/arrays.rs`.
 
-The **`${#name}`** arm reads the bytes up to `}` as a plain name and answers the
-store, so it consults neither the identifier predicate nor the parameter layer —
-an **accepted divergence** from bash, pinned as measured (2026-12-07, bash
-5.3.20); task #706 owns rejecting the invalid names and task #259 owns
-resolving the specials, and the pins must be updated consciously when they do:
+The **`${#name}`** arm resolves a **positional** and the **special parameters**
+through the parameter layer (task #259, bash parity) and answers every other
+name through the store, so it still consults neither the identifier predicate
+nor bash's name rejection:
 
+- `${#1}`, `${#01}`, `${#2}` are the length of the positional's **value**, while
+  `${#*}`, `${#@}` and `${#}` are the positional **count** (`$#`) — bash measures
+  the star forms as `$#`, never as the join length. `${#0}`, `${#-}`, `${#?}`,
+  `${#$}` and `${##}` are the length of the rendered special value: the program
+  name, the option flags, the last status, the pid and the count. Under `set -u`
+  a bound parameter answers at rc 0 and an **out-of-range** index bails naming
+  the index, as bash does. A parameter name is answered by the parameter alone,
+  so an inherited environment variable named `1` cannot leak in (LESSONS: "A
+  positional parameter is a parameter, not a variable name"). `${#$}` measures a
+  pid, so its pin is a property: the number is the byte length of `${$}`.
 - `${# }`, `${#a b}` and `${#x:-y}` print `0` at rc 0 here, where bash rejects
-  each of them (`bad substitution`, rc 1); under `set -u` both shells bail at
-  rc 1, and the message names the swallowed body (`x:-y: unbound variable`,
-  `a b: unbound variable`) except for the space name, whose message names
-  nothing (` : unbound variable` — the one exception here, kept as measured).
-  `${#}` — the truly empty name — is not part of this family: it prints `0` at
-  rc 0 under `set -u` too.
-- `${#1}`, `${#*}`, `${#@}`, `${#-}`, `${#?}` and `${#0}` answer the length of
-  the *name* — `0`, since the store holds nothing for it — at rc 0, where bash
-  answers its special-parameter lengths (`[1]`, `[2]`, `[2]`, `[3]`, `[1]`,
-  `[4]`; bash's `-` and `0` numbers are its own flag string and `$0` on this
-  host, so they are never asserted). Under `set -u` fdshell bails at rc 1
-  naming the byte where bash prints at rc 0. These rows assume no environment
-  variable is named `1`, `0`, `?`, `*`, `-` or `@`.
+  each of them (`bad substitution`, rc 1) — an **accepted divergence**, task
+  #706 owns the rejection, so the pins freeze today's answer. Under `set -u`
+  both shells bail at rc 1, and the message names the swallowed body
+  (`x:-y: unbound variable`, `a b: unbound variable`) except for the space name,
+  whose message names nothing (` : unbound variable` — the one exception here,
+  kept as measured).
+- `${#RANDOM}` keeps answering the **store**, not a draw — an **accepted
+  divergence**: `RANDOM` is a dynamic variable, not a special parameter, and the
+  store-reading arms answer the store for a name the gate claims.
+- A digit run too large for `usize` (`${#99999999999999999999}`) keeps the
+  shared `TooLarge` bail — rc 1 where bash is rc 0 — the **accepted divergence**
+  the value arm already carries, chosen over a per-path parse so one index map
+  stays honest.
+
+`${#}` — the empty name — is the count, and it stays rc 0 under `set -u`: the
+guard runs before the nounset bail, so an `UnboundVariable` with no name never
+appears (STYLE §4.7); with no positionals that count is `0`.
 
 Pinned in `tests/unset_expand.rs`
-(`an_invalid_length_name_is_zero_where_bash_rejects_it`,
+(`special_parameter_lengths_answer_the_parameter`,
+`an_invalid_length_name_is_zero_where_bash_rejects_it`,
 `an_invalid_length_name_bails_under_nounset`,
-`special_parameter_lengths_answer_the_name_not_the_parameter`) and at helper
+`empty_length_name_is_zero_under_nounset`) and in `tests/positional.rs`
+(`braced_positional_nounset_bails_and_specials_stay_bound`), with `tests/random.rs`
+(`the_length_arm_answers_the_stored_value`) holding the store row, and at helper
 level in `src/substitute/tests.rs`
-(`the_length_arm_answers_a_name_the_program_would_reject`,
-`the_length_arm_ignores_the_parameter_layer_for_special_names`,
-`the_length_arm_bails_on_a_special_name_under_nounset`).
+(`the_length_arm_answers_the_parameter_layer_for_special_names`,
+`the_length_arm_answers_the_count_for_the_empty_name`,
+`the_length_arm_bails_on_an_out_of_range_positional_under_nounset`,
+`the_length_arm_keeps_random_on_the_store`,
+`the_length_arm_overflow_index_keeps_the_too_large_bail`,
+`the_length_arm_answers_a_name_the_program_would_reject`).
 
 The eight word-carrying forms — the four colon forms and their bare spellings
 `-` `+` `=` `?` — are one set of arms, and the spelling decides a single thing:

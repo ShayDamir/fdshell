@@ -13191,10 +13191,10 @@ The length arm is the one store-reading arm that also answers without
 consulting the identifier predicate, so a name the program would reject
 (`${# }`, `${#a b}`, `${#x:-y}`) reaches the store as a plain name — and every
 row of that family is documented once (README *Parameter expansion*) and
-pinned twice, in integration bytes and at helper level (task #173). Its pins
-freeze today's answers because alignment has owners: task #706 rejects the
-invalid names, task #259 resolves the special parameters; update the pins
-consciously, do not "fix" them.
+pinned twice, in integration bytes and at helper level (task #173). Task #706
+owns that rejection and task #259 gave the arm the parameter layer for the
+positional and special names, so the store row is now the rule for plain names
+and `RANDOM` only; update the pins consciously, do not "fix" them.
 
 Pins:
 `src/substitute/resolve/param_name/tests.rs::dollar_and_braced_reference_answer_the_seeded_draw`,
@@ -13204,10 +13204,9 @@ Pins:
 `tests/random.rs::the_set_listing_answers_the_stored_value`,
 `tests/unset_expand.rs::an_invalid_length_name_is_zero_where_bash_rejects_it`,
 `tests/unset_expand.rs::an_invalid_length_name_bails_under_nounset`,
-`tests/unset_expand.rs::special_parameter_lengths_answer_the_name_not_the_parameter`,
+`tests/unset_expand.rs::special_parameter_lengths_answer_the_parameter`,
 `src/substitute/tests.rs::the_length_arm_answers_a_name_the_program_would_reject`,
-`src/substitute/tests.rs::the_length_arm_ignores_the_parameter_layer_for_special_names`,
-`src/substitute/tests.rs::the_length_arm_bails_on_a_special_name_under_nounset`.
+`src/substitute/tests.rs::the_length_arm_keeps_random_on_the_store`.
 
 ## bash regenerates `PIPESTATUS` after every command; a write is unobservable, not an error (task #652)
 
@@ -14720,3 +14719,50 @@ Pins: `safe/fdshell/tests/set_opts.rs`
 `safe/fdshell/src/intercept/tests.rs::try_intercept_set_handles_every_form`,
 `safe/fdshell/tests/last_arg.rs::set_operand_forms_update_last_arg_expanded`,
 `safe/fdshell/tests/xtrace.rs::set_dash_x_traces_commands_on_stderr`.
+
+## The `${#…}` length arm answers the parameter, not the name (task #259)
+
+`${#…}` was the one arm that read its body as a **name** and consulted the
+store, so every special and positional length answered the length of a name the
+store holds nothing for — `0` at rc 0, where bash answers its own parameter. The
+fix is one helper, `ShellState::param_length` in
+`src/substitute/resolve/param_name.rs`, reached from the arm **after** the array
+arm: a digit run is the length of its positional's **value** (the shared
+`positional_value`, so out-of-range and `set -u` keep their pinned answers), and
+the other special bytes are the length of their rendered value. Keeping the
+exclusivity in the lookup, not in the arm, is the same rule the value arm uses
+(LESSONS: "A positional parameter is a parameter, not a variable name").
+
+The trap is the **asymmetry**: `${#*}` and `${#@}` are the **count**, never the
+join length, while `${#1}` is the value length — the shared value lookup answers
+`*` with the join, so the length arm must special-case `*`/`@` to
+`positional.len()`. `${##}` needs no case at all: `special_value(b'#')` renders
+the count, and its `.len()` is bash's answer.
+
+Two guards stay. The **empty name** is the count and stays rc 0 under `set -u`,
+because the guard runs before the nounset bail — an `UnboundVariable` with no
+name names nothing (STYLE §4.7) — and with no positionals the count is `0`, so
+the old `${#}` pin stays green. `RANDOM` stays on the **store**: it is a dynamic
+variable, not a special parameter, and the store-reading arms answer the store
+for a name the gate claims (LESSONS: "Every name the parameter gate claims
+inherits the store-reading arms"). Routing the digit run through
+`positional_value` also carries the pinned overflow bail (LESSONS: "A digit run
+that overflows keeps the pinned `TooLarge` bail") — rc 1 where bash is rc 0, an
+accepted divergence documented in the README.
+
+Nounset stays a **parameter** of the lookup, exactly as the value families do
+(LESSONS: "Special parameters render values, so the shared lookup returns owned
+`ShortCStr`s"): the arm passes `state.option_on(NOUNSET)`, so a bound parameter
+answers at rc 0 and an out-of-range index bails naming the index verbatim, as
+bash does. Measure the rc face before pinning it: resolving the layer *removes*
+bails, and a stale "bails under `set -u`" pin then freezes the wrong half.
+
+Pins:
+`src/substitute/tests.rs::the_length_arm_answers_the_parameter_layer_for_special_names`,
+`src/substitute/tests.rs::the_length_arm_answers_the_count_for_the_empty_name`,
+`src/substitute/tests.rs::the_length_arm_bails_on_an_out_of_range_positional_under_nounset`,
+`src/substitute/tests.rs::the_length_arm_keeps_random_on_the_store`,
+`src/substitute/tests.rs::the_length_arm_overflow_index_keeps_the_too_large_bail`,
+`tests/unset_expand.rs::special_parameter_lengths_answer_the_parameter`,
+`tests/positional.rs::braced_positional_nounset_bails_and_specials_stay_bound`,
+`tests/random.rs::the_length_arm_answers_the_stored_value`.
