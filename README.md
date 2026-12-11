@@ -723,6 +723,23 @@ because POSIX wants no output for a mask operand. `-p` and `-S` cluster and repe
 (`-pS`, `-SS`), `--` ends the options and a lone `-` is an operand. A second
 operand is reported (`umask takes at most one argument`) where bash ignores it.
 
+`set` walks its words the way bash's `set` builtin does (POSIX 2.15): every word
+is an option word until `--` ends option parsing, a signless word ends it and
+**is** the first operand, and the words behind that become the positional
+parameters. So `set -eu foo bar` sets both flags and leaves `foo` and `bar` as
+`$1` and `$2`, `set -e foo -x` makes **two** operands (a sign-shaped word behind
+an operand is not a flag), and `set -- a` rebinds `$1..` while `$0` survives. A
+flag list may span words (`set -eu -f` applies all three), a lone `-` ends option
+parsing after clearing xtrace and verbosity, and a lone `+` changes nothing. `-o
+NAME` is valid inside a cluster (`set -eo pipefail` sets errexit and the named
+option), and a sign-shaped or empty word behind `-o` is not a name: the option
+list prints and the walk continues, so `set -o -e` lists and then applies `-e`.
+Every form is intercepted and ends at status 0, so no `set` form reaches the
+external lookup. Pinned in `safe/fdshell/tests/set_opts.rs`
+(`operands_after_flags_rebind_the_positional_parameters`,
+`multi_word_flag_lists_apply_every_word`, `dash_o_works_inside_a_cluster`,
+`lone_sign_forms_are_accepted`).
+
 `command` recognizes a single `-v` or `-V` word **directly after** it (POSIX XCU
 `command`, task #692) and answers every word behind it through the **name
 lookups** — the chain `type` walks, in its order, minus the two arms that are

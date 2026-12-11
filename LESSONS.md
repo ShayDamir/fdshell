@@ -6158,20 +6158,25 @@ and the residual rows in
 `a_line_whose_first_heredoc_is_unterminated_claims_the_stream`.
 ## A catch-all short-flag parser must be the last arm of the builtin that owns it
 
-`set` claims several flag-shaped words before its short-flag word is treated
-as a cluster: `--`, `-o`/`+o`, `-x`/`+x`, `-F` (the fd list) and
+`set` used to claim several flag-shaped words before its short-flag word was
+treated as a cluster: `--`, `-o`/`+o`, `-x`/`+x`, `-F` (the fd list) and
 `--stdout-capture-limit`. Task #142 turned the single 2-byte `-c`/`+c` mapping
-into a cluster parser (`set_short.rs::short_flags`) that accepts **any**
+into a cluster parser (`set_short.rs::word_items`) that accepts **any**
 sign-shaped word, so it has to run after every one of those arms: `F` is not
-one of the cluster's `e u f v x` bytes and `--stdout-capture-limit` is a long
-sign-shaped word, so moving the cluster above them silently converts two
-working fdshell forms into `set: unknown option '-F'` /
-`set: unknown option '--stdout-capture-limit'`. Nothing in the cluster parser
-changes — the defect is pure arm order. Plain flag tests (`set -e`, `set -eu`)
+one of the cluster's bytes and `--stdout-capture-limit` is a long sign-shaped
+word, so moving the cluster above them silently converts two working fdshell
+forms into `set: unknown option '-F'` / `set: unknown option
+'--stdout-capture-limit'`. Nothing in the cluster parser changes — the defect is
+pure arm order. Task #249 replaced the arms with the word walk
+(`set_scan.rs`), which keeps the same ordering one level up: the two fdshell
+extension words are claimed **before** the byte loop
+(`set_scan/word.rs::own_form`), so `-F` at word 0 is the fd list and `-F`
+anywhere else is the unknown-byte error. Plain flag tests (`set -e`, `set -eu`)
 stay green under it, so the only pins are the flag-shaped ones:
 `intercept/tests.rs::try_intercept_set_cluster_keeps_the_flag_shaped_arms_first`
-(new, pins `-F`, `--stdout-capture-limit` and the `-eF` cluster error) plus
-the pre-existing `tests/set_cmd.rs::set_dash_f_lists_fd_variables` and the
+(pins `-F`, `--stdout-capture-limit` and the `-eF` cluster error),
+`set_scan/tests.rs::first_word_forms_are_claimed_only_at_word_zero` and the
+pre-existing `tests/set_cmd.rs::set_dash_f_lists_fd_variables` and the
 `--stdout-capture-limit` tests. Rule: when a parser grows into a catch-all
 over a shape, re-audit every arm that already claimed a member of that shape.
 
@@ -6186,8 +6191,8 @@ same guard as a filter on the slice —
 `let Some(flags) = bytes.get(1..).filter(|flags| !flags.is_empty()) else { return Ok(None) }`
 — has no dead arm: the lone `-`/`+` word (length 1) takes the `else`, so the
 arm is reachable and killable, pinned by
-`set_short/tests.rs::signless_empty_and_lone_sign_words_are_not_clusters` and
-`intercept/tests.rs::try_intercept_set_unhandled_forms_return_false` (the
+`set_short/tests.rs::signless_empty_and_lone_sign_words_carry_no_flag` and
+`intercept/tests.rs::try_intercept_set_handles_every_form` (the
 `filter` → `is_empty()` mutant flips exactly those words into empty clusters).
 Rule: a `get(range)` whose `None` case is excluded by a length guard above it
 is dead code in disguise — fold the guard into the `Option` (filter) so the
@@ -6196,7 +6201,7 @@ fall-through arm is real.
 ## Apply cluster flags one by one: a mask sum is the disjoint-`|` trap, and `+` is a bug
 
 The cluster's bits go into a `Vec<u32>` in word order and each is applied by
-its own `options::set()` call (`set_short.rs::run_set_short`). Folding them
+its own `options::set()` call (`set_short.rs::apply_bit`). Folding them
 into one mask with `|` recreates the disjoint-flag equivalence source of the
 `|`→`^` entries above, and folding with `+` is not merely unkillable but
 **wrong**: the bits are powers of two, so a repeated byte carries into its
@@ -7227,7 +7232,7 @@ every table entry with a short flag resolves to its own bit, that no byte is
 shared by two options, and that the accepted set is exactly those bytes, so a
 table entry the parser would reject fails there rather than in a user's shell;
 the observable side is pinned by
-`set_short/tests.rs::table_short_flags_are_cluster_flags` and
+`set_short/tests.rs::table_short_flags_are_flag_words` and
 `tests/set_opts.rs::short_noclobber_flag_blocks_overwrite`.
 
 ## A keyword block after `&&` is a cond part: the group rule applies verbatim
@@ -14610,3 +14615,56 @@ Pins: `unsafe/sys/tests/openat2.rs::resolve_constants_are_the_uapi_values`,
 `safe/builtins/tests/mkdirat.rs::resolve_no_xdev`,
 `safe/builtins/tests/mkfifoat.rs::resolve_or`,
 `safe/builtins/tests/mkfifoat.rs::resolve_no_xdev`.
+
+## `set` walks the whole word list: the operands are the words behind the option words (task #249)
+
+fdshell's `set` used to claim its forms one word at a time — `--`, `-o`/`+o`,
+`-x`/`+x`, `-F`, `--stdout-capture-limit`, then the first-word cluster — and let
+every other word fall through to the external lookup. bash's `set_builtin` walks
+the **whole** list, and what it walks is a shape rule, not an arm list:
+
+- `--` ends option parsing and **skips its own word**: the words behind it are
+  the operands, and a bare `set --` clears the positionals.
+- A lone `-` ends option parsing **after clearing xtrace and verbose** (measured
+  bash 5.3.20: `set -x; set -` → `[$-]` `[hBc]`); the words behind it are
+  operands. A lone `+` is a pure no-op and parsing **continues**. Measuring "no
+  flag change" on a fresh shell hides the clearing: set `x` first.
+- The first **signless** word ends option parsing and **is** the first operand;
+  every word behind it stays an operand (`set -e foo -x` → two operands, and the
+  `-x` is not a flag).
+- Inside a sign word, `o` is bash's `-o` mechanism: it consumes the **next word**
+  as the option name, so `-o NAME`, `-eo NAME` and `-oe NAME` are one shape. The
+  word is consumed only when it is non-empty and not sign-shaped; otherwise bash
+  prints the option list and the byte loop continues consuming nothing
+  (`set -o -e` lists, then applies `-e`).
+- Bash validates the whole word list before applying any of it, so `set -e -z`
+  applies nothing. The parse is therefore pure — it touches no state — and its
+  error outranks the `builtin`-keyword error.
+
+Two consequences are worth keeping. The operand words run the **same** pipeline
+`set --` has always used (expand, IFS-split, glob), so `$_` is the last
+**expanded** word on every operand form — which is what let the `set --` arm's
+own `$_` store and the frame's `set --` skip retire: one rule, one site. And a
+flag word is expanded **before** `set` runs in bash, so the flags of the same
+command do not govern its own operands (`set -u $undef` answers rc 0 there); the
+substitution therefore runs before the flags are applied.
+
+The probe trap: `$_` is usually probed as `echo "$_"`, and `echo` eats its own
+`-e` when `$_` is `-e` — `set -e; echo "$_"` prints the flag, not the word. Use
+`builtin echo "[$_]"` or `printf "[%s]\n" "$_"`; every `$_` row in
+`safe/fdshell/tests/last_arg.rs` is quoted for that reason.
+
+Pins: `safe/fdshell/tests/set_opts.rs`
+(`operands_after_flags_rebind_the_positional_parameters`, `bare_words_are_operands`,
+`multi_word_flag_lists_apply_every_word`, `dash_o_works_inside_a_cluster`,
+`lone_sign_forms_are_accepted`),
+`safe/fdshell/src/intercept/set_scan/tests.rs`
+(`dashdash_ends_option_parsing`, `lone_dash_clears_xtrace_and_verbose`,
+`lone_plus_changes_nothing`, `signless_word_is_the_first_operand`,
+`o_consumes_the_next_word_as_a_name`, `o_consumes_one_word_per_byte`,
+`first_word_forms_are_claimed_only_at_word_zero`,
+`unknown_byte_aborts_the_whole_walk`),
+`safe/fdshell/src/intercept/set_short/tests.rs::the_o_byte_is_a_name_item`,
+`safe/fdshell/src/intercept/tests.rs::try_intercept_set_handles_every_form`,
+`safe/fdshell/tests/last_arg.rs::set_operand_forms_update_last_arg_expanded`,
+`safe/fdshell/tests/xtrace.rs::set_dash_x_traces_commands_on_stderr`.
