@@ -3,6 +3,8 @@
 //! in the parent; a rule fixed at one granularity is a divergence at the other
 //! (LESSONS), so the two granularities sit side by side and cannot drift.
 
+// mutants: -C --lib -C --test -C loops -- -E 'test(/^scan::/) | binary(loops)'
+
 use alloc::vec::Vec;
 
 use crate::scan::heredoc::full::{Allocation, contents};
@@ -21,13 +23,21 @@ use super::{line_end_after, line_start};
 /// regions out in global per-line operator order. A rule fixed at one granularity is
 /// a divergence at the other (LESSONS).
 ///
+/// The second arm's `line_end - 1` read assumes `line_end ≥ 1`: the sole caller
+/// (`line_stream_bodies`) reaches this function only past the
+/// `operator_delims(...).filter(|ops| !ops.is_empty())` gate, so the window
+/// carries at least one `<<` and its end is at least 1. The `line_end > 0`
+/// conjunct that used to guard the read is implied by that invariant and gone
+/// (CATCHING_MUTANTS rule 3), and its `>` family left `--list` with it (task
+/// #248).
+///
 /// [`body_regions_full`]: crate::scan::heredoc::full::body_regions_full
 pub(crate) fn stream_start(line: &[u8], window_start: usize, line_end: usize) -> usize {
     match operator_sites(line, window_start, line_end).first() {
         Some(&op) if line_start(line, op) < line_start(line, line_end) => {
             next_line_start(line, line_start(line, op))
         }
-        _ if line_end > 0 && line.get(line_end - 1) == Some(&b'\n') => line_end,
+        _ if line.get(line_end - 1) == Some(&b'\n') => line_end,
         _ => line_end_after(line, line_end),
     }
 }

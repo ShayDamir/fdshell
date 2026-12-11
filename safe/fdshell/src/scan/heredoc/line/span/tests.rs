@@ -39,6 +39,19 @@ fn stream_start_of_a_window_spanning_lines_starts_past_the_operators_line() {
     assert_eq!(stream_start(line, 5, 13), 13);
 }
 
+/// Arm two's own rule at helper granularity (task #248): a window that ends just
+/// past a newline keeps its own end. Program-level the arm's true path is
+/// unreachable — the sole caller's non-empty-ops filter puts a `<<` site on an
+/// earlier line than the window end, so arm one fires first — but a unit call
+/// pins the helper's own answer (CATCHING_MUTANTS rule 19), and it is what kills
+/// the arm guard's `with false` mutant: here the arm answers `line_end`, the
+/// fall-through answers the end of the line past it.
+#[test]
+fn a_window_ending_past_a_newline_keeps_its_own_end() {
+    let line = b"echo hi\nworld\n";
+    assert_eq!(stream_start(line, 0, 8), 8, "the window's own end");
+}
+
 /// The append half: a region the single definition assigns to bytes **past** the
 /// run's end is attached, body lines and the delimiter line's own bytes (the same
 /// region the tokenizer blanks with) — the execution layer re-attaches it.
