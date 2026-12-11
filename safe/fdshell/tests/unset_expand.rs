@@ -215,40 +215,73 @@ fn an_invalid_length_name_bails_under_nounset() {
 }
 
 #[test]
-fn special_parameter_lengths_answer_the_name_not_the_parameter() {
-    // The arm reads the store; the parameter layer lives in the shared lookup,
-    // so every special name answers the length of a name the store holds
-    // nothing for. Bash's column (measured 2026-12-07, bash 5.3.20, with
-    // `set -- a b`): `${#1}` `[1]`, `${#*}` `[2]`, `${#@}` `[2]`, `${#-}` `[3]`
-    // (its own flag string), `${#?}` `[1]`, `${#0}` `[4]` (its own `$0`) — rc 0
-    // on both shells, value divergence only; bash's host-dependent numbers stay
-    // comments. Task #259 owns resolving the specials, so this pin freezes
-    // today's answer. The rows assume no ambient env var is named `1`, `0`,
-    // `?`, `*`, `-` or `@`.
-    for script in [
-        r#"set -- a b; printf "%s\n" "[${#1}]""#,
-        r#"set -- a b; printf "%s\n" "[${#*}]""#,
-        r#"set -- a b; printf "%s\n" "[${#@}]""#,
-        r#"set -- a b; printf "%s\n" "[${#-}]""#,
-        r#"set -- a b; printf "%s\n" "[${#?}]""#,
-        r#"set -- a b; printf "%s\n" "[${#0}]""#,
+fn special_parameter_lengths_answer_the_parameter() {
+    // Task #259: the length arm resolves a positional and the special
+    // parameters through the shared index map, so bash parity is the pin now.
+    // Bash 5.3.20 with `set -- a b` (measured 2026-12-11): `${#1}` `[1]`,
+    // `${#2}` `[1]`, `${#01}` `[1]`, `${#*}` `[2]`, `${#@}` `[2]`, `${#}` `[2]`,
+    // `${#?}` `[1]`, `${#-}` `[3]` (its own flag string), `${#0}` `[4]` (its own
+    // `$0`). fdshell's `-c` shell has `$0` = `sh` and no default flags, so its
+    // own bytes are `[2]` and `[0]` — the shell's values, not a divergence. The
+    // rows assume no ambient env var is named `1`, `0`, `?`, `*`, `-` or `@`.
+    for (script, want) in [
+        (r#"set -- a b; printf "%s\n" "[${#1}]""#, "[1]\n"),
+        (r#"set -- a b; printf "%s\n" "[${#2}]""#, "[1]\n"),
+        (r#"set -- a b; printf "%s\n" "[${#01}]""#, "[1]\n"),
+        (r#"set -- a b; printf "%s\n" "[${#*}]""#, "[2]\n"),
+        (r#"set -- a b; printf "%s\n" "[${#@}]""#, "[2]\n"),
+        (r#"set -- a b; printf "%s\n" "[${#}]""#, "[2]\n"),
+        (r#"set -- a b; printf "%s\n" "[${#?}]""#, "[1]\n"),
+        (r#"set -- a b; printf "%s\n" "[${#0}]""#, "[2]\n"),
+        (r#"set -- a b c; printf "%s\n" "[${#}]""#, "[3]\n"),
+        (r#"set -- "a b"; printf "%s\n" "[${#1}]""#, "[3]\n"),
     ] {
         let (out, err, code) = run(script);
         assert_eq!(code, 0, "{script:?} must answer at rc 0, stderr={err}");
-        assert_eq!(out, "[0]\n", "{script:?}");
+        assert_eq!(out, want, "{script:?}");
     }
-    // The `set -u` face: fdshell bails at rc 1 naming the byte where bash
-    // prints at rc 0 (bash's measured rows `[1]`, `[2]`, `[4]`).
+    // `${#$}` is the pid, so the row is a **property**: its number is the byte
+    // length of `${$}` (host-dependent, never a fixed digit).
+    let (out, err, code) = run(r#"printf "[%s][%s]" "${#$}" "${$}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    let (length, pid) = out
+        .trim_end()
+        .strip_prefix('[')
+        .and_then(|rest| rest.strip_suffix(']'))
+        .and_then(|rest| rest.split_once("]["))
+        .unwrap_or(("", ""));
+    let count: usize = length.parse().unwrap();
+    assert_eq!(
+        count,
+        pid.len(),
+        "the count is the pid's byte length: {out}"
+    );
+    // The `set -u` face: a **bound** parameter no longer bails (bash prints at
+    // rc 0), and `${#-}` measures the `u` flag.
+    for (script, want) in [
+        (r#"set -u; set -- a b; printf "%s\n" "[${#1}]""#, "[1]\n"),
+        (r#"set -u; set -- a b; printf "%s\n" "[${#*}]""#, "[2]\n"),
+        (r#"set -u; set -- a b; printf "%s\n" "[${#}]""#, "[2]\n"),
+        (r#"set -u; printf "%s\n" "[${#-}]""#, "[1]\n"),
+        (r#"set -u; printf "%s\n" "[${#0}]""#, "[2]\n"),
+        (r#"set -u; printf "%s\n" "[${#?}]""#, "[1]\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must answer at rc 0, stderr={err}");
+        assert_eq!(out, want, "{script:?}");
+    }
+    // The out-of-range index is the one remaining nounset bail: bash reports
+    // `2: unbound variable` and names the index verbatim.
     for (script, want) in [
         (
-            r#"set -u; set -- a b; printf "%s\n" "[${#1}]""#,
-            "1: unbound variable",
+            r#"set -u; set -- a; printf "%s\n" "[${#2}]""#,
+            "2: unbound variable",
         ),
         (
-            r#"set -u; set -- a b; printf "%s\n" "[${#*}]""#,
-            "*: unbound variable",
+            r#"set -u; set -- a b; printf "%s\n" "[${#3}]""#,
+            "3: unbound variable",
         ),
-        (r#"set -u; printf "%s\n" "[${#-}]""#, "-: unbound variable"),
+        (r#"set -u; printf "%s\n" "[${#1}]""#, "1: unbound variable"),
     ] {
         let (out, err, code) = run(script);
         assert_eq!(code, 1, "{script:?} must bail, stderr={err}");

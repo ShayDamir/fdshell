@@ -4,10 +4,10 @@
 //! positional index (`0` is the program name), and the single bytes `#`, `?`,
 //! `$`, `@`, `*`, `-` are the shell's special parameters. `RANDOM` is the first
 //! multi-byte name this gate claims, and only while its registration flag is on
-//! (task #651): the draw itself is [`crate::random`]'s. The bare `$` path and
-//! the braced path share the index map and the nounset rule through this file
-//! so the four expansion arms cannot drift (LESSONS: a positional parameter is
-//! a parameter, not a variable name).
+//! (task #651): the draw itself is [`crate::random`]'s. The bare `$` path, the
+//! braced value paths and the `${#…}` length arm share the index map and the
+//! nounset rule through this file, so no arm drifts (LESSONS: a positional
+//! parameter is a parameter, not a variable name).
 
 use core::fmt::Write;
 use error_stack::{Report, ResultExt, bail};
@@ -39,6 +39,31 @@ impl ShellState {
         }
         match special_byte(name) {
             Some(byte) => self.special_value(byte).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    /// The `${#name}` **length** of a parameter name (task #259): a digit run
+    /// is the length of its positional's value, `*`/`@` are the positional
+    /// **count** (bash measures `${#*}` as `$#`, never the join length), and
+    /// the other special bytes are the length of their rendered value.
+    /// `Ok(None)` is "not a name this arm routes" — plain variables, `RANDOM`
+    /// and the invalid names keep the store. `nounset` is the caller's policy
+    /// (the length arm is nounset-checked), so an out-of-range index bails
+    /// under `set -u` exactly as [`ShellState::positional_value`] does.
+    pub(crate) fn param_length(
+        &self,
+        name: &ShortCStr,
+        nounset: bool,
+    ) -> Result<Option<usize>, Report<ResolveError>> {
+        if is_digit_run(name) {
+            return self
+                .positional_value(name, nounset)
+                .map(|value| Some(value.map_or(0, |v| v.len())));
+        }
+        match special_byte(name) {
+            Some(b'*') | Some(b'@') => Ok(Some(self.positional.len())),
+            Some(byte) => self.special_value(byte).map(|v| Some(v.len())),
             None => Ok(None),
         }
     }

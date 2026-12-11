@@ -26,17 +26,26 @@ pub(crate) fn length(
     peek.next();
     let state = borrow_state(cell)?;
     let (name, closed) = read_until_close(peek, mask, body_start)?;
-    // `${#}` is the length of the empty name: bash prints `0` at rc 0 even
-    // under `set -u`, so this case must not reach the nounset bail (an
-    // `UnboundVariable` with an empty name names nothing, STYLE §4.7).
+    // `${#}` is the positional count (bash's `$#`), rc 0 under `set -u` too, so
+    // this case must not reach the nounset bail (an `UnboundVariable` with an
+    // empty name names nothing, STYLE §4.7). With no positionals that count is
+    // `0`, which keeps task #107's pin.
     if closed && name.is_empty() {
-        out.push(c"0");
+        core::write!(out, "{}", state.positional.len()).change_context(ResolveError::Never)?;
         return Ok(());
     }
     if closed {
         // The array arm of `#`: the element count (`${#name[@]}`) and the
         // element's length (`${#name[idx]}`) — task #422.
         if let Some(len) = array_fields::len(&name, cell)? {
+            core::write!(out, "{len}").change_context(ResolveError::Never)?;
+            return Ok(());
+        }
+        // The parameter layer (task #259): a positional and the special
+        // parameters answer the parameter, not the store. `None` keeps every
+        // other name — plain variables, `RANDOM`, the invalid names — on the
+        // store path below.
+        if let Some(len) = state.param_length(&name, state.option_on(crate::options::NOUNSET))? {
             core::write!(out, "{len}").change_context(ResolveError::Never)?;
             return Ok(());
         }

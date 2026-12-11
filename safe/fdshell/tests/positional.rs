@@ -188,8 +188,9 @@ fn braced_positionals_and_specials_are_parameters() {
 
 /// `set -u` bails an out-of-range positional in every family that needs its
 /// value, naming the index; `$0` and the specials are always bound (bash prints
-/// them all at rc 0). fdshell's `${-}` is its own flag bytes and `${#}` is the
-/// length arm (task #173), so the last two fields differ from bash's `huBc`/`3`.
+/// them all at rc 0). Task #259 resolves the length arm, so `${#}` is the
+/// positional **count** and now matches bash's `3`; fdshell's `${-}` is its own
+/// flag bytes, where bash's are `huBc`.
 #[test]
 fn braced_positional_nounset_bails_and_specials_stay_bound() {
     let (out, err, code) = run(r#"set -- a; set -u; printf "[%s]" "${2}""#);
@@ -203,7 +204,7 @@ fn braced_positional_nounset_bails_and_specials_stay_bound() {
         r#"set -- a b c; set -u; r0=${0}; r1=${?}; r2=${@}; r3=${*}; r4=${-}; r5=${1}; r6=${#}; printf "[%s]" "$r0" "$r1" "$r2" "$r3" "$r4" "$r5" "$r6""#,
     );
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, "[sh][0][a b c][a b c][u][a][0]");
+    assert_eq!(out, "[sh][0][a b c][a b c][u][a][3]");
 }
 
 /// A positional parameter has no slot to assign to: `:=` reports bash's

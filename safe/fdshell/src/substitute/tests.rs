@@ -1802,57 +1802,103 @@ fn the_length_arm_answers_a_name_the_program_would_reject() {
 }
 
 #[test]
-fn the_length_arm_ignores_the_parameter_layer_for_special_names() {
-    // The parameter layer lives in the shared lookup; the arm reads the store,
-    // so every special name answers the length of a name the store holds
-    // nothing for — `0` at rc 0 — while the plain braced arm on the same name
-    // answers the parameter: that contrast is the pin's teeth. Bash's numbers
-    // come from its own parameter layer (`[1]`, `[2]`, `[2]`, `[3]`, `[1]`,
-    // `[4]` measured 2026-12-07 on this host, bash 5.3.20, with `set -- a b`;
-    // the `-` and `0` numbers are bash's own flag string and `$0`, so they stay
-    // comments). The rows assume no ambient env var is named `1`, `0`, `?`,
-    // `*`, `-` or `@` (established for this family).
+fn the_length_arm_answers_the_parameter_layer_for_special_names() {
+    // Task #259: the arm resolves a positional and the special parameters
+    // through the shared index map, so `${#1}` is the length of the positional's
+    // **value** and `${#*}`/`${#@}` are the positional **count** — bash measures
+    // them as `$#`, never the join length (measured `[1] [1] [2] [2] [1] [3] [4]`
+    // for `1 2 * @ ? - 0` with `set -- a b`, bash 5.3.20 on this host; the `-`
+    // and `0` numbers are bash's own flag string and `$0`, so they stay
+    // comments). This cell binds `$0`=`arg0`, `$1`=`arg1`, `$2`=`arg2`, so the
+    // value lengths are `4`, the count is `2`, and `${#?}` is the length of the
+    // rendered status. The value arm's answers on the same names are the
+    // contrast rows below — the length/value pairing is the pin's teeth.
     let cell = positional_cell();
-    for arg in [c"${#1}", c"${#*}", c"${#@}", c"${#-}", c"${#?}", c"${#0}"] {
-        assert_eq!(expand(&cell, arg, &[]), b"0", "{arg:?}");
+    for (arg, want) in [
+        (c"${#1}", b"4"),
+        (c"${#2}", b"4"),
+        (c"${#0}", b"4"),
+        (c"${#*}", b"2"),
+        (c"${#@}", b"2"),
+        (c"${#?}", b"1"),
+        (c"${#-}", b"0"),
+    ] {
+        assert_eq!(expand(&cell, arg, &[]), want, "{arg:?}");
     }
     assert_eq!(expand(&cell, c"${1}", &[]), b"arg1");
     assert_eq!(expand(&cell, c"${0}", &[]), b"arg0");
     assert_eq!(expand(&cell, c"${*}", &[]), b"arg1 arg2");
     assert_eq!(expand(&cell, c"${@}", &[]), b"arg1 arg2");
-    // `${?}` and `${-}` have no value contrast from this cell — the shared
-    // lookup renders `0` and the empty flag string here — so their divergence
-    // rows live in the integration pins.
 }
 
 #[test]
-fn the_length_arm_bails_on_a_special_name_under_nounset() {
-    // With the positionals bound, `set -u` still bails every special name: the
-    // arm reads the store, where these names are unbound, so the parameter
-    // layer never rescues them — bash prints all six at rc 0. `${#}` — the
-    // empty name — is not part of this family (it prints `0` at rc 0 even
-    // under `set -u`); `nounset_empty_length_name_is_zero` owns that row. Same
-    // no-ambient-env assumption as the test above.
+fn the_length_arm_answers_the_count_for_the_empty_name() {
+    // `${#}` is the positional count (bash's `$#`), and it stays rc 0 under
+    // `set -u` because the empty-name guard runs before the nounset bail (an
+    // `UnboundVariable` with no name names nothing, STYLE §4.7). With no
+    // positionals the count is `0`, which keeps task #107's pin.
+    let cell = positional_cell();
+    assert_eq!(expand(&cell, c"${#}", &[]), b"2");
+    cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert_eq!(expand(&cell, c"${#}", &[]), b"2");
+    let empty = env_cell();
+    assert_eq!(expand(&empty, c"${#}", &[]), b"0");
+}
+
+#[test]
+fn the_length_arm_bails_on_an_out_of_range_positional_under_nounset() {
+    // Task #259 removes the nounset bail from a **bound** parameter name (bash
+    // prints `set -u; set -- a b; ${#1}` at rc 0), so the remaining nounset row
+    // is the out-of-range index: the shared `positional_value` bails naming the
+    // index verbatim, as bash does. Without `set -u` the out-of-range index is
+    // unset, so its length is `0` (POSIX 2.7.1). `${#}` is not part of this
+    // family — `the_length_arm_answers_the_count_for_the_empty_name` owns it.
     let cell = positional_cell();
     cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
-    for (arg, want) in [
-        (c"${#1}", b"1"),
-        (c"${#*}", b"*"),
-        (c"${#@}", b"@"),
-        (c"${#-}", b"-"),
-        (c"${#?}", b"?"),
-        (c"${#0}", b"0"),
-    ] {
-        let e = substitute_arg(&ShortCStr::from(arg), &[], &[], &mut HashMap::new(), &cell)
-            .unwrap_err();
-        assert!(
-            matches!(
-                e.current_context(),
-                ResolveError::UnboundVariable { var } if var.as_bytes().unwrap() == want
-            ),
-            "{arg:?}"
-        );
-    }
+    let e = substitute_arg(
+        &ShortCStr::from(c"${#3}"),
+        &[],
+        &[],
+        &mut HashMap::new(),
+        &cell,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        e.current_context(),
+        ResolveError::UnboundVariable { var } if var.as_bytes().unwrap() == b"3"
+    ));
+    let cell = positional_cell();
+    assert_eq!(expand(&cell, c"${#3}", &[]), b"0");
+}
+
+#[test]
+fn the_length_arm_keeps_random_on_the_store() {
+    // `RANDOM` is a dynamic variable, not a special parameter (bash's own
+    // classification), and LESSONS "Every name the parameter gate claims
+    // inherits the store-reading arms" keeps the store-reading arms answering
+    // the store for a name the gate claims. Task #259 resolves only the
+    // positional and special parameters, so `${#RANDOM}` stays a store read.
+    let cell = env_cell();
+    bind(&cell, c"RANDOM", c"5");
+    assert_eq!(expand(&cell, c"${#RANDOM}", &[]), b"1");
+}
+
+#[test]
+fn the_length_arm_overflow_index_keeps_the_too_large_bail() {
+    // Task #259 routes a digit run through the shared `positional_value`, so an
+    // overflowing index keeps the pinned `TooLarge` bail (LESSONS "A digit run
+    // that overflows keeps the pinned `TooLarge` bail"): rc 1 where bash is rc
+    // 0 — the accepted divergence the value arm already carries.
+    let cell = positional_cell();
+    let e = substitute_arg(
+        &ShortCStr::from(c"${#99999999999999999999}"),
+        &[],
+        &[],
+        &mut HashMap::new(),
+        &cell,
+    )
+    .unwrap_err();
+    assert!(matches!(e.current_context(), ResolveError::TooLarge));
 }
 
 fn positional_cell() -> ForkCell<ShellState> {
