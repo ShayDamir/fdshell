@@ -853,24 +853,30 @@ fn paren_depth_keeps_substitution_intact() {
     );
 }
 
-/// Accepted divergence (task #222, to be closed by task #288): `let` evaluates
-/// the substituted text, and a **quoted** `$@` contributes task #222's
-/// separator-free join, so the digits glue (`x = 34` → 34) where bash's
-/// non-word join is a space (`let "x = 3 4"` evaluates the first argument, so
-/// bash's `x` is 3). The braced/numbered spellings are unaffected.
+/// Task #288: a quoted `"$@"` in a `let` argument keeps its **word list** —
+/// the `Join::Text` boundaries cut the argument into one piece per positional
+/// (`substitute/words.rs::substitute_text_word`), so `let "x = $@"` over `3 4`
+/// evaluates `x = 3`, then `4`: bash's `x` is 3 at rc 0 (measured bash
+/// 5.3.20 — the literal one-text reading `x = 3 4` is a syntax error in bash
+/// too). The braced/numbered spellings are unaffected.
 #[test]
-fn quoted_dollar_at_in_let_glues_the_positionals() {
-    let out = run(r#"set -- 3 4; let "x = $@"; echo $x"#);
+fn quoted_dollar_at_in_let_keeps_the_word_list() {
+    let out = run(r#"set -- 3 4; let "x = $@"; echo "rc=$? x=$x""#);
     assert!(out.status.success());
     assert_eq!(
         str::from_utf8(&out.stdout).unwrap().trim(),
-        "34",
-        "bash: `let \"x = 3 4\"` → 3"
+        "rc=0 x=3",
+        "bash: two arguments `x = 3` and `4`"
     );
-    // Guard: `$1`/`$2` are ordinary expansions — bash's value and fdshell's.
-    let guard = run(r#"set -- 3 4; let "x = $1 + $2"; echo $x"#);
+    // The word-list cut also drives the status rule: with `IFS=:` over `a b`
+    // the pieces are `x = a` (0) and `b` (0) — bash's rc 1, `x=0`.
+    let status = run(r#"set -- a b; IFS=:; let "x = $@"; echo "rc=$? x=$x""#);
+    assert_eq!(str::from_utf8(&status.stdout).unwrap().trim(), "rc=1 x=0");
+    // Guard: `$1`/`$2` are ordinary expansions — one piece (`x = 3 + 4`),
+    // bash's value — and `$_` is the last **expanded** piece of the list.
+    let guard = run(r#"set -- 3 4; let "x = $1 + $2"; echo "$x|$_""#);
     assert!(guard.status.success());
-    assert_eq!(str::from_utf8(&guard.stdout).unwrap().trim(), "7");
+    assert_eq!(str::from_utf8(&guard.stdout).unwrap().trim(), "7|x = 3 + 4");
 }
 
 /// Deep **data** reaching the evaluator is capped by the shared guard

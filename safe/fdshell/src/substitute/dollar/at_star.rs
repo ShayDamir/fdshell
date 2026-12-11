@@ -28,6 +28,12 @@
 //! The braced `${@}`/`${*}` spellings route here too (`substitute/brace.rs`,
 //! task #452): on this surface bash's braced spelling equals the unbraced one,
 //! so one arm serves both spellings and the two cannot drift.
+//!
+//! The **non-splitting text surfaces** (`Join::Text`, task #288) are a third
+//! matrix: the stored text keeps bash's join — `$@` space-joins whatever the
+//! `IFS` is and however the trigger byte is quoted, `$*` joins with the first
+//! `IFS` byte and concatenates on an empty one — with a boundary after each
+//! join space for `let`'s word-list cut (`substitute/words.rs`).
 //! LESSONS: "`$@` has two join rules".
 
 use error_stack::Report;
@@ -70,6 +76,9 @@ pub(super) fn expand(
         Join::Message => joined(&state.positional, Some(b' '), out, origin),
         Join::Pattern => pattern_arm(is_star, quoted, &state, out, origin),
         Join::Args => modes::args_arm(is_star, quoted, &state, out, origin),
+        // The text surfaces store one joined text: the quote bit is irrelevant
+        // (measured `IFS=:; v=x$@` → `[xa b]`, `IFS=; v="$@"` → `[a b]`).
+        Join::Text => modes::text_arm(is_star, &state, out, origin),
     }
 }
 

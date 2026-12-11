@@ -1,7 +1,7 @@
 // mutants: -C --lib -C --test -C envvars -- -E 'binary(envvars)'
 
 //! `export [NAME[=value] …]` — the declaration surface. Each operand's **value**
-//! runs the assignment substitution pass (`substitute_arg`, `Join::Args`: no
+//! runs the assignment substitution pass (`substitute_arg`, `Join::Text`: no
 //! re-splitting, no globbing) and is traced like any shell assignment, so
 //! `export x="$(echo OUT)"` stores `OUT` exactly as a plain assignment does
 //! (task #667). The **name** stays as written — `export "$n"` names `$n` — which

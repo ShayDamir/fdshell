@@ -20,6 +20,7 @@ use super::mask::Counting;
 use super::origin::Origin;
 use super::substitute_arg;
 use super::substitute_prompt_run;
+use super::substitute_text_word;
 use super::surface::{EscapeArm, PercentArm, TildeArm};
 
 fn fdvar(fd: sys::LocalFd) -> FdVar {
@@ -4426,6 +4427,119 @@ fn dollar_star_arm_records_one_span_and_no_boundary() {
         origin.boundaries_at(2).is_empty(),
         "$* is one joined string"
     );
+}
+
+/// A cell with a fixed `IFS` and positional list, for the `Join::Text` pins.
+fn text_cell(ifs: ShortCStr, positionals: &[&'static core::ffi::CStr]) -> ForkCell<ShellState> {
+    let cell = ForkCell::new(ShellState::new());
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.ifs = ifs;
+        state.set_positional(
+            positionals
+                .iter()
+                .map(|c| ImportedStr::shell(ShortCStr::from(*c)))
+                .collect(),
+        );
+    }
+    cell
+}
+
+/// The `Join::Text` arm as the wrapper runs it (task #288): the text, its
+/// mask and the provenance `let`'s boundary cut reads.
+fn expand_text(
+    cell: &ForkCell<ShellState>,
+    word: &ShortCStr,
+    mask: &[MaskBit],
+) -> (ShortCStr, Vec<MaskBit>, Origin) {
+    let mut cache: HashMap<ShortCStr, ExportedFd> = HashMap::new();
+    substitute_arg_marked(
+        word,
+        mask,
+        &[],
+        Join::Text,
+        PercentArm::Fires,
+        TildeArm::Fires,
+        EscapeArm::Folds,
+        &mut cache,
+        cell,
+    )
+    .unwrap()
+}
+
+#[test]
+fn text_arm_dollar_at_space_joins_whatever_the_ifs_and_quote_bit() {
+    // bash 5.3.20 (task #288): `IFS=:; v="$@"` → `[a b c]`, `IFS=; v="$@"`
+    // → `[a b c]`, and unquoted `IFS=:; v=x$@` → `[xa b]` — the space, not
+    // the `IFS` byte, and no reading of the quote bit.
+    let cell = text_cell(c":".into(), &[c"a b", c"c"]);
+    let quoted = expand_text(&cell, &ShortCStr::from(c"$@"), &[Quoted, Quoted]);
+    assert_eq!(quoted.0.as_bytes().unwrap(), b"a b c");
+    let unquoted = expand_text(&cell, &ShortCStr::from(c"x$@y"), &[]);
+    assert_eq!(unquoted.0.as_bytes().unwrap(), b"xa b cy");
+    let empty_ifs = text_cell(ShortCStr::new(), &[c"a b", c"c"]);
+    let glued = expand_text(&empty_ifs, &ShortCStr::from(c"$@"), &[Quoted, Quoted]);
+    assert_eq!(glued.0.as_bytes().unwrap(), b"a b c");
+}
+
+#[test]
+fn text_arm_dollar_star_joins_on_the_first_ifs_byte_and_concatenates_when_empty() {
+    // bash 5.3.20: `IFS=:; v="$*"` → `[a:b]`, `IFS=; v="$*"` → `[ab]`.
+    let cell = text_cell(c":".into(), &[c"a", c"b"]);
+    let colon = expand_text(&cell, &ShortCStr::from(c"$*"), &[Quoted, Quoted]);
+    assert_eq!(colon.0.as_bytes().unwrap(), b"a:b");
+    let empty = text_cell(ShortCStr::new(), &[c"a", c"b"]);
+    let glued = expand_text(&empty, &ShortCStr::from(c"$*"), &[Quoted, Quoted]);
+    assert_eq!(glued.0.as_bytes().unwrap(), b"ab");
+}
+
+#[test]
+fn text_arm_keeps_an_empty_trailing_positional_and_is_empty_without_any() {
+    // bash 5.3.20: `set -- a ""; v="$@"` → `[a ]` — the trailing join space
+    // is text; with no positionals the text is empty.
+    let cell = text_cell(c" ".into(), &[c"a", c""]);
+    let (res, _mask, _origin) = expand_text(&cell, &ShortCStr::from(c"$@"), &[Quoted, Quoted]);
+    assert_eq!(res.as_bytes().unwrap(), b"a ");
+    let none = text_cell(c" ".into(), &[]);
+    let (res, _mask, _origin) = expand_text(&none, &ShortCStr::from(c"$@"), &[Quoted, Quoted]);
+    assert_eq!(res.as_bytes().unwrap(), b"");
+}
+
+#[test]
+fn text_arm_records_a_boundary_after_every_join_space() {
+    // `x$@y` over `3 4`: text `x3 4y`, one boundary per positional after the
+    // first, **after** its join space (at the `4`), carrying the quote bit so
+    // an empty trailing positional survives `let`'s cut.
+    let cell = text_cell(c" ".into(), &[c"3", c"4"]);
+    let (res, _mask, origin) = expand_text(&cell, &ShortCStr::from(c"x$@y"), &[]);
+    assert_eq!(res.as_bytes().unwrap(), b"x3 4y");
+    assert!(origin.boundaries_at(2).is_empty(), "the first has none");
+    assert_eq!(origin.boundaries_at(3), [(3, true)]);
+}
+
+#[test]
+fn substitute_text_word_cuts_on_the_recorded_boundaries_only() {
+    // `let`'s entry (task #288): the `Join::Text` text, cut on the `$@`
+    // boundaries alone — the empty `IFS` splits no byte, literals never cut.
+    let cell = text_cell(c" ".into(), &[c"3", c"4"]);
+    let mut cache: HashMap<ShortCStr, ExportedFd> = HashMap::new();
+    let pieces =
+        substitute_text_word(&ShortCStr::from(c"x = $@"), &[], &[], &mut cache, &cell).unwrap();
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0].as_bytes().unwrap(), b"x = 3 ");
+    assert_eq!(pieces[1].as_bytes().unwrap(), b"4");
+    // An ordinary argument is one piece: its spaces are literal and never cut.
+    let one =
+        substitute_text_word(&ShortCStr::from(c"1 + 2"), &[], &[], &mut cache, &cell).unwrap();
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].as_bytes().unwrap(), b"1 + 2");
+    // An expansion that cuts to nothing is the empty text as one piece —
+    // `let "$@"` with no positionals reaches the evaluator as bash's
+    // `expression expected` does.
+    let none = text_cell(c" ".into(), &[]);
+    let empty = substitute_text_word(&ShortCStr::from(c"$@"), &[], &[], &mut cache, &none).unwrap();
+    assert_eq!(empty.len(), 1);
+    assert_eq!(empty[0].as_bytes().unwrap(), b"");
 }
 
 /// An `ExportedFd` with a fixed raw number, so a `%name` pin asserts exact

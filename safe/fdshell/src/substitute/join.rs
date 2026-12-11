@@ -10,6 +10,9 @@
 //! The word of a braced operator adds two modes, both measured in bash 5.3.9
 //! (task #561): `Join::Assign` joins the list into the one scalar text the
 //! operator stores, `Join::Message` joins it into the one text `:?` reports.
+//! The non-splitting text surfaces add `Join::Text` (task #288): `substitute_arg`'s
+//! wrapper and its `let` word list store one text and never split it, and bash
+//! joins `$@` into that text with a space whatever the `IFS` is.
 //! LESSONS: "`$@` has two join rules".
 
 /// The join mode of the `$@`/`$*` arm, threaded from the entry point that owns
@@ -41,4 +44,14 @@ pub(crate) enum Join {
     /// so both `$@` and `$*` **space-join** with no boundary whatever the `IFS`
     /// is (`"${u:?$@}"` and `IFS=,; "${u:?$*}"` both report `u: a b`).
     Message,
+    /// A non-splitting text surface (task #288, all rows measured in bash
+    /// 5.3.20): the assignment/`local`/`export` value, the `let` argument, the
+    /// `case` word, the here-doc/herestring body and the arithmetic `${…}`
+    /// splice store one text and never split it. `$@` **space-joins** whatever
+    /// the `IFS` is and however the trigger byte is quoted (`IFS=:; v=x$@` →
+    /// `[xa b]`, `IFS=; v="$@"` → `[a b]`), each positional after the first
+    /// keeping a boundary after its join space for `let`'s word-list cut; `$*`
+    /// joins with the first `IFS` byte and **concatenates** on an empty one
+    /// (`IFS=; v="$*"` → `[ab]`).
+    Text,
 }

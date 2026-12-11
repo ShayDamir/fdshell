@@ -7180,9 +7180,17 @@ the joining arm belongs on the path that runs `split_word`, never on a surface
 that stores the substituted text (an assignment value, a here-doc body, a
 here-string word, a `case` word, `local`/`let`), and the separator-free text
 is what makes the *splitting* path bash-accurate — re-adding a separator there
-breaks `x"$@"y` → `[xa b][cy]`. Today the non-splitting surfaces inherit the
-separator-free text (bash's non-word join is a space, so `v="$@"` stores
-`a bc` where bash stores `a b c`); task #288 owns that join.
+breaks `x"$@"y` → `[xa b][cy]`. **Join only where no splitter consumes the
+text (task #288, enforced by `Join::Text`)**: the non-splitting surfaces —
+`substitute_arg`'s wrapper (assignment/`local`/`export` values, the `case`
+word, here-doc/herestring bodies, the arithmetic `${…}` splice) and `let`'s
+arguments — run the arm in `Join::Text`, which space-joins `$@` whatever the
+`IFS` is and however the trigger byte is quoted (bash's non-word join), and
+joins `$*` with the first `IFS` byte, concatenating on an empty one. The
+boundaries the Text arm records after each join space have exactly one
+consumer: `let`'s word list (`substitute/words.rs::substitute_text_word`, the
+boundary-only cut that makes `set -- 3 4; let "x = $@"` evaluate `x = 3`,
+then `4`).
 **A `case` pattern adds a third shape, and it is a *word* rule (task #319).**
 bash expands a pattern word and keeps only its **first expanded word**
 (`execute_case_command`, `es->word->word`), never one pattern per positional —
@@ -7208,8 +7216,10 @@ first `IFS` byte and concatenates on an empty one, because
 `substitute/brace.rs` routes the exact `@`/`*` contents to the *same* arm —
 one arm, no drift
 (`tests/case.rs::braced_dollar_at_in_a_case_pattern_takes_the_unbraced_matrix`).
-Task #177's D1 join survives only on the non-splitting surfaces (task #288
-owns it), pinned in `tests/positional.rs`. Record spans for the splitter,
+Task #177's D1 join survives only on the braced `${@}`/`${*}` spellings of
+the text surfaces (`substitute/brace.rs` routes them to the resolve path off
+`Join::Pattern`; task #743 owns that join), pinned in `tests/positional.rs`.
+Record spans for the splitter,
 never guess from `expanded`; measure every shape in bash before pinning — the
 earlier "bash cuts here" pins for literal `IFS` bytes after an expansion
 (`x$(true):y` → `[x:y]`, not `[x][y]`) were master-behavior pins, not bash

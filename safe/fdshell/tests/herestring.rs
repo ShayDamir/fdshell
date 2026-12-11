@@ -226,19 +226,17 @@ fn here_string_tilde_follows_the_shell_variable_home() {
     }
 }
 
-/// Accepted divergence (task #222, to be closed by task #288): the here-string
-/// word becomes the redirect's text and is never split, so a **quoted** `$@`
-/// keeps task #222's separator-free join and the positionals glue, where bash
-/// joins them with a space.
+/// Task #288: the here-string word becomes the redirect's text and is never
+/// split, so the `$@` arm runs in the wrapper's `Join::Text` mode and
+/// **space-joins** the positionals into it (bash 5.3.20).
 #[test]
-fn quoted_dollar_at_in_a_here_string_is_glued() {
-    // bash prints `a b c`, then `pa b c`.
+fn quoted_dollar_at_in_a_here_string_space_joins() {
     let (out, err, code) = run(r#"set -- "a b" c; cat <<<"$@""#);
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, "a bc\n", "bash prints a b c");
+    assert_eq!(out, "a b c\n");
     let (out, _err, code) = run(r#"set -- "a b" c; cat <<<"p$@""#);
     assert_eq!(code, 0);
-    assert_eq!(out, "pa bc\n", "bash prints pa b c");
+    assert_eq!(out, "pa b c\n");
 }
 
 // --- the io-number form `[N]<<<word` (task #312) ----------------------------

@@ -23,6 +23,7 @@ mod tilde;
 mod words;
 
 pub use words::substitute_args;
+pub(crate) use words::substitute_text_word;
 
 pub(crate) use fields::word_fields;
 pub(crate) use join::Join;
@@ -48,11 +49,13 @@ use crate::state::ShellState;
 
 /// Substitute one word, discarding the byte provenance: the wrapper for
 /// every caller that does not split the result (assignments, heredocs,
-/// `local`/`let`, `case` — the value is stored whole, LESSONS). `spans` is
-/// the word's zero-byte quote-span list, parallel to the mask (task #321).
-/// Every surface behind this wrapper is a `%`-arm surface (task #371), so the
-/// wrapper pins the default policy; the one `Off` surface (the redirect
-/// target) drives the field pipeline through `word_fields` itself.
+/// `local`/`let`, `case` — the value is stored whole, LESSONS), so the
+/// `$@`/`$*` arm runs in [`Join::Text`]: bash's space join for the stored
+/// text (task #288). `spans` is the word's zero-byte quote-span list,
+/// parallel to the mask (task #321). Every surface behind this wrapper is a
+/// `%`-arm surface (task #371), so the wrapper pins the default policy; the
+/// one `Off` surface (the redirect target) drives the field pipeline through
+/// `word_fields` itself.
 pub(crate) fn substitute_arg(
     arg: &ShortCStr,
     mask: &[MaskBit],
@@ -64,7 +67,7 @@ pub(crate) fn substitute_arg(
         arg,
         mask,
         spans,
-        Join::Args,
+        Join::Text,
         PercentArm::Fires,
         TildeArm::Fires,
         EscapeArm::Folds,

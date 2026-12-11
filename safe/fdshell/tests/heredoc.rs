@@ -2457,17 +2457,15 @@ fn heredoc_unterminated_body_with_continuation_warns_and_runs() {
     assert!(err.contains("delimited by end-of-file"), "stderr={err:?}");
 }
 
-/// Accepted divergence (task #222, to be closed by task #288): a here-doc body
-/// is the substituted text and is never split, so a **quoted** `$@` keeps task
-/// #222's separator-free join and the positionals glue, where bash joins them
-/// with a space. A quoted delimiter is literal, so `$@` there expands to
-/// nothing in both shells.
+/// Task #288: a here-doc body is the substituted text and is never split, so
+/// the `$@` arm runs in the wrapper's `Join::Text` mode and **space-joins**
+/// the positionals into it (bash 5.3.20). A quoted delimiter is literal, so
+/// `$@` there expands to nothing in both shells.
 #[test]
-fn quoted_dollar_at_in_a_heredoc_body_is_glued() {
-    // bash prints `a b c`.
+fn quoted_dollar_at_in_a_heredoc_body_space_joins() {
     let (out, err, code) = run("set -- \"a b\" c; cat <<EOF\n$@\nEOF");
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, "a bc\n", "bash prints a b c");
+    assert_eq!(out, "a b c\n");
     // Guard: a quoted delimiter expands nothing — both print the text `$@`.
     let (out, _err, code) = run("set -- \"a b\" c; cat <<'EOF'\n$@\nEOF");
     assert_eq!(code, 0);
