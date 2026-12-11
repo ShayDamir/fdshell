@@ -304,16 +304,13 @@ fn base_fd_opens_the_target_through_openat2() {
     assert!(fd.is_ok());
 }
 
-/// A `:`-separated empty `PATH` entry is `.` under strict (bash) and skipped
-/// under non-strict (the pre-strict behavior); any other entry passes through
-/// unchanged — the strict arm adds no prefix, it only names the base.
+/// A `:`-separated empty `PATH` entry is `.` in both modes — POSIX's
+/// zero-length prefix names the current working directory, and bash treats it
+/// so (task #230); any other entry passes through unchanged.
 #[test]
-fn empty_path_entry_is_the_base_only_under_strict() {
-    let dot = entry(word(""), true).map(|d| d.as_bytes().unwrap().to_vec());
-    assert_eq!(dot, Some(b".".to_vec()));
-    assert!(entry(word(""), false).is_none());
-    let bin = entry(word("bin"), true).map(|d| d.as_bytes().unwrap().to_vec());
-    assert_eq!(bin, Some(b"bin".to_vec()));
-    let bin = entry(word("bin"), false).map(|d| d.as_bytes().unwrap().to_vec());
-    assert_eq!(bin, Some(b"bin".to_vec()));
+fn empty_path_entry_is_the_working_dir() {
+    let dot = entry(word("")).as_bytes().unwrap().to_vec();
+    assert_eq!(dot, b".".to_vec());
+    let bin = entry(word("bin")).as_bytes().unwrap().to_vec();
+    assert_eq!(bin, b"bin".to_vec());
 }

@@ -435,6 +435,17 @@ fn strict_empty_path_entry_is_the_working_dir() {
     assert_eq!(code(&out), 42, "stderr={}", stderr(&out));
 }
 
+/// The same `:`-separated empty `PATH` entry means `.` under non-strict
+/// too (bash parity — POSIX's zero-length prefix): the search finds the
+/// scratch-root program (task #230).
+#[test]
+fn nonstrict_empty_path_entry_is_the_working_dir() {
+    let dir = Scratch::new();
+    program(&dir, "fdprobe", EXEC_OK);
+    let out = run_path(&dir, ":nonexistent", "fdprobe");
+    assert_eq!(code(&out), 42, "stderr={}", stderr(&out));
+}
+
 /// Strict bans an absolute program word, and `exec` inherits the ban.
 #[test]
 fn strict_bans_absolute_program_path() {

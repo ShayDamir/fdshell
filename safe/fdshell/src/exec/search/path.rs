@@ -19,14 +19,14 @@ fn join(dir: &ShortCStr, bin: &ShortCStr) -> ShortCStr {
     ShortCStr::concat(&[dir, &slash, bin])
 }
 
-/// One `PATH` entry as a search base: an empty entry is `.` (bash semantics)
-/// under strict; non-strict keeps skipping it (the pre-strict behavior).
-pub(super) fn entry(dir: ShortCStr, strict: bool) -> Option<ShortCStr> {
-    match (dir.is_empty(), strict) {
-        (true, true) => Some(c".".into()),
-        (true, false) => None,
-        (false, _) => Some(dir),
+/// One `PATH` entry as a search base: an empty entry is `.` — POSIX's
+/// zero-length prefix names the current working directory, and bash treats it
+/// so in both modes (task #230).
+pub(super) fn entry(dir: ShortCStr) -> ShortCStr {
+    if dir.is_empty() {
+        return c".".into();
     }
+    dir
 }
 
 /// The openable pathname built from one PATH entry, opened against the
@@ -63,7 +63,7 @@ pub(super) fn search_path_str(
         bail!(ChildProcessError::StrictPath(bin.clone()));
     }
     let path_str = sys::env::getenv(c"PATH").unwrap_or(c"/usr/local/bin:/usr/bin:/bin".into());
-    for dir in path_str.split(b':').filter_map(|dir| entry(dir, strict)) {
+    for dir in path_str.split(b':').map(entry) {
         if strict && dir.starts_with(b"/") {
             bail!(ChildProcessError::StrictPath(dir));
         }
