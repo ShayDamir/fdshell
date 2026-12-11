@@ -672,6 +672,40 @@ fn literal_leading_tilde_user_word_with_ifs_byte_stays_one_arg() {
     assert_eq!(out, "[~nobody:x]");
 }
 
+// Task #252: the `%` arm's literal fallback records no expansion bytes, so
+// an unbound `%name` (and a plain `%`) is one field whatever `IFS` is — bash,
+// which has no `%` namespace, never expands such a word and never splits it.
+// Measured against `bash -c` 5.3.20; the expectations are bash's own output.
+
+#[test]
+fn unbound_percent_word_with_ifs_byte_stays_whole() {
+    let (out, err, code) = run(r#"IFS=%; set -- a%b; builtin printf "[%s]" "$1""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[a%b]");
+    let (out, err, code) = run(r#"IFS=%; set -- a%b; echo $#"#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "1\n");
+}
+
+#[test]
+fn unbound_percent_name_with_ifs_byte_stays_whole() {
+    // The split eats the word's last byte when the fallback records it: with
+    // `IFS=d` and `a%nosuchfd` the old build printed `[a%nosuchf]`; the
+    // literal fallback's bytes never delimit, so bash's `[a%nosuchfd]` wins.
+    let (out, err, code) = run(r#"IFS=d; set -- a%nosuchfd; builtin printf "[%s]" "$1""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[a%nosuchfd]");
+}
+
+#[test]
+fn double_percent_word_with_ifs_byte_stays_whole() {
+    // `%%` is two ordinary literal bytes (task #155): with `IFS=b` the old
+    // build printed `[a%%]` (the trailing `b` was eaten); bash keeps `[a%%b]`.
+    let (out, err, code) = run(r#"IFS=b; set -- a%%b; builtin printf "[%s]" "$1""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[a%%b]");
+}
+
 // Task #133, defect 2: a non-whitespace `IFS` delimiter at the very end of an
 // expansion produces no trailing empty field; leading and middle empties stay.
 // Measured against `bash -c` 5.3.9.

@@ -1576,12 +1576,17 @@ fn bound_percent_fd_marks_expansion() {
 }
 
 #[test]
-fn unbound_percent_fd_marks_expansion() {
-    // The literal `%?` output is arm output: the span covers it, so such a
-    // word keeps going through the splitter exactly as before task #133.
+fn unbound_percent_fd_marks_no_expansion() {
+    // Task #252: the literal fallback records nothing — a plain `%` and an
+    // unbound `%name` copy literal input bytes, and literal text never
+    // delimits (LESSONS: "Field splitting is an expansion-only rule"). Bash,
+    // which has no `%` namespace, keeps `a%nosuchfd`/`a%%b` whole under any
+    // IFS; the measured rows are pinned in `tests/wordsplit.rs`.
     let cell = dummy_cell();
     let (_, _, expanded) = expand_marked(&cell, &ShortCStr::from(c"%nosuchfd"), &[], &[]);
-    assert!(expanded);
+    assert!(!expanded, "an unbound `%name` records no expansion bytes");
+    let (_, _, expanded) = expand_marked(&cell, &ShortCStr::from(c"%"), &[], &[]);
+    assert!(!expanded, "a plain `%` records no expansion bytes");
 }
 
 #[test]
@@ -3922,15 +3927,17 @@ fn percent_name_stops_at_the_closing_quote() {
 fn percent_at_region_end_is_literal_and_consumes_nothing() {
     // `%"v"`: the trigger's region ends at the `%` (task #252 put the arm in
     // the unquoted region), so the name is empty, the arm is the literal `%`
-    // escape and the `v` is handed to the loop as a quoted literal byte.
+    // escape and the `v` is handed to the loop as a quoted literal byte. The
+    // fallback performs no substitution, so under task #252's rule it records
+    // no expansion bytes either — the word stays whole.
     let cell = dummy_cell();
     let (res, mask, expanded) =
         expand_marked(&cell, &ShortCStr::from(c"%v"), &[Unquoted, Quoted], &[]);
     assert_eq!(res.as_bytes().unwrap(), b"%v");
     assert_eq!(mask, vec![Unquoted, Quoted]);
     assert!(
-        expanded,
-        "the `%` arm ran, so its byte reaches the splitter"
+        !expanded,
+        "the literal fallback records nothing (task #252)"
     );
 }
 
@@ -4081,6 +4088,32 @@ fn percent_arm_records_its_fd_number() {
         splittable_all(&origin, res.len()),
         vec![false, true, true, true, true, false, false]
     );
+}
+
+#[test]
+fn percent_arm_records_only_a_substitution_in_a_mixed_word() {
+    // Task #252, per-arm granularity: in one word the bound `%v` records its
+    // fd number while the unbound `%nosuchfd` fallback records nothing — the
+    // digits split, the literal fallback's bytes never do (the splitter cuts
+    // only what an expansion produced, LESSONS: "Field splitting is an
+    // expansion-only rule").
+    let cell = ForkCell::new(ShellState::new());
+    let dev_null = sys::openat2::open(c"/dev/null", 0).unwrap();
+    let fd = dev_null.as_raw();
+    cell.borrow_mut()
+        .unwrap()
+        .fds
+        .insert(ShortCStr::from(c"v"), fdvar(dev_null));
+    let (res, mask, origin) =
+        expand_origin(&cell, &ShortCStr::from(c"x%v%nosuchfd"), &[Unquoted; 12]);
+    let bytes = res.as_bytes().unwrap();
+    let number = format!("{}", fd);
+    assert_eq!(bytes.len(), mask.len(), "mask parallel to text");
+    assert_eq!(bytes, format!("x{number}%nosuchfd").as_bytes());
+    let mut want = vec![false];
+    want.extend(core::iter::repeat_n(true, number.len()));
+    want.extend(core::iter::repeat_n(false, c"%nosuchfd".count_bytes()));
+    assert_eq!(splittable_all(&origin, bytes.len()), want);
 }
 
 #[test]

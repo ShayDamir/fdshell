@@ -29,7 +29,7 @@ impl Ex<'_> {
         self.idx = self.peek.consumed();
     }
 
-    /// The `%` and `$` arms' bookkeeping: pad `out_mask` to the output's length
+    /// The `$` arm's bookkeeping: pad `out_mask` to the output's length
     /// and re-sync `idx` to the stream, then record `[before, out.len())` as
     /// expansion bytes. `before` is the output length at the arm's start,
     /// `quoted` the trigger byte's mask bit, inherited by every output byte.
@@ -74,13 +74,18 @@ impl Ex<'_> {
     /// and at most the name; a following `%` or non-name byte is literal, so
     /// `%%` reaches argv intact — the `printf` builtin owns `%%` (task #155).
     /// The state borrow ends before the mask realign, and `realign` keeps the
-    /// mask 1:1 for the literal `%`.
+    /// mask 1:1 for the literal `%`. The arm records expansion bytes **only
+    /// when it substituted** (task #252): the literal fallback is literal
+    /// text, and literal bytes never delimit a field.
     pub(super) fn percent(&mut self, limit: usize) -> Result<(), Report<ResolveError>> {
-        let (peek, _, out, _, _, cell, cache, _) = self.parts();
+        let (peek, idx, out, out_mask, origin, cell, cache, _) = self.parts();
         let before = out.len();
         let state = cell.borrow().change_context(ResolveError::RefNotFound)?;
-        percent_subst(peek, cache, &state, out, limit)?;
-        self.resync(before, false);
+        let substituted = percent_subst(peek, cache, &state, out, limit)?;
+        realign(idx, peek, out_mask, before, out, false);
+        if substituted {
+            origin.record(before, out.len());
+        }
         Ok(())
     }
 

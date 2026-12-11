@@ -30,7 +30,11 @@ pub(crate) fn collect_name(
 
 /// Substitute the `%` arm's text at `out`: a bound fd name (`%name`, `%?`)
 /// writes its fd number, anything else writes a literal `%` and consumes
-/// exactly the trigger byte. There is deliberately **no** shell-level `%%`
+/// exactly the trigger byte. The return is whether a substitution ran: the
+/// arm's output records as expansion bytes **only** then (task #252) — the
+/// literal fallback copies literal input bytes, and literal text never
+/// delimits a field (LESSONS: "Field splitting is an expansion-only rule").
+/// There is deliberately **no** shell-level `%%`
 /// escape — `%%` belongs to the `printf` builtin, which interprets it, so the
 /// shell must pass both bytes through (bash parity, task #155, LESSONS). The
 /// literal-`%` escape is the POSIX #4.1 pair outside quotes (`\%name`).
@@ -42,10 +46,10 @@ pub(crate) fn percent_subst(
     state: &ShellState,
     out: &mut ShortCStr,
     limit: usize,
-) -> Result<(), Report<ResolveError>> {
+) -> Result<bool, Report<ResolveError>> {
     match peek.peek().copied() {
         // `%?` is the `wait` arm's matched fd.
-        Some(b'?') => wait_fd_subst(peek, cache, state, out)?,
+        Some(b'?') => wait_fd_subst(peek, cache, state, out),
         // Every other byte: `collect_name` **is** the name-byte rule (its loop
         // stops at the first non-name byte), so this one arm is both the name
         // arm and the fallback. A byte that opens no name yields the empty
@@ -62,13 +66,14 @@ pub(crate) fn percent_subst(
         // `with true`/`with false`/`||`→`&&`/`==`→`!=` — is gone from the file).
         _ => {
             let name_scs = collect_name(peek, limit)?;
-            if !write_fd(&name_scs, cache, state, out)? {
+            let substituted = write_fd(&name_scs, cache, state, out)?;
+            if !substituted {
                 out.push(c"%");
                 out.push(&name_scs);
             }
+            Ok(substituted)
         }
     }
-    Ok(())
 }
 
 /// Write `name`'s fd value to `out` (export cache first, then the shell's fd
@@ -106,17 +111,19 @@ fn write_fd(
 }
 
 /// Substitute the `wait` arm's matched fd bound under the reserved name `?`.
+/// The return is whether a substitution ran, as `percent_subst`'s is.
 fn wait_fd_subst(
     peek: &mut super::mask::Counting<'_>,
     cache: &mut HashMap<ShortCStr, ExportedFd>,
     state: &ShellState,
     out: &mut ShortCStr,
-) -> Result<(), Report<ResolveError>> {
+) -> Result<bool, Report<ResolveError>> {
     peek.next();
     let name = ShortCStr::from(c"?");
-    if !write_fd(&name, cache, state, out)? {
+    let substituted = write_fd(&name, cache, state, out)?;
+    if !substituted {
         out.push(c"%");
         out.push_byte(b'?').change_context(ResolveError::NulByte)?;
     }
-    Ok(())
+    Ok(substituted)
 }
