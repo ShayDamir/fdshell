@@ -57,3 +57,10 @@ line = 28
 column = 32
 mutant = "replace & with ^ in open_how"
 reason = "Equivalent by construction (task #229): same mechanism as the `&`->`|` entry above. For the O_CREAT directions `flags ^ O_CREAT` retains O_WRONLY/O_RDWR (nonzero), so the condition is true and the mode is 0o666 either way; for Read the mode is ignored (no O_CREAT). `strict_redirect_create_mode_is_the_umask_masked_mode` pins the O_CREAT side."
+
+[[allow]]
+file = "safe/fdshell/src/intercept.rs"
+line = 40
+column = 5
+mutant = "replace handled -> Option<Handled> with Some(Default::default())"
+reason = "Unreachable arm (task #249): the mutant replaces `handled`'s whole body with `Some((None, None))`, and every handler the dispatch table maps through it answers `Ok(true)` — a repo-wide scan of the `Result<bool, Report<CmdError>>` handlers under `safe/fdshell/src/intercept/` finds no `Ok(false)` left, the last fall-through being `set`'s (`set -`, `set +` and the bare words), which task #249 intercepted. So `handled`'s `else { None }` arm never runs and the replacement answers identically on every call; the gate measured it green over the 1214-test filter. Same class as LESSONS: \"A slice-range `get` is `Some(empty)` at the length, so write the length guard as a filter\" — an unreachable arm is an equivalent mutant to record, not to test around."
