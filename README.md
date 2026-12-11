@@ -1501,16 +1501,19 @@ reads as an ordinary variable from then on (empty, and `set -u` reports it), and
 re-assigning does not restore it. Every fork that keeps running shell code —
 `$( … )`, a pipeline stage, a `&` job, a `wait` arm — reseeds its child as bash
 reseeds each of its subshells, and the parent's sequence continues unaffected. The
-arms that read the **store** — `${#RANDOM}`, `$((RANDOM))`, `${!n}`, `set`,
+arms that read the **store** — `${#RANDOM}`, `$((RANDOM))`, `set`,
 `export RANDOM` — answer the stored value, not the draw; bash's numbers on those
-rows come from its own generator. Pinned in `tests/random.rs`
+rows come from its own generator. The indirect arm `${!n}` resolves its target
+through the parameter layer (task #260), so `n=RANDOM; ${!n}` answers the draw.
+Pinned in `tests/random.rs`
 (`a_seeded_run_is_byte_identical_across_two_runs`,
 `the_range_holds_over_two_hundred_draws`,
 `two_references_in_one_word_are_two_draws`,
 `the_command_substitution_child_gets_its_own_seed`,
 `an_array_element_write_does_not_seed`,
 `set_u_bails_after_unset_random_and_the_modes_keep_their_rc`,
-`the_length_arm_answers_the_stored_value`), in `src/random/tests.rs`, and in
+`the_length_arm_answers_the_stored_value`,
+`the_indirect_arm_answers_the_draw`), in `src/random/tests.rs`, and in
 `src/state/tests.rs`.
 
 A `read` with **no variable name** fills `REPLY` with the line (a bash
@@ -1645,7 +1648,7 @@ precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
 | `${name~}` / `${name~~}` | toggle the first byte's / every byte's ASCII case |
 | `${name:offset}` / `${name:offset:length}` | slice the value's bytes; each operand is an arithmetic expression |
 | `${#name}` | length of the value; a positional or special name answers its parameter |
-| `${!name}` | value of the variable whose name is `name`'s value |
+| `${!name}` | the value of the parameter `name`'s value names — both through the parameter layer |
 | `${name[idx]}` | the element of a string array (a mere scalar answers index 0) |
 | `${name[@]}` / `${name[*]}` | the elements as separate words / joined with the first `IFS` byte |
 | `${#name[@]}` / `${#name[idx]}` | the element count / the length of one element |
@@ -1762,11 +1765,54 @@ measured divergence. Pinned in `tests/pattern.rs`
 An **indirect** reference `${!name}` goes through the same shared lookup, so it
 follows its operator family's `set -u` policy unchanged and its nounset message
 names the whole body (`!v: unbound variable`) — LESSONS: "The nounset rule is
-operator-family-dependent, the indirect rule is not". Two of the three
-indirect-plus-`set -u` corners are parity, measured 2026-12-11 against bash
-5.3.20; the third stays an accepted divergence:
+operator-family-dependent, the indirect rule is not". **Both sides resolve
+through the parameter layer** (task #260, measured against bash 5.3.20 on this
+host, 2026-12-11): the name may be a parameter and the target is whatever its
+value names, so `set -- a b c; ${!#}` is the argc indirection (`[c]`), `${!?}` is
+`$?`'s target (`[sh]`), `set -- a b c; v=1; ${!v}` is positional 1 (`[a]`), and
+`n=RANDOM; ${!n}` answers the draw.
 
-- A target **bound to the empty string is a value**, not unset: `set -u; x=;
+- A **name** that is a parameter resolves as one: `${!#}` is `$#`'s value used as
+  an index (`set -- a b c` → `[c]`, and with no positional the target is `$0`,
+  `[sh]`), and `${!?}` is `$?`'s target. An out-of-range positional name is an
+  **unset parameter**: empty at rc 0, and under `set -u` the bail names the whole
+  body (`!1: unbound variable`), as bash does. A name bound to the empty string
+  names no target at all — `: invalid variable name`, rc 1, in both shells.
+- A **target** is validated on every face: it must be claimed by the parameter
+  gate (a digit run, `#?$@*-`, a registered `RANDOM`) or be a valid variable
+  name, and anything else bails bash's `{target}: invalid variable name` at rc
+  1. `p="a b"` therefore reports on the read face (`${!p}`, `${!p:-z}`) and on
+  the write face (`r=${!p:=q}`, and its bare spelling `=`), and no variable
+  named `a b` is ever made. `p="-"` resolves through `$-`, so the expansion is
+  fdshell's own flag string — empty by default (divergence D2) — where bash
+  prints `[hBc]`; `p="@"` and `p="-"` keep rc 1 on the write face with
+  fdshell's wording, where bash answers `[hBc]` and `@: invalid variable name`.
+  `v=@; "${!v}"` answers **one joined word** where bash field-splits the target
+  `@` into three fields — the join edge, kept. A target that is a valid variable
+  name but unset expands to empty, as before.
+- `${!}` is the **last background pid**, empty with none, at rc 0 — bash parity
+  (task #260), the same value `$!` reports; the pinned literal retires. `${}`
+  keeps its literal, and neither rc moves (LESSONS: "A new bail must not steal
+  an accepted literal divergence"). Pinned in `tests/unset_expand.rs`
+  (`empty_indirect_name_is_the_last_bg_pid`).
+- A `#`, `%` or `?` at index 1 **behind a leading `!`** is the indirect name's
+  own byte, not an operator (task #260): bash reads `${!#}` as the argc
+  indirection, `${!?}` as `$?`'s target and `${!##a}` as `${!#}` plus the **short**
+  `#` arm (`set -- p q; ${!##a}` → `[q]`, `set -- ax ay` → `[y]`, and with no
+  positional the target is `$0`). The word-carrying bytes (`:` `-` `+` `=`) at
+  index 1 keep opening with the degenerate name `!`, so `${!:-z}` and `${!=z}`
+  read as they did.
+- **Accepted divergence, kept as measured** (bash 5.3.20, 2026-12-11): the
+  empty indirect name with a pattern operator. `${!%a}`, `${!%%a}` and `${!#a}`
+  bail at rc 1 with a message naming the swallowed body (`%a: …`, `%: …`,
+  `#a: …`) — under `set -u` too — where bash accepts the empty name in
+  `${!%a}`/`${!%%a}` and prints `[]` at rc 0 (reporting `!: unbound variable` at
+  rc 127 in `-c` mode under `set -u`), and rejects `${!#a}` as `bad substitution`
+  at rc 1 (the rc agrees; the wording is the #172 class). The doubled spellings
+  are parity now, so the asymmetry between `%` and `##` is the scan rule's, and
+  task #173 owns `${#!v}`. Pinned in `tests/unset_expand.rs`
+  (`empty_indirect_name_with_a_pattern_operator_rows`).
+- A target bound to the empty string is a **value**, not unset: `set -u; x=;
   v=x; "${!v#q}"` prints `[]` at rc 0 in both shells, as does the plain
   `"${!v}"` arm, and the control `x=ab; v=x; "${!v#q}"` prints `[ab]`. The
   nounset bail fires only on an **unbound** target (`set -u; v=x; "${!v#q}"`
@@ -1783,40 +1829,26 @@ indirect-plus-`set -u` corners are parity, measured 2026-12-11 against bash
   `tests/unset_expand.rs` (`indirect_bare_plus_counts_an_empty_target_as_set`)
   and at helper level in `src/substitute/tests.rs`
   (`nounset_indirect_empty_target_value_is_a_value`).
-- **Accepted divergence, kept as measured** (bash 5.3.20, 2026-12-11): the
-  **empty indirect name** with a pattern operator. All four spellings scan as
-  the name `!` plus the operator, and the empty target name bails at rc 1
-  `: invalid indirect expansion` — under `set -u` too — where bash accepts the
-  empty name in `${!%a}`/`${!%%a}` and prints `[]` at rc 0 (reporting
-  `!: unbound variable` at rc 127 in `-c` mode under `set -u`). `${!#a}` and
-  `${!##a}` answer rc 1 here as well, but bash resolves `#` as its own special
-  parameter: `${!#a}` is `bad substitution` at rc 1 (the rc agrees; the wording
-  is the #172 class), and `${!##a}` is the `${!#}` argc indirection with the
-  pattern operator applied to its result (`set -- p q` → `[q]`,
-  `set -- ax ay` → `[y]`). Aligning the `%`/`%%` rows would flip `#`/`##` to
-  rc 0 unless fdshell replicated bash's `!#` parse, so the row is kept as
-  measured: task #260 owns the target keeping the plain-name lookup and task
-  #173 owns `${#!v}`. Pinned in `tests/unset_expand.rs`
-  (`empty_indirect_name_with_a_pattern_operator_stays_rc1`).
-- **Accepted divergence, kept as measured** (bash 5.3.20, 2026-12-11): an
-  indirect target whose **value** is not a valid variable name. The `!name`
-  rule is per **arm** — the shared target lookup bails only on an unbound or an
-  empty target (tasks #172, #176, #256) — so every arm that resolves it acts on
-  the value as written, and both faces diverge from bash's `a b: invalid
-  variable name` at rc 1: the read face takes the family's word (`p="a b";
-  printf "[%s]" "${!p:-z}"` prints `[z]` at rc 0), and the **write face**
-  stores a variable literally named after the value — `:=` and its bare
-  spelling `=` write the parameter the reference points at (task #176), so
-  `p="a b"; r=${!p:=q}` prints `[q]` at rc 0, creates `a b`, and `${!p}` reads
-  it back; `p=a-b` and `set -u` behave the same, and no variable named `!p` is
-  ever made. Task #260 owns the target keeping the plain-name lookup, and
-  whether the target's name is validated at all is a behaviour decision of its
-  own. Pinned in `tests/unset_expand.rs`
-  (`indirect_target_that_is_not_a_name_is_empty`,
-  `indirect_target_that_is_not_a_name_with_a_word`,
-  `indirect_target_that_is_not_a_name_on_the_write_face`) and at helper level
-  in `src/substitute/tests.rs`
-  (`colon_assign_writes_a_target_that_is_not_a_name`).
+- **Accepted divergence, kept as measured** (bash 5.3.20, 2026-12-11): `${!$}`.
+  `$` renders the pid, so the target is an out-of-range positional and the
+  expansion is empty at rc 0, where bash rejects the form (`bad substitution`,
+  rc 1). Pinned in `tests/unset_expand.rs`
+  (`indirect_name_and_target_resolve_through_the_parameter_layer`).
+
+The indirect pins live in `tests/unset_expand.rs`
+(`indirect_name_and_target_resolve_through_the_parameter_layer`,
+`indirect_target_naming_a_parameter_resolves`,
+`indirect_target_that_is_not_a_name_errors`,
+`indirect_target_that_is_the_dash_name_is_empty`,
+`indirect_target_that_is_not_a_name_with_a_word`,
+`indirect_target_that_is_not_a_name_on_the_write_face`,
+`indirect_colon_unresolvable_reference_errors`,
+`indirect_name_bound_to_empty_errors`) and at helper level in
+`src/substitute/tests.rs`
+(`indirect_name_and_target_resolve_through_the_parameter_layer`,
+`colon_assign_writes_a_target_that_is_not_a_name`,
+`colon_arms_bail_on_an_unresolvable_indirect_reference`,
+`scan_keeps_the_indirect_name_bytes_behind_a_bang`).
 
 The six **case-modification operators** (`^` `^^` `,` `,,` `~` `~~`, bash 4.0;
 task #703) flip the value's **bytes**' ASCII case — `^`/`^^` upper, `,`/`,,`
@@ -1891,8 +1923,9 @@ status, `$$` the shell pid, `$!` the last background pid, and `$RANDOM` the next
 pseudo-random number — the first multi-byte name the parameter layer claims, so the
 braced and bare arms agree and `set -u` never reports it (its rules are in
 *Variables*). The arms that reach the parameter layer see the draw
-(`${RANDOM:-word}`, `${RANDOM:+word}`, `${RANDOM#pat}`); the arms that read the
-store — `${#RANDOM}`, `$((RANDOM))`, `${!n}` — answer the stored value instead.
+(`${RANDOM:-word}`, `${RANDOM:+word}`, `${RANDOM#pat}`, and `${!n}` with
+`n=RANDOM` — task #260); the arms that read the store — `${#RANDOM}`,
+`$((RANDOM))` — answer the stored value instead.
 `"$@"` expands to
 the arguments as separate words; `"$*"` joins them with the first `IFS` byte.
 

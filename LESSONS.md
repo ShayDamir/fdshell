@@ -4137,6 +4137,13 @@ rc-identical to master. Write the literal guard **once, before** the dispatch,
 so every arm shares it (`${}` and `${!}` are the same case), and give every
 accepted divergence both a README bullet and a test pin — a divergence in
 neither is an undocumented rc change.
+The audit that rule asks for is what let task #260 retire half of it: `${!}`
+became bash parity (the last background pid, empty with none) at the **same**
+rc 0, so the guard split into `${}` (kept literal) and `${!}` (a value), and
+the rc-invariance is why the change needed no rc audit — the pin moved with the
+behaviour (`tests/unset_expand.rs::empty_indirect_name_is_the_last_bg_pid`).
+An rc-identical divergence may still be *retired* by a parity change; the rule
+is about the rc, not about the literal.
 
 ## The operator scan can manufacture the empty name, so the degenerate guard runs ahead of it
 Task #106 moved the `${}`/`${!}` guard ahead of `split_operator` and still
@@ -4325,15 +4332,15 @@ for `${undef:-x}`: the colon family carries its own word, so it never needs
 the parameter, and the pattern family has no fallback. Only that **bail** is
 family policy — pass it *into* the shared lookup (`resolve/param_value.rs`) as
 a flag: `param_value` checks `set -u`, `colon_value`/`colon_target` are
-exempt, and the `!name` resolution (strip the `!`, the two `InvalidIndirect`
-bails, the nounset message naming the **whole body** `!p`) lives in exactly
-one place (`indirect_target`). Duplicating the `strip_prefix` per arm is the
-drift source. Three consequences, measured on bash 5.3.9 (task #176): the
+exempt, and the `!name` resolution (strip the `!`, the target validation, the
+nounset message naming the **whole body** `!p`) lives in exactly one place
+(`indirect_target`/`indirect_value`). Duplicating the `strip_prefix` per arm is
+the drift source. Three consequences, measured on bash 5.3.9 (task #176): the
 exemption is about a **value**, not about the reference —
 `set -u; v=undef_target; ${!v:-z}` prints `z` at rc 0, while an unresolvable
 reference is rc 1 in every family (`${!undef:-z}` →
 `undef: invalid indirect expansion`; `p=""; ${!p:-z}` →
-`: invalid indirect expansion`), word or no word; `:=` resolves its
+`: invalid variable name`), word or no word; `:=` resolves its
 **write target** through the same rule, so `${!v:=q}` assigns the parameter
 `v` points at (`x` when `v=x`), never a variable literally named `!v`, and
 bails before writing when the reference is unresolvable; and the degenerate
@@ -4341,15 +4348,16 @@ empty indirect name is *unset* for the colon family (bash `${!:-z}` → `z` rc
 0) while the pattern family keeps master's rc-1 bail — the
 `target_name.is_empty()` guard is colon-local, because a new bail must not
 steal an accepted literal divergence. Task #256 measured the pattern side
-(bash 5.3.20, 2026-12-11) and **kept** it: every pattern spelling scans the
-name `!` plus the operator and `indirect_target("")` bails
-`: invalid indirect expansion` at rc 1, `set -u` or not, where bash answers
-`[]` rc 0 for `${!%a}`/`${!%%a}`, `bad substitution` rc 1 for `${!#a}` (its
-own special parameter) and the `${!#}` argc indirection for `${!##a}`
-(`set -- p q` → `[q]`); aligning `%`/`%%` would flip `#`/`##` to rc 0, so the
-row stays (#260 owns the target keeping the plain-name lookup, #173 owns
-`${#!v}`; pin
-`tests/unset_expand.rs::empty_indirect_name_with_a_pattern_operator_stays_rc1`).
+(bash 5.3.20, 2026-12-11) and **kept** it; task #260 (bash 5.3.20,
+2026-12-11) moved the **scan**, which is what made the `##` rows reachable: a
+`#`, `%` or `?` at index 1 behind a leading `!` is the indirect name's own byte,
+not an operator, so `${!%a}`/`${!%%a}`/`${!#a}` reach the `!` dispatch and bail
+rc 1 naming the swallowed body (`%a: …`, `%: …`, `#a: …`), `set -u` or not,
+while `${!##a}` is `${!#}` plus the **short** `#` arm and answers at bash parity
+(`set -- p q` → `[q]`, `set -- ax ay` → `[y]`, no positional → `$0`). The
+asymmetry between `%` and `##` is the scan rule's, and task #173 owns
+`${#!v}`; pins
+`tests/unset_expand.rs::empty_indirect_name_with_a_pattern_operator_rows`.
 The exemption follows from the arm **carrying a word**, not from the spelling:
 the bare family is exempt exactly like the colon family (`set -u; ${undef-x}`
 prints `x`, `${undef+x}` prints nothing, `${undef=q}` assigns — all at rc 0),
@@ -4361,13 +4369,16 @@ The rule is per **arm**, so a target value that is not a valid name is a
 divergence of every arm that resolves it, and each face needs its own pin and
 its own README bullet (task #258, measured bash 5.3.20, 2026-12-11):
 `indirect_target` (`safe/fdshell/src/substitute/resolve/param_value/lookup.rs`)
-bails only on an unbound or an empty target, so `p="a b"` makes the read face
+bailed only on an unbound or an empty target, so `p="a b"` made the read face
 take the family's word (`${!p:-z}` → `[z]` rc 0) while the write face of
-`param_op/colon.rs::assign` creates a variable literally named `a b` —
-`r=${!p:=q}` and the bare `r=${!p=q}` both print `[q]` at rc 0, `${!p}` reads
-the bogus key back, and no `!p` key is ever made — where bash reports `a b:
-invalid variable name` at rc 1 on both faces. Recording a divergence on one
-face only leaves the other face undocumented and unpinned.
+`param_op/colon.rs::assign` created a variable literally named `a b` —
+`r=${!p:=q}` and the bare `r=${!p=q}` both printed `[q]` at rc 0 — where bash
+reported `a b: invalid variable name` at rc 1 on both faces. Recording a
+divergence on one face only leaves the other face undocumented and unpinned.
+Task #260 **closed** that divergence by validating the target itself: it must be
+claimed by the parameter gate or be a valid variable name, and the read, colon
+and write faces all bail `ResolveError::InvalidVariableName` (`{target}: invalid
+variable name`) at rc 1 — one rule, three faces, one pin each.
 
 ## The pattern's quote mask is the word's mask slice
 The tokenizer strips `"` bytes from the word text, so a pattern byte is a
@@ -6396,13 +6407,19 @@ the exclusivity in the lookup (`is_digit_run` →
 `return positional_value(..)`), not in the arm.
 
 The write arm's "unobservable write" rationale covers the plain names only. An
-indirect **target** keeps the plain lookup (the accepted D4 divergence, task
-#260), so `${!p:=q}` with `p=1` reads nothing, and the refusal is rc 1
-`1: cannot assign in this way` where bash prints `[a]` at rc 0: there the
-guard's justification is "a parameter has no slot", never
-"the read path prefers the positional". Document that face with its own bullet
-and pin, and do not "fix" it by resolving the target through the parameter
-lookup — that is #260's declared scope.
+indirect **target** used to keep the plain lookup (the accepted D4 divergence),
+so `${!p:=q}` with `p=1` read nothing and the refusal was rc 1
+`1: cannot assign in this way` where bash prints `[a]` at rc 0. Task #260
+**closed** that face: the target resolves through the parameter layer like every
+other name, so `${!p:=q}` with `p=1` prints `[a]` at rc 0, `p="#"` prints `[0]`,
+and a target that is neither a parameter name nor a valid variable name bails
+`{target}: invalid variable name` on the read, colon and write faces alike
+(`p="a b"`). The guard's justification survives for the **target** it now
+resolves: a parameter has no slot, so `p="@"` and `p="-"` still refuse at rc 1
+(`@: cannot assign in this way` / `-: …`, where bash answers `@: invalid
+variable name` and `[hBc]`) — "a parameter has no slot", never "the read path
+prefers the positional". Document the face with its own bullet and pin
+(`tests/unset_expand.rs::indirect_target_naming_a_parameter_resolves`).
 
 ## Special parameters render values, so the shared lookup returns owned `ShortCStr`s
 `${#}`, `${?}`, `${$}` and `${@}` are counts, statuses, pids and a join — none
@@ -13170,13 +13187,20 @@ Pins: `src/random/tests.rs::seeded_determinism_pins_the_sequence`,
 
 The gate in `src/substitute/resolve/param_name.rs` answers the plain-name
 reference paths — bare `$name`, `${name}`, the colon and pattern families —
-because those go through the shared lookup. The arms that read the **store**
-do not: `${#name}`, arithmetic's bare name, the indirect arm, the `set`
-listing and `export NAME` answer the stored value, and they keep doing so for
-a name the gate claims (`RANDOM` included). That is not drift, it is the shape
-of the two lookups: the shared one returns owned values because the specials
-render theirs, while `var_value` returns a borrow, and a rendered value has no
-home to borrow from.
+because those go through the shared lookup. The arms that read the **store** do
+not: `${#name}`, arithmetic's bare name, the `set` listing and `export NAME`
+answer the stored value, and they keep doing so for a name the gate claims
+(`RANDOM` included). That is not drift, it is the shape of the two lookups: the
+shared one returns owned values because the specials render theirs, while
+`var_value` returns a borrow, and a rendered value has no home to borrow from.
+
+The indirect arm left that list in task #260: `${!n}` resolves its **target**
+through the shared lookup, so `n=RANDOM; ${!n}` answers the draw, and the name
+side resolves through the same layer (`${!#}` is the argc indirection). The
+lesson's shape still holds for the arms that did not move — a store-reading arm
+borrows, a parameter arm owns — so when a name is added to the gate, audit
+**which** arms read the store and which reach the parameter layer, and move the
+pin with the arm, not against it.
 
 Consequence for the next name added to the gate: it inherits both halves, so
 its tests pin the gate arms as draws and the store arms as stored bytes, and
@@ -13200,7 +13224,7 @@ Pins:
 `src/substitute/resolve/param_name/tests.rs::dollar_and_braced_reference_answer_the_seeded_draw`,
 `tests/random.rs::the_length_arm_answers_the_stored_value`,
 `tests/random.rs::arithmetics_bare_name_answers_the_stored_value`,
-`tests/random.rs::the_indirect_arm_answers_the_stored_value`,
+`tests/random.rs::the_indirect_arm_answers_the_draw`,
 `tests/random.rs::the_set_listing_answers_the_stored_value`,
 `tests/unset_expand.rs::an_invalid_length_name_is_zero_where_bash_rejects_it`,
 `tests/unset_expand.rs::an_invalid_length_name_bails_under_nounset`,
