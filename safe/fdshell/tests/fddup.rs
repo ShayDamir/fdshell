@@ -193,16 +193,18 @@ fn dup_var_redirect_missing_var_is_actionable() {
 /// carries names the shell's own (CLOEXEC) descriptor and the exec'd image keeps
 /// **no** descriptor for it (task #503, LESSONS: "An export dup is only ever
 /// created in a forked child"): the export `dup` is the after-fork, pre-`exec`
-/// window's, so the number the shell renders for `v="%rd"` — the report's minimal
-/// surface — is the number `exec` passes on, and nothing is handed over. The
-/// control is the same script with a plain word: identical fd listing.
+/// window's, so the number the shell renders for the **unquoted** `v=%rd` — the
+/// report's minimal surface — is the number `exec` passes on, and nothing is
+/// handed over. The quoted spelling `v="%rd"` stores the literal `%rd` under
+/// task #252's mask gate, so only the unquoted one exercises an fd number here.
+/// The control is the same script with a plain word: identical fd listing.
 #[test]
 fn exec_hands_over_no_descriptor_for_a_shell_side_fd_number() {
-    let (rendered, err, code) = run("builtin pipe %rd>%rd %wr>%wr; v=\"%rd\"; echo \"$v\"");
+    let (rendered, err, code) = run("builtin pipe %rd>%rd %wr>%wr; v=%rd; echo \"$v\"");
     assert_eq!((code, err.as_str()), (0, ""), "stdout={rendered:?}");
     let number = rendered.trim_end().to_string();
 
-    let script = "builtin pipe %rd>%rd %wr>%wr; v=\"%s\"; \
+    let script = "builtin pipe %rd>%rd %wr>%wr; v=%s; \
                   exec sh -c 'echo ARG=[$0]; ls -1 /proc/self/fd' \"$v\"";
     let (out, err, code) = run(&script.replace("%s", "%rd"));
     assert_eq!(code, 0, "stderr={err}");

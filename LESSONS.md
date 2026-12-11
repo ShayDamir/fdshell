@@ -3410,7 +3410,7 @@ policy). Each rule below is a bash 5.3.9 measurement:
 substitution, so `> "$(echo f)"` writes `f`; only `'` suppresses
 (`> '$(echo f)'` creates the name `$(echo f)`). A gate of the shape
 "trigger byte && `!mask`" keeps the bash-parity case literal — word 0's trap,
-same shape. `substitute::target_trigger` reads bytes only; the no-trigger word
+same shape. `substitute/surface.rs::has_trigger` reads bytes only; the no-trigger word
 keeps the pre-#278 fold-and-glob path, so `> a\*b` and `> a\*b$(true)` print
 the same bytes.
 2. **The rule counts *fields*, not words.** 0 fields (`> $(true)`, `n=; > $n`,
@@ -5555,7 +5555,11 @@ the `expanded` bit was exactly the information the structural fix needed, and
 task #222 replaced it with **byte provenance** (`substitute/origin.rs` — the
 splitter cuts only the bytes an expansion produced), so `is_empty()` (no
 splittable byte recorded) is the one signal and the tilde arm is the arm where
-the two ever differed (it produces bytes that must not split). The shape the
+the two ever differed (it produces bytes that must not split). Since task
+#252 the `%` arm's literal fallback records nothing either: a plain `%`, an
+unbound `%name` and an unbound `%?` copy literal input bytes, and literal
+bytes never delimit — bash, which has no `%` namespace, keeps `a%nosuchfd`
+and `a%%b` whole under any `IFS`. The shape the
 flag was flagged for — a literal `IFS` byte after an embedded expansion
 cutting the word (`IFS=,; v=$(echo "b c"); printf "[%s]" x$v,y` → `[xb c][y]`
 here, `[xb c,y]` in bash) — landed as provenance, not as per-part splitting,
@@ -6248,6 +6252,19 @@ is
   the mask bit; on the redirect-target surface the whole arm is off
   (task #371), decided once at the surface's entry point and threaded to the
   arm as data.
+* The `%` arm records expansion bytes **only when it substituted** (task
+  #252): the literal fallback — a plain `%`, an unbound `%name`, an unbound
+  `%?` — records nothing, so an unbound `%name` never splits on IFS. Bash has
+  no `%` namespace and keeps the word whole (`IFS=b; set -- a%%b; printf
+  "[%s]" "$1"` → `[a%%b]`, measured bash 5.3.20); the splitter cuts only what
+  an expansion produced (LESSONS: "Field splitting is an expansion-only
+  rule"). Pinned by `unbound_percent_fd_marks_no_expansion` and
+  `percent_arm_records_only_a_substitution_in_a_mixed_word` (per-arm
+  granularity: the bound `%v` digits split, the literal fallback's bytes do
+  not) and the `tests/wordsplit.rs` rows
+  `unbound_percent_word_with_ifs_byte_stays_whole`,
+  `unbound_percent_name_with_ifs_byte_stays_whole` and
+  `double_percent_word_with_ifs_byte_stays_whole`.
 * An undocumented "feature" pinned only by a unit test is a divergence to fix,
   not a contract to preserve: `percent_double_percent_is_literal` asserted the
   collapse (`a%%b` → `a%b`) and nothing in the README ever documented it.
@@ -10196,13 +10213,18 @@ pad-to-quoted.
 
 The fix needs no word-path change and must not get one "for symmetry": a
 quoted `%v` lands as a `RedirectSource::Path` word, and the target's expansion
-gate `substitute::target_trigger` **excludes `%`**, so even a bound `%v` is no
-more expanded in a target than bash expands it —
+gate — `substitute/surface.rs::has_trigger(bytes, PercentArm::Off)`, called
+from `redirect/open/target.rs` (commit 2a74c348 collapsed the old
+`substitute::target_trigger` pair) — **excludes `%`**, so even a bound `%v` is
+no more expanded in a target than bash expands it —
 `tests/redirect.rs::a_bound_fd_variable_does_not_capture_a_quoted_target` pins
 the parity; removing that gate creates `a<fd>`-shaped names and re-opens
-#371's leak. The **word** layer is the deliberate twin where quoting is NOT an
-escape (a bound `%name` expands inside quotes; task #252 owns gating it): one
-rule per layer, stated once, in POSIX_COMPATIBILITY "`%` is a file descriptor
+#371's leak. Quoting is the escape at **both** layers (task #252 closed): a
+bound `%name` inside quotes stays literal at the word layer, as bash, and the
+**redirect target** goes one step further — the `%` arm is off for the whole
+surface (task #371), decided once at the surface's entry point and threaded
+to the arm as data. One rule per layer, stated once in the README's
+fd-variables section and in POSIX_COMPATIBILITY "`%` is a file descriptor
 namespace".
 
 The measured asymmetry: the **dup** arm `2>&%var` (`parse/fd_dup.rs`) stays
