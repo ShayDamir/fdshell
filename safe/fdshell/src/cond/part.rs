@@ -1,6 +1,8 @@
 //! Run a conditional part: subslice it (or reconstruct it with its heredoc
 //! bodies) and hand it to `run_one`.
 
+// mutants: -C --lib -- -E 'test(/^cond::/)'
+
 use crate::error::cmd::CmdError;
 use crate::loop_control::LoopControl;
 use crate::state::ShellState;
