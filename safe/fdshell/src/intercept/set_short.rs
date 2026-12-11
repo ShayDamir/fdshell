@@ -1,4 +1,9 @@
-// mutants: -C --lib -- -E 'test(/^intercept::set_short::/)'
+// mutants: -C --lib -C --test -C set_opts -- -E 'test(/^intercept::set_short::/) | binary(set_opts)'
+
+//! The byte semantics of a `set` flag word: which bytes are the option table's
+//! short flags and which is bash's `-o` mechanism. The word walk that decides
+//! *where* a flag word sits is [`super::set_scan`]; this module only answers
+//! "what does one byte mean".
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
@@ -7,73 +12,71 @@ use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-/// Split a `set` short-flag **cluster**: a `-`/`+` sign followed by one or more
-/// known flag bytes, each applied with the word's sign (`set -eu` = errexit +
-/// nounset, `set +ef` = clear noglob + verbosity). The bits come back in word
-/// order, duplicates included (applying a flag twice is harmless).
+/// bash's `-o` byte. It is **not** an option-table flag: bash reads the word
+/// behind it as the option name, inside a cluster as well as alone
+/// (`set -eo pipefail`).
+const NAME: u8 = b'o';
+
+/// One item of a `set` flag word, with the word's sign folded in.
+#[derive(Debug, PartialEq)]
+pub(super) enum WordItem {
+    /// A table short-flag byte: the option bit it names.
+    Bit { bit: u32, enable: bool },
+    /// The `-o` byte: the word behind it names the option.
+    Name { enable: bool },
+}
+
+/// Split a `set` flag word into its items, in word order and duplicates
+/// included (`set -eu` = errexit + nounset, `set +ef` = clear errexit +
+/// noglob); applying a byte twice is harmless.
 ///
-/// `Ok(None)` is a word that is not ours: empty, signless (`set a b`), or a lone
-/// sign (task #249's `set -`/`set +`) — the caller keeps falling through. A
-/// signed cluster with an unknown byte is an error naming the whole word
-/// (`set: unknown option '-z'`), and **no** flag has been applied yet: bash
-/// validates the whole word first, so `set -ez` leaves `-e` off.
-fn short_flags(first: &ShortCStr) -> Result<Option<(Vec<u32>, bool)>, Report<CmdError>> {
-    let bytes = first.as_bytes().change_context(CmdError::Never)?;
-    let Some(&sign) = bytes.first() else {
+/// `None` is a word that carries no flag: empty, signless (`set a b`) or a lone
+/// sign (`set +`) — [`super::set_scan`] answers those itself. An unknown byte
+/// is an error naming the **whole** word (`set: unknown option '-z'`), and no
+/// byte of a bad word has been applied: bash validates the whole word first,
+/// so `set -ez` leaves `-e` off.
+pub(super) fn word_items(word: &ShortCStr) -> Result<Option<Vec<WordItem>>, Report<CmdError>> {
+    let enable = match word.first_byte() {
+        Some(b'-') => true,
+        Some(b'+') => false,
+        _ => return Ok(None),
+    };
+    // A lone sign has no flag byte, so it is not a flag word. The `filter`
+    // keeps that arm reachable (LESSONS: a `get` guard is a filter, not a
+    // length check).
+    let Some(body) = word.get(1..).filter(|body| !body.is_empty()) else {
         return Ok(None);
     };
-    let enable = sign == b'-';
-    if !enable && sign != b'+' {
-        return Ok(None);
+    let mut items = Vec::new();
+    for &flag in body.as_bytes().change_context(CmdError::Never)? {
+        items.push(item_of(flag, enable, word)?);
     }
-    // A lone sign has no flag byte, so it is not a cluster.
-    let Some(flags) = bytes.get(1..).filter(|flags| !flags.is_empty()) else {
-        return Ok(None);
-    };
-
-    let mut bits = Vec::new();
-    for &flag in flags {
-        bits.push(flag_bit(flag, first)?);
-    }
-    Ok(Some((bits, enable)))
+    Ok(Some(items))
 }
 
-/// The option bit of one cluster byte. The accepted bytes **are** the option
-/// table's short flags — `e u f v x C i m` ([`crate::options::flag_lookup`]) — so
-/// a flag `set` accepts is a flag `$-` prints. `x` is accepted (bash's
-/// `set -xf` works) even though the single `-x`/`+x` word is claimed by its own
-/// `set` arm.
+/// One byte of a flag word: bash's `-o`, or the table's flag for it.
+fn item_of(flag: u8, enable: bool, word: &ShortCStr) -> Result<WordItem, Report<CmdError>> {
+    if flag == NAME {
+        return Ok(WordItem::Name { enable });
+    }
+    Ok(WordItem::Bit {
+        bit: flag_bit(flag, word)?,
+        enable,
+    })
+}
+
+/// The option bit of one flag byte. The accepted bytes **are** the option
+/// table's short flags — `C H e f i m u v x` ([`crate::options::flag_lookup`]) —
+/// so a flag `set` accepts is a flag `$-` prints; `F` and `--stdout…` are
+/// fdshell's own words, claimed only as the first word by [`super::set_scan`].
 fn flag_bit(flag: u8, word: &ShortCStr) -> Result<u32, Report<CmdError>> {
-    let bit = crate::options::flag_lookup(flag)
-        .ok_or(CmdError::ShellOptionUnknown("set", word.clone()))?;
-    Ok(bit)
+    crate::options::flag_lookup(flag)
+        .ok_or_else(|| Report::new(CmdError::ShellOptionUnknown("set", word.clone())))
 }
 
-/// `set -eu` / `set +ef`: validate the word, trace it, apply each flag byte with
-/// the word's sign, status 0. Returns `false` for a word that is not a cluster
-/// (the caller keeps falling through). The cluster is traced only if xtrace was
-/// already on, as bash does (`set -xf` traces `echo`, not itself); the
-/// unconditional self-trace belongs to the single `-x`/`+x` arm.
-pub(super) fn run_short_flags(
-    first: &ShortCStr,
-    line: &[u8],
-    cmdline: &crate::parse::CommandLine,
-    cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
-    let Some((bits, enable)) = short_flags(first)? else {
-        return Ok(false);
-    };
-    super::validation::validate_intercept(line, "set", cmdline)?;
-    crate::xtrace::trace_cmd(b"set", cmdline, cell);
-    for bit in bits {
-        run_set_short(bit, enable, cell)?;
-    }
-    Ok(true)
-}
-
-/// Apply one short-flag bit and report status 0 (the xtrace line is printed by
-/// the caller, as for `set -o`).
-fn run_set_short(
+/// Apply one short-flag bit and report status 0 (the trace line belongs to the
+/// caller, which decides whether the `set` command is traced at all).
+pub(super) fn apply_bit(
     bit: u32,
     enable: bool,
     cell: &ForkCell<ShellState>,

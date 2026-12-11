@@ -43,7 +43,7 @@ pub(crate) fn dispatch(
         b"hash" => super::hash_cmd::run_hash(line, cmdline, cell).map(super::handled_fields),
         b"let" => super::let_cmd::run_let(line, cmdline, cell).map(super::handled_fields),
         b"local" => super::local::run_local(line, cmdline, text, cell).map(super::handled_fields),
-        b"set" => super::set_cmd::run_set(line, cmdline, text, cell).map(super::handled),
+        b"set" => super::set_cmd::run_set(line, cmdline, text, cell).map(super::handled_fields),
         b"shopt" => super::shopt::run_shopt(line, cmdline, text, cell).map(super::handled),
         b"read" => super::read::run_read(line, cmdline, text, cell).map(super::handled),
         b"ulimit" => super::ulimit_cmd::run_ulimit(line, cmdline, cell).map(super::handled),

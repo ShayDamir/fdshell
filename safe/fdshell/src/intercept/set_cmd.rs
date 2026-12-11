@@ -1,71 +1,75 @@
 // mutants: -C --test -C set_cmd -C --test -C set_opts -C --test -C xtrace -- -E 'binary(set_cmd) | binary(set_opts) | binary(xtrace)'
+
+//! The `set` builtin: bash's `set_builtin` walk, applied.
+//!
+//! Every word is an option word until `--` ends option parsing, a lone `-` ends
+//! it after clearing xtrace and verbose, a lone `+` changes nothing, and the
+//! first signless word ends it and becomes the first operand — the words behind
+//! that become `$1..`. So **every** `set` form is intercepted: a bare `set`
+//! lists variables, `-F` lists fd variables, `--stdout-capture-limit` sets the
+//! capture cap, `-o`/`+o` (alone or inside a cluster) and the POSIX short flags
+//! set or clear options, and the operands rebind the positionals. Nothing falls
+//! through to external lookup.
+//!
+//! The parse is [`super::set_scan`], the byte semantics [`super::set_short`],
+//! and this file is the driver: validate, trace, assign, apply.
+
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::ScriptText;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-/// Replace `$1..` with the words after `--` (`$0` survives, as in bash),
-/// set/clear a shell option with `-o`/`+o` or the POSIX short flags
-/// `-e`/`-u`/`-f`/`-v`/`-C`/`-i` (and `+e`/`+u`/`+f`/`+v`/`+C`/`+i`; the bytes
-/// are the option table's short flags), clustered in one word (`set -eu`,
-/// `set +ef`), or list variables (bare `set`) / fd variables (`set -F`).
-/// Other `set` forms fall through to external lookup.
+use super::set_scan::Action;
+
+/// `set [option …] [word …]`: `Ok(None)` is a form that ran without the
+/// substitution pipeline (its `$_` is the raw last word), `Ok(Some(words))` is
+/// an operand form whose expanded list the `$_` frame reports.
 pub(crate) fn run_set(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
     let Some(first) = cmdline.args.first() else {
         super::validation::validate_intercept(line, "set", cmdline)?;
         crate::xtrace::trace_cmd(b"set", cmdline, cell);
-        return super::set_list::list_vars(cell).map(|_| true);
+        super::set_list::list_vars(cell)?;
+        return Ok(None);
     };
-    if first.eq_bytes(b"--") {
-        crate::xtrace::trace_cmd(b"set", cmdline, cell);
-        return super::set_positional::run_set_positional(line, cmdline, text, cell);
+    let scan = super::set_scan::scan(cmdline)?;
+    super::validation::validate_intercept(line, "set", cmdline)?;
+    trace_set(first, cmdline, cell);
+    let consumed = super::set_positional::assign(cmdline, scan.assign_from, text, cell)?;
+    for action in &scan.actions {
+        apply(action, cell)?;
     }
-    if first.eq_bytes(b"-o") || first.eq_bytes(b"+o") {
-        super::validation::validate_intercept(line, "set", cmdline)?;
-        crate::xtrace::trace_cmd(b"set", cmdline, cell);
-        return super::set_list::run_set_option(first, cmdline, cell).map(|_| true);
-    }
-    if first.eq_bytes(b"-x") || first.eq_bytes(b"+x") {
-        super::validation::validate_intercept(line, "set", cmdline)?;
-        return run_set_xtrace(first, cmdline, cell).map(|_| true);
-    }
-    if first.eq_bytes(b"-F") {
-        super::validation::validate_intercept(line, "set", cmdline)?;
-        crate::xtrace::trace_cmd(b"set", cmdline, cell);
-        return super::set_list::list_fds(cell).map(|_| true);
-    }
-    if first.eq_bytes(b"--stdout-capture-limit") {
-        super::validation::validate_intercept(line, "set", cmdline)?;
-        crate::xtrace::trace_cmd(b"set", cmdline, cell);
-        return super::set_limit::run_set_capture_limit(cmdline, cell).map(|_| true);
-    }
-    // The cluster parser is the catch-all for sign-shaped words, so it runs
-    // last: `-F` and `--stdout-capture-limit` are flag-shaped words that it
-    // would reject as unknown flags.
-    if super::set_short::run_short_flags(first, line, cmdline, cell)? {
-        return Ok(true);
-    }
-    Ok(false)
+    cell.borrow_mut()
+        .change_context(CmdError::Never)?
+        .set_last_exit(0);
+    Ok(consumed)
 }
 
-/// `set -x` enables, `set +x` disables xtrace. The command itself is printed
-/// either way, as in bash.
-fn run_set_xtrace(
-    flag: &ShortCStr,
-    cmdline: &crate::parse::CommandLine,
-    cell: &ForkCell<ShellState>,
-) -> Result<(), Report<CmdError>> {
-    crate::xtrace::trace_unconditional(b"set", &cmdline.args, cell);
-    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    state.options =
-        crate::options::set(state.options, crate::options::XTRACE, flag.eq_bytes(b"-x"));
-    state.set_last_exit(0);
-    Ok(())
+/// `set -x` and `set +x` print themselves in both directions — measured bash
+/// prints only the `+x` one, the divergence `tests/xtrace.rs` pins — and every
+/// other form is traced only when xtrace is already on (`set -xf` does not).
+fn trace_set(first: &ShortCStr, cmdline: &crate::parse::CommandLine, cell: &ForkCell<ShellState>) {
+    if first.eq_bytes(b"-x") || first.eq_bytes(b"+x") {
+        crate::xtrace::trace_unconditional(b"set", &cmdline.args, cell);
+    } else {
+        crate::xtrace::trace_cmd(b"set", cmdline, cell);
+    }
+}
+
+/// Apply one action of the walk, in word order (the helpers report status 0).
+fn apply(action: &Action, cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
+    match action {
+        Action::Bit { bit, enable } => super::set_short::apply_bit(*bit, *enable, cell),
+        Action::Named { name, enable } => super::set_list::run_set_named(name, *enable, cell),
+        Action::ListOptions => super::set_list::list_options(cell),
+        Action::ListFds => super::set_list::list_fds(cell),
+        Action::CaptureLimit { raw } => super::set_limit::run_set_capture_limit(raw, cell),
+    }
 }

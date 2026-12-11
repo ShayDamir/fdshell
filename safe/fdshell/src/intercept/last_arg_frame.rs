@@ -14,19 +14,15 @@ use crate::state::ShellState;
 /// intercepted command — the last field the command **consumed**, so a handler
 /// that ran the substitution pipeline hands its expanded list to `expanded`.
 /// The rule itself is [`crate::last_arg::last_word`]; this frame is its
-/// dispatch adapter. `set --` decides its own form and stores the value, so
-/// skip it here.
+/// dispatch adapter. No `set` form skips it: an operand form reports its
+/// expanded words and every other form reports nothing, so the raw rule is the
+/// one rule here (task #249 retired the `set --` arm's own store).
 pub(super) fn set_intercepted_last_arg(
     cmdline: &CommandLine,
     expanded: Option<&[ShortCStr]>,
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
     if cmdline.pidvar.is_some() {
-        return Ok(());
-    }
-    let is_set_positional =
-        cmdline.args.first().is_some_and(|a| a.eq_bytes(b"--")) && cmdline.command.eq_bytes(b"set");
-    if is_set_positional {
         return Ok(());
     }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;

@@ -49,7 +49,9 @@ pub(crate) fn trace(name: &[u8], args: &[ShortCStr], cell: &ForkCell<ShellState>
 }
 
 /// Trace a command regardless of the xtrace option — for `set -x`/`set +x`
-/// themselves, which print in both directions, as in bash.
+/// themselves. Measured bash 5.3.20 prints **nothing** for `set -x` (xtrace is
+/// off when the command runs) and prints `set +x`; fdshell prints both, the
+/// accepted divergence `tests/xtrace.rs` pins (task #249).
 pub(crate) fn trace_unconditional(name: &[u8], args: &[ShortCStr], cell: &ForkCell<ShellState>) {
     emit(name, args, cell);
 }

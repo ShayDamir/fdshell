@@ -1,6 +1,8 @@
 //! `set --stdout-capture-limit <bytes>`: configure the `$(…)` stdout capture
 //! cap (default [`crate::cmd_subst::MAX_CAPTURED`], 64 MiB).
 
+// mutants: -C --test -C cmd_subst -- -E 'binary(cmd_subst)'
+
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt, bail};
@@ -9,15 +11,14 @@ use sys::fork_cell::ForkCell;
 
 const FLAG: &str = "--stdout-capture-limit";
 
-/// `set --stdout-capture-limit <bytes>`: set the cap to the given decimal
-/// byte count. A missing or non-numeric argument is an error; `0` caps any
-/// non-empty output.
+/// `set --stdout-capture-limit <bytes>`: set the cap to the given decimal byte
+/// count. A missing or non-numeric value is an error; `0` caps any non-empty
+/// output. The word walk hands the value word over ([`super::set_scan`]).
 pub(super) fn run_set_capture_limit(
-    cmdline: &crate::parse::CommandLine,
+    raw: &ShortCStr,
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
-    let raw = cmdline.args.get(1).cloned().unwrap_or_default();
-    let limit = parse_limit(&raw)?;
+    let limit = parse_limit(raw)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_capture_limit(limit);
     state.set_last_exit(0);

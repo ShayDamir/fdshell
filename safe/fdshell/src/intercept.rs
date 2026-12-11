@@ -20,8 +20,8 @@ pub(crate) fn try_intercept(
 ) -> Result<Option<Option<LoopControl>>, Report<CmdError>> {
     let line = text.as_bytes().change_context(CmdError::Never)?;
     let cmd = cmdline.command.as_bytes().change_context(CmdError::Never)?;
-    // `set` traces itself once it has decided which form ran, so a
-    // fall-through `set` is not traced.
+    // `set` traces itself once it has decided which form ran, and every form is
+    // intercepted (task #249), so there is no fall-through `set` to trace here.
     if !cmd.eq(b"set") {
         crate::xtrace::trace_cmd(cmd, cmdline, cell);
     }
@@ -79,6 +79,7 @@ mod set_cmd;
 mod set_limit;
 mod set_list;
 mod set_positional;
+mod set_scan;
 mod set_short;
 mod shift;
 mod shopt;

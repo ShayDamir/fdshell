@@ -1,5 +1,8 @@
-//! `set` listing and option forms: bare `set` (variables), `set -F`
-//! (fd variables), and `set -o`/`+o` (options).
+//! `set`'s listing and named-option forms: bare `set` (variables), `set -F`
+//! (fd variables), `set -o name`/`+o name` (one named option) and `set -o` (the
+//! option list).
+
+// mutants: -C --test -C set_cmd -C --test -C set_opts -- -E 'binary(set_cmd) | binary(set_opts)'
 
 mod vars;
 
@@ -34,27 +37,27 @@ pub(super) fn list_fds(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdErro
     Ok(())
 }
 
-/// `set -o name` enables, `set +o name` disables; bare `set -o` lists options.
-pub(super) fn run_set_option(
-    flag: &ShortCStr,
-    cmdline: &crate::parse::CommandLine,
+/// `set -o name` enables, `set +o name` disables. An unknown name is the error
+/// the short-flag parser reports for an unknown byte, on the same word.
+pub(super) fn run_set_named(
+    name: &ShortCStr,
+    enable: bool,
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
-    let enable = flag.eq_bytes(b"-o");
+    let bit =
+        crate::options::lookup(name).ok_or(CmdError::ShellOptionUnknown("set", name.clone()))?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    match cmdline.args.get(1) {
-        None => {
-            sys::OUT
-                .write_all(&crate::options::list(state.options))
-                .ok();
-            state.set_last_exit(0);
-        }
-        Some(name) => {
-            let bit = crate::options::lookup(name)
-                .ok_or(CmdError::ShellOptionUnknown("set", name.clone()))?;
-            state.options = crate::options::set(state.options, bit, enable);
-            state.set_last_exit(0);
-        }
-    }
+    state.options = crate::options::set(state.options, bit, enable);
+    state.set_last_exit(0);
+    Ok(())
+}
+
+/// `set -o` with no name word: the option list as `name on`/`name off` lines.
+pub(super) fn list_options(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
+    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+    sys::OUT
+        .write_all(&crate::options::list(state.options))
+        .ok();
+    state.set_last_exit(0);
     Ok(())
 }

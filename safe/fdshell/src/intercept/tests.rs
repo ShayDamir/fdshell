@@ -184,7 +184,10 @@ fn run_set_replaces_positional_args() {
     }
     let cmdline = make_cmdline(b"set", &["--", "a", "b"]);
     let line = make_line("set", &["--", "a", "b"]);
-    assert!(set_cmd::run_set(&line, &cmdline, &text(&line), &cell).unwrap());
+    let consumed = set_cmd::run_set(&line, &cmdline, &text(&line), &cell)
+        .unwrap()
+        .unwrap();
+    assert_eq!(consumed.len(), 3);
     let state = cell.borrow().unwrap();
     assert_eq!(state.positional.len(), 2);
     assert_eq!(state.positional.front().unwrap().as_bytes().unwrap(), b"a");
@@ -201,9 +204,51 @@ fn run_set_dashdash_only_clears_positional() {
             .push_back(sys::ImportedStr::shell(c"old".into()));
     }
     let cmdline = make_cmdline(b"set", &["--"]);
-    assert!(set_cmd::run_set(b"set --", &cmdline, &text(b"set --"), &cell).unwrap());
+    let consumed = set_cmd::run_set(b"set --", &cmdline, &text(b"set --"), &cell)
+        .unwrap()
+        .unwrap();
+    assert_eq!(consumed, vec![ShortCStr::from(c"--")]);
     let state = cell.borrow().unwrap();
     assert!(state.positional.is_empty());
+}
+
+/// The operand forms hand their expanded words to the `$_` frame, so the driver
+/// reports them (task #249: every `set` form is intercepted).
+#[test]
+fn run_set_operand_form_reports_the_expanded_words() {
+    let cell = make_cell();
+    let cmdline = make_cmdline(b"set", &["-e", "foo"]);
+    let line = make_line("set", &["-e", "foo"]);
+    let consumed = set_cmd::run_set(&line, &cmdline, &text(&line), &cell)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        consumed,
+        vec![ShortCStr::from(c"-e"), ShortCStr::from(c"foo")]
+    );
+    assert_eq!(
+        cell.borrow().unwrap().last_status.exit_code(),
+        0,
+        "an operand form ends at status 0"
+    );
+}
+
+/// A flag-only form runs the raw rule: no substitution pipeline, so the driver
+/// reports nothing and `$_` stays the last raw word (task #249).
+#[test]
+fn run_set_flag_form_reports_no_field_list() {
+    let cell = make_cell();
+    let cmdline = make_cmdline(b"set", &["-e"]);
+    let line = make_line("set", &["-e"]);
+    assert!(
+        set_cmd::run_set(&line, &cmdline, &text(&line), &cell)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        cell.borrow().unwrap().options & crate::options::ERREXIT,
+        crate::options::ERREXIT
+    );
 }
 
 #[test]
@@ -216,7 +261,11 @@ fn run_set_substitutes_variable_args() {
             .insert(c"X".into(), sys::ImportedStr::shell(c"val".into()));
     }
     let cmdline = make_cmdline(b"set", &["--", "$X"]);
-    assert!(set_cmd::run_set(b"set -- $X", &cmdline, &text(b"set -- $X"), &cell).unwrap());
+    assert!(
+        set_cmd::run_set(b"set -- $X", &cmdline, &text(b"set -- $X"), &cell)
+            .unwrap()
+            .is_some()
+    );
     let state = cell.borrow().unwrap();
     assert_eq!(state.positional.len(), 1);
     assert_eq!(
@@ -303,21 +352,29 @@ fn run_eval_empty_script_sets_zero_status() {
     assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 0);
 }
 
+/// Every `set` form is intercepted (task #249): the signless words become
+/// operands and the lone signs are accepted, so nothing falls through to
+/// external lookup any more.
 #[test]
-fn try_intercept_set_unhandled_forms_return_false() {
-    // Bare words after `set` fall through to external lookup, and so does a
-    // lone sign (`set -`/`set +`, task #249). Combined flags (`-eu`) are
-    // intercepted by this task (#142).
-    for args in [&["a", "b"] as &[&str], &["-"] as &[&str], &["+"] as &[&str]] {
+fn try_intercept_set_handles_every_form() {
+    for (args, want_from) in [
+        (&["a", "b"][..], Some(0usize)),
+        (&["-"][..], None),
+        (&["+"][..], None),
+        (&["-e", "foo"][..], Some(1usize)),
+    ] {
         let cmdline = make_cmdline(b"set", args);
         let line = make_line("set", args);
         let cell = make_cell();
         assert!(
             try_intercept(&text(&line), &cmdline, &cell)
                 .unwrap()
-                .is_none(),
-            "set {args:?} should fall through to external lookup"
+                .is_some(),
+            "set {args:?} must be intercepted"
         );
+        let scan = set_scan::scan(&cmdline).unwrap();
+        assert_eq!(scan.assign_from, want_from, "set {args:?}");
+        assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 0);
     }
 }
 
