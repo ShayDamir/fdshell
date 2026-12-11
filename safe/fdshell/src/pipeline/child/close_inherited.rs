@@ -7,9 +7,13 @@
 //! stages shed all of them at `exec` (each carries CLOEXEC), but a builtin
 //! stage never execs, so it would keep the upstream write ends open for
 //! the whole builtin run — readers on those pipes never see EOF, which
-//! deadlocks a pipeline whose builtin stage reads stdin. Close every
-//! inherited pipe end, every sibling capture pair, and every sibling pidfd
-//! before the stage's command runs. The stage's own redirect clones are
+//! deadlocks a pipeline whose builtin stage reads stdin. The stage's own
+//! capture pair leaks its parent end the same way — the child never uses
+//! that end, and a builtin stage would hold it open for the whole stage,
+//! the same EOF/deadlock surface and fd exposure as the pipes. Close every
+//! inherited pipe end, every sibling capture pair, the parent end of every
+//! capture pair (the stage's own included), and every sibling pidfd before
+//! the stage's command runs. The stage's own redirect clones are
 //! unaffected: `try_clone` gave them fresh fd numbers, so they are not in
 //! `pipes`/`capture_pairs` and the numeric closes below miss them.
 //!
@@ -17,7 +21,10 @@
 //! `capture_pairs` and `children` (copies of the parent's stack locals) are
 //! never dropped — every path after `run_child` returns exits via
 //! `sys::exit`, which skips destructors — so closing the raw numbers
-//! cannot double-close.
+//! cannot double-close. The one value `run_child` takes out of
+//! `capture_pairs` is the stage's own child end; its extraction
+//! `mem::forget`s the already closed parent end, so the numeric close
+//! here stays the only close of that number.
 
 use error_stack::{Report, ResultExt};
 use sys::{LocalFd, Pid};
@@ -39,12 +46,14 @@ pub fn close_inherited(
         close_fd(write_end)?;
     }
     for (j, pair) in capture_pairs.iter().enumerate() {
-        if j == i {
-            continue;
-        }
-        if let Some((a, b)) = pair {
-            close_fd(a)?;
-            close_fd(b)?;
+        if let Some((parent, child)) = pair {
+            // The parent end is never used in the child — close it for
+            // every stage. The stage's own child end stays open: `run_child`
+            // extracts it for `child_main` and forgets the closed parent end.
+            close_fd(parent)?;
+            if j != i {
+                close_fd(child)?;
+            }
         }
     }
     for (_, pidfd) in children {

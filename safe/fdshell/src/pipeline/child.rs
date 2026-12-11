@@ -1,8 +1,11 @@
+// mutants: -C --lib -C --test -C pipeline -- -E 'test(/^pipeline::/) | binary(pipeline)'
+
 use crate::child;
 use crate::error::child_process::ChildProcessError;
 use crate::parse::ExpandedStage;
 use crate::redirect::Redirect;
 use alloc::vec::Vec;
+use core::mem::forget;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 use sys::{LocalFd, Pid};
@@ -47,8 +50,9 @@ pub fn run_child(
         }
     }
 
-    // Builtin and block stages never exec, so the inherited pipe ends, sibling
-    // capture pairs and sibling pidfds would stay open for the whole
+    // Builtin and block stages never exec, so the inherited pipe ends, the
+    // parent end of every capture pair (the stage's own included), the sibling
+    // child ends and the sibling pidfds would stay open for the whole
     // builtin / interpreter run; close them here (external stages shed them at
     // exec).
     close_inherited::close_inherited(pipes, capture_pairs, children, i)?;
@@ -66,9 +70,14 @@ pub fn run_child(
             .change_context(ChildProcessError::RedirectFailed)?;
     redirects.extend(file_redirects);
 
-    let child_sock = capture_pairs
-        .get_mut(i)
-        .and_then(|p| p.take().map(|(_, ch)| ch));
+    let child_sock = capture_pairs.get_mut(i).and_then(|p| {
+        p.take().map(|(parent, child)| {
+            // `close_inherited` closed the parent end by number; forget it so
+            // its drop cannot close a number the redirect setup reused.
+            forget(parent);
+            child
+        })
+    });
 
     match stage {
         // The stage's own text slice is what makes the user-function arm

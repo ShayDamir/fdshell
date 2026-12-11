@@ -99,6 +99,15 @@ fn fd_table(pid: u32) -> Vec<(u32, String)> {
     table
 }
 
+/// `socket:[<inode>]` targets of a live process (empty when it is gone).
+fn socket_targets(pid: u32) -> Vec<String> {
+    fd_table(pid)
+        .into_iter()
+        .filter(|(_, t)| t.starts_with("socket:"))
+        .map(|(_, t)| t)
+        .collect()
+}
+
 /// `"pipe:[<inode>"]` targets of the pipes this test process itself holds.
 /// Pipeline stages inherit those fds (e.g. a harness jobserver pipe), so the
 /// fd-table assertions must exclude them: only pipes this process did not
@@ -209,6 +218,109 @@ fn builtin_stage_does_not_hold_sibling_fds() {
     let _ = lock_fd.flock(LOCK_UN);
 }
 
+/// The parent-end test's predicate for one live stage child: it keeps its own
+/// capture child end — at least one socket, all of them one inode — and holds
+/// no socket the shell still holds. A sibling child end leaked by the guard
+/// inverts shows up as a second inode; a parent end the stage kept shows up as
+/// an intersection with the shell's sockets.
+fn stage_capture_fds_clean(targets: &[String], shell_sockets: &[String]) -> bool {
+    targets.first().is_some_and(|first| {
+        targets.iter().all(|t| t == first) && targets.iter().all(|t| !shell_sockets.contains(t))
+    })
+}
+
+/// A builtin stage never execs, so an fd it does not shed stays open for the
+/// whole stage — including the parent end of its own capture pair. Hold the
+/// lock from this process so the builtin stage blocks (no external holder to
+/// race), then inspect the shell's children: every live stage child keeps its
+/// own capture child end and holds no socket the shell still holds — at
+/// steady state the shell holds exactly the parent ends, so disjointness pins
+/// "the child sheds the parent end". Every stage of the pipeline carries a
+/// capture, so a sibling child end that survives a guard inversion shows up
+/// as a second inode in the blocked stage's socket set.
+///
+/// Honest framing: the steady state passes on master too — `run_child`'s
+/// extraction drops the parent end — so this test pins the invariant the
+/// explicit close makes durable, and kills any regression that lets a parent
+/// socket back into the stage. The end-to-end capture success stays pinned by
+/// `builtin_stage_keeps_own_capture_pair`: the two tests are the two halves
+/// of the invariant (child keeps its end / child sheds the parent end).
+///
+/// Transient: before the parent builds the capture channels it still holds
+/// every child end (safe/fdshell/src/pipeline.rs drops them there), and a
+/// stage child holds every inherited end until `close_inherited` runs, so the
+/// shell's socket set is re-read each iteration and transients are re-polled
+/// (LESSONS: "A harness jobserver's pipes are inherited").
+#[test]
+fn builtin_stage_does_not_hold_own_capture_parent_end() {
+    let dir = Scratch::new();
+    // Hold the lock from this process: `builtin flock %f` blocks while
+    // `lock_fd` is open.
+    let cpath = std::ffi::CString::new(dir.join("lock").to_str().unwrap()).unwrap();
+    let lock_fd = open(cpath.as_c_str(), O_RDWR | O_CLOEXEC).unwrap();
+    lock_fd.flock(LOCK_EX).unwrap();
+    let mut shell = Command::new(BIN)
+        .args([
+            "-c",
+            "builtin openat2 --flags O_RDWR lock %>%f; builtin openat2 --flags O_RDWR lock %>%g | builtin flock %f %>%m | builtin openat2 --flags O_RDWR lock %>%h",
+        ])
+        .current_dir(&*dir)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    // The middle stage blocks on the lock until this test ends. The predicate
+    // is the full assertion over every live stage child, so transient states
+    // never match and are simply re-polled; under a guard inversion the
+    // blocked stage itself fails it, so the kill is deterministic.
+    let deadline = Instant::now() + Duration::from_secs(9);
+    let inspected = loop {
+        let shell_sockets = socket_targets(shell.id());
+        let live: Vec<(u32, Vec<String>)> = children_of(shell.id())
+            .into_iter()
+            .filter(|pid| is_fdshell(*pid))
+            .map(|pid| (pid, socket_targets(pid)))
+            .collect();
+        if !live.is_empty()
+            && live
+                .iter()
+                .all(|(_, targets)| stage_capture_fds_clean(targets, &shell_sockets))
+        {
+            break (shell_sockets, live);
+        }
+        if Instant::now() > deadline {
+            let _ = shell.kill();
+            panic!("no blocked builtin stage shedding its capture parent end within 9 s");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+
+    let (shell_sockets, live) = inspected;
+    for (pid, targets) in &live {
+        assert!(
+            !targets.is_empty(),
+            "stage {pid} must keep its own capture child end: {targets:?}"
+        );
+        let one_inode = targets
+            .first()
+            .is_some_and(|first| targets.iter().all(|t| t == first));
+        assert!(
+            one_inode,
+            "stage {pid} must hold only its own child end: {targets:?}"
+        );
+        assert!(
+            targets.iter().all(|t| !shell_sockets.contains(t)),
+            "stage {pid} leaks a parent end: shell holds {shell_sockets:?}: {targets:?}"
+        );
+    }
+
+    let _ = shell.kill();
+    let _ = shell.wait();
+    // Release the lock so the orphaned stage (reparented to init) can finish.
+    let _ = lock_fd.flock(LOCK_UN);
+}
+
 /// A builtin middle stage must not prevent the downstream external stage
 /// from seeing EOF: the pipeline must complete (no deadlock) with exit 0.
 /// `true` passes no data through, so `cat` prints nothing.
@@ -226,12 +338,14 @@ fn builtin_middle_stage_pipeline_completes() {
 }
 
 /// A builtin stage that captures (e.g. `builtin memfd %>%m`) must keep its own
-/// capture socketpair: `close_inherited` closes every *sibling* pair but skips
-/// the stage's own (the `j == i` guard). Flipping that guard closes the stage's
-/// own socket, so the capture `try_clone` hits a closed fd and the pipeline
-/// fails with EBADF. The row asserts both halves of the clean build's answer —
-/// exit status 0 **and** the capture's success (the parent's `%m` is the memfd
-/// the stage reported, `statx`-visible as an empty regular file).
+/// capture socketpair's child end: `close_inherited` closes the parent end of
+/// every pair and both ends of every sibling pair, but keeps the stage's own
+/// child end (the `j != i` guard). Replacing that guard with `j == i` closes
+/// the stage's own child end too, so the capture `try_clone` hits a closed fd
+/// and the pipeline fails with EBADF. The row asserts both halves of the clean
+/// build's answer — exit status 0 **and** the capture's success (the parent's
+/// `%m` is the memfd the stage reported, `statx`-visible as an empty regular
+/// file).
 #[test]
 fn builtin_stage_keeps_own_capture_pair() {
     let dir = Scratch::new();
