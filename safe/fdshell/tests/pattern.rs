@@ -634,14 +634,16 @@ fn empty_name_with_a_pattern_operator_is_a_name() {
 #[test]
 fn literal_braced_guards_stay_green_under_nounset() {
     // The degenerate-name guard runs ahead of the operator dispatch, so `set -u`
-    // keeps every accepted rc-0 literal, including the length arm's `[0]`
-    // (bash measures `${#}` as `[0]` rc 0 under `set -u` too).
+    // keeps `${}` an accepted rc-0 literal and the length arm's `[0]` (bash
+    // measures `${#}` as `[0]` rc 0 under `set -u` too). `${!}` is the last
+    // background pid now (task #260), so its slot is empty with no job — the rc
+    // is unchanged at 0 for both.
     let (out, err, code) = run("set -u; printf \"[%s]\" \"${}\" \"${!}\" \"${#}\"");
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[${}][${!}][0]");
+    assert_eq!(out, "[${}][][0]");
     let (out, err, code) = run("printf \"[%s]\" \"${}\" \"${!}\" \"${#}\"");
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[${}][${!}][0]");
+    assert_eq!(out, "[${}][][0]");
 }
 
 #[test]

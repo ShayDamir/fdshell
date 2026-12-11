@@ -228,7 +228,8 @@ fn nounset_indirect_unbound_target_bails_with_a_pattern() {
 #[test]
 fn indirect_empty_name_errors() {
     // A name bound to the empty string has no target: bash reports
-    // `: invalid variable name`, fdshell the same rc with its own message.
+    // `: invalid variable name`, and fdshell now reports the same wording
+    // (task #260 — the target is validated on every face).
     let cell = dummy_cell();
     cell.borrow_mut()
         .unwrap()
@@ -239,7 +240,7 @@ fn indirect_empty_name_errors() {
     let e = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap_err();
     assert!(matches!(
         e.current_context(),
-        ResolveError::InvalidIndirect { var } if var.is_empty()
+        ResolveError::InvalidVariableName { var } if var.is_empty()
     ));
 }
 
@@ -674,14 +675,22 @@ fn brace_bang_indirect_empty_target_is_empty() {
 }
 
 #[test]
-fn brace_bang_empty_name_is_literal() {
-    // `${!}` has an empty indirect name: the same literal case as `${}`, and
-    // rc 0 (bash expands it to empty, a documented divergence).
+fn brace_bang_empty_name_is_the_last_bg_pid() {
+    // `${!}` is bash's last background pid (task #260): the `$!` shape, empty
+    // with none, at the same rc 0. The pinned literal retires; `${}` keeps its
+    // literal (LESSONS: "A new bail must not steal an accepted literal
+    // divergence" — neither rc moves).
     let cell = env_cell();
+    cell.borrow_mut().unwrap().last_bg_pid = Some(sys::Pid::from_raw(4242));
     let arg = ShortCStr::from(c"${!}");
     let mut cache = HashMap::new();
     let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
-    assert_eq!(res.as_bytes().unwrap(), b"${!}");
+    assert_eq!(res.as_bytes().unwrap(), b"4242");
+    let cell = env_cell();
+    cell.borrow_mut().unwrap().last_bg_pid = None;
+    let mut cache = HashMap::new();
+    let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
+    assert_eq!(res.as_bytes().unwrap(), b"");
 }
 
 #[test]
@@ -880,48 +889,47 @@ fn colon_assign_writes_the_indirect_target() {
     assert_eq!(var_of(&cell.borrow().unwrap(), c"y"), b"w");
 }
 
-// The **write** face of the non-name indirect target (task #258, measured bash
-// 5.3.20, 2026-12-11). The shared target lookup answers a value that is not a
-// name — `indirect_target` checks only unbound and empty (#172, #256) — so
-// `colon_target` hands the value back as written and `param_op/colon.rs::assign`
-// stores a variable literally named after it: bash answers `a b: invalid
-// variable name` / `a-b: invalid variable name` at rc 1, fdshell writes `a b` at
-// rc 0. Both spellings of the assignment arm take that path. Task #260 owns the
-// target lookup and may re-decide the row.
+// The **write** face of the non-name indirect target (task #260, measured bash
+// 5.3.20, 2026-12-11). The shared target lookup validates the target on every
+// face: a value that is neither a parameter name nor a valid variable name bails
+// bash's `{target}: invalid variable name`, so `:=` — and its bare spelling `=`
+// the same arm — report it at rc 1 and write nothing, where bash answers
+// `a b: invalid variable name` / `a-b: invalid variable name` at rc 1 too.
+// (Task #258 pinned the divergence this replaces: the store used to take a
+// variable literally named `a b`.)
 #[test]
 fn colon_assign_writes_a_target_that_is_not_a_name() {
     let cell = env_cell();
     bind(&cell, c"p", c"a b");
-    // The lookup itself: a non-name target is accepted, not bailed.
+    // The lookup itself: a non-name target bails, naming the target.
     {
         let state = cell.borrow().unwrap();
-        assert_eq!(
+        assert!(matches!(
             state
                 .colon_target(&c"!p".into())
-                .unwrap()
-                .as_bytes()
-                .unwrap(),
-            b"a b"
-        );
+                .unwrap_err()
+                .current_context(),
+            ResolveError::InvalidVariableName { var } if var.as_bytes().unwrap() == b"a b"
+        ));
     }
     let m = &[Unquoted; 11];
-    assert_eq!(expand(&cell, c"${!p:=q}", m), b"q");
-    {
-        let state = cell.borrow().unwrap();
-        // The store facts: the bogus key exists, the reference keeps its own
-        // value, and no variable named `!p` is ever made.
-        assert_eq!(var_of(&state, c"a b"), b"q");
-        assert_eq!(var_of(&state, c"p"), b"a b");
-        assert!(state.strings.get(&ShortCStr::from(c"!p")).is_none());
+    for arg in [c"${!p:=q}", c"${!p=q}"] {
+        let e =
+            substitute_arg(&ShortCStr::from(arg), m, &[], &mut HashMap::new(), &cell).unwrap_err();
+        assert!(
+            matches!(
+                e.current_context(),
+                ResolveError::InvalidVariableName { var } if var.as_bytes().unwrap() == b"a b"
+            ),
+            "{arg:?}"
+        );
     }
-    // The bare spelling `=` is the same arm, so it stores the same key. A fresh
-    // cell is required: on the one above the target already holds `q`, so the
-    // arm keeps the value it finds and would pass without writing anything
-    // (LESSONS: "A mask-alignment test must bind the variable it probes").
-    let cell = env_cell();
-    bind(&cell, c"p", c"a b");
-    assert_eq!(expand(&cell, c"${!p=q}", m), b"q");
-    assert_eq!(var_of(&cell.borrow().unwrap(), c"a b"), b"q");
+    // The bail leaves no write behind: neither the bogus key nor `!p` is made,
+    // and the reference keeps its own value.
+    let state = cell.borrow().unwrap();
+    assert!(state.strings.get(&ShortCStr::from(c"a b")).is_none());
+    assert!(state.strings.get(&ShortCStr::from(c"!p")).is_none());
+    assert_eq!(var_of(&state, c"p"), b"a b");
 }
 
 #[test]
@@ -955,31 +963,38 @@ fn colon_arms_stay_nounset_exempt_with_indirect_names() {
 
 #[test]
 fn colon_arms_bail_on_an_unresolvable_indirect_reference() {
-    // A name that is unbound, or bound to the empty string, names no target:
-    // the word does not rescue it, so every colon arm takes the same
-    // `InvalidIndirect` bail as the pattern family.
+    // A name that is unbound names no target (`InvalidIndirect`, bash's
+    // `nope: invalid indirect expansion`), and a name bound to the empty string
+    // names one that is not a name either (`InvalidVariableName`, bash's
+    // `: invalid variable name`, task #260): the word rescues neither, so every
+    // colon arm takes the same bail as the pattern family.
     let cell = env_cell();
     let m = &[Unquoted; 12];
-    let cases: [(&'static core::ffi::CStr, &[u8]); 8] = [
-        (c"${!nope:-z}", b"nope"),
-        (c"${!nope:+z}", b"nope"),
-        (c"${!nope:?m}", b"nope"),
-        (c"${!nope:=q}", b"nope"),
-        (c"${!empty:-z}", b""),
-        (c"${!empty:+z}", b""),
-        (c"${!empty:?m}", b""),
-        (c"${!empty:=q}", b""),
+    let cases: [(&'static core::ffi::CStr, &[u8], bool); 8] = [
+        (c"${!nope:-z}", b"nope", false),
+        (c"${!nope:+z}", b"nope", false),
+        (c"${!nope:?m}", b"nope", false),
+        (c"${!nope:=q}", b"nope", false),
+        (c"${!empty:-z}", b"", true),
+        (c"${!empty:+z}", b"", true),
+        (c"${!empty:?m}", b"", true),
+        (c"${!empty:=q}", b"", true),
     ];
-    for (arg, want) in cases {
+    for (arg, want, invalid_name) in cases {
         let e =
             substitute_arg(&ShortCStr::from(arg), m, &[], &mut HashMap::new(), &cell).unwrap_err();
-        assert!(
+        let ok = if invalid_name {
+            matches!(
+                e.current_context(),
+                ResolveError::InvalidVariableName { var } if var.as_bytes().unwrap() == want
+            )
+        } else {
             matches!(
                 e.current_context(),
                 ResolveError::InvalidIndirect { var } if var.as_bytes().unwrap() == want
-            ),
-            "{arg:?}"
-        );
+            )
+        };
+        assert!(ok, "{arg:?}");
     }
     // The two `:=` bails left no write behind.
     assert!(
@@ -1020,6 +1035,14 @@ fn colon_arms_bail_on_an_unresolvable_indirect_reference() {
             .unwrap_err()
             .current_context(),
         ResolveError::InvalidIndirect { .. }
+    ));
+    // The empty target of a **named** reference bails the new variant.
+    assert!(matches!(
+        state
+            .colon_target(&c"!empty".into())
+            .unwrap_err()
+            .current_context(),
+        ResolveError::InvalidVariableName { .. }
     ));
 }
 
@@ -3385,6 +3408,33 @@ fn scan_reads_both_spellings_of_the_four_arms() {
     );
 }
 
+/// A `#`, `%` or `?` at index 1 **behind a leading `!`** is the indirect name's
+/// own byte, not an operator (task #260): bash reads `${!#}` as the argc
+/// indirection, `${!?}` as `$?`'s target and `${!##a}` as `${!#}` plus the short
+/// `#` arm. The word-carrying bytes at index 1 keep opening with the degenerate
+/// name `!`, as they do today.
+#[test]
+fn scan_keeps_the_indirect_name_bytes_behind_a_bang() {
+    use ParamOp::{Default, ShortestPrefix, ShortestSuffix};
+    use Spelling::{Bare, Colon};
+    let b = |s: &'static core::ffi::CStr| ShortCStr::from(s).as_bytes().unwrap().to_vec();
+    // The byte is the name's: no operator opens, so the content reads as the
+    // indirect reference the `!` dispatch resolves.
+    assert_eq!(scan(c"!#"), None);
+    assert_eq!(scan(c"!%a"), None);
+    assert_eq!(scan(c"!?"), None);
+    assert_eq!(scan(c"!#a"), None);
+    // A doubled byte keeps its own reading: `${!##a}` is the name `!#` with the
+    // **short** `#` arm (bash), and `${!%%a}` the name `!%` with the short
+    // suffix arm — the asymmetry the guard leaves behind.
+    assert_eq!(scan(c"!##a"), Some((b(c"!#"), ShortestPrefix, b(c"a"))));
+    assert_eq!(scan(c"!%%a"), Some((b(c"!%"), ShortestSuffix, b(c"a"))));
+    // The word-carrying bytes are untouched: the degenerate name `!` still opens
+    // them, so `${!:-z}` and `${!-q}` keep reading as today.
+    assert_eq!(scan(c"!:-z"), Some((b(c"!"), Default(Colon), b(c"z"))));
+    assert_eq!(scan(c"!-q"), Some((b(c"!"), Default(Bare), b(c"q"))));
+}
+
 #[test]
 fn pattern_operators_strip_the_anchored_match() {
     let cell = dummy_cell();
@@ -3593,7 +3643,9 @@ fn nounset_bails_a_pattern_parameter() {
 
 #[test]
 fn indirect_empty_target_with_a_pattern_errors() {
-    // `p` is bound to the empty string, so it names no target.
+    // `empty` is bound to the empty string, so it names a target that is not a
+    // name either: the pattern family takes the same `InvalidVariableName` bail
+    // as every other face (task #260).
     let cell = dummy_cell();
     let e = substitute_arg(
         &ShortCStr::from(c"${!empty#a}"),
@@ -3605,7 +3657,7 @@ fn indirect_empty_target_with_a_pattern_errors() {
     .unwrap_err();
     assert!(matches!(
         e.current_context(),
-        ResolveError::InvalidIndirect { var } if var.as_bytes().unwrap() == b""
+        ResolveError::InvalidVariableName { var } if var.is_empty()
     ));
 }
 
@@ -3635,9 +3687,11 @@ fn scan_empty_name_resolves_the_content() {
                 if var.as_bytes().unwrap() == want
         ));
     }
-    // `set -u` keeps the degenerate literals and the length arm's rc-0 `0`.
+    // `set -u` keeps `${}` literal and the length arm's rc-0 `0`; `${!}` is the
+    // last background pid now (task #260), so it answers the cell's pid, not the
+    // literal.
     assert_eq!(expand(&cell, c"${}", &[Unquoted; 3]), b"${}");
-    assert_eq!(expand(&cell, c"${!}", &[Unquoted; 4]), b"${!}");
+    assert_eq!(expand(&cell, c"${!}", &[Unquoted; 4]), b"12345");
     assert_eq!(expand(&cell, c"${#}", &[Unquoted; 3]), b"0");
 }
 
@@ -3738,6 +3792,40 @@ fn braced_positional_nounset_bails_and_specials_never_do() {
     assert_eq!(expand(&cell, c"${5:+p}", m), b"");
 }
 
+/// Task #260: both sides of `${!name}` resolve through the shared parameter
+/// layer — the name may be a parameter (`${!#}` is the argc indirection, `${!?}`
+/// is `$?`'s target) and the target is whatever its value names (`v=1` is
+/// positional 1). bash 5.3.20 measures `[c]`, `[bash]` and `[a]` for the three
+/// rows on this host; the out-of-range name is an unset parameter, so its
+/// nounset bail names the whole body, as bash's `!1: unbound variable` does.
+#[test]
+fn indirect_name_and_target_resolve_through_the_parameter_layer() {
+    let cell = positional_cell_with_n(4);
+    cell.borrow_mut().unwrap().last_status = sys::siginfo::WaitStatus::Exited(2);
+    let m = &[Unquoted; 12];
+    // `$#` is 3, so the target is positional 3; `$?` is 2, so its target is 2.
+    assert_eq!(expand(&cell, c"${!#}", m), b"arg3");
+    assert_eq!(expand(&cell, c"${!?}", m), b"arg2");
+    bind(&cell, c"v", c"1");
+    assert_eq!(expand(&cell, c"${!v}", m), b"arg1");
+    // An out-of-range positional name is an unset parameter: empty at rc 0, and
+    // under `set -u` the bail names the index the way the plain arm does.
+    assert_eq!(expand(&cell, c"${!9}", m), b"");
+    cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    let e = substitute_arg(
+        &ShortCStr::from(c"${!9}"),
+        m,
+        &[],
+        &mut HashMap::new(),
+        &cell,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        e.current_context(),
+        ResolveError::UnboundVariable { var } if var.as_bytes().unwrap() == b"!9"
+    ));
+}
+
 #[test]
 fn param_name_predicate() {
     let cell = positional_cell();
@@ -3802,18 +3890,29 @@ fn colon_assign_refuses_positional_and_special_targets() {
         e.current_context(),
         ResolveError::CannotAssign { var } if var.as_bytes().unwrap() == b"@"
     ));
-    // Non-parameter targets keep writing: task #258's indirect target `a b`.
+    // A non-parameter target is not a name either, so the write face bails the
+    // same validation as every other face (task #260) and writes nothing.
     bind(&cell, c"p", c"a b");
-    assert_eq!(expand(&cell, c"${!p:=q}", m), b"q");
-    let written = cell
-        .borrow()
-        .unwrap()
-        .strings
-        .get(&ShortCStr::from(c"a b"))
-        .unwrap()
-        .value
-        .clone();
-    assert_eq!(written.as_bytes().unwrap(), b"q");
+    let e = substitute_arg(
+        &ShortCStr::from(c"${!p:=q}"),
+        m,
+        &[],
+        &mut HashMap::new(),
+        &cell,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        e.current_context(),
+        ResolveError::InvalidVariableName { var } if var.as_bytes().unwrap() == b"a b"
+    ));
+    assert!(
+        cell.borrow()
+            .unwrap()
+            .strings
+            .get(&ShortCStr::from(c"a b"))
+            .is_none(),
+        "the bail must leave no write behind"
+    );
 }
 
 #[test]

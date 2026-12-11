@@ -152,11 +152,11 @@ fn arithmetic_operands_match_bash() {
 #[test]
 fn names_the_shared_lookup_reads() {
     // bash 5.3.20: `[a][a]` — the positional and the `!a` indirect reference.
-    // The shared lookup resolves both names for the arm; the indirect one
-    // answers through the store, which does not consult the positional layer
-    // (#706/#259 own that), so `${!a:1}` stays the divergence it always was.
+    // The shared lookup resolves both names for the arm, and since task #260 the
+    // indirect **target** resolves through the parameter layer too, so `${!a:1}`
+    // slices positional 1 as well: the row is bash parity now.
     let defs = "v=abcabc; a=1; set -- aa bb cc";
-    assert_eq!(subs(defs, &["${1:1}", "${!a:1}"]), "[a][]");
+    assert_eq!(subs(defs, &["${1:1}", "${!a:1}"]), "[a][a]");
     // bash `[2][3]` — bash slices the array **per element**; the arm's lookup
     // ignores the array store (the `tests/arrays.rs` rows).
     let (out, err, code) = run("a1=(1 2 3); printf \"[%s]\\n\" \"${a1[@]:1}\"");

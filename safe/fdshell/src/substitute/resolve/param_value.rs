@@ -2,9 +2,9 @@
 //! own `set -u` policy and hands every name it is given to the shared lookup in
 //! [`lookup`], so no family re-implements the `!name` rule and none can drift.
 
-// mutants: -C --lib -C --test -C colon -C --test -C positional -C --test -C pattern -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(pattern)'
+// mutants: -C --lib -C --test -C colon -C --test -C positional -C --test -C pattern -C --test -C unset_expand -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(pattern) | binary(unset_expand)'
 
-use error_stack::Report;
+use error_stack::{Report, bail};
 use sys::ShortCStr;
 
 use crate::error::resolve::ResolveError;
@@ -41,15 +41,19 @@ impl ShellState {
     }
 
     /// The parameter the assignment arm writes (`:=` and its bare spelling `=`):
-    /// a plain name writes itself, `!name` writes the target its value names (bash
-    /// assigns `${!v:=q}` to `x` when `v=x`), and an unresolvable reference bails
-    /// like the read path, leaving no write.
+    /// a plain name writes itself, `!name` writes the target its value names
+    /// (bash assigns `${!v:=q}` to `x` when `v=x`) — the target resolves through
+    /// the parameter layer like every other face — and an unresolvable reference
+    /// bails like the read path, leaving no write.
     pub(crate) fn colon_target(&self, name: &ShortCStr) -> Result<ShortCStr, Report<ResolveError>> {
-        Ok(match name.strip_prefix(b"!") {
+        match name.strip_prefix(b"!") {
             Some(target_name) if !target_name.is_empty() => {
-                self.indirect_target(&target_name)?.clone()
+                match self.indirect_target(&target_name)? {
+                    Some(target) => Ok(target),
+                    None => bail!(ResolveError::InvalidIndirect { var: name.clone() }),
+                }
             }
-            _ => name.clone(),
-        })
+            _ => Ok(name.clone()),
+        }
     }
 }

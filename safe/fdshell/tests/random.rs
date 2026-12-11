@@ -337,12 +337,14 @@ fn arithmetics_bare_name_answers_the_stored_value() {
 }
 
 #[test]
-fn the_indirect_arm_answers_the_stored_value() {
-    // bash: a draw (measured 18498 for seed 5). The indirect arm's
-    // no-special-target rule is task #260's accepted divergence.
+fn the_indirect_arm_answers_the_draw() {
+    // bash: a draw (measured 18498 for seed 5). The indirect arm resolves its
+    // target through the parameter layer (task #260), so the gate-claimed name
+    // answers the draw here too — parity, and the row's own seed makes the
+    // number fdshell's (`SEED5[0]`).
     let (out, err, code) = run("RANDOM=5; n=RANDOM; printf \"[%s]\\n\" \"${!n}\"");
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[5]\n");
+    assert_eq!(out, format!("[{}]\n", SEED5[0]));
 }
 
 #[test]

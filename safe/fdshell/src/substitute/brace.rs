@@ -1,6 +1,9 @@
 // mutants: -C --lib -C --test -C pattern -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(pattern) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
 
+use core::fmt::Write;
+
 use error_stack::Report;
+use error_stack::ResultExt;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -46,16 +49,26 @@ pub(crate) fn handle_brace(
         return Ok(());
     }
     // Degenerate braced names never reach a param-op dispatch, so a bail never
-    // sees an empty name it cannot print (STYLE §4.7): `${}` and `${!}` (an
-    // empty indirect name) stay literal — bash rejects `${}` (`bad
-    // substitution`, rc 1) and expands `${!}` to empty at rc 0 — and the
-    // operator scan's empty name (`${%x#y}`: a pattern operator at index 0)
-    // reads the content as the parameter name, as master does.
+    // sees an empty name it cannot print (STYLE §4.7). `${}` stays literal —
+    // bash rejects it (`bad substitution`, rc 1) — and the operator scan's empty
+    // name (`${%x#y}`: a pattern operator at index 0) reads the content as the
+    // parameter name, as master does.
     let indirect = content.strip_prefix(b"!");
-    if content.is_empty() || indirect.as_ref().is_some_and(|name| name.is_empty()) {
+    if content.is_empty() {
         out.push(c"${");
         out.push(&content);
         out.push(c"}");
+        return Ok(());
+    }
+    // `${!}` is bash's last background pid, empty when there is none (task
+    // #260): the `$!` shape of `dollar.rs`, at the same rc 0 — the pinned
+    // literal retires, while `${}` keeps its (LESSONS: "A new bail must not
+    // steal an accepted literal divergence" — both rcs are unchanged).
+    if content.eq_bytes(b"!") {
+        let state = super::borrow_state(cell)?;
+        if let Some(pid) = state.last_bg_pid {
+            core::write!(out, "{pid}").change_context(ResolveError::Never)?;
+        }
         return Ok(());
     }
     match super::param_op::split_operator(&content) {

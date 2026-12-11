@@ -119,11 +119,11 @@ fn indirect_with_unset_name_errors() {
 
 #[test]
 fn indirect_name_bound_to_empty_errors() {
-    // bash reports `: invalid variable name` (same rc); fdshell keeps the rc
-    // and names the empty name in its own message.
+    // bash reports `: invalid variable name` (same rc); the target validation
+    // of task #260 makes fdshell report the same wording.
     let (_out, err, code) = run(r#"p=""; echo "[${!p}]""#);
     assert_eq!(code, 1, "stderr={err}");
-    assert!(err.contains(": invalid indirect expansion"), "stderr={err}");
+    assert!(err.contains(": invalid variable name"), "stderr={err}");
 }
 
 #[test]
@@ -329,16 +329,20 @@ fn empty_brace_name_stays_literal() {
 }
 
 #[test]
-fn empty_indirect_name_stays_literal() {
-    // `${!}` has an empty indirect name. Bash expands it to empty (`[]`, rc 0)
-    // and `[${!}x]` to `[x]`; fdshell keeps the braced text literal at rc 0,
-    // like the `${}` divergence.
+fn empty_indirect_name_is_the_last_bg_pid() {
+    // `${!}` is bash's last background pid (task #260): empty with none, and the
+    // same `$!` value with a job — the pinned literal retires, at the same rc 0.
     let (out, err, code) = run(r#"echo "[${!}]""#);
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[${!}]\n");
+    assert_eq!(out, "[]\n");
     let (out, err, code) = run(r#"echo "[${!}x]""#);
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[${!}x]\n");
+    assert_eq!(out, "[x]\n");
+    // The value tracks `$!`, deterministically: a background job makes both the
+    // same pid, so the two spellings agree inside one script.
+    let (out, err, code) = run(r#"builtin true & test "${!}" = "$!" && echo same"#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "same\n");
 }
 
 #[test]
@@ -401,29 +405,40 @@ fn nested_paren_inside_a_brace_region_is_expanded() {
     assert_eq!(out, "xp qy\n");
 }
 
-// Accepted divergence (task #172): an indirect target that is not a valid
-// variable name expands to empty here. bash rejects the name and prints
-// nothing: `a b: invalid variable name` / `a-b: invalid variable name`, rc 1.
+// bash rejects a target that is not a name at rc 1 (`a b: invalid variable
+// name` / `a-b: invalid variable name`); the shared target lookup validates the
+// target on every face (task #260), so fdshell reports the same wording now.
 #[test]
-fn indirect_target_that_is_not_a_name_is_empty() {
+fn indirect_target_that_is_not_a_name_errors() {
     for script in [r#"p="a b"; echo "[${!p}]""#, r#"p=a-b; echo "[${!p}]""#] {
         let (out, err, code) = run(script);
-        assert_eq!(code, 0, "{script:?} must expand quietly, stderr={err}");
-        assert_eq!(out, "[]\n", "{script:?}");
-        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        let want = if script.contains("a-b") {
+            "a-b: invalid variable name"
+        } else {
+            "a b: invalid variable name"
+        };
+        assert!(err.contains(want), "{script:?} stderr={err}");
     }
 }
 
-// Accepted divergence (task #172): bash resolves `-` to its special `$-`
-// parameter (`[hBc]`, rc 0). fdshell's indirect target keeps the plain-name
-// lookup (task #177's D4 rule, owned by task #260) and looks for a variable
-// literally named `-`: unbound, so the expansion is empty.
+// `-` is a parameter name, so the target resolves through `$-` (task #260):
+// bash prints its own flags `[hBc]` at rc 0, and fdshell prints its option
+// flags — empty by default (divergence D2) — so the expansion stays empty at
+// rc 0. The row keeps its shape; only its reason changed.
 #[test]
 fn indirect_target_that_is_the_dash_name_is_empty() {
     let (out, err, code) = run(r#"p="-"; echo "[${!p}]""#);
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "[]\n");
     assert_eq!(err, "");
+    // The same target under `set -u` is still a value, never an unbound report:
+    // a parameter is always bound, and `$-` renders fdshell's own flags — `u`
+    // once `set -u` is on (divergence D2's face).
+    let (out, err, code) = run(r#"p="-"; set -u; printf "[%s]" "${!p}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[u]");
 }
 
 // --- task #176: `${!name}` inside the colon operators ---
@@ -517,9 +532,10 @@ fn indirect_bare_plus_counts_an_empty_target_as_set() {
 
 #[test]
 fn indirect_colon_unresolvable_reference_errors() {
-    // An unbound name, or a name bound to the empty string, names no target:
-    // the word does not rescue it. bash: `undef: invalid indirect expansion` /
-    // `: invalid variable name`, rc 1 (bash `-c` prints 127, the script rc is 1).
+    // An unbound name names no target (`undef: invalid indirect expansion`), and
+    // a name bound to the empty string names one that is not a name either
+    // (`: invalid variable name`, task #260): the word does not rescue either,
+    // rc 1 in both (bash `-c` prints 127, the script rc is 1).
     let bails: &[(&str, &str)] = &[
         (
             r#"printf "[%s]" "${!undef:-z}""#,
@@ -531,11 +547,11 @@ fn indirect_colon_unresolvable_reference_errors() {
         ),
         (
             r#"p=""; printf "[%s]" "${!p:-z}""#,
-            ": invalid indirect expansion",
+            ": invalid variable name",
         ),
         (
             r#"set -u; p=""; printf "[%s]" "${!p:-z}""#,
-            ": invalid indirect expansion",
+            ": invalid variable name",
         ),
     ];
     for (script, want) in bails {
@@ -558,53 +574,60 @@ fn indirect_colon_unresolvable_reference_errors() {
     }
 }
 
-// Accepted divergence (#172 family): an indirect target value that is not a
-// valid name is just an unset parameter for the colon family, so its word
-// supplies the value at rc 0. bash rejects the name (`a b: invalid variable
-// name`, `a-b: invalid variable name`), rc 1.
+// bash rejects the non-name target on the colon face too (`a b: invalid
+// variable name`, `a-b: invalid variable name`, rc 1); the target validation of
+// task #260 makes fdshell report the same wording instead of taking the word.
 #[test]
 fn indirect_target_that_is_not_a_name_with_a_word() {
-    for script in [
-        r#"p="a b"; printf "[%s]" "${!p:-z}""#,
-        r#"p=a-b; printf "[%s]" "${!p:-z}""#,
-    ] {
-        let (out, err, code) = run(script);
-        assert_eq!(code, 0, "{script:?} must expand quietly, stderr={err}");
-        assert_eq!(out, "[z]", "{script:?}");
-        assert_eq!(err, "", "{script:?} must report nothing");
-    }
-}
-
-// Accepted divergence, kept as measured (task #258, bash 5.3.20, 2026-12-11):
-// the **write** face of the non-name indirect target. The shared target lookup
-// bails only on an unbound or an empty target (#172, #256), so `:=` — and its
-// bare spelling `=`, the same arm — write the parameter the reference points at
-// (#176); when that value is not a name, fdshell stores a variable literally
-// named after it and prints `[q]` at rc 0, where bash answers `a b: invalid
-// variable name` / `a-b: invalid variable name` at rc 1. `set -u` is the
-// family's exemption and `p=a-b` the same arm. The last row is the control that
-// makes the rows non-vacuous: an empty expansion asserts nothing, so the `${!p}`
-// read-back is what proves the bogus key really exists in the state (LESSONS:
-// "A mask-alignment test must bind the variable it probes"). The store facts
-// (no `!p` key, `p` keeps its value) are pinned at helper level in
-// `src/substitute/tests.rs`. Task #260 owns the target lookup and may re-decide
-// these rows.
-#[test]
-fn indirect_target_that_is_not_a_name_on_the_write_face() {
     for (script, want) in [
-        (r#"p="a b"; r=${!p:=q}; printf "[%s]" "$r""#, "[q]"),
-        (r#"p=a-b; r=${!p:=q}; printf "[%s]" "$r""#, "[q]"),
-        (r#"p="a b"; r=${!p=q}; printf "[%s]" "$r""#, "[q]"),
-        (r#"set -u; p="a b"; r=${!p:=q}; printf "[%s]" "$r""#, "[q]"),
         (
-            r#"p="a b"; r=${!p:=q}; printf "[%s][%s]" "$r" "${!p}""#,
-            "[q][q]",
+            r#"p="a b"; printf "[%s]" "${!p:-z}""#,
+            "a b: invalid variable name",
+        ),
+        (
+            r#"p=a-b; printf "[%s]" "${!p:-z}""#,
+            "a-b: invalid variable name",
         ),
     ] {
         let (out, err, code) = run(script);
-        assert_eq!(code, 0, "{script:?} must assign, stderr={err}");
-        assert_eq!(&out, want, "{script:?}");
-        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        assert!(err.contains(want), "{script:?} stderr={err}");
+    }
+}
+
+// The **write** face of the same target (task #260): the shared lookup validates
+// it, so `:=` and its bare spelling `=` report `a b: invalid variable name` at
+// rc 1 and write nothing, where bash answers the same wording at rc 1. (Task
+// #258 pinned the divergence this replaces: the store used to take a variable
+// literally named `a b` and print `[q]` at rc 0.)
+#[test]
+fn indirect_target_that_is_not_a_name_on_the_write_face() {
+    for (script, want) in [
+        (
+            r#"p="a b"; r=${!p:=q}; printf "[%s]" "$r""#,
+            "a b: invalid variable name",
+        ),
+        (
+            r#"p=a-b; r=${!p:=q}; printf "[%s]" "$r""#,
+            "a-b: invalid variable name",
+        ),
+        (
+            r#"p="a b"; r=${!p=q}; printf "[%s]" "$r""#,
+            "a b: invalid variable name",
+        ),
+        (
+            r#"set -u; p="a b"; r=${!p:=q}; printf "[%s]" "$r""#,
+            "a b: invalid variable name",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(
+            out, "",
+            "{script:?} must print nothing, so nothing was assigned"
+        );
+        assert!(err.contains(want), "{script:?} stderr={err}");
     }
 }
 
@@ -621,84 +644,102 @@ fn degenerate_empty_indirect_name_with_colon_operators() {
         assert_eq!(&out, "[z][]", "{script:?}");
         assert_eq!(err, "", "{script:?} must report nothing");
     }
-    // Accepted divergence: bash rejects the whole form (`${!?m}: bad
-    // substitution`, rc 1; `$!: cannot assign in this way`, rc 1). fdshell
-    // keeps the rc for `:?` and assigns at rc 0 for `:=`. The `?` row is the bare
-    // spelling now: the scan reads `!?m` as the name `!` with the `?` arm and the
-    // word `m`, so the bail names `!` and reports the word — the degenerate empty
-    // indirect name stays unset for the family, and the arm's message is the word,
-    // not bash's `bad substitution`.
+    // The `?` at index 1 behind the `!` is the indirect name's own byte (task
+    // #260): the scan opens no operator, so `${!?m}` reads as the reference
+    // `!?m` whose name is unbound — bash rejects the whole form (`bad
+    // substitution`, rc 1) and fdshell keeps the rc with its own message. The
+    // `:=` face keeps assigning the degenerate name at rc 0, as before.
     let (out, err, code) = run(r#"printf "[%s]" "${!?m}""#);
     assert_eq!(code, 1, "stderr={err}");
     assert_eq!(out, "");
-    assert!(err.contains("!: m"), "stderr={err}");
+    assert!(
+        err.contains("?m: invalid indirect expansion"),
+        "stderr={err}"
+    );
     let (out, err, code) = run(r#"r=${!:=z}; printf "[%s]" "$r""#);
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "[z]");
 }
 
-// Accepted divergence, kept as measured (task #256, case 3 — bash 5.3.20,
-// 2026-12-11; the task measured bash 5.3.9 and its rows agree on this host).
-// The pattern family's counterpart of the colon family's row above: the scan
-// name is exactly `!`, so every pattern spelling reads the empty indirect
-// target and `indirect_target` bails `: invalid indirect expansion` at rc 1,
-// under `set -u` too. bash's own answer is four-way and inconsistent: `%`/`%%`
-// accept the empty name (`[]` rc 0, and `!: unbound variable` rc 127 in `-c`
-// mode under `set -u`), `#` is bash's own special parameter (`${!#a}` →
-// `bad substitution` rc 1, so only the wording differs — the #172 class, see
-// `indirect_name_bound_to_empty_errors`), and `##` is the `${!#}` argc
-// indirection with the pattern operator applied to its result (`set -- p q` →
-// `[q]`, `set -- ax ay` → `[y]`). Aligning `%`/`%%` would flip `#`/`##` to rc 0
-// unless fdshell replicated bash's `!#` parse, so the row stays: task #260 owns
-// the target keeping the plain-name lookup and task #173 owns `${#!v}`.
+// The pattern family's counterpart of the row above (task #260, measured bash
+// 5.3.20 on 2026-12-11). A `#`, `%` or `?` at index 1 behind the `!` is the
+// indirect name's own byte, so the scan opens no operator and the reference
+// reaches the `!` dispatch: `${!%a}`, `${!%%a}` and `${!#a}` bail rc 1 with a
+// message naming the swallowed body, under `set -u` too — bash answers `[]` rc 0
+// for `%`/`%%` and `bad substitution` rc 1 for `#`, so the rc agrees only for
+// `#` (the #172 class). The doubled spellings reach bash parity: `${!##a}` is
+// `${!#}` (the argc indirection) with the **short** `#` arm, so `set -- p q` →
+// `[q]` and `set -- ax ay` → `[y]`, and with no positional the target is `$0`.
 #[test]
-fn empty_indirect_name_with_a_pattern_operator_stays_rc1() {
-    for script in [
-        r#"r=${!%a}; printf "[%s]" "$r""#,
-        r#"r=${!%%a}; printf "[%s]" "$r""#,
-        r#"r=${!#a}; printf "[%s]" "$r""#,
-        r#"r=${!##a}; printf "[%s]" "$r""#,
-        r#"set -u; r=${!%a}; printf "[%s]" "$r""#,
-        r#"set -u; r=${!#a}; printf "[%s]" "$r""#,
-        // The `${!#}` argc indirection rows: bash resolves them, fdshell bails.
-        r#"set -- p q; r=${!##a}; printf "[%s]" "$r""#,
-        r#"set -- ax ay; r=${!##a}; printf "[%s]" "$r""#,
+fn empty_indirect_name_with_a_pattern_operator_rows() {
+    for (script, want) in [
+        (
+            r#"r=${!%a}; printf "[%s]" "$r""#,
+            "%a: invalid indirect expansion",
+        ),
+        (
+            r#"r=${!%%a}; printf "[%s]" "$r""#,
+            "%: invalid indirect expansion",
+        ),
+        (
+            r#"r=${!#a}; printf "[%s]" "$r""#,
+            "#a: invalid indirect expansion",
+        ),
+        (
+            r#"set -u; r=${!%a}; printf "[%s]" "$r""#,
+            "%a: invalid indirect expansion",
+        ),
+        (
+            r#"set -u; r=${!#a}; printf "[%s]" "$r""#,
+            "#a: invalid indirect expansion",
+        ),
     ] {
         let (out, err, code) = run(script);
         assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
         assert_eq!(out, "", "{script:?} must print nothing");
-        assert!(
-            err.contains(": invalid indirect expansion"),
-            "{script:?} stderr={err}"
-        );
+        assert!(err.contains(want), "{script:?} stderr={err}");
+    }
+    // The `${!#}` argc indirection rows are bash parity now: `${!#}` is the
+    // positional count, so the target is a positional index.
+    for (script, want) in [
+        (r#"set -- p q; r=${!##a}; printf "[%s]" "$r""#, "[q]"),
+        (r#"set -- ax ay; r=${!##a}; printf "[%s]" "$r""#, "[y]"),
+        (r#"set -- aaa; r=${!##*}; printf "[%s]" "$r""#, "[aaa]"),
+        (r#"r=${!##a}; printf "[%s]" "$r""#, "[sh]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err}");
+        assert_eq!(&out, want, "{script:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
     }
 }
 
-// Accepted divergence (task #177, the write face of the #172/#260 indirect
-// target rule): `:=` resolves `!name` to the parameter its value names and then
-// refuses to assign it, so it bails at rc 1 and writes nothing where bash has
-// the parameter's value at rc 0 — `p=1` prints `[a]`, `p="-"` prints `[hBc]`,
-// `p="#"` prints `[0]`; `p="@"` is rc 1 in bash too (`@: invalid variable
-// name`), so only the wording differs there. Task #260 owns resolving the
-// target as a parameter.
+// The write face of an indirect target that names a parameter (task #260): the
+// target resolves through the parameter layer, so `:=` prints the parameter's
+// own value at rc 0 — `p=1` prints `[a]` and `p="#"` prints `[0]`, as bash does.
+// `-` and `@` keep their own values empty (fdshell's flags are empty by default,
+// divergence D2), so the arm still refuses them at rc 1, where bash answers
+// `[hBc]` for `-` and `@: invalid variable name` for `@` — the wording is
+// fdshell's, the rc is not.
 #[test]
-fn indirect_target_naming_a_parameter_refuses_assign() {
+fn indirect_target_naming_a_parameter_resolves() {
     for (script, want) in [
-        (
-            r#"set -- a b c; p=1; printf "[%s]" "${!p:=q}""#,
-            "1: cannot assign in this way",
-        ),
+        (r#"set -- a b c; p=1; printf "[%s]" "${!p:=q}""#, "[a]"),
         (
             r#"set -- a b c; p=1; set -u; printf "[%s]" "${!p:=q}""#,
-            "1: cannot assign in this way",
+            "[a]",
         ),
+        (r##"p="#"; printf "[%s]" "${!p:=q}""##, "[0]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err}");
+        assert_eq!(&out, want, "{script:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+    }
+    for (script, want) in [
         (
             r#"p="-"; printf "[%s]" "${!p:=q}""#,
             "-: cannot assign in this way",
-        ),
-        (
-            r##"p="#"; printf "[%s]" "${!p:=q}""##,
-            "#: cannot assign in this way",
         ),
         (
             r#"p="@"; printf "[%s]" "${!p:=q}""#,
@@ -713,12 +754,108 @@ fn indirect_target_naming_a_parameter_refuses_assign() {
         );
         assert!(err.contains(want), "{script:?} stderr={err}");
     }
-    // The read face of the same target: the target is an unset *variable*, so
-    // the colon family's word supplies the value where bash has the positional
-    // (`${!p:-z}` → `[z]` here, `[a]` in bash; `:+` prints nothing here).
+    // The read face of the same target: the positional resolves now, so `:-` has
+    // its value and `:+` takes the word — `[a][z]`, as bash measures.
     let (out, err, code) = run(r#"set -- a b c; p=1; printf "[%s][%s]" "${!p:-z}" "${!p:+z}""#);
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[z][]", "the colon word supplies the unset target");
+    assert_eq!(
+        out, "[a][z]",
+        "the target resolves through the parameter layer"
+    );
+}
+
+// Task #260: both sides of `${!name}` resolve through the parameter layer, so
+// the **name** may be a parameter (`${!#}` is the argc indirection, `${!?}` is
+// `$?`'s target) and the **target** its value names (`v=1` is positional 1).
+// Every row is measured against bash 5.3.20 on this host (2026-12-11).
+#[test]
+fn indirect_name_and_target_resolve_through_the_parameter_layer() {
+    for (script, want) in [
+        (r#"set -- a b c; printf "[%s]" "${!#}""#, "[c]"),
+        // With no positional the target is `$0`, fdshell's program name.
+        (r#"set --; printf "[%s]" "${!#}""#, "[sh]"),
+        (r#"set -- a b c; printf "[%s]" "${!?}""#, "[sh]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err}");
+        assert_eq!(&out, want, "{script:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+    }
+    // `@`/`*` render the positional join, which is not a name: bash's wording.
+    for script in [
+        r#"set -- a b c; printf "[%s]" "${!@}""#,
+        r#"set -- a b c; printf "[%s]" "${!*}""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        assert!(
+            err.contains("a b c: invalid variable name"),
+            "{script:?} stderr={err}"
+        );
+    }
+    // An out-of-range positional name is an unset parameter: empty at rc 0, and
+    // under `set -u` the bail names the whole body, as bash's does.
+    for script in [
+        r#"set --; printf "[%s]" "${!1}""#,
+        r#"set --; printf "[%s]" "${!9}""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err}");
+        assert_eq!(out, "[]", "{script:?}");
+    }
+    let (out, err, code) = run(r#"set --; set -u; printf "[%s]" "${!1}""#);
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "", "the bail prints nothing");
+    assert!(err.contains("!1: unbound variable"), "stderr={err}");
+    // A positional whose value is not a name takes the same validation as any
+    // other target.
+    let (out, err, code) = run(r#"set -- ""; printf "[%s]" "${!1}""#);
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "", "the bail prints nothing");
+    assert!(err.contains(": invalid variable name"), "stderr={err}");
+    // A target that is not a valid variable name is rejected on every face; a
+    // valid one that is unset expands to empty.
+    for (script, want) in [
+        (
+            r#"v=1a; printf "[%s]" "${!v}""#,
+            "1a: invalid variable name",
+        ),
+        (
+            r#"v=a.b; printf "[%s]" "${!v}""#,
+            "a.b: invalid variable name",
+        ),
+        (r#"v=é; printf "[%s]" "${!v}""#, "é: invalid variable name"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        assert!(err.contains(want), "{script:?} stderr={err}");
+    }
+    for script in [
+        r#"v=a1; printf "[%s]" "${!v}""#,
+        r#"v=_x; printf "[%s]" "${!v}""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err}");
+        assert_eq!(out, "[]", "{script:?}");
+    }
+    // `${!$}` keeps its divergence: `$` renders the pid, so the target is an
+    // out-of-range positional and the expansion is empty at rc 0, where bash
+    // rejects the form (`bad substitution`, rc 1).
+    let (out, err, code) = run(r#"echo "[${!$}]""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[]\n");
+    // A gate-claimed name answers the draw through the target layer (the seeded
+    // row is `tests/random.rs::the_indirect_arm_answers_the_draw`).
+    let (out, err, code) = run(r#"n=RANDOM; printf "[%s]" "${!n}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    let digits = out
+        .trim_end()
+        .trim_matches(|c: char| c == '[' || c == ']')
+        .bytes()
+        .all(|b| b.is_ascii_digit());
+    assert!(digits, "the draw is a digit run: {out:?}");
 }
 
 // --- task #177: positional and special parameters in the shared lookup ---
@@ -783,8 +920,10 @@ fn braced_specials_are_never_unbound() {
 ///   this way`), fdshell names the parameter (`5: cannot assign in this way`).
 /// * D5 — a digit run too large for `usize` keeps fdshell's `TooLarge` bail
 ///   (rc 1) in the braced form, where bash expands it to empty at rc 0.
-/// * D4 — an indirect target keeps the plain-name lookup: bash resolves `1` to
-///   the positional, fdshell expands to empty (task #260).
+///
+/// D4 (the indirect target keeping the plain-name lookup) is closed by task
+/// #260: the target resolves through the parameter layer, so `v=1; ${!v}` is
+/// positional 1 — the last row is parity now.
 #[test]
 fn braced_parameter_assignment_divergences() {
     let (out, err, code) = run(r#"set -- a b c; r=${5:=q}; printf "never""#);
@@ -800,7 +939,7 @@ fn braced_parameter_assignment_divergences() {
     );
     let (out, err, code) = run(r#"set -- a b c; v=1; r=${!v}; printf "[%s]" "$r""#);
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[]");
+    assert_eq!(out, "[a]");
 }
 
 // --- task #561: the word of a colon operator goes through the word pipeline ---

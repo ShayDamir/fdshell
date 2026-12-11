@@ -18,7 +18,10 @@ use super::{CaseKind, ParamOp, Spelling};
 /// (task #175), so `${var:x:-w}` is the substring body `x:-w`.
 /// A word-carrying operator needs a name in front of it, so one at index 0 opens
 /// nothing (`${?}`, `${-}` and `${:-x}` keep reading as names/specials) and the
-/// scan moves on; `#`/`%` keep their own index-0 reading.
+/// scan moves on; `#`/`%` keep their own index-0 reading. A `#`, `%` or `?` at
+/// index 1 **behind a leading `!`** is the indirect name's own byte, not an
+/// operator: bash reads `${!#}` as the argc indirection, `${!?}` as `$?`'s
+/// target and `${!##a}` as `${!#}` plus the short `#` arm (task #260).
 pub(in crate::substitute) fn split_operator(
     content: &ShortCStr,
 ) -> Option<(ShortCStr, ParamOp, ShortCStr)> {
@@ -27,6 +30,10 @@ pub(in crate::substitute) fn split_operator(
     loop {
         let b0 = bytes.get(i).copied()?;
         let b1 = bytes.get(i + 1).copied();
+        if i == 1 && bytes.first() == Some(&b'!') && matches!(b0, b'#' | b'%' | b'?') {
+            i += 1;
+            continue;
+        }
         if i > 0 {
             if let Some(op) = word_op(b0, b1) {
                 let skip = op.word_offset();
