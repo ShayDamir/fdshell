@@ -2544,7 +2544,7 @@ layer accepts the claim, printing its end-of-file warning — so
 bash parses the whole script and warns twice, fdshell parses per statement and
 warns once (the `elif` arm that never runs stays silent), and the
 condition-position rule
-`cond_bodies_of_an_incomplete_line_stream_take_the_empty_tail` is the same
+`condition_bodies_of_an_incomplete_line_stream_take_the_empty_tail` is the same
 claim rule at the other granularity. Refactoring `cond_bodies.rs` for the
 shared arithmetic must keep its window+skip pair (the physical-line anchor,
 LESSONS: "A region window and the skip derived from it are one pair")
@@ -8617,7 +8617,7 @@ attached — `{ cat <<T; }` + `{a,b}` + `T` prints `{a,b}` at the prompt, pinned
 in the parity family `tests/repl.rs::single_line_block_heredoc_spans_lines`
 (task #315 closed the script-layer group gap, so the prompt and the parse
 layer agree). The elif-at-EOF row is the same rule as
-`cond_bodies_of_an_incomplete_line_stream_take_the_empty_tail` seen from the
+`condition_bodies_of_an_incomplete_line_stream_take_the_empty_tail` seen from the
 prompt: an incomplete body stream yields regions (whose claims cover the body
 lines), the buffer executes and prints `{a,b}`/`T` with the end-of-file
 warning at rc 0 — **parity** with bash, pinned by

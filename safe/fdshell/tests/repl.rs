@@ -414,7 +414,7 @@ fn pre_block_heredoc_behind_a_group_spans_both_regions() {
 /// The `elif` row at EOF: the `E` delimiter never arrives, the claim covers the
 /// body lines, the buffer executes and prints `{a,b}\nT` with the end-of-file
 /// warning, rc 0 — the script-mode twin is
-/// `tests/heredoc.rs::cond_bodies_of_an_incomplete_line_stream_take_the_empty_tail`;
+/// `tests/heredoc.rs::single_line_block_body_heredoc_of_an_incomplete_line_stream_prints_the_complete_arm`;
 /// bash 5.3.9 prints the same with its own warning wording (measured
 /// 2026-10-29). The group twin `{ cat <<T; }` flipped to bash parity with task
 /// **#315** and is pinned in the family above.
