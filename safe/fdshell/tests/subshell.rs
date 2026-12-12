@@ -2,6 +2,7 @@
 
 use std::process::Command;
 use std::str;
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -19,38 +20,17 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop — the `tests/group.rs`
-/// guard (LESSONS, task #255; sweep task #342).
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 /// A pid + counter scratch dir `fdshell-subshell-<tag>-<pid>-<counter>`;
 /// returns the path of a `.txt` file in it plus the guard — bind both.
 fn temp_path(tag: &str) -> (String, Scratch) {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-subshell-{tag}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let guard = scratch(&format!("subshell-{tag}"));
     (
-        dir.join(format!("{tag}.txt")).to_str().unwrap().to_string(),
-        Scratch(dir),
+        guard
+            .join(format!("{tag}.txt"))
+            .to_str()
+            .unwrap()
+            .to_string(),
+        guard,
     )
 }
 

@@ -1,41 +1,10 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
-use std::sync::atomic::{AtomicU64, Ordering};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// Per-test scratch dir, removed on drop. Named with pid + an atomic counter:
-/// tests in one binary share the process and run on parallel threads, so a
-/// pid-only name would collide (LESSONS).
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("fdshell-mkfifoat-{}-{}", std::process::id(), c));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
     Command::new(BIN)
@@ -57,7 +26,7 @@ fn stderr(out: &Output) -> String {
 /// `statx %ch` reports a mode-0600 fifo (rc 0 proves the capture committed).
 #[test]
 fn created_fifo_stats_as_fifo() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "builtin mkfifoat --dirfd %CWD --mode 0600 ch %>%ch; builtin statx %ch";
     let out = run(&dir, script);
     assert_eq!(
@@ -77,7 +46,7 @@ fn created_fifo_stats_as_fifo() {
 /// written to it back to `read -u`, with no temp file and no second end.
 #[test]
 fn fifo_round_trip_delivers_the_line() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "builtin mkfifoat --mode 0600 ch %>%ch; \
                   echo \"ping\" >%ch; \
                   read -u %ch L; \
@@ -98,7 +67,7 @@ fn fifo_round_trip_delivers_the_line() {
 /// = 0644`) so the mode guard cannot fire before `mkfifoat` reports EEXIST.
 #[test]
 fn existing_path_is_eexist() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "umask 0o022; builtin mkfifoat --mode 0600 ch %>%ch; builtin mkfifoat ch %>%x";
     let out = run(&dir, script);
     assert_eq!(
@@ -117,7 +86,7 @@ fn existing_path_is_eexist() {
 /// `--help` exits 0 without creating or capturing anything.
 #[test]
 fn help_exits_zero() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "builtin mkfifoat --help";
     let out = run(&dir, script);
     assert_eq!(
@@ -131,7 +100,7 @@ fn help_exits_zero() {
 /// An unknown flag is rejected with a message and rc 1.
 #[test]
 fn unknown_flag_is_rejected() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "builtin mkfifoat --bogus ch %>%ch";
     let out = run(&dir, script);
     assert_eq!(
@@ -150,7 +119,7 @@ fn unknown_flag_is_rejected() {
 /// A tagged capture slot (`%fifo>%ch`) binds the `fifo`-tagged handle.
 #[test]
 fn tagged_capture_binds_the_fifo() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "builtin mkfifoat --mode 0600 ch %fifo>%ch; builtin statx %ch";
     let out = run(&dir, script);
     assert_eq!(
@@ -170,7 +139,7 @@ fn tagged_capture_binds_the_fifo() {
 /// `--mode` used to fail `EACCES` (13) on its own `O_RDWR` reopen.
 #[test]
 fn mode_less_fifo_round_trip() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "umask 0o022; builtin mkfifoat ch %>%ch; \
                   echo \"ping\" >%ch; \
                   read -u %ch L; \
@@ -188,7 +157,7 @@ fn mode_less_fifo_round_trip() {
 /// The mode-less default is `mkfifo(1)`'s `0666`, masked by the pinned umask.
 #[test]
 fn mode_less_fifo_mode_is_644() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "umask 0o022; builtin mkfifoat ch %>%ch; builtin statx %ch";
     let out = run(&dir, script);
     assert_eq!(
@@ -208,7 +177,7 @@ fn mode_less_fifo_mode_is_644() {
 /// message naming `--mode`, and nothing created on disk.
 #[test]
 fn denied_mode_reports_mode_and_leaves_nothing() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "builtin mkfifoat --mode 400 ch %>%ch";
     let out = run(&dir, script);
     assert_eq!(
@@ -232,7 +201,7 @@ fn denied_mode_reports_mode_and_leaves_nothing() {
 /// default down to `000` and is refused, naming `--mode`.
 #[test]
 fn umask_masked_default_is_refused() {
-    let dir = Scratch::new();
+    let dir = scratch("mkfifoat");
     let script = "umask 0o777; builtin mkfifoat ch %>%ch";
     let out = run(&dir, script);
     assert_eq!(

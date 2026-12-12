@@ -3,10 +3,9 @@
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::str;
-use std::sync::atomic::Ordering;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn run(script: &str) -> (String, String, i32) {
     let output = Command::new(BIN)
@@ -22,38 +21,13 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
-/// A scratch dir with `a1 a2 ax foo.bar foo2` (the star/brace cases need real
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it
-/// runs on a failing test's unwind, which is exactly the test that used to
-/// leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 /// files to prove an escaped pattern byte never globs); each test gets its own.
 fn scratch(names: &[&str]) -> Scratch {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-esc-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
+    let guard = testutil::scratch("esc");
     for name in names {
-        std::fs::write(dir.join(name), b"").unwrap();
+        std::fs::write(guard.join(name), b"").unwrap();
     }
-    Scratch(dir)
+    guard
 }
 
 fn run_in(dir: &std::path::Path, script: &str) -> (String, String, i32) {

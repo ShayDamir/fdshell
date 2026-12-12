@@ -5,9 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use std::ops::Deref;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -20,41 +18,17 @@ use crate::redirect::{
 use crate::state::ShellState;
 use sys::fcntl::{O_DIRECTORY, O_RDONLY};
 use sys::pipe::pipe2;
-
-static COUNTER: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
+use testutil::Scratch;
 
 /// A scratch dir with `a1 a2` (unit-test cwd is the repo root, so the pattern
 /// below is absolute). The returned pair is the dir path plus its drop guard
 /// — bind both (`let (dir, _scratch) = scratch();`).
 fn scratch() -> (String, Scratch) {
-    let c = COUNTER.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-redir-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
+    let guard = testutil::scratch("redir");
     for name in ["a1", "a2"] {
-        std::fs::write(dir.join(name), b"").unwrap();
+        std::fs::write(guard.join(name), b"").unwrap();
     }
-    (String::from(dir.to_str().unwrap()), Scratch(dir))
+    (String::from(guard.to_str().unwrap()), guard)
 }
 
 #[test]

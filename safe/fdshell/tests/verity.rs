@@ -1,9 +1,8 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const EXEC_OK: &str = env!("CARGO_BIN_EXE_exec_ok");
@@ -13,48 +12,6 @@ const EXEC_OK: &str = env!("CARGO_BIN_EXE_exec_ok");
 const CONTENT: &[u8] = b"fdshell-verity-e2e\n";
 const SHA256_DIGEST: &str = "512eb3c1830461d829fbe3f6b07b2c40bc49114586b3389dad43f8b195abf57b";
 const SHA512_DIGEST: &str = "e296f654d46935c2afbd9b7976d08e3299fce789d7572aea31b1372d5d3f6029cf89cf602efbf1c677d952a41463a1549a1c342abd07636faca4651d15f3e976";
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop
-/// (LESSONS: "pid + counter is collision-free only if"). The dir is *created
-/// exclusively* (`create_dir`, never `create_dir_all`): a pid+counter name
-/// allocated by `create_dir_all` can be a dir a killed run leaked and a
-/// recycled pid landed on, so it is inherited, not allocated. Inheriting is
-/// what this family's EPERM flake is: a leaked verity scratch dir holds a
-/// verity-enabled file, and the kernel refuses a writable open of a verity
-/// inode with `EPERM`, permanently.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        loop {
-            let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let dir =
-                std::env::temp_dir().join(format!("fdshell-verity-{}-{}", std::process::id(), c));
-            match std::fs::create_dir(&dir) {
-                // The name is taken (a killed run's leak, a recycled pid, a
-                // pid-namespace twin): take the next counter, never inherit.
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Ok(()) => return Self(dir),
-                Err(e) => panic!("cannot create a private scratch dir {dir:?}: {e}"),
-            }
-        }
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
 
 /// Load-dependent errnos. `FS_IOC_ENABLE_VERITY` is kernel Merkle-tree plus
 /// fs-transaction work (btrfs metadata reservations, kernel allocations) and
@@ -162,7 +119,7 @@ fn enable(dir: &std::path::Path, name: &str) -> bool {
 /// Query a non-verity file: prints `enabled=no`, rc 0.
 #[test]
 fn query_non_verity() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("plain"), CONTENT).unwrap();
     let out = run(
         &dir,
@@ -175,7 +132,7 @@ fn query_non_verity() {
 /// Enable (sha256) then query: the pinned file digest is printed.
 #[test]
 fn enable_and_query_sha256() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("f"), CONTENT).unwrap();
     if !enable(&dir, "f") {
         return;
@@ -194,7 +151,7 @@ fn enable_and_query_sha256() {
 /// Enable with `--algo sha512` then query: the pinned sha512 digest is printed.
 #[test]
 fn enable_and_query_sha512() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("f"), CONTENT).unwrap();
     if !enable_with(&dir, "f", " --algo sha512") {
         return;
@@ -213,7 +170,7 @@ fn enable_and_query_sha512() {
 /// non-verity file (fail-closed).
 #[test]
 fn digest_check() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("f"), CONTENT).unwrap();
     std::fs::write(dir.join("plain"), CONTENT).unwrap();
     if !enable(&dir, "f") {
@@ -244,7 +201,7 @@ fn digest_check() {
 /// Enabling verity twice on the same inode exits with EEXIST (17).
 #[test]
 fn double_enable_is_eexist() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("f"), CONTENT).unwrap();
     if !enable(&dir, "f") {
         return;
@@ -260,7 +217,7 @@ fn double_enable_is_eexist() {
 /// then `exec_fd` it (exit 42). A wrong digest skips the exec (rc 1).
 #[test]
 fn verify_then_exec() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::copy(EXEC_OK, dir.join("bin")).unwrap();
     // Stage 1a: enable *alone*. A script that has already enabled the file must
     // never be retried as a unit: a transient at a later step would make the
@@ -304,7 +261,7 @@ fn verify_then_exec() {
 /// Error paths: unset var, bad flag, non-hex digest, unknown algo, `--help`.
 #[test]
 fn error_paths() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("plain"), CONTENT).unwrap();
     let missing = run(&dir, "builtin verity %nope");
     assert_eq!(
@@ -352,7 +309,7 @@ fn error_paths() {
 /// sha256, log2(4096), no salt, 19-byte content).
 #[test]
 fn dump_descriptor() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("f"), CONTENT).unwrap();
     if !enable(&dir, "f") {
         return;
@@ -375,7 +332,7 @@ fn dump_descriptor() {
 /// hash lives in the descriptor), so no rows are printed.
 #[test]
 fn dump_tree_single_block() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("f"), CONTENT).unwrap();
     if !enable(&dir, "f") {
         return;
@@ -391,7 +348,7 @@ fn dump_tree_single_block() {
 /// `--dump descriptor --offset 0 --length 16`: exactly one hex row.
 #[test]
 fn dump_offset_length() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("f"), CONTENT).unwrap();
     if !enable(&dir, "f") {
         return;
@@ -415,7 +372,7 @@ fn dump_offset_length() {
 /// `ENODATA` (61).
 #[test]
 fn dump_non_verity() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("plain"), CONTENT).unwrap();
     let out = run(
         &dir,
@@ -428,7 +385,7 @@ fn dump_non_verity() {
 /// `--dump` combined with `--enable` all exit 1.
 #[test]
 fn dump_error_paths() {
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     std::fs::write(dir.join("plain"), CONTENT).unwrap();
     let badtype = run(
         &dir,
@@ -460,10 +417,10 @@ fn dump_error_paths() {
 /// `O_WRONLY|O_CREAT|O_TRUNC` with `EPERM` — forever.
 #[test]
 fn scratch_dir_is_exclusive() {
-    const WINDOW: u64 = 32; // > the 12 Scratch::new() call sites in this binary
+    const WINDOW: u64 = 32; // > the 12 testutil::scratch("verity") call sites in this binary
     let base = std::env::temp_dir();
     let pid = std::process::id();
-    let start = COUNTER.load(std::sync::atomic::Ordering::Relaxed);
+    let start = testutil::counter();
     let mut seeds: Vec<Scratch> = Vec::new();
     for c in start..start + WINDOW {
         let dir = base.join(format!("fdshell-verity-{pid}-{c}"));
@@ -477,7 +434,7 @@ fn scratch_dir_is_exclusive() {
         }
         seeds.push(owned);
     }
-    let dir = Scratch::new();
+    let dir = testutil::scratch("verity");
     assert!(
         !seeds.iter().any(|s| **s == *dir),
         "Scratch::new() inherited a seeded dir: {}",

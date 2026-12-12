@@ -1,35 +1,15 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-/// A scratch dir with a regular `lock` file; removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("fdshell-flock-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("lock"), b"").unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("flock");
+    std::fs::write(guard.join("lock"), b"").unwrap();
+    guard
 }
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
@@ -52,7 +32,7 @@ fn stderr(out: &Output) -> String {
 /// open of the same file fails `--nowait` with EWOULDBLOCK (exit 11).
 #[test]
 fn lock_persists_and_nowait_conflicts() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let script = "builtin openat2 --flags O_RDWR lock %>%a; \
                   builtin openat2 --flags O_RDWR lock %>%b; \
                   builtin flock %a; builtin echo locked=$?; \
@@ -72,7 +52,7 @@ fn lock_persists_and_nowait_conflicts() {
 /// A shared lock does not conflict with itself but blocks an exclusive one.
 #[test]
 fn shared_locks_coexist() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let script = "builtin openat2 --flags O_RDWR lock %>%a; \
                   builtin openat2 --flags O_RDWR lock %>%b; \
                   builtin flock %a --shared; builtin echo a=$?; \
@@ -90,7 +70,7 @@ fn shared_locks_coexist() {
 /// An unset fd variable and a bad flag both fail with a message and rc 1.
 #[test]
 fn bad_arguments_error() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (script, what) in [
         ("builtin flock %nope", "fd variable"),
         (

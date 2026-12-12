@@ -49,6 +49,7 @@
 
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -100,34 +101,6 @@ fn run_file(path: &str) -> (String, String, i32) {
         str::from_utf8(&output.stderr).unwrap().to_string(),
         output.status.code().unwrap_or(-1),
     )
-}
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A pid + counter scratch dir `fdshell-getopts-<tag>-<pid>-<counter>`, removed
-/// when the test's guard drops (the `tests/cli_args.rs` shape — pids are
-/// recycled, so the scratch must die with its process).
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("fdshell-getopts-{tag}-{}-{c}", std::process::id(),));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }
 
 /// The seed is a real variable: `$OPTIND` answers it and `set` lists it (bash
@@ -244,7 +217,7 @@ fn the_idiomatic_loop_runs_end_to_end() {
     assert_eq!(err, "", "no diagnostic; bash too");
     assert_eq!(code, 0, "bash measures the same");
 
-    let dir = scratch("parity");
+    let dir = scratch("getopts-parity");
     let script = dir.join("idiomatic.sh");
     std::fs::write(
         &script,
@@ -504,7 +477,7 @@ fn diagnostics_carry_the_shells_own_dollar_zero() {
 /// identifier error answers 1, the reporting call 0.
 #[test]
 fn a_script_file_names_itself_in_the_diagnostics() {
-    let dir = scratch("diag");
+    let dir = scratch("getopts-diag");
     let ident = dir.join("ident.sh");
     let opt = dir.join("opt.sh");
     std::fs::write(&ident, "getopts abc 1abc\n").unwrap();

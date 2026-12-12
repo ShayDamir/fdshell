@@ -43,6 +43,7 @@
 
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const HELPER: &str = env!("EXEC_OK_PATH");
@@ -104,22 +105,6 @@ fn run_env(env: &[(&str, &str)], script: &str) -> (String, String, i32) {
 /// so none of them may rely on the harness's. `"\0"` **removes** the key.
 const NO_IFS: &[(&str, &str)] = &[("IFS", "\0")];
 
-/// A per-test scratch dir, removed on drop (the sweep-safe shape of
-/// `tests/cd_expand.rs::Scratch`).
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    let dir = std::env::temp_dir().join(format!("fdshell-unset-{tag}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// The task's own table: a plain name names a shell variable, several operands
 /// are applied left to right, and — the part that made this a bug — a parse
 /// error used to kill the **whole statement**, so `unset v; echo hi` printed
@@ -178,7 +163,7 @@ fn export_and_the_environment_lose_the_name() {
     assert_eq!(code, 1, "grep finds no line: stdout={out:?} {err:?}");
     assert!(out.is_empty(), "stdout={out:?}");
 
-    let home = scratch("env-home");
+    let home = scratch("unset-env-home");
     let inherited = home.0.display().to_string();
     let env = [("HOME", inherited.as_str())];
 
@@ -198,7 +183,7 @@ fn export_and_the_environment_lose_the_name() {
 /// fdshell reports rc 1 with the same words bash uses (`cd: HOME not set`).
 #[test]
 fn cd_after_unset_home_reports_home_not_set() {
-    let home = scratch("cd-home");
+    let home = scratch("unset-cd-home");
     let inherited = home.0.display().to_string();
     let (out, err, code) = run_env(&[("HOME", inherited.as_str())], "unset HOME; cd");
     assert_eq!(code, 1, "stderr={err:?}");

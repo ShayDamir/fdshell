@@ -4,6 +4,7 @@ use std::process::Command;
 use std::str;
 use sys::Pid;
 use sys::signal::{SIGKILL, kill};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -36,35 +37,6 @@ fn run_in(dir: &std::path::Path, script: &str) -> (String, String, i32) {
         str::from_utf8(&output.stderr).unwrap().to_string(),
         output.status.code().unwrap_or(-1),
     )
-}
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it
-/// runs on a failing test's unwind, which is exactly the test that used to
-/// leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    let dir =
-        std::env::temp_dir().join(format!("fdshell-cond_blocks-{tag}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }
 
 /// A file the child wrote in its scratch dir (a background job's pid, its body,
@@ -762,7 +734,7 @@ fn keyword_shaped_argument_words_do_not_swallow_the_cond_operators() {
     }
     // A redirect target is an argument: the file holds the command's output
     // alone, and the second part runs.
-    let dir = scratch("keyword-redirect");
+    let dir = scratch("cond-blocks-keyword-redirect");
     let (out, err, code) = run_in(&dir, "echo x > if && echo b");
     assert_eq!((out.as_str(), code), ("b\n", 0), "stderr={err}");
     assert_eq!(std::fs::read_to_string(dir.join("if")).unwrap(), "x\n");
@@ -1486,7 +1458,7 @@ fn ampersand_in_an_if_body_backgrounds_the_statement() {
     // `$!` line out of stdout is a load flake (measured on the previous pin: 10
     // contaminated readings in 300 runs — `pid=1263737x` — and a real failure of
     // `cargo mutants`' unmutated baseline, LESSONS).
-    let dir = scratch("if-body-pid");
+    let dir = scratch("cond-blocks-if-body-pid");
     let (out, err, rc) = run_in(
         &dir,
         "if true; then builtin true & fi\nbuiltin echo $! >pid\nif true; then builtin echo x >body & fi\nwait",
@@ -1550,7 +1522,7 @@ fn ampersand_terminated_condition_parses_and_runs() {
 /// 300 runs).
 #[test]
 fn ampersand_terminated_condition_records_a_job() {
-    let dir = scratch("cond-job-pid");
+    let dir = scratch("cond-blocks-cond-job-pid");
     for (tag, script) in [
         ("if", "if true & then builtin true; fi"),
         ("while", "while : & do break; done"),
@@ -1599,7 +1571,7 @@ fn ampersand_terminated_condition_records_a_job() {
 /// `wait`.
 #[test]
 fn a_loop_control_keyword_in_a_condition_records_a_job() {
-    let dir = scratch("cond-keyword-pid");
+    let dir = scratch("cond-blocks-cond-keyword-pid");
     for (tag, script, want) in [
         ("while", "while break & do :; break; done", ""),
         ("until", "until break & do :; break; done", ""),
@@ -1621,7 +1593,7 @@ fn a_loop_control_keyword_in_a_condition_records_a_job() {
 /// parity — master's foreground condition moved it).
 #[test]
 fn ampersand_terminated_condition_leaves_the_parent_cwd() {
-    let dir = scratch("cond-cwd");
+    let dir = scratch("cond-blocks-cond-cwd");
     std::fs::create_dir(dir.join("sub")).unwrap();
     let (out, err, rc) = run_in(
         &dir,
@@ -1972,7 +1944,7 @@ fn a_dangling_cond_operator_in_an_if_body_is_measured() {
 /// REPL's own end-of-input exit code. Measured 2026-10-30 against bash 5.3.9.
 #[test]
 fn a_dangling_operator_at_the_end_of_a_script_file_reports() {
-    let dir = scratch("dangling-at-eof");
+    let dir = scratch("cond-blocks-dangling-at-eof");
     let path = dir.join("last-line.sh");
     std::fs::write(&path, "echo a &&").unwrap();
     let output = Command::new(BIN)
@@ -2135,7 +2107,7 @@ fn the_condition_runs_every_command_and_gates_on_the_last() {
     // and the file harness keeps stdin out of it. bash prints the body (`cat`
     // runs), then `y`; fdshell prints the same (the warning wording differs,
     // stdout-only assertion).
-    let dir = scratch("body-in-a-non-final-unit");
+    let dir = scratch("cond-blocks-body-in-a-non-final-unit");
     let path = dir.join("body-in-unit.sh");
     std::fs::write(&path, "if cat <<Q; true; then echo y; fi\nbody\nQ\n").unwrap();
     let output = Command::new(BIN)
@@ -2184,7 +2156,7 @@ fn the_condition_runs_every_command_and_gates_on_the_last() {
             "bash prints q-body, r-body, y at rc 0",
         ),
     ] {
-        let dir = scratch("body-sources");
+        let dir = scratch("cond-blocks-body-sources");
         let path = dir.join("body-sources.sh");
         std::fs::write(&path, script).unwrap();
         let output = Command::new(BIN)
@@ -2351,7 +2323,7 @@ fn the_condition_runs_every_command_and_gates_on_the_last() {
     assert!(err.contains("stray ';;'"), "{err}");
     // The script file ending on the operator — #367's file harness: bash stops at
     // rc 2 and runs nothing, fdshell reports at rc 1.
-    let dir = scratch("condition-ends-on-operator");
+    let dir = scratch("cond-blocks-condition-ends-on-operator");
     let path = dir.join("ends-on-operator.sh");
     std::fs::write(&path, "if true ||").unwrap();
     let output = Command::new(BIN)

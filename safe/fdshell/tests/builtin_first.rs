@@ -2,42 +2,15 @@
 
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it
-/// runs on a failing test's unwind, which is exactly the test that used to
-/// leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
 
 /// A pid + counter scratch dir named after `tag`; returns it plus the guard
 /// — bind both.
 fn scratch_dir(tag: &str) -> (std::path::PathBuf, Scratch) {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("builtin_first_{tag}_{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    let scratch = Scratch(dir.clone());
-    (dir, scratch)
+    let guard = testutil::scratch(&format!("builtin-first-{tag}"));
+    (guard.0.clone(), guard)
 }
 
 fn make_shadow(tag: &str) -> (std::path::PathBuf, Scratch) {

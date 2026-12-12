@@ -8,8 +8,8 @@
 //! for async output — parent and child interleave, order is never pinned.
 
 use std::process::Command;
-use std::process::id;
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -25,48 +25,14 @@ fn lines(out: &std::process::Output) -> Vec<String> {
     v
 }
 
-/// A per-test scratch dir (pid + atomic counter), removed on drop — the
-/// `tests/redirect.rs` shape. No row may create a file in the package
-/// directory: it is the CWD of this binary and of the unit tests, so a killed
-/// row's file poisons an unrelated CWD-relative assertion (and the mutation
-/// baseline) instead of just itself (task #465, LESSONS "pid + counter is
-/// collision-free only if the dir dies with its process"). The name is
-/// allocated **exclusively** — `create_dir`, bumping the counter on
-/// `AlreadyExists` (LESSONS Corollary 2) — so a dir inherited from a killed
-/// run is never treated as ours.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
 fn scratch_dir() -> Scratch {
-    loop {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("fdshell-async-{}-{}", id(), c));
-        match std::fs::create_dir(&dir) {
-            Ok(()) => return Scratch(dir),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => panic!("create_dir {}: {err}", dir.display()),
-        }
-    }
+    testutil::scratch("async")
 }
 
-impl Scratch {
-    fn file(&self, name: &str) -> String {
-        self.0.join(name).to_str().unwrap().to_string()
-    }
+/// The path of `name` inside the guard's dir (the old `Scratch::file` method:
+/// the shared guard is a foreign type, so the helper is a free function).
+fn scratch_file(guard: &Scratch, name: &str) -> String {
+    guard.0.join(name).to_str().unwrap().to_string()
 }
 
 /// A per-test scratch file **inside** the guarded dir (background children
@@ -75,7 +41,7 @@ impl Scratch {
 /// both (`let (f, _s) = …`; a bare `let _ = …` drops at once, LESSONS).
 fn scratch(tag: &str) -> (String, Scratch) {
     let dir = scratch_dir();
-    let path = dir.file(&format!("async-{tag}"));
+    let path = scratch_file(&dir, &format!("async-{tag}"));
     (path, dir)
 }
 
@@ -85,8 +51,8 @@ fn scratch(tag: &str) -> (String, Scratch) {
 fn two_paths(ta: &str, tb: &str) -> (String, String, Scratch) {
     let dir = scratch_dir();
     (
-        dir.file(&format!("async-{ta}")),
-        dir.file(&format!("async-{tb}")),
+        scratch_file(&dir, &format!("async-{ta}")),
+        scratch_file(&dir, &format!("async-{tb}")),
         dir,
     )
 }
@@ -436,9 +402,9 @@ fn invalid_splits_run_nothing() {
 #[test]
 fn the_word_between_a_separator_and_the_ampersand_is_the_job() {
     let dir = scratch_dir();
-    let a = dir.file("async-semi-a");
-    let b = dir.file("async-semi-b");
-    let c = dir.file("async-semi-c");
+    let a = scratch_file(&dir, "async-semi-a");
+    let b = scratch_file(&dir, "async-semi-b");
+    let c = scratch_file(&dir, "async-semi-c");
     let out = run(&format!(
         "builtin echo a >{a}; builtin echo b >{b} & builtin echo c >{c}\nwait"
     ));
@@ -682,9 +648,9 @@ fn indented_ampersand_on_the_next_line_claims_the_statement_above_it() {
 fn jobs_do_not_outlive_the_script() {
     let dir = scratch_dir();
     let (a, b, c) = (
-        dir.file("async-j1"),
-        dir.file("async-j2"),
-        dir.file("async-j3"),
+        scratch_file(&dir, "async-j1"),
+        scratch_file(&dir, "async-j2"),
+        scratch_file(&dir, "async-j3"),
     );
     let out = run(&format!(
         "builtin echo one >{a} & builtin echo two >{b} & builtin echo three >{c} &\nwait"

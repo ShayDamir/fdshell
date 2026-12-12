@@ -4,6 +4,7 @@ use fdshell::api::{load_script, parse_cli_args};
 use std::process::Command;
 use std::str;
 use sys::pipe::pipe2;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -180,48 +181,11 @@ fn load_script_reads_data_until_eof() {
     });
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). The pid-named temp files live inside this dir now. Removal is
-/// `.ok()`-tolerant: teardown never panics, and it runs on a failing test's
-/// unwind, which is exactly the test that used to leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A pid + counter scratch dir `fdshell-cli_args-<tag>-<pid>-<counter>`, removed
-/// when the test's guard drops.
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-cli_args-{tag}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// A script file larger than the 64 MiB cap must fail with a clean,
 /// actionable error instead of allocating until OOM.
 #[test]
 fn oversized_script_fails_with_size_limit_error() {
-    let dir = scratch("big");
+    let dir = scratch("cli-args-big");
     let path = dir.join("big.sh");
     // Sparse file: set_len allocates nothing in the test process.
     let file = std::fs::File::create(&path).unwrap();
@@ -249,7 +213,7 @@ fn oversized_script_fails_with_size_limit_error() {
 /// an impossible internal state (a NUL in argv or env cannot reach this site).
 #[test]
 fn script_file_with_a_nul_byte_names_the_nul_and_not_an_impossible_state() {
-    let dir = scratch("nul");
+    let dir = scratch("cli-args-nul");
     let path = dir.join("nul.sh");
     std::fs::write(&path, b"echo a\0b\n").unwrap();
 

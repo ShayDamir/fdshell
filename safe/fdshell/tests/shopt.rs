@@ -2,6 +2,7 @@
 
 use std::process::Command;
 use std::str;
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -19,56 +20,17 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). The pid-named temp files live inside this dir now. Removal is
-/// `.ok()`-tolerant: teardown never panics, and it runs on a failing test's
-/// unwind, which is exactly the test that used to leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl AsRef<std::path::Path> for Scratch {
-    fn as_ref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-/// A pid + counter scratch dir `fdshell-shopt-<tag>-<pid>-<counter>`,
-/// removed when the test's guard drops.
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("fdshell-shopt-{tag}-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// A pid + counter scratch dir `fdshell-shopt-<tag>-<pid>-<counter>`;
 /// returns the path of a `.txt` file in it plus the guard — bind both.
 fn temp_path(tag: &str) -> (String, Scratch) {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("fdshell-shopt-{tag}-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
+    let guard = scratch(&format!("shopt-{tag}"));
     (
-        dir.join(format!("{tag}.txt")).to_str().unwrap().to_string(),
-        Scratch(dir),
+        guard
+            .join(format!("{tag}.txt"))
+            .to_str()
+            .unwrap()
+            .to_string(),
+        guard,
     )
 }
 
@@ -269,13 +231,13 @@ fn shopt_lists_options() {
 
 #[test]
 fn noclobber_readonly_dir_is_open_error() {
-    let dir = scratch("ro");
+    let dir = scratch("shopt-ro");
     let ro = std::os::unix::fs::PermissionsExt::from_mode(0o555);
-    std::fs::set_permissions(&dir, ro).unwrap();
+    std::fs::set_permissions(&dir.0, ro).unwrap();
     let target_path = dir.join("newfile");
     let target = target_path.to_str().unwrap();
     let (_out, err, code) = run(&format!("set -o noclobber; echo hi >{target}"));
-    std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&dir.0, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     assert_ne!(code, 0);
     assert!(!err.contains("noclobber"), "stderr={err:?}");
     assert!(err.contains("open"), "stderr={err:?}");
@@ -363,7 +325,7 @@ fn shopt_dirfd_is_orthogonal_to_the_option_words() {
 // without `--dirfd`, pinned in `tests/strict.rs`).
 #[test]
 fn shopt_strict_dirfd_pins_and_a_query_does_not_reset() {
-    let dir = scratch("pin");
+    let dir = scratch("shopt-pin");
     let ind = dir.join("in");
     std::fs::create_dir(&ind).unwrap();
     let in_str = ind.to_str().unwrap();

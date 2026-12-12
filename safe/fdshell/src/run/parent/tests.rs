@@ -3,33 +3,7 @@ use super::*;
 use crate::error::redirect::OpenRedirectError;
 use alloc::format;
 use alloc::string::{String, ToString};
-use std::ops::Deref;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). The pid-named temp files live inside this dir now. Removal is
-/// `.ok()`-tolerant: teardown never panics, and it runs on a failing test's
-/// unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
+use testutil::{Scratch, scratch};
 
 fn cell() -> ForkCell<ShellState> {
     ForkCell::new(ShellState::new())
@@ -47,11 +21,8 @@ fn st(b: &[u8]) -> ScriptText {
 /// `fdshell_parent_<tag>_<pid>` files live inside it now); returns the path
 /// of a file in it plus the guard — bind both.
 fn temp_path(tag: &str) -> (String, Scratch) {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("fdshell_parent_{tag}_{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    (dir.join("f").to_str().unwrap().to_string(), Scratch(dir))
+    let guard = scratch(&format!("parent-{tag}"));
+    (guard.join("f").to_str().unwrap().to_string(), guard)
 }
 
 fn cstr(s: &String) -> sys::ShortCStr {

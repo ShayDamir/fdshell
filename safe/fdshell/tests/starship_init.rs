@@ -26,6 +26,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const HELPER: &str = env!("ENV_PRINT_PATH");
@@ -55,42 +56,16 @@ const STUB: &str = "#!/bin/sh\nif [ \"$1\" = session ]; then echo \"stubkey00000
 const WANTED_PS1: &str = "$(timeout 2 starship prompt --terminal-width=$COLUMNS --status=$STARSHIP_CMD_STATUS --pipestatus=\"$STARSHIP_PIPE_STATUS\" --shlvl=$SHLVL $STARSHIP_CD)";
 const WANTED_PS2: &str = "$(timeout 2 starship prompt --continuation)";
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop — the `tests/timeout.rs`
-/// shape: pids are recycled, so a dir that outlives its process is a later run's
-/// inherited dir. Removal is `.ok()`-tolerant: teardown never panics.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 /// `with_stub` writes the `starship` stub (mode 0o755); without it the dir is empty,
 /// which is the guard's `PATH`.
 fn scratch(tag: &str, with_stub: bool) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-starship-init-{tag}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
+    let guard = testutil::scratch(&format!("starship-init-{tag}"));
     if with_stub {
-        let path = dir.join("starship");
+        let path = guard.join("starship");
         std::fs::write(&path, STUB).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    Scratch(dir)
+    guard
 }
 
 /// The controlled `PATH`: the scratch dir, then the helper dir alone — never the

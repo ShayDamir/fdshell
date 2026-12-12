@@ -15,6 +15,7 @@
 use std::path::Path;
 use std::process::Command;
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -49,39 +50,6 @@ fn assert_rows(rows: &[(&str, &str, i32)]) {
             (*stdout, *rc),
             "{script}: stderr={err:?}"
         );
-    }
-}
-
-/// A per-test scratch dir (pid + counter), removed on drop — the house
-/// convention (`LESSONS`: pids are recycled, so the dir must die with its
-/// process). The rows that need one open a target under a missing subdirectory.
-struct Scratch(std::path::PathBuf);
-
-impl Scratch {
-    fn new(tag: &str) -> Self {
-        static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "fdshell-errexit-{}-{}-{}",
-            std::process::id(),
-            c,
-            tag
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
     }
 }
 
@@ -485,7 +453,7 @@ fn existing_errexit_pins_stay_green() {
 /// the gate, not by an abort).
 #[test]
 fn a_gated_compound_with_an_unopenable_redirect_keeps_its_owner() {
-    let dir = Scratch::new("redirect");
+    let dir = scratch("errexit-redirect");
     for (script, out, rc) in [
         (
             "set -e; for x in 1; do true; done > nodir/x && echo after; echo rc=$?",
@@ -544,7 +512,7 @@ fn a_failing_command_in_a_nonfinal_stage_exempts_the_shell() {
     // what it prints travels down the pipe — `wc` counts the line it receives, and the
     // tail stage's redirect owns the file that `cat` reads back (nothing of the block's
     // own output is printed direct).
-    let dir = Scratch::new("stage-redirect");
+    let dir = scratch("errexit-stage-redirect");
     for (script, out, rc) in [
         ("set -e; for x in 1; do echo HI; done | wc -c", "3\n", 0),
         (

@@ -177,37 +177,14 @@ fn ampersand_terminated_condition_flags_the_block() {
 
 use alloc::format;
 use alloc::string::{String, ToString};
-use std::ops::Deref;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop: pids are recycled,
-/// so a dir that outlives its process is a later run's inherited dir (LESSONS,
-/// task #255). Removal is `.ok()`-tolerant: teardown never panics.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
+use testutil::{Scratch, scratch};
 
 /// A pid + counter scratch dir named after `tag`, as a file path inside it plus
 /// the guard — bind both (`let (a, _sa) = …`).
 fn temp_path(tag: &str) -> (String, Scratch) {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell_if_{tag}_{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    (dir.join("f").to_str().unwrap().to_string(), Scratch(dir))
+    let guard = scratch(&format!("if-{tag}"));
+    (guard.join("f").to_str().unwrap().to_string(), guard)
 }
 
 /// What fd `n` points at: `/proc/self/fd/N` is a symlink to the open file, so

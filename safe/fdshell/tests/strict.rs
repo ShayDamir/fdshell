@@ -1,10 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
-use std::ops::Deref;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 /// Real helper programs (compiled by `build.rs`): `exec_ok` exits 42,
@@ -13,33 +12,10 @@ const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const EXEC_OK: &str = env!("EXEC_OK_PATH");
 const ARG_PRINT: &str = env!("ARG_PRINT_PATH");
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A scratch dir holding a readable `f`; each test gets its own dir (pid +
-/// counter, since tests in one binary share the pid), removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("fdshell-strict-{}-{}", std::process::id(), c));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("f"), b"hello\n").unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("strict");
+    std::fs::write(guard.join("f"), b"hello\n").unwrap();
+    guard
 }
 
 /// Copy a helper program into `dir` under `name` (an ordinary ELF binary:
@@ -57,7 +33,7 @@ fn program(dir: &std::path::Path, name: &str, helper: &str) {
 /// pin's directory fd the way `tests/prompt_decorator_pty.rs` does:
 /// `builtin openat2 --dirfd %CWD ../in --flags O_DIRECTORY %>%base`.
 fn pin_scratch() -> Scratch {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("wd")).unwrap();
     std::fs::create_dir(dir.join("in")).unwrap();
     dir
@@ -98,7 +74,7 @@ fn code(out: &Output) -> i32 {
 /// Strict mode rejects an absolute path, naming the strict/absolute violation.
 #[test]
 fn strict_bans_absolute_path() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let f = dir.join("f");
     let abs = f.to_str().unwrap();
     // A `--dirfd` is present, so the absolute-path ban (not the dirfd ban)
@@ -121,7 +97,7 @@ fn strict_bans_absolute_path() {
 /// Strict mode accepts an explicit `--dirfd` + relative path.
 #[test]
 fn strict_allows_explicit_dirfd_relative() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "shopt -s strict; builtin openat2 --dirfd %CWD --flags O_RDONLY f %>%fd",
@@ -132,7 +108,7 @@ fn strict_allows_explicit_dirfd_relative() {
 /// Strict mode bans an omitted `--dirfd` (the `AT_FDCWD` / CWD form).
 #[test]
 fn strict_bans_missing_dirfd() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "shopt -s strict; builtin mkdirat sub %>%d");
     assert!(
         !out.status.success(),
@@ -149,7 +125,7 @@ fn strict_bans_missing_dirfd() {
 /// `--mode` is refused (the mode ban, not the dirfd ban, fires).
 #[test]
 fn strict_requires_explicit_mode_for_create() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "shopt -s strict; builtin mkdirat --dirfd %CWD sub %>%d",
@@ -172,7 +148,7 @@ fn strict_requires_explicit_mode_for_create() {
 /// Strict mode accepts `renameat2` with both dirfds pinned and relative paths.
 #[test]
 fn strict_allows_renameat2_with_dirfds() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::write(dir.join("a"), b"x").unwrap();
     let out = run(
         &dir,
@@ -187,7 +163,7 @@ fn strict_allows_renameat2_with_dirfds() {
 /// (no regression for existing CWD-based scripts).
 #[test]
 fn default_allows_absolute_path() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let f = dir.join("f");
     let abs = f.to_str().unwrap();
     let out = run(
@@ -200,7 +176,7 @@ fn default_allows_absolute_path() {
 /// The option list reports `strict off`, then `strict on` after enabling.
 #[test]
 fn shopt_lists_strict_off_then_on() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "shopt");
     assert!(
         stdout(&out).contains("strict off"),
@@ -218,7 +194,7 @@ fn shopt_lists_strict_off_then_on() {
 /// `set -o strict` / `set +o strict` toggle the option (query exit codes).
 #[test]
 fn set_dash_o_toggles_strict() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "set -o strict; shopt -q strict");
     assert!(out.status.success(), "stderr={}", stderr(&out));
     let out = run(&dir, "set +o strict; shopt -q strict");
@@ -229,7 +205,7 @@ fn set_dash_o_toggles_strict() {
 /// through the shell's pinned `%CWD` fd and the command runs against it.
 #[test]
 fn strict_relative_redirect_creates_file() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_path(&dir, ".", "shopt -s strict; builtin echo hi > out");
     assert!(out.status.success(), "stderr={}", stderr(&out));
     assert_eq!(std::fs::read_to_string(dir.join("out")).unwrap(), "hi\n");
@@ -239,7 +215,7 @@ fn strict_relative_redirect_creates_file() {
 /// nothing. The ban fires in the launcher, before the command is resolved.
 #[test]
 fn strict_bans_absolute_redirect_target() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let abs = dir.join("out").to_str().unwrap().to_string();
     let out = run_path(
         &dir,
@@ -257,7 +233,7 @@ fn strict_bans_absolute_redirect_target() {
 /// pattern is banned before the walk, so it never reaches the filesystem root.
 #[test]
 fn strict_bans_absolute_globbed_target() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_path(
         &dir,
         ".",
@@ -278,7 +254,7 @@ fn strict_bans_absolute_globbed_target() {
 /// ban on absolute program paths cannot shadow the redirect's own message.
 #[test]
 fn strict_bans_absolute_target_after_expansion() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let abs = dir.join("out").to_str().unwrap().to_string();
     let out = run_path(
         &dir,
@@ -296,7 +272,7 @@ fn strict_bans_absolute_target_after_expansion() {
 /// base fd) and opened as its single match.
 #[test]
 fn strict_globbed_relative_target_opens_the_match() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::write(dir.join("a1.t"), b"x").unwrap();
     let out = run_path(&dir, ".", "shopt -s strict; builtin echo g > a*.t");
     assert!(out.status.success(), "stderr={}", stderr(&out));
@@ -306,7 +282,7 @@ fn strict_globbed_relative_target_opens_the_match() {
 /// More than one match is bash's ambiguous redirect (unchanged by strict).
 #[test]
 fn strict_globbed_target_ambiguous_on_multi_match() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for name in ["a1.x", "a2.x"] {
         std::fs::write(dir.join(name), b"x").unwrap();
     }
@@ -323,7 +299,7 @@ fn strict_globbed_target_ambiguous_on_multi_match() {
 /// is banned.
 #[test]
 fn strict_relative_read_and_absolute_ban() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_path(&dir, ".", "shopt -s strict; read line < f; test -n $line");
     assert!(out.status.success(), "stderr={}", stderr(&out));
     assert_eq!(stdout(&out), "");
@@ -337,7 +313,7 @@ fn strict_relative_read_and_absolute_ban() {
 /// fails with the noclobber message, a fresh one is created, and `>|` clobbers.
 #[test]
 fn strict_noclobber_through_the_base_fd() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_path(
         &dir,
         ".",
@@ -370,7 +346,7 @@ fn strict_noclobber_through_the_base_fd() {
 /// as before: strict adds a dirfd, not new semantics.
 #[test]
 fn strict_append_target() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_path(&dir, ".", "shopt -s strict; builtin echo b >> f");
     assert!(out.status.success(), "stderr={}", stderr(&out));
     assert_eq!(
@@ -383,7 +359,7 @@ fn strict_append_target() {
 /// missing target, never truncates, and an absolute target is banned.
 #[test]
 fn strict_readwrite_target() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_path(
         &dir,
         ".",
@@ -412,7 +388,7 @@ fn strict_readwrite_target() {
 /// root-escaping `PATH` fails loudly.
 #[test]
 fn strict_runs_program_from_relative_path() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("bin")).unwrap();
     program(&dir.join("bin"), "fdprobe", EXEC_OK);
     let out = run_path(&dir, "bin", "shopt -s strict; fdprobe");
@@ -429,7 +405,7 @@ fn strict_runs_program_from_relative_path() {
 /// under strict: the scratch-root program is what the search finds.
 #[test]
 fn strict_empty_path_entry_is_the_working_dir() {
-    let dir = Scratch::new();
+    let dir = scratch();
     program(&dir, "fdprobe", EXEC_OK);
     let out = run_path(&dir, ":nonexistent", "shopt -s strict; fdprobe");
     assert_eq!(code(&out), 42, "stderr={}", stderr(&out));
@@ -440,7 +416,7 @@ fn strict_empty_path_entry_is_the_working_dir() {
 /// scratch-root program (task #230).
 #[test]
 fn nonstrict_empty_path_entry_is_the_working_dir() {
-    let dir = Scratch::new();
+    let dir = scratch();
     program(&dir, "fdprobe", EXEC_OK);
     let out = run_path(&dir, ":nonexistent", "fdprobe");
     assert_eq!(code(&out), 42, "stderr={}", stderr(&out));
@@ -449,7 +425,7 @@ fn nonstrict_empty_path_entry_is_the_working_dir() {
 /// Strict bans an absolute program word, and `exec` inherits the ban.
 #[test]
 fn strict_bans_absolute_program_path() {
-    let dir = Scratch::new();
+    let dir = scratch();
     program(&dir, "fdprobe", EXEC_OK);
     let abs = dir.join("fdprobe").to_str().unwrap().to_string();
     for form in [&abs[..], &format!("exec {abs}")[..]] {
@@ -467,7 +443,7 @@ fn strict_bans_absolute_program_path() {
 /// the pinned fd from `AT_FDCWD` (LESSONS).
 #[test]
 fn strict_redirect_base_follows_cd() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("in")).unwrap();
     let out = run_path(&dir, ".", "shopt -s strict; cd in; builtin echo hi > f");
     assert!(out.status.success(), "stderr={}", stderr(&out));
@@ -486,7 +462,7 @@ fn strict_redirect_base_follows_cd() {
 /// though the process CWD holds a decoy `probe` that cannot be exec'd.
 #[test]
 fn strict_exec_search_base_follows_cd() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("in")).unwrap();
     program(&dir.join("in"), "probe", EXEC_OK);
     // Decoy: readable (so an `O_PATH` probe succeeds) but not executable.
@@ -501,7 +477,7 @@ fn strict_exec_search_base_follows_cd() {
 /// re-opens the pin through the same base fd (ban and pin agree).
 #[test]
 fn strict_hash_and_type_print_relative_pins() {
-    let dir = Scratch::new();
+    let dir = scratch();
     program(&dir, "fdprobe", EXEC_OK);
     let out = run_path(
         &dir,
@@ -520,7 +496,7 @@ fn strict_hash_and_type_print_relative_pins() {
 /// machinery (relative `PATH` entry, base fd, fd-based exec).
 #[test]
 fn strict_command_substitution_runs_relative_program() {
-    let dir = Scratch::new();
+    let dir = scratch();
     program(&dir, "fdprint", ARG_PRINT);
     let out = run_path(&dir, ".", "shopt -s strict; builtin echo $(fdprint SUB)");
     assert!(out.status.success(), "stderr={}", stderr(&out));
@@ -538,7 +514,7 @@ fn strict_command_substitution_runs_relative_program() {
 /// bash's shape / the README-allowed path (bash has no strict mode).
 #[test]
 fn strict_substitution_needs_a_relative_path_for_an_external_program() {
-    let dir = Scratch::new();
+    let dir = scratch();
     program(&dir, "fdprint", ARG_PRINT);
     let abs = dir.to_str().unwrap().to_string();
     let out = run_path(
@@ -573,7 +549,7 @@ fn strict_substitution_needs_a_relative_path_for_an_external_program() {
 /// absolute program words and absolute `PATH` entries all still resolve.
 #[test]
 fn non_strict_absolute_routes_unchanged() {
-    let dir = Scratch::new();
+    let dir = scratch();
     program(&dir, "fdprobe", EXEC_OK);
     let abs = dir.join("fdprobe").to_str().unwrap().to_string();
     let out = run(&dir, &format!("echo hi > {abs}.out"));
@@ -719,7 +695,7 @@ fn shopt_strict_dirfd_glued_form_pins() {
 /// unchanged (task #229).
 #[test]
 fn strict_redirect_rejects_a_symlink_target() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::os::unix::fs::symlink("f", dir.join("link")).unwrap();
     let out = run_path(&dir, ".", "shopt -s strict; builtin echo hi > link");
     assert!(!out.status.success(), "stdout={:?}", stdout(&out));
@@ -737,7 +713,7 @@ fn strict_redirect_rejects_a_symlink_target() {
 /// symlink to a directory is the strict violation.
 #[test]
 fn strict_redirect_rejects_a_symlinked_parent() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("sub")).unwrap();
     std::os::unix::fs::symlink("sub", dir.join("d")).unwrap();
     let out = run_path(&dir, ".", "shopt -s strict; builtin echo hi > d/f");
@@ -756,7 +732,7 @@ fn strict_redirect_rejects_a_symlinked_parent() {
 /// inside a search loop must escape the loop").
 #[test]
 fn strict_program_search_rejects_a_symlinked_program() {
-    let dir = Scratch::new();
+    let dir = scratch();
     program(&dir, "fdprobe", EXEC_OK);
     std::os::unix::fs::symlink("fdprobe", dir.join("probe")).unwrap();
     let out = run_path(&dir, ".", "shopt -s strict; probe");
@@ -773,7 +749,7 @@ fn strict_program_search_rejects_a_symlinked_program() {
 /// symlinked branch's target keeps its content.
 #[test]
 fn strict_glob_drops_a_symlinked_component() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("sub")).unwrap();
     std::fs::write(dir.join("sub").join("g"), b"x").unwrap();
     // `slink` is the only entry `sl*` matches, so the pattern's middle
@@ -793,7 +769,7 @@ fn strict_glob_drops_a_symlinked_component() {
 /// documented escape hatch.
 #[test]
 fn strict_allows_dotdot_traversal() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("sub")).unwrap();
     let out = run_path(&dir, ".", "shopt -s strict; cd sub; builtin echo hi > ../f");
     assert!(out.status.success(), "stderr={}", stderr(&out));
@@ -809,7 +785,7 @@ fn strict_allows_dotdot_traversal() {
 /// program.
 #[test]
 fn non_strict_symlinks_unchanged() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::os::unix::fs::symlink("f", dir.join("link")).unwrap();
     let out = run_path(&dir, ".", "builtin echo hi > link");
     assert!(out.status.success(), "stderr={}", stderr(&out));

@@ -17,6 +17,7 @@ use std::process::{Child, Command, Stdio};
 use std::str;
 use std::time::{Duration, Instant};
 use sys::poll::{POLLIN, PollFd, poll};
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -47,36 +48,11 @@ const EOF: &str = "\x04";
 /// bytes; `{ENTER}` (Ctrl+M) submits everywhere else in this file.
 const SUBMIT: &str = "\n";
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop: pids are recycled, so the dir
-/// must die with its process (LESSONS, task #255).
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 /// A pid + counter scratch dir `fdshell-history-<tag>-<pid>-<counter>`, removed when the
 /// test's guard drops; returns the dir plus the guard — bind both.
 fn scratch(tag: &str) -> (String, Scratch) {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-history-{tag}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    (dir.to_str().unwrap().to_string(), Scratch(dir))
+    let guard = testutil::scratch(&format!("history-{tag}"));
+    (guard.to_str().unwrap().to_string(), guard)
 }
 
 /// The file the row is about: `path` inside `dir`, with `lines` written into it before the

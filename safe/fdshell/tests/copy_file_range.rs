@@ -1,40 +1,16 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-/// A scratch dir with a `src` file (the copy source) and an empty `dst` file;
-/// both are opened via `openat2` and captured into fd variables, so the test
-/// harness can read `dst` off disk after the child exits.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new(tag: &str, src: &[u8]) -> Self {
-        // Per-test tag keeps this dir unique under nextest's parallel threads,
-        // which share one pid (LESSONS.md: "Tests in one binary share the process").
-        let dir = std::env::temp_dir().join(format!("fdshell-cfra-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("src"), src).unwrap();
-        std::fs::write(dir.join("dst"), b"").unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch(tag: &str, src: &[u8]) -> Scratch {
+    let guard = testutil::scratch(&format!("cfra-{tag}"));
+    std::fs::write(guard.join("src"), src).unwrap();
+    std::fs::write(guard.join("dst"), b"").unwrap();
+    guard
 }
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
@@ -77,7 +53,7 @@ fn copy_script(count: Option<&str>) -> String {
 /// With an explicit `COUNT` equal to the source size, every byte is copied.
 #[test]
 fn copies_all_with_count() {
-    let dir = Scratch::new("all_count", SRC);
+    let dir = scratch("all_count", SRC);
     let out = run(&dir, &copy_script(Some("11")));
     assert_eq!(stdout(&out), "11\n", "stderr={}", stderr(&out));
     assert_eq!(read_dst(&dir), SRC);
@@ -86,7 +62,7 @@ fn copies_all_with_count() {
 /// Without a `COUNT`, all of the source is copied.
 #[test]
 fn copies_all_without_count() {
-    let dir = Scratch::new("all_no_count", SRC);
+    let dir = scratch("all_no_count", SRC);
     let out = run(&dir, &copy_script(None));
     assert_eq!(stdout(&out), "11\n", "stderr={}", stderr(&out));
     assert_eq!(read_dst(&dir), SRC);
@@ -95,7 +71,7 @@ fn copies_all_without_count() {
 /// A `COUNT` smaller than the source copies only that many bytes.
 #[test]
 fn copies_partial() {
-    let dir = Scratch::new("partial", SRC);
+    let dir = scratch("partial", SRC);
     let out = run(&dir, &copy_script(Some("5")));
     assert_eq!(stdout(&out), "5\n", "stderr={}", stderr(&out));
     assert_eq!(read_dst(&dir), b"hello");
@@ -105,7 +81,7 @@ fn copies_partial() {
 /// leaving the destination unchanged.
 #[test]
 fn count_exceeds_available_errors() {
-    let dir = Scratch::new("exceeds", SRC);
+    let dir = scratch("exceeds", SRC);
     let out = run(&dir, &copy_script(Some("100")));
     assert_eq!(out.status.code(), Some(1), "stderr={}", stderr(&out));
     assert!(stderr(&out).contains("count"), "stderr={}", stderr(&out));

@@ -16,14 +16,12 @@ use sys::{ImportedStr, Origin, ShortCStr, Trace};
 
 use crate::child::Ctx;
 use crate::state::{FdVar, ShellState};
-use std::format;
-use std::ops::Deref;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::fs::symlink;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 
 use super::{eval, handle_test};
+use testutil::scratch;
 
 /// Build substituted (`refs`) and original (`origs`) argument views for `args`
 /// and call `f`; the backing strings live for the duration of the call.
@@ -42,41 +40,6 @@ where
 
 fn run(args: &[&str], state: &ShellState) -> Result<i32, error_stack::Report<BuiltinError>> {
     with_refs(args, |refs, origs| eval(refs, origs, state))
-}
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). The pid-named temp files live inside this dir now, so the
-/// `remove_file` teardowns are the guard's job. Removal is `.ok()`-tolerant:
-/// teardown never panics, and it runs on a failing test's unwind, which is
-/// exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A unique per-test scratch dir named `fdshell-test-<tag>-<pid>-<counter>`
-/// (`fdshell-test-<pid>.<name>` files live inside it now), removed when the
-/// test's guard drops.
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-test-{tag}-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }
 
 fn cstr(path: &Path) -> CString {
@@ -518,7 +481,7 @@ fn modified_since_read_primaries() {
 /// existing `-O %f`/`-G %f` rows.
 #[test]
 fn modified_since_read_on_paths_and_fd_vars() {
-    let _scratch = scratch("nprim");
+    let _scratch = scratch("test-nprim");
     let mut state = ShellState::new();
     let (newer, older, equal) = (
         _scratch.join("n-newer"),
@@ -579,7 +542,7 @@ fn modified_since_read_on_paths_and_fd_vars() {
 #[test]
 fn file_tests_on_paths() {
     let state = ShellState::new();
-    let _scratch = scratch("path");
+    let _scratch = scratch("test-path");
     let file = _scratch.join("path-file");
     std::fs::write(&file, b"x").unwrap();
     let link = _scratch.join("path-link");
@@ -615,7 +578,7 @@ fn file_tests_on_paths() {
 
 #[test]
 fn file_tests_on_fd_vars() {
-    let _scratch = scratch("fd");
+    let _scratch = scratch("test-fd");
     let mut state = ShellState::new();
     let file = _scratch.join("fd-file");
     std::fs::write(&file, b"x").unwrap();
@@ -691,7 +654,7 @@ fn file_tests_on_fd_vars() {
 
 #[test]
 fn permission_tests_on_paths() {
-    let _scratch = scratch("perm");
+    let _scratch = scratch("test-perm");
     let state = ShellState::new();
     let rw = _scratch.join("perm-rw");
     make_file(&rw, 0o666);
@@ -707,7 +670,7 @@ fn permission_tests_on_paths() {
 
 #[test]
 fn permission_tests_on_fd_vars() {
-    let _scratch = scratch("perm");
+    let _scratch = scratch("test-perm");
     let mut state = ShellState::new();
     let rw = _scratch.join("perm-fd");
     make_file(&rw, 0o666);
@@ -730,7 +693,7 @@ fn permission_tests_on_fd_vars() {
 
 #[test]
 fn tty_test_false_for_regular_file() {
-    let _scratch = scratch("tty");
+    let _scratch = scratch("test-tty");
     let mut state = ShellState::new();
     let file = _scratch.join("tty-file");
     std::fs::write(&file, b"x").unwrap();
@@ -770,7 +733,7 @@ fn tty_test_true_for_pty() {
 
 #[test]
 fn binary_mtime_tests() {
-    let _scratch = scratch("mt");
+    let _scratch = scratch("test-mt");
     let state = ShellState::new();
     let (fa, fb, fc) = (
         _scratch.join("mt-a"),
@@ -809,7 +772,7 @@ fn binary_mtime_tests() {
 /// every status here is what bash 5.3.9 gives on this machine.
 #[test]
 fn binary_mtime_nanoseconds() {
-    let _scratch = scratch("mtns");
+    let _scratch = scratch("test-mtns");
     let state = ShellState::new();
     let (fa, fb) = (_scratch.join("ns-a"), _scratch.join("ns-b"));
     touch_nsec(&fa, 100, 100_000_000);
@@ -826,7 +789,7 @@ fn binary_mtime_nanoseconds() {
 /// fdshell `-fdeq`/`-fdne` extensions still need both operands.
 #[test]
 fn binary_missing_operand_uses_posix_existence_rule() {
-    let _scratch = scratch("mtmiss");
+    let _scratch = scratch("test-mtmiss");
     let mut state = ShellState::new();
     let file = _scratch.join("existing");
     touch(&file, 100);
@@ -864,7 +827,7 @@ fn binary_missing_operand_uses_posix_existence_rule() {
 
 #[test]
 fn binary_same_inode_tests() {
-    let _scratch = scratch("same");
+    let _scratch = scratch("test-same");
     let mut state = ShellState::new();
     let fa = _scratch.join("same-a");
     let fb = _scratch.join("same-b");
@@ -929,7 +892,7 @@ fn binary_same_inode_tests() {
 
 #[test]
 fn fdsize_on_fd_var_boundaries() {
-    let _scratch = scratch("fdsize");
+    let _scratch = scratch("test-fdsize");
     let mut state = ShellState::new();
     let file = _scratch.join("fdsize-fd");
     std::fs::write(&file, b"12345").unwrap(); // size 5
@@ -970,7 +933,7 @@ fn fdsize_on_fd_var_boundaries() {
 
 #[test]
 fn fdsize_on_path_operand() {
-    let _scratch = scratch("fdsize");
+    let _scratch = scratch("test-fdsize");
     let state = ShellState::new();
     let file = _scratch.join("fdsize-path");
     std::fs::write(&file, b"12345").unwrap(); // size 5
@@ -987,7 +950,7 @@ fn fdsize_on_path_operand() {
 
 #[test]
 fn fdsize_bracket_form() {
-    let _scratch = scratch("fdsize");
+    let _scratch = scratch("test-fdsize");
     let mut state = ShellState::new();
     let file = _scratch.join("fdsize-bracket");
     std::fs::write(&file, b"12345").unwrap(); // size 5

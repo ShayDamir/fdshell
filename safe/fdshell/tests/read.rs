@@ -9,41 +9,11 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::str;
-use std::sync::atomic::{AtomicU64, Ordering};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// Per-test scratch dir, removed on drop. Named with pid + an atomic counter:
-/// tests in one binary share the process and run on parallel threads, so a
-/// pid-only name would collide (LESSONS).
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("fdshell-read-{}-{}", std::process::id(), c));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
     Command::new(BIN)
@@ -64,7 +34,7 @@ fn stderr(out: &Output) -> String {
 /// Default mode processes backslashes: `a\nb` (a, backslash, n, b) → `anb`.
 #[test]
 fn default_backslash_processing() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "a\\\\nb\\n" > in; exec < in; read x; printf "[%s]\n" "$x""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -79,7 +49,7 @@ fn default_backslash_processing() {
 /// `-r` keeps the backslash literal: `a\nb` stays `a\nb`.
 #[test]
 fn r_keeps_backslash_literal() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "a\\\\nb\\n" > in; exec < in; read -r x; printf "[%s]\n" "$x""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -94,7 +64,7 @@ fn r_keeps_backslash_literal() {
 /// A backslash + newline is a continuation: both bytes are dropped.
 #[test]
 fn continuation_line_dropped() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "a\\\\\\nb\\n" > in; exec < in; read x; printf "[%s]\n" "$x""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -109,7 +79,7 @@ fn continuation_line_dropped() {
 /// A trailing backslash at EOF is dropped (bash behavior), status 1.
 #[test]
 fn trailing_backslash_at_eof_dropped() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "a\\\\" > in; exec < in; read x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -124,7 +94,7 @@ fn trailing_backslash_at_eof_dropped() {
 /// `-r` keeps a trailing backslash at EOF literal, status 1.
 #[test]
 fn trailing_backslash_at_eof_raw_kept() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "a\\\\" > in; exec < in; read -r x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -139,7 +109,7 @@ fn trailing_backslash_at_eof_raw_kept() {
 /// `-d :` stops at the colon: `a:b:c` → `a`, status 0.
 #[test]
 fn colon_delimiter() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "a:b:c" > in; exec < in; read -d : x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -154,7 +124,7 @@ fn colon_delimiter() {
 /// `-d ':|'` stops at the first byte of the set: `ab|cd` → `ab`, status 0.
 #[test]
 fn multi_char_delimiter_set() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script =
         r#"printf "ab|cd" > in; exec < in; read -d ":|" x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
@@ -170,7 +140,7 @@ fn multi_char_delimiter_set() {
 /// `-d ''` reads the whole stream; EOF is still a failure (status 1), data kept.
 #[test]
 fn empty_delim_reads_to_eof() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "a:b:c" > in; exec < in; read -d "" x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -185,7 +155,7 @@ fn empty_delim_reads_to_eof() {
 /// EOF before the newline delimiter → status 1, even with partial data.
 #[test]
 fn eof_without_newline_status_1() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "abc" > in; exec < in; read x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -200,7 +170,7 @@ fn eof_without_newline_status_1() {
 /// A newline-terminated line → status 0.
 #[test]
 fn newline_terminated_status_0() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "abc\\n" > in; exec < in; read x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -215,7 +185,7 @@ fn newline_terminated_status_0() {
 /// `-t 0` with data immediately available reads it, status 0.
 #[test]
 fn timeout_zero_data_ready() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "hi\\n" > in; exec < in; read -t 0 x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -231,7 +201,7 @@ fn timeout_zero_data_ready() {
 /// status 1, the variable is unset.
 #[test]
 fn timeout_zero_no_data_fifo() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = "builtin mkfifoat --mode 0600 ch %>%ch; \
                   builtin openat2 --flags O_RDWR ch %>%p; \
                   read -t 0 L -u %p; \
@@ -257,7 +227,7 @@ fn timeout_zero_no_data_fifo() {
 /// acceptance, not an error report, is what is pinned. The run takes ~2 s.
 #[test]
 fn timeout_fractions_wait_and_time_out() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = "builtin mkfifoat --mode 0600 ch %>%ch; \
                   builtin openat2 --flags O_RDWR ch %>%p; \
                   read -t 0.5 L -u %p; echo $?:$L; \
@@ -292,7 +262,7 @@ fn timeout_fractions_wait_and_time_out() {
 #[test]
 fn timeout_past_u32_blocks_for_a_late_writer() {
     for word in ["999999999999", "4294967296"] {
-        let dir = Scratch::new();
+        let dir = scratch("read");
         let setup = run(&dir, "builtin mkfifoat --mode 0600 fifo");
         assert_eq!(setup.status.code(), Some(0), "mkfifoat: {}", stderr(&setup));
         let writer_fifo = dir.join("fifo");
@@ -325,7 +295,7 @@ fn timeout_past_u32_blocks_for_a_late_writer() {
 /// `a··b⇥c` answers `a` / `b⇥c`, not a rejoin with single spaces.
 #[test]
 fn last_variable_keeps_the_separator_text() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script =
         r#"printf 'a  b\tc\n' > in; exec < in; read x y; printf "[%s][%s] rc=%s\n" "$x" "$y" "$?""#;
     let out = run(&dir, script);
@@ -344,7 +314,7 @@ fn last_variable_keeps_the_separator_text() {
 #[test]
 fn edges_are_trimmed_internal_separators_stay() {
     for (word, want) in [("'  a  b  \n'", "[a  b] rc=0\n"), ("'   \n'", "[] rc=0\n")] {
-        let dir = Scratch::new();
+        let dir = scratch("read");
         let script = format!(
             "printf {word} > in; exec < in; read x; printf \"[%s] rc=%s\\n\" \"$x\" \"$?\""
         );
@@ -363,7 +333,7 @@ fn edges_are_trimmed_internal_separators_stay() {
 /// so `··a··` with `-n 5` answers `a`.
 #[test]
 fn trim_applies_to_the_capped_text() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script =
         r#"printf '  a  \n' > in; exec < in; read -n 5 x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
@@ -381,7 +351,7 @@ fn trim_applies_to_the_capped_text() {
 /// trimmed at the edges, and the EOF status rule (pinned above) still holds.
 #[test]
 fn newline_edges_trimmed_on_an_eof_read() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script =
         r#"printf '\na b \n' > in; exec < in; read -d "" x; printf "[%s] rc=%s\n" "$x" "$?""#;
     let out = run(&dir, script);
@@ -400,7 +370,7 @@ fn newline_edges_trimmed_on_an_eof_read() {
 #[test]
 fn n_accepts_legal_number_shapes() {
     for word in ["\" 3\"", "+3", "03"] {
-        let dir = Scratch::new();
+        let dir = scratch("read");
         let script = format!(
             "printf 'abcdef\\n' > in; exec < in; read -n {word} v; printf '[%s] rc=%s\\n' \"$v\" \"$?\""
         );
@@ -475,7 +445,7 @@ fn run_on_a_tty(dir: &std::path::Path, script: &str, input: &str) -> String {
 /// Task #607 (bash 5.3.9 measured): stdin is a pipe, so the prompt is not drawn.
 #[test]
 fn prompt_stays_silent_when_stdin_is_a_pipe() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"read -p "P: " x; echo got=$x"#;
     let out = run_with_piped_stdin(&dir, script, "answer\n");
     assert_eq!(
@@ -496,7 +466,7 @@ fn prompt_stays_silent_when_stdin_is_a_pipe() {
 /// pipe.
 #[test]
 fn prompt_stays_silent_when_stdin_is_a_regular_file() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "answer\n" > in; exec < in; read -p "P: " x; echo got=$x"#;
     let out = run(&dir, script);
     assert_eq!(
@@ -516,7 +486,7 @@ fn prompt_stays_silent_when_stdin_is_a_regular_file() {
 /// Task #607 (bash 5.3.9 measured): stdin is a terminal, so the prompt is drawn.
 #[test]
 fn prompt_is_drawn_when_stdin_is_a_tty() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let stream = run_on_a_tty(&dir, r#"read -p "P: " x; echo got=$x"#, "answer\n");
     assert!(stream.contains("P: "), "a tty fd read from draws: {stream}");
     assert!(
@@ -534,7 +504,7 @@ fn prompt_is_drawn_when_stdin_is_a_tty() {
 /// snapshot"). The prompt drew, the fed line was read, and the two snapshots match.
 #[test]
 fn a_read_p_prompt_leaves_the_tty_cooked() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"stty -g; read -p "p: " x; stty -g; echo done=$x"#;
     let stream = run_on_a_tty(&dir, script, "answer\n");
     assert!(stream.contains("p: "), "a tty fd read from draws: {stream}");
@@ -560,7 +530,7 @@ fn a_read_p_prompt_leaves_the_tty_cooked() {
 /// no harness-inherited fd (a jobserver pipe) can leak into the mapping.
 #[test]
 fn prompt_stays_silent_on_a_tty_when_the_u_fd_is_a_regular_file() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "answer\n" > in; exec 3< in; read -u 3 -p "P: " x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "");
     assert!(
@@ -579,7 +549,7 @@ fn prompt_stays_silent_on_a_tty_when_the_u_fd_is_a_regular_file() {
 /// terminal), so the rule pins identically.
 #[test]
 fn prompt_stays_silent_on_a_tty_when_the_u_fd_is_a_here_string() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"exec 3<<<answer; read -u 3 -p "P: " x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "");
     assert!(
@@ -597,7 +567,7 @@ fn prompt_stays_silent_on_a_tty_when_the_u_fd_is_a_here_string() {
 /// passes the test and the prompt is drawn.
 #[test]
 fn prompt_is_drawn_on_a_tty_when_the_u_fd_is_the_tty() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"exec 3</dev/tty; read -u 3 -p "P: " x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "answer\n");
     assert!(stream.contains("P: "), "a tty fd read from draws: {stream}");
@@ -620,7 +590,7 @@ fn prompt_is_drawn_on_a_tty_when_the_u_fd_is_the_tty() {
 /// parameter expansion in the operand fires before the prompt is drawn.
 #[test]
 fn the_operand_word_expands_on_a_tty() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"v=V; read -p "P[$v] " x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
     assert!(
@@ -637,7 +607,7 @@ fn the_operand_word_expands_on_a_tty() {
 /// command-substitution spellings, and the arithmetic arm, all fire on this word.
 #[test]
 fn the_operand_word_fires_the_substitution_arms() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"read -p "P[$(echo hi)] " x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
     assert!(stream.contains("P[hi] "), "bash draws the same: {stream}");
@@ -660,7 +630,7 @@ fn the_operand_word_fires_the_substitution_arms() {
 /// pathname expansion, exactly as it does everywhere else.
 #[test]
 fn a_quoted_operand_keeps_its_glob_char() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"touch one.txt; read -p "*.txt" x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
     // The prompt has no newline of its own, so the drawn prompt runs straight into
@@ -676,7 +646,7 @@ fn a_quoted_operand_keeps_its_glob_char() {
 /// is the only match): unquoted, the operand globs.
 #[test]
 fn an_unquoted_operand_is_globbed_to_its_match() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"touch one.txt; read -p *.txt x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
     assert!(
@@ -692,7 +662,7 @@ fn an_unquoted_operand_is_globbed_to_its_match() {
 /// words and its `got=` carries the line; the README records the pair.
 #[test]
 fn the_operand_slot_takes_the_first_field() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"v="A B"; read -p $v x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
     assert!(
@@ -707,7 +677,7 @@ fn the_operand_slot_takes_the_first_field() {
 /// any word's do, and no prompt escapes are read in it.
 #[test]
 fn the_operand_folds_its_escape_pairs_and_decodes_nothing() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"read -p "P\\a\$ " x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
     assert!(
@@ -721,7 +691,7 @@ fn the_operand_folds_its_escape_pairs_and_decodes_nothing() {
 /// is — a `read -p` off a terminal still pays for the expansion (and the fork).
 #[test]
 fn the_operand_expands_even_when_nothing_is_drawn() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "data\n" > in; exec < in; read -p "P[$(touch made)] " x; ls made"#;
     let out = run(&dir, script);
     assert_eq!(
@@ -749,7 +719,7 @@ fn the_operand_expands_even_when_nothing_is_drawn() {
 /// list to one frame (task #376)" is that task's owner).
 #[test]
 fn the_last_expanded_field_after_the_read_stays_the_raw_word() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"v=V; read -p "P[$v]" x; echo du=$_"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
     assert!(
@@ -765,7 +735,7 @@ fn the_last_expanded_field_after_the_read_stays_the_raw_word() {
 /// the shell-wide 1 rather than bash's 127 — the documented family.
 #[test]
 fn a_nounset_operand_is_reported_and_runs_nothing() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"set -u; read -p "P[$nope]" x; echo ran rc=$?"#;
     let out = run(&dir, script);
     assert_eq!(out.status.code(), Some(1), "script={script}");
@@ -787,7 +757,7 @@ fn a_nounset_operand_is_reported_and_runs_nothing() {
 /// what it left behind (bash `x=a y=b z=c`).
 #[test]
 fn three_reads_from_one_file_get_the_three_lines() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "a\nb\nc\n" > in; exec < in; read x; read y; read z; printf "x=%s y=%s z=%s\n" "$x" "$y" "$z""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -803,7 +773,7 @@ fn three_reads_from_one_file_get_the_three_lines() {
 /// gets the rest of the line (bash `x=ab y=cdef`).
 #[test]
 fn a_capped_read_leaves_the_rest_of_the_line_for_the_next_one() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"read -n 2 x; read y; printf "x=%s y=%s\n" "$x" "$y""#;
     let out = run_with_piped_stdin(&dir, script, "abcdef\n");
     assert_eq!(
@@ -818,7 +788,7 @@ fn a_capped_read_leaves_the_rest_of_the_line_for_the_next_one() {
 /// A `-d` delimiter is the third stop reason (bash `x=a y=b`).
 #[test]
 fn a_delimited_read_leaves_the_rest_of_the_line_for_the_next_one() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"read -d : x; read -d : y; printf "x=%s y=%s\n" "$x" "$y""#;
     let out = run_with_piped_stdin(&dir, script, "a:b:c\n");
     assert_eq!(
@@ -834,7 +804,7 @@ fn a_delimited_read_leaves_the_rest_of_the_line_for_the_next_one() {
 /// answer its first two lines (bash `x=a y=b`).
 #[test]
 fn two_reads_on_one_u_fd_get_the_two_lines() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "a\nb\n" > in; exec 3< in; read -u 3 x; read -u 3 y; printf "x=%s y=%s\n" "$x" "$y""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -850,7 +820,7 @@ fn two_reads_on_one_u_fd_get_the_two_lines() {
 /// reader that drops its chunk iterates once.
 #[test]
 fn while_read_iterates_every_line_of_the_source() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script =
         r#"printf "a\nb\nc\n" > in; exec < in; while read l; do printf "got=%s\n" "$l"; done"#;
     let out = run(&dir, script);
@@ -869,7 +839,7 @@ fn while_read_iterates_every_line_of_the_source() {
 /// was taken from, not to the name (bash 5.3.9 measured `a=FIRST-1 b=SECOND-1`).
 #[test]
 fn a_reassigned_stdin_loses_the_stale_buffer() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "SECOND-1\nSECOND-2\n" > second; read a; exec < second; read b; printf "a=%s b=%s\n" "$a" "$b""#;
     let out = run_with_piped_stdin(&dir, script, "FIRST-1\nFIRST-2\n");
     assert_eq!(
@@ -912,7 +882,7 @@ fn run_with_helper_path(dir: &std::path::Path, script: &str) -> Output {
 /// `rc=0 REPLY=[  a  b  ]`).
 #[test]
 fn no_names_assign_reply_the_raw_line() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script =
         r#"printf '  a  b  \n' > in; exec < in; read; printf 'rc=%s REPLY=[%s]\n' "$?" "$REPLY""#;
     let out = run(&dir, script);
@@ -930,7 +900,7 @@ fn no_names_assign_reply_the_raw_line() {
 /// (bash `rc=1 REPLY=[]`).
 #[test]
 fn no_names_at_eof_clears_reply() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"REPLY=old; : > e; exec < e; read; printf 'rc=%s REPLY=[%s]\n' "$?" "$REPLY""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -949,7 +919,7 @@ fn no_names_at_eof_clears_reply() {
 /// exactly as bash measures it).
 #[test]
 fn set_u_reports_nothing_for_a_reply_cleared_at_eof() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"set -u; : > e; exec < e; read; printf '[%s]\n' "$REPLY""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -971,7 +941,7 @@ fn a_flags_only_read_fills_reply() {
         (r#""abcdef\\n""#, "read -n 2", "rc=0 REPLY=[ab]\n"),
         (r#""ab:cd\\n""#, "read -d :", "rc=0 REPLY=[ab]\n"),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("read");
         let script = format!(
             "printf {printf_body} > in; exec < in; {read_part}; printf 'rc=%s REPLY=[%s]\\n' \"$?\" \"$REPLY\""
         );
@@ -991,7 +961,7 @@ fn a_flags_only_read_fills_reply() {
 /// signal rather than a synthetic REPLY target.
 #[test]
 fn an_explicit_reply_name_is_trimmed_like_any_target() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf '  a  b  \n' > in; exec < in; read REPLY; printf 'rc=%s REPLY=[%s]\n' "$?" "$REPLY""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -1007,7 +977,7 @@ fn an_explicit_reply_name_is_trimmed_like_any_target() {
 /// of task #609): three lines, all raw (bash rows `[line one]`…`[line three]`).
 #[test]
 fn while_read_fills_reply_for_every_line() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf 'line one\nline two\nline three\n' > in; exec < in; while read; do printf '[%s]\n' "$REPLY"; done"#;
     let out = run(&dir, script);
     assert_eq!(
@@ -1026,7 +996,7 @@ fn while_read_fills_reply_for_every_line() {
 /// A newline-only line assigns REPLY the empty string at rc 0 in both shells.
 #[test]
 fn a_newline_only_line_assigns_an_empty_reply() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf '\n' > in; exec < in; read; printf 'rc=%s REPLY=[%s]\n' "$?" "$REPLY""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -1043,7 +1013,7 @@ fn a_newline_only_line_assigns_an_empty_reply() {
 /// `export` (bash agrees on both).
 #[test]
 fn reply_stays_out_of_the_child_environment() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf "x\\n" > in; exec < in; read; env_print"#;
     let out = run_with_helper_path(&dir, script);
     assert_eq!(
@@ -1105,7 +1075,7 @@ fn run_stdin_session(dir: &std::path::Path, script: &str) -> Output {
 /// and nothing runs as a command after it (bash `top`, `[second]`, rc 0).
 #[test]
 fn a_stdin_fed_session_shares_the_stdin_buffer() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let out = run_stdin_session(&dir, "echo top; read x; echo [$x]\nsecond\n");
     assert_eq!(
         out.status.code(),
@@ -1122,7 +1092,7 @@ fn a_stdin_fed_session_shares_the_stdin_buffer() {
 /// EOF and exits without executing anything else.
 #[test]
 fn a_read_consumes_the_parsers_buffered_line() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let out = run_stdin_session(&dir, "read x; echo [$x]\necho kept\n");
     assert_eq!(
         out.status.code(),
@@ -1142,7 +1112,7 @@ fn a_read_consumes_the_parsers_buffered_line() {
 /// the status is left out.
 #[test]
 fn a_read_putback_is_visible_to_the_parsers_next_line() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let out = run_stdin_session(&dir, "read -n 4 x; echo [$x]\necho kept\n");
     assert_eq!(
         stdout(&out),
@@ -1159,7 +1129,7 @@ fn a_read_putback_is_visible_to_the_parsers_next_line() {
 /// `x=a y=b z=c` — the split is IFS-driven, not hardcoded space+tab.
 #[test]
 fn colon_ifs_splits_the_line_for_three_targets() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf 'a:b:c\n' > in; exec < in; IFS=: read x y z; printf "x=%s y=%s z=%s\n" "$x" "$y" "$z""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -1175,7 +1145,7 @@ fn colon_ifs_splits_the_line_for_three_targets() {
 /// `a··b⇥c` into `x y z` answers `x=a y=b z=c`.
 #[test]
 fn default_ifs_split_is_unchanged() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf 'a  b\tc\n' > in; exec < in; read x y z; printf "x=%s y=%s z=%s\n" "$x" "$y" "$z""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -1191,7 +1161,7 @@ fn default_ifs_split_is_unchanged() {
 /// no splitting for one target, `IFS=:` included.
 #[test]
 fn single_target_keeps_the_whole_line_under_colon_ifs() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf 'a:b:c\n' > in; exec < in; IFS=: read x; printf "x=%s\n" "$x""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -1208,7 +1178,7 @@ fn single_target_keeps_the_whole_line_under_colon_ifs() {
 /// `a::b:c` into `x y z` answers `[a][][b:c]`, the tail kept verbatim.
 #[test]
 fn colon_ifs_keeps_the_zero_length_field() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf 'a::b:c\n' > in; exec < in; IFS=: read x y z; printf "[%s][%s][%s]\n" "$x" "$y" "$z""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -1225,7 +1195,7 @@ fn colon_ifs_keeps_the_zero_length_field() {
 /// `[ a:b ][]`, the whole untrimmed line to the first target.
 #[test]
 fn empty_ifs_keeps_the_untrimmed_line_for_the_first_target() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script =
         r#"printf ' a:b \n' > in; exec < in; IFS= read x y; printf "[%s][%s]\n" "$x" "$y""#;
     let out = run(&dir, script);
@@ -1243,7 +1213,7 @@ fn empty_ifs_keeps_the_untrimmed_line_for_the_first_target() {
 /// `x y z` answers `[a][b][c d]` at rc 1 (the EOF status rule holds).
 #[test]
 fn internal_newline_splits_under_the_default_ifs() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     let script = r#"printf 'a b\nc d' > in; exec < in; read -d "" x y z; printf "[%s][%s][%s] rc=%s\n" "$x" "$y" "$z" "$?""#;
     let out = run(&dir, script);
     assert_eq!(
@@ -1264,7 +1234,7 @@ fn internal_newline_splits_under_the_default_ifs() {
 /// `intercept/read/tests.rs`.
 #[test]
 fn a_rejected_target_prints_the_line_and_stops_the_assignments() {
-    let dir = Scratch::new();
+    let dir = scratch("read");
     for (script, want) in [
         (
             r#"printf 'hi\n' > in; exec < in; read v x-y; printf "[%s] rc=%s\n" "$v" "$?""#,

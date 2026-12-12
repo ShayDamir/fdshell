@@ -13,6 +13,7 @@ use crate::state::ShellState;
 use crate::state::functions::StoredFunction;
 
 use super::handle_type;
+use testutil::scratch;
 
 /// The store's record for a body, with no definition redirections.
 fn stored(body: &'static core::ffi::CStr) -> StoredFunction {
@@ -148,7 +149,7 @@ fn an_unknown_letter_is_bashs_status_two() {
 /// stdout is redirected to (the `ident/tests.rs` shape).
 #[test]
 fn the_word_renderer_prints_one_word_per_class() {
-    let dir = scratch("word");
+    let dir = scratch("type-cmd-word");
     let path = dir.0.join("out");
     let cell = ForkCell::new(ShellState::new());
     {
@@ -171,7 +172,7 @@ fn the_word_renderer_prints_one_word_per_class() {
 /// one class the word renderer hands back to the line renderer.
 #[test]
 fn the_fd_variable_class_keeps_the_house_line() {
-    let dir = scratch("fdvar");
+    let dir = scratch("type-cmd-fdvar");
     let path = dir.0.join("out");
     let cell = ForkCell::new(ShellState::new());
     {
@@ -188,27 +189,4 @@ fn the_fd_variable_class_keeps_the_house_line() {
     let text = ScriptText::new(s(line.as_bytes()), Position::new(1, 1), Origin::Shell);
     crate::run::run_one(&text, &cell, false).unwrap();
     assert_eq!(std::fs::read(path).unwrap(), b"myfd is an fd variable\n");
-}
-
-/// A scratch dir, removed on drop (the `ident/tests.rs` shape, so a
-/// concurrent suite run cannot collide).
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-type_cmd-{}-{}-{}",
-        tag,
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }

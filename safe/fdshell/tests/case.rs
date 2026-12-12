@@ -3,10 +3,9 @@
 use std::path::Path;
 use std::process::Command;
 use std::str;
-use std::sync::atomic::{AtomicU64, Ordering};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-static COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn run(script: &str) -> (String, String, i32) {
     let output = Command::new(BIN)
@@ -20,40 +19,6 @@ fn run(script: &str) -> (String, String, i32) {
         str::from_utf8(&output.stderr).unwrap().to_string(),
         output.status.code().unwrap_or(-1),
     )
-}
-
-/// A fresh empty dir: the lazy-expansion pins run there so a pattern's
-/// `$(touch f)` creates a file the test then inspects.
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it
-/// runs on a failing test's unwind, which is exactly the test that used to
-/// leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch_dir() -> Scratch {
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-case-{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }
 
 /// Run with a bounded child (the loop rows must end on their own; a hung child is
@@ -671,7 +636,7 @@ fn case_pattern_words_are_expanded_lazily() {
     assert_eq!((out.as_str(), code), ("m\n", 0));
 
     // The lazy half: the substitution behind the first match is never run.
-    let dir = scratch_dir();
+    let dir = scratch("case");
     let (out, err, code) = run_in(&dir, "case a in z) echo x;; a|$(touch f)) echo m;; esac");
     assert_eq!((out.as_str(), code), ("m\n", 0), "stderr={err:?}");
     assert!(
@@ -680,7 +645,7 @@ fn case_pattern_words_are_expanded_lazily() {
     );
 
     // And when no pattern matches first, the substitution runs on the way.
-    let dir = scratch_dir();
+    let dir = scratch("case");
     let (out, err, code) = run_in(&dir, "case q in z|$(touch f)|a) echo m;; esac");
     assert_eq!((out.as_str(), code), ("", 0), "stderr={err:?}");
     assert!(
@@ -1056,7 +1021,7 @@ fn ampersand_in_a_case_arm_is_a_background_job() {
         "case x in x) builtin echo a >{f} &\n;;\nesac",
         "case x in x) builtin true && builtin echo a >{f} & ;; esac",
     ] {
-        let dir = scratch_dir();
+        let dir = scratch("case");
         let f = dir.join("arm.txt").to_str().unwrap().to_string();
         let script = shape.replace("{f}", &f) + "\nwait";
         let (out, err, code) = run_in(&dir, &script);
@@ -1077,7 +1042,7 @@ fn ampersand_in_a_case_arm_is_a_background_job() {
 /// pin is the job's file plus `wait`, not stdout (LESSONS).
 #[test]
 fn comment_after_a_case_block_closed_at_the_ampersand_is_a_comment() {
-    let dir = scratch_dir();
+    let dir = scratch("case");
     let f = dir.join("arm.txt").to_str().unwrap().to_string();
     let script = format!("case x in x) builtin echo a >{f} & ;; esac # tail\nwait");
     let (out, err, code) = run_in(&dir, &script);
@@ -1096,7 +1061,7 @@ fn comment_after_a_case_block_closed_at_the_ampersand_is_a_comment() {
 /// order (LESSONS).
 #[test]
 fn case_block_and_its_arm_statement_can_both_be_backgrounded() {
-    let dir = scratch_dir();
+    let dir = scratch("case");
     let f = dir.join("arm.txt").to_str().unwrap().to_string();
     let script = format!("case x in x) builtin echo a >{f} & ;; esac &\nwait");
     let (out, err, code) = run_in(&dir, &script);
@@ -1116,7 +1081,7 @@ fn two_ampersands_in_one_case_arm_run_both_statements() {
         "case x in x) builtin echo a >{a} & builtin echo b >{b} & ;; esac",
         "case x in x) builtin echo a >{a} & builtin echo b >{b} & esac",
     ] {
-        let dir = scratch_dir();
+        let dir = scratch("case");
         let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
         let script = shape
             .replace("{a}", a.to_str().unwrap())
@@ -1302,7 +1267,7 @@ fn control_flow_from_a_terminated_clause_propagates_whole() {
 /// The pin is the two jobs' files plus `wait`, never stdout order (LESSONS, #326).
 #[test]
 fn a_background_job_and_a_terminator_are_two_things() {
-    let dir = scratch_dir();
+    let dir = scratch("case");
     let f = dir.join("job.txt").to_str().unwrap().to_string();
     let g = dir.join("next.txt").to_str().unwrap().to_string();
     let script =
@@ -1318,7 +1283,7 @@ fn a_background_job_and_a_terminator_are_two_things() {
 /// task #280's laziness, one level up).
 #[test]
 fn a_forced_clause_does_not_expand_its_patterns_a_retest_does() {
-    let dir = scratch_dir();
+    let dir = scratch("case");
     let (out, err, code) = run_in(
         &dir,
         "case a in a) echo A;& $(touch f; echo b)) echo B;; esac",
@@ -1330,7 +1295,7 @@ fn a_forced_clause_does_not_expand_its_patterns_a_retest_does() {
         "forced: bash creates no file"
     );
 
-    let dir = scratch_dir();
+    let dir = scratch("case");
     let (out, err, code) = run_in(&dir, "case a in a) :;;& $(touch g; echo a)) echo B;; esac");
     assert_eq!((out.as_str(), code), ("B\n", 0), "stderr={err}");
     assert!(dir.join("g").is_file(), "retest: bash creates the file");
@@ -1352,7 +1317,7 @@ fn a_heredoc_body_rides_with_the_clause_that_owns_it() {
 /// writes `A` to the file.
 #[test]
 fn the_block_redirect_covers_every_body_the_chain_runs() {
-    let dir = scratch_dir();
+    let dir = scratch("case");
     let f = dir.join("block.txt").to_str().unwrap().to_string();
     let (out, err, code) = run_in(
         &dir,
@@ -1475,7 +1440,7 @@ fn case_arm_closed_by_esac_takes_the_block_redirect() {
         ("case x in a) esac >{f}", ""),
         ("case x in x) echo one;; b) esac >{f}", "one\n"),
     ] {
-        let dir = scratch_dir();
+        let dir = scratch("case");
         let f = dir.join("arm.txt").to_str().unwrap().to_string();
         let (out, err, code) = run_in(&dir, &script.replace("{f}", &f));
         // The redirect takes the whole block's stdout, so the matching arm's
@@ -1689,7 +1654,7 @@ fn a_closer_glued_behind_a_pattern_paren_closes_the_block() {
     // The block-redirect tail: the glued closer keeps its redirection operand
     // (task #413's rule) and the scope opens for the whole block, so `f` is there
     // and empty — nothing of the body reaches it (`x` matches no pattern).
-    let dir = scratch_dir();
+    let dir = scratch("case");
     let f = dir.join("f");
     let script = format!("case x in a) echo hi;;b)esac>{}", f.to_str().unwrap());
     let (out, err, code) = run_in(&dir, &script);

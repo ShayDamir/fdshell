@@ -2,44 +2,9 @@
 use super::*;
 use crate::state::{FdVar, ShellState};
 use alloc::format;
-use std::ops::Deref;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use sys::ImportedStr;
 use sys::siginfo::WaitStatus;
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. A *fixed* name
-/// (`fdshell-cd-test`) is shared by every concurrent suite run with no pid
-/// recycling at all, and a dir that outlives its process is itself the
-/// collision: pids get recycled, and a later run inherits the earlier run's
-/// dir with that run's files in it (LESSONS, tasks #255/#318; sweep #342).
-/// Removal is `.ok()`-tolerant: teardown never panics, and it runs on a
-/// failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A pid + counter scratch dir named `fdshell-cd-<tag>-<pid>-<counter>`,
-/// removed when the test's guard drops.
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-cd-{tag}-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
+use testutil::{Scratch, scratch};
 
 fn pos() -> Position {
     Position::new(1, 1)
@@ -54,7 +19,7 @@ fn sc(path: &std::path::Path) -> sys::ShortCStr {
 /// **relative** open of that name: it lands only in the directory the shell
 /// variable named (the startup `HOME` carries no marker).
 fn home_dir(tag: &str) -> Scratch {
-    let dir = scratch(tag);
+    let dir = scratch(&format!("cd-{tag}"));
     std::fs::write(dir.join("marker"), b"x").unwrap();
     dir
 }
@@ -237,7 +202,7 @@ fn cd_missing_var() {
 fn cd_path_dash_opens_the_literal_dir() {
     child_test(|| {
         let mut state = ShellState::new();
-        let dir = scratch("dash-dir");
+        let dir = scratch("cd-dash-dir");
         std::fs::create_dir(dir.join("-")).unwrap();
         std::fs::write(dir.join("-/marker"), b"x").unwrap();
         let base = sys::ShortCStr::from_vec(dir.to_str().unwrap().as_bytes().to_vec()).unwrap();
@@ -284,7 +249,7 @@ fn cd_move_cwd_to_oldcwd() {
 fn cd_file_fails() {
     child_test(|| {
         let mut state = ShellState::new();
-        let dir = scratch("test");
+        let dir = scratch("cd-test");
         let file_path = dir.join("testfile");
         std::fs::write(&file_path, b"hello\n").unwrap();
 
@@ -302,7 +267,7 @@ fn cd_file_fails() {
 fn cd_symlink_to_dir_fails() {
     child_test(|| {
         let mut state = ShellState::new();
-        let dir = scratch("symlink-test");
+        let dir = scratch("cd-symlink-test");
         std::fs::create_dir_all(dir.join("realdir")).unwrap();
         std::os::unix::fs::symlink(dir.join("realdir"), dir.join("link_to_dir")).unwrap();
 

@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 use sys::ImportedStr;
 use sys::fork_cell::ForkCell;
 use sys::{Origin, Position, ScriptText};
+use testutil::scratch;
 
 fn make_cmdline() -> crate::parse::CommandLine {
     cmdline_with(&[b"a", b"o"])
@@ -619,7 +620,7 @@ fn the_counter_write_moves_the_visible_row_and_leaves_the_cursor_alone() {
 /// pins), and the row is the verbose unknown-option message.
 #[test]
 fn the_verbose_diagnostic_reaches_the_redirected_stderr() {
-    let dir = scratch("write");
+    let dir = scratch("getopts-write");
     let path = dir.0.join("err");
     let cell = seeded(&[b"-x"]);
     let line = format!(r#"getopts "ab:c" o 2>{}"#, path.display());
@@ -629,27 +630,4 @@ fn the_verbose_diagnostic_reaches_the_redirected_stderr() {
         std::fs::read(path).unwrap(),
         b"fdshell: illegal option -- x\n"
     );
-}
-
-/// A pid + counter scratch dir, removed on drop (the `intercept/cd/tests.rs` shape,
-/// so a concurrent suite run cannot collide).
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-getopts-{}-{}-{}",
-        tag,
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }

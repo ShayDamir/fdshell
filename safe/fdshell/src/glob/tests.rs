@@ -16,22 +16,7 @@ use crate::mask::MaskBit;
 use crate::mask::MaskBit::Unquoted;
 use crate::options::{FAILGLOB, NOGLOB, NULLGLOB};
 use crate::state::ShellState;
-
-static COUNTER: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop — the `tests/verity.rs`
-/// shape. pid + counter is unique among *live* processes only, so the dir must
-/// die with its process: pids are recycled, and a dir that outlives its process
-/// is a later run's inherited dir, with the earlier run's files in it (LESSONS,
-/// task #255). Removal is `.ok()`-tolerant so a concurrent suite run can never
-/// turn teardown into an ENOENT panic.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
+use testutil::Scratch;
 
 /// A scratch dir with `a1 a2 b1 x .hidden file sub/{alpha,beta,gamma}` (the
 /// single-char `x` exercises `?`); each test gets its own (unit-test cwd is
@@ -40,37 +25,16 @@ impl Drop for Scratch {
 /// (`let (dir, _scratch) = …`), because a bare `let _ = …` drops at once and
 /// deletes the dir mid-test.
 fn scratch() -> (String, Scratch) {
-    let c = COUNTER.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-glob-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let guard = testutil::scratch("glob");
+    std::fs::create_dir_all(guard.join("sub")).unwrap();
     for name in ["a1", "a2", "b1", "x", ".hidden", "file"] {
-        std::fs::write(dir.join(name), b"").unwrap();
+        std::fs::write(guard.join(name), b"").unwrap();
     }
     for name in ["alpha", "beta", "gamma"] {
-        std::fs::write(dir.join("sub").join(name), b"").unwrap();
+        std::fs::write(guard.join("sub").join(name), b"").unwrap();
     }
-    let path = String::from(dir.to_str().unwrap());
-    (path, Scratch(dir))
-}
-
-/// An **empty** guarded scratch dir — no fixtures, same pid + counter guard as
-/// `scratch()`, but allocated **exclusively** (`create_dir`, bumping the
-/// counter on `AlreadyExists`, LESSONS Corollary 2) so a dir inherited from a
-/// killed run is never treated as ours. A pin that depends on the process CWD
-/// pins its own scratch CWD by chdir-ing here: the package dir the unit tests
-/// start in is not the test's own and cannot be promised clean — a killed
-/// test's stray file lands there and poisons the assertion (task #465). Safe
-/// because nextest runs each test in its own process (never `cargo test`).
-fn empty_scratch() -> Scratch {
-    loop {
-        let c = COUNTER.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("fdshell-glob-{}-{}", std::process::id(), c));
-        match std::fs::create_dir(&dir) {
-            Ok(()) => return Scratch(dir),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => panic!("create_dir {}: {err}", dir.display()),
-        }
-    }
+    let path = String::from(guard.to_str().unwrap());
+    (path, guard)
 }
 
 fn word(s: &str) -> ShortCStr {
@@ -306,7 +270,10 @@ fn relative_pattern_walks_from_the_base_fd() {
     // the test's **own** empty scratch dir (an empty one: the two arms must
     // keep answering differently), never in the package dir it starts in,
     // where a killed test's leaked `a*` file reddened this arm (task #465).
-    let empty = empty_scratch();
+    // The dir is allocated exclusively (testutil's counter-bump `create_dir`
+    // loop, LESSONS Corollary 2), so a killed run's leak is never inherited;
+    // safe because nextest runs each test in its own process (never `cargo test`).
+    let empty = testutil::scratch("glob");
     std::env::set_current_dir(&empty.0).unwrap();
     assert!(matches(&word("a*"), &[], &cell, None).unwrap().is_empty());
 }

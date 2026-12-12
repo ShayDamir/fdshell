@@ -47,6 +47,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sys::poll::{POLLIN, PollFd, poll};
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/init/prompt-decorator.fdshell");
@@ -105,43 +106,6 @@ fn control(rows: &[(&str, Option<&str>)]) -> Vec<(String, Option<String>)> {
         }
     }
     out
-}
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop — pids are recycled, so a
-/// dir that outlives its process is a later run's inherited dir (LESSONS: "pid +
-/// counter is collision-free only if the dir dies with its process"). Allocation is
-/// exclusive, and teardown never panics.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    for _ in 0..64 {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "fdshell-prompt-deco-{tag}-{}-{c}",
-            std::process::id()
-        ));
-        match std::fs::create_dir(&dir) {
-            Ok(()) => return Scratch(dir),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => panic!("scratch {}: {e}", dir.display()),
-        }
-    }
-    panic!("no scratch dir for {tag}");
 }
 
 /// A tool from the **inherited** `PATH`: the harness's own pty tool, since rows name
@@ -287,7 +251,7 @@ struct Row {
 }
 
 fn layout(tag: &str, marker: &str, root_is_prompt: bool) -> Row {
-    let scratch = scratch(tag);
+    let scratch = scratch(&format!("prompt-deco-{tag}"));
     let search = scratch.to_path_buf();
     let prompt = if root_is_prompt {
         scratch.to_path_buf()

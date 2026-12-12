@@ -9,6 +9,7 @@
 
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const HELPER: &str = env!("EXEC_OK_PATH");
@@ -24,43 +25,11 @@ fn test_path() -> String {
     format!("{path_dir}:{ambient}")
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop: pids are recycled,
-/// so a dir that outlives its process is a later run's inherited dir with that
-/// run's files in it (LESSONS, task #255; sweep task #342). Removal is
-/// `.ok()`-tolerant, so teardown never panics.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-cd-expand-{tag}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// The scratch CWD of the task's measurement table: dirs `sub`, `2`, `a b` and
 /// a directory literally named `-`, files `aa` and `ab`, so every expansion and
 /// glob row has a real filesystem to resolve against.
 fn workdir(tag: &str) -> Scratch {
-    let dir = scratch(tag);
+    let dir = scratch(&format!("cd-expand-{tag}"));
     for name in ["sub", "2", "a b", "-"] {
         std::fs::create_dir(dir.join(name)).unwrap();
     }
@@ -121,7 +90,7 @@ fn run_env(cwd: &std::path::Path, env: &[(&str, &str)], script: &str) -> (String
 #[test]
 fn cd_operand_expands() {
     let work = workdir("expand");
-    let home = scratch("expand-home");
+    let home = scratch("cd-expand-expand-home");
     for script in [
         "V=sub; cd $V; builtin pwd",
         "cd \"$(echo sub)\"; builtin pwd",
@@ -151,7 +120,7 @@ fn cd_operand_expands() {
 #[test]
 fn cd_zero_fields_and_tilde_are_home() {
     let work = workdir("home");
-    let home = scratch("home-home");
+    let home = scratch("cd-expand-home-home");
     for script in [
         "cd ~; builtin pwd",
         "set --; cd \"$@\"; builtin pwd",
@@ -195,8 +164,8 @@ fn cd_zero_fields_and_tilde_are_home() {
 #[test]
 fn cd_home_is_the_shell_variable() {
     let work = workdir("homevar");
-    let s1 = scratch("homevar-s1");
-    let s2 = scratch("homevar-s2");
+    let s1 = scratch("cd-expand-homevar-s1");
+    let s2 = scratch("cd-expand-homevar-s2");
     let inherited = s1.display().to_string();
     let assigned = s2.display().to_string();
     let env: [(&str, &str); 1] = [("HOME", &inherited)];
@@ -295,7 +264,7 @@ fn cd_home_is_the_shell_variable() {
 #[test]
 fn cd_glob_rows() {
     let work = workdir("glob");
-    let home = scratch("glob-home");
+    let home = scratch("cd-expand-glob-home");
     let (out, err, code) = run_in(&work, &home, "cd s*; builtin pwd");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out.trim(), format!("{}/sub", work.display()));
@@ -340,7 +309,7 @@ fn cd_glob_rows() {
 #[test]
 fn cd_fields_are_the_target_rule() {
     let work = workdir("fields");
-    let home = scratch("fields-home");
+    let home = scratch("cd-expand-fields-home");
     let (out, err, code) = run_in(&work, &home, "cd \"a b\"; builtin pwd");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out.trim(), format!("{}/a b", work.display()));
@@ -378,7 +347,7 @@ fn cd_fields_are_the_target_rule() {
 #[test]
 fn cd_dash_fires_on_the_expanded_field() {
     let work = workdir("dash");
-    let home = scratch("dash-home");
+    let home = scratch("cd-expand-dash-home");
     let w = work.display().to_string();
     for script in [
         "cd sub; cd -; builtin pwd",
@@ -414,7 +383,7 @@ fn cd_dash_fires_on_the_expanded_field() {
 #[test]
 fn cd_dash_prints_the_new_directory() {
     let work = workdir("dashprint");
-    let home = scratch("dashprint-home");
+    let home = scratch("cd-expand-dashprint-home");
     let w = work.display().to_string();
 
     let (out, err, code) = run_in(&work, &home, "cd sub; cd -");
@@ -454,7 +423,7 @@ fn cd_dash_prints_the_new_directory() {
 #[test]
 fn cd_dash_print_goes_where_the_redirect_goes() {
     let work = workdir("dashredirect");
-    let home = scratch("dashredirect-home");
+    let home = scratch("cd-expand-dashredirect-home");
     let w = work.display().to_string();
     let (out, err, code) = run_in(&work, &home, "cd sub; cd - > f; builtin pwd");
     assert_eq!(code, 0, "stderr={err:?}");
@@ -474,7 +443,7 @@ fn cd_dash_print_goes_where_the_redirect_goes() {
 /// this test pins: the two shells print the same bytes wherever they can both move.
 #[test]
 fn cd_dash_prints_the_physical_path() {
-    let work = scratch("dashlink");
+    let work = scratch("cd-expand-dashlink");
     std::fs::create_dir_all(work.join("d/d2")).unwrap();
     std::os::unix::fs::symlink("d", work.join("link")).unwrap();
     let w = work.display().to_string();
@@ -507,7 +476,7 @@ fn cd_dash_prints_the_physical_path() {
 #[test]
 fn cd_dash_prints_only_after_a_successful_move() {
     let work = workdir("dashnone");
-    let home = scratch("dashnone-home");
+    let home = scratch("cd-expand-dashnone-home");
     let (out, err, code) = run_in(&work, &home, "cd -");
     assert_eq!(code, 1, "bash's rc is 1 too: stderr={err:?}");
     assert!(out.is_empty(), "bash's stdout is empty too: {out:?}");
@@ -522,7 +491,7 @@ fn cd_dash_prints_only_after_a_successful_move() {
 #[test]
 fn cd_dash_write_failure_is_reported() {
     let work = workdir("dashfull");
-    let home = scratch("dashfull-home");
+    let home = scratch("cd-expand-dashfull-home");
     let (out, err, code) = run_in(&work, &home, "cd sub; cd - >/dev/full; builtin echo after");
     assert_eq!(
         code, 1,
@@ -543,7 +512,7 @@ fn cd_dash_write_failure_is_reported() {
 #[test]
 fn cd_fd_variable_is_the_raw_word() {
     let work = workdir("fdvar");
-    let home = scratch("fdvar-home");
+    let home = scratch("cd-expand-fdvar-home");
     for (script, dir) in [
         ("cd %d; builtin pwd", "raw"),
         ("cd \"%d\"; builtin pwd", "quoted"),
@@ -577,7 +546,7 @@ fn cd_fd_variable_is_the_raw_word() {
 #[test]
 fn cd_nounset_aborts_the_run() {
     let work = workdir("nounset");
-    let home = scratch("nounset-home");
+    let home = scratch("cd-expand-nounset-home");
     let (out, err, code) = run_in(&work, &home, "set -u; cd $zz; builtin echo after");
     assert_eq!(code, 1);
     assert!(err.contains("unbound"), "stderr={err:?}");
@@ -590,7 +559,7 @@ fn cd_nounset_aborts_the_run() {
 #[test]
 fn cd_null_operand_is_the_open_failure() {
     let work = workdir("null");
-    let home = scratch("null-home");
+    let home = scratch("cd-expand-null-home");
     let (out, err, code) = run_in(&work, &home, "cd \"\"; builtin echo after");
     assert_eq!(code, 1, "stderr={err:?}");
     assert!(out.is_empty(), "the run aborts, so nothing prints: {out:?}");
@@ -609,7 +578,7 @@ fn cd_null_operand_is_the_open_failure() {
 #[test]
 fn cd_is_outside_the_strict_ban() {
     let work = workdir("strict");
-    let home = scratch("strict-home");
+    let home = scratch("cd-expand-strict-home");
     let (out, err, code) = run_in(&work, &home, "shopt -s strict; d=sub; cd $d; builtin pwd");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out.trim(), format!("{}/sub", work.display()));
@@ -633,7 +602,7 @@ fn cd_is_outside_the_strict_ban() {
 #[test]
 fn cd_literal_rows_stay_green() {
     let work = workdir("green");
-    let home = scratch("green-home");
+    let home = scratch("cd-expand-green-home");
     let (out, err, code) = run_in(&work, &home, "cd sub; builtin pwd");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out.trim(), format!("{}/sub", work.display()));
@@ -665,7 +634,7 @@ fn cd_literal_rows_stay_green() {
 #[test]
 fn cd_last_arg_is_the_expanded_field() {
     let work = workdir("lastarg");
-    let home = scratch("lastarg-home");
+    let home = scratch("cd-expand-lastarg-home");
     std::fs::create_dir(work.join("$V")).unwrap();
     for (script, want) in [
         ("V=sub; cd $V; builtin echo \"$_\"", "sub"),
@@ -692,7 +661,7 @@ fn cd_last_arg_is_the_expanded_field() {
 #[test]
 fn cd_parses_the_accepted_option_words() {
     let work = workdir("options");
-    let home = scratch("options-home");
+    let home = scratch("cd-expand-options-home");
     // `cd --` is the bare `cd`, `cd -- sub` leaves `sub` as the operand, and the
     // option word may arrive from an expansion — quoting is no gate.
     for (script, want) in [
@@ -741,7 +710,7 @@ fn cd_parses_the_accepted_option_words() {
 #[test]
 fn cd_operand_folds_escape_pairs() {
     let work = workdir("escape");
-    let home = scratch("escape-home");
+    let home = scratch("cd-expand-escape-home");
     let (out, err, code) = run_in(&work, &home, "cd su\\b; builtin pwd");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out.trim(), format!("{}/sub", work.display()));

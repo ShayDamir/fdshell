@@ -3,26 +3,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 use std::str;
-use std::sync::atomic::{AtomicU64, Ordering};
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + tag + counter), removed on drop — the
-/// `tests/verity.rs` shape. pid + counter is unique among *live* processes only,
-/// so the dir must die with its process: pids are recycled, and a dir that
-/// outlives its process is a later run's inherited dir, with the earlier run's
-/// files in it (LESSONS, task #255). Removal is `.ok()`-tolerant: teardown
-/// never panics, and it runs on the panicking test's unwind, which is exactly
-/// the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
 
 /// Run a script with the child's cwd set to `cwd` so relative patterns hit
 /// the scratch dir (the test harness itself runs from the repo root).
@@ -47,19 +30,17 @@ fn run(cwd: &str, script: &str) -> (String, String, i32) {
 /// (`let (dir, _scratch) = …`), because a bare `let _ = …` drops at once and
 /// deletes the dir mid-test.
 fn scratch(tag: &str) -> (String, Scratch) {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-glob-{tag}-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
+    let guard = testutil::scratch(&format!("glob-{tag}"));
     for name in ["a1", "a2", "b1", "x", ".hidden", "file"] {
-        std::fs::write(dir.join(name), name.as_bytes()).unwrap();
+        std::fs::write(guard.join(name), name.as_bytes()).unwrap();
     }
-    let sub = dir.join("sub");
+    let sub = guard.join("sub");
     std::fs::create_dir_all(&sub).unwrap();
     for name in ["alpha", "beta", "gamma"] {
         std::fs::write(sub.join(name), name.as_bytes()).unwrap();
     }
-    let path = dir.to_str().unwrap().to_string();
-    (path, Scratch(dir))
+    let path = guard.to_str().unwrap().to_string();
+    (path, guard)
 }
 
 #[test]
@@ -137,12 +118,9 @@ fn escaped_star_is_not_a_pattern() {
     // POSIX #4.1: the escape pair `\*` is the literal `*` and the backslash is
     // removed, so `a\*` is a literal word (the escaped star is mask-protected):
     // it prints `a*` and never globs the `a*` file in the scratch dir.
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-glob-esc-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    let _guard = Scratch(dir.clone());
-    std::fs::write(dir.join("a*"), b"star").unwrap();
-    let (out, _err, code) = run(dir.to_str().unwrap(), "echo a\\*");
+    let guard = testutil::scratch("glob-esc");
+    std::fs::write(guard.join("a*"), b"star").unwrap();
+    let (out, _err, code) = run(guard.to_str().unwrap(), "echo a\\*");
     assert_eq!(code, 0);
     assert_eq!(out, "a*\n");
 }
@@ -271,14 +249,11 @@ fn unclosed_bracket_is_literal() {
 fn star_lists_directory_larger_than_one_getdents_buffer() {
     // 200 entries ≈ 6.4 KiB of records, so the glob walk needs more than one
     // 4 KiB getdents64 pass.
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-glob-big-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    let _guard = Scratch(dir.clone());
+    let guard = testutil::scratch("glob-big");
     for i in 0..200 {
-        std::fs::write(dir.join(format!("f{i:03}")), b"x").unwrap();
+        std::fs::write(guard.join(format!("f{i:03}")), b"x").unwrap();
     }
-    let (out, _err, code) = run(dir.to_str().unwrap(), "echo *");
+    let (out, _err, code) = run(guard.to_str().unwrap(), "echo *");
     assert_eq!(code, 0);
     let names: Vec<String> = (0..200).map(|i| format!("f{i:03}")).collect();
     assert_eq!(out, format!("{}\n", names.join(" ")));
@@ -351,18 +326,11 @@ fn class_as_last_member_does_not_leak_past_the_bracket() {
     // A class that is the bracket's last member must not let the member
     // scan claim the closing `]` (and trailing pattern bytes) as members:
     // `echo [[:digit:]]xy` lists only `5xy` (bash parity).
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-glob-classleak-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let _guard = Scratch(dir.clone());
+    let guard = testutil::scratch("glob-classleak");
     for name in ["]xy", "xxy", "5xy"] {
-        std::fs::write(dir.join(name), b"").unwrap();
+        std::fs::write(guard.join(name), b"").unwrap();
     }
-    let (out, _err, code) = run(dir.to_str().unwrap(), "echo [[:digit:]]xy");
+    let (out, _err, code) = run(guard.to_str().unwrap(), "echo [[:digit:]]xy");
     assert_eq!(code, 0);
     assert_eq!(out, "5xy\n");
 }

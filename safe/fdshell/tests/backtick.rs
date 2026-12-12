@@ -2,6 +2,7 @@
 
 use std::process::Command;
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -139,31 +140,10 @@ fn backtick_unbounded_output_is_capped() {
     );
 }
 
-/// A per-test scratch dir (pid + counter), removed on drop — the house pattern
-/// (LESSONS, task #255): pids are recycled, so the dir must die with its
-/// process, and removal is `.ok()`-tolerant so teardown never panics.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 /// A scratch dir for the target pins, with the child's cwd inside it.
 fn scratch() -> (String, Scratch) {
-    static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-backtick-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    (dir.to_str().unwrap().to_string(), Scratch(dir))
+    let guard = testutil::scratch("backtick");
+    (guard.to_str().unwrap().to_string(), guard)
 }
 
 /// Run with the cwd inside `dir`, so a relative target lands in the scratch.

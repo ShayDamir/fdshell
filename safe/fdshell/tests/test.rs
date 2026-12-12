@@ -3,6 +3,7 @@
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::process::Command;
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -78,42 +79,9 @@ fn set_dashdash_clears_positional() {
     assert_eq!(out, "z");
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). The pid-named temp files live inside this dir now. Removal is
-/// `.ok()`-tolerant: teardown never panics, and it runs on a failing test's
-/// unwind, which is exactly the test that used to leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A pid + counter scratch dir `fdshell-test-<tag>-<pid>-<counter>`, removed
-/// when the test's guard drops.
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-test-{tag}-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 #[test]
 fn exec_redirect_only_applies_to_shell() {
-    let dir = scratch("exec_redirect");
+    let dir = scratch("test-exec_redirect");
     let path = dir.join("out");
     let script = format!("exec 1>{}; printf hi", path.display());
     let (out, _err, code) = run(&script);
@@ -210,7 +178,7 @@ fn param_expansion_question_colon_fails_command() {
 
 #[test]
 fn exec_with_command_and_redirect_still_execs() {
-    let dir = scratch("exec_cmd_redirect");
+    let dir = scratch("test-exec_cmd_redirect");
     let path = dir.join("out");
     let script = format!("exec printf abc 1>{}", path.display());
     let (out, _err, code) = run(&script);
@@ -228,7 +196,7 @@ fn exec_with_command_no_redirect_becomes() {
 
 #[test]
 fn exec_stdin_redirect_feeds_read() {
-    let dir = scratch("exec_stdin_in");
+    let dir = scratch("test-exec_stdin_in");
     let in_path = dir.join("in");
     std::fs::write(&in_path, "abc\n").unwrap();
     let script = format!("exec <{}; read v; printf \"$v\"", in_path.display());
@@ -317,7 +285,7 @@ fn dollar_paren_keyword_in_block_body_does_not_break_parse() {
 
 #[test]
 fn fdsize_operators_on_fd_var_and_path() {
-    let dir = scratch("fdsize");
+    let dir = scratch("test-fdsize");
     let path = dir.join("f");
     std::fs::write(&path, b"12345").unwrap(); // 5 bytes
     let p = path.display().to_string();
@@ -528,7 +496,7 @@ fn touch_both(path: &std::path::Path, atime: (u64, u32), mtime: (u64, u32)) {
 /// against the shell's own `utimensat` builtin, like the `-O %f`/`-G %f` rows).
 #[test]
 fn modified_since_read_primary_matches_bash() {
-    let dir = scratch("nprimary");
+    let dir = scratch("test-nprimary");
     let (newer, older, equal, ns_new, ns_old, missing) = (
         dir.join("newer"),
         dir.join("older"),
@@ -613,7 +581,7 @@ fn modified_since_read_primary_matches_bash() {
 /// 2026-11-20), so each row is a measurement, not a guess.
 #[test]
 fn test_newer_older_uses_nanoseconds_and_posix_existence() {
-    let dir = scratch("mtime_order");
+    let dir = scratch("test-mtime_order");
     let (a, b, c, d, missing) = (
         dir.join("a"),
         dir.join("b"),
@@ -695,7 +663,7 @@ fn effective_ids() -> (u32, u32) {
 /// machine real and effective ids are equal, so that half is not separable here.
 #[test]
 fn owner_group_and_setuid_primaries_match_bash() {
-    let dir = scratch("owner_primaries");
+    let dir = scratch("test-owner_primaries");
     let (mine, suid, sgid, missing, dev) = (
         dir.join("mine"),
         dir.join("suid"),

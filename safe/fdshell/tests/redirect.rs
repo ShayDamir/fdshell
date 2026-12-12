@@ -1,10 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::process::Command;
 use std::str;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -22,50 +21,17 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
-static COUNTER: AtomicUsize = AtomicUsize::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). The pid-named temp files live inside this dir now. Removal is
-/// `.ok()`-tolerant: teardown never panics, and it runs on a failing test's
-/// unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl AsRef<std::path::Path> for Scratch {
-    fn as_ref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
 /// A pid + counter scratch dir `fdshell-redirect-<tag>-<pid>-<counter>`;
 /// returns the path of a `.txt` file in it plus the guard — bind both.
 fn temp_path(tag: &str) -> (String, Scratch) {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-redirect-{tag}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    let scratch = Scratch(dir.clone());
+    let guard = scratch(&format!("redirect-{tag}"));
     (
-        dir.join(format!("{tag}.txt")).to_str().unwrap().to_string(),
-        scratch,
+        guard
+            .join(format!("{tag}.txt"))
+            .to_str()
+            .unwrap()
+            .to_string(),
+        guard,
     )
 }
 
@@ -126,7 +92,7 @@ fn space_separated_append_redirect() {
 
 #[test]
 fn space_separated_redirect_quoted_path() {
-    let dir = scratch("quoted");
+    let dir = scratch("redirect-quoted");
     let path = dir.join("f.txt");
     let quoted = path.to_str().unwrap();
     let (out, err, code) = run(&format!("echo hi > \"{quoted}\"; cat \"{quoted}\""));
@@ -649,7 +615,7 @@ fn clobber_reaches_the_fd_prefix_fd_path_and_fd_var_forms() {
 // A quoted clobber target is one path, mask-protected, exactly as `> "path"`.
 #[test]
 fn clobber_quoted_path_is_one_target() {
-    let dir = scratch("clobber_quoted");
+    let dir = scratch("redirect-clobber_quoted");
     let path = dir.join("f.txt");
     let quoted = path.to_str().unwrap();
     std::fs::write(&path, b"old\n").unwrap();
@@ -701,7 +667,7 @@ fn space_separated_combined_append() {
 
 #[test]
 fn space_separated_combined_redirect_quoted_operand() {
-    let dir = scratch("combined_quoted");
+    let dir = scratch("redirect-combined_quoted");
     let path = dir.join("f.txt");
     let quoted = path.to_str().unwrap();
     let _ = std::fs::remove_file(&path);
@@ -1582,14 +1548,14 @@ fn dev_fd_target_names_an_fd_an_earlier_def_opens() {
     // `echo e 3>&1 2> /dev/fd/3`: bash applies `3>&1` first, so the magic open
     // finds fd 3 and fd 2 lands on a fresh description of the pipe — the `e`
     // reaches stdout, rc 0.
-    let dir = scratch("magic_fd_by_earlier_dup");
+    let dir = scratch("redirect-magic_fd_by_earlier_dup");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run_fd3_closed(&format!("cd {dir}; echo e 3>&1 2> /dev/fd/3"));
     assert_eq!((out.as_str(), code), ("e\n", 0), "stderr={err:?}");
     assert!(err.is_empty(), "stderr={err:?}");
     // `echo e 3> z 2> /dev/fd/3`: fd 2 = `z` — a fresh description of it — so
     // the echo's bytes go to stdout and `z` stays empty.
-    let dir = scratch("magic_fd_by_earlier_open");
+    let dir = scratch("redirect-magic_fd_by_earlier_open");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run_fd3_closed(&format!("cd {dir}; echo e 3> z 2> /dev/fd/3"));
     assert_eq!((out.as_str(), code), ("e\n", 0), "stderr={err:?}");
@@ -1602,7 +1568,7 @@ fn dev_fd_target_names_an_fd_an_earlier_def_opens() {
     // `f(){ echo hi; echo e >&2; }; f 3>&1 > z 2> /dev/fd/3`: fd 3 is the pipe,
     // fd 1 is `z`, fd 2 is a fresh description of the pipe — bash's split, and
     // fdshell's, byte for byte.
-    let dir = scratch("magic_fd_by_earlier_fn");
+    let dir = scratch("redirect-magic_fd_by_earlier_fn");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run_fd3_closed(&format!(
         "cd {dir}; f(){{ echo hi; echo e >&2; }}; f 3>&1 > z 2> /dev/fd/3"
@@ -1622,7 +1588,7 @@ fn dev_fd_target_names_an_fd_a_here_string_def_opened() {
     // fd-3 table entry, so the magic open succeeds in both shells — bash prints
     // `hi` then `rc=0`, and the write through fd 2 is invisible (nothing is
     // written to stderr); the row is parity, stderr empty in both shells.
-    let dir = scratch("magic_fd_by_here_def");
+    let dir = scratch("redirect-magic_fd_by_here_def");
     let dir = dir.to_str().unwrap();
     let (out, err, code) =
         run_fd3_closed(&format!("cd {dir}; echo hi 3<<<x 2> /dev/fd/3; echo rc=$?"));
@@ -1651,7 +1617,7 @@ fn dev_fd_target_names_an_fd_a_here_string_def_opened() {
 /// `set_c_on_an_expanded_magic_target_loses_the_refusal_to_the_pipe`.
 #[test]
 fn a_failing_magic_open_no_longer_stops_a_later_target() {
-    let dir = scratch("magic_fail_order");
+    let dir = scratch("redirect-magic_fail_order");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run_fd3_closed(&format!(
         "cd {dir}; echo e > z 2> /dev/fd/3 > w; echo rc=$?"
@@ -1668,7 +1634,7 @@ fn a_failing_magic_open_no_longer_stops_a_later_target() {
         b"",
         "the pass opened `w` before the resolver ran the magic def's failed open"
     );
-    let dir = scratch("magic_fail_close");
+    let dir = scratch("redirect-magic_fail_close");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run_fd3_closed(&format!(
         "cd {dir}; echo e 1>&- 2> /dev/fd/1 > w; echo rc=$?"
@@ -1680,7 +1646,7 @@ fn a_failing_magic_open_no_longer_stops_a_later_target() {
         b"",
         "bash creates nothing here; fdshell's pass had opened `w` before the walk failed"
     );
-    let dir = scratch("magic_fail_noclobber");
+    let dir = scratch("redirect-magic_fail_noclobber");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run_fd3_closed(&format!(
         "cd {dir}; set -C; echo e 3> z 2> /dev/fd/3; echo rc=$?"
@@ -1698,26 +1664,9 @@ fn a_failing_magic_open_no_longer_stops_a_later_target() {
     );
 }
 
-// --- the bare-operand guard is mask-gated (task #323) -----------------------
-//
-// The operand of a bare `>`/`>>`/`<`/`<>`/`>|`/`&>`/`&>>` is an operator only
-// when the leading `<`/`>`/`&`/`%` byte is **unquoted**: POSIX #4.1 removes
-// quotes after tokenization, so bash opens the file `&f` for `> "&f"` while
-// `> &f` is a syntax error (bash rc 2, fdshell rc 1). Every expectation is
-// `bash -c` (5.3.9) and this tree's build, measured 2026-10-18 in a scratch
-// dir (literal `&`-leading names; pid + counter per test — LESSONS "tests in
-// one binary share the process").
-fn scratch(tag: &str) -> Scratch {
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("fdshell-redirect-{tag}-{}-{n}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 #[test]
 fn bare_write_redirect_quoted_operator_operand_is_a_file() {
-    let dir = scratch("qwrite");
+    let dir = scratch("redirect-qwrite");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run(&format!("cd {dir}; echo hi > \"&f\"; cat \"&f\""));
     let body = std::fs::read_to_string(std::path::Path::new(dir).join("&f")).unwrap();
@@ -1727,7 +1676,7 @@ fn bare_write_redirect_quoted_operator_operand_is_a_file() {
 
 #[test]
 fn bare_read_redirect_quoted_operator_operand_is_a_file() {
-    let dir = scratch("qread");
+    let dir = scratch("redirect-qread");
     let dir = dir.to_str().unwrap();
     std::fs::write(std::path::Path::new(dir).join("&f"), b"data\n").unwrap();
     let (out, err, code) = run(&format!("cd {dir}; cat < \"&f\""));
@@ -1736,7 +1685,7 @@ fn bare_read_redirect_quoted_operator_operand_is_a_file() {
 
 #[test]
 fn bare_append_redirect_quoted_operator_operand_appends() {
-    let dir = scratch("qappend");
+    let dir = scratch("redirect-qappend");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run(&format!(
         "cd {dir}; echo a >> \"&f\"; echo b >> \"&f\"; cat \"&f\""
@@ -1746,7 +1695,7 @@ fn bare_append_redirect_quoted_operator_operand_appends() {
 
 #[test]
 fn numbered_readwrite_clobber_quoted_operator_operands_are_files() {
-    let dir = scratch("qforms");
+    let dir = scratch("redirect-qforms");
     let dir = dir.to_str().unwrap();
     // `3>` and `<>` redirect fd 3 / fd 0 — stdout keeps `hi`, and the operand
     // keeps its content (`<>` opens read-write, writing nothing); `>|` and `>`
@@ -1770,7 +1719,7 @@ fn numbered_readwrite_clobber_quoted_operator_operands_are_files() {
 
 #[test]
 fn combined_redirect_quoted_operator_operand_is_a_file() {
-    let dir = scratch("qcombined");
+    let dir = scratch("redirect-qcombined");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run(&format!("cd {dir}; echo hi &> \"&f\"; cat \"&f\""));
     assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err:?}");
@@ -1784,7 +1733,7 @@ fn combined_redirect_quoted_operator_operand_is_a_file() {
 fn partially_quoted_operator_operand_is_a_file() {
     // `"&"f`: the quoted leading byte is what the mask gate reads; the word
     // is `&f` and bash creates the file `&f` (rc 0).
-    let dir = scratch("qpartial");
+    let dir = scratch("redirect-qpartial");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run(&format!("cd {dir}; echo hi > \"&\"f; cat \"&f\""));
     assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err:?}");
@@ -1792,7 +1741,7 @@ fn partially_quoted_operator_operand_is_a_file() {
 
 #[test]
 fn multi_redirect_quoted_operator_operands_match_bash() {
-    let dir = scratch("qmulti");
+    let dir = scratch("redirect-qmulti");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run(&format!(
         "cd {dir}; echo seed > \"&f\"; cat > \"&f\" < \"&f\""
@@ -1832,7 +1781,7 @@ fn unquoted_operator_operands_stay_syntax_errors() {
         "cat <<< %v",
         "cat > \"\"",
     ] {
-        let dir = scratch("unquoted");
+        let dir = scratch("redirect-unquoted");
         let dir = dir.to_str().unwrap();
         let (out, err, code) = run(&format!("cd {dir}; {script}"));
         let files: Vec<_> = std::fs::read_dir(dir).unwrap().collect();
@@ -1866,7 +1815,7 @@ fn unquoted_operator_operands_stay_syntax_errors() {
 /// region has no mask bit, which is why that arm cannot read the mask).
 #[test]
 fn a_quoted_separator_operand_is_the_file_name() {
-    let dir = scratch("qsep_operand");
+    let dir = scratch("redirect-qsep_operand");
     let dir = dir.to_str().unwrap();
     for (script, want_file, body, stdout) in [
         ("echo x > \";\"", ";", "x\n", ""),
@@ -1959,7 +1908,7 @@ fn assert_word_opens_no_file(dir: &str, script: &str, want_out: &str) {
 
 #[test]
 fn fully_quoted_combined_word_is_an_argument() {
-    let dir = scratch("fq_combined");
+    let dir = scratch("redirect-fq_combined");
     let dir = dir.to_str().unwrap();
     for (word, want) in [
         ("'&>q.txt'", "&>q.txt\n"),
@@ -1974,7 +1923,7 @@ fn fully_quoted_combined_word_is_an_argument() {
 fn fully_quoted_bare_combined_operator_is_an_argument() {
     // The bare arms take the next token as their operand: both words stay
     // arguments, and bash opens nothing.
-    let dir = scratch("fq_bare");
+    let dir = scratch("redirect-fq_bare");
     let dir = dir.to_str().unwrap();
     for (script, want) in [
         ("echo hi '&>' f", "hi &> f\n"),
@@ -1991,7 +1940,7 @@ fn fully_quoted_pidvar_word_is_an_argument() {
     // literal word and prints `tail\nhi\n`, the gated tree keeps the literal
     // and prints it first. Probing the pid variable asserts nothing —
     // measured, it reads empty for a `&>&p` job too.
-    let dir = scratch("fq_pidvar");
+    let dir = scratch("redirect-fq_pidvar");
     let dir = dir.to_str().unwrap();
     for (word, want) in [
         ("'&>&p'", "hi &>&p\ntail\n"),
@@ -2009,7 +1958,7 @@ fn fully_quoted_bare_combined_operator_with_a_heredoc_is_an_argument() {
     // took the next word (`b`) — or the `<<EOF` itself, the second row's
     // `invalid redirect` parse error (rc 1) — as its operand. After the gate
     // the two layers count the same words and the line runs, as bash does.
-    let dir = scratch("fq_heredoc");
+    let dir = scratch("redirect-fq_heredoc");
     let dir = dir.to_str().unwrap();
     for (script, want) in [
         ("echo a '&>' b <<EOF\nbody\nEOF", "a &> b\n"),
@@ -2029,7 +1978,7 @@ fn quoted_combined_operator_bytes_are_an_argument() {
     // unquoted `>` and writes `y` = `x &`; fdshell never splits a word at an
     // operator byte, so the whole word prints (`POSIX_COMPATIBILITY.md`
     // "Operators are recognized at word starts", the word-split family).
-    let dir = scratch("partial_operator_word");
+    let dir = scratch("redirect-partial_operator_word");
     let dir = dir.to_str().unwrap();
     assert_word_opens_no_file(dir, "echo '&>'f", "&>f\n");
     assert_word_opens_no_file(dir, "echo x \"&\">y", "x &>y\n");
@@ -2104,7 +2053,7 @@ fn an_io_number_glued_to_the_combined_operator_stays_one_word() {
     // word and files `a 3`; `3&">f"` backgrounds at the `&` and runs `>f`, so
     // bash answers rc 127 `>f: command not found`). `echo a 3"&>f"` — the one
     // row whose operator bytes are all quoted — is plain **bash parity**.
-    let qdir = scratch("ionumber_quote");
+    let qdir = scratch("redirect-ionumber_quote");
     let qdir = qdir.to_str().unwrap();
     for script in [
         "echo a \"3\"&>f",
@@ -2163,7 +2112,7 @@ fn an_io_number_glued_to_the_combined_operator_stays_one_word() {
 fn quoted_operator_byte_is_an_argument() {
     // R1, first operator byte quoted: bash prints the literal and opens
     // nothing; the gate makes fdshell do exactly that (bash parity).
-    let dir = scratch("q_op_first");
+    let dir = scratch("redirect-q_op_first");
     let dir = dir.to_str().unwrap();
     for (script, want) in [
         ("echo y 2'>'g2", "y 2>g2\n"),
@@ -2185,7 +2134,7 @@ fn quoted_operator_byte_is_an_argument() {
 fn quoted_clobber_byte_is_an_argument() {
     // The `>|` twin of the same rule, with and without `noclobber`: bash
     // prints `a 1>|f` and opens nothing in both.
-    let dir = scratch("q_clobber");
+    let dir = scratch("redirect-q_clobber");
     let dir = dir.to_str().unwrap();
     assert_word_opens_no_file(dir, "echo a 1\">|\"f", "a 1>|f\n");
     assert_word_opens_no_file(dir, "set -o noclobber; echo a 1\">|\"f", "a 1>|f\n");
@@ -2196,7 +2145,7 @@ fn quoted_dup_byte_makes_the_operand_a_path() {
     // R1's continuation clause: the quoted `&` ends the operator, so the
     // operand is the *word* from that byte — bash opens the files `&1` and
     // `&f` (measured: `&1` empty from fd 2, `&f` = `a` from fd 1).
-    let dir = scratch("q_dup_path");
+    let dir = scratch("redirect-q_dup_path");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run(&format!("cd {dir}; echo a 2>\"&\"1"));
     assert_eq!((out.as_str(), code), ("a\n", 0), "stderr={err:?}");
@@ -2220,7 +2169,7 @@ fn quoted_read_operator_is_an_argument() {
     // the word as its *file argument* — the report names the argument, not a
     // redirect open. rc 1 → rc 0 flips (`echo a '<'f`) and the report-text
     // flip (`cat "<f_in"x`) are the intentional ones (bash parity).
-    let dir = scratch("q_read");
+    let dir = scratch("redirect-q_read");
     let dir = dir.to_str().unwrap();
     assert_word_opens_no_file(dir, "echo a '<'f", "a <f\n");
     let (out, err, code) = run(&format!("cd {dir}; cat \"<f_in\"x"));
@@ -2246,7 +2195,7 @@ fn quoted_io_number_takes_the_default_descriptor() {
     // moved). The surviving divergence is the *argument list*: bash splits
     // `'2'>g` into the argument `2` plus the operator, so bash's `g` =
     // `x 2` (POSIX_COMPATIBILITY "Operators are recognized at word starts").
-    let dir = scratch("q_fd");
+    let dir = scratch("redirect-q_fd");
     let dir = dir.to_str().unwrap();
     for (script, file, want) in [
         ("echo x '2'>g", "g", "x\n"),
@@ -2271,7 +2220,7 @@ fn quoted_io_number_keeps_the_clobber_parity() {
     // level too), the quoted digit is no io-number, so fd 1 — the descriptor
     // bash used — is clobbered. bash's `f` = `a 1` is the argument-list
     // divergence; fdshell's `f` = `a`.
-    let dir = scratch("q_clobber_parity");
+    let dir = scratch("redirect-q_clobber_parity");
     let dir = dir.to_str().unwrap();
     for script in ["echo a '1'>|f", "set -o noclobber; echo a '1'>|f"] {
         let (out, err, code) = run(&format!("cd {dir}; {script}"));
@@ -2290,7 +2239,7 @@ fn bare_quoted_operator_is_an_argument() {
     // `1'>'` is the bare-token shape of R1: rc 1 `invalid redirect syntax`
     // (the operator bailing on its missing operand) flips to rc 0 printing
     // `hi 1>`, the bash parity the task measured.
-    let dir = scratch("bare_quoted");
+    let dir = scratch("redirect-bare_quoted");
     let dir = dir.to_str().unwrap();
     assert_word_opens_no_file(dir, "echo hi 1'>'", "hi 1>\n");
 }
@@ -2304,7 +2253,7 @@ fn quoted_third_operator_byte_starts_no_background_job() {
     // splits the leading `&` into a control operator here (the word-split
     // family: rc 0/2 with syntax noise, `&p`/`|` files); fdshell's word rule
     // keeps the whole word an argument, measured 2026-10-20.
-    let dir = scratch("q_third");
+    let dir = scratch("redirect-q_third");
     let dir = dir.to_str().unwrap();
     for (script, want) in [
         ("echo &\">\">f; echo tail", "&>>f\ntail\n"),
@@ -2320,7 +2269,7 @@ fn quoted_third_operator_byte_starts_no_background_job() {
 fn quoted_dup_ampersand_after_a_multi_digit_fd_opens_the_path() {
     // `12> "&" x`: the quoted `&` ends the operator, fd 12 opens the file
     // `&x` (empty) — bash creates the same file (measured 2026-10-20).
-    let dir = scratch("q_multi_fd");
+    let dir = scratch("redirect-q_multi_fd");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run(&format!("cd {dir}; echo a 12>\"&\"x"));
     assert_eq!((out.as_str(), code), ("a\n", 0), "stderr={err:?}");
@@ -2339,7 +2288,7 @@ fn accepted_quoted_io_number_argument_list_divergences() {
     // fdshell's, and the files differ from bash's by exactly the digits.
     // Pinned deliberately (POSIX_COMPATIBILITY "Operators are recognized at
     // word starts" owns the family).
-    let dir = scratch("q_diverge");
+    let dir = scratch("redirect-q_diverge");
     let dir = dir.to_str().unwrap();
     // bash: `g1 = "x 1"`.
     let (out, err, code) = run(&format!("cd {dir}; echo x '1'>g1"));
@@ -2396,7 +2345,7 @@ fn accepted_quoted_io_number_argument_list_divergences() {
 
 /// A scratch dir seeded with `a1 a2 sub/`, the shape the glob rows need.
 fn seeded(tag: &str) -> Scratch {
-    let dir = scratch(tag);
+    let dir = scratch(&format!("redirect-{tag}"));
     for name in ["a1", "a2"] {
         std::fs::write(dir.join(name), b"").unwrap();
     }
@@ -3191,7 +3140,7 @@ fn a_redirect_only_statement_creates_its_file_and_exits_zero() {
     }
     // The async shape: the background job re-enters the interpreter, so the
     // same arm runs in the forked job and the file appears (bash rc 0).
-    let dir = scratch("redirect_only_async");
+    let dir = scratch("redirect-redirect_only_async");
     let dir = dir.to_str().unwrap();
     let (out, err, code) = run_cwd(dir, ">f &\nwait");
     assert_eq!((out.as_str(), code), ("", 0), "stderr={err:?}");
@@ -3460,7 +3409,7 @@ fn a_redirect_only_statement_with_an_unopenable_target_fails() {
         assert!(err.contains("ambiguous redirect"), "{script}: {err}");
         assert!(created(&files).is_empty(), "{script}: created {files:?}");
     }
-    let dir = scratch("redirect_only_read");
+    let dir = scratch("redirect-redirect_only_read");
     let dir = dir.to_str().unwrap();
     std::fs::write(std::path::Path::new(dir).join("pre"), b"x").unwrap();
     let (out, err, code) = run(&format!("cd {dir}; < pre; echo $?"));
@@ -3847,7 +3796,7 @@ fn body(dir: &str, name: &str) -> String {
 /// the spaced form #323 fixed, kept as the in-family regression row.
 #[test]
 fn attached_quoted_percent_target_creates_the_plain_file() {
-    let dir = scratch("att_pct_write");
+    let dir = scratch("redirect-att_pct_write");
     let dir = dir.to_str().unwrap();
     for script in [
         "echo x >\"%v\"",
@@ -3883,7 +3832,7 @@ fn attached_quoted_percent_target_creates_the_plain_file() {
 /// makes it a plain path word.
 #[test]
 fn quoted_clobber_target_carries_the_noclobber_rule() {
-    let dir = scratch("att_pct_clobber");
+    let dir = scratch("redirect-att_pct_clobber");
     let dir = dir.to_str().unwrap();
     clean(dir);
     let (out, err, code, files) =
@@ -3912,7 +3861,7 @@ fn quoted_clobber_target_carries_the_noclobber_rule() {
 /// and the spaced `&> "%v"` is the bare form #323 fixed, kept as a row.
 #[test]
 fn quoted_combined_target_takes_stdout_and_stderr() {
-    let dir = scratch("att_pct_bg");
+    let dir = scratch("redirect-att_pct_bg");
     let dir = dir.to_str().unwrap();
     clean(dir);
     let (out, err, code, files) = run_ls(dir, "f(){ echo o; echo e >&2; }; f &>\"%v\"");
@@ -3938,7 +3887,7 @@ fn quoted_combined_target_takes_stdout_and_stderr() {
 /// missing one is rc 1 (bash: `No such file or directory`).
 #[test]
 fn quoted_read_target_opens_the_plain_file() {
-    let dir = scratch("att_pct_read");
+    let dir = scratch("redirect-att_pct_read");
     let dir = dir.to_str().unwrap();
     clean(dir);
     std::fs::write(std::path::Path::new(dir).join("%v"), b"data\n").unwrap();
@@ -3960,7 +3909,7 @@ fn quoted_read_target_opens_the_plain_file() {
 /// lookup runs, `%v` is unbound, rc 1, no file is created.
 #[test]
 fn unquoted_percent_targets_stay_fd_variable_lookups() {
-    let dir = scratch("att_pct_var");
+    let dir = scratch("redirect-att_pct_var");
     let dir = dir.to_str().unwrap();
     for script in ["echo x >%v", "echo x >|%v", "cat &>%v", "cat <%v"] {
         clean(dir);
@@ -3991,7 +3940,7 @@ fn unquoted_percent_targets_stay_fd_variable_lookups() {
 /// `the_dup_word_files_only_without_an_io_number` (task #461).
 #[test]
 fn the_dup_percent_target_stays_mask_blind() {
-    let dir = scratch("att_pct_dup");
+    let dir = scratch("redirect-att_pct_dup");
     let dir = dir.to_str().unwrap();
     for script in ["echo a 2>&%v", "echo a 2>&\"%v\""] {
         clean(dir);
@@ -4022,7 +3971,7 @@ fn the_dup_percent_target_stays_mask_blind() {
 /// exactly as pinned (the digits, the close `-`, the `%` namespace).
 #[test]
 fn the_dup_word_files_only_without_an_io_number() {
-    let dir = scratch("dup_word");
+    let dir = scratch("redirect-dup_word");
     let dir = dir.to_str().unwrap();
     // bash creates the word and writes the body; fdshell now answers the same.
     // Quoting is not an escape, a digit run plus text is not a number, and the
@@ -4150,7 +4099,7 @@ fn the_dup_word_files_only_without_an_io_number() {
 /// bash, with no fd layer at all, creates the file `%v` (rc 0) — parity.
 #[test]
 fn a_bound_fd_variable_does_not_capture_a_quoted_target() {
-    let dir = scratch("att_pct_bound");
+    let dir = scratch("redirect-att_pct_bound");
     let dir = dir.to_str().unwrap();
     clean(dir);
     let (out, err, code, files) = run_ls(
@@ -4169,7 +4118,7 @@ fn a_bound_fd_variable_does_not_capture_a_quoted_target() {
 /// `> %`/`>%` (bash creates `%`; fdshell looks the empty name up, rc 1).
 #[test]
 fn the_empty_pair_and_the_bare_percent_stay_documented_divergences() {
-    let dir = scratch("att_pct_edges");
+    let dir = scratch("redirect-att_pct_edges");
     let dir = dir.to_str().unwrap();
     clean(dir);
     let (out, err, code, files) = run_ls(dir, "echo x > \"\"%v");

@@ -2,6 +2,7 @@
 
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -38,43 +39,17 @@ fn path_with(dir: &str) -> String {
     format!("{dir}:{}", std::env::var("PATH").unwrap_or_default())
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it
-/// runs on a failing test's unwind, which is exactly the test that used to
-/// leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
 /// Write an executable `#!/bin/sh` script named `name` in a fresh temp dir.
 fn make_external(tag: &str, name: &str, body: &str) -> (std::path::PathBuf, Scratch) {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("command_{tag}_{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    let exe = dir.join(name);
+    let guard = testutil::scratch(&format!("command-{tag}"));
+    let exe = guard.join(name);
     std::fs::write(&exe, body).unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    (exe, Scratch(dir))
+    (exe, guard)
 }
 
 #[test]

@@ -1,45 +1,16 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A scratch dir with two files, `a` and `b` (same size, different inodes);
-/// each test gets its own dir (pid + counter: tests in one binary share the
-/// pid); removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "fdshell-openat2-sameas-{}-{}",
-            std::process::id(),
-            c
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("a"), b"same").unwrap();
-        std::fs::write(dir.join("b"), b"same").unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("openat2-sameas");
+    std::fs::write(guard.join("a"), b"same").unwrap();
+    std::fs::write(guard.join("b"), b"same").unwrap();
+    guard
 }
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
@@ -62,7 +33,7 @@ fn stderr(out: &Output) -> String {
 /// the same inode.
 #[test]
 fn same_as_match_commits_capture() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin openat2 --flags O_RDONLY a %>%ref; \
@@ -80,7 +51,7 @@ fn same_as_match_commits_capture() {
 /// stderr carries the mismatch message.
 #[test]
 fn same_as_mismatch_fails() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin openat2 --flags O_RDONLY a %>%ref; \
@@ -102,7 +73,7 @@ fn same_as_mismatch_fails() {
 /// propagates, same as any failing delegated builtin (e.g. openat2 ENOENT).
 #[test]
 fn same_as_mismatch_with_capture_never_commits() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin openat2 --flags O_RDONLY a %>%ref; \

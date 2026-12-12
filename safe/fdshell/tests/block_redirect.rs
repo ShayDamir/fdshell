@@ -12,44 +12,12 @@
 //! the `&>` family; its matrix is
 //! `the_combined_redirect_family_on_a_closer`.
 
-use std::ops::Deref;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("fdshell-blockred-{}-{}", std::process::id(), c));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
 
 /// Run `script` with the scratch dir as its cwd, stdout and stderr **separate**:
 /// the family is about which fd the block's output reaches.
@@ -95,7 +63,7 @@ fn every_keyword_block_takes_its_trailing_redirect() {
         ("case x in x) echo C;; esac > f", "C\n"),
         ("case x in y) echo N;; *) echo D;; esac > f", "D\n"),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -141,7 +109,7 @@ fn a_glued_closer_takes_its_redirection() {
         // The spaced-quoted control: the same block, the same file.
         ("while :; do echo a; break; done > \"f\"", "a\n"),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -160,7 +128,7 @@ fn a_glued_closer_takes_its_redirection() {
     // (POSIX_COMPATIBILITY "Operators are recognized at word starts"); the
     // simple-command level is pinned in `tests/redirect.rs`
     // [`an_ampersand_operand_follows_the_loops_own_vocabulary`].
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let script = "while :; do echo a; break; done >& \"f\"";
     let o = run(&dir, script);
     assert_eq!(
@@ -176,7 +144,7 @@ fn a_glued_closer_takes_its_redirection() {
     // The **io-number** spelling glued to the closer: `done2>"f"` is not a closer
     // word — the digits belong to it — so bash stops at rc 2 and fdshell at its
     // rc-1 missing closer (the rc-1-vs-2 family), and the block never runs.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let script = "while :; do echo a; break; done2>\"f\"";
     let o = run(&dir, script);
     assert_eq!(
@@ -198,7 +166,7 @@ fn a_glued_closer_takes_its_redirection() {
     // pre-existing gap, not the block tail's: `echo a>f>g` files nothing on
     // master either, while bash gives `f` empty and `g` the output. fdshell
     // files the block's output in a literal `f>g`, and the block does run.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done>f>g");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(
@@ -207,12 +175,12 @@ fn a_glued_closer_takes_its_redirection() {
         "the whole glued word became the target (`echo a>f>g` behaves the same)"
     );
     assert!(file(&dir, "f").is_none() && file(&dir, "g").is_none());
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     std::fs::write(dir.join("in"), b"IN\n").unwrap();
     let o = run(&dir, "while :; do cat; break; done<in");
     assert_eq!((out(&o), rc(&o)), ("IN\n", Some(0)), "stderr={}", err(&o));
 
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done>f; echo tail");
     assert_eq!((out(&o), rc(&o)), ("tail\n", Some(0)), "stderr={}", err(&o));
     assert_eq!(
@@ -234,7 +202,7 @@ fn a_glued_opener_with_a_quoted_operand_keeps_its_measured_answer() {
         ("if>\"x\"; then echo i; fi", "i\n", "x"),
         ("while>\"x\"; do echo w; break; done", "w\n", "x"),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -256,7 +224,7 @@ fn a_glued_opener_with_a_quoted_operand_keeps_its_measured_answer() {
         ("case>\"x\" in x) echo C;; esac", "", Some(0)),
         ("for((\"x\") :; do :; done", "", Some(1)),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -284,7 +252,7 @@ fn a_quoted_keyword_word_in_a_block_stays_data() {
         ("if :; then \"fi x\"; echo t; fi", "t\n"),
         ("if :; then \"fi>y\"; echo t; fi", "t\n"),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -305,7 +273,7 @@ fn a_quoted_keyword_word_in_a_block_stays_data() {
         ),
         ("while :; do echo \"echo x\"; break; done", "echo x\n"),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -318,7 +286,7 @@ fn a_quoted_keyword_word_in_a_block_stays_data() {
     // A quoted keyword glued to an operand at the **top level** is a command word
     // there too: bash refuses the line outright (rc 2), fdshell runs the three words,
     // the last one fails, and it ends at rc 1 (the rc-1-vs-2 family). Nothing is filed.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let script = "\"if>x\"; then echo i; fi";
     let o = run(&dir, script);
     assert_eq!(
@@ -333,7 +301,7 @@ fn a_quoted_keyword_word_in_a_block_stays_data() {
 /// `>>` appends to a target the block did not create, in the same statement.
 #[test]
 fn append_after_a_closer_appends_to_the_block_target() {
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "echo pre > f; while :; do echo a; break; done >> f");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(file(&dir, "f"), Some(b"pre\na\n".to_vec()));
@@ -343,7 +311,7 @@ fn append_after_a_closer_appends_to_the_block_target() {
 /// opens and truncates its target (bash: `f` empty, `g` = `a`).
 #[test]
 fn the_last_redirect_to_a_fd_wins_and_the_others_are_truncated() {
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done > f > g");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(file(&dir, "f"), Some(b"".to_vec()));
@@ -354,7 +322,7 @@ fn the_last_redirect_to_a_fd_wins_and_the_others_are_truncated() {
 /// operator says, and the shell's own fds are back afterwards.
 #[test]
 fn io_number_dup_close_and_read_targets() {
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     // `3> f`: fd 3 goes to the file, stdout keeps the block's output.
     let o = run(&dir, "while :; do echo a; break; done 3> f; echo tail");
     assert_eq!(
@@ -366,14 +334,14 @@ fn io_number_dup_close_and_read_targets() {
     assert_eq!(file(&dir, "f"), Some(b"".to_vec()));
 
     // `>&2`: the block's output goes to stderr, stdout stays empty.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done >&2");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(err(&o), "a\n");
 
     // `>&-`: stdout is closed for the block, so its write fails (bash's own
     // message, same words, no `bash: line 1:` prefix to imitate).
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done >&-");
     assert_eq!((rc(&o), out(&o)), (Some(0), ""), "stderr={}", err(&o));
     assert!(
@@ -383,7 +351,7 @@ fn io_number_dup_close_and_read_targets() {
     );
 
     // `< in`: the block's stdin is the file, and the two redirections combine.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(
         &dir,
         "echo seed > in; while :; do cat; break; done < in > f",
@@ -392,24 +360,24 @@ fn io_number_dup_close_and_read_targets() {
     assert_eq!(file(&dir, "f"), Some(b"seed\n".to_vec()));
 
     // `>&2 3> f`, `> f 2> g`: the fds split as written.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done >&2 3> f");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(err(&o), "a\n");
     assert_eq!(file(&dir, "f"), Some(b"".to_vec()));
 
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done > f 2> g");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(file(&dir, "f"), Some(b"a\n".to_vec()));
     assert_eq!(file(&dir, "g"), Some(b"".to_vec()));
 
     // `>|` is the clobber form, `<&0 > f` a dup followed by a write.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done >| f");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(file(&dir, "f"), Some(b"a\n".to_vec()));
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done <&0 > f");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(file(&dir, "f"), Some(b"a\n".to_vec()));
@@ -419,12 +387,12 @@ fn io_number_dup_close_and_read_targets() {
 /// shell's own stdout, and a `/dev/fd/N` target keeps the output on stdout.
 #[test]
 fn the_shell_fds_are_back_after_the_block() {
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done > f; echo tail");
     assert_eq!((out(&o), rc(&o)), ("tail\n", Some(0)), "stderr={}", err(&o));
     assert_eq!(file(&dir, "f"), Some(b"a\n".to_vec()));
 
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "for x in a; do echo A; done > /dev/fd/2");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(err(&o), "A\n");
@@ -434,7 +402,7 @@ fn the_shell_fds_are_back_after_the_block() {
 /// empty (bash's answer).
 #[test]
 fn an_empty_word_list_creates_the_target_empty() {
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "for x in; do echo A; done > f");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(file(&dir, "f"), Some(b"".to_vec()));
@@ -465,7 +433,7 @@ fn a_failing_open_precedes_the_blocks_own_word_expansion() {
             "while",
         ),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             rc(&o),
@@ -498,7 +466,7 @@ fn a_body_heredoc_and_a_trailing_redirect_fill_the_target() {
         ("case x in x) cat <<T;; esac > f\nbodyT\nT", "bodyT\n"),
         ("if true; then cat <<T; fi > f\nbodyT\nT", "bodyT\n"),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -526,7 +494,7 @@ fn midrun_pipeline_and_stage_shapes_take_the_redirect() {
         ("echo a | while :; do echo b; break; done > f", "b\n"),
         ("echo a | if :; then echo b; fi > f", "b\n"),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -536,7 +504,7 @@ fn midrun_pipeline_and_stage_shapes_take_the_redirect() {
         );
         assert_eq!(file(&dir, "f"), Some(want.as_bytes().to_vec()), "{script}");
     }
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "time while :; do echo a; break; done > f");
     assert_eq!(rc(&o), Some(0), "stderr={}", err(&o));
     assert_eq!(
@@ -551,7 +519,7 @@ fn midrun_pipeline_and_stage_shapes_take_the_redirect() {
 /// stdout intact.
 #[test]
 fn the_restore_undoes_an_exec_in_the_body() {
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do exec > z; break; done > f; echo tail");
     assert_eq!((out(&o), rc(&o)), ("tail\n", Some(0)), "stderr={}", err(&o));
     assert_eq!(file(&dir, "f"), Some(b"".to_vec()));
@@ -572,7 +540,7 @@ fn the_restore_undoes_an_exec_in_the_body() {
 /// now rejects, so that row reaches bash's side (rc 1 where bash says rc 2).
 #[test]
 fn closer_shaped_words_stay_word_data() {
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo done; break; done>f");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(
@@ -581,7 +549,7 @@ fn closer_shaped_words_stay_word_data() {
         "the body's `done` is data, the glued `done>` is the closer"
     );
 
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "case x in done) echo P;; esac>f");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(
@@ -594,7 +562,7 @@ fn closer_shaped_words_stay_word_data() {
     // the keyword word (task #396): the list is `done` and `>f`, the loop runs
     // both words, and the closer's redirect files both prints (bash stops at
     // rc 2 and opens nothing).
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "for x in done>f; do echo A; done>f2");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert!(
@@ -628,7 +596,7 @@ fn closer_shaped_words_stay_word_data() {
             Some(b"A\n".to_vec()),
         ),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -642,7 +610,7 @@ fn closer_shaped_words_stay_word_data() {
     // The `|` breaks the word, so `done|cat` is three words and the middle one is
     // the standalone pipeline operator: the ONE predicate's row, rejected by the
     // word-list rule (task #524) — bash's rc 2 side, at fdshell's house rc 1.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "for x in done|cat; do echo A; break; done");
     assert_eq!((out(&o), rc(&o)), ("", Some(1)), "stderr={}", err(&o));
     assert!(err(&o).contains("expected 'do'"), "{}", err(&o));
@@ -653,7 +621,7 @@ fn closer_shaped_words_stay_word_data() {
     // `done > done` the arm pattern loses its `)` and the block is rejected
     // loudly, not mis-run. `master` rejects the same line (`expected 'done'`),
     // so this is the boundary of the rule, not a regression.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "wait\nreadable %rd) echo hi ;;\ndone > done");
     assert_eq!(rc(&o), Some(1), "stdout={:?} stderr={:?}", out(&o), err(&o));
     assert!(
@@ -665,7 +633,7 @@ fn closer_shaped_words_stay_word_data() {
 
     // Beside it: a tail whose operand is not closer-shaped parses, the scope
     // opens (the target is created), and only the unset `%rd` fd fails the round.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "wait\nreadable %rd) echo hi ;;\ndone > out");
     assert_eq!(rc(&o), Some(1), "stdout={:?} stderr={:?}", out(&o), err(&o));
     assert!(
@@ -697,7 +665,7 @@ fn the_pinned_divergences_behind_a_closer() {
     // #405: the word behind the closer is the report, and nothing of the block
     // runs (bash stops on the whole line, so a statement that already ran is the
     // only output the house convention allows).
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done x");
     assert_eq!((out(&o), rc(&o)), ("", Some(1)), "stderr={}", err(&o));
     assert!(
@@ -707,7 +675,7 @@ fn the_pinned_divergences_behind_a_closer() {
     );
     assert!(!dir.join("x").exists(), "#405: the word is not a target");
 
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "if true; then echo t; fi x#y && echo y");
     assert_eq!((out(&o), rc(&o)), ("", Some(1)), "stderr={}", err(&o));
     assert!(
@@ -718,7 +686,7 @@ fn the_pinned_divergences_behind_a_closer() {
 
     // The same rule on the closer of a block that is itself a body statement —
     // the inner builder answers it. Bash: rc 2, nothing runs.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(
         &dir,
         "while :; do if :; then :; fi x; break; done; echo end",
@@ -732,7 +700,7 @@ fn the_pinned_divergences_behind_a_closer() {
     // A body that never runs never reports (the shared lazy-parse rule), so the
     // identical shape with `while false` stays bash's one divergence: fdshell runs
     // `echo end` at rc 0, bash prints nothing at rc 2.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while false; do if :; then :; fi x; done; echo end");
     assert_eq!(
         (out(&o), rc(&o)),
@@ -744,7 +712,7 @@ fn the_pinned_divergences_behind_a_closer() {
     // **#408** landed: bash feeds the here-doc body to the block, and so does
     // fdshell now — both rows are parity (the whole matrix is in
     // `a_here_doc_or_here_string_on_a_closer_feeds_the_block`).
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do cat; break; done <<T\nbodyT\nT");
     assert_eq!(
         (out(&o), rc(&o)),
@@ -752,7 +720,7 @@ fn the_pinned_divergences_behind_a_closer() {
         "stderr={}",
         err(&o)
     );
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done <<< hi");
     assert_eq!((out(&o), rc(&o)), ("a\n", Some(0)), "stderr={}", err(&o));
 
@@ -761,13 +729,13 @@ fn the_pinned_divergences_behind_a_closer() {
     // the dropped tail (stdout `a`, no `f`). Nothing is printed here because the
     // block has no statement behind it — bash prints nothing either. The matrix
     // with both streams is `the_combined_redirect_family_on_a_closer`.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done &> f");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(file(&dir, "f"), Some(b"a\n".to_vec()));
 
     // The house convention: rc 1 for a parse error, where bash prints rc 2.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done >");
     assert_eq!((out(&o), rc(&o)), ("", Some(1)), "stderr={}", err(&o));
     assert!(
@@ -786,7 +754,7 @@ fn the_pinned_divergences_behind_a_closer() {
 /// row is plain parity since task **#613**.
 #[test]
 fn a_body_that_closes_a_never_opened_fd_is_silent() {
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; exec 6>&-; break; done > f");
     assert_eq!((out(&o), rc(&o)), ("", Some(0)), "stderr={}", err(&o));
     assert_eq!(err(&o), "", "bash says nothing");
@@ -800,7 +768,7 @@ fn a_body_that_closes_a_never_opened_fd_is_silent() {
 /// the group twin below behaves identically.
 #[test]
 fn a_tail_that_closes_a_never_opened_fd_is_silent() {
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do echo a; break; done > f 6>&-; echo tail");
     assert_eq!(
         (out(&o), rc(&o)),
@@ -815,7 +783,7 @@ fn a_tail_that_closes_a_never_opened_fd_is_silent() {
         "the block's output reaches the target"
     );
 
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "{ echo g; } > f 6>&-; echo tail");
     assert_eq!(
         (out(&o), rc(&o), err(&o), file(&dir, "f")),
@@ -879,7 +847,7 @@ fn a_here_doc_or_here_string_on_a_closer_feeds_the_block() {
         // an unrun body never reads the stream (bash prints nothing).
         ("until :; do cat; break; done <<T\nbody\nT", ""),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -895,7 +863,7 @@ fn a_here_doc_or_here_string_on_a_closer_feeds_the_block() {
         ("while :; do cat; break; done <<T > f\nbody\nT", "body\n"),
         ("while :; do cat; break; done > f <<T\nbody\nT", "body\n"),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o), file(&dir, "f")),
@@ -907,7 +875,7 @@ fn a_here_doc_or_here_string_on_a_closer_feeds_the_block() {
 
     // The scope is undone at the block's end: the body first, then the shell's
     // own stdout answers the statement written behind the closer's separator.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do cat; break; done <<T; echo tail\nbody\nT");
     assert_eq!(
         (out(&o), rc(&o)),
@@ -917,7 +885,7 @@ fn a_here_doc_or_here_string_on_a_closer_feeds_the_block() {
     );
 
     // A pipeline stage: the block's stdin is the body and the stage sees it.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do cat; break; done <<T | cat\nbody\nT");
     assert_eq!((out(&o), rc(&o)), ("body\n", Some(0)), "stderr={}", err(&o));
 
@@ -925,7 +893,7 @@ fn a_here_doc_or_here_string_on_a_closer_feeds_the_block() {
     // additionally warns (its delimiter search sees `T)` as the last line and the
     // stream ends), fdshell parses per statement and stays silent — the warning-
     // count divergence of task #364's rule, pinned at the other granularity there.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(
         &dir,
         "echo \"$(while :; do cat; break; done <<T\nbody\nT)\"",
@@ -935,7 +903,7 @@ fn a_here_doc_or_here_string_on_a_closer_feeds_the_block() {
     // The body-position operator written **before** the closer's one on the same
     // physical line owns the first region of the line's stream, so the closer
     // claims the second in global per-line operator order (LESSONS).
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(
         &dir,
         "while :; do cat <<A; break; done <<T\nbodyA\nA\nbodyT\nT",
@@ -957,7 +925,7 @@ fn the_here_doc_tail_rows_that_keep_their_measured_values() {
     // #403's rule) — the claim that reaches the block's builder is empty, the
     // parse warns, and only the tail's own command prints. Predates task #408
     // (measured identically on `master` before the tail was taught to parse).
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(
         &dir,
         "while :; do cat; break; done <<T && echo tail\nbody\nT",
@@ -978,7 +946,7 @@ fn the_here_doc_tail_rows_that_keep_their_measured_values() {
     // no operator and nothing is claimed: the pinned house rule ("a `<<` glued
     // inside a word stays word data") through the keyword-glue exception. The body
     // lines stay commands, and they fail. Aligning it needs a byte-scan arm.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do cat; break; done<<T\nbody\nT");
     assert_eq!(
         (out(&o), rc(&o)),
@@ -991,7 +959,7 @@ fn the_here_doc_tail_rows_that_keep_their_measured_values() {
     // A multi-line block whose closer operator interleaves with a body-position
     // operator: the rc-1-vs-2 family (bash stops on the whole construct at rc 2,
     // the house convention reports at rc 1); the scan is not to be "fixed".
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(
         &dir,
         "while :; do cat <<A; break;\ndone <<T\nbodyA\nA\nbodyT\nT",
@@ -1007,7 +975,7 @@ fn the_here_doc_tail_rows_that_keep_their_measured_values() {
     // A **word** behind a heredoc on the closer is task #405's report. The
     // delimiter is found in the body lines below, so neither shell warns; the
     // difference is only the rc-1-vs-2 convention (the house parse-error rule).
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do cat; break; done <<T x\nbody\nT");
     assert_eq!(
         (out(&o), rc(&o)),
@@ -1023,7 +991,7 @@ fn the_here_doc_tail_rows_that_keep_their_measured_values() {
 
     // An operator whose delimiter line never arrived is accepted with the empty
     // claim it covers, at rc 0 — task #364's rule, pinned for this tail.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while :; do cat; break; done <<T");
     assert_eq!(
         (out(&o), rc(&o)),
@@ -1042,7 +1010,7 @@ fn the_here_doc_tail_rows_that_keep_their_measured_values() {
     // module judges its closer's tail exactly as it judges the others — the tail
     // is taken, the body lines are claimed (they never run as commands), and the
     // round fails on the unset `%rd` fd.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "wait\nreadable %rd) echo hi ;;\ndone <<T\nbody\nT");
     assert_eq!(rc(&o), Some(1), "stderr={}", err(&o));
     assert!(err(&o).contains("rd is not set"), "stderr={}", err(&o));
@@ -1056,7 +1024,7 @@ fn the_here_doc_tail_rows_that_keep_their_measured_values() {
     // `read`, and the loop's **status** is bash's now (task #164's rule: the body's
     // last command, `echo`, is the status — the failing `read` that ends the loop is
     // only the test); the here-doc itself is parity.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(&dir, "while read l; do echo \"[$l]\"; done <<T\nbody\nT");
     assert_eq!(out(&o), "[body]\n", "bash agrees: stderr={}", err(&o));
     assert_eq!(
@@ -1089,7 +1057,7 @@ fn the_combined_redirect_family_on_a_closer() {
         "if true; then echo a; echo e >&2; fi &> f; echo tail",
         "case x in x) echo a; echo e >&2;; esac &> f; echo tail",
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -1115,7 +1083,7 @@ fn the_combined_redirect_family_on_a_closer() {
             b"".to_vec(),
         ),
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),
@@ -1130,7 +1098,7 @@ fn the_combined_redirect_family_on_a_closer() {
     // `noclobber` on a fresh target: the family opens its operand **once** (bash's
     // `> f 2>&1` is one open too), so the exclusive create happens once and both
     // streams still land in `f`.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(
         &dir,
         "set -o noclobber; while :; do echo a; echo e >&2; break; done &> f; echo tail",
@@ -1149,7 +1117,7 @@ fn the_combined_redirect_family_on_a_closer() {
     // closer. The lookup runs, `%v` is unbound, the failing open converts to a
     // command failure (task #179) so `tail` prints at rc 0 like bash, and no
     // file is created.
-    let dir = Scratch::new();
+    let dir = scratch("blockred");
     let o = run(
         &dir,
         "while :; do echo a; echo e >&2; break; done &>%v; echo tail",
@@ -1178,7 +1146,7 @@ fn the_combined_redirect_family_on_a_closer() {
         "while :; do echo a; echo e >&2; break; done &>&job; echo tail",
         "while :; do echo a; echo e >&2; break; done &>|&job; echo tail",
     ] {
-        let dir = Scratch::new();
+        let dir = scratch("blockred");
         let o = run(&dir, script);
         assert_eq!(
             (out(&o), rc(&o)),

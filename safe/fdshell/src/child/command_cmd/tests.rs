@@ -12,6 +12,7 @@ use crate::child::Ctx;
 use crate::state::ShellState;
 
 use super::handle_command;
+use testutil::scratch;
 
 fn s(b: &[u8]) -> ShortCStr {
     ShortCStr::from_vec(b.to_vec()).unwrap()
@@ -69,7 +70,7 @@ fn the_no_option_form_runs_the_name_through_the_table() {
 /// which prints the word (bash prints `-v`, measured).
 #[test]
 fn an_option_in_any_later_position_is_a_name() {
-    let dir = scratch("laterpos");
+    let dir = scratch("command-cmd-laterpos");
     let path = dir.0.join("out");
     let cell = ForkCell::new(ShellState::new());
     let line = format!("command echo -v >{}", path.display());
@@ -101,7 +102,7 @@ fn the_grammar_reads_clusters_the_terminator_and_the_unknown_letter() {
 /// `-px` cluster — with no `line N:` field, and the script's status is bash's 2.
 #[test]
 fn the_invalid_option_pair_reaches_the_redirected_stderr() {
-    let dir = scratch("reject");
+    let dir = scratch("command-cmd-reject");
     let path = dir.0.join("err");
     let cell = ForkCell::new(ShellState::new());
     let line = format!("command -px echo 2>{}", path.display());
@@ -111,27 +112,4 @@ fn the_invalid_option_pair_reaches_the_redirected_stderr() {
         std::fs::read(path).unwrap(),
         b"command: -x: invalid option\ncommand: usage: command [-pVv] command [arg ...]\n"
     );
-}
-
-/// A scratch dir, removed on drop (the `ident/tests.rs` shape, so a
-/// concurrent suite run cannot collide).
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-command_cmd-{}-{}-{}",
-        tag,
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }

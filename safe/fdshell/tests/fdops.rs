@@ -1,35 +1,16 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-/// A scratch dir with `a.txt` ("hello") and a subdir `d`; removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("fdshell-fdops-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("d")).unwrap();
-        std::fs::write(dir.join("a.txt"), b"hello").unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("fdops");
+    std::fs::create_dir_all(guard.join("d")).unwrap();
+    std::fs::write(guard.join("a.txt"), b"hello").unwrap();
+    guard
 }
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
@@ -52,7 +33,7 @@ fn stderr(out: &Output) -> String {
 /// SET/CUR/END (default SET).
 #[test]
 fn lseek_prints_new_offsets() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let script = "builtin openat2 --flags O_RDWR a.txt %>%f; \
                   builtin lseek %f 2; builtin lseek %f 0 1; \
                   builtin lseek %f 0 2; builtin lseek %f -3 2";
@@ -64,7 +45,7 @@ fn lseek_prints_new_offsets() {
 /// `ftruncate %f LENGTH` shrinks and extends the file; `wc -c` observes it.
 #[test]
 fn ftruncate_resizes_to_length() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let script = "builtin openat2 --flags O_RDWR a.txt %>%f; \
                   builtin ftruncate %f 2; wc -c a.txt; \
                   builtin ftruncate %f 8; wc -c a.txt";
@@ -78,7 +59,7 @@ fn ftruncate_resizes_to_length() {
 /// `ftruncate %f` without a length truncates at the current offset.
 #[test]
 fn ftruncate_defaults_to_current_offset() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let script = "builtin openat2 --flags O_RDWR a.txt %>%f; \
                   builtin lseek %f 4; builtin ftruncate %f; wc -c a.txt";
     let out = run(&dir, script);
@@ -94,7 +75,7 @@ fn ftruncate_defaults_to_current_offset() {
 /// `fsync %f` succeeds on a real file.
 #[test]
 fn fsync_succeeds() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let script = "builtin openat2 --flags O_RDWR a.txt %>%f; builtin fsync %f; builtin echo rc=$?";
     let out = run(&dir, script);
     assert_eq!(stdout(&out), "rc=0\n", "stderr={}", stderr(&out));
@@ -103,7 +84,7 @@ fn fsync_succeeds() {
 /// An unset fd variable fails cleanly for all three builtins.
 #[test]
 fn unset_fd_var_errors() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for script in [
         "builtin lseek %nope 1",
         "builtin ftruncate %nope 3",
@@ -122,7 +103,7 @@ fn unset_fd_var_errors() {
 /// Bad or missing numeric arguments fail cleanly with a message.
 #[test]
 fn bad_arguments_error() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (op, what) in [
         ("builtin lseek %f", "offset"),
         ("builtin lseek %f 1 9", "whence"),
@@ -144,7 +125,7 @@ fn bad_arguments_error() {
 /// A syscall error surfaces as the errno exit code with no stderr.
 #[test]
 fn ftruncate_directory_is_einval() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let script = "builtin openat2 --flags O_RDONLY --resolve RESOLVE_BENEATH d %>%d; \
                   builtin ftruncate %d 0; builtin echo rc=$?";
     let out = run(&dir, script);

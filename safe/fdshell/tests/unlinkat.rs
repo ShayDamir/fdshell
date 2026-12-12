@@ -6,44 +6,18 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-/// A scratch dir with a file `f` and a `sub` dir holding `g`; removed on drop.
-struct Scratch(PathBuf);
-
-static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-impl Scratch {
-    fn new() -> Self {
-        // Tests in one binary run on parallel threads (same pid), so the
-        // dir must be unique per test, not per process.
-        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir =
-            std::env::temp_dir().join(format!("fdshell-unlinkat-e2e-{}-{}", std::process::id(), n));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("f"), b"file").unwrap();
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
-        std::fs::write(dir.join("sub").join("g"), b"subfile").unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("unlinkat-e2e");
+    std::fs::write(guard.join("f"), b"file").unwrap();
+    std::fs::create_dir_all(guard.join("sub")).unwrap();
+    std::fs::write(guard.join("sub").join("g"), b"subfile").unwrap();
+    guard
 }
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
@@ -65,7 +39,7 @@ fn stderr(out: &Output) -> String {
 /// `unlinkat f` removes the file from the CWD; `ls` no longer lists it.
 #[test]
 fn unlinks_file_in_cwd() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin unlinkat f; builtin ls .");
     assert!(out.status.success(), "stderr={}", stderr(&out));
     let listing = stdout(&out);
@@ -82,7 +56,7 @@ fn unlinks_file_in_cwd() {
 /// Unlinking the same path twice: the second is `ENOENT` (2).
 #[test]
 fn unlink_twice_is_enoent() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin unlinkat f; builtin unlinkat f; builtin echo rc=$?",
@@ -95,7 +69,7 @@ fn unlink_twice_is_enoent() {
 /// `unlinkat g` is `ENOENT` (2).
 #[test]
 fn dirfd_var_changes_base() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin openat2 --flags O_RDONLY sub %>%d; builtin unlinkat --dirfd %d g; \
@@ -111,7 +85,7 @@ fn dirfd_var_changes_base() {
 /// `--flags AT_REMOVEDIR` removes a directory.
 #[test]
 fn removedir_flag_removes_directory() {
-    let dir = Scratch::new();
+    let dir = scratch();
     // `sub` holds `g`; remove the entry first (AT_REMOVEDIR needs an empty dir),
     // then the directory itself.
     let out = run(
@@ -126,7 +100,7 @@ fn removedir_flag_removes_directory() {
 /// Unlinking a directory without `AT_REMOVEDIR` is `EISDIR` (21).
 #[test]
 fn directory_without_flag_is_eisdir() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin unlinkat sub; builtin echo rc=$?");
     assert!(stdout(&out).contains("rc=21"), "stdout={:?}", stdout(&out));
 }
@@ -134,7 +108,7 @@ fn directory_without_flag_is_eisdir() {
 /// A non-directory fd as `--dirfd` is `ENOTDIR` (20).
 #[test]
 fn nondirectory_dirfd_is_enotdir() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin openat2 --flags O_RDWR f %>%h; \
@@ -147,7 +121,7 @@ fn nondirectory_dirfd_is_enotdir() {
 /// re-`bind` succeeds (without the unlink the second bind is `EADDRINUSE` 98).
 #[test]
 fn socket_path_lifecycle() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin bind sock %>%s; builtin unlinkat sock; \
@@ -164,7 +138,7 @@ fn socket_path_lifecycle() {
 /// Parse errors are exit 1 with a report on stderr; no args is `Help` (exit 0).
 #[test]
 fn parse_errors() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin unlinkat --bad f");
     assert_eq!(out.status.code(), Some(1));
     assert!(!stderr(&out).is_empty(), "stderr should carry the report");
@@ -185,7 +159,7 @@ fn parse_errors() {
 /// `--help` exits 0.
 #[test]
 fn help_flag_exits_zero() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin unlinkat --help");
     assert_eq!(out.status.code(), Some(0));
 }

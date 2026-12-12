@@ -5,6 +5,7 @@ use std::str;
 use std::time::{Duration, Instant};
 use sys::Pid;
 use sys::signal::{SIGKILL, kill};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -178,47 +179,13 @@ fn continue_2_in_while_advances_outer_for() {
     assert_eq!(out, "i=3\n");
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). The pid-named temp files live inside this dir now. Removal is
-/// `.ok()`-tolerant: teardown never panics, and it runs on a failing test's
-/// unwind, which is exactly the test that used to leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A pid + counter scratch dir `fdshell-loops-<tag>-<pid>-<counter>`,
-/// removed when the test's guard drops.
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("fdshell-loops-{tag}-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// `source` is **not** a loop boundary — it shares the caller's loop depth, so
 /// `break 2` in a sourced file exits both loops (task #203 kept this: the
 /// function-call frame is the only boundary). Measured: only `end` printed, in
 /// bash too.
 #[test]
 fn source_break_2_exits_both_loops() {
-    let dir = scratch("source");
+    let dir = scratch("loops-source");
     let path = dir.join("src.sh");
     std::fs::write(&path, "break 2\n").unwrap();
     let script = format!(
@@ -730,7 +697,7 @@ fn for_list_backtick_output_elides_trailing_empty_field() {
 /// directory with `ab ac zz`: `[ab]`, `[ac]`, `[zz]`.
 #[test]
 fn for_list_backtick_fields_are_globbed() {
-    let dir = scratch("glob");
+    let dir = scratch("loops-glob");
     for name in ["ab", "ac", "zz"] {
         std::fs::write(dir.join(name), name.as_bytes()).unwrap();
     }
@@ -761,7 +728,7 @@ fn for_list_backtick_fields_are_globbed() {
 /// both forms print nothing with `nullglob`, and `[*]` with `set -f`.
 #[test]
 fn for_list_backtick_fields_respect_glob_options() {
-    let dir = scratch("globopt");
+    let dir = scratch("loops-globopt");
     for name in ["ab", "ac", "zz"] {
         std::fs::write(dir.join(name), name.as_bytes()).unwrap();
     }
@@ -1401,7 +1368,7 @@ fn ampersand_in_a_for_word_list_before_the_do_is_a_parse_error() {
 /// the file was written, because the list ran).
 #[test]
 fn a_for_word_list_with_an_ampersand_opens_no_redirection() {
-    let dir = scratch("amp-list");
+    let dir = scratch("loops-amp-list");
     let output = Command::new(BIN)
         .current_dir(&*dir)
         .args(["-c", "for i in 1 & ; do echo x; done >f"])
@@ -1722,7 +1689,7 @@ fn ampersand_pair_forms_in_a_loop_body_are_their_own_families() {
 /// too.
 #[test]
 fn ampersand_terminated_condition_records_a_job_per_iteration() {
-    let dir = scratch("cond-bg");
+    let dir = scratch("loops-cond-bg");
     let f = dir.join("n").to_str().unwrap().to_string();
     let script = format!(
         "i=0; while : & do i=$((i+1)); builtin echo $i >>{f}; [ $i -ge 3 ] && break; done\n\
@@ -2189,7 +2156,7 @@ fn c_style_for_heredoc_body_repeats_per_iteration() {
 /// (the word form behaves identically, so both `for` forms share the rule).
 #[test]
 fn c_style_for_in_a_group_with_a_redirect() {
-    let dir = scratch("cstyle-group");
+    let dir = scratch("loops-cstyle-group");
     let file = dir.join("out").to_str().unwrap().to_string();
     let (out, err, rc) = run(&format!(
         "{{ for ((i=0;i<2;i++)); do echo $i; done; }} > {file}; wc -l < {file}"
@@ -2681,7 +2648,7 @@ fn for_list_words_including_keyword_shaped_ones_are_plain_words() {
     // The block's redirect sits on the closing keyword, and the file carries the
     // list word the loop iterated (the `{ …; } > f` twin lives in
     // `tests/block_redirect.rs`).
-    let dir = scratch("forlist");
+    let dir = scratch("loops-forlist");
     let (out, err, rc) = run_bounded(&format!(
         "for i in done; do echo \"$i\"; done > {}/ff",
         dir.display()
@@ -3135,7 +3102,7 @@ fn a_nested_case_with_an_empty_clause_list_inside_a_for_block_runs_at_bash_parit
 /// **empty** list, zero iterations, not the positional default.
 #[test]
 fn the_default_for_list_is_quoted_dollar_at() {
-    let dir = scratch("default-list");
+    let dir = scratch("loops-default-list");
     std::fs::write(dir.join("x"), b"").unwrap();
     for (script, want) in [
         (

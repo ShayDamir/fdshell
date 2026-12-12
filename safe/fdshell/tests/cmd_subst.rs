@@ -331,45 +331,19 @@ fn unterminated_quoted_region_is_a_clean_error() {
 // ---- word 0: the command-name position (task #268) --------------------
 
 use std::os::unix::fs::PermissionsExt;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static WORD0_COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it
-/// runs on a failing test's unwind, which is exactly the test that used to
-/// leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
+use testutil::Scratch;
 
 /// Scratch dir for the word-0 glob pins: an executable `ea` that echoes its
 /// own argv, plus `eb`, `ed` (glob fillers) and `zz` (a plain argument).
 fn word0_scratch() -> (String, Scratch) {
-    let c = WORD0_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-word0-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    let ea = dir.join("ea");
+    let guard = testutil::scratch("word0");
+    let ea = guard.join("ea");
     std::fs::write(&ea, "#!/bin/sh\necho ran \"$@\"\n").unwrap();
     std::fs::set_permissions(&ea, std::fs::Permissions::from_mode(0o755)).unwrap();
     for name in ["eb", "ed", "zz"] {
-        std::fs::write(dir.join(name), name.as_bytes()).unwrap();
+        std::fs::write(guard.join(name), name.as_bytes()).unwrap();
     }
-    (dir.to_str().unwrap().to_string(), Scratch(dir))
+    (guard.to_str().unwrap().to_string(), guard)
 }
 
 /// Run with the child's cwd inside `dir`, so relative word-0 patterns resolve
@@ -389,19 +363,15 @@ fn run_in(dir: &str, script: &str) -> (String, String, i32) {
     )
 }
 
-static STRICT_COUNTER: AtomicU64 = AtomicU64::new(0);
-
 /// Scratch dir for the strict pins (task #373): the `arg_print` helper copied in
 /// as `fdprint`, so a `PATH` entry can name a real program and only strict's ban
 /// can decide the row.
 fn strict_scratch() -> (String, Scratch) {
-    let c = STRICT_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-strict-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    let dst = dir.join("fdprint");
+    let guard = testutil::scratch("strict");
+    let dst = guard.join("fdprint");
     std::fs::copy(ARG_PRINT, &dst).unwrap();
     std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(0o755)).unwrap();
-    (dir.to_str().unwrap().to_string(), Scratch(dir))
+    (guard.to_str().unwrap().to_string(), guard)
 }
 
 /// Run with `PATH` replaced by `path` (absolute, or relative to `dir`), so the

@@ -17,6 +17,7 @@ use std::os::unix::net::{SocketAddr, UnixStream};
 use std::process::{Child, Command, Stdio};
 use std::str;
 use std::sync::atomic::{AtomicU64, Ordering};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -157,45 +158,6 @@ fn band_ports() -> impl Iterator<Item = u16> {
     std::iter::from_fn(|| Some(inet_port()))
 }
 
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it
-/// runs on a failing test's unwind, which is exactly the test that used to
-/// leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl AsRef<std::path::Path> for Scratch {
-    fn as_ref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-fn tmpdir(tag: &str) -> Scratch {
-    let mut p = std::env::temp_dir();
-    p.push(format!(
-        "fdshell-sock-{tag}_{}_{}",
-        std::process::id(),
-        NEXT_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&p).unwrap();
-    Scratch(p)
-}
-
 /// Spawn a shell that serves on a unique abstract address until the test
 /// side connects; the script is the server.
 fn spawn_server(script: &str) -> Child {
@@ -212,7 +174,7 @@ fn spawn_server(script: &str) -> Child {
 /// exists (abstract namespace).
 #[test]
 fn bind_abstract_no_file_created() {
-    let dir = tmpdir("abstract");
+    let dir = scratch("sock-abstract");
     let n = uniq("abs");
     let (out, err, code) = run_in(&dir, &format!("builtin bind @{n} %>%s; builtin statx %s"));
     assert_eq!(code, 0, "stderr={err:?}");
@@ -233,7 +195,7 @@ fn bind_abstract_no_file_created() {
 /// EADDRINUSE until unlinked; after unlink, rebind succeeds.
 #[test]
 fn bind_path_creates_socket_file() {
-    let dir = tmpdir("path");
+    let dir = scratch("sock-path");
     let (out, err, code) = run_in(&dir, "builtin bind sock %>%s; builtin statx %s");
     assert_eq!(code, 0, "stderr={err:?}");
     assert!(out.contains("kind=sock"), "stdout={out:?}");
@@ -253,7 +215,7 @@ fn bind_path_creates_socket_file() {
 /// script's last status is EADDRINUSE (98).
 #[test]
 fn bind_path_duplicate_while_held_is_eaddrinuse() {
-    let dir = tmpdir("pathdup");
+    let dir = scratch("sock-pathdup");
     let (out, err, code) = run_in(&dir, "builtin bind sock %>%s1; builtin bind sock %>%s2");
     assert_eq!(code, 98, "stderr={err:?}");
     assert!(out.is_empty(), "stdout={out:?}");
@@ -890,7 +852,7 @@ fn connect_to_script_client_from_test_process() {
 /// bytes are exchanged both ways.
 #[test]
 fn connect_uds_path_to_external_listener() {
-    let dir = tmpdir("pathpeer");
+    let dir = scratch("sock-pathpeer");
     let path = dir.join("sock");
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
     let child = spawn_server(&format!(

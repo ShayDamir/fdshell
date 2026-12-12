@@ -2,48 +2,18 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-/// A scratch dir with files `f` and `t`, and a symlink `link` -> `t`; removed
-/// on drop.
-struct Scratch(PathBuf);
-
-static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-impl Scratch {
-    fn new() -> Self {
-        // Tests in one binary run on parallel threads (same pid), so the
-        // dir must be unique per test, not per process.
-        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir = std::env::temp_dir().join(format!(
-            "fdshell-utimensat-e2e-{}-{}",
-            std::process::id(),
-            n
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("f"), b"file").unwrap();
-        std::fs::write(dir.join("t"), b"target").unwrap();
-        std::os::unix::fs::symlink("t", dir.join("link")).unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("utimensat-e2e");
+    std::fs::write(guard.join("f"), b"file").unwrap();
+    std::fs::write(guard.join("t"), b"target").unwrap();
+    std::os::unix::fs::symlink("t", guard.join("link")).unwrap();
+    guard
 }
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
@@ -73,7 +43,7 @@ fn mtime_of(out: &Output) -> Option<i64> {
 /// `--mtime EPOCH` sets the mtime; `statx` reports it back.
 #[test]
 fn sets_mtime() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin utimensat --mtime 1234567890 f; builtin statx f",
@@ -85,7 +55,7 @@ fn sets_mtime() {
 /// No specs defaults both to `now`: the mtime lands near the current time.
 #[test]
 fn no_specs_defaults_to_now() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin utimensat f; builtin statx f");
     assert!(out.status.success(), "stderr={}", stderr(&out));
     let m = mtime_of(&out).unwrap();
@@ -102,7 +72,7 @@ fn no_specs_defaults_to_now() {
 /// `--flags AT_SYMLINK_NOFOLLOW` updates the link's own mtime, not the target's.
 #[test]
 fn nofollow_changes_link_not_target() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin utimensat --atime 2222222222 --mtime 2222222222 t; \
@@ -123,7 +93,7 @@ fn nofollow_changes_link_not_target() {
 /// Parse errors are exit 1 with a report on stderr; no args and `--help` exit 0.
 #[test]
 fn parse_errors() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin utimensat --bad f");
     assert_eq!(out.status.code(), Some(1));
     assert!(!stderr(&out).is_empty(), "stderr should carry the report");
@@ -144,7 +114,7 @@ fn parse_errors() {
 /// `--help` exits 0.
 #[test]
 fn help_flag_exits_zero() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin utimensat --help");
     assert_eq!(out.status.code(), Some(0));
 }

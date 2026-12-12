@@ -1,46 +1,19 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-/// A scratch dir with a 5-byte `f` file, a `sub` dir with `g`, and symlinks
-/// `link` -> `f` and `sub/slink` -> `g`; removed on drop.
-struct Scratch(PathBuf);
-
-static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-impl Scratch {
-    fn new() -> Self {
-        // Tests in one binary run on parallel threads (same pid), so the
-        // dir must be unique per test, not per process.
-        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let dir =
-            std::env::temp_dir().join(format!("fdshell-readlink-{}-{}", std::process::id(), n));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("f"), b"12345").unwrap();
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
-        std::fs::write(dir.join("sub").join("g"), b"67890").unwrap();
-        std::os::unix::fs::symlink("f", dir.join("link")).unwrap();
-        std::os::unix::fs::symlink("g", dir.join("sub").join("slink")).unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("readlink");
+    std::fs::write(guard.join("f"), b"12345").unwrap();
+    std::fs::create_dir_all(guard.join("sub")).unwrap();
+    std::fs::write(guard.join("sub").join("g"), b"67890").unwrap();
+    std::os::unix::fs::symlink("f", guard.join("link")).unwrap();
+    std::os::unix::fs::symlink("g", guard.join("sub").join("slink")).unwrap();
+    guard
 }
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
@@ -62,7 +35,7 @@ fn stderr(out: &Output) -> String {
 /// Path form prints the stored target, not the resolved file.
 #[test]
 fn path_form_prints_target() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin readlink link");
     assert!(out.status.success(), "stderr={}", stderr(&out));
     assert_eq!(stdout(&out), "f\n");
@@ -71,7 +44,7 @@ fn path_form_prints_target() {
 /// `--dir` resolves the link against the directory fd, not the CWD.
 #[test]
 fn dir_fd_changes_resolution_base() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let script = "builtin openat2 --flags O_RDONLY sub %>%d; \
                   builtin readlink slink --dir %d; builtin echo rc=$?";
     let out = run(&dir, script);
@@ -86,7 +59,7 @@ fn dir_fd_changes_resolution_base() {
 /// Fd form reads the link behind the handle: O_PATH keeps it on the link.
 #[test]
 fn fd_form_reads_the_handle() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let script = "builtin openat2 --flags \"O_PATH|O_NOFOLLOW\" link %>%h; \
                   builtin readlink %h; builtin echo rc=$?";
     let out = run(&dir, script);
@@ -98,7 +71,7 @@ fn fd_form_reads_the_handle() {
 /// ENOENT (2) — the kernel's own error for an empty path behind a non-link.
 #[test]
 fn non_link_errors() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin readlink f; builtin echo rc=$?");
     assert!(stdout(&out).contains("rc=22"), "stdout={:?}", stdout(&out));
     let script = "builtin openat2 --flags O_RDWR f %>%h; \
@@ -110,7 +83,7 @@ fn non_link_errors() {
 /// A missing path exits with ENOENT (2) and an unset fd var fails with rc 1.
 #[test]
 fn errors() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin readlink missing; builtin echo rc=$?");
     assert!(stdout(&out).contains("rc=2"), "stdout={:?}", stdout(&out));
     let out = run(&dir, "builtin readlink %nope");

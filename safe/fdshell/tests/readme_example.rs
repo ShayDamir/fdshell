@@ -2,48 +2,9 @@
 
 use std::process::Command;
 use std::str;
-use std::sync::atomic::{AtomicU64, Ordering};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-static NEXT_ID: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it
-/// runs on a failing test's unwind, which is exactly the test that used to
-/// leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl AsRef<std::path::Path> for Scratch {
-    fn as_ref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-fn tmpdir() -> Scratch {
-    let pid = std::process::id();
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let mut p = std::env::temp_dir();
-    p.push(format!("fdshell_test_{}_{}", pid, id));
-    std::fs::create_dir_all(&p).unwrap();
-    Scratch(p)
-}
 
 fn run_fdshell(input: &str, dir: &std::path::Path) -> std::process::Output {
     let mut child = Command::new(BIN)
@@ -86,7 +47,7 @@ fn assert_ok(output: &std::process::Output, msg: &str) {
 
 #[test]
 fn c_echo() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("echo hello", &dir);
     assert_ok(&output, "c_echo");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "hello");
@@ -94,7 +55,7 @@ fn c_echo() {
 
 #[test]
 fn c_echo_semicolon() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("echo a; echo b", &dir);
     assert_ok(&output, "c_echo_semicolon");
     assert_eq!(
@@ -108,7 +69,7 @@ fn c_echo_semicolon() {
 
 #[test]
 fn c_mkdirat_openat2() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let script = concat!(
         "builtin mkdirat --mode 0755 d %>%d; ",
         "builtin openat2 --dirfd %d --flags O_CREAT --flags O_EXCL --flags O_RDWR --mode 0644 f %>%f; ",
@@ -123,7 +84,7 @@ fn c_mkdirat_openat2() {
 
 #[test]
 fn c_pipeline() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("echo pipedata | cat", &dir);
     assert_ok(&output, "c_pipeline");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "pipedata");
@@ -131,7 +92,7 @@ fn c_pipeline() {
 
 #[test]
 fn c_nonzero_exit() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("nonexistent_xyzzy", &dir);
     assert!(
         !output.status.success(),
@@ -141,7 +102,7 @@ fn c_nonzero_exit() {
 
 #[test]
 fn c_and_operator_both_succeed() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("echo a && echo b", &dir);
     assert_ok(&output, "c_and_operator_both_succeed");
     let lines: Vec<&str> = str::from_utf8(&output.stdout).unwrap().lines().collect();
@@ -150,7 +111,7 @@ fn c_and_operator_both_succeed() {
 
 #[test]
 fn c_and_operator_short_circuit() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("nonexistent_xyz && echo should_not_run", &dir);
     assert!(!output.status.success(), "expected non-zero exit");
     let stdout = str::from_utf8(&output.stdout).unwrap();
@@ -159,7 +120,7 @@ fn c_and_operator_short_circuit() {
 
 #[test]
 fn c_false_and_true() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("false && true", &dir);
     assert!(!output.status.success(), "false should exit non-zero");
     let stdout = str::from_utf8(&output.stdout).unwrap();
@@ -168,7 +129,7 @@ fn c_false_and_true() {
 
 #[test]
 fn c_or_operator_short_circuit() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("true || echo should_not_run", &dir);
     assert_ok(&output, "c_or_operator_short_circuit");
     let stdout = str::from_utf8(&output.stdout).unwrap();
@@ -177,7 +138,7 @@ fn c_or_operator_short_circuit() {
 
 #[test]
 fn c_or_operator_runs_on_fail() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("false || echo ran", &dir);
     assert_ok(&output, "c_or_operator_runs_on_fail");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "ran");
@@ -185,7 +146,7 @@ fn c_or_operator_runs_on_fail() {
 
 #[test]
 fn c_or_and_chain() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("false || echo ran && echo also_ran", &dir);
     assert_ok(&output, "c_or_and_chain");
     let lines: Vec<&str> = str::from_utf8(&output.stdout).unwrap().lines().collect();
@@ -194,7 +155,7 @@ fn c_or_and_chain() {
 
 #[test]
 fn c_or_quoted() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("echo \"a || b\"", &dir);
     assert_ok(&output, "c_or_quoted");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "a || b");
@@ -202,7 +163,7 @@ fn c_or_quoted() {
 
 #[test]
 fn c_and_operator_quoted() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("echo \"a && b\"", &dir);
     assert_ok(&output, "c_and_operator_quoted");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "a && b");
@@ -210,7 +171,7 @@ fn c_and_operator_quoted() {
 
 #[test]
 fn c_and_operator_chained() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("echo a && echo b && echo c", &dir);
     assert_ok(&output, "c_and_operator_chained");
     let lines: Vec<&str> = str::from_utf8(&output.stdout).unwrap().lines().collect();
@@ -219,7 +180,7 @@ fn c_and_operator_chained() {
 
 #[test]
 fn c_and_operator_chain_short_circuit() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("echo a && nonexistent_xyz && echo c", &dir);
     assert!(!output.status.success(), "expected non-zero exit");
     let stdout = str::from_utf8(&output.stdout).unwrap();
@@ -230,7 +191,7 @@ fn c_and_operator_chain_short_circuit() {
 fn c_quoted_or_in_failed_and_branch() {
     // After a failing `&&` part the scan skips to the next `||`; a quoted
     // `||` inside that skipped branch must not desync the quote state.
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("false && \"a||b\" || echo WIN", &dir);
     assert_ok(&output, "c_quoted_or_in_failed_and_branch");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "WIN");
@@ -238,7 +199,7 @@ fn c_quoted_or_in_failed_and_branch() {
 
 #[test]
 fn c_empty_string() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("", &dir);
     assert_ok(&output, "c_empty_string");
     assert_eq!(str::from_utf8(&output.stdout).unwrap(), "");
@@ -246,7 +207,7 @@ fn c_empty_string() {
 
 #[test]
 fn become_builtin_echo() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("become builtin echo hello", &dir);
     assert_ok(&output, "become_builtin_echo");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "hello");
@@ -254,7 +215,7 @@ fn become_builtin_echo() {
 
 #[test]
 fn become_external_echo() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("become echo hello", &dir);
     assert_ok(&output, "become_external_echo");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "hello");
@@ -265,7 +226,7 @@ fn become_external_echo() {
 /// split with `exec_no_operands_is_a_no_op_at_status_zero` below is deliberate.
 #[test]
 fn become_no_args() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("become", &dir);
     assert!(!output.status.success(), "become with no args should fail");
 }
@@ -275,7 +236,7 @@ fn become_no_args() {
 /// **0**, nothing is reported, and the script continues.
 #[test]
 fn exec_no_operands_is_a_no_op_at_status_zero() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("exec; echo rc=$?", &dir);
     assert_ok(&output, "exec_no_operands_is_a_no_op_at_status_zero");
     assert_eq!(str::from_utf8(&output.stdout).unwrap(), "rc=0\n");
@@ -286,7 +247,7 @@ fn exec_no_operands_is_a_no_op_at_status_zero() {
 /// to 0 even behind a failing command (bash measured `rc=0`, rc 0).
 #[test]
 fn exec_no_operands_sets_the_status_to_zero_after_a_failure() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("false; exec; echo rc=$?", &dir);
     assert_ok(
         &output,
@@ -298,7 +259,7 @@ fn exec_no_operands_sets_the_status_to_zero_after_a_failure() {
 /// And the shell is not left: bash measured both lines and rc 0.
 #[test]
 fn exec_no_operands_lets_the_shell_continue() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("exec; echo rc=$?; echo more", &dir);
     assert_ok(&output, "exec_no_operands_lets_the_shell_continue");
     assert_eq!(
@@ -312,7 +273,7 @@ fn exec_no_operands_lets_the_shell_continue() {
 
 #[test]
 fn become_builtin_no_name() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("become builtin", &dir);
     assert!(
         !output.status.success(),
@@ -322,7 +283,7 @@ fn become_builtin_no_name() {
 
 #[test]
 fn become_redirect() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("become builtin echo hello >out.txt", &dir);
     assert_ok(&output, "become_redirect");
     let content = std::fs::read_to_string(dir.join("out.txt")).unwrap();
@@ -331,7 +292,7 @@ fn become_redirect() {
 
 #[test]
 fn become_prevents_continuation() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     // `become` replaces the shell; subsequent commands never run.
     let output = run_c("become builtin echo hello; echo world", &dir);
     assert_ok(&output, "become_prevents_continuation");
@@ -341,14 +302,14 @@ fn become_prevents_continuation() {
 
 #[test]
 fn builtin_pipe_create() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("builtin pipe %rd>%r %wr>%w", &dir);
     assert_ok(&output, "builtin_pipe_create");
 }
 
 #[test]
 fn builtin_pipe_write_read() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let cmd = concat!(
         "builtin pipe %rd>%r %wr>%w; ",
         "builtin echo hello >%w; ",
@@ -365,7 +326,7 @@ fn builtin_pipe_write_read() {
 
 #[test]
 fn builtin_pipe_write_read_cmd_subst() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let cmd = concat!(
         "builtin pipe %rd>%r %wr>%w; ",
         "builtin echo hello >%w; ",
@@ -384,21 +345,21 @@ fn builtin_pipe_write_read_cmd_subst() {
 
 #[test]
 fn builtin_pipe_nonblock() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("builtin pipe --flags O_NONBLOCK %rd>%r %wr>%w", &dir);
     assert_ok(&output, "builtin_pipe_nonblock");
 }
 
 #[test]
 fn builtin_resolve_success() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("builtin resolve echo %>%fd", &dir);
     assert_ok(&output, "builtin_resolve_success");
 }
 
 #[test]
 fn builtin_resolve_and_exec() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let cmd = concat!(
         "builtin resolve echo %>%fd; ",
         "builtin exec_fd %fd echo hello",
@@ -410,7 +371,7 @@ fn builtin_resolve_and_exec() {
 
 #[test]
 fn builtin_echo_simple() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("builtin echo hello", &dir);
     assert_ok(&output, "builtin_echo_simple");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "hello");
@@ -418,7 +379,7 @@ fn builtin_echo_simple() {
 
 #[test]
 fn builtin_echo_empty() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("builtin echo", &dir);
     assert_ok(&output, "builtin_echo_empty");
     assert_eq!(str::from_utf8(&output.stdout).unwrap(), "\n");
@@ -426,7 +387,7 @@ fn builtin_echo_empty() {
 
 #[test]
 fn builtin_echo_multiple() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("builtin echo hello world", &dir);
     assert_ok(&output, "builtin_echo_multiple");
     assert_eq!(
@@ -437,7 +398,7 @@ fn builtin_echo_multiple() {
 
 #[test]
 fn builtin_echo_redirect_file() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("builtin echo data >out.txt", &dir);
     assert_ok(&output, "builtin_echo_redirect_file");
     let content = std::fs::read_to_string(dir.join("out.txt")).unwrap();
@@ -446,7 +407,7 @@ fn builtin_echo_redirect_file() {
 
 #[test]
 fn builtin_echo_semicolon() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("builtin echo a; builtin echo b", &dir);
     assert_ok(&output, "builtin_echo_semicolon");
     let lines: Vec<&str> = str::from_utf8(&output.stdout).unwrap().lines().collect();
@@ -455,7 +416,7 @@ fn builtin_echo_semicolon() {
 
 #[test]
 fn builtin_nonexistent() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("builtin nonexistent", &dir);
     assert_eq!(
         output.status.code(),
@@ -466,7 +427,7 @@ fn builtin_nonexistent() {
 
 #[test]
 fn builtin_exec_at_script() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let cmd = concat!(
         "builtin mkdirat --mode 0755 foo %>%foo; ",
         "builtin openat2 --dirfd %foo --flags O_CREAT --flags O_RDWR --mode 0755 bar %>%bar; ",
@@ -485,7 +446,7 @@ fn builtin_exec_at_script() {
 
 #[test]
 fn readme_first_example() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
 
     let script = r#"
 builtin mkdirat --dirfd %CWD --mode 0755 foo %>%foo
@@ -512,7 +473,7 @@ echo "test" >%baz
 
 #[test]
 fn file_redirects_and_pipeline() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
 
     // Pipeline: builtin echo writes to pipe, cat reads from pipe to file.
     // Using `builtin` ensures the child exits normally (preserving coverage).
@@ -544,11 +505,11 @@ builtin echo "pipedata" | cat >result.txt
 
 #[test]
 fn nested_simple_echo() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let fdshell_dir = std::path::Path::new(BIN).parent().unwrap();
     let mut cmd = std::process::Command::new(BIN);
     cmd.args(["-c", "fdshell -c \"echo hello\""]);
-    cmd.current_dir(&dir);
+    cmd.current_dir(&dir.0);
     let path = std::env::var("PATH").unwrap_or_default();
     cmd.env("PATH", format!("{}:{}", fdshell_dir.display(), path));
     let output = cmd.output().unwrap();
@@ -558,7 +519,7 @@ fn nested_simple_echo() {
 
 #[test]
 fn nested_import_export_roundtrip() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
 
     let script = concat!(
         "builtin openat2 --flags O_CREAT --flags O_EXCL --flags O_RDWR --mode 0644 testfile %>%testfile; ",
@@ -570,7 +531,7 @@ fn nested_import_export_roundtrip() {
     let fdshell_dir = std::path::Path::new(BIN).parent().unwrap();
     let mut cmd = std::process::Command::new(BIN);
     cmd.args(["-c", script]);
-    cmd.current_dir(&dir);
+    cmd.current_dir(&dir.0);
     let path = std::env::var("PATH").unwrap_or_default();
     cmd.env("PATH", format!("{}:{}", fdshell_dir.display(), path));
     let output = cmd.output().unwrap();
@@ -581,21 +542,21 @@ fn nested_import_export_roundtrip() {
 }
 #[test]
 fn exit_valid_code() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("exit 0", &dir);
     assert_eq!(output.status.code(), Some(0));
 }
 
 #[test]
 fn exit_max_valid_code() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("exit 255", &dir);
     assert_eq!(output.status.code(), Some(255));
 }
 
 #[test]
 fn exec_builtin_replaces_shell() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let output = run_c("exec builtin echo hello", &dir);
     assert_ok(&output, "exec_builtin_replaces_shell");
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "hello");
@@ -603,7 +564,7 @@ fn exec_builtin_replaces_shell() {
 
 #[test]
 fn out_of_range_redirect_export_is_graceful_error() {
-    let dir = tmpdir();
+    let dir = scratch("readme-example");
     let script = concat!(
         "builtin mkdirat --mode 0755 d %>%d; ",
         "builtin openat2 --dirfd %d --flags O_CREAT --flags O_EXCL --flags O_RDWR --mode 0644 f %>%f; ",

@@ -12,6 +12,7 @@ use sys::Origin;
 use sys::Position;
 use sys::ScriptText;
 use sys::ShortCStr;
+use testutil::Scratch;
 
 fn text(bytes: &[u8]) -> ScriptText {
     ScriptText::new(
@@ -289,29 +290,12 @@ fn target_reports_an_unaccepted_option_word() {
 // ---------------------------------------------------------------------------
 // `run_cd` over a real mask: the operand is expanded before the target is set.
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A pid + counter scratch dir, removed on drop (LESSONS, tasks #255/#342).
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
 /// A scratch dir holding `sub/marker`, and a base dir the shell starts in.
 fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-intercept-cd-{}-{}-{}",
-        tag,
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(dir.join("sub")).unwrap();
-    std::fs::write(dir.join("sub/marker"), b"x").unwrap();
-    Scratch(dir)
+    let guard = testutil::scratch(&format!("intercept-cd-{tag}"));
+    std::fs::create_dir_all(guard.join("sub")).unwrap();
+    std::fs::write(guard.join("sub/marker"), b"x").unwrap();
+    guard
 }
 
 fn base(dir: &std::path::Path) -> ShortCStr {

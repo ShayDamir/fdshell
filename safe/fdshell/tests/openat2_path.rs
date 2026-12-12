@@ -1,45 +1,20 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A scratch dir with a write-only (0200) 5-byte `f`; each test gets its own
-/// dir (pid + counter: tests in one binary share the pid); removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("fdshell-openat2-path-{}-{}", std::process::id(), c));
-        std::fs::create_dir_all(&dir).unwrap();
-        let f = dir.join("f");
-        std::fs::write(&f, b"12345").unwrap();
-        let mut perms = std::fs::metadata(&f).unwrap().permissions();
-        perms.set_mode(0o200);
-        std::fs::set_permissions(&f, perms).unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("openat2-path");
+    let f = guard.join("f");
+    std::fs::write(&f, b"12345").unwrap();
+    let mut perms = std::fs::metadata(&f).unwrap().permissions();
+    perms.set_mode(0o200);
+    std::fs::set_permissions(&f, perms).unwrap();
+    guard
 }
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
@@ -69,7 +44,7 @@ fn can_read(dir: &std::path::Path) -> bool {
 /// (O_PATH) opens it: the inspect-then-act entry.
 #[test]
 fn path_opens_where_read_open_is_denied() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let read_ok = can_read(&dir);
     if read_ok {
         eprintln!("test process can read the write-only file; skipping EACCES assertion");
@@ -90,7 +65,7 @@ fn path_opens_where_read_open_is_denied() {
 /// metadata is readable without open permission.
 #[test]
 fn statx_on_path_handle_reports_metadata() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin openat2 --path f %>%p; builtin statx %p; builtin echo rc=$?",
@@ -105,7 +80,7 @@ fn statx_on_path_handle_reports_metadata() {
 /// (errno 9; probed on kernel 7.2.4) and the file is untouched.
 #[test]
 fn path_handle_has_no_open_permission() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin openat2 --path f %>%p; builtin ftruncate %p 3; \

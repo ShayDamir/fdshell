@@ -1,39 +1,18 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use std::ops::Deref;
-use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-/// A scratch dir with a `sub` subdir holding `alpha`, `beta`, `gamma`; removed
-/// on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let dir = std::env::temp_dir().join(format!("fdshell-ls-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
-        for name in ["alpha", "beta", "gamma"] {
-            std::fs::write(dir.join("sub").join(name), name.as_bytes()).unwrap();
-        }
-        Self(dir)
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("ls");
+    std::fs::create_dir_all(guard.join("sub")).unwrap();
+    for name in ["alpha", "beta", "gamma"] {
+        std::fs::write(guard.join("sub").join(name), name.as_bytes()).unwrap();
     }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+    guard
 }
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
@@ -55,7 +34,7 @@ fn stderr(out: &Output) -> String {
 /// Path form opens the directory itself and prints each entry name on a line.
 #[test]
 fn path_form_lists_entries() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin ls sub");
     assert_eq!(out.status.code(), Some(0), "stderr={}", stderr(&out));
     let s = stdout(&out);
@@ -67,7 +46,7 @@ fn path_form_lists_entries() {
 /// Fd form lists the entries behind an open directory fd variable.
 #[test]
 fn fd_form_lists_entries() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin openat2 --flags O_RDONLY sub %>%d; builtin ls %d",
@@ -81,7 +60,7 @@ fn fd_form_lists_entries() {
 /// An unset fd variable fails with a message and rc 1.
 #[test]
 fn unset_fd_var_errors() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "builtin ls %nope");
     assert_eq!(out.status.code(), Some(1), "script=ls %nope");
     assert!(
@@ -95,7 +74,7 @@ fn unset_fd_var_errors() {
 /// open and the builtin returns ENOTDIR (20), matching the syscall-error rc.
 #[test]
 fn non_directory_errors() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::write(dir.join("file"), b"x").unwrap();
     let out = run(&dir, "builtin ls file");
     assert_eq!(out.status.code(), Some(20), "script=ls file");

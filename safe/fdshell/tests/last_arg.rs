@@ -2,6 +2,7 @@
 
 use std::process::Command;
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -97,7 +98,7 @@ fn the_omitted_command_name_clears_last_arg() {
     // of the arm clear it: the parse-built redirect-only statement (`>g`, task #303)
     // and the word that expanded to no word (`$(true) >g`, task #426). The file lands
     // in a scratch dir.
-    let dir = scratch("omitted_name");
+    let dir = scratch("last-arg-omitted_name");
     for script in [
         "true a; >g; builtin echo [$_]",
         "true a; $(true) >g; builtin echo [$_]",
@@ -288,7 +289,7 @@ fn wait_reports_the_expanded_pid() {
 
 #[test]
 fn source_reports_its_expanded_path() {
-    let dir = scratch("source");
+    let dir = scratch("last-arg-source");
     let path = dir.join("f.sh");
     std::fs::write(&path, "true\n").unwrap();
     let script = format!("f={}; source $f; builtin echo \"$_\"", path.display());
@@ -302,7 +303,7 @@ fn zero_field_expansion_falls_back_to_command_name() {
     // 0 fields: `cd` lands on `$HOME` and `$_` is the command word (bash's
     // answer too, measured). `$HOME` is a scratch dir — the hermetic sandbox
     // gives the test process no home to land on.
-    let home = scratch("zero-field-home");
+    let home = scratch("last-arg-zero-field-home");
     let (out, err, code) = run_env("cd $zz; builtin echo \"$_\"", &[("HOME", &home)]);
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "cd\n");
@@ -312,7 +313,7 @@ fn zero_field_expansion_falls_back_to_command_name() {
 fn expanded_command_name_is_the_fallback() {
     // Word 0 arrives expanded (task #268's prehash), so the fallback word is the
     // expansion `cd`; the scratch `$HOME` is the directory the bare `cd` lands on.
-    let home = scratch("command-name-home");
+    let home = scratch("last-arg-command-name-home");
     let (out, err, code) = run_env("V=cd; $V; builtin echo \"$_\"", &[("HOME", &home)]);
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "cd\n");
@@ -402,36 +403,4 @@ fn pipeline_function_call_keeps_the_parents_value() {
         run("f(){ :; }; builtin echo prev >/dev/null; f a b | cat; builtin echo \"[$_]\"");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "[prev]\n");
-}
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop: pids are recycled,
-/// so a dir that outlives its process is a later run's inherited dir with that
-/// run's files in it (LESSONS, task #255; sweep task #342). Removal is
-/// `.ok()`-tolerant, so teardown never panics.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-last-arg-{tag}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }

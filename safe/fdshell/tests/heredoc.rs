@@ -2,6 +2,7 @@
 
 use std::process::Command;
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -643,7 +644,7 @@ fn heredoc_leading_operator_in_cond_list_allocates_both_bodies() {
 /// #345/#303: rc 0, silence, `x` created, the body consumed and never a command.
 #[test]
 fn heredoc_clobber_operator_with_word_consumes_its_body() {
-    let dir = scratch("488");
+    let dir = scratch("heredoc-488");
     let x = dir.join("x");
     let (out, err, code) = run_in(&dir, ">| x <<EOF\nhi\nEOF");
     assert_eq!((code, out.as_str()), (0, ""), "bash agrees: {err:?}");
@@ -689,7 +690,7 @@ fn a_heredoc_word_in_another_owner_family_keeps_its_reading() {
         ("case x in <<EOF) echo hit;; esac", 0, "", ""),
         ("( <<EOF\nbody\nEOF\n)", 0, "", ""),
     ] {
-        let dir = scratch("488");
+        let dir = scratch("heredoc-488");
         let (out, err, code) = run_in(&dir, script);
         assert_eq!((code, out.as_str()), (want_code, want_out), "{script:?}");
         if needle.is_empty() {
@@ -760,7 +761,7 @@ fn heredoc_after_semicolon_with_a_command_word_reports_the_separator() {
 /// not separators).
 #[test]
 fn separator_opened_redirect_reports_before_the_file_is_created() {
-    let dir = scratch("487");
+    let dir = scratch("heredoc-487");
     let f = dir.join("f");
     let (out, err, code) = run(&format!("; >{}", f.display()));
     assert_eq!((code, out.as_str()), (1, ""), "bash rc 2: {err}");
@@ -1819,41 +1820,6 @@ fn a_multi_line_block_with_a_tail_claim_past_the_closer_is_a_parse_error() {
     assert!(err.contains("is missing its closing 'fi'"), "err={err:?}");
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. The fixed name
-/// `fdshell-task238` was shared by every concurrent suite run, and pid
-/// recycling inherits a dead run's dir (LESSONS, task #255; sweep task #342).
-/// Removal is `.ok()`-tolerant: teardown never panics, and it runs on a
-/// failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A pid + counter scratch dir `fdshell-heredoc-<tag>-<pid>-<counter>`,
-/// removed when the test's guard drops.
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-heredoc-{tag}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// Task #238's out-of-scope interaction, pinned at bash parity since task
 /// **#298** fixed the family: a redirection written after a block's closer
 /// belongs to the whole block, so the here-doc body (or the heredoc-free
@@ -1866,7 +1832,7 @@ fn scratch(tag: &str) -> Scratch {
 /// `>>` twin for every block, plus the heredoc-free twins.
 #[test]
 fn single_line_block_body_heredoc_with_block_trailing_redirect() {
-    let dir = scratch("task238");
+    let dir = scratch("heredoc-task238");
     for (script, want) in [
         ("if true; then cat <<T; fi > out\nbodyT\nT", "bodyT\n"),
         ("for x in a; do cat <<T; done > out\nbodyT\nT", "bodyT\n"),
@@ -3649,7 +3615,7 @@ fn numbered_heredoc_known_divergences() {
     // shell's fd when it comes first (`body`), and a dup written first sees the
     // shell's fd instead (`PARENT`) — bash-measured, rc 0. Content, never fd
     // numbers, so #184's fd floor cannot move these rows.
-    let dir = scratch("same_command_dup");
+    let dir = scratch("heredoc-same_command_dup");
     std::fs::write(dir.join("parent"), b"PARENT\n").unwrap();
     for (script, want) in [
         ("exec 3<parent; cat 3<<T <&3\nbody\nT", "body\n"),
@@ -4651,7 +4617,7 @@ fn a_quoted_delimiter_may_be_a_separator_word() {
     // (rc 0). The whole table (`> ";"`, `> ';'`, `>> ";"`, `<> ";"`, `&> ";"`,
     // `< ";"`, `> "|"`, `> \;`, `> "|z"`, `> %v`, `> ""`) is pinned in
     // `tests/redirect.rs::a_quoted_separator_operand_is_the_file_name`.
-    let dir = scratch("qsep_path");
+    let dir = scratch("heredoc-qsep_path");
     let (out, err, code) = run(&format!("cd {}; echo x > \";\"", dir.display()));
     assert_eq!(
         (out.as_str(), code),

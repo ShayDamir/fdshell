@@ -3,6 +3,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const HELPER: &str = env!("EXEC_OK_PATH");
@@ -99,44 +100,11 @@ fn hash_lookup_prints_and_caches() {
     assert!(out.is_empty());
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it
-/// runs on a failing test's unwind, which is exactly the test that used to
-/// leak.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A pid + counter scratch dir `fdshell-hash-<tag>-<pid>-<counter>`, removed
-/// when the test's guard drops.
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-hash-{tag}-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// A pinned path wins over PATH order for the actual exec: two different
 /// `exec_ok` binaries on PATH, the pin selects the second one.
 #[test]
 fn hash_pin_wins_over_path_order() {
-    let dir = scratch("pin");
+    let dir = scratch("hash-pin");
     let b = dir.join("exec_ok");
     std::fs::write(&b, b"#!/bin/sh\necho from-B\nexit 7\n").unwrap();
     {
@@ -178,7 +146,7 @@ fn hash_builtin_not_cached() {
 /// A scratch `PATH` dir of executable files, so `hash`'s folded name matches a real
 /// file (bash `hash a\*` finds the file named `a*`).
 fn scratch_bin(names: &[&str]) -> Scratch {
-    let dir = scratch("esc");
+    let dir = scratch("hash-esc");
     for name in names {
         let path = dir.join(name);
         std::fs::write(&path, "#!/bin/sh\necho ran\n").unwrap();
@@ -212,7 +180,7 @@ fn run_in(bin_dir: &std::path::Path, cwd: &std::path::Path, script: &str) -> (St
 
 /// A scratch CWD holding `files`, so a glob row has matches to find.
 fn scratch_with(tag: &str, files: &[&str]) -> Scratch {
-    let dir = scratch(tag);
+    let dir = scratch(&format!("hash-{tag}"));
     for name in files {
         std::fs::write(dir.join(name), "x\n").unwrap();
     }

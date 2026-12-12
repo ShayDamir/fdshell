@@ -8,12 +8,10 @@ use sys::{Origin, ShortCStr, Trace};
 
 use crate::child::Ctx;
 use crate::state::{FdVar, ShellState};
-use std::format;
-use std::ops::Deref;
-use std::path::PathBuf;
 
 use super::handle_readlink;
 use super::parse::{Target, readlink_parse};
+use testutil::{Scratch, scratch};
 
 fn with_refs<R, F>(args: &[&str], f: F) -> R
 where
@@ -32,42 +30,10 @@ fn is_invalid(e: &error_stack::Report<BuiltinError>, what: &'static str) -> bool
     matches!(e.current_context(), BuiltinError::InvalidArgument(s) if *s == what)
 }
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A pid + counter scratch dir (old `fdshell-readlink-<pid>.<name>` files
-/// live inside it now), removed when the test's guard drops.
-fn scratch() -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-readlink-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// A temp symlink `link` -> `target` with its own fd var `%f` (O_PATH fd on
 /// the link itself). Returns the state plus the scratch dir's drop guard.
 fn state_with_symlink() -> (ShellState, Scratch) {
-    let dir = scratch();
+    let dir = scratch("readlink");
     let target = dir.join("target");
     std::fs::write(&target, b"x").unwrap();
     let link = dir.join("link");
@@ -94,7 +60,7 @@ fn state_with_symlink() -> (ShellState, Scratch) {
 /// var `%d`; O_PATH|O_DIRECTORY keeps the handle on the dir itself. Returns
 /// the state plus the scratch dir's drop guard.
 fn state_with_dir_link() -> (ShellState, Scratch) {
-    let dir = scratch();
+    let dir = scratch("readlink");
     let _ = std::fs::remove_file(dir.join("g.txt"));
     std::os::unix::fs::symlink("target-name", dir.join("g.txt")).unwrap();
     let c = std::ffi::CString::new(dir.to_str().unwrap()).unwrap();
@@ -118,7 +84,7 @@ fn state_with_dir_link() -> (ShellState, Scratch) {
 /// registered as fd var `%f`. Returns the state plus the scratch dir's drop
 /// guard.
 fn state_with_long_link() -> (ShellState, Scratch) {
-    let dir = scratch();
+    let dir = scratch("readlink");
     let target = "a".repeat(4095);
     let link = dir.join("longlink");
     let _ = std::fs::remove_file(&link);

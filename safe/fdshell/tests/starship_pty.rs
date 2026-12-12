@@ -49,6 +49,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sys::poll::{POLLIN, PollFd, poll};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const INIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/init/starship.fdshell");
@@ -145,42 +146,6 @@ const CONTROL_NAMES: [&str; 7] = [
     "STARSHIP_SESSION_KEY",
     "STARSHIP_CONFIG",
 ];
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop — pids are recycled, so a dir
-/// that outlives its process is a later run's inherited dir (LESSONS task #255). Allocation
-/// is exclusive, and teardown never panics.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    for _ in 0..64 {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "fdshell-starship-pty-{tag}-{}-{c}",
-            std::process::id()
-        ));
-        match std::fs::create_dir(&dir) {
-            Ok(()) => return Scratch(dir),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(e) => panic!("scratch {}: {e}", dir.display()),
-        }
-    }
-    panic!("no scratch dir for {tag}");
-}
 
 /// The row's starship config, at `<scratch>/.config/starship.toml`. Both channels are named
 /// by the row — `HOME` discovery and `STARSHIP_CONFIG` — since the shell ships both names to
@@ -355,7 +320,7 @@ fn the_drawn_prompt_carries_the_decorators_raw_ansi() {
     if !have_starship() {
         return;
     }
-    let dir = scratch("raw-ansi");
+    let dir = scratch("starship-pty-raw-ansi");
     let config = write_config(&dir, CONFIG_ENVVAR);
     let env = control(&[
         ("HOME", Some(dir.to_str().unwrap())),
@@ -392,7 +357,7 @@ fn a_non_sgr_csi_in_the_drawn_prompt_costs_no_width() {
     if !have_starship() {
         return;
     }
-    let dir = scratch("csi-width");
+    let dir = scratch("starship-pty-csi-width");
     let config = write_config(&dir, CONFIG_ENVVAR);
     let env = control(&[
         ("HOME", Some(dir.to_str().unwrap())),
@@ -426,7 +391,7 @@ fn the_names_a_decorator_reads_reach_the_child() {
     if !have_starship() {
         return;
     }
-    let dir = scratch("names");
+    let dir = scratch("starship-pty-names");
     let config = write_config(
         &dir,
         "add_newline = false\nformat = \"$env_var\"\n\n[env_var.SHNAME]\nvariable = \"STARSHIP_SHELL\"\n\n[env_var.SKEY]\nvariable = \"STARSHIP_SESSION_KEY\"\n",
@@ -461,7 +426,7 @@ fn the_printed_path_reaches_the_child() {
     if !have_starship() {
         return;
     }
-    let dir = scratch("pwd");
+    let dir = scratch("starship-pty-pwd");
     let config = write_config(
         &dir,
         "add_newline = false\nformat = \"$env_var\"\n\n[env_var.PWDN]\nvariable = \"PWD\"\n",
@@ -517,7 +482,7 @@ fn the_continuation_prompt_renders_for_a_wrapped_line() {
     if !have_starship() {
         return;
     }
-    let dir = scratch("continuation");
+    let dir = scratch("starship-pty-continuation");
     let config = write_config(&dir, CONFIG_ENVVAR);
     let env = control(&[
         ("HOME", Some(dir.to_str().unwrap())),
@@ -560,7 +525,7 @@ fn the_status_and_pipestatus_survive_the_pre_prompt_hook() {
     if !have_starship() {
         return;
     }
-    let dir = scratch("status");
+    let dir = scratch("starship-pty-status");
     let config = write_config(
         &dir,
         "add_newline = false\nformat = \"$status\"\n\n[status]\ndisabled = false\npipestatus = true\n",
@@ -598,7 +563,7 @@ fn the_status_and_pipestatus_survive_the_pre_prompt_hook() {
 /// pty twin.
 #[test]
 fn the_guard_leaves_the_default_prompt_under_a_pty() {
-    let dir = scratch("guard");
+    let dir = scratch("starship-pty-guard");
     let env = control(&[
         ("PATH", Some(dir.to_str().unwrap())),
         ("SHELL", Some("/bin/sh")),
@@ -623,7 +588,7 @@ fn a_silent_decorator_draws_nothing_and_the_shell_keeps_prompting() {
     if !have_starship() {
         return;
     }
-    let dir = scratch("silent");
+    let dir = scratch("starship-pty-silent");
     let config = write_config(&dir, "add_newline = false\nformat = \"\"\n");
     let env = control(&[
         ("HOME", Some(dir.to_str().unwrap())),
@@ -659,7 +624,7 @@ fn a_decorator_killed_by_the_scripts_bound_draws_what_it_printed() {
         eprintln!("skipped: no coreutils sleep on the inherited PATH");
         return;
     };
-    let dir = scratch("killed");
+    let dir = scratch("starship-pty-killed");
     write_exec(
         &dir,
         "starship",

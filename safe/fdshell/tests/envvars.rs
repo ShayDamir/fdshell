@@ -62,6 +62,7 @@ use std::str;
 use std::time::{Duration, Instant};
 
 use sys::poll::{POLLIN, PollFd, poll};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const HELPER: &str = env!("ENV_PRINT_PATH");
@@ -91,37 +92,6 @@ fn test_path() -> String {
         .unwrap_or("/usr/bin");
     let ambient = std::env::var("PATH").unwrap_or_default();
     format!("{path_dir}:{ambient}")
-}
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop — pids are recycled, and
-/// a dir that outlives its process is a later run's inherited dir (LESSONS, task
-/// #255; sweep task #342). Removal is `.ok()`-tolerant, so teardown never panics.
-struct Scratch(std::path::PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-envvars-{tag}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }
 
 /// The seed's answer for a directory: `getcwd` is the printed, physical path, so a
@@ -198,7 +168,7 @@ fn printed_in_brackets(out: &str, prefix: &str) -> String {
 /// builtins only take fd variables, so the write side is the honest pin here.
 #[test]
 fn the_child_gets_its_own_number_and_can_work_relative_to_it() {
-    let dir = scratch("dirfd-child");
+    let dir = scratch("envvars-dirfd-child");
     std::fs::write(dir.join("target"), b"").unwrap();
 
     let script = format!(
@@ -221,7 +191,7 @@ fn the_child_gets_its_own_number_and_can_work_relative_to_it() {
 /// re-resolves: the link lands in `sub`.
 #[test]
 fn a_cd_rewrites_the_number_the_child_gets() {
-    let dir = scratch("dirfd-cd");
+    let dir = scratch("envvars-dirfd-cd");
     std::fs::create_dir(dir.join("sub")).unwrap();
     std::fs::write(dir.join("sub/t"), b"").unwrap();
 
@@ -240,7 +210,7 @@ fn a_cd_rewrites_the_number_the_child_gets() {
 /// too, and the link lands in the captured directory.
 #[test]
 fn a_number_from_a_captured_fd_dir_is_the_number_too() {
-    let dir = scratch("dirfd-captured");
+    let dir = scratch("envvars-dirfd-captured");
 
     let script = format!(
         "builtin mkdirat --dirfd %CWD captured %>%d; cd %d; \"{BIN}\" -c 'builtin symlinkat t --dirfd \"$FDSHELL_DIRFD\" made'"
@@ -260,7 +230,7 @@ fn a_number_from_a_captured_fd_dir_is_the_number_too() {
 /// same row — does get the row.
 #[test]
 fn a_shell_code_child_gets_no_row_and_the_shell_gets_no_row() {
-    let dir = scratch("dirfd-no-fork");
+    let dir = scratch("envvars-dirfd-no-fork");
 
     let script = concat!(
         r#"builtin echo "self=[${FDSHELL_DIRFD:-none}]"; "#,
@@ -290,7 +260,7 @@ fn a_shell_code_child_gets_no_row_and_the_shell_gets_no_row() {
 /// exclusion list, exactly like the other two.
 #[test]
 fn an_inherited_row_is_stripped_and_the_shells_own_ships() {
-    let dir = scratch("dirfd-inherited");
+    let dir = scratch("envvars-dirfd-inherited");
 
     let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "inherited")], "env_print");
     assert_eq!(code, 0, "stderr={err:?}");
@@ -319,7 +289,7 @@ fn an_inherited_row_is_stripped_and_the_shells_own_ships() {
 /// nothing here is tty-gated.
 #[test]
 fn a_nested_shell_reports_its_own_number() {
-    let dir = scratch("dirfd-nested");
+    let dir = scratch("envvars-dirfd-nested");
 
     let script = format!(r#""{BIN}" -c 'builtin echo "self=[${{FDSHELL_DIRFD}}]"; env_print'"#);
     let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], &script);
@@ -344,7 +314,7 @@ fn a_nested_shell_reports_its_own_number() {
 /// §5.13), so the pinned directory answers with its own inode.
 #[test]
 fn a_denied_name_is_not_handed_over_and_the_shell_keeps_working() {
-    let dir = scratch("dirfd-denied");
+    let dir = scratch("envvars-dirfd-denied");
 
     let (out, err, code) = run(
         &dir,
@@ -379,7 +349,7 @@ fn a_denied_name_is_not_handed_over_and_the_shell_keeps_working() {
 /// row still ships — the same behaviour `unset FDSHELL_PID` has today.
 #[test]
 fn unset_loses_the_users_row_but_keeps_the_shells_own() {
-    let dir = scratch("dirfd-unset");
+    let dir = scratch("envvars-dirfd-unset");
 
     let (out, err, code) = run(
         &dir,
@@ -399,7 +369,7 @@ fn unset_loses_the_users_row_but_keeps_the_shells_own() {
 /// executable here, and it prints its own environment).
 #[test]
 fn the_exec_builtin_hands_the_same_number_to_the_program() {
-    let dir = scratch("dirfd-exec-builtin");
+    let dir = scratch("envvars-dirfd-exec-builtin");
 
     let script =
         format!("builtin openat2 --flags O_RDONLY {HELPER} %>%exe; builtin exec_fd %exe env_print");
@@ -417,7 +387,7 @@ fn the_exec_builtin_hands_the_same_number_to_the_program() {
 /// printed rows are its own (README "Passing file descriptors to a subprocess").
 #[test]
 fn exec_without_a_fork_hands_over_nothing() {
-    let dir = scratch("dirfd-exec-nothing");
+    let dir = scratch("envvars-dirfd-exec-nothing");
 
     let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], "exec env_print");
     assert_eq!(code, 0, "stderr={err:?}");
@@ -441,7 +411,7 @@ fn exec_without_a_fork_hands_over_nothing() {
 /// measures identically, and the parse divergence in `SHLVL`'s table.
 #[test]
 fn the_startup_seed_answers_getcwd_and_one() {
-    let dir = scratch("seed");
+    let dir = scratch("envvars-seed");
 
     let (out, err, code) = run(&dir, &[], r#"builtin echo "[${PWD}][${SHLVL}]""#);
     assert_eq!(code, 0, "stderr={err:?}");
@@ -487,7 +457,7 @@ fn the_startup_seed_answers_getcwd_and_one() {
 /// `O_NOFOLLOW` open means fdshell never takes such a hop itself.
 #[test]
 fn an_inherited_logical_path_is_a_pinned_divergence() {
-    let dir = scratch("logical");
+    let dir = scratch("envvars-logical");
     std::fs::create_dir(dir.join("d")).unwrap();
     std::os::unix::fs::symlink("d", dir.join("link")).unwrap();
     let logical = dir.join("link");
@@ -509,7 +479,7 @@ fn an_inherited_logical_path_is_a_pinned_divergence() {
 /// measured identically). `OLDPWD` is another task's name, so only `PWD` is pinned.
 #[test]
 fn a_cd_rewrites_the_printed_path_and_the_child_row() {
-    let dir = scratch("cd");
+    let dir = scratch("envvars-cd");
     std::fs::create_dir(dir.join("sub")).unwrap();
     let sub = format!("{}/sub", printed(&dir));
 
@@ -540,7 +510,7 @@ fn a_cd_rewrites_the_printed_path_and_the_child_row() {
 /// is task #666's name, so only `PWD` is pinned.
 #[test]
 fn a_provenance_only_move_writes_the_printed_path_too() {
-    let dir = scratch("prov");
+    let dir = scratch("envvars-prov");
     std::fs::create_dir(dir.join("sub")).unwrap();
 
     let (out, err, code) = run(&dir, &[], "cd sub; cd -; env_print");
@@ -572,7 +542,7 @@ fn a_provenance_only_move_writes_the_printed_path_too() {
 /// is the pinned divergence of the plan's table.
 #[test]
 fn unset_pwd_leaves_nothing_and_a_cd_brings_it_back() {
-    let dir = scratch("unset");
+    let dir = scratch("envvars-unset");
     std::fs::create_dir(dir.join("sub")).unwrap();
     let sub = format!("{}/sub", printed(&dir));
 
@@ -602,7 +572,7 @@ fn unset_pwd_leaves_nothing_and_a_cd_brings_it_back() {
 /// in both shells, and the existing `mark_exported` rule is what ships it.
 #[test]
 fn export_pwd_of_a_name_with_no_row_ships_the_seeds_answer() {
-    let dir = scratch("export");
+    let dir = scratch("envvars-export");
     let (out, err, code) = run(&dir, &[], "export PWD; env_print");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
@@ -618,7 +588,7 @@ fn export_pwd_of_a_name_with_no_row_ships_the_seeds_answer() {
 #[test]
 fn nounset_reports_both_names_after_an_unset() {
     for name in ["PWD", "SHLVL"] {
-        let dir = scratch("nounset");
+        let dir = scratch("envvars-nounset");
         let script = format!("set -u; unset {name}; builtin echo \"[${{{name}}}]\"");
         let (out, err, code) = run(&dir, &[], &script);
         assert_eq!(code, 1, "fdshell's rc; bash answers 127: {err:?}");
@@ -635,7 +605,7 @@ fn nounset_reports_both_names_after_an_unset() {
 /// the row's own, so the rows pin the export path, not the harness.
 #[test]
 fn every_decorator_name_reaches_the_child() {
-    let dir = scratch("filter");
+    let dir = scratch("envvars-filter");
     let rows = [
         ("SHLVL", "5"),
         ("TERM", "xterm"),
@@ -670,7 +640,7 @@ fn every_decorator_name_reaches_the_child() {
 /// precedent.
 #[test]
 fn a_denied_name_is_the_only_one_that_goes() {
-    let dir = scratch("deny");
+    let dir = scratch("envvars-deny");
     let rows = [
         ("SHLVL", "5"),
         ("TERM", "xterm"),
@@ -698,7 +668,7 @@ fn a_denied_name_is_the_only_one_that_goes() {
 /// (`safe/fdshell/src/envfilter.rs`).
 #[test]
 fn an_allowlist_keeps_only_the_namespace_it_names() {
-    let dir = scratch("allow");
+    let dir = scratch("envvars-allow");
     let rows = [
         ("SHLVL", "5"),
         ("TERM", "xterm"),
@@ -731,7 +701,7 @@ fn an_allowlist_keeps_only_the_namespace_it_names() {
 /// the value arrives untouched.
 #[test]
 fn the_filter_is_per_name_so_term_dumb_arrives_untouched() {
-    let dir = scratch("dumb");
+    let dir = scratch("envvars-dumb");
     let rows = [
         ("SHLVL", "5"),
         ("TERM", "dumb"),
@@ -867,7 +837,7 @@ fn a_nested_shell_adds_one_and_a_command_substitution_does_not() {
 /// written, so `export "$n"` prints `$n` here where bash prints `x-y`.
 #[test]
 fn a_rejected_export_name_prints_bashs_line_and_moves_the_status() {
-    let dir = scratch("ident");
+    let dir = scratch("envvars-ident");
     let (out, err, code) = run(&dir, &[], "export x-y; echo rc=$? after");
     assert_eq!(err, "sh: export: `x-y': not a valid identifier\n");
     assert_eq!((out.as_str(), code), ("rc=1 after\n", 0), "bash: same");
@@ -945,7 +915,7 @@ fn a_rejected_export_name_prints_bashs_line_and_moves_the_status() {
 /// stays 0 because the builtin's status wins.
 #[test]
 fn an_export_declaration_expands_its_value_like_an_assignment() {
-    let dir = scratch("decl");
+    let dir = scratch("envvars-decl");
 
     for (script, wanted) in [
         ("export x=\"$(echo OUT)\"; echo \"[$x]\"", "[OUT]\n"),

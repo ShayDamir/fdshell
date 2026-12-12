@@ -12,40 +12,7 @@ use sys::Trace;
 use sys::fork_cell::ForkCell;
 use sys::siginfo::WaitStatus;
 use sys::{Origin, Position, ScriptText};
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop — the `tests/verity.rs`
-/// shape (LESSONS: "pid + counter is collision-free only if"). Drop's removal is
-/// `.ok()`-tolerant so a concurrent suite run can never turn teardown into an
-/// ENOENT panic.
-struct Scratch(std::path::PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "fdshell-fdexplain-e2e-{}-{}",
-            std::process::id(),
-            c
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl std::ops::Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
+use testutil::scratch;
 
 fn st(b: &[u8]) -> ScriptText {
     ScriptText::new(
@@ -2625,7 +2592,7 @@ fn fdexplain_assigned_fd_is_transitive() {
 
 #[test]
 fn fdexplain_end_to_end_capture_origin() {
-    let scratch = Scratch::new();
+    let scratch = scratch("fdexplain-e2e");
     std::fs::write(scratch.join("target"), b"x").unwrap();
 
     let out = capture_stdout(|| {
@@ -2801,7 +2768,7 @@ fn unclosed_function_brace_is_parse_error() {
 /// The `cd` itself persists (a scoped redirect does not undo the builtin).
 #[test]
 fn in_process_command_applies_its_redirect_and_is_restored() {
-    let dir = Scratch::new();
+    let dir = scratch("fdexplain-e2e");
     let path = dir.join("out");
     let cmd = format!("cd /tmp > {}", path.to_str().unwrap());
     let out = capture_stdout(|| {

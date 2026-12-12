@@ -2,44 +2,21 @@
 
 use std::fs::File;
 use std::io::Write;
-use std::ops::Deref;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output, Stdio};
 use std::str;
 use std::time::{Duration, Instant};
 use sys::fcntl::{LOCK_EX, LOCK_UN, O_CLOEXEC, O_RDWR};
 use sys::openat2::open;
 use sys::signal::{SIGKILL, kill};
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A scratch dir with a regular `lock` file; removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("fdshell-pipeline-{}-{}", std::process::id(), c));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("lock"), b"").unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
+fn scratch() -> Scratch {
+    let guard = testutil::scratch("pipeline");
+    std::fs::write(guard.join("lock"), b"").unwrap();
+    guard
 }
 
 fn run(dir: &Path, script: &str) -> Output {
@@ -157,7 +134,7 @@ fn stage_fds_clean(table: &[(u32, String)], inherited: &[String]) -> bool {
 /// two redirect clones may be pipeline pipes, no pidfds.
 #[test]
 fn builtin_stage_does_not_hold_sibling_fds() {
-    let dir = Scratch::new();
+    let dir = scratch();
     // Hold the lock from this process: `builtin flock %f` blocks while
     // `lock_fd` is open.
     let cpath = std::ffi::CString::new(dir.join("lock").to_str().unwrap()).unwrap();
@@ -253,7 +230,7 @@ fn stage_capture_fds_clean(targets: &[String], shell_sockets: &[String]) -> bool
 /// (LESSONS: "A harness jobserver's pipes are inherited").
 #[test]
 fn builtin_stage_does_not_hold_own_capture_parent_end() {
-    let dir = Scratch::new();
+    let dir = scratch();
     // Hold the lock from this process: `builtin flock %f` blocks while
     // `lock_fd` is open.
     let cpath = std::ffi::CString::new(dir.join("lock").to_str().unwrap()).unwrap();
@@ -326,7 +303,7 @@ fn builtin_stage_does_not_hold_own_capture_parent_end() {
 /// `true` passes no data through, so `cat` prints nothing.
 #[test]
 fn builtin_middle_stage_pipeline_completes() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "echo a | builtin true | cat");
     assert_eq!(
         out.status.code(),
@@ -348,7 +325,7 @@ fn builtin_middle_stage_pipeline_completes() {
 /// file).
 #[test]
 fn builtin_stage_keeps_own_capture_pair() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "true | builtin memfd %>%m; builtin statx %m");
     assert_eq!(
         out.status.code(),
@@ -371,7 +348,7 @@ fn builtin_stage_keeps_own_capture_pair() {
 /// own output pipe — the state that deadlocks `cat | cat`.
 #[test]
 fn first_stage_keeps_shell_stdin() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let inp = dir.join("in");
     std::fs::write(&inp, b"hello\n").unwrap();
     let out = Command::new(BIN)
@@ -397,7 +374,7 @@ fn first_stage_keeps_shell_stdin() {
 /// fifo even though stage 0 now keeps the shell's stdin.
 #[test]
 fn later_stage_still_reads_the_pipe() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let inp = dir.join("in");
     std::fs::write(&inp, b"hello\n").unwrap();
     // `builtin statx /proc/self/fd/0` as the *second* stage: its stdin must
@@ -480,7 +457,7 @@ fn cat_pipe_to_cat_completes() {
 /// the loop never ran.
 #[test]
 fn block_stage_runs_and_forwards_the_pipe() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (script, want) in [
         ("echo a | while :; do cat; break; done | cat", "a\n"),
         ("echo a | while :; do echo b; break; done | cat", "b\n"),
@@ -509,7 +486,7 @@ fn block_stage_runs_and_forwards_the_pipe() {
 /// stage applies its own redirects), so the file is created and holds the data.
 #[test]
 fn a_block_stages_own_redirect_writes_the_file() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "echo a | while :; do echo b > out.txt; break; done; cat out.txt",
@@ -531,7 +508,7 @@ fn a_block_stages_own_redirect_writes_the_file() {
 /// output went to stdout (rc 0, no diagnostic).
 #[test]
 fn a_redirect_after_a_block_closer_belongs_to_the_block_stage() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "echo a | while :; do echo b; break; done > out.txt");
     assert_eq!(
         (str::from_utf8(&out.stdout).unwrap(), out.status.code()),
@@ -547,7 +524,7 @@ fn a_redirect_after_a_block_closer_belongs_to_the_block_stage() {
 /// the capture's size is the bytes the stage wrote.
 #[test]
 fn a_block_stage_writes_into_a_capture() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(
         &dir,
         "builtin memfd %>%m; echo a | while :; do echo b >&%m; break; done; builtin statx %m",
@@ -567,7 +544,7 @@ fn a_block_stage_writes_into_a_capture() {
 /// the documented fd-variable divergence of POSIX_COMPATIBILITY).
 #[test]
 fn a_block_stage_failure_reports_its_own_context() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "echo a | while :; do echo b >&%nope; break; done");
     let err = str::from_utf8(&out.stderr).unwrap().to_string();
     assert_eq!(out.status.code(), Some(0), "{err}");
@@ -583,7 +560,7 @@ fn a_block_stage_failure_reports_its_own_context() {
 /// pinned in `tests/cond_blocks.rs`.
 #[test]
 fn time_behind_the_pipe_is_the_stages_word_zero() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "echo a | time while :; do echo b; break; done");
     assert_eq!(
         str::from_utf8(&out.stdout).unwrap(),
@@ -600,7 +577,7 @@ fn time_behind_the_pipe_is_the_stages_word_zero() {
 /// command is rc 1, bash's is 127).
 #[test]
 fn a_heredoc_and_a_function_definition_inside_a_block_stage() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run(&dir, "echo a | while :; do cat <<T; break;\nbody\nT\ndone");
     assert_eq!(
         (str::from_utf8(&out.stdout).unwrap(), out.status.code()),
@@ -631,7 +608,7 @@ fn a_heredoc_and_a_function_definition_inside_a_block_stage() {
 /// same. bash 5.3.9 rc 0, no output, on every row.
 #[test]
 fn heredoc_only_stage_is_a_redirect_only_stage() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (script, want) in [
         ("true | <<EOF\nbody\nEOF\necho done", "done\n"),
         ("cat | <<EOF\nbody\nEOF", ""),
@@ -675,7 +652,7 @@ fn run_stdin_null(dir: &Path, script: &str) -> Output {
 /// `failed to resolve command path: "f"`).
 #[test]
 fn a_function_stage_runs_the_function() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (script, want) in [
         ("f(){ echo hi; }; f | cat", "hi\n"),
         ("f(){ echo hi; }; cat | f", "hi\n"),
@@ -700,7 +677,7 @@ fn a_function_stage_runs_the_function() {
 /// were empty, because no stage ran at all.
 #[test]
 fn a_function_stage_keeps_its_own_redirects() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_stdin_null(&dir, "f(){ echo hi; }; f > z | cat > g");
     assert_eq!(
         (str::from_utf8(&out.stdout).unwrap(), out.status.code()),
@@ -726,7 +703,7 @@ fn a_function_stage_keeps_its_own_redirects() {
 /// both rows are parity.
 #[test]
 fn a_function_stage_reports_the_status_it_runs_with() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (script, want) in [
         ("f(){ false; }; cat | f; echo rc=$?", "rc=1\n"),
         ("f(){ false; }; f | cat; echo rc=$?", "rc=0\n"),
@@ -748,7 +725,7 @@ fn a_function_stage_reports_the_status_it_runs_with() {
 /// untouched — bash behaves the same.
 #[test]
 fn a_function_stages_state_changes_die_with_the_fork() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_stdin_null(&dir, "f(){ cd /tmp; echo in; }; f | cat; echo pwd=$(pwd)");
     assert_eq!(
         (str::from_utf8(&out.stdout).unwrap(), out.status.code()),
@@ -772,7 +749,7 @@ fn a_function_stages_state_changes_die_with_the_fork() {
 /// (a divergence pinned in `tests/xtrace.rs`).
 #[test]
 fn a_function_stage_traces_the_call() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_stdin_null(&dir, "set -x; f(){ echo hi; }; f | cat");
     let err = str::from_utf8(&out.stderr).unwrap().to_string();
     assert_eq!(
@@ -789,7 +766,7 @@ fn a_function_stage_traces_the_call() {
 /// reports its own chain at rc 0.
 #[test]
 fn a_function_stage_keeps_the_prefix_rows() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (script, want) in [
         ("f(){ echo hi; }; command f | cat", "not found"),
         ("f(){ echo hi; }; builtin f | cat", "not a shell builtin"),
@@ -815,7 +792,7 @@ fn a_function_stage_keeps_the_prefix_rows() {
 /// the bash-measured pair (stdout, stderr, rc), and bash is silent on stderr.
 #[test]
 fn an_intercepted_stage_runs_the_intercept_table() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("sub")).unwrap();
     for (script, want) in [
         ("cd sub | cat", ""),
@@ -848,7 +825,7 @@ fn an_intercepted_stage_runs_the_intercept_table() {
 /// registration dies with the child.
 #[test]
 fn an_intercepted_stages_state_changes_die_with_the_fork() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("sub")).unwrap();
     let here = format!("{}\n", dir.display());
     for (script, want) in [
@@ -882,7 +859,7 @@ fn an_intercepted_stages_state_changes_die_with_the_fork() {
 /// ("can only be used in a function"), so the assertion holds on both sides.
 #[test]
 fn an_intercepted_stage_reports_the_status_it_runs_with() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (script, want, rc) in [
         ("echo a | exit 3", "", Some(3)),
         ("echo a | exit 3 | cat", "", Some(0)),
@@ -912,7 +889,7 @@ fn an_intercepted_stage_reports_the_status_it_runs_with() {
 /// and answered the row its own way.
 #[test]
 fn a_printing_intercept_keeps_its_shape_as_a_stage() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for script in [
         "echo a | times; echo tail",
         "echo a | hash; echo tail",
@@ -984,7 +961,7 @@ fn a_stage_that_reads_stdin_runs_the_intercept_table() {
 /// intercepted name keeps the generic line (bash traces the call).
 #[test]
 fn an_intercepted_stage_prints_one_trace_line() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("sub")).unwrap();
     let out = run_stdin_null(&dir, "set -x; cd sub | cat");
     let err = str::from_utf8(&out.stderr).unwrap().to_string();
@@ -1031,7 +1008,7 @@ fn an_intercepted_stage_prints_one_trace_line() {
 /// pipeline's fd state, README "Redirection"/"Pipelines and lists").
 #[test]
 fn a_stage_redirect_feeds_an_intercept() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_stdin_null(&dir, "cd . > out | cat");
     assert_eq!(
         (
@@ -1051,7 +1028,7 @@ fn a_stage_redirect_feeds_an_intercept() {
 /// run. bash reaches its own builtin through the prefix, silently, at rc 0.
 #[test]
 fn the_prefix_pair_keeps_its_own_answer() {
-    let dir = Scratch::new();
+    let dir = scratch();
     std::fs::create_dir(dir.join("sub")).unwrap();
     for (script, want) in [
         ("echo a | builtin cd sub", "is not a shell builtin"),
@@ -1077,7 +1054,7 @@ fn the_prefix_pair_keeps_its_own_answer() {
 /// `child/run.rs` is the same (the trace rows above pin the same order).
 #[test]
 fn a_function_wins_over_the_intercepted_table() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let out = run_stdin_null(&dir, "cd(){ echo fn; }; cd x | cat");
     assert_eq!(
         (
@@ -1097,7 +1074,7 @@ fn a_function_wins_over_the_intercepted_table() {
 /// both rows; only the wording of the two diagnostics is each shell's own.
 #[test]
 fn set_e_and_a_failing_intercepted_stage() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (script, want, rc) in [
         (
             "set -e; cd /nonexistent | cat; echo tail",
@@ -1122,7 +1099,7 @@ fn set_e_and_a_failing_intercepted_stage() {
 /// rc 0 in both shells, which is the pair to keep.
 #[test]
 fn the_plain_paths_forked_keyword_keeps_its_answer() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for (script, want) in [
         ("timeout 1 true; echo tail", "tail\n"),
         ("timeout 1 true | cat", ""),
@@ -1149,7 +1126,7 @@ fn the_plain_paths_forked_keyword_keeps_its_answer() {
 /// nothing. Measured 2026-11-03 against bash 5.3.9 and this build.
 #[test]
 fn a_line_initial_operator_behind_a_pipe_keeps_the_pipes_report() {
-    let dir = Scratch::new();
+    let dir = scratch();
     for script in ["echo a |\n&& echo y", "echo a | && echo y"] {
         let out = run_stdin_null(&dir, script);
         let err = str::from_utf8(&out.stderr).unwrap().to_string();
@@ -1174,7 +1151,7 @@ fn a_line_initial_operator_behind_a_pipe_keeps_the_pipes_report() {
 /// comparable (`self_pipe_targets`/`own_pipes` state why inode numbers are not).
 #[test]
 fn a_shell_side_fd_evaluation_is_not_inherited_by_an_exec() {
-    let dir = Scratch::new();
+    let dir = scratch();
     let control = run(
         &dir,
         "builtin pipe %rd>%rd %wr>%wr; sh -c 'ls -1 /proc/self/fd'",

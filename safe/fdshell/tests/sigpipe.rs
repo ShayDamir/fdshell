@@ -1,41 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
 use std::io::Read;
-use std::ops::Deref;
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A scratch dir for the `cat`-a-big-file case; removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Self {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("fdshell-sigpipe-{}-{}", std::process::id(), c));
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Deref for Scratch {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
 
 fn run(dir: &Path, script: &str) -> Output {
     Command::new(BIN)
@@ -104,7 +76,7 @@ fn run_with_closed_stdout(dir: &Path, script: &str) -> (ExitStatus, String) {
 /// stage's (0).
 #[test]
 fn external_writer_dies_silently() {
-    let dir = Scratch::new();
+    let dir = scratch("sigpipe");
     assert_silent(&dir, "seq 1000000 | echo got", 0, "got\n");
 }
 
@@ -113,7 +85,7 @@ fn external_writer_dies_silently() {
 /// die of the signal (pre-fix it printed a `builtin execution failed` report).
 #[test]
 fn builtin_writer_dies_silently() {
-    let dir = Scratch::new();
+    let dir = scratch("sigpipe");
     // 65 536 words is the brace-expansion cap (`MAX_WORDS`); 70 000 is a
     // parse error, so there is no margin to give here.
     assert_silent(&dir, "printf \"xx%.0s\" {1..65536} | echo got", 0, "got\n");
@@ -122,7 +94,7 @@ fn builtin_writer_dies_silently() {
 /// An unbounded producer (`yes`) is silenced the same way.
 #[test]
 fn infinite_producer_is_silent() {
-    let dir = Scratch::new();
+    let dir = scratch("sigpipe");
     assert_silent(&dir, "yes | echo got", 0, "got\n");
 }
 
@@ -130,7 +102,7 @@ fn infinite_producer_is_silent() {
 /// nothing and exits at once.
 #[test]
 fn cat_file_to_true_is_silent() {
-    let dir = Scratch::new();
+    let dir = scratch("sigpipe");
     std::fs::write(dir.join("big"), vec![b'x'; 200 * 1024]).unwrap();
     assert_silent(&dir, "cat big | true", 0, "");
 }
@@ -141,7 +113,7 @@ fn cat_file_to_true_is_silent() {
 /// stage 0 either writes cleanly or dies of the signal.
 #[test]
 fn reported_repeat_is_always_silent() {
-    let dir = Scratch::new();
+    let dir = scratch("sigpipe");
     for i in 0..50 {
         let out = run(&dir, "echo a | echo b");
         assert_eq!(
@@ -168,7 +140,7 @@ fn reported_repeat_is_always_silent() {
 /// is 141 (`128 + 13`): `seq 1000000 | cat` with its stdout closed mid-run.
 #[test]
 fn last_stage_sigpipe_status_is_141() {
-    let dir = Scratch::new();
+    let dir = scratch("sigpipe");
     let (status, stderr) = run_with_closed_stdout(&dir, "seq 1000000 | cat");
     assert_eq!(status.code(), Some(141), "stderr={stderr:?}");
     assert_eq!(stderr, "", "closed stdout must not print a write error");
@@ -179,7 +151,7 @@ fn last_stage_sigpipe_status_is_141() {
 /// gives the same shape: the process is *signaled* 13, not exiting 141.
 #[test]
 fn exec_handoff_dies_on_sigpipe() {
-    let dir = Scratch::new();
+    let dir = scratch("sigpipe");
     let (status, stderr) = run_with_closed_stdout(&dir, "exec seq 1000000");
     assert_eq!(status.signal(), Some(13), "stderr={stderr:?}");
     assert_eq!(stderr, "", "exec'd program must die silently");
@@ -191,6 +163,6 @@ fn exec_handoff_dies_on_sigpipe() {
 /// fails with `EPIPE` and prints the noise.
 #[test]
 fn signalfd_blocked_sigpipe_is_unblocked_in_stages() {
-    let dir = Scratch::new();
+    let dir = scratch("sigpipe");
     assert_silent(&dir, "signalfd %p PIPE; seq 1000000 | echo got", 0, "got\n");
 }

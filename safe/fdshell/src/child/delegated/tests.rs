@@ -6,48 +6,11 @@ use super::{
 };
 use crate::child::Ctx;
 use crate::state::ShellState;
-use alloc::format;
 use alloc::string::ToString;
 use core::ffi::CStr;
 use std::ffi::CString;
-use std::ops::Deref;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). The pid-named temp files live inside this dir now, so the
-/// `remove_file` teardowns are the guard's job. Removal is `.ok()`-tolerant:
-/// teardown never panics, and it runs on a failing test's unwind, which is
-/// exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A pid + counter scratch dir named after `tag` (the old
-/// `fdshell-<tag>-<pid>-<counter>` files live inside it now), removed when
-/// the test's guard drops.
-fn scratch(tag: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-{tag}-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
+use testutil::{Scratch, scratch};
 
 /// A regular file inside a guarded per-test dir: the fd, its path, and the
 /// dir's drop guard — bind all three.
