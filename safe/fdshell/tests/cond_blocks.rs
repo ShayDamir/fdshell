@@ -1263,7 +1263,10 @@ fn a_mismatched_closer_that_leaves_no_closer_is_a_parse_error() {
 /// `parse::case_block` too); the rows
 /// `tests/heredoc.rs::closer_shaped_case_word_list_words_reach_the_real_closer`
 /// and `tests/loops.rs::closer_shaped_list_words_keep_the_measured_messages_and_the_seed_is_for_only`
-/// pin the rest. #310 owns what is left of the list rule at the byte level.
+/// pin the rest. What task **#310** added — the `case` **match word**, the word
+/// between `case` and `in` — is pinned by
+/// [`a_closer_shaped_case_match_word_is_a_word_mid_run`] and
+/// `tests/heredoc.rs::closer_shaped_case_match_words_reach_the_real_closer`.
 #[test]
 fn a_closer_shaped_case_pattern_list_word_is_a_word() {
     for (script, want) in [
@@ -1275,6 +1278,24 @@ fn a_closer_shaped_case_pattern_list_word_is_a_word() {
             "if :; then case x in done) echo p;; esac; fi; echo after",
             "after\n",
         ),
+        ("case done in done) echo p;; esac", "p\n"),
+    ] {
+        let (out, err, code) = run_bounded(script);
+        assert_eq!((out.as_str(), code), (want, 0), "{script}: stderr={err}");
+    }
+}
+
+/// Task #310 mid-run: a `case` that opens a cond part is skipped **whole inside
+/// the run**, and its **match word** is a word there too — the mid-run span scan
+/// is seeded at the place the opener's own `after` transition gives, so
+/// `case esac in x) :;; esac` neither ends at the match word nor opens a block of
+/// its own, and the run continues to `echo hit` (bash rc 0 `hit`; fdshell reported
+/// `stray ';;'`, rc 1). The control row is #309's pattern-list rule.
+#[test]
+fn a_closer_shaped_case_match_word_is_a_word_mid_run() {
+    for (script, want) in [
+        ("true && case esac in x) :;; esac && echo hit", "hit\n"),
+        ("true && case if in x) :;; esac && echo hit", "hit\n"),
         ("case done in done) echo p;; esac", "p\n"),
     ] {
         let (out, err, code) = run_bounded(script);

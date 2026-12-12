@@ -124,7 +124,10 @@ fn closing_index_walks_the_block_depth() {
 /// itself: the walk is seeded with the block's own closer, so a `done`/`fi`
 /// written in a `case` list mismatches the `case`'s `esac` and the walk reaches
 /// the real `esac` (token 9) — bash's read of `case x in done) …` (rc 0), part
-/// of task **#310**'s list rule landing for free. The `esac`-shaped list word is
+/// of task **#310**'s list rule landing for free (its own half, the `case`
+/// **match word**, is recorded in `parse/case_block/literal/tests.rs::
+/// a_closer_shaped_match_word_protects_the_slot_and_the_pattern`). The
+/// `esac`-shaped list word is
 /// where the list gate stays the only defense: an `esac` matches, so the plain
 /// walk still closes there.
 #[test]

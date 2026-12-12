@@ -413,3 +413,38 @@ fn a_for_list_word_never_ends_the_mid_run_span() {
     assert!(!flag(b"x && while done; do :; done"));
     assert!(!flag(b"x && case done in done) :;; esac"));
 }
+
+/// The **`case`** twin of [`a_for_list_word_never_ends_the_mid_run_span`] (task
+/// #310): the seed is the place the opener's own `after` transition gives the
+/// word behind it, and for `case` that is [`Place::Data`], where nothing scores —
+/// so the **match word** (`case esac in …`) is a word and the span reaches the
+/// block's real `esac`. `master` ended the span at the match word, which left the
+/// run split in front of the clause's `;;`.
+///
+/// The boundary rows are the seed's other half: an unclosed `case` with a match
+/// word opens the book's mid-run flag (the REPL's continuation), while a closed
+/// one does not, and a `case` whose *pattern* list word is closer-shaped keeps
+/// #309's answer.
+#[test]
+fn a_case_match_word_never_ends_the_mid_run_span() {
+    for tail in [
+        b"case esac in x) :;; esac".as_slice(),
+        b"case esac in x) echo p;; esac".as_slice(),
+        b"case if in x) :;; esac".as_slice(),
+        b"case esac in esac".as_slice(),
+    ] {
+        let line = [b"x && "[..].to_vec(), tail[..].to_vec()].concat();
+        assert_eq!(
+            midrun(&line),
+            Some(line.len()),
+            "{line:?}: the whole run is one span"
+        );
+    }
+    // The stage arm reuses this span verbatim, so the pair is the block's own:
+    // closed, resuming at the last byte.
+    let line = b"case esac in x) :;; esac";
+    assert_eq!(span_at(line, 0), Some((line.len(), true)));
+    // An unclosed `case` opens the flag; #309's pattern-list row stays closed.
+    assert!(flag(b"x && case esac in"));
+    assert!(!flag(b"x && case done in done) :;; esac"));
+}

@@ -61,19 +61,21 @@ pub(super) fn keyword_block<'a>(
     let after_kw = start + leading_ws + prefix + kw_len;
     let mut quotes = state.quotes();
     let mut block_start_pos = after_kw;
-    // The block's own **word list** seeds the scan: the scan starts past the
-    // opener, so `for`'s list has no word for the scorer to read and its
-    // closer-shaped word would end the span ([`list_seed`], task #306). The
-    // scan's pairing is seeded with the closer **this** opener requires
+    // The scan's pairing is seeded with the closer **this** opener requires
     // ([`opener_closer`], task #309), so a closer of another kind written in
-    // the block's text is word data and never ends the span.
+    // the block's text is word data and never ends the span, and the scan's
+    // **seed place** is the place that closer's own opener gives the word behind
+    // it ([`list_seed`], tasks #306/#310): `for`'s list word and `case`'s match
+    // word are read as words, because the scan starts past the opener and so has
+    // no word for the scorer to read.
+    let closer = opener_closer(keyword, line, after_kw);
     let (_end_pos, closed, stray) = scan_block(
         line,
         after_kw,
         &mut quotes,
         &mut block_start_pos,
-        opener_closer(keyword, line, after_kw),
-        list_seed(kw_len),
+        closer,
+        list_seed(closer, kw_len),
     );
     // The block's closing run ended at a **bare `&`**: that `&` is the
     // statement's operator, not the block's text. `scan_block` leaves the

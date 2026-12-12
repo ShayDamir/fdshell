@@ -69,24 +69,50 @@ fn opened_closer(tokens: &[Token], line: &[u8]) -> Closer {
 /// [`closing_keyword_index`] for a block that owns a word list, with the list
 /// read as bash reads it ([`List`]): the `case` clause patterns and the `for`
 /// words are word data, so their closer-shaped words never close the block.
-/// `open` is that block's own closer (task #309).
+/// `open` is that block's own closer (task #309), and the walk reads from token
+/// 1 — the block's own opener word.
 pub(crate) fn list_closing_keyword_index(
     tokens: &[Token],
     line: &[u8],
     open: Closer,
     list: List,
 ) -> Option<usize> {
-    closing_index(tokens, line, open, list)
+    list_closing_keyword_index_from(tokens, line, open, list, 1)
+}
+
+/// [`list_closing_keyword_index`] with the walk's first token supplied: a `case`
+/// whose **match word** slot (the word between `case` and `in`) must not be read
+/// as an opener or a closer walks from its `in` token (task #310), the slot
+/// being word data. Every other caller keeps token 1.
+pub(crate) fn list_closing_keyword_index_from(
+    tokens: &[Token],
+    line: &[u8],
+    open: Closer,
+    list: List,
+    start: usize,
+) -> Option<usize> {
+    closing_index_from(tokens, line, open, list, start)
 }
 
 /// The walk of [`walk`], stopped where this search stops: the moment the
 /// pairing seeded with `open` empties (the walk's seed depth is then 1, so the
-/// predicate is `depth == 0`), reading from token 1 — the block's own opener
-/// word is never a candidate closer.
-fn closing_index(tokens: &[Token], line: &[u8], open: Closer, list: List) -> Option<usize> {
-    walk_until(tokens, line, Some(open), list, 1, &|_, depth, _, _| {
+/// predicate is `depth == 0`), reading from `start` — the block's own opener
+/// word is never a candidate closer, so that is token 1 unless the caller owns
+/// words behind it ([`list_closing_keyword_index_from`]).
+fn closing_index_from(
+    tokens: &[Token],
+    line: &[u8],
+    open: Closer,
+    list: List,
+    start: usize,
+) -> Option<usize> {
+    walk_until(tokens, line, Some(open), list, start, &|_, depth, _, _| {
         depth == 0
     })
+}
+
+fn closing_index(tokens: &[Token], line: &[u8], open: Closer, list: List) -> Option<usize> {
+    closing_index_from(tokens, line, open, list, 1)
 }
 
 /// The block's tokens up to and including its closing keyword; `err` when the

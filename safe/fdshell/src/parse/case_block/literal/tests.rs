@@ -141,3 +141,15 @@ fn a_quoted_separator_keeps_the_regions_where_the_parser_reads_them() {
     // A quoted `;` as the case **word** is a word, so the walk starts normally.
     assert_eq!(indices(b"case \";\" in a) echo A;; esac"), vec![1, 3]);
 }
+
+/// Task #310's mirror row: the match-word slot is a word here too, so the walk
+/// starts **at** `in` and a closer-shaped match word neither truncates the line
+/// nor eats the pattern region — both the slot word and the pattern stay
+/// protected (the brace expansion bash refuses to apply to either).
+#[test]
+fn a_closer_shaped_match_word_protects_the_slot_and_the_pattern() {
+    // Tokens: case esac in {a,b} ) echo a ; ; esac
+    assert_eq!(indices(b"case esac in {a,b}) echo a;; esac"), vec![1, 3]);
+    // The opener-shaped twin: `if` is a word, the line still closes on `esac`.
+    assert_eq!(indices(b"case if in {a,b}) echo a;; esac"), vec![1, 3]);
+}

@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C cond_blocks -C --test -C loops -- -E 'test(/^segment::/) | binary(cond_blocks) | binary(loops)'
+
 //! The mid-run keyword block: a block that opens a cond part after `&&` / `||`
 //! is skipped **whole inside the run**, the rule
 //! `segment/group/span.rs::skip_group` records for a `{ …; }` cond part ("A group
@@ -88,19 +90,20 @@ pub(super) fn span_end(
     {
         let after_kw = i + prefix + kw_len;
         let mut start = after_kw;
-        // The same word-list seed and the same opener-closer seed
+        // The same seed place and the same opener-closer seed
         // [`super::keyword::keyword_block`] gives the run-start span, so a `for`
-        // list word never ends this span and a closer of another kind never ends
-        // it either (tasks #306, #309). Task #436's decision belongs to the
+        // list word, a `case` match word and a closer of another kind never end
+        // this span (tasks #306, #309, #310). Task #436's decision belongs to the
         // top-level scan: this span is a mid-run construct, so its report is not
         // recorded (the third field is dropped on purpose).
+        let closer = opener_closer(keyword, line, after_kw);
         let (_end, closed, _) = scan_block(
             line,
             after_kw,
             quotes,
             &mut start,
-            opener_closer(keyword, line, after_kw),
-            list_seed(kw_len),
+            closer,
+            list_seed(closer, kw_len),
         );
         let resume = if closed {
             start.saturating_sub(1)

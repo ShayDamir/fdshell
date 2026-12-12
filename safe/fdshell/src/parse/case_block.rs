@@ -58,7 +58,7 @@ pub(crate) fn tokens_to_case(
     // list, so a closer-shaped **pattern** (`case x in done) …`) stays word
     // data. The `in` index is a prefix index, so the truncation (which cuts a
     // suffix) leaves it valid.
-    let closed = up_to_esac(tokens, line)?;
+    let closed = up_to_esac(tokens, line, in_idx)?;
     // The closing `esac` is the truncated slice's last token; the tail it leaves
     // over the block text is the block's redirection (task #298). In the lenient
     // branch of [`up_to_esac`] the closer *is* the last token, so the tail is

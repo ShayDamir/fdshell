@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C loops -C --test -C case -C --test -C heredoc -- -E 'test(/^segment::/) | binary(loops) | binary(case) | binary(heredoc)'
+
 //! The opening-keyword length, shared by the run-start block scan
 //! ([`super::keyword::keyword_block`]'s scan seed) and the mid-run cond-part skip
 //! ([`super::midrun::skip`]'s span start), so the two spans of the same keyword
@@ -47,17 +49,28 @@ pub(super) fn opener_len(word: &[u8]) -> Option<usize> {
 /// move (`FOR_LEN` is derived from the keyword's own bytes).
 pub(super) const FOR_LEN: usize = b"for".len();
 
-/// The [`Place`] a block span scan starts its **first run** in (task #306): a
-/// `for` opener owns a word list, whose closer-shaped words must not end the
-/// span (`for i in done; do …` iterates over the word `done`), so the scan of a
-/// `for` block is seeded with [`Place::Words`]. Every other opener starts at a
-/// command position, exactly as the scan did before: `case`'s **pattern** list
-/// is the opposite place (`esac` terminates it) and is task **#310**'s half,
-/// and the closer-shaped word of an `if`/`while`/`until` **condition** is an
-/// argument, never a list word.
-pub(super) fn list_seed(kw_len: usize) -> Place {
+/// The [`Place`] a block span scan starts its **first run** in: the place the
+/// opener's own `after` transition would give the word behind it (tasks #306,
+/// #310), which is where the scan's first word sits.
+///
+/// A `for` opener owns a word list, whose closer-shaped words must not end the
+/// span (`for i in done; do …` iterates over the word `done`), so its run is
+/// seeded [`Place::Words`]. A `case` opener owns a **match word** — the word
+/// between `case` and `in` — which bash reads as a word too (no reserved word is
+/// recognized there), and at [`Place::Data`] nothing scores, so
+/// `case esac in x) echo p;; esac` matches `esac` and reaches its real closer;
+/// the `in` behind it is place-ungated, so the pattern list is unaffected. The
+/// caller tells `case` from `wait` (both `4`) by the closer it already computed:
+/// `Esac` is `case`'s alone in the one recognition table, and the event-`wait`
+/// block keeps the command seed — its first run is an arm pattern, not a match
+/// word. Every other opener starts at a command position, exactly as the scan
+/// did before: the closer-shaped word of an `if`/`while`/`until` **condition**
+/// is an argument, never a list word.
+pub(super) fn list_seed(closer: Closer, kw_len: usize) -> Place {
     if kw_len == FOR_LEN {
         Place::Words
+    } else if closer == Closer::Esac {
+        Place::Data
     } else {
         Place::Command
     }

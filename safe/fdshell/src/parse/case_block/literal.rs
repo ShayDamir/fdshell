@@ -9,7 +9,7 @@ use super::Token;
 use crate::error::parse::{CaseError, ParseError};
 use crate::keywords::Closer;
 use crate::parse::block_tail;
-use crate::parse::semi::{List, list_closing_keyword_index};
+use crate::parse::semi::{List, list_closing_keyword_index_from};
 use alloc::vec::Vec;
 use error_stack::{Report, ensure};
 
@@ -21,28 +21,31 @@ use error_stack::{Report, ensure};
 /// single-line `case` the clause heredoc's bodies sit **after** `esac`, so the
 /// tokens past it are body data and a consumer that keys on the last token is a
 /// body-data consumer — without the truncation the pattern is brace-expanded
-/// on the way to the parser. The walk is [`list_closing_keyword_index`] with
-/// [`List::Case`], so the word list's closer-shaped **patterns**
-/// (`case x in done) …`) stay word data here too, exactly as `tokens_to_case`
-/// reads them.
+/// on the way to the parser. The walk is [`list_closing_keyword_index_from`]
+/// with [`List::Case`] **from the `in` token** — the match-word slot is a word
+/// (task #310), so a match word of closer shape never truncates here — and the
+/// word list's closer-shaped **patterns** (`case x in done) …`) stay word data,
+/// exactly as `tokens_to_case` reads them.
 pub(crate) fn literal_indices(tokens: &[Token], line: &[u8]) -> Vec<usize> {
-    let Some(esac_idx) = list_closing_keyword_index(tokens, line, Closer::Esac, List::Case) else {
-        return Vec::new();
-    };
-    let Some(tokens) = tokens.get(..=esac_idx) else {
-        return Vec::new();
-    };
     let Some(first) = tokens.first() else {
+        return Vec::new();
+    };
+    if !first.word.eq_bytes(b"case") {
+        return Vec::new();
+    }
+    let Some(in_idx) = (1..tokens.len()).find(|&i| word_at(tokens, i, b"in")) else {
+        return Vec::new();
+    };
+    let Some(esac_idx) =
+        list_closing_keyword_index_from(tokens, line, Closer::Esac, List::Case, in_idx)
+    else {
         return Vec::new();
     };
     // The truncation gate above is the `esac` half of the rule: it only ever
     // accepts a line whose word list closes on an `esac`-shaped token, so the
     // last token's shape says nothing the guard has to repeat (its `||` had a
     // family no test could see). The guard states the one rule left.
-    if !first.word.eq_bytes(b"case") {
-        return Vec::new();
-    }
-    let Some(in_idx) = (1..tokens.len()).find(|&i| word_at(tokens, i, b"in")) else {
+    let Some(tokens) = tokens.get(..=esac_idx) else {
         return Vec::new();
     };
     // The clause walk starts one word behind `in`, and the pattern words are
@@ -93,18 +96,27 @@ pub(crate) fn owns_semi(w: &[u8]) -> bool {
     w == b";"
 }
 
-/// The `case` block's tokens up to and including its closing `esac`: the word
-/// walk of [`list_closing_keyword_index`] with [`List::Case`], whose closer must
-/// be an `esac`, plus the block's own leniency. A last clause whose body is not
-/// `;;`-terminated has its `esac` in argument position, where no closer scores —
-/// bash rejects the shape, fdshell accepts it
-/// (`parse::tests::case_last_clause_no_semi_semi`), so an unclosed walk keeps
-/// the whole list, and its last token must still be `esac`.
+/// What the `case` block's tokens up to and including its closing `esac` are:
+/// the word walk of [`list_closing_keyword_index_from`] with [`List::Case`],
+/// whose closer must be an `esac`, plus the block's own leniency. A last clause
+/// whose body is not `;;`-terminated has its `esac` in argument position, where no
+/// closer scores — bash rejects the shape, fdshell accepts it
+/// (`parse::tests::case_last_clause_no_semi_semi`), so an unclosed walk keeps the
+/// whole list, and its last token must still be `esac`.
+///
+/// The walk starts **at** `in_idx`, the token behind the match word: that slot is
+/// a word (task #310), so a match word of opener or closer shape (`case if in …`,
+/// `case esac in …`) must never be read as a block keyword, and starting one token
+/// later would read the first **pattern** in command position, where an
+/// `esac`-shaped pattern scores. The seed place stays [`List::Case`]'s
+/// command-position seed, shared with the clause-body walk that starts after `in`.
 pub(crate) fn up_to_esac<'a>(
     tokens: &'a [Token],
     line: &[u8],
+    in_idx: usize,
 ) -> Result<&'a [Token], Report<ParseError>> {
-    let rest = match list_closing_keyword_index(tokens, line, Closer::Esac, List::Case) {
+    let rest = match list_closing_keyword_index_from(tokens, line, Closer::Esac, List::Case, in_idx)
+    {
         Some(idx) => tokens
             .get(..=idx)
             .ok_or(ParseError::Case(CaseError::MissingEsac))?,

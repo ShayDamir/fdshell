@@ -259,3 +259,19 @@ fn the_word_slot_rejects_the_operators_bash_rejects() {
         assert_eq!(err_message(line), "", "{line:?}");
     }
 }
+
+/// Task #310: the `case` **match word** — the word between `case` and `in` — is
+/// a word, so a closer- or opener-shaped one is the block's own word and never a
+/// keyword: the closing walk starts at the `in` token and the slot is read as
+/// data. Bash 5.3.9 measures rc 0 for both rows; fdshell reported `stray 'esac'`
+/// and `'case' is missing its closing 'esac'` (rc 1), because the slot was read
+/// in command position where the word scored.
+#[test]
+fn a_closer_or_opener_shaped_match_word_is_the_blocks_word() {
+    assert_eq!(err_message(b"case esac in x) echo p;; esac"), "");
+    assert_eq!(clause_count(b"case esac in x) echo p;; esac"), Some(1));
+    assert_eq!(word_of(b"case esac in x) echo p;; esac").0, sc(b"esac"));
+    assert_eq!(err_message(b"case if in x) :;; esac"), "");
+    assert_eq!(clause_count(b"case if in x) :;; esac"), Some(1));
+    assert_eq!(word_of(b"case if in x) :;; esac").0, sc(b"if"));
+}

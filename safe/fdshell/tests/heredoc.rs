@@ -2261,9 +2261,9 @@ fn closer_shaped_for_word_list_words_reach_the_real_closer() {
 /// #273). The same rule lands in the **token** walk of `case_block` (the seed
 /// `Closer::Esac`), so the token side agrees.
 ///
-/// Task **#310** owns what is left of the span rule: a closer-shaped word of the
-/// `for`/`case` list read at the **byte** level (`esac` behind a `for`, the
-/// `case` list's `esac` in a nested span). The pair is pinned there.
+/// What task **#310** added to this rule is the `case` **match word** — the word
+/// between `case` and `in` — pinned in
+/// [`closer_shaped_case_match_words_reach_the_real_closer`].
 #[test]
 fn closer_shaped_case_word_list_words_reach_the_real_closer() {
     let (out, err, code) = run("case done in done) echo p;; esac");
@@ -2271,6 +2271,47 @@ fn closer_shaped_case_word_list_words_reach_the_real_closer() {
     let (out, err, code) = run("case done in done) cat <<T;; esac\nbodyT\nT");
     assert_eq!((out.as_str(), code), ("bodyT\n", 0), "stderr={err}");
     let (out, err, code) = run("case done in esac");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
+}
+
+/// Task #310: the `case` **match word** — the word between `case` and `in` — is
+/// a word, at both granularities. Bash recognizes no reserved word there, so
+/// `case esac in x) echo p;; esac` matches the word `esac` and runs, and an
+/// opener-shaped match word (`case if in …`) opens no block of its own; fdshell
+/// read the slot in command position and reported `stray 'esac'` / `'case' is
+/// missing its closing 'esac'`, rc 1 (measured bash 5.3.9: rc 0 for every row).
+///
+/// The byte-level half seeds the span scan at [`Place::Data`] (nothing scores
+/// there), the token-level half walks the closing search from the `in` token.
+/// Both stay: `case x in esac` is still a complete `case`, and
+/// `case x in esac) …` stays the accepted divergence pinned by
+/// `parse::tests::case_esac_as_pattern_word` (bash rc 2).
+#[test]
+fn closer_shaped_case_match_words_reach_the_real_closer() {
+    // The match word `esac` is matched against `*`, so the clause runs.
+    let (out, err, code) = run("case esac in *) echo p;; esac");
+    assert_eq!((out.as_str(), code), ("p\n", 0), "stderr={err}");
+    // A pattern that matches nothing stays silent, at rc 0 both shells.
+    let (out, err, code) = run("case esac in x) :;; esac");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
+    // The region survives to the real `esac`: the clause keeps its body.
+    let (out, err, code) = run("case esac in *) cat <<T;; esac\nbodyT\nT");
+    assert_eq!((out.as_str(), code), ("bodyT\n", 0), "stderr={err}");
+    // An opener-shaped match word opens no block of its own.
+    for script in [
+        "case if in x) :;; esac",
+        "case for in x) :;; esac",
+        "case while in x) :;; esac",
+        "case until in x) :;; esac",
+        "case case in x) :;; esac",
+        "case { in x) :;; esac",
+        "case } in x) :;; esac",
+    ] {
+        let (_out, err, code) = run(script);
+        assert_eq!(code, 0, "{script}: stderr={err}");
+    }
+    // An empty pattern list still closes on the match word's own `esac`.
+    let (out, err, code) = run("case esac in esac");
     assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
 }
 

@@ -2613,8 +2613,9 @@ fn c_style_for_a_braced_expansion_in_a_clause_matches_bash() {
 /// leave a loop body unterminated, so a regression must surface as that helper's
 /// diagnostic panic and never as a bare timeout. The `case` **pattern** list is
 /// the opposite place (`esac` terminates it, so `case x in esac` is a complete
-/// `case`), and its closer-shaped-word rows stay task **#310**'s — see
-/// `tests/heredoc.rs::closer_shaped_word_list_words_end_the_block_span_until_310`.
+/// `case`), and its closer-shaped-word rows are pinned by
+/// `tests/heredoc.rs::closer_shaped_case_word_list_words_reach_the_real_closer`
+/// and `tests/cond_blocks.rs::a_closer_shaped_case_pattern_list_word_is_a_word`.
 #[test]
 fn for_list_words_including_keyword_shaped_ones_are_plain_words() {
     for (script, want) in [
@@ -2691,6 +2692,18 @@ fn for_list_words_including_keyword_shaped_ones_are_plain_words() {
         b"done\n".to_vec(),
         "the list word is the loop's only iteration"
     );
+}
+
+/// Task #310 at the **pipeline stage** granularity: the stage arm reuses
+/// `segment::block::midrun::span_end` verbatim, so a `case` written as a stage is
+/// skipped whole inside the pipeline and its **match word** is a word there too —
+/// `echo a | case esac in *) echo p;; esac` prints `p` at rc 0 (bash 5.3.9
+/// measured; fdshell reported `stray ';;'`, rc 1, because the stage's span ended
+/// at the match word).
+#[test]
+fn a_closer_shaped_case_match_word_is_a_word_in_a_pipeline_stage() {
+    let (out, err, rc) = run_bounded("echo a | case esac in *) echo p;; esac");
+    assert_eq!((out.as_str(), rc), ("p\n", 0), "stderr={err}");
 }
 
 /// Task #405: bash requires a **separator** after a keyword block's closing

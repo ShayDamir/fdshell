@@ -15,7 +15,8 @@ mod semisemi;
 mod trim;
 
 pub(crate) use closing::{
-    List, closing_keyword_index, glue_at, list_closing_keyword_index, up_to_closing, walk_until,
+    List, closing_keyword_index, glue_at, list_closing_keyword_index_from, up_to_closing,
+    walk_until,
 };
 pub(crate) use gap::{gap_run, gap_run_at_end, semi_byte};
 pub(crate) use preceded::{
