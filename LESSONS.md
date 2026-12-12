@@ -2656,9 +2656,10 @@ LESSONS: "A delimiter word is a word: quote removal strips every quote byte";
 `case x in x) cat <<T; done;; esac` reports `case: missing 'esac'` (rc 1)
 where bash reports a syntax error (rc 2), the rc-1-vs-2 family; and a
 closer-shaped word that must **match** (`for x in done; do echo "$x"; done`,
-`case done in done) echo p;; esac`) still ends the block *span* at the
-word-list word, rc 1, where bash runs both — the byte-level scans (`segment/`,
-`scan/`) do not know the list rule yet, task **#310** owns it; and a
+`case done in done) echo p;; esac`) ended the block *span* at the word-list
+word, rc 1, where bash ran both — the byte-level scans (`segment/`, `scan/`)
+did not know the list rule then; tasks **#306**/#309/#310 closed it at both
+granularities (the seed is the entry below); and a
 **brace word written in an arm body** is brace-expanded (` a b` where bash
 prints `{a,b}`), because in append mode the arm's text is rebuilt from the
 regions its own operators claim, so the body bytes travel *inside* that text
@@ -9563,9 +9564,10 @@ identical
 
 Re-measure on `master` before calling a shape a regression of this change:
 `for x in done; do echo $x; done > f` was already `expected 'do'` rc 1 there
-(task **#310** owns the closer-shaped word-list word, byte-level scans
-included), and the file-creating `echo a>x` family is the documented
-no-split-at-an-operator word rule of `POSIX_COMPATIBILITY.md`. Pin both as
+(the closer-shaped word-list word of the byte-level scans, tasks **#306**
+and **#310**, is closed since), and the file-creating `echo a>x` family is
+the documented no-split-at-an-operator word rule of
+`POSIX_COMPATIBILITY.md`. Pin both as
 pre-existing, name their owners, and let the block tail ship.
 
 **A glued closer inherits the operand's whole grammar, quote spans included.**
@@ -10039,6 +10041,31 @@ position again. That boundary is also the blast-radius bound:
 messages, which is exactly the pair that kills the `kw_len == FOR_LEN` `!=`
 mutant (it would seed every block as a list).
 
+**The seed is the opener's own `after` transition — read it, do not guess a
+place per opener (task #310).** A block's first scanned word sits where the
+opener's own `after` row would put it, so the seed is that place and nothing
+else: `for` → `Place::Words` (the `list_opener` row), `case` → `Place::Data`
+(`case` has no row in `after`, it falls through to the argument row, and at
+`Data` **nothing scores** — openers need `Command`, closers need
+`Command|Pattern`). That one place closes the whole `case` **match-word**
+family at the byte level: `case esac in x) echo p;; esac`, `case if in …`,
+`case { in …` are all words in bash, and an opener-shaped match word used to
+*push an extra pairing frame*, so the span never closed at the real `esac`.
+Two rules keep it from leaking: the seed must not be a **new** `Place` variant
+(`Data` is the honest "every word here is data" place, and a variant would
+touch every `match` on `Place` for one seed site), and `Place::Words` is not
+reusable for `case` (`list::step` leaves the `for` list only at a separator or
+`do`, never at `in`). `case` and `wait` share `kw_len == 4`, so the seed takes
+the **closer the caller already computed**: `Closer::Esac` is `case`'s alone in
+the one recognition table, and the event-`wait` block keeps the `Command` seed
+— its first run is an arm pattern, not a match word. The `in` row of `after`
+is **place-ungated**, so the trajectory from `in` onward is provably unchanged.
+The token half is the same rule at the other granularity: the `case` closing
+walk starts **at** the `in` token, not at token 1 and not at `in + 1` (the
+first pattern would then be read at `Command`, where an `esac`-shaped pattern
+scores), and the seed place stays `List::Case`'s `Command` — shared with the
+clause-body walk that starts after `in`.
+
 **Gate the list on places, not on words, and keep the two lists asymmetric on purpose:**
 at `Place::Words` nothing scores — no opener, no closer, **no brace** (bash
 reads `for i in { 1 2` and `for i in }` as words). The brace gate is
@@ -10046,7 +10073,8 @@ list-only; the body divergence of
 `tests/group.rs::literal_brace_argument_in_a_block_body` is gated by the place
 rule since **#189**, and by the byte-level counters since **#193**.
 `Place::Pattern` keeps scoring `esac`, so `case x in esac` stays a complete
-`case` and the `case` seed stays **#310**'s. Write the pins that *name* the
+`case`; the `case` **match word**'s seed (`Place::Data`, task **#310**) is the
+entry's seed rule above. Write the pins that *name* the
 divergence (`…_until_310`,
 `tests/block_redirect.rs::closer_shaped_words_stay_word_data`) so they
 **flip**: the flip is how the parity rows were recognised as real. The family

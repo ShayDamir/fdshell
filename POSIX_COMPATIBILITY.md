@@ -304,7 +304,11 @@ that matches the block; never put a foreign closing keyword in a body.
 The rule reads the grammar's **slots**: POSIX #2.9.1 puts a **name** behind
 `for`, and the name slot is never a closer — even when it is spelled as the
 block's own closer (task **#522**): `for done in a; do echo "$done"; done` and
-the wordless clause print `[a]` at bash parity, `done` bound as the name. Pins:
+the wordless clause print `[a]` at bash parity, `done` bound as the name. The
+`case` **match word** — the word between `case` and `in` — is a slot of the same
+kind: POSIX #2.9.1 spells it a `word`, and bash recognizes no reserved word
+there, so `case esac in *) echo p;; esac` prints `p` and `case if in *) :;; esac`
+opens no block of its own, both at rc 0 (task **#310**). Pins:
 `parse/semi/closing/tests.rs` (parse level),
 `tests/loops.rs::for_clause_without_in_iterates_the_positional_parameters`.
 

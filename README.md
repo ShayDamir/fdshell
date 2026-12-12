@@ -2467,8 +2467,14 @@ A `for` **word list** is read as **words**: no keyword scores inside it, so
 words and the block runs from its own `do` to its own `done` —
 `for i in done; do echo "$i"; done` prints `done`, at rc 0 as in bash. A `case`
 **pattern list** is the opposite place: `esac` **terminates** it, so
-`case x in esac` is a complete `case`, while `case done in done) echo p;; esac`
-is fdshell's parse error (task #310). A list word glued to an operator is word
+`case x in esac` is a complete `case`, while a closer-shaped **pattern** is a
+word — `case done in done) echo p;; esac` prints `p`, at rc 0 as in bash. The
+word between `case` and `in` — the **match word** — is a word too: bash
+recognizes no reserved word there, so `case esac in *) echo p;; esac` prints
+`p` and `case if in *) :;; esac` opens no block of its own, both at rc 0
+(task #310). The one shape that stays a parse error is an `esac` a pattern `)`
+follows (`case x in esac) echo p;; esac`, bash rc 2), because that `esac` is
+the clause's pattern. A list word glued to an operator is word
 data here, so `for x in done>f; do echo A; done>f2` files `A` in `f2` and
 `for i in x& ; do echo "$i"; done` prints `x&` — both at rc 0 where bash
 stops at rc 2 (accepted divergences). The **standalone** operator words are the
