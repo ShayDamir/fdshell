@@ -4253,8 +4253,11 @@ builtin accept %l %>%conns[8]     # up to 8 connections
 `@name` is the abstract socket namespace (no filesystem object); a path is a
 filesystem socket the script must `unlinkat` after use; `--addr ADDR --port N`
 is AF_INET v4, and `--port 0` asks the kernel for a free ephemeral port.
-Backgrounding an `accept` (`builtin accept %l %>%c &>&t;
-waitpid &t`) or using it in a `wait readable` arm keeps the script responsive.
+AF_INET sockets are bound with `SO_REUSEADDR`, so a server may rebind a port
+its own closed connection left in `TIME_WAIT`; the option does not free a port
+a live listener holds. Backgrounding an `accept` (`builtin accept %l %>%c
+&>&t; waitpid &t`) or using it in a `wait readable` arm keeps the script
+responsive.
 
 `sendmsg` and `recvmsg` move a byte payload together with any number of fd
 variables in one SCM_RIGHTS message and are the primitive for custom AF_UNIX

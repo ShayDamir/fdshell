@@ -5284,8 +5284,10 @@ kills the `from_be`→`from_le` byte-order mutant (both AF_INET listen tests and
 the sys pin fail on the swapped read-back; cargo-mutants does not generate
 byte-order mutants, so apply it by hand). The product-side half is not a test
 artifact: a real server rebinding its own `TIME_WAIT` port needs
-`SO_REUSEADDR` (tracked as task #331). Three `ok_or(SyscallError::Never)?`
-arms in `net/getsockname.rs` are unreachable *by construction*: the
+`SO_REUSEADDR`, landed in task #331:
+LESSONS: "SO_REUSEADDR frees a TIME_WAIT name, not a live one". Three
+`ok_or(SyscallError::Never)?` arms in `net/getsockname.rs` are unreachable
+*by construction*: the
 `min(sun_path.len())` clamp makes `get(..n)` always `Some`;
 `first().is_some_and(…)` implies non-empty, so `get(1..)` is always `Some`;
 `position(…).unwrap_or(len) ≤ len`, so `get(..end)` is always `Some`. Their 0
@@ -14926,3 +14928,21 @@ fold as `segment/subshell/block.rs`'s `statement_end` start). Pins:
 `parse/subshell_block/tests.rs`, `run/subshell/tests.rs`, `tests/subshell.rs`
 and `cond/tests.rs` (the body's operators are not boundaries — the counter's
 own operators die on the nested rows).
+
+## SO_REUSEADDR frees a TIME_WAIT name, not a live one
+
+Task #331 measured the option's split before pinning it: over a **live** TCP
+listener (or a live UDP socket) `SO_REUSEADDR` still answers 98 — the option
+never steals a listening port; over a connection the shell **actively** closed
+it answers OK with the option and 98 without, in `FIN_WAIT` while the peer is
+still open and in `TIME_WAIT` after. Two consequences: the rename pins — which
+hold the port with a *live* std listener — cannot pass for the wrong reason,
+and the option is safe to set on the server side only (`bind_socket`'s Inet
+arm; `connect` never rebinds its own port). The e2e's ordering is
+load-bearing: the shell must exit — the active close — while the test's client
+is still open, or the *client* takes `TIME_WAIT` on its ephemeral port and the
+rebind succeeds even without the option, a vacuous pin. Pins:
+`unsafe/sys/tests/sockets.rs::test_set_reuseaddr_reads_back` (the raw
+read-back — a bare `is_ok()` would not kill the wrapper's `Ok(())` mutant)
+and `safe/fdshell/tests/sockets.rs::listen_rebinds_a_port_its_own_active_close_left_in_time_wait`
+(rebind exits 0 post-fix, 98 pre-fix).
