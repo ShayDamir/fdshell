@@ -61,9 +61,14 @@ pub(super) fn bind_socket(fd: &LocalFd, addr: &Address) -> Result<(), Report<Bui
         Address::UdsAbstract(n) => fd
             .bind_uds_abstract(n.export())
             .change_context(BuiltinError::Syscall),
-        Address::Inet { addr, port } => fd
-            .bind_inet(addr.export(), *port)
-            .change_context(BuiltinError::Syscall),
+        Address::Inet { addr, port } => {
+            // Server side only (`connect` uses `connect_socket`): a shell
+            // that actively closes an accepted connection leaves the port in
+            // `TIME_WAIT`, and the option is what lets a restart rebind it.
+            fd.set_reuseaddr().change_context(BuiltinError::Syscall)?;
+            fd.bind_inet(addr.export(), *port)
+                .change_context(BuiltinError::Syscall)
+        }
     }
 }
 

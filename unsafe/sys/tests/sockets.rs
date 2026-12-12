@@ -1,7 +1,8 @@
 //! Integration tests for the socket-lifecycle wrappers
 //! (`sys::net::socket` plus the `LocalFd` methods `bind_uds_path`,
 //! `bind_uds_abstract`, `bind_inet`, `connect_uds_path`,
-//! `connect_uds_abstract`, `connect_inet`, `listen`, `accept`, `getsockname`).
+//! `connect_uds_abstract`, `connect_inet`, `listen`, `accept`,
+//! `getsockname`, `set_reuseaddr`).
 
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
@@ -137,6 +138,43 @@ fn test_bind_inet_non_numeric_is_einval() {
     let fd = sys::net::socket(libc::AF_INET, libc::SOCK_STREAM).unwrap();
     let err = fd.bind_inet(cstr("not-an-ip"), 8080).unwrap_err();
     assert_eq!(err, sys::SyscallError::EINVAL("inet_pton"));
+}
+
+/// Raw `SO_REUSEADDR` read-back (`getsockopt`): the production surface has
+/// no getter, and the read-back is what pins the option actually landed — a
+/// bare `is_ok()` would not kill the wrapper's `replace … with Ok(())`
+/// mutant. Precedent for raw libc in this crate's tests: `net.rs`'s
+/// `SO_SNDBUF` setsockopt.
+fn reuseaddr(fd: &sys::LocalFd) -> libc::c_int {
+    let mut val: libc::c_int = 0;
+    let mut len = core::mem::size_of_val(&val) as libc::socklen_t;
+    // SAFETY: `fd` is a valid open socket; `val` is a valid `c_int` for
+    // `SO_REUSEADDR`, and `getsockopt` writes at most `len` bytes into it
+    // (`len` names `val`'s exact size).
+    let rc = unsafe {
+        libc::getsockopt(
+            fd.as_raw(),
+            libc::SOL_SOCKET,
+            libc::SO_REUSEADDR,
+            (&raw mut val).cast(),
+            &mut len,
+        )
+    };
+    assert_eq!(rc, 0);
+    val
+}
+
+/// The option the AF_INET bind path sets so a server may rebind a port its
+/// own actively-closed connection left in `TIME_WAIT` (task #331): off on a
+/// fresh socket, on after `set_reuseaddr`. The socket is unbound and names
+/// no port, so the pin stays collision-free under concurrent suite runs
+/// (LESSONS: in-process tests must not name a port at all).
+#[test]
+fn test_set_reuseaddr_reads_back() {
+    let fd = sys::net::socket(libc::AF_INET, libc::SOCK_STREAM).unwrap();
+    assert_eq!(reuseaddr(&fd), 0);
+    fd.set_reuseaddr().unwrap();
+    assert_eq!(reuseaddr(&fd), 1);
 }
 
 #[test]

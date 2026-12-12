@@ -530,6 +530,90 @@ fn listen_accept_inet_roundtrip_renames_a_port_held_by_another_process() {
     check_roundtrip(code, &stdout, connect, write);
 }
 
+/// One TIME_WAIT rebind cycle's outcome:
+/// `(rebind code, (server code, stdout, connect))`.
+type TimeWaitOutcome = (i32, (i32, String, Result<(), std::io::Error>));
+
+/// One TIME_WAIT rebind cycle on `port`: the script serves one connection
+/// and exits — the shell's exit is the **active close** that parks the port
+/// in `FIN_WAIT`/`TIME_WAIT` — then a fresh script rebinds the same port.
+/// The ordering is load-bearing: the client rides alive until the shell has
+/// exited, or the *client* takes `TIME_WAIT` on its ephemeral port and the
+/// rebind succeeds even without `SO_REUSEADDR` (a vacuous pin). The peer
+/// outcomes are *returned*, never asserted inside — a panic inside the
+/// retry loop is fatal.
+fn time_wait_rebind_attempt(port: u16) -> TimeWaitOutcome {
+    let mut child = spawn_server(&format!(
+        "set -e; builtin listen --bind 127.0.0.1 --port {port} %>%l; echo ready; builtin accept %l %>%c"
+    ));
+    // The stdout handle is taken for the ready-line sync, so `wait_with_output`
+    // captures no stdout: the reader stays alive and the rest is drained after
+    // the wait (the script writes nothing past `ready`).
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    // A colliding attempt dies at `listen` before `ready`, so there is no
+    // exchange to run; the rebind code still drives the retry.
+    let client = (line == "ready\n").then(|| std::net::TcpStream::connect(("127.0.0.1", port)));
+    let out = child.wait_with_output().unwrap();
+    let connect = match client {
+        Some(Ok(client)) => {
+            // The shell has exited: dropping the client completes the
+            // exchange and leaves the port in `TIME_WAIT` for the rebind.
+            drop(client);
+            Ok(())
+        }
+        Some(Err(e)) => Err(e),
+        None => Err(std::io::Error::other("the script died before `ready`")),
+    };
+    let mut rest = String::new();
+    reader.read_to_string(&mut rest).unwrap();
+    let (_, _, rebind) = run(&format!(
+        "set -e; builtin listen --bind 127.0.0.1 --port {port} %>%l"
+    ));
+    (
+        rebind,
+        (
+            out.status.code().unwrap_or(-1),
+            format!("{line}{rest}"),
+            connect,
+        ),
+    )
+}
+
+/// The assertions the TIME_WAIT row makes: the rebind — the value the retry
+/// reads — plus the server's status, stdout and the peer's connect.
+fn check_time_wait_rebind(
+    code: i32,
+    server: i32,
+    stdout: &str,
+    connect: Result<(), std::io::Error>,
+) {
+    assert_eq!(
+        code, 0,
+        "server={server} stdout={stdout:?} connect={connect:?}"
+    );
+    assert_eq!(server, 0, "stdout={stdout:?} connect={connect:?}");
+    assert_eq!(stdout, "ready\n", "server={server} connect={connect:?}");
+    assert!(
+        matches!(connect, Ok(())),
+        "server={server} stdout={stdout:?}"
+    );
+}
+
+/// A server that actively closes its accepted connection leaves the port in
+/// `TIME_WAIT`; only `SO_REUSEADDR` on the AF_INET bind path lets a fresh
+/// shell rebind it (pre-fix: the rebind exits 98, task #331). `listen` is
+/// the rebind because that is the server-restart shape the task describes;
+/// `bind` takes the same `bind_socket` seam, so the option covers it
+/// identically. The cycle rides the bounded rename; the close ordering the
+/// pin rests on is in `time_wait_rebind_attempt`.
+#[test]
+fn listen_rebinds_a_port_its_own_active_close_left_in_time_wait() {
+    let (code, (server, stdout, connect)) = spawn_inet(time_wait_rebind_attempt, band_ports());
+    check_time_wait_rebind(code, server, &stdout, connect);
+}
+
 /// `accept` on a bound (not listening) socket: EINVAL (22).
 #[test]
 fn accept_on_bound_not_listening_is_einval() {

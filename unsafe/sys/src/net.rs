@@ -1,4 +1,4 @@
-// mutants: -C --test -C net -C --test -C shellfd -- -E 'binary(net) | binary(shellfd)'
+// mutants: -C --test -C net -C --test -C shellfd -C --test -C sockets -- -E 'binary(net) | binary(shellfd) | binary(sockets)'
 
 mod accept;
 mod addr;
@@ -31,6 +31,26 @@ impl LocalFd {
                 self.as_raw(),
                 libc::SOL_SOCKET,
                 libc::SO_PASSCRED,
+                (&raw const val).cast(),
+                core::mem::size_of_val(&val) as libc::socklen_t,
+            ) as isize
+        })?;
+        Ok(())
+    }
+
+    /// Enable `SO_REUSEADDR` so a server may rebind a port its own
+    /// actively-closed connection left in `TIME_WAIT`. Must be set **before**
+    /// `bind`; it does not free a port a live listener holds.
+    pub fn set_reuseaddr(&self) -> Result<(), crate::SyscallError> {
+        let val: libc::c_int = 1;
+        // SAFETY: `self` is a valid open socket. `SO_REUSEADDR` lets the
+        // kernel rebind a `TIME_WAIT` local address; the option is advisory
+        // to `bind` and never steals a live listener's port.
+        cvt(unsafe {
+            libc::setsockopt(
+                self.as_raw(),
+                libc::SOL_SOCKET,
+                libc::SO_REUSEADDR,
                 (&raw const val).cast(),
                 core::mem::size_of_val(&val) as libc::socklen_t,
             ) as isize
