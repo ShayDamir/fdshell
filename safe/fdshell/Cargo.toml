@@ -16,6 +16,9 @@ path = "tests/bins/exec_ok.rs"
 test = false
 doc = false
 
+[dev-dependencies]
+testutil = { path = "../testutil" }
+
 [lints]
 workspace = true
 
