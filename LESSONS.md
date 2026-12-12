@@ -983,7 +983,9 @@ nextest runs each test binary in its own process, but tests *within* one run
 on parallel threads sharing a pid — a scratch dir named `fdshell-foo-{pid}` is
 shared by every test in that binary, so one test's `Drop` removes another's
 dir mid-run (nondeterministic ENOENTs). Name per-test scratch with pid + an
-atomic counter (`scratch()` in `unsafe/sys/tests/statx.rs`).
+atomic counter — the one shared guard is `testutil::scratch()` in
+`safe/testutil/src/lib.rs`, a dev-dependency of all three crates, so the rule
+lives once and every call site allocates exclusively through it (task #344).
 
 That name is unique among **live** processes only, so a dir that *outlives*
 its process is itself the collision: pids get recycled and a later suite run
