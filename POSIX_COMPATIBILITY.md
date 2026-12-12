@@ -269,6 +269,19 @@ the file `(cat)`. Bash rejects the *other* two-byte operators when `(` follows
 them — `>>(`, `>&(`, `<&(`, `<>(` are syntax errors there; fdshell reads them as
 operators today (task #687).
 
+The **subshell** `( list; )` is a real compound at the command position (task
+**#316**): a `(` at a word start opens it, its body runs in a forked child —
+assignments and `cd` stay in the child, `( exit 3 )` ends the child at rc 3 —
+and a bare `&` behind the `)` makes it one background job. The tokenizer keeps
+`(` a **word byte** (the operator-token migration is task **#750**), so three
+spellings stay words where bash reads the compound: the glued `(echo hi)` is the
+command word `(echo` (not found, rc 1), the glued closer `( echo a)` is the
+missing-closer report (rc 1, bash prints `a`), and the pipeline stage
+`( … ) | cat` is the deferred stage shape (task **#749**, `unexpected pipe`,
+rc 1). A stray `)` behind a word (`echo a )`) is word data too, and the empty
+body `( )` and the missing closer are parse errors at rc 1 (`subshell is empty`,
+`'(' is missing its closing ')'`) where bash is rc 2 — the rc-1-vs-2 family.
+
 A **keyword block's closing keyword** is the one place the glue is read the way
 bash reads it: a closer glued to a redirection operator is recognized as the
 closer, and the operator redirects the whole block — `while :; do :; done>f`,
@@ -470,12 +483,15 @@ reading, pinned as measured by
 `for` **word list** (`for x in <<EOF` + body + `EOF` + `do … done`) stays the
 word-list family's parse error rc 1 (owner **#306**; bash rc 2), the `case`
 **pattern** (`case x in <<EOF) echo hit;; esac`) stays rc 0 with the arm unmatched
-(owners **#280** and **#334**; bash rc 2), and `( <<EOF` + body + `EOF` + `)` stays
-rc 1 on the missing-subshell lookup of `(` and `)` (bash rc 0, silent). An assignment
-arm inside such a word reports its write to the parent (task #153), so
-`unset x; ( true "${x:=d}" ); echo "[${x-unset}]"` answers `[d]` where bash — which does
-fork a real subshell here, and so keeps the write inside it — answers `[unset]`: the same
-lookup divergence, seen from the write side.
+(owners **#280** and **#334**; bash rc 2), and `( <<EOF` + body + `EOF` + `)` is a
+**subshell** since task **#316** — the operator sits in the body's word-0
+position, a command with no name and a here-doc redirect — silent at rc 0, bash
+agreement (it was the missing-subshell lookup of `(` and `)`, rc 1, before that
+task). An assignment arm inside the `for` word list or `case` pattern reports its
+write to the parent (task #153); the subshell was the family's write side until
+#316 made it real: `unset x; ( true "${x:=d}" ); echo "[${x-unset}]"` answers
+`[unset]` in both shells now, the write staying in the child as bash's does
+(measured 2026-12-12).
 
 The **post-expansion** member of that family (task **#426**, POSIX #2.9.1) is a
 word 0 that expands to **no word at all**: `$(true) >f`, `` `false` >f ``,

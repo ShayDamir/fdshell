@@ -4216,8 +4216,8 @@ was
    **#315**'s and is closed). The **mid-run** keyword-block row of this family
 is bash-equal,
   pinned in `tests/heredoc.rs::mid_run_heredoc_parity_family` and
-  `midrun_block_body_heredoc_is_region_scanned`; `( cat 3<<T )` is not a
-  subshell at all (task #316); `cat 3<<T <&3`/`1>&3` **reported** `fd 3 is
+  `midrun_block_body_heredoc_is_region_scanned`; `( cat 3<<T )` was not a
+  subshell at all (before task #316); `cat 3<<T <&3`/`1>&3` **reported** `fd 3 is
   not open` because a `>&N`/`<&N` source was resolved against the *parent's*
   fd table, never against a descriptor a sibling redirect of the same command
   opened (task #178; the gap closed with task #337).
@@ -7619,11 +7619,12 @@ the `;& )` rows are not here any more: the clause-terminator family finished
 in task **#420** and they are pinned there
 (`tests/case.rs::the_semi_and_ampersand_clause_terminators_run_the_next_clause`,
 `tests/case.rs::the_glued_only_boundary_stays_as_measured`,
-`parse/case_clause/terminator/tests.rs`). The open row of the family is #316
-(the closed #418 landed its arm-level rule with a pinned subshell residual,
-and task #422's word-model half landed: the arm's `m=(1)` is an assignment and
-a matching arm runs it silently, pinned in `tests/arrays.rs`). **Follow-up:**
-when `(` becomes an operator token (task #316), the two **byte readers** of
+`parse/case_clause/terminator/tests.rs`). The subshell half of the family
+**landed** in task **#316**: `( … )` is a real compound, and a `case` clause's
+`)` inside one is read by the subshell closer scan's place gate (the #418
+arm-level rule and #422's word-model half stay as pinned there — the arm's
+`m=(1)` is an assignment, pinned in `tests/arrays.rs`). **Follow-up (task
+#750):** when `(` becomes an operator token, the two **byte readers** of
 `stray.rs` — the `((` region rule and the `opens_groups` **depth counter**
 (mid-word `(` bytes included) — move to the token list, so a subshell's
 `(`/`)` pair becomes operators there and `(w`/`f(`/`m=(1` stop being word
@@ -14893,3 +14894,33 @@ metacharacter);
 `safe/fdshell/src/substitute/param_op/subst/scan/tests.rs` (the helper rows,
 including the region-start rule's two halves);
 `safe/fdshell/src/substitute/tests.rs::subst_operators_split_the_body_both_spellings`.
+## A subshell's `(`/`)` pair is counted by the token walk; the byte readers keep the run rule until the operator-token migration
+
+Task **#316** landed `( … )` as a real compound following `{ …; }` shape for shape,
+but the pair's granularity differs by layer: the parse layer counts it on the
+**token** walk (`parse/subshell_block/closing.rs` — `opens_with_open_paren`
+words against `)` words, the `((` pair skip, the `case`-pattern place gate, the
+word-boundary closer rule), while the segment/brace/cond layers keep their
+**byte** readers — `segment/subshell.rs`'s three predicates (`opens_at`,
+`at_run`, `closes_at`) are the one rule the brace scan (`brace/paren.rs`), the
+cond counter (`cond/boundary.rs`) and the group's tail walk read. That is one
+rule at two granularities (LESSONS: "A word-list rule lives at **two
+granularities**"): the tokenizer keeps `(` a word byte, so the glued `(echo` and
+the glued closer `( echo a)` are word data at the token level too — the
+operator-token migration is task **#750**, and the subshell-as-pipeline-stage
+shape is **#749**.
+
+Three decisions the split carries: (1) the closer is a `)` at a word boundary
+outside a pattern list — a `case` clause's `)`, a definer's `f()` and an array
+literal's `m=(1)` are the inner construct's (the boundary rule keeps `(` out of
+the predecessor set, and the byte reader additionally excludes the definer
+pair); (2) a `((`-prefixed word skips its own `))` pair — the arith counter, at
+both granularities; (3) the brace scan's here-doc operator-word jump has **no
+paren twin**: the operand walk stops at `)` (`token_word_end`), so the bytes an
+operator word covers never contain a paren and the jump cannot move the depth —
+the site is deleted rather than allowlisted (CATCHING_MUTANTS rule 24, the same
+fold as `segment/subshell/block.rs`'s `statement_end` start). Pins:
+`brace/paren/tests.rs`, `segment/subshell/tests.rs`,
+`parse/subshell_block/tests.rs`, `run/subshell/tests.rs`, `tests/subshell.rs`
+and `cond/tests.rs` (the body's operators are not boundaries — the counter's
+own operators die on the nested rows).

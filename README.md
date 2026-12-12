@@ -2920,6 +2920,22 @@ block rides, task #705), and a word written behind the `&` is a statement of its
 own — `{ echo g; } & echo y` runs both, as bash does. A **second** bare `&`, a
 `&&`, a `|` and the `&>`/pidvar family keep their own readings.
 
+A **subshell** `( list; )` is the same compound in a forked child (task #316):
+the body runs in a copy of the shell, so its assignments and `cd` stay in the
+child — the group's opposite — and `exit`/`break` inside it stop the child, never
+the script (`( exit 3 )` ends the child at rc 3 while the script continues). The
+closer needs **no** terminator in front of it: `( echo a )` is the accepted
+spelling, and a redirection written behind the `)` is the subshell's own. A
+**bare `&`** behind the closer is the same background carrier every block rides
+(task #705): `( echo g; ) & echo y` runs both, as bash does. The empty body
+`( )` and the missing closer are parse errors at rc 1 (`subshell is empty`,
+`'(' is missing its closing ')'`), where bash is rc 2 — the rc-1-vs-2 family.
+Three spellings are not the compound yet: the pipeline stage `( … ) | cat` is
+the deferred stage shape (task #749, `unexpected pipe`), and the glued
+`(echo hi)` and `( echo a)` are the word model's gap (task #750) — `(` stays a
+word byte, so both stay words where bash closes them; a stray `)` behind a word
+is word data too.
+
 A function's body obeys the block-body rule, the same one the arms and the
 group follow: it must be a non-empty list, so `f() { }`, `f() {; }`,
 `f() { ;; }`, the comment-only `f() { # c` + `}` and the multi-line `f() {` +
