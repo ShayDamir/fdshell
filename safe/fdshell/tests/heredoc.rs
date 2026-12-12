@@ -2859,14 +2859,12 @@ fn group_body_heredoc_divergences_keep_their_owners() {
         ("bodyX\na\nbodyB\n", 0),
         "bash agrees"
     );
-    for (script, want) in [(
-        "{ echo a\ncat <<T;\n}\nbody\nT",
-        "group is missing a closing brace",
-    )] {
-        let (_out, err, code) = run(script);
-        assert_eq!(code, 1, "{script}: stderr={err}");
-        assert!(err.contains(want), "{script}: stderr={err}");
-    }
+    let (_out, err, code) = run("{ echo a\ncat <<T;\n}\nbody\nT");
+    assert_eq!(code, 1, "stderr={err}");
+    assert!(
+        err.contains("group is missing a closing brace"),
+        "stderr={err}"
+    );
 }
 
 // ── A brace-shaped delimiter word, at both granularities (task #432) ─────────

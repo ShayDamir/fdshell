@@ -188,13 +188,15 @@ fn skip_paren_resumes_past_the_closer() {
 #[test]
 fn an_unclosed_midrun_subshell_sets_the_flushed_statements_flag() {
     let stamp = |line: &[u8]| {
-        scan_segments(line, false)
-            .iter()
-            .map(|seg| match seg {
-                Segment::Statement { midrun_open, .. } => *midrun_open,
-                _ => false,
-            })
-            .fold(false, |acc, flag| acc || flag)
+        scan_segments(line, false).iter().any(|seg| {
+            matches!(
+                seg,
+                Segment::Statement {
+                    midrun_open: true,
+                    ..
+                }
+            )
+        })
     };
     assert!(stamp(b"x && ( echo a"), "the unclosed span opens the flag");
     assert!(
