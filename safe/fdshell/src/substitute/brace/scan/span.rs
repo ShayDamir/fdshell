@@ -13,13 +13,13 @@ use crate::substitute::mask::Counting;
 
 /// The quoting context of one scan: the word's mask and `body_start`, the word
 /// index of the first body byte.
-pub(super) struct Quoter<'a> {
+pub(in crate::substitute) struct Quoter<'a> {
     mask: &'a [MaskBit],
     body_start: usize,
 }
 
 impl<'a> Quoter<'a> {
-    pub(super) fn new(mask: &'a [MaskBit], body_start: usize) -> Self {
+    pub(in crate::substitute) fn new(mask: &'a [MaskBit], body_start: usize) -> Self {
         Self { mask, body_start }
     }
 
@@ -31,7 +31,7 @@ impl<'a> Quoter<'a> {
     /// of `substitute/array_fields/tests.rs` (`"x ${a[@]} y"` → `x b c` /
     /// `d y`) demand the raw reading there. Inside the braces the mask decides
     /// (`scan/tests.rs` aligns it with the given bytes).
-    pub(super) fn quoted(&self, i: usize) -> bool {
+    pub(in crate::substitute) fn quoted(&self, i: usize) -> bool {
         if self.mask.get(i).copied() == Some(MaskBit::Unquoted) {
             return false;
         }

@@ -8,7 +8,7 @@
 //! whether a null value counts as unset (bash: `v=; ${v+x}` prints `x` and
 //! `${v:+x}` prints nothing, because a null value **is** set for the bare form).
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(substring)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(substring) | binary(pattern_subst)'
 
 use core::ffi::CStr;
 
@@ -108,6 +108,11 @@ pub(in crate::substitute) enum ParamOp {
     /// flip the value's bytes' ASCII case, single spelling one byte, doubled
     /// every byte, with the optional bash 5.2 pattern argument on the word.
     Case(CaseKind),
+    /// `/` / `//` — the substitution family (XCU 2.6.2): replace the first
+    /// (`/`) or every (`//`) match of the pattern in the value with the
+    /// replacement. The body behind the operator is `pat/rep`, split by
+    /// `subst/scan.rs`; the flag is the doubled spelling's width.
+    Subst(bool),
 }
 
 impl ParamOp {
@@ -122,6 +127,8 @@ impl ParamOp {
             Self::Substring => 1,
             // The case arm's width is its spelling's, read from the kind.
             Self::Case(kind) => kind.word_offset(),
+            // The substitution arm's width is its own spelling's: `/` or `//`.
+            Self::Subst(double) => 1 + usize::from(double),
             _ => 2,
         }
     }

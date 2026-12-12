@@ -14828,3 +14828,40 @@ lock %>%g | builtin flock %f %>%m | builtin openat2 --flags O_RDWR lock %>%h`),
 so the guard's every inversion leaks a socket into the blocked stage; the
 end-to-end capture success stays pinned by
 `safe/fdshell/tests/pipeline.rs::builtin_stage_keeps_own_capture_pair`.
+
+## A pass that reads an escape must run before the surface that folds it
+
+Task #289's `${name/pat/rep}` replacement carries bash's `&` rule: every `&`
+byte of the replacement is the matched text, and bash checks the **expanded**
+STRING for it (`patsub_replacement`), so a `&` that arrived through a variable
+counts too. fdshell cannot honour the escape half of that rule, and the reason
+is layering, not a missing feature: the word pipeline folds `\&` to `&`
+(LESSONS: "POSIX #4.1 escapes: the pair must be skipped by every byte-level
+scanner, and folded at every word surface") **before** the arm sees the text,
+and the mask the expansion derives carries no `QuotedStart`
+(`safe/fdshell/src/mask.rs`), so neither the backslash nor an inner quote is
+recoverable downstream. A rule that reads escape information therefore has to
+run on a surface that has not folded it yet, or it degrades to the bare rule —
+which is what `safe/fdshell/src/substitute/param_op/subst/replace.rs` does:
+every `&` byte is the matched text, and `\&` / `'&'` are an **accepted
+divergence** (task #745 owns the input-side quote/escape information).
+
+The same layering decides the two sides of the body, which are deliberately
+not the same word: the **separator** scan reads the raw mask through
+`safe/fdshell/src/substitute/brace/scan/span.rs`'s `Quoter` (machinery sees
+inside the braces, so a fully quoted `"${v/a/X}"` still finds its separator),
+while the **pattern** bytes keep the byte-level rule where an enclosing quote
+makes a metacharacter literal (LESSONS: "The pattern's quote mask is the
+word's mask slice"). One rule per layer, both cited in the module doc of
+`safe/fdshell/src/substitute/param_op/subst/scan.rs`, so the asymmetry cannot
+be read as an oversight.
+
+Pins: `safe/fdshell/tests/pattern_subst.rs::the_ampersand_is_the_matched_text`
+(bare `&`, `&` from a variable, the whole expansion quoted — all at bash's
+value) and `::pinned_as_measured` (the `\&` divergence, the anchored
+`/#pat/rep` / `/%pat/rep` forms, the nameless `${/a/b}`, the quoted pattern
+metacharacter);
+`safe/fdshell/src/substitute/param_op/subst/tests.rs` and
+`safe/fdshell/src/substitute/param_op/subst/scan/tests.rs` (the helper rows,
+including the region-start rule's two halves);
+`safe/fdshell/src/substitute/tests.rs::subst_operators_split_the_body_both_spellings`.

@@ -3370,6 +3370,38 @@ fn pattern_operator_scan_is_positional() {
     assert_eq!(scan(c":?x"), Some((b(c":"), Error(Bare), b(c"x"))));
 }
 
+/// The substitution family is the doubled-byte family's fourth member
+/// (`/`/`//`, task #289), so it splits like `^`/`,`/`~` do: the operator byte
+/// with a name in front, the rest of the body the word. The precedence stays
+/// positional, so a `#` before the `/` keeps the **strip** reading and the
+/// `/` behind it is pattern content.
+#[test]
+fn subst_operators_split_the_body_both_spellings() {
+    use ParamOp::{ShortestPrefix, Subst};
+    let b = |s: &'static core::ffi::CStr| ShortCStr::from(s).as_bytes().unwrap().to_vec();
+    assert_eq!(scan(c"v/a/X"), Some((b(c"v"), Subst(false), b(c"a/X"))));
+    assert_eq!(scan(c"v//a/X"), Some((b(c"v"), Subst(true), b(c"a/X"))));
+    // The operator byte at the body end is an operator with the empty word.
+    assert_eq!(scan(c"v/"), Some((b(c"v"), Subst(false), b(c""))));
+    assert_eq!(scan(c"v//"), Some((b(c"v"), Subst(true), b(c""))));
+    // A body with no separator is all pattern, so the replacement is empty and
+    // the match is deleted (bash `v=abc; ${v/a}` → `bc`).
+    assert_eq!(scan(c"v/a"), Some((b(c"v"), Subst(false), b(c"a"))));
+    // The precedence is positional: `#` first wins, so `${v#a/b}` is the strip
+    // form with the pattern `a/b` (bash agrees).
+    assert_eq!(scan(c"v#a/b"), Some((b(c"v"), ShortestPrefix, b(c"a/b"))));
+    // A `/` at index 0 opens nothing, but the scan moves on and one byte later
+    // the next `/` opens with the degenerate name `/a` — bash rejects `${/a/b}`
+    // (`bad substitution`, rc 1), fdshell keeps the degenerate-name reading.
+    assert_eq!(scan(c"/a/b"), Some((b(c"/a"), Subst(false), b(c"b"))));
+    // A subscript's bytes belong to the name, so the operator fires on the byte
+    // after the matching `]`.
+    assert_eq!(
+        scan(c"a[0]/x/Y"),
+        Some((b(c"a[0]"), Subst(false), b(c"x/Y")))
+    );
+}
+
 #[test]
 fn scan_reads_both_spellings_of_the_four_arms() {
     // One table for the family: each arm appears twice, and the spelling decides

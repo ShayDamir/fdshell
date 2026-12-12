@@ -1643,6 +1643,8 @@ precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
 | `${name?word}` | fail with `word` as the message, when `name` is unset |
 | `${name#pat}` / `${name##pat}` | remove the shortest/longest matching prefix |
 | `${name%pat}` / `${name%%pat}` | remove the shortest/longest matching suffix |
+| `${name/pat/rep}` | replace the first match of `pat` in the value with `rep` |
+| `${name//pat/rep}` | replace every match |
 | `${name^}` / `${name^^}` | upper-case the first byte's / every byte's ASCII case |
 | `${name,}` / `${name,,}` | lower-case the first byte's / every byte's ASCII case |
 | `${name~}` / `${name~~}` | toggle the first byte's / every byte's ASCII case |
@@ -1873,6 +1875,33 @@ nothing, so `${^x}` reads as the name `^x` (empty at rc 0) where bash rejects it
 doubled spellings match bash and the single ones flip only the joined value's
 first byte where bash flips each element's. Pinned in `tests/case_modify.rs` and
 at helper level in `src/substitute/param_op/case/tests.rs`.
+
+The two **substitution forms** `${name/pat/rep}` / `${name//pat/rep}` (XCU 2.6.2,
+task #289) replace the first — or, for the doubled spelling, every — match of a
+glob pattern in the value. The match rule is bash's: **leftmost start, then the
+longest match**, so `${v/a*/X}` on `abc` answers `X` and `${v/*b/X}` answers
+`Xc`; the matcher is the pattern family's, with the same `dotglob` (no `FNM_PERIOD`
+rule, `set -f` does not affect it). A body with no second `/` deletes the match,
+and an empty pattern matches nothing, so `${v/}` leaves the value whole. The two
+sides are **words**, and not the same word: the pattern side takes the pattern
+family's surface (`~` and `%fd` off, escape pairs kept), the replacement side the
+value surface (every arm fires, escapes fold), so `${v/a/~}` expands `$HOME`
+while `${v/~hbc/X}` keeps the value. The separator between them is found by the
+body scanner's region rules — a `/` inside a `$(`…`)`, a backtick span, a nested
+`${`…`}` or an escape pair is data — while the pattern bytes keep the byte-level
+quote rule, so an enclosing quote makes a metacharacter literal (the pattern
+family's pinned divergence). In the **expanded** replacement every `&` byte is
+the matched text (bash's `patsub_replacement`), and a `&` that came from a
+variable counts too; `\&` has no escape here, because the word pipeline folds it
+before the arm sees it (an **accepted divergence**, task #745). The replacement's
+own bytes carry the expansion's provenance, so `IFS=,; printf "[%s]" x${v//q/a,b}y`
+answers `[xa][by]` and the quoted reference `[xa,by]`. The anchored `/#pat/rep`
+and `/%pat/rep` forms are a bash extension fdshell does not implement — the `#`
+behind the `/` keeps the **strip** reading — and `${@/p/P}` reaches the arm as one
+joined scalar; both are pinned as measured divergences. Pinned in
+`tests/pattern_subst.rs` and at helper level in
+`src/substitute/param_op/subst/tests.rs`; LESSONS: "A pass that reads an escape
+must run before the surface that folds it".
 
 The **substring forms** `${name:offset}` / `${name:offset:length}` (POSIX XCU
 2.6.2, task #175) slice the value's **bytes**, and each operand is an arithmetic

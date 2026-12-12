@@ -43,7 +43,7 @@ use crate::error::resolve::ResolveError;
 use crate::mask::MaskBit;
 use crate::substitute::mask::Counting;
 
-pub(super) mod span;
+pub(in crate::substitute) mod span;
 
 /// Read the braced body from the stream (positioned just past the `{`).
 /// `mask` and the word index of the first body byte (`body_start`) form the

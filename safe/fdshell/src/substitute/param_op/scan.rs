@@ -5,7 +5,7 @@
 //! one (`${v+a#y}` is the `+` arm with the word `a#y`, as in bash) — and a
 //! subscript's bytes belong to the name, never to an operator.
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(arith) | binary(quotes) | binary(substring)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(arith) | binary(quotes) | binary(substring) | binary(pattern_subst)'
 
 use sys::ShortCStr;
 
@@ -39,7 +39,7 @@ pub(in crate::substitute) fn split_operator(
                 let skip = op.word_offset();
                 return Some((content.get(0..i)?, op, content.get(i + skip..)?));
             }
-            if let Some(op) = case_op(b0, b1) {
+            if let Some(op) = doubled_op(b0, b1) {
                 let skip = op.word_offset();
                 return Some((content.get(0..i)?, op, content.get(i + skip..)?));
             }
@@ -87,16 +87,19 @@ fn arm_op(op: u8, spelling: Spelling) -> Option<ParamOp> {
     }
 }
 
-/// The case-modification operator at the scan position: `^` upper, `,` lower,
-/// `~` toggle, the doubled byte the every-byte form. Like the word-carrying arms
-/// it needs a name in front, so it is only read at `i > 0`; the subscript keeps
-/// its bytes for the name (`${a[0]^}` is the name `a[0]` with the case arm).
-fn case_op(op: u8, next: Option<u8>) -> Option<ParamOp> {
+/// The doubled-byte operator family at the scan position: one byte, or the same
+/// byte doubled. `^` upper, `,` lower, `~` toggle (the case family, the doubled
+/// byte the every-byte form) and `/` the substitution family (the doubled byte
+/// the every-match form). Like the word-carrying arms this family needs a name
+/// in front, so it is only read at `i > 0`; the subscript keeps its bytes for
+/// the name (`${a[0]^}` is the name `a[0]` with the case arm).
+fn doubled_op(op: u8, next: Option<u8>) -> Option<ParamOp> {
     let double = next == Some(op);
     match op {
         b'^' => Some(ParamOp::Case(CaseKind::Upper(double))),
         b',' => Some(ParamOp::Case(CaseKind::Lower(double))),
         b'~' => Some(ParamOp::Case(CaseKind::Toggle(double))),
+        b'/' => Some(ParamOp::Subst(double)),
         _ => None,
     }
 }

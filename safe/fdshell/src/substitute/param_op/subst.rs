@@ -1,0 +1,133 @@
+//! The substitution family (`/`, `//`, XCU 2.6.2): replace the first — or, for
+//! the doubled spelling, every — match of a glob pattern in the parameter's
+//! value with a replacement. The body behind the operator is `pat/rep`, split
+//! at the first separator [`scan::separator`] finds; a body with no separator
+//! deletes the match. The match rule is **leftmost start, then the longest
+//! match** ([`replace::substitute`]), the same matcher the `#`/`%` family uses
+//! with the same `dotglob = true`, so `${v/*a/b}` replaces what `*a` matches.
+//!
+//! Both sides are **words**, and they are not the same word. The pattern side
+//! takes the pattern family's surface policy — `~` and `%fd` off, escape pairs
+//! kept — and goes through [`pattern::pattern_word`], so a trigger-free pattern
+//! keeps its own mask slice (LESSONS: "The pattern's quote mask is the word's
+//! mask slice"). The replacement side takes the value surface — every arm
+//! fires, escapes fold — and goes through [`Word::expand`], so `${v/a/~}`
+//! expands `$HOME` and `${v/a/\$HOME}` folds. Both are expanded **before** the
+//! state is borrowed: a `$()` in either side forks a child, which cannot borrow
+//! a state the parent holds (LESSONS: "Never hold a ForkCell borrow across a
+//! recursive call that re-borrows").
+//!
+//! `&` in the **expanded** replacement is the matched text (bash's
+//! `patsub_replacement`), and the check runs after expansion, so a `&` that
+//! came from a variable counts too. fdshell folds `\&` to `&` before the arm
+//! sees it and the derived mask carries no `QuotedStart`, so the escape is
+//! unrecoverable downstream: every `&` byte is the matched text
+//! (LESSONS: "A pass that reads an escape must run before the surface that
+//! folds it"). The name goes through the shared nounset-checked lookup, so
+//! positionals and `!name` work and `set -u` bails exactly as the pattern
+//! family's does; an unset name pushes nothing at rc 0. Pinned in
+//! `tests/pattern_subst.rs` and `subst/tests.rs`.
+
+// mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
+
+use error_stack::{Report, ResultExt};
+use sys::ShortCStr;
+use sys::fork_cell::ForkCell;
+
+use crate::error::resolve::ResolveError;
+use crate::state::ShellState;
+use crate::substitute::borrow_state;
+use crate::substitute::origin::Origin;
+use crate::substitute::surface::{EscapeArm, PercentArm, TildeArm};
+
+use super::pattern;
+use super::word::Word;
+
+mod replace;
+mod scan;
+
+/// Applies the substitution operator: `global` is the doubled spelling's
+/// every-match rule, `body_start` the word index of the first braced-content
+/// byte. An unset name pushes nothing; `set -u` bails inside `param_value`.
+pub(super) fn apply(
+    name: &ShortCStr,
+    global: bool,
+    word: &Word,
+    body_start: usize,
+    cell: &ForkCell<ShellState>,
+    out: &mut ShortCStr,
+    origin: &mut Origin,
+) -> Result<(), Report<ResolveError>> {
+    let body = word.literal;
+    let sep = scan::separator(
+        body.as_bytes().change_context(ResolveError::Never)?,
+        word.mask,
+        body_start,
+        word.start,
+    );
+    let (pat, rep) = split(body, sep);
+    let (pat_text, pat_mask) = pattern::pattern_word(&side(word, &pat, word.start, true))?;
+    let at = word.start + sep.map_or(body.len(), |i| i + 1);
+    let rep = side(word, &rep, at, false).expand()?;
+    let state = borrow_state(cell)?;
+    let Some(value) = state.param_value(name)? else {
+        return Ok(());
+    };
+    let result = replace::substitute(
+        value.as_bytes().change_context(ResolveError::Never)?,
+        pat_text.as_bytes().change_context(ResolveError::Never)?,
+        &pat_mask,
+        rep.text.as_bytes().change_context(ResolveError::Never)?,
+        global,
+    )?;
+    let before = out.len();
+    out.push(&result);
+    origin.append_boundaries(&rep.origin, before);
+    Ok(())
+}
+
+/// The body's pattern and replacement texts. A body with no separator is all
+/// pattern, so the replacement is empty and the match is deleted.
+fn split(body: &ShortCStr, sep: Option<usize>) -> (ShortCStr, ShortCStr) {
+    match sep {
+        Some(i) => (
+            body.get(..i).unwrap_or_default(),
+            body.get(i + 1..).unwrap_or_default(),
+        ),
+        None => (body.clone(), ShortCStr::new()),
+    }
+}
+
+/// One side of the body as a `Word` of its own: the outer word's mask, spans,
+/// state and join travel with it, `start` moves to the side's first byte, and
+/// the arm policy is the family's — the pattern side the pattern surface, the
+/// replacement side the value surface.
+fn side<'a>(word: &Word<'a>, literal: &'a ShortCStr, start: usize, pattern: bool) -> Word<'a> {
+    Word {
+        literal,
+        mask: word.mask,
+        start,
+        spans: word.spans,
+        cell: word.cell,
+        join: word.join,
+        force_unquoted: false,
+        percent: if pattern {
+            PercentArm::Off
+        } else {
+            PercentArm::Fires
+        },
+        tilde: if pattern {
+            TildeArm::Off
+        } else {
+            TildeArm::Fires
+        },
+        escape: if pattern {
+            EscapeArm::Keeps
+        } else {
+            EscapeArm::Folds
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests;

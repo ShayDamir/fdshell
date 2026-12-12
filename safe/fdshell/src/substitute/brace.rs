@@ -14,7 +14,7 @@ use crate::substitute::Join;
 use crate::substitute::dollar::at_star::pattern_arm;
 
 mod length;
-mod scan;
+pub(in crate::substitute) mod scan;
 
 // The `join` mode lets the braced `${@}`/`${*}` reach the shared pattern arm;
 // threading it through `substitute/resolve.rs` instead would put the argument on
