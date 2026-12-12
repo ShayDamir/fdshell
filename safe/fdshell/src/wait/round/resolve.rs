@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C wait -- -E 'test(/^wait::/) | binary(wait)'
 use super::{Kind, PollEntry, ReleaseKey, events};
 use crate::error::wait::WaitError;
 use crate::parse::wait_block::FdRef;
@@ -56,6 +57,25 @@ pub(super) fn resolve(
                 m,
                 arm,
                 ReleaseKey::Task(name.clone()),
+                true,
+            ));
+        }
+    }
+    // Every `finished` arm also sees the nameless `&` jobs (task #351): the
+    // pidfd-ready events are the named task's, and the entry carries
+    // `finished = true`, so `parent_reap` never keeps and `apply_release`
+    // no-ops. With several `finished` arms the first one claims a nameless
+    // fire: entries land in arm order and `run_round`'s `claimed` guard keys
+    // on the raw fd, so each pidfd dispatches at most one arm per round.
+    if finished {
+        let (e, m) = events(Kind::Finished, true);
+        for (pid, pidfd) in state.jobs.anon_pidfds() {
+            out.push(PollEntry::new(
+                pidfd.as_raw(),
+                e,
+                m,
+                arm,
+                ReleaseKey::Anon(pid),
                 true,
             ));
         }

@@ -9,8 +9,14 @@ use sys::ShortCStr;
 pub(crate) enum ReleaseKey {
     None,
     Var(ShortCStr),
-    Array { arr: ShortCStr, source: ShortCStr },
+    Array {
+        arr: ShortCStr,
+        source: ShortCStr,
+    },
     Task(ShortCStr),
+    /// A nameless `&` job's child pid (task #351): identifies the deque entry
+    /// the firing arm reaps; there is no fd variable to release.
+    Anon(sys::Pid),
 }
 
 /// One descriptor to poll, tied to the arm that requested it.

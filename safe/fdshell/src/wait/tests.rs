@@ -241,6 +241,49 @@ fn finished_task_preloads_status_and_reaps() {
     });
 }
 
+/// A `finished` arm sees the nameless `&` jobs too (task #351): the anon
+/// entry fires the arm with `$?` preloaded from the reaped child, the arm
+/// reaps the job (the deque empties — the record pin, per LESSONS "A
+/// background-job pin must pin the **job record**, never the output"), and
+/// `%rd` — unready (its write end stays open) — stays set: an anon fire
+/// releases no fd.
+#[test]
+fn finished_arm_fires_on_a_nameless_job_and_reaps_it() {
+    in_child(|| {
+        let (child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+        let pidfd = match pidfd_opt {
+            Some(p) => p,
+            None => {
+                sys::exit(42);
+            }
+        };
+        let (rd, _wr) = sys::pipe::pipe2(0).unwrap();
+        let cell = make_cell();
+        {
+            let mut s = cell.borrow_mut().unwrap();
+            s.jobs.push_anon(Task {
+                pidfd,
+                capture_fd: None,
+                child_pid,
+                captures: vec![],
+                cmd: ShortCStr::from(c""),
+                launch_seq: 0,
+            });
+        }
+        insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
+        // Only the anon entry can fire: %rd never becomes ready.
+        run_script(
+            b"wait\n finished %rd) builtin test $? -eq 42 ;;\n done",
+            &cell,
+        )
+        .unwrap();
+        let s = cell.borrow().unwrap();
+        assert_eq!(s.last_status.exit_code(), 0);
+        assert_eq!(s.jobs.anon_len(), 0);
+        assert!(s.fds.contains_key(&ShortCStr::from(c"rd")));
+    });
+}
+
 #[test]
 fn wait_block_requires_done() {
     let cell = make_cell();

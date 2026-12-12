@@ -499,9 +499,11 @@ and `::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`.
 descriptor runs its arm in a forked child; the arm's exit status decides the
 descriptor's fate — exit `0` keeps it open for the next round, any other
 status closes it. The ready descriptor is bound to `%?`. `after N` arms fire
-when nothing is ready within `N` milliseconds. A signal that is both `signalfd`ed
-and `trap`ped goes to the fd and not to the trap — see "Signals and traps" under
-"The shell language".
+when nothing is ready within `N` milliseconds. A `finished` arm also fires on
+the nameless plain-`&` jobs: the firing arm reaps the job and preloads `$?`
+with its status (the first `finished` arm to run claims a nameless job). A
+signal that is both `signalfd`ed and `trap`ped goes to the fd and not to the
+trap — see "Signals and traps" under "The shell language".
 
 ```shell
 # wait for data on the pipe's read end, or for a background job to finish

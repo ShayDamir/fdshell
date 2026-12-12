@@ -82,6 +82,15 @@ impl Jobs {
         self.anon.iter().map(|task| task.child_pid).collect()
     }
 
+    /// The nameless jobs as (child pid, pidfd) pairs, FIFO order: the
+    /// Finished-pattern arms' anon poll entries (task #351).
+    pub(crate) fn anon_pidfds(&self) -> Vec<(sys::Pid, &sys::LocalFd)> {
+        self.anon
+            .iter()
+            .map(|task| (task.child_pid, &task.pidfd))
+            .collect()
+    }
+
     /// The named table's keys, in iteration order (`wait` without operands).
     pub(crate) fn named_keys(&self) -> Vec<ShortCStr> {
         self.named.keys().cloned().collect()

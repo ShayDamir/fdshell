@@ -137,6 +137,33 @@ fn waitpid_records_the_reaped_status_for_the_array() {
     assert_eq!(out.status.code(), Some(0));
 }
 
+/// A nameless `&` job fires a `finished` arm (task #351): the block reaps the
+/// job with `$?` preloaded from it (the arm's `test $? -eq 1` passes → rc=0),
+/// and the tail `wait $!` misses — the block already reaped the job, so the
+/// builtin errors "not found" and the script ends at its rc 1 (a failing
+/// statement aborts the run, so the missed wait is the script's last word).
+/// `%wr` stays open, keeping `%rd` unready: only the anon entry can fire.
+/// Hermetic — the poll blocks, no wall-clock.
+#[test]
+fn a_nameless_job_fires_a_finished_arm_and_the_block_reaps_it() {
+    let out = run("builtin pipe %>%rd %>%wr\n\
+         builtin false &\n\
+         wait\n\
+         \x20   finished %rd) builtin test $? -eq 1 ;;\n\
+         done\n\
+         builtin echo rc=$?\n\
+         wait $!");
+    let stdout = str::from_utf8(&out.stdout).unwrap();
+    assert!(
+        stdout.contains("rc=0"),
+        "expected rc=0, stdout={stdout:?} stderr={:?}",
+        str::from_utf8(&out.stderr)
+    );
+    let err = str::from_utf8(&out.stderr).unwrap();
+    assert!(err.contains("not found"), "stderr={err}");
+    assert_eq!(out.status.code(), Some(1));
+}
+
 /// The event-case bound shape at script level (the README's recipe, D-655-5): a decorator
 /// that answers on the pipe and then *stays alive* holding it — a synchronous capture would
 /// sit on that holder (the row in `tests/cmd_subst.rs` pins the gate) — is answered by its
