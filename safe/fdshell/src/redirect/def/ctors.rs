@@ -2,6 +2,8 @@
 //! this module to keep `def.rs` (the struct and its rules) within the §2.2
 //! line budget; inherent `impl` blocks may live in any module of the crate.
 
+// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | test(/^redirect::/) | binary(redirect)'
+
 use alloc::vec::Vec;
 use sys::ShortCStr;
 
@@ -36,16 +38,8 @@ impl RedirectDef {
         )
     }
 
-    pub fn read_path(export_to: i32, name: impl Into<ShortCStr>) -> Self {
-        Self::path(export_to, RedirectDirection::Read, name)
-    }
-
     pub fn write_path(export_to: i32, name: impl Into<ShortCStr>) -> Self {
         Self::path(export_to, RedirectDirection::Write, name)
-    }
-
-    pub fn append_path(export_to: i32, name: impl Into<ShortCStr>) -> Self {
-        Self::path(export_to, RedirectDirection::Append, name)
     }
 
     /// Here-string: the expanded `word` (with its own quote mask) becomes the
