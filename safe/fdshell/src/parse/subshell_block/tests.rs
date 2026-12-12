@@ -1,0 +1,154 @@
+#![allow(clippy::unwrap_used)]
+use crate::parse::subshell_block::SubshellBlock;
+use alloc::string::ToString;
+use sys::{Origin, Position, ScriptText, ShortCStr};
+
+fn text(b: &[u8]) -> ScriptText {
+    ScriptText::new(
+        ShortCStr::from_vec(b.to_vec()).unwrap(),
+        Position::new(1, 1),
+        Origin::Shell,
+    )
+}
+
+fn subshell(b: &[u8]) -> SubshellBlock {
+    let tokens = crate::parse::token::tokenize_statement(b).unwrap();
+    crate::parse::subshell_block::tokens_to_subshell(&tokens, &text(b)).unwrap()
+}
+
+fn parse_subshell(b: &[u8]) -> crate::parse::ParsedLine {
+    crate::parse::parse(&text(b)).unwrap()
+}
+
+/// The parse error's display text, as the user sees it.
+fn subshell_err(b: &[u8]) -> alloc::string::String {
+    match crate::parse::parse(&text(b)) {
+        Ok(_) => panic!("expected a parse error for {b:?}"),
+        Err(e) => e.current_context().to_string(),
+    }
+}
+
+/// The body is the text of the `compound_list` between the parens: the
+/// bracketing `;`s are trimmed (the block-arm rule task #305 pins), the words
+/// in between stay verbatim.
+#[test]
+fn body_span_is_byte_exact() {
+    let s = subshell(b"( echo a )");
+    assert!(s.body.data.eq_bytes(b"echo a"));
+    assert!(s.redirects.is_empty());
+    let s = subshell(b"  (  x=1; echo $x ;  )  ");
+    assert!(s.body.data.eq_bytes(b"x=1; echo $x"));
+    // Only the bracketing `;`s go: the `;` between two body statements stays.
+    let s = subshell(b"( echo a; echo b )");
+    assert!(s.body.data.eq_bytes(b"echo a; echo b"));
+}
+
+/// A newline before `)` is the `;` token the tokenizer emits for it, so it is
+/// the bracketing terminator the trimmed body drops.
+#[test]
+fn newline_before_paren_is_the_semicolon() {
+    let s = subshell(b"( echo a\n)");
+    assert!(s.body.data.eq_bytes(b"echo a"));
+}
+
+/// The empty body is the parse error (the rc-1-vs-2 family: bash's rc 2), and
+/// the missing closer is named by its own variant (task #277's family). The
+/// glued `()` reads the `)` as the word model's gap (task #750): a missing
+/// closer where the spaced spelling is the empty body — both at rc 1.
+#[test]
+fn empty_and_unclosed_are_the_two_errors() {
+    assert_eq!(subshell_err(b"( )"), "subshell is empty");
+    assert_eq!(subshell_err(b"()"), "subshell is missing a closing ')'");
+    assert_eq!(
+        subshell_err(b"( echo a"),
+        "subshell is missing a closing ')'"
+    );
+}
+
+/// The token-level closer scan counts the paren pair: a nested subshell's
+/// `(`/`)` pair deepens the count, and the walk closes at the subshell's own
+/// `)` — the body keeps the nested pair verbatim (task #316).
+#[test]
+fn closer_scan_counts_the_paren_pair() {
+    let s = subshell(b"( ( echo deep ) )");
+    assert!(s.body.data.eq_bytes(b"( echo deep )"));
+    // The quoted `(` is word data: it deepens nothing.
+    let s = subshell(b"( echo \"(a\" )");
+    assert!(s.body.data.eq_bytes(b"echo \"(a\""));
+}
+
+/// The `))` pair a spaced `((` word owes is the arithmetic command's own even
+/// at a word boundary: the pair skip consumes it, so the subshell closes at its
+/// own `)` and the body keeps the pair — a scan that reads the boundary pair as
+/// the closer hands the body `(( 1` (task #316).
+#[test]
+fn arith_pair_at_a_boundary_is_the_arith_cmds_own() {
+    let s = subshell(b"( (( 1 )) ; echo a )");
+    assert!(s.body.data.eq_bytes(b"(( 1 )) ; echo a"));
+}
+
+/// The tail carries the redirections written after `)` and the background flag
+/// the bare `&` sets — the group tail walk's families, at the subshell's
+/// granularity (task #316).
+#[test]
+fn tail_takes_redirects_and_the_background_flag() {
+    let s = subshell(b"( echo a ) > out");
+    assert!(s.body.data.eq_bytes(b"echo a"));
+    assert_eq!(s.redirects.len(), 1);
+    assert!(!s.background);
+    let s = subshell(b"( echo a ) &");
+    assert!(s.background);
+    assert!(s.redirects.is_empty());
+}
+
+/// The tail's here-family and `&>` arms — the group tail walk's dispatch order
+/// (here-doc → here-string → `&>` → path), at the subshell's granularity (task
+/// #316): each spelling claims its own region off the text, the `&>` family
+/// names one def, and none of them is the background flag.
+#[test]
+fn tail_takes_the_here_family_and_the_combined_redirect() {
+    // The here-doc spellings: attached, bare and io-numbered.
+    let s = subshell(b"( cat; ) <<T\nbody\nT");
+    assert_eq!(s.redirects.len(), 1);
+    let s = subshell(b"( cat; ) << T\nbody\nT");
+    assert_eq!(s.redirects.len(), 1);
+    let s = subshell(b"( cat; ) 3<<T\nbody\nT");
+    assert_eq!(s.redirects.len(), 1);
+    // The here-string: attached and bare-word forms.
+    let s = subshell(b"( cat; ) <<<hi");
+    assert_eq!(s.redirects.len(), 1);
+    let s = subshell(b"( cat; ) <<< hi");
+    assert_eq!(s.redirects.len(), 1);
+    // The `&>` family: one def (the pair's `extra_to` rides it), no background.
+    let s = subshell(b"( echo a ) &> f");
+    assert_eq!(s.redirects.len(), 1);
+    assert!(!s.background);
+}
+
+/// A pipeline, `&&` and a trailing word behind `)` stay refusals — the cond
+/// layer splits the statement before the parse layer sees an operator, so what
+/// reaches the tail walk is the subshell's own business (the pipe is the
+/// deferred stage shape, task #749).
+#[test]
+fn tail_refuses_the_pipeline_and_word_shapes() {
+    assert_eq!(subshell_err(b"( echo a ) | cat"), "unexpected pipe");
+    assert_eq!(
+        subshell_err(b"( echo a ) echo b"),
+        "subshell: unexpected word after ')'"
+    );
+    assert_eq!(
+        subshell_err(b"( echo a ) & &"),
+        "unexpected character in this context"
+    );
+}
+
+/// The dispatch gate owns the opener: a quoted `"("` is a word, so the parse
+/// layer never sees a subshell arm for it (the `keyword_word` span gate).
+#[test]
+fn quoted_paren_is_a_command_word() {
+    let parsed = parse_subshell(b"\"( echo a )\"");
+    match parsed {
+        crate::parse::ParsedLine::Cmd(_) => {}
+        _ => panic!("a quoted `(` is a command word"),
+    }
+}

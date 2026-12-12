@@ -3242,6 +3242,45 @@ fn ampersand_terminated_condition_side_effects_die_with_the_child() {
     });
 }
 
+/// A subshell backgrounded **inside a definer's body** rides the parse layer's
+/// flag (task #316's join arm): the body is scanned in block mode, so the
+/// segment's `&` split never marks it — the tail's bare `&` behind the closer is
+/// the only carrier. The observable is the **job record** (LESSONS): the
+/// subshell forks either way, so only `$!` and the job list tell the flag apart
+/// (measured 2026-12-12).
+#[test]
+fn a_subshell_backgrounded_in_a_definer_body_records_a_job() {
+    child_test(|| {
+        let cell = make_cell();
+        run_script(b"f() { ( builtin true ) & }; f", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(state.jobs.anon_len() >= 1, "the job is recorded");
+        assert!(state.last_bg_pid.is_some(), "$! moved");
+        drop(state);
+        let mut state = borrow_state_mut(&cell);
+        crate::task::posix_wait(&[], &mut state).unwrap();
+    });
+}
+
+/// The join arm's contract, probed directly (CATCHING_MUTANTS rule 2): `run_one`
+/// is the per-statement boundary, and the segment's `&` mark lives one layer
+/// above it — at this boundary the parse layer's tail flag is the only carrier,
+/// so a subshell whose text ends in the bare `&` must join the async family with
+/// the plain flag **off** (task #316's `Subshell` arm).
+#[test]
+fn a_subshell_tail_ampersand_joins_the_async_family_at_the_boundary() {
+    child_test(|| {
+        let cell = make_cell();
+        crate::run::run_one(&st(b"( builtin true ) &"), &cell, false).unwrap();
+        let state = borrow_state(&cell);
+        assert!(state.jobs.anon_len() >= 1, "the job is recorded");
+        assert!(state.last_bg_pid.is_some(), "$! moved");
+        drop(state);
+        let mut state = borrow_state_mut(&cell);
+        crate::task::posix_wait(&[], &mut state).unwrap();
+    });
+}
+
 /// A loop-control **keyword** written with the plain `&` is a job too (task
 /// #362): the wrap **above** `run_parsed`'s arm list is the single owner of what
 /// the flag does (task #705), the child runs the keyword in its own copy of the

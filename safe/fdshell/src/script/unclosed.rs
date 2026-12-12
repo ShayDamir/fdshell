@@ -6,6 +6,8 @@
 //! `CmdError::Parse` names nothing. The exit code stays the shell-wide 1 of a
 //! parse error (the rc-1-vs-2 family, README).
 
+// mutants: -C --lib -C --test -C subshell -- -E 'test(/^script::/) | binary(subshell)'
+
 use core::ffi::CStr;
 use error_stack::Report;
 
@@ -63,13 +65,18 @@ fn opener_words(rest: &[u8]) -> (usize, &[u8]) {
 
 /// The keyword that closes a block opened by the word `word`, read from the
 /// **one** recognition table (task #309): [`keyword_kind`]'s `Opens(closer)`
-/// answer is the block's kind, so the opener→closer name cannot drift from the
-/// pairing the scans use. The `}` arm is the group opener and the definition
+/// answer is the block's kind, so the opener→closer name cannot drift from
+/// the pairing the scans use. The `}` arm is the group opener and the definition
 /// forms (`f() {`, `function f`), which the table answers with
 /// [`Closer::Brace`]/no keyword. The event-`wait` block is the row this moves:
 /// it wants `done`, and the table knows it (`wait_opens_block` gates the row),
-/// where the hand-written table said `'}'`.
+/// where the hand-written table said `'}'`. The `(` arm is the subshell's
+/// (task #316), special-cased **outside** the table on purpose: a stray `)`
+/// must not join the #436 closer family — it stays a word.
 fn closer(word: &[u8], line: &[u8], word_end: usize) -> &'static CStr {
+    if word == b"(" {
+        return c")";
+    }
     match keyword_kind(word, line, word_end) {
         Some(Keyword::Opens(Closer::Fi)) => c"fi",
         Some(Keyword::Opens(Closer::Done)) => c"done",

@@ -7,6 +7,7 @@ pub(crate) mod group;
 mod join;
 mod line;
 mod marks;
+pub(crate) mod subshell;
 mod types;
 
 pub(crate) use types::Segment;

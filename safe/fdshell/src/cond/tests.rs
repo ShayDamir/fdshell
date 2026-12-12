@@ -40,6 +40,32 @@ fn operator_inside_a_group_body_is_not_a_boundary() {
     assert_eq!(boundary_of(b"echo $( { echo a; } ) && echo c"), (22, false));
 }
 
+/// A `( … )` subshell is opaque the same way (task #316): the parens are
+/// counted with the segment scan's command-position rule, and the split is the
+/// operator **after** the closing paren. The nested rows kill the counter's
+/// own operators: a mutated `+=`/`run_start`/closer-conjunct moves the inner
+/// `&&` to a split point the correct depth hides.
+#[test]
+fn operator_inside_a_subshell_body_is_not_a_boundary() {
+    // `( echo a && echo b ) && echo c` — the first `&&` (9) is inside the
+    // body, the split is the operator at 21.
+    assert_eq!(boundary_of(b"( echo a && echo b ) && echo c"), (21, false));
+    // A nested subshell: the inner `)` closes the inner pair, so the body's
+    // `&&` stays hidden and the split is the last operator (25).
+    assert_eq!(
+        boundary_of(b"( ( echo a ) && echo b ) && echo c"),
+        (25, false)
+    );
+    // A body `&&` with no operator after the subshell: no split.
+    assert_eq!(boundary_of(b"( echo a && echo b )"), (20, false));
+    // After `;` the run restarts, so the subshell after it is counted.
+    assert_eq!(boundary_of(b"echo a; ( echo b ) && echo c"), (19, false));
+    // The `)` glued behind a word is the inner construct's (a `case` clause's,
+    // an array's): the closer arm's word-start conjunct keeps the depth up and
+    // the split stays at the last operator.
+    assert_eq!(boundary_of(b"( m=(1) && echo b ) && echo c"), (20, false));
+}
+
 /// A `}` that closes nothing must clamp the depth at 0: a negative depth would
 /// disable the split test for every later `&&` / `||` in the line, swallowing
 /// the operator into the command's arguments.
@@ -413,6 +439,19 @@ fn gate_end_skips_the_gated_and_list_to_its_separator() {
         ),
         47,
         "the end-of-file claim swallows the closer here too (task #364)"
+    );
+    // A `( … )` subshell is opaque to the gate the same way (task #316): the
+    // body `;` is subshell data, and the gate ends at the `;` behind the
+    // closing paren (29). The nested row kills the counter's own operators: a
+    // mutated `+=`/`run_start`/closer-conjunct ends the gate at the inner `;`
+    // (24) instead.
+    assert_eq!(
+        gate_of(b"echo a || ( echo b; echo c ); echo d", 10, false),
+        29
+    );
+    assert_eq!(
+        gate_of(b"echo a || ( ( echo b ) ; echo c ); echo d", 10, false),
+        34
     );
 }
 

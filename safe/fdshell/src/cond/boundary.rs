@@ -6,7 +6,9 @@
 //! definition's body opener as well as the plain group opener, so a body's
 //! operators stay body data of the definition (task #235), and it counts a brace
 //! only in **command position** (`segment/group/depth.rs`, task #193) — an
-//! argument brace (`echo {`, `echo }`) is word data at every depth.
+//! argument brace (`echo {`, `echo }`) is word data at every depth. The
+//! subshell counter (task #316) does the same for a `( … )` body: an operator
+//! inside it is body data, and the split happens after its closing paren.
 //! In-block keyword scoring follows bash's clause rule through the segment
 //! scanner's run rule: command position is read from the word's run, which
 //! restarts at every `;`/newline, so a block keyword written as an argument
@@ -25,6 +27,7 @@
 use crate::keywords::{Pairing, Place};
 use crate::scan::{ScanState, comment_end};
 use crate::segment::group::{depth, opens_at};
+use crate::segment::subshell;
 
 mod block;
 mod body;
@@ -36,7 +39,8 @@ use block::Modes;
 /// command lines are skipped whole along with their bodies. A `{ …; }` group
 /// is opaque at this level too: the braces are counted, and an operator inside
 /// the group's body is part of the body (the group's own text), so the split
-/// happens after the closing brace. A keyword block is opaque the same way:
+/// happens after the closing brace — and a `( … )` subshell is opaque the same
+/// way (task #316), its paren depth counted beside the group's. A keyword block is opaque the same way:
 /// [`block::word_delta`] pairs its open blocks ([`Pairing`]), so an operator
 /// written in a loop condition, an `if` condition, a body or a `case` arm
 /// belongs to the block's own cond list, and a block ends at the closer of
@@ -54,6 +58,10 @@ use block::Modes;
 pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) -> (usize, bool) {
     let mut run_start = i;
     let mut group_depth: i32 = 0;
+    // The `( … )` subshell's paren depth (task #316): the split happens at
+    // depth 0 only, so an `&&`/`||` inside a subshell body is body data, read
+    // with the same command-position predicates the segment scan uses.
+    let mut subshell_depth: i32 = 0;
     let mut pairing = Pairing::new();
     let mut place = Place::Command;
     // Which half of an open block the scan sits in, recorded on the way: the
@@ -63,6 +71,7 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
     while let Some(&b) = line.get(i) {
         if !state.in_quote && !state.in_single && state.paren_depth == 0 {
             if group_depth == 0
+                && subshell_depth == 0
                 && !pairing.is_open()
                 && ((b == b'&' && line.get(i + 1) == Some(&b'&'))
                     || (b == b'|' && line.get(i + 1) == Some(&b'|')))
@@ -114,6 +123,16 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
                 // depth would make the `group_depth == 0` test false for every
                 // later `&&`/`||` and swallow the operator into the arguments.
                 group_depth = group_depth.saturating_sub(1).max(0);
+            }
+            // The subshell's own pair (task #316): the opener is the segment
+            // scan's command-position rule, the closer the word-start rule the
+            // tokenizer gives `)` — a stray `)` at depth 0 clamps at 0 like the
+            // brace's does.
+            if subshell::opens_at(line, i) && subshell::at_run(line, run_start, i).is_some() {
+                subshell_depth += 1;
+                run_start = i + 1;
+            } else if b == b')' && state.at_word_start() && subshell::closes_at(line, i) {
+                subshell_depth = subshell_depth.saturating_sub(1).max(0);
             }
             if b == b'\n'
                 && let Some(step) = body::step(line, run_start, i, pairing.is_open(), &modes)

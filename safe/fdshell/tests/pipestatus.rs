@@ -382,8 +382,8 @@ fn the_indirect_arm_reads_through_the_parameter_layer() {
 /// divergence is on record). The first block is the LESSONS rule
 /// "Every name the parameter gate claims inherits the store-reading arms": the
 /// arms that read the **store** answer the store, and nothing is stored for this
-/// name. `local` is bash's shadowing rule; the last two rows are pre-existing
-/// parse gaps, not this name's.
+/// name. `local` is bash's shadowing rule; the last row is a pre-existing parse
+/// gap, not this name's (the subshell row reached parity with task #316).
 #[test]
 fn pinned_as_measured() {
     // bash `1` — the `#` arm answers the stored value, and the name stores nothing.
@@ -419,12 +419,11 @@ fn pinned_as_measured() {
         "true | false\nexport PIPESTATUS\nexport | grep -c PIPESTATUS | tr -d '\\n'\necho",
         "0\n",
     );
-    // bash `[0]` — a subshell body; `( … )` is a pre-existing gap (README).
-    check_report(
+    // bash `[0]` — a subshell body; since task #316 `( … )` is a subshell, so
+    // its status is the body's last command's and the array regenerates `(0)`.
+    check(
         "true | false\n( : )\nprintf \"[%s]\" \"${PIPESTATUS[@]}\"",
-        "[1]",
-        0,
-        "not found",
+        "[0]",
     );
     // bash `[0]` — `wait` without `done` is a pre-existing parse gap.
     check_report(

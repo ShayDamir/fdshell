@@ -5,6 +5,7 @@ use crate::parse::for_block::arith::ArithForBlock;
 use crate::parse::function_block::FunctionDef;
 use crate::parse::group_block::GroupBlock;
 use crate::parse::if_block::IfBlock;
+use crate::parse::subshell_block::SubshellBlock;
 use crate::parse::time_block::TimeBlock;
 use crate::parse::umask_mode::UmaskMode;
 use crate::parse::wait_block::WaitBlock;
@@ -66,6 +67,10 @@ pub enum ParsedLine {
     /// The `{ …; }` group command: the body text and the redirections written
     /// after the closing brace.
     Group(GroupBlock),
+    /// The `( … )` subshell command: the body text to run in a forked child,
+    /// the redirections written after the closing paren, and the background
+    /// flag (task #316).
+    Subshell(SubshellBlock),
     Case(CaseBlock),
     If(IfBlock),
     Wait(WaitBlock),

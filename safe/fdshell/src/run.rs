@@ -20,6 +20,7 @@ mod group_exec;
 mod if_exec;
 mod parent;
 mod pipeline;
+mod subshell;
 
 pub(crate) use dispatch::run_parsed;
 
@@ -43,7 +44,10 @@ pub(crate) fn run_one(
     };
     let parsed = crate::parse::parse(&text).change_context(CmdError::Parse)?;
     // A group carries its own bare-`&` flag (task #188): the parse layer sets it
-    // at the closer's tail, and this is where it joins the async family.
-    let background = background || matches!(&parsed, ParsedLine::Group(group) if group.background);
+    // at the closer's tail, and this is where it joins the async family. The
+    // subshell's flag rides the same join (task #316).
+    let background = background
+        || matches!(&parsed, ParsedLine::Group(group) if group.background)
+        || matches!(&parsed, ParsedLine::Subshell(sub) if sub.background);
     run_parsed(&parsed, &text, cell, background)
 }

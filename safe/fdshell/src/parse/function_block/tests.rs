@@ -220,10 +220,10 @@ fn no_parens_is_not_a_function() {
 
 #[test]
 fn empty_name_is_not_a_function() {
-    assert!(!matches!(
-        parse(b"() { x }"),
-        crate::parse::ParsedLine::Function(_)
-    ));
+    // `() { x }` is bash's rc-2 syntax error; since task #316 fdshell's
+    // subshell arm claims the `()` and answers its own empty-body parse error
+    // (the rc-1-vs-2 family) — either way it is not a function.
+    assert!(try_parse(b"() { x }").is_err());
 }
 
 #[test]

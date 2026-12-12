@@ -39,6 +39,7 @@ mod redirect_op;
 mod semi;
 mod statement_redirect;
 mod stmt;
+pub(crate) mod subshell_block;
 pub(crate) mod time_block;
 pub(crate) mod token;
 mod token_pipe;

@@ -1,8 +1,8 @@
 // mutants: -C --lib -- -E 'test(/^parse::/)'
 
 use super::{
-    Token, block_tail, case_block, for_block, function_block, group_block, if_block, wait_block,
-    while_block, word_quoted::keyword_word,
+    Token, block_tail, case_block, for_block, function_block, group_block, if_block,
+    subshell_block, wait_block, while_block, word_quoted::keyword_word,
 };
 use crate::error::parse::ParseError;
 use crate::parse::line::ParsedLine;
@@ -70,6 +70,15 @@ pub(super) fn dispatch_keyword(
         return Ok(Some(ParsedLine::Group(group_block::tokens_to_group(
             raw, text,
         )?)));
+    }
+    if is(b"(") {
+        // The `( … )` subshell (task #316), the group arm's twin with no
+        // pipeline deferral: the subshell-as-stage shape is task #749's, so a
+        // pipe behind `)` is the tail walk's refusal, not a pipeline's first
+        // stage. A quoted `"("` is a word (the `keyword_word` span gate).
+        return Ok(Some(ParsedLine::Subshell(
+            subshell_block::tokens_to_subshell(raw, text)?,
+        )));
     }
     if is(b"case") {
         return Ok(Some(ParsedLine::Case(case_block::tokens_to_case(

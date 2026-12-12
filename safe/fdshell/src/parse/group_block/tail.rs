@@ -49,8 +49,9 @@ use sys::ScriptText;
 /// those lines are structure for this cut exactly like the body's own are. The
 /// builder's own claim (the body slice's) stays the discriminator above and the
 /// `part_text` input — the two lists coincide whenever the body has the operator,
-/// and only the tail's is left when it does not.
-pub(super) fn command_tail(tail: &[Token], regions: &[(usize, usize)], append: bool) -> Vec<Token> {
+/// and only the tail's is left when it does not. `pub(crate)`: the subshell
+/// builder (task #316) rides the same cut with its own closer rule.
+pub(crate) fn command_tail(tail: &[Token], regions: &[(usize, usize)], append: bool) -> Vec<Token> {
     let Some(&(first, _)) = regions.first().filter(|(start, end)| append && end > start) else {
         return tail.to_vec();
     };

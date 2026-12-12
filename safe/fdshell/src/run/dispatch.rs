@@ -12,7 +12,9 @@ use crate::loop_control::LoopControl;
 use crate::parse::ParsedLine;
 use crate::state::ShellState;
 
-use super::{async_job, boundary, case_exec, cmd, for_run, group_exec, if_exec, pipeline};
+use super::{
+    async_job, boundary, case_exec, cmd, for_run, group_exec, if_exec, pipeline, subshell,
+};
 
 /// Dispatch an already-parsed statement. Split out of [`run_one`] so the
 /// `time` hook can run its inner statement through the identical path.
@@ -63,6 +65,7 @@ pub(crate) fn run_parsed(
         ParsedLine::Case(caseblock) => case_exec::run_case(caseblock, cell),
         ParsedLine::If(ifblock) => if_exec::run_if(ifblock, cell),
         ParsedLine::Group(group) => group_exec::run_group(group, cell),
+        ParsedLine::Subshell(sub) => subshell::run_subshell(sub, cell),
         ParsedLine::Wait(waitblock) => crate::wait::run_wait(waitblock, cell),
         ParsedLine::Time(block) => crate::time_exec::run_time(block, cell),
         _ => crate::run_dispatch::run_simple(parsed, text, cell),

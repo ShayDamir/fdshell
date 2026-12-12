@@ -70,6 +70,12 @@ pub(crate) enum ParseError {
     GroupMissingCloseBrace,
     /// group is empty
     GroupEmpty,
+    /// subshell is missing a closing ')'
+    SubshellMissingCloseParen,
+    /// subshell is empty
+    SubshellEmpty,
+    /// subshell: unexpected word after ')'
+    SubshellTrailingWord,
     /// expected ';' before '}}'
     ExpectedSemicolonBeforeCloseBrace,
     /// group: unexpected word after '}}'

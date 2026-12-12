@@ -1301,9 +1301,10 @@ fn a_comment_line_inside_the_body_terminates_the_group() {
 /// closer-predecessor set, so a body ending in `fi`/`done`/`esac`/`}`/`)` closes
 /// straight at its own keyword. Every accepted row is measured against bash 5.3.9;
 /// the arith-`for` twin shares `tokens_to_group` (task #394's brace body), so it
-/// lives here with the rest of the family. The two run-side divergences keep their
-/// owners: the `(` lookup is task #316's (no subshell runtime), and the
-/// predecessor-only rule answers only the closer's predecessor question (README).
+/// lives here with the rest of the family. The run-side divergence that stays
+/// keeps its owner: the predecessor-only rule answers only the closer's
+/// predecessor question (README); the subshell row joined the parity family
+/// with task #316.
 #[test]
 fn a_compound_closer_before_the_group_brace_is_accepted() {
     for (script, want) in [
@@ -1333,12 +1334,11 @@ fn a_compound_closer_before_the_group_brace_is_accepted() {
     let (out, err, rc) = run(&format!("{{ if :; then echo A; fi }} > {f}"));
     assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
     assert_eq!(body(&f), "A\n");
-    // Pinned as measured, owners named. **Task #316**: the parse accepts the
-    // subshell body and its `(` reaches the command lookup — exactly what top
-    // level `( echo A )` reports.
+    // The rule answers only the closer's **predecessor** question (README).
+    // The subshell behind it is parity since task #316: `( echo A )` runs in
+    // the forked child, so the group prints `A` at rc 0 (bash agrees).
     let (out, err, rc) = run("{ ( echo A ) }");
-    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
-    assert!(err.contains("\"(\" not found"), "{err}");
+    assert_eq!((out.as_str(), rc), ("A\n", 0), "{err}");
     // The rule answers only the closer's **predecessor** question (README): the
     // parse accepts `{ echo A; fi }`, the body runs, and its `fi` reports like
     // top-level `echo A; fi` — bash rejects this line at parse (rc 2). Task #436

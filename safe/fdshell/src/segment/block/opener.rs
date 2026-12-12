@@ -14,7 +14,7 @@ use crate::keywords::{first_word_end, keyword_delta, leading_ws};
 use crate::scan::Quotes;
 use crate::segment::bg;
 use crate::segment::book::Book;
-use crate::segment::group;
+use crate::segment::{group, subshell};
 
 /// `true` when the run `raw` starting at `start` opens a block: a block-opening
 /// keyword word (`keyword_delta == Some(1)`, which scores a quoted keyword word
@@ -61,6 +61,10 @@ pub(in crate::segment) fn open_at_word<'a>(line: &'a [u8], book: &mut Book<'a>, 
     let opener = !in_block && book.state.at_word_start();
     if opener && group::opens_at(line, book.i) {
         group::opener::scan(line, book);
+    } else if opener && subshell::opens_at(line, book.i) {
+        // The `( … )` subshell (task #316): the gate's own boundary set excludes
+        // a following `(`, so `((` stays the arithmetic command.
+        subshell::opener::scan(line, book);
     } else if opener && midrun::skip(line, book).is_some() {
         // A keyword block that opens a cond part mid-run: `skip` moved the
         // cursor past its whole span, so its `;` never splits the run and the

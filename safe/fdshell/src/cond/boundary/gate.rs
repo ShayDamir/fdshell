@@ -6,6 +6,7 @@
 use crate::keywords::{Pairing, Place};
 use crate::scan::{ScanState, comment_end, last_op};
 use crate::segment::group::{depth, opens_at};
+use crate::segment::subshell;
 
 use super::{
     block::{self, Modes},
@@ -19,15 +20,18 @@ use super::{
 /// :; fi; break` skips the `if` and runs `break`. The scan is the region
 /// rule of a *statement's* text: keyword blocks are opaque (their `;`s are
 /// body bytes, paired by the shared [`block::word_delta`] scorer so the
-/// block's own closer ends the pairing), a `{ …; }` group is opaque, and heredoc
-/// bodies are skipped whole; no operator splits — only the depth-0 separator
-/// ends the gate. A word-start `#` comment runs to the end of its physical
+/// block's own closer ends the pairing), a `{ …; }` group and a `( … )`
+/// subshell (task #316) are opaque, and heredoc bodies are skipped whole; no
+/// operator splits — only the depth-0 separator ends the gate. A word-start `#` comment runs to the end of its physical
 /// line, so a separator written inside it is comment text and the gate runs to
 /// that line's newline (task #296).
 pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize {
     let mut i = from;
     let mut run_start = from;
     let mut group_depth: i32 = 0;
+    // The subshell's paren depth (task #316): the gate shares the boundary
+    // scan's rule, so a `;` inside a `( … )` body does not end the gated list.
+    let mut subshell_depth: i32 = 0;
     let mut pairing = Pairing::new();
     let mut place = Place::Command;
     // The region rule's clause/body mode, fed by this scan's own word walk: the
@@ -67,6 +71,13 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
             } else if b == b'}' && depth::closes(line, run_start, i) {
                 group_depth = group_depth.saturating_sub(1).max(0);
             }
+            // The subshell's pair, the boundary scan's own (task #316).
+            if subshell::opens_at(line, i) && subshell::at_run(line, run_start, i).is_some() {
+                subshell_depth += 1;
+                run_start = i + 1;
+            } else if b == b')' && state.at_word_start() && subshell::closes_at(line, i) {
+                subshell_depth = subshell_depth.saturating_sub(1).max(0);
+            }
             if let Some(body::Step::Skip(resume)) =
                 body::step(line, run_start, i, pairing.is_open(), &modes)
             {
@@ -83,7 +94,7 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
                 // not end the gated list either — the gate spans it exactly as it
                 // spans the same-line spelling. A `;` still ends it.
                 let terminator = b == b'\n' && last_op::ends_on_operator(line, i);
-                if group_depth == 0 && !pairing.is_open() && !terminator {
+                if group_depth == 0 && subshell_depth == 0 && !pairing.is_open() && !terminator {
                     return i + 1;
                 }
                 // A `;` inside a block still resets the gate's run: each

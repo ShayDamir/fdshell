@@ -1,8 +1,10 @@
 // mutants: -C --lib -C --test -C group -C --test -C loops -- -E 'test(/^brace::/) | binary(group) | binary(loops)'
 
 mod block;
+mod paren;
 
 pub(crate) use block::scan_brace_block;
+pub(crate) use paren::scan_paren_block;
 
 use crate::keywords::{claimed_tail_len, function_def_name, opens_a_block};
 use crate::scan::{Boundary, Quotes, boundary, skip_comment};

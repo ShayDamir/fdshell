@@ -7,6 +7,7 @@
 
 use crate::brace::scan_brace_block;
 use crate::scan::{Boundary, Quotes, ScanState, boundary, skip_comment};
+use crate::segment::subshell;
 
 use super::prefix::group_at_run;
 use super::word::opens_at;
@@ -17,9 +18,10 @@ use super::word::opens_at;
 /// comment's words are never run and the next line stays outside the group's
 /// span. A bare `&` ends the statement **at** its own byte, with the resume at
 /// it, so the scanner's `&` arm marks the group as the job (task #705).
-/// A second `{ …; }` group in the same statement (after `&&` / `||`) is opaque:
-/// its text is skipped whole, so the span ends past its closing brace and the
-/// `cond` scan splits the statement into one part per group.
+/// A second `{ …; }` group or `( … )` subshell in the same statement (after
+/// `&&` / `||`) is opaque: its text is skipped whole, so the span ends past its
+/// closer and the `cond` scan splits the statement into one part per construct
+/// (task #316's subshell arm mirrors the group's).
 /// `run_start` is the span's start (the group's `{`, see `prefix::span_start`):
 /// a tail brace must pass the run's command-position rule, exactly as
 /// `cond/boundary.rs` gates `opens_at` — with end of input now a boundary
@@ -57,6 +59,18 @@ pub(crate) fn statement_end(
             Boundary::Async => return (i, i, tail_closed),
             Boundary::Char => {
                 i = if state.at_word_start()
+                    && subshell::opens_at(line, i)
+                    && subshell::at_run(line, run_start, i).is_some()
+                {
+                    // A nested `( … )` subshell in the same statement (task
+                    // #316): its text is skipped whole, exactly like the nested
+                    // group arm below — its `;` never cuts the statement — and
+                    // its closedness accumulates separately for the caller
+                    // (task #401).
+                    let (resume, closed) = subshell::skip_paren(line, i, &mut state);
+                    tail_closed &= closed;
+                    resume
+                } else if state.at_word_start()
                     && opens_at(line, i)
                     && group_at_run(line, run_start, i).is_some()
                 {

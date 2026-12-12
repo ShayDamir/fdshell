@@ -673,8 +673,10 @@ fn heredoc_clobber_operator_with_word_consumes_its_body() {
 /// * **`case` pattern** (owners #280/#334, LESSONS: "A `case` pattern is a word:
 ///   fold it, expand it, and match it with its own mask"): the arm pattern is the
 ///   operator word, so nothing matches and the arm body never runs.
-/// * **No subshells** (the pre-existing family): fdshell has none, so `(` and `)`
-///   are command words, both reported; the body is still consumed.
+/// * **Subshell body** (task #316): the operator sits in the subshell body's
+///   word-0 position — the body is a command with no name and a here-doc
+///   redirect, silent at rc 0 (bash agrees, measured 2026-12-12); the body is
+///   still consumed as the region.
 #[test]
 fn a_heredoc_word_in_another_owner_family_keeps_its_reading() {
     for (script, want_code, want_out, needle) in [
@@ -685,7 +687,7 @@ fn a_heredoc_word_in_another_owner_family_keeps_its_reading() {
             "expected 'do'",
         ),
         ("case x in <<EOF) echo hit;; esac", 0, "", ""),
-        ("( <<EOF\nbody\nEOF\n)", 1, "", "\"(\" not found"),
+        ("( <<EOF\nbody\nEOF\n)", 0, "", ""),
     ] {
         let dir = scratch("488");
         let (out, err, code) = run_in(&dir, script);
@@ -2813,10 +2815,10 @@ fn group_body_heredoc_behind_a_statement_keeps_the_trailing_statement() {
 ///   in the stage's fork and its body's here-doc feeds it, so `cat <<T; } | cat`
 ///   prints `body` at rc 0 as bash does. The family's pipeline pins are
 ///   `tests/group.rs::the_group_runs_as_a_pipeline_stage`.
-/// * the **subshell** behind the group (task **#316**, no `( … )` parse
-///   production): master stayed rc 0 because its trailing statement was dropped
-///   and `(` was never reached; once #332 makes it run, fdshell reports
-///   `"(" not found` at rc 1 where bash prints `bodyX`, `a`, `bodyB` at rc 0.
+/// * the **subshell** behind the group is parity now (task **#316**): its body's
+///   `<<B` claims the line's **second** region, so
+///   `cat <<X; { echo a; }; ( cat <<B )` prints `bodyX`, `a`, `bodyB` at rc 0
+///   as bash does.
 ///
 /// The **`#`-terminated trailing statement** of the group's line, which this
 /// test's earlier revision pinned as **#333**'s, is parity now: a `#` ends the
@@ -2848,16 +2850,19 @@ fn group_body_heredoc_divergences_keep_their_owners() {
     // takes the line's **second** region.
     let (out, _err, code) = run("{ cat <<T; } <<EOF\nbody\nT\nEOF");
     assert_eq!((out.as_str(), code), ("body\n", 0), "bash agrees");
-    for (script, want) in [
-        (
-            "{ echo a\ncat <<T;\n}\nbody\nT",
-            "group is missing a closing brace",
-        ),
-        (
-            "cat <<X; { echo a; }; ( cat <<B )\nbodyX\nX\nbodyB\nB",
-            "\"(\" not found",
-        ),
-    ] {
+    // The subshell in the statement list is parity since task #316: its body's
+    // `<<B` claims the line's **second** region, so the three bodies print in
+    // order at rc 0 (bash measured 2026-12-12).
+    let (out, _err, code) = run("cat <<X; { echo a; }; ( cat <<B )\nbodyX\nX\nbodyB\nB");
+    assert_eq!(
+        (out.as_str(), code),
+        ("bodyX\na\nbodyB\n", 0),
+        "bash agrees"
+    );
+    for (script, want) in [(
+        "{ echo a\ncat <<T;\n}\nbody\nT",
+        "group is missing a closing brace",
+    )] {
         let (_out, err, code) = run(script);
         assert_eq!(code, 1, "{script}: stderr={err}");
         assert!(err.contains(want), "{script}: stderr={err}");
@@ -3657,11 +3662,12 @@ fn numbered_heredoc_known_divergences() {
         assert_eq!(err, "");
     }
 
-    // `( … )` is not a subshell: `(` reaches the command lookup (task #316).
+    // `( … )` is a subshell since task #316: `cat 3<<T` runs in the forked
+    // child, reads the empty stdin, and the body is consumed as the region
+    // (bash agrees, rc 0 silent — measured 2026-12-12).
     let (out, err, code) = run("( cat 3<<T )\nbody\nT");
-    assert_eq!(code, 1);
-    assert_eq!(out, "");
-    assert!(err.contains("\"(\" not found"), "{err}");
+    assert_eq!((code, out.as_str()), (0, ""), "{err}");
+    assert_eq!(err, "");
 }
 
 /// Task #325: the descriptor a here-document opens is **read-only**, as bash's
@@ -4216,11 +4222,13 @@ fn two_operators_of_which_one_is_a_chevron_delimiter_claim_their_bodies() {
     }
 }
 
-/// A multi-line group body, a function body, a command substitution, and a
-/// **single-line** group: in every one of them the terminator line is heredoc
-/// structure, not a statement. The single-line group's row is task **#315**'s
-/// flip — the group body claims its region (append mode), so the body command
-/// prints and the delimiter line `a <<b` never reaches the parser as an operator.
+/// A multi-line group body, a function body, a command substitution, a
+/// **single-line** group, and a **single-line subshell**: in every one of them
+/// the terminator line is heredoc structure, not a statement. The single-line
+/// group's row is task **#315**'s flip — the group body claims its region
+/// (append mode), so the body command prints and the delimiter line `a <<b`
+/// never reaches the parser as an operator — and the subshell's row is task
+/// **#316**'s flip, the same claim at the subshell's granularity.
 #[test]
 fn a_terminator_line_in_a_group_a_function_and_a_substitution_is_data() {
     for (script, want) in [
@@ -4228,15 +4236,12 @@ fn a_terminator_line_in_a_group_a_function_and_a_substitution_is_data() {
         ("f(){ cat <<'a <<b'\nbody\na <<b\n}\nf\n", "body\n"),
         ("echo $(cat <<'a <<b'\nbody\na <<b\n)\n", "body\n"),
         ("{ cat <<'a <<b'; }\nbody\na <<b", "body\n"),
+        ("( cat <<'a <<b' )\nbody\na <<b", "body\n"),
     ] {
         let (out, err, code) = run(script);
         assert_eq!((code, out.as_str()), (0, want), "stderr={err:?}");
         assert_eq!(err, "");
     }
-    // `( … )` is not a subshell: #316.
-    let (out, err, code) = run("( cat <<'a <<b' )\nbody\na <<b");
-    assert_eq!((code, out.as_str()), (1, ""), "stderr={err:?}");
-    assert!(err.contains("\"(\" not found"), "stderr={err}");
 }
 
 /// The `%` capture marker and `~` on a terminator line are already bash parity

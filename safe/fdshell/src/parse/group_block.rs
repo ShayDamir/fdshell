@@ -15,7 +15,7 @@ use error_stack::{Report, ResultExt, ensure};
 use sys::ScriptText;
 
 mod comment;
-mod tail;
+pub(crate) mod tail;
 
 /// The `{ …; }` group command (POSIX #1.2): the body text to run in the
 /// current shell, the redirections written after the closing brace, and the
