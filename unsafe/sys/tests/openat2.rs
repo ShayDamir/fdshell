@@ -1,43 +1,16 @@
 #![allow(clippy::unwrap_used)]
 
-use std::ops::Deref;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
+use testutil::Scratch;
 
 /// A test file inside a guarded per-test scratch dir: the returned pair is
 /// the file path plus the dir's drop guard — bind both (`let (path, _scratch)
 /// = …`). The old pid-named file in the temp-dir root leaked on the panic
 /// path; the guard removes the whole dir when the test ends.
 fn test_path() -> (PathBuf, Scratch) {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("fdshell-openat2-test-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    (dir.join("file"), Scratch(dir))
+    let guard = testutil::scratch("openat2-test");
+    (guard.join("file"), guard)
 }
 
 #[test]
@@ -83,17 +56,15 @@ fn open_create_carries_the_umask_masked_mode() {
 /// `link_rel` → `f`, an absolute symlink `link_abs` → `f`, a directory
 /// symlink `s_dir` → `sub`, and a dangling `link_dangle`.
 fn resolve_dir() -> (PathBuf, Scratch) {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir =
-        std::env::temp_dir().join(format!("fdshell-openat2-test-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(dir.join("sub")).unwrap();
-    std::fs::write(dir.join("f"), b"").unwrap();
-    std::fs::write(dir.join("sub").join("g"), b"").unwrap();
-    std::os::unix::fs::symlink("f", dir.join("link_rel")).unwrap();
-    std::os::unix::fs::symlink(dir.join("f"), dir.join("link_abs")).unwrap();
-    std::os::unix::fs::symlink("sub", dir.join("s_dir")).unwrap();
-    std::os::unix::fs::symlink("nonexistent", dir.join("link_dangle")).unwrap();
-    (dir.clone(), Scratch(dir))
+    let guard = testutil::scratch("openat2-test");
+    std::fs::create_dir_all(guard.join("sub")).unwrap();
+    std::fs::write(guard.join("f"), b"").unwrap();
+    std::fs::write(guard.join("sub").join("g"), b"").unwrap();
+    std::os::unix::fs::symlink("f", guard.join("link_rel")).unwrap();
+    std::os::unix::fs::symlink(guard.join("f"), guard.join("link_abs")).unwrap();
+    std::os::unix::fs::symlink("sub", guard.join("s_dir")).unwrap();
+    std::os::unix::fs::symlink("nonexistent", guard.join("link_dangle")).unwrap();
+    (guard.0.clone(), guard)
 }
 
 /// One `openat2` probe against the dir's fd: `Ok(())` on success, the errno

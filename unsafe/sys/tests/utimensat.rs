@@ -1,38 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use std::ops::Deref;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch() -> Scratch {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-utimensat-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
+use testutil::scratch;
 
 fn open_dir(path: &std::path::Path) -> sys::LocalFd {
     let cdir = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
@@ -87,7 +55,7 @@ const OMIT: sys::fileat::Timespec = sys::fileat::Timespec {
 
 #[test]
 fn utimensat_sets_epoch() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     std::fs::write(dir.join("f"), b"x").unwrap();
     let dirfd = open_dir(&dir);
     let path = std::ffi::CString::new("f").unwrap();
@@ -102,7 +70,7 @@ fn utimensat_sets_epoch() {
 /// set to *distinct* values, so a field swap in `to_filestat` fails here.
 #[test]
 fn stat_reports_both_halves_of_the_mtime() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     std::fs::write(dir.join("f"), b"x").unwrap();
     let dirfd = open_dir(&dir);
     let path = std::ffi::CString::new("f").unwrap();
@@ -126,7 +94,7 @@ fn stat_reports_both_halves_of_the_mtime() {
 
 #[test]
 fn utimensat_now_is_current() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     std::fs::write(dir.join("f"), b"x").unwrap();
     let dirfd = open_dir(&dir);
     let path = std::ffi::CString::new("f").unwrap();
@@ -144,7 +112,7 @@ fn utimensat_now_is_current() {
 
 #[test]
 fn utimensat_omit_leaves_mtime() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     std::fs::write(dir.join("f"), b"x").unwrap();
     let dirfd = open_dir(&dir);
     let path = std::ffi::CString::new("f").unwrap();
@@ -167,7 +135,7 @@ fn utimensat_omit_leaves_mtime() {
 
 #[test]
 fn utimensat_nofollow_updates_link_not_target() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     let target = dir.join("target");
     std::fs::write(&target, b"x").unwrap();
     let link = dir.join("link");
@@ -203,7 +171,7 @@ fn utimensat_nofollow_updates_link_not_target() {
 
 #[test]
 fn utimensat_enoent() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     let dirfd = open_dir(&dir);
     let path = std::ffi::CString::new("nope").unwrap();
     let err = sys::fileat::utimensat(dirfd.at(), &path, &NOW, &NOW, 0).unwrap_err();
@@ -212,7 +180,7 @@ fn utimensat_enoent() {
 
 #[test]
 fn utimensat_nondirectory_dirfd_is_enotdir() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     let cfile = std::ffi::CString::new(file.to_str().unwrap()).unwrap();

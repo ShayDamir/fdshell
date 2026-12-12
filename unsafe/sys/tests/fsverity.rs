@@ -1,14 +1,13 @@
 #![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)]
 
 use std::ffi::CString;
-use std::ops::Deref;
-use std::path::PathBuf;
 use sys::fcntl::O_RDONLY;
 use sys::fsverity::{
     FS_VERITY_HASH_ALG_SHA256, FS_VERITY_HASH_ALG_SHA512, FS_VERITY_METADATA_TYPE_DESCRIPTOR,
     FS_VERITY_METADATA_TYPE_MERKLE_TREE, FS_VERITY_METADATA_TYPE_SIGNATURE,
 };
 use sys::openat2::open;
+use testutil::Scratch;
 
 /// The content the e2e builtin tests pin; its file digest is a pure function of
 /// (content, algo, block size, salt), stable across kernels.
@@ -16,30 +15,6 @@ const CONTENT: &[u8] = b"fdshell-verity-e2e\n";
 
 const SHA256_DIGEST: &str = "512eb3c1830461d829fbe3f6b07b2c40bc49114586b3389dad43f8b195abf57b";
 const SHA512_DIGEST: &str = "e296f654d46935c2afbd9b7976d08e3299fce789d7572aea31b1372d5d3f6029cf89cf602efbf1c677d952a41463a1549a1c342abd07636faca4651d15f3e976";
-
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it
-/// (LESSONS: "pid + counter is collision-free only if"). Removal is
-/// `.ok()`-tolerant: teardown never panics, and it runs on a failing test's
-/// unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
 
 /// A scratch dir; each test gets its own (pid + counter, per
 /// LESSONS: "pid + counter is collision-free only if"), removed when the test's
@@ -50,17 +25,7 @@ impl Deref for Scratch {
 /// verity scratch dir holds a verity-enabled file, and the kernel refuses a
 /// writable open of a verity inode with `EPERM`, permanently.
 fn scratch() -> Scratch {
-    loop {
-        let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("fdshell-verity-{}-{}", std::process::id(), c));
-        match std::fs::create_dir(&dir) {
-            // The name is taken (a killed run's leak, a recycled pid, a
-            // pid-namespace twin): take the next counter, never inherit.
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Ok(()) => return Scratch(dir),
-            Err(e) => panic!("cannot create a private scratch dir {dir:?}: {e}"),
-        }
-    }
+    testutil::scratch("verity")
 }
 
 fn cstr(p: &std::path::Path) -> CString {
@@ -269,7 +234,7 @@ fn scratch_dir_is_exclusive() {
     const WINDOW: u64 = 32; // > the 14 scratch() call sites in this binary
     let base = std::env::temp_dir();
     let pid = std::process::id();
-    let start = COUNTER.load(std::sync::atomic::Ordering::Relaxed);
+    let start = testutil::counter();
     let mut seeds: Vec<Scratch> = Vec::new();
     for c in start..start + WINDOW {
         let dir = base.join(format!("fdshell-verity-{pid}-{c}"));

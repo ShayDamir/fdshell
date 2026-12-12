@@ -1,13 +1,18 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
-use super::{Scratch, counter, scratch};
+use super::{Scratch, counter, scratch, unique};
 use std::format;
 use std::path::PathBuf;
 use std::vec::Vec;
 
-/// One prefix shared by the three rows; the allocator names every dir
-/// `fdshell-{PREFIX}-{pid}-{counter}` whatever the row's own topic.
+/// One prefix for the pin row; the allocator names every dir
+/// `fdshell-{PREFIX}-{pid}-{counter}`.
 const PREFIX: &str = "testutil";
+
+#[test]
+fn unique_hands_out_distinct_values() {
+    assert_ne!(unique(), unique());
+}
 
 #[test]
 fn drop_removes_the_dir() {

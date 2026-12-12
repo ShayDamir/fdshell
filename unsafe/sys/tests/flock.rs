@@ -1,43 +1,17 @@
 #![allow(clippy::expect_used, clippy::indexing_slicing, clippy::unwrap_used)]
 
-use std::ops::Deref;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicU64;
 use sys::fcntl::{LOCK_EX, LOCK_NB, LOCK_SH, LOCK_UN};
 use sys::openat2::open;
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
+use testutil::Scratch;
 
 /// A scratch dir with a regular file `lock`; each test gets its own dir.
 /// The returned pair is the lock path plus the dir's drop guard — bind both
 /// (`let (path, _scratch) = …`), the guard names the test's scratch.
 fn lock_file() -> (PathBuf, Scratch) {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-flock-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("lock"), b"").unwrap();
-    (dir.join("lock"), Scratch(dir))
+    let guard = testutil::scratch("flock");
+    std::fs::write(guard.join("lock"), b"").unwrap();
+    (guard.0.join("lock"), guard)
 }
 
 fn open_lock(path: &std::path::Path) -> sys::LocalFd {

@@ -38,6 +38,12 @@ pub fn counter() -> u64 {
     COUNTER.load(Ordering::Relaxed)
 }
 
+/// The next counter value (fetch-and-add), for naming resources that are not
+/// dirs — an abstract socket name has no filesystem exclusivity to lean on.
+pub fn unique() -> u64 {
+    COUNTER.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Allocate `fdshell-{prefix}-{pid}-{counter}` **exclusively**: `create_dir`
 /// in a counter-bump loop — `AlreadyExists` takes the next counter (monotonic
 /// per process, so every try names a fresh path and the loop terminates), any

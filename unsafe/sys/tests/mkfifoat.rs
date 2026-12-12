@@ -1,38 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use std::ops::Deref;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch() -> Scratch {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-mkfifoat-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
+use testutil::scratch;
 
 fn open_dir(path: &std::path::Path) -> sys::LocalFd {
     let cdir = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
@@ -51,7 +19,7 @@ fn open_dir(path: &std::path::Path) -> sys::LocalFd {
 
 #[test]
 fn mkfifoat_creates_fifo() {
-    let dir = scratch();
+    let dir = scratch("mkfifoat");
     let dirfd = open_dir(&dir);
     sys::fileat::mkfifoat(dirfd.at(), c"pipe", 0o600).unwrap();
     // A stub returning Ok(()) without acting would leave the fifo absent.
@@ -62,7 +30,7 @@ fn mkfifoat_creates_fifo() {
 
 #[test]
 fn mkfifoat_existing_path_is_eexist() {
-    let dir = scratch();
+    let dir = scratch("mkfifoat");
     std::fs::File::create(dir.join("pipe")).unwrap();
     let dirfd = open_dir(&dir);
     let err = sys::fileat::mkfifoat(dirfd.at(), c"pipe", 0o600).unwrap_err();
@@ -71,7 +39,7 @@ fn mkfifoat_existing_path_is_eexist() {
 
 #[test]
 fn mkfifoat_missing_parent_is_enoent() {
-    let dir = scratch();
+    let dir = scratch("mkfifoat");
     let dirfd = open_dir(&dir);
     let err = sys::fileat::mkfifoat(dirfd.at(), c"no/such/pipe", 0o600).unwrap_err();
     assert_eq!(err.errno(), libc::ENOENT);
@@ -79,7 +47,7 @@ fn mkfifoat_missing_parent_is_enoent() {
 
 #[test]
 fn mkfifoat_regular_file_dirfd_is_enotdir() {
-    let dir = scratch();
+    let dir = scratch("mkfifoat");
     std::fs::write(dir.join("f"), b"x").unwrap();
     let cfile = std::ffi::CString::new(dir.join("f").to_str().unwrap()).unwrap();
     // SAFETY: `cfile` is a valid NUL-terminated path.

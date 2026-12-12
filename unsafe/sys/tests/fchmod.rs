@@ -1,45 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
-use std::ops::Deref;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use sys::ImportedFd;
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch() -> Scratch {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-fchmod-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
+use testutil::scratch;
 
 #[test]
 fn fchmod_changes_mode() {
-    let dir = scratch();
+    let dir = scratch("fchmod");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -62,7 +30,7 @@ fn fchmod_changes_mode() {
 
 #[test]
 fn fstat_reports_owner_fields() {
-    let dir = scratch();
+    let dir = scratch("fchmod");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     // The `u+s` chmod is attempted, not assumed: the nix sandbox answers `EPERM`
@@ -111,7 +79,7 @@ fn fchmod_bad_fd_errors() {
 
 #[test]
 fn fstat_on_imported_fd_reports_the_real_mode() {
-    let dir = scratch();
+    let dir = scratch("fchmod");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o640)).unwrap();

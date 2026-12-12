@@ -2,45 +2,11 @@
 
 use std::ffi::CString;
 use std::io::{Seek, SeekFrom, Write};
-use std::ops::Deref;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use sys::fcntl::{O_RDONLY, O_WRONLY};
 use sys::memfd::memfd_create;
 use sys::openat2::open;
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-/// A scratch dir; each test gets its own (pid + counter, per LESSONS),
-/// removed when the test's guard drops.
-fn scratch() -> Scratch {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-ficlone-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
+use testutil::scratch;
 
 fn cstr(p: &std::path::Path) -> CString {
     CString::new(p.to_str().unwrap()).unwrap()
@@ -76,7 +42,7 @@ fn clone_or_skip(src: &sys::LocalFd, dst: &sys::LocalFd) -> bool {
 /// content.
 #[test]
 fn reflink_grows_dst_and_shares_content() {
-    let dir = scratch();
+    let dir = scratch("ficlone");
     let src_data: Vec<u8> = (0..5000u32).map(|i| (i % 251) as u8).collect();
     let src = open_file(&dir, "src", &src_data);
     let dst_path = dir.join("dst");
@@ -91,7 +57,7 @@ fn reflink_grows_dst_and_shares_content() {
 /// A write to the cloned destination leaves the source untouched (CoW).
 #[test]
 fn reflink_is_copy_on_write() {
-    let dir = scratch();
+    let dir = scratch("ficlone");
     let src_data: Vec<u8> = (0..4096u32).map(|i| (i % 251) as u8).collect();
     let src = open_file(&dir, "src", &src_data);
     let dst_path = dir.join("dst");
@@ -116,7 +82,7 @@ fn reflink_is_copy_on_write() {
 /// `EINVAL` (no shrinking); skip on a non-reflink host.
 #[test]
 fn shrink_nonempty_src_is_einval() {
-    let dir = scratch();
+    let dir = scratch("ficlone");
     let src = open_file(&dir, "src", &[0u8; 100]);
     let dst_path = dir.join("dst");
     std::fs::write(&dst_path, vec![0u8; 4000]).unwrap();
@@ -140,7 +106,7 @@ fn shrink_nonempty_src_is_einval() {
 /// An empty source is a no-op: `Ok(())` and the destination size untouched.
 #[test]
 fn empty_source_leaves_dst_untouched() {
-    let dir = scratch();
+    let dir = scratch("ficlone");
     let src = open_file(&dir, "src", b"");
     let dst_path = dir.join("dst");
     std::fs::write(&dst_path, vec![0u8; 4000]).unwrap();
@@ -154,7 +120,7 @@ fn empty_source_leaves_dst_untouched() {
 /// A memfd source is on its own tmpfs instance: `EXDEV` on any host.
 #[test]
 fn cross_filesystem_is_exdev() {
-    let dir = scratch();
+    let dir = scratch("ficlone");
     let src = memfd_create().unwrap();
     let dst_path = dir.join("dst");
     std::fs::write(&dst_path, b"").unwrap();
@@ -167,7 +133,7 @@ fn cross_filesystem_is_exdev() {
 /// the filesystem, so deterministic on any host).
 #[test]
 fn read_only_dst_is_ebadf() {
-    let dir = scratch();
+    let dir = scratch("ficlone");
     let src = open_file(&dir, "src", b"data");
     let dst_path = dir.join("dst");
     std::fs::write(&dst_path, b"").unwrap();
@@ -180,7 +146,7 @@ fn read_only_dst_is_ebadf() {
 /// filesystem, so deterministic on any host).
 #[test]
 fn write_only_src_is_ebadf() {
-    let dir = scratch();
+    let dir = scratch("ficlone");
     let src_path = dir.join("src");
     std::fs::write(&src_path, b"data").unwrap();
     let src = open(cstr(&src_path).as_c_str(), O_WRONLY).unwrap();
