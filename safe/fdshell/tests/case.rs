@@ -210,6 +210,57 @@ fn case_tilde_follows_the_shell_variable_home() {
     }
 }
 
+/// Task #328: the `case` word **and** its patterns are substitution surfaces —
+/// `run/case_exec.rs` threads the joined `word_span` and `pattern.spans` into
+/// `substitute_arg` — so the zero-byte spans of task #321 reach the tilde gate on
+/// both sides: a `""` pair keeps the word and the pattern literal end-to-end.
+/// Every row is bash 5.3.20's own output, measured 2026-12-12 with
+/// `HOME=/h/o/m/e`, rc 0 in both shells; all agree.
+///
+/// The **multi-token joined** shapes (`case ~ /"" in …`) stay out on purpose:
+/// bash rejects them with a syntax error (rc 2, measured) where fdshell accepts
+/// the join, and that family is the `case`-word-join gap (#319), not this pin.
+#[test]
+fn case_word_and_pattern_keep_the_zero_byte_quote_span() {
+    for (script, want) in [
+        // The word side: `~""` keeps the case word literal, so `~` matches
+        // nothing and the `*` arm runs. Dropping `word_span` here makes the word
+        // expand to `/h/o/m/e` and print `hit`.
+        (
+            r#"HOME=/h/o/m/e; case ~"" in ~) echo hit;; *) echo miss;; esac"#,
+            "miss\n",
+        ),
+        // The pattern side: the pair keeps the pattern literal, so the expanded
+        // word misses it. Dropping `pattern.spans` expands the pattern to
+        // `/h/o/m/e` and prints `m`.
+        (
+            r#"HOME=/h/o/m/e; case ~ in ~"") echo m;; *) echo n;; esac"#,
+            "n\n",
+        ),
+        (
+            r#"HOME=/h/o/m/e; case ~/x in ~""/x) echo m;; *) echo n;; esac"#,
+            "n\n",
+        ),
+        // The control: the same two words with **no** empty pair expand on both
+        // sides and meet.
+        (
+            r#"HOME=/h/o/m/e; case ~/x in ~/x) echo m;; *) echo n;; esac"#,
+            "m\n",
+        ),
+        // The seam where both sides are quoted: `$HOME` expands in the word while
+        // the pattern's pair keeps `~` literal, so the pattern is `~/x` and
+        // nothing matches (bash prints `n`).
+        (
+            r#"HOME=/h/o/m/e; case "$HOME" in ~""/x) echo m;; *) echo n;; esac"#,
+            "n\n",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script}: stderr={err}");
+        assert_eq!(out, want, "{script}");
+    }
+}
+
 /// The pattern-side rows that were fdshell's divergences are bash parity now
 /// (task #280): the pattern keeps the escape pair it was written with, and an
 /// expansion inside a pattern is expanded — quoted, so its bytes stay literal.

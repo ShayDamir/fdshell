@@ -35,7 +35,7 @@ pub(crate) use trim::{
 /// word that is substituted later needs the mask of the whole join). Spans
 /// travel with the mask (task #321): each token's span indices shift by the
 /// join offset accumulated before it. Call sites take the join's **text** as
-/// `try_join_masked(tokens).0` (`command_word`, `case_block`), so the
+/// `try_join_masked(tokens).0` (`case_block`, `case_clause::join`), so the
 /// space-insertion rule lives in exactly one place — the word, its mask and
 /// its spans can never drift apart.
 pub(crate) fn try_join_masked(tokens: &[Token]) -> (ShortCStr, Vec<MaskBit>, Vec<usize>) {

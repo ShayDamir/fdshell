@@ -22,7 +22,11 @@ pub struct Pattern {
     /// `try_join_masked` inserts between two tokens, so a joined space is
     /// never a pattern byte).
     pub mask: Vec<MaskBit>,
-    /// Zero-byte quote-span indices, parallel to `mask` (task #321).
+    /// Zero-byte quote-span indices (task #321) — **not** parallel to `mask`:
+    /// [`try_join_masked`] shifts them by the *text* offset taken **before** the
+    /// space it inserts, so a k-token join leaves them k−1 below the
+    /// mask-parallel index. Exact for the single-token join, and unobservable
+    /// for a multi-token `case` word, which bash rejects (rc 2).
     pub spans: Vec<usize>,
 }
 

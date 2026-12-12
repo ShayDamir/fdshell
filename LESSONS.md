@@ -6815,7 +6815,9 @@ lists — `parse::semi::tests` (the join shift: `~/a b""` joins to `[4]`,
 `parse::tests::test_env_assign_value_spans_slice_at_the_equals`
 (`name.len()+1`; a 1-char name cannot tell `i - off` from `i / off`,
 `abc=~/x""` can) — plus the bash-measured surfaces `cat <<<""~/x`,
-`cat <<<~/x""` and the long-name assignment rows.
+`cat <<<~/x""`, the long-name assignment rows and the `case` word/pattern rows
+of `tests/case.rs::case_word_and_pattern_keep_the_zero_byte_quote_span` (task
+#328: the joined `word_span` and `pattern.spans` are substitution surfaces).
 - **The tilde gate is mask-driven; the `HOME` lookup is state-driven (task #282).**
 The gate (#269 + #281) reads only the mask, and `expand` must read `HOME`
 through exactly one lookup: `ShellState::var_value(c"HOME")` — the shell's
