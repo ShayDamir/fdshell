@@ -2043,8 +2043,9 @@ unterminated region (`$( echo true`) is reported as `unexpected end of input`
 with the caret, rc 1.
 
 The region expands in every word position the shell expands: a command name
-(word 0), an argument, an assignment value, a `for` list, a here-string word,
-a **redirection target** (`echo hi > $(echo f)` writes the file `f`, see
+(word 0) — see [The command word (word 0)](#the-command-word-word-0) — an
+argument, an assignment value, a `for` list, a here-string word, a
+**redirection target** (`echo hi > $(echo f)` writes the file `f`, see
 [Redirection](#redirection)), and `cd`'s operand (`d=sub; cd $d` moves the
 base, see [Word splitting and pathname
 expansion](#word-splitting-and-pathname-expansion)). The here-document
@@ -2066,6 +2067,41 @@ if x=$(false); then :; fi          # the status is 1: `&&`, `||` and `set -e` se
 
 A statement whose own command (or builtin) runs takes *that* command's status
 instead: `f(){ local x=$(false); }; f` leaves 0, as bash does.
+
+### The command word (word 0)
+
+Word 0 is an expansion surface like any other word: the shared pipeline runs
+it **in the parent** before dispatch, so a plain command, a pipeline stage,
+an `if`/`for`/`case` body, a function call, `command`/`builtin`, `exec`,
+`become` and `timeout`'s target word all dispatch on **one** name.
+
+- **Triggers**, whole-word and mid-word: `$( … )`, `` ` … ` ``, `$(( … ))`,
+  `$name`/`${name}`, `%fd`/`%CWD` and a leading `~` — `$(echo echo) hi`,
+  `$(echo "ec")ho hi` and `cmd=echo; $cmd hi` run `echo hi`; `$((1+1))` looks
+  up the command `2`; `~/bin/x` is `$HOME/bin/x`.
+- **Quoting**: `"` never suppresses (`"$(echo echo)" hi` runs `echo hi`), `'`
+  does (`'$(echo echo)'` is the literal name); escape pairs fold (`e\cho hi`
+  runs `echo`) and stay literal inside `"` (`"e\cho"` is the name `e\cho`).
+- **Splitting and globbing** produce fields: field 0 is the command and the
+  rest **lead the arguments** — `$(echo echo hi) x` runs `echo hi x`, and
+  `./e* zz` with `ea`/`eb`/`ed` present runs `./ea` with `./eb ./ed zz`. A
+  leading field is an ordinary argv word afterwards, so it takes the argv
+  `%var` rule under the usual mask (task #252): a bound `%s` is the fd
+  *number* unquoted, the text `%s` when quoted.
+- **Vanishing**: an unquoted word 0 whose expansion yields no field is not a
+  word, so the next field becomes the command; a quoted empty expansion is
+  the empty name. The full rule: [Command
+  substitution](#command-substitution) and [Redirection](#redirection)
+  (POSIX #2.9.1, task #426).
+
+An empty command name is fdshell's missing-command error at rc 1 where bash
+prints `: command not found` at rc 127. A scoped `NAME=value` prefix applies
+**around** the expansion, so `IFS=: $(printf "echo:hi") zz` splits on the
+*scoped* `IFS` and runs `echo hi zz`, where bash splits with the shell's
+`IFS` and reports `echo:hi` (pin:
+`tests/cmd_subst.rs::word0_scoped_ifs_divergence`, which also pins the
+`IFS=:; …` form). Pins: the `word0_*` family in
+`safe/fdshell/tests/cmd_subst.rs` and `safe/fdshell/src/command_word/tests.rs`.
 
 ### Process substitution
 
@@ -2348,6 +2384,11 @@ i=0
 while ((i < 10)); do i=$((i + 1)); done
 let x=3+4
 ```
+
+`$(( … ))` is a **word expansion**, so the command name expands it too —
+`$((1+1))` looks up the command `2` (see [The command word
+(word 0)](#the-command-word-word-0)) — and a redirect target expands it as
+well (`echo hi >f$((1))` writes the file `f1`).
 
 The language has the usual precedence, `&&`/`||`, comparisons, the ternary
 `?:`, `++`/`--`, assignments and the comma operator, plus decimal, hex

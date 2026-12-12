@@ -3349,7 +3349,8 @@ asserted with `err.contains("\"\"")` for that reason.
 because the child applies the prefix itself after substituting its args. The
 visible corner: `IFS=: $(printf "echo:hi") zz` splits word 0 on the scoped
 `IFS` (fdshell runs `echo hi zz`), where bash splits with the shell's `IFS`
-and reports the name `echo:hi`. Documented in README, pinned by name in
+and reports the name `echo:hi`. Documented in README "The command word
+(word 0)", pinned by name in
 `safe/fdshell/tests/cmd_subst.rs::word0_scoped_ifs_divergence` (which also
 pins the bash-parity form `IFS=:; $(printf "echo:hi") zz` — the same split
 when `IFS` is set as its own statement), not by accident.
