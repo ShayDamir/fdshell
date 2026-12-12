@@ -56,11 +56,15 @@ pub fn scratch(prefix: &str) -> Scratch {
         let dir =
             std::env::temp_dir().join(format!("fdshell-{prefix}-{}-{}", std::process::id(), c));
         match std::fs::create_dir(&dir) {
-            // The name is taken (a killed run's leak, a recycled pid, a
-            // pid-namespace twin): take the next counter, never inherit.
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Ok(()) => return Scratch(dir),
-            Err(e) => panic!("cannot create a private scratch dir {dir:?}: {e}"),
+            Err(e) => {
+                // The name is taken (a killed run's leak, a recycled pid, a
+                // pid-namespace twin): take the next counter, never inherit.
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    continue;
+                }
+                panic!("cannot create a private scratch dir {dir:?}: {e}");
+            }
         }
     }
 }

@@ -15,6 +15,14 @@ fn unique_hands_out_distinct_values() {
 }
 
 #[test]
+fn counter_tracks_the_shared_counter() {
+    let a = counter();
+    unique();
+    let b = counter();
+    assert!(b > a, "counter() must track the shared counter: {a} -> {b}");
+}
+
+#[test]
 fn drop_removes_the_dir() {
     let guard = scratch("drop");
     let path: PathBuf = guard.0.clone();
