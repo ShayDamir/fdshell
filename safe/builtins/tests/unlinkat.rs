@@ -4,9 +4,8 @@ use builtins::error::BuiltinError;
 use core::ffi::CStr;
 use error_stack::Report;
 use std::ffi::CString;
-use std::ops::Deref;
-use std::path::PathBuf;
 use sys::fileat::AT_REMOVEDIR;
+use testutil::scratch;
 
 fn with_args<F: FnOnce(&[&CStr])>(strings: &[&str], f: F) {
     let owned: Vec<CString> = strings.iter().map(|s| CString::new(*s).unwrap()).collect();
@@ -171,36 +170,6 @@ const EISDIR: i32 = 21;
 const ENOENT: i32 = 2;
 const ENOTDIR: i32 = 20;
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch() -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-unlinkat-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// A directory fd for `path`, exported to a number the parse can consume.
 fn dirfd_num(path: &std::path::Path) -> String {
     let c = CString::new(path.to_str().unwrap()).unwrap();
@@ -215,7 +184,7 @@ fn dirfd_num(path: &std::path::Path) -> String {
 
 #[test]
 fn exec_unlinks_file() {
-    let dir = scratch();
+    let dir = scratch("unlinkat");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     assert!(file.exists());
@@ -225,7 +194,7 @@ fn exec_unlinks_file() {
 
 #[test]
 fn exec_unlinks_dir_with_removedir() {
-    let dir = scratch();
+    let dir = scratch("unlinkat");
     let sub = dir.join("sub");
     std::fs::create_dir_all(&sub).unwrap();
     run_exec(&["--flags", "AT_REMOVEDIR", sub.to_str().unwrap()]).unwrap();
@@ -234,7 +203,7 @@ fn exec_unlinks_dir_with_removedir() {
 
 #[test]
 fn exec_dir_without_flag_is_eisdir() {
-    let dir = scratch();
+    let dir = scratch("unlinkat");
     let sub = dir.join("sub");
     std::fs::create_dir_all(&sub).unwrap();
     let e = run_exec(&[sub.to_str().unwrap()]).unwrap_err();
@@ -243,7 +212,7 @@ fn exec_dir_without_flag_is_eisdir() {
 
 #[test]
 fn exec_missing_path_is_enoent() {
-    let dir = scratch();
+    let dir = scratch("unlinkat");
     let missing = dir.join("nope");
     let e = run_exec(&[missing.to_str().unwrap()]).unwrap_err();
     assert_eq!(errno_of(&e), ENOENT);
@@ -251,7 +220,7 @@ fn exec_missing_path_is_enoent() {
 
 #[test]
 fn exec_nondirectory_dirfd_is_enotdir() {
-    let dir = scratch();
+    let dir = scratch("unlinkat");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     let c = CString::new(file.to_str().unwrap()).unwrap();
@@ -264,7 +233,7 @@ fn exec_nondirectory_dirfd_is_enotdir() {
 
 #[test]
 fn exec_resolves_against_dirfd() {
-    let dir = scratch();
+    let dir = scratch("unlinkat");
     // The same entry name `g` exists in the scratch root and in `sub`;
     // unlinking with `sub`'s dirfd removes only the subdir's copy.
     std::fs::write(dir.join("g"), b"root").unwrap();

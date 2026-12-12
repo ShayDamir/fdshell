@@ -5,8 +5,7 @@ use builtins::utimensat::parse::TimeSpec;
 use core::ffi::CStr;
 use error_stack::Report;
 use std::ffi::CString;
-use std::ops::Deref;
-use std::path::PathBuf;
+use testutil::scratch;
 
 fn with_args<F: FnOnce(&[&CStr])>(strings: &[&str], f: F) {
     let owned: Vec<CString> = strings.iter().map(|s| CString::new(*s).unwrap()).collect();
@@ -223,36 +222,6 @@ fn errno_of(e: &Report<BuiltinError>) -> i32 {
 const ENOENT: i32 = 2;
 const ENOTDIR: i32 = 20;
 
-static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-fn scratch() -> Scratch {
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-utimensat-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
-}
-
 /// mtime in epoch seconds, following symlinks (stat).
 fn mtime_secs(path: &std::path::Path) -> i64 {
     let st = std::fs::metadata(path).unwrap().modified().unwrap();
@@ -273,7 +242,7 @@ fn lmtime_secs(path: &std::path::Path) -> i64 {
 
 #[test]
 fn exec_sets_mtime() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     run_exec(&["--mtime", "1234567890", file.to_str().unwrap()]).unwrap();
@@ -282,7 +251,7 @@ fn exec_sets_mtime() {
 
 #[test]
 fn exec_now_is_current() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     run_exec(&["--mtime", "now", file.to_str().unwrap()]).unwrap();
@@ -299,7 +268,7 @@ fn exec_now_is_current() {
 
 #[test]
 fn exec_omit_leaves_atime() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     // Pin both to a known epoch, then move only mtime (atime omitted).
@@ -330,7 +299,7 @@ fn exec_omit_leaves_atime() {
 
 #[test]
 fn exec_nofollow_updates_link_not_target() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     let target = dir.join("target");
     std::fs::write(&target, b"x").unwrap();
     let link = dir.join("link");
@@ -363,7 +332,7 @@ fn exec_nofollow_updates_link_not_target() {
 
 #[test]
 fn exec_missing_path_is_enoent() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     let missing = dir.join("nope");
     let e = run_exec(&["--mtime", "now", missing.to_str().unwrap()]).unwrap_err();
     assert_eq!(errno_of(&e), ENOENT);
@@ -371,7 +340,7 @@ fn exec_missing_path_is_enoent() {
 
 #[test]
 fn exec_nondirectory_dirfd_is_enotdir() {
-    let dir = scratch();
+    let dir = scratch("utimensat");
     let file = dir.join("f");
     std::fs::write(&file, b"x").unwrap();
     let c = CString::new(file.to_str().unwrap()).unwrap();

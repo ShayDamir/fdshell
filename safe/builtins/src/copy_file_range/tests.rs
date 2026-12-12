@@ -142,47 +142,18 @@ fn count_must_not_overflow() {
 // `Drop` owns every file in it (LESSONS, task #255).
 // ---------------------------------------------------------------------------
 
-use alloc::format;
-use core::sync::atomic::{AtomicUsize, Ordering};
-use std::ops::Deref;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use sys::fcntl::{O_CREAT, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY, SEEK_SET};
+use testutil::Scratch;
 
 use super::{copy_file_range_exec, remaining};
 use sys::LocalFd;
 
-// A monotonic counter, combined with the PID in `scratch`, so parallel tests
-// never share a directory.
-static NEXT: AtomicUsize = AtomicUsize::new(0);
-
-/// A per-test scratch dir (pid + counter) under the temp dir, removed on drop.
-/// pid + counter is unique among *live* processes only, so the dir must die
-/// with its test process: pids are recycled, and a dir that outlives its
-/// process is a later run's inherited dir with that run's files in it
-/// (LESSONS, task #255). Removal is `.ok()`-tolerant: teardown never panics.
-struct Scratch(PathBuf);
-
-impl Deref for Scratch {
-    type Target = Path;
-    fn deref(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
 /// The scratch dir of this test; bind it by name, since a `let _ = …` binding
 /// drops at once and deletes the dir mid-test (LESSONS, task #255).
 fn scratch() -> Scratch {
-    let c = NEXT.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-cfra-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
+    testutil::scratch("cfra")
 }
 
 /// A fresh config naming `%in`/`%out`, with an explicit optional count.

@@ -3,38 +3,13 @@
 use builtins::error::BuiltinError;
 use core::ffi::CStr;
 use std::ffi::CString;
-use std::ops::Deref;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use sys::fcntl::O_RDONLY;
 use sys::shellfd::TAG_MAX;
-
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
-/// A per-test scratch dir (pid + counter), removed on drop. pid + counter is
-/// unique among *live* processes only, so the scratch must die with its
-/// process: pids are recycled, and a dir that outlives its process is a later
-/// run's inherited dir with that run's files in it (LESSONS, task #255; sweep
-/// task #342). Removal is `.ok()`-tolerant: teardown never panics, and it runs
-/// on a failing test's unwind, which is exactly the test that used to leak.
-struct Scratch(PathBuf);
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-impl Deref for Scratch {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
+use testutil::scratch;
 
 #[test]
 fn test_openat2_exec() {
-    let dir = scratch("exec");
+    let dir = scratch("test-openat2-sameas-exec");
     let file_path = dir.join("testfile");
     std::fs::write(&file_path, b"hello\n").unwrap();
 
@@ -77,19 +52,6 @@ fn numeric_fd() -> (CString, sys::ExportedFd) {
     exported.verify().unwrap();
     let s = CString::new(format!("{}", exported.as_raw())).unwrap();
     (s, exported)
-}
-
-/// A pid + counter scratch dir named after `name`, removed when the test's
-/// guard drops.
-fn scratch(name: &str) -> Scratch {
-    let c = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell-test-openat2-sameas-{name}-{}-{}",
-        std::process::id(),
-        c
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    Scratch(dir)
 }
 
 #[test]
@@ -155,7 +117,7 @@ fn parse_same_as_rejects_non_numeric() {
 
 #[test]
 fn test_openat2_exec_same_as_match() {
-    let dir = scratch("match");
+    let dir = scratch("test-openat2-sameas-match");
     let a = dir.join("a");
     std::fs::write(&a, b"aaa").unwrap();
     let ca = CString::new(a.to_str().unwrap()).unwrap();
@@ -193,7 +155,7 @@ fn test_openat2_exec_same_as_match() {
 
 #[test]
 fn test_openat2_exec_same_as_mismatch_sends_nothing() {
-    let dir = scratch("mismatch");
+    let dir = scratch("test-openat2-sameas-mismatch");
     let a = dir.join("a");
     let b = dir.join("b");
     std::fs::write(&a, b"aaa").unwrap();
