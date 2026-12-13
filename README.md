@@ -2317,10 +2317,23 @@ records its result there, and a later run of the same name skips the scan.
 hash                         # list the table, one `name<TAB>path` line per entry
 hash ls                      # look `ls` up, print the path, cache it
 hash mytool /opt/bin/mytool  # pin the name to a path (fdshell extension)
+hash -l                      # list in re-input form: `builtin hash -p <path> <name>`
 hash -r                      # clear the table
 hash -r mytool               # drop one entry (fdshell extension)
 hash -d ls                   # drop one entry (bash's `-d`)
+hash -t ls                   # print the remembered path (no PATH search)
+hash -p /opt/bin/mytool mytool  # pin (bash's `-p`; the name list follows)
 ```
+
+Options are the **leading** words that start with `-`, combinable in one word
+(`-lr`), parsed on the **expanded** fields; `--` terminates the option run
+(`hash -- -r` hashes the name `-r`), and an option word after a name is a
+name (`hash ls -r` is the pin pair below). The name shapes are: **1 word**
+prints the entry (PATH-searching and caching on a miss), **exactly 2 words**
+pin (fdshell's extension), **3+ words** run bash's per-name loop — each name
+is resolved, a miss reports `hash: NAME: not found`, rc 1 if any missed. An
+empty table prints `hash: hash table empty` for the bare listing (rc 0);
+`-l` stays silent there.
 
 Every word `hash` consumes is an ordinary word: `$name`, `$( … )`, backticks,
 `$(( … ))`, `~`, `%fd`, `IFS` splitting and pathname expansion all apply to
@@ -2343,15 +2356,21 @@ stores when it runs a command, so the two keys meet. 0 fields is the bare
 listing: `hash $(true)` and `hash $@` with no positionals print the table
 instead of looking up an empty name.
 
-fdshell's accepted divergences from bash, all owned by task #375 (the
-`-l`/`-t`/`-p` option and listing surface): `hash NAME PATH` pins the entry
-(bash hashes each name), `hash -r NAME…` removes those entries (bash ignores
-the names), `hash NAME` prints the resolved path (bash prints nothing), a
-bare `hash` of an empty table prints nothing (bash says
-`hash: hash table empty`), a name with a `/` reports `hash: NAME: not found`
-(bash accepts it silently), a third field is `hash: bad usage …` (bash
-hashes each name), and a bare `hash -d` is the same usage error (bash's
-getopt diagnostic). `hash -d NAME` on a name with no entry reports
+fdshell's accepted divergences from bash (the `hash -l` name/path quoting
+follows bash's measured rule: non-printable bytes `$'…'`-escaped, shell
+metacharacters single-quoted, everything else verbatim): the listing stays
+`name<TAB>path` with no `hits` header or counter column (bash prints a
+`hits`/`command` table and walks its hash buckets; fdshell's order is
+unspecified and has no counter), `hash NAME PATH` pins (bash hashes each
+name), `hash -r NAME…` removes those entries (bash clears the table and
+re-hashes each name), `hash NAME` prints the resolved path (bash prints
+nothing), a name with a `/` reports `hash: NAME: not found` in every name
+form (bash accepts it silently and stores nothing), `-p` stores slash names
+as given (bash's insert loop skips them) and has no directory check, usage
+errors are `hash: bad usage …` at rc 1 with a run abort (bash's diagnostics
+exit 2), the attached `-pVALUE` form is a usage error (bash accepts it), and
+`-l` with names keeps fdshell's name shapes (bash re-hashes each name
+silently). `hash -d NAME` on a name with no entry reports
 `hash: NAME: not found` and exits 1, as bash does.
 
 ### Brace expansion
