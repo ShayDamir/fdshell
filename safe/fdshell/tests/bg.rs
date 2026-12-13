@@ -30,6 +30,37 @@ fn stdout(out: &std::process::Output) -> String {
     str::from_utf8(&out.stdout).unwrap().to_string()
 }
 
+/// The bound of [`until_stopped`]: tries × step, measured at ~27 ms per try on a
+/// 32-core host (a `cut` and a `sleep` fork per try), so 100 tries bound a stalled
+/// leg at ~2.7 s — ~100x the 24 ms stop-landing latency measured under a 40-spinner
+/// load, and inside every consuming row's kill (the single-script rows at the 10 s
+/// period, the 7-script matrix inside its 40 s).
+const WAIT_STOPPED_TRIES: u32 = 100;
+
+/// The script fragment that waits until the kernel has really stopped the job `pid`
+/// names. `kill -STOP` only queues the signal, and fdshell's job state is a
+/// `waitid(WUNTRACED|WNOHANG)` probe that **consumes** the pending stop
+/// (`unsafe/sys/src/localfd/wait_pidfd.rs::poll_stop_or_exit`,
+/// `safe/fdshell/src/state/jobs/list.rs::stopped`), so the row's `bg`/`fg`/`jobs`
+/// must be the first to see it *and* the stop must already have landed when they
+/// look. A fixed sleep is the wall-clock assumption that fails on a loaded host
+/// (measured: 3/20 and 5/20 misses of the jobspec matrix at 40 spinners, a 24 ms
+/// landing against a ~0 gap); this reads the kernel's own task state instead, and
+/// stays bounded so a row whose job died first still fails at its assertion.
+///
+/// `pid` is the script's variable name without its `$`; the fragment expands it.
+/// Field 3 of `/proc/<pid>/stat` is the state only while `comm` holds no space —
+/// true for `sleep` and `sh`, the commands these rows launch.
+/// LESSONS: "The parent-side `setpgid` is the racy one, so a group read back from
+/// `/proc` is a probabilistic pin (task #18)"
+fn until_stopped(pid: &str) -> String {
+    format!(
+        "for ((i=0;i<{WAIT_STOPPED_TRIES};i++)); do \
+         [ \"$(cut -d' ' -f3 /proc/${pid}/stat 2>/dev/null)\" = T ] && break; \
+         sleep 0.02; done;"
+    )
+}
+
 /// No operand, no job control: bash's answer, and fdshell's at bash's rc.
 #[test]
 fn bg_off_job_control_is_reported_at_rc_1() {
@@ -120,39 +151,60 @@ fn bg_with_monitor_on_reports_an_already_backgrounded_job_at_rc_0() {
 /// and `bg` never sees the stop — the list-time computation is the recorded divergence, and
 /// which job each form means is the fact both shells agree on. `&name` is fdshell's own handle
 /// (bash insists on the `%` and warns — the existing resolver rows record it).
+///
+/// Each row waits for the kernel to have really stopped its job before it asks the
+/// shell about it ([`until_stopped`]): without that wait the stop is still only
+/// queued when the row's `bg` reads the job's state, the state reads `Running`, and
+/// the answer is the already-backgrounded report on **stderr** — the row's needle is
+/// absent from stdout (measured 3/20 and 5/20 misses under a 40-spinner load).
 #[test]
 fn every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line() {
+    let w = until_stopped("b");
     for (script, needle) in [
         (
-            "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; bg %%; echo rc=$?",
+            format!(
+                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {w}bg %%; echo rc=$?"
+            ),
             "+ sleep 0.8 &",
         ),
         (
-            "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; bg %+; echo rc=$?",
+            format!(
+                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {w}bg %+; echo rc=$?"
+            ),
             "+ sleep 0.8 &",
         ),
         (
-            "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; bg %-; echo rc=$?",
-            "- sleep 0.5 &",
+            format!(
+                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {w}bg %-; echo rc=$?"
+            ),
+            "- sleep 1 &",
         ),
         (
-            "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; bg %1; echo rc=$?",
-            "- sleep 0.5 &",
+            format!(
+                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {w}bg %1; echo rc=$?"
+            ),
+            "- sleep 1 &",
         ),
         (
-            "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $a; bg %sleep; echo rc=$?",
-            "- sleep 0.5 &",
+            format!(
+                "set -m; sleep 1 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $a; {w}bg %sleep; echo rc=$?"
+            ),
+            "- sleep 1 &",
         ),
         (
-            "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $b; bg %?0.8; echo rc=$?",
+            format!(
+                "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $b; {w}bg %?0.8; echo rc=$?"
+            ),
             "+ sh -c 'sleep 0.8' &",
         ),
         (
-            "set -m; sleep 0.5 & a=$!; sleep 0.8 &>&job; b=$!; sleep 0.2; kill -STOP $b; bg '&job'; echo rc=$?",
+            format!(
+                "set -m; sleep 0.5 & a=$!; sleep 0.8 &>&job; b=$!; sleep 0.2; kill -STOP $b; {w}bg '&job'; echo rc=$?"
+            ),
             "[job] + sleep 0.8 &>&job &",
         ),
     ] {
-        let out = run(script);
+        let out = run(&script);
         assert_eq!(rc(&out), 0, "`{script}`: stderr={}", stderr(&out));
         assert!(
             stdout(&out).contains(needle),
@@ -191,12 +243,16 @@ fn an_ambiguous_match_through_bg_is_one_line_at_bashs_rc() {
 /// display never saw the stop — and its `jobs` then lists the job it never resumed; fdshell
 /// really resumes it — `SIGCONT` to the group — and lists it running). The job sleeps long and
 /// gets an explicit `kill -CONT` before `wait` so no load makes the row hang on a job that is
-/// still stopped when the list-time answer lands.
+/// still stopped when the list-time answer lands. As in the matrix row, the row waits
+/// for the kernel's stop to land before it asks the shell about the job
+/// ([`until_stopped`]) — a queued-but-unlanded `kill -STOP` reads `Running` and the
+/// resume report never prints.
 #[test]
 fn the_job_stays_in_the_list_after_bg() {
-    let out = run(
-        "set -m\nsleep 3 & a=$!\nsleep 0.3\nkill -STOP $a\nbg %1\njobs\nkill -CONT $a\nwait;\n",
-    );
+    let out = run(&format!(
+        "set -m\nsleep 3 & a=$!\nsleep 0.3\nkill -STOP $a\n{}\nbg %1\njobs\nkill -CONT $a\nwait;\n",
+        until_stopped("a")
+    ));
     assert_eq!(
         rc(&out),
         0,
@@ -220,12 +276,17 @@ fn the_job_stays_in_the_list_after_bg() {
 /// resumes neither here nor there in this shape). It is the one place the two shells' answers
 /// are **different strings**: fdshell names the word as typed (`current`, the resolver's rule
 /// the existing row pins), bash names the job number it has — the recorded no-job-numbers
-/// family, now with its fg/bg pin. The rc is what both shells agree on.
+/// family, now with its fg/bg pin. The rc is what both shells agree on. The row waits for the
+/// kernel's stop to land before it asks the shell about the job ([`until_stopped`]), so the
+/// already-report is the state's answer and not a queued signal's; the stopped job sleeps long
+/// enough that the wait cannot outlive it (a job that died first empties the table and the
+/// answer becomes `no such job`).
 #[test]
 fn the_default_operand_names_the_word_as_typed_where_bash_names_a_number() {
-    let out = run(
-        "set -m; sleep 0.4 & a=$!; sleep 0.9 & sleep 0.2; kill -STOP $a; bg; echo rc=$?; kill -CONT $a",
-    );
+    let out = run(&format!(
+        "set -m; sleep 1.5 & a=$!; sleep 0.9 & sleep 0.2; kill -STOP $a; {}bg; echo rc=$?; kill -CONT $a",
+        until_stopped("a")
+    ));
     assert_eq!(
         rc(&out),
         0,

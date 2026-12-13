@@ -865,6 +865,35 @@ fn with_no_jobs_both_answer_the_current_job() {
 // `setpgid` race the file header names); the monitor-off sides call no `setpgid` at all
 // (measured with `strace`) and are deterministic.
 
+/// The bound of [`until_stopped`]: tries × step, measured at ~27 ms per try on a
+/// 32-core host (a `cut` and a `sleep` fork per try), so 100 tries bound a stalled
+/// leg at ~2.7 s — ~100x the 24 ms stop-landing latency measured under a 40-spinner
+/// load, and inside every consuming row's kill (the 10 s period).
+const WAIT_STOPPED_TRIES: u32 = 100;
+
+/// The script fragment that waits until the kernel has really stopped the job `pid`
+/// names. `kill -STOP`/`-TSTP` only queue the signal, and fdshell's job state is a
+/// `waitid(WUNTRACED|WNOHANG)` probe that **consumes** the pending stop
+/// (`unsafe/sys/src/localfd/wait_pidfd.rs::poll_stop_or_exit`,
+/// `safe/fdshell/src/state/jobs/list.rs::stopped`), so a row whose next command asks
+/// the shell about the job must run only once the stop has landed, or the state it
+/// reads is `Running`. A fixed `sleep` is the wall-clock assumption that fails on a
+/// loaded host; this reads the kernel's own task state instead, and stays bounded so
+/// a row whose job died first still fails at its assertion.
+///
+/// `pid` is the script's variable name without its `$`; the fragment expands it.
+/// Field 3 of `/proc/<pid>/stat` is the state only while `comm` holds no space —
+/// true for `sleep` and `sh`, the commands these rows launch.
+/// LESSONS: "The parent-side `setpgid` is the racy one, so a group read back from
+/// `/proc` is a probabilistic pin (task #18)"
+fn until_stopped(pid: &str) -> String {
+    format!(
+        "for ((i=0;i<{WAIT_STOPPED_TRIES};i++)); do \
+         [ \"$(cut -d' ' -f3 /proc/${pid}/stat 2>/dev/null)\" = T ] && break; \
+         sleep 0.02; done;"
+    )
+}
+
 /// A plain `-c` run: `(stdout, stderr, rc)`.
 fn run_c(script: &str) -> (String, String, i32) {
     let output = Command::new(BIN).args(["-c", script]).output().unwrap();
@@ -968,24 +997,29 @@ fn a_monitor_backgrounded_pipeline_is_one_group_over_a_pipe() {
 /// rides on monitor mode), fdshell says `Stopped` — its listing tracks the state of the
 /// jobs its table owns regardless of the bit. fdshell answers in its own single-spaced
 /// listing shape (the slot holds the job's pid, the marker rule the listing's); the state
-/// words are what the row asserts.
+/// words are what the row asserts. Both rows wait for the kernel's stop to land before
+/// the listing asks about the job ([`until_stopped`]): a queued-but-unlanded signal reads
+/// `Running` here exactly as it does in `tests/bg.rs`.
 #[test]
 fn jobs_says_stopped_after_a_kill_when_the_monitor_bit_is_on() {
     // The job outlives the listing, so the rows end by waking it (`kill -CONT`) and
-    // letting it finish: a stopped job never takes a pending `SIGTERM`, and in fdshell
-    // `$!` is the async subshell, not the command inside it (the shape the pty rows
+    // letting it finish: a stopped job never takes a pending `SIGTERM`, and the pid the
+    // table owns is the async subshell, not the command inside it (the shape the pty rows
     // document), so no kill could release the captured pipe under the harness.
-    let (out, _err, code) = run_c(
-        "set -m; sleep 1 & sleep 0.3; kill -TSTP $!; sleep 0.3; jobs; kill -CONT $! 2>/dev/null",
-    );
+    let (out, _err, code) = run_c(&format!(
+        "set -m; sleep 1 & a=$!; sleep 0.3; kill -TSTP $a; {}jobs; kill -CONT $a 2>/dev/null",
+        until_stopped("a")
+    ));
     assert_eq!(code, 0, "the shell exits at 0");
     assert!(
         out.contains("+ Stopped sleep 1"),
         "with the bit on the listing sees the stop: {out:?}"
     );
 
-    let (out, _err, code) =
-        run_c("sleep 1 & sleep 0.3; kill -TSTP $!; sleep 0.3; jobs; kill -CONT $! 2>/dev/null");
+    let (out, _err, code) = run_c(&format!(
+        "sleep 1 & a=$!; sleep 0.3; kill -TSTP $a; {}jobs; kill -CONT $a 2>/dev/null",
+        until_stopped("a")
+    ));
     assert_eq!(code, 0, "the shell exits at 0");
     assert!(
         out.contains("+ Stopped sleep 1"),
@@ -1021,11 +1055,16 @@ fn a_foreground_job_that_stops_itself_is_noticed_when_the_mode_is_on() {
 /// `bg %1` on a **stopped** job resumes it and reports at rc 0 (bash measured in this
 /// shape: `[1]+ sleep 30 &` — bash's slot is the job number, fdshell's the pid the table
 /// owns, and the resume signal is the group's, not the leader's). The rc is what both
-/// shells agree on, and it is the reason the answer is not the rc-1 error family.
+/// shells agree on, and it is the reason the answer is not the rc-1 error family. The row
+/// waits for the kernel's stop to land before it asks the shell about the job
+/// ([`until_stopped`]), so the answer is the resume report and not the un-landed stop's
+/// already-report.
 #[test]
 fn bg_resumes_a_stopped_job_at_rc_0_over_a_pipe() {
-    let (out, _err, code) =
-        run_c("set -m; sleep 1 & sleep 0.3; kill -TSTP $!; sleep 0.3; bg %1; echo rc=$?");
+    let (out, _err, code) = run_c(&format!(
+        "set -m; sleep 1 & a=$!; sleep 0.3; kill -TSTP $a; {}bg %1; echo rc=$?",
+        until_stopped("a")
+    ));
     assert_eq!(code, 0, "the shell exits at 0");
     assert!(
         out.contains("+ sleep 1 &"),

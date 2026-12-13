@@ -43,6 +43,17 @@ enum Event {
 /// strictly under nextest's 10 s `slow-timeout`.
 const SETTLE: Duration = Duration::from_secs(5);
 
+/// The **per-row** bound of [`a_brace_at_the_end_of_input_buffers_in_command_position`],
+/// which spends [`SETTLE`] ten times over and so cannot simply inherit it: the row's
+/// pty legs are the shape whose event is the `ignoreeof` hint, and on an
+/// over-subscribed host one leg's hint lands after the shared 5 s (measured 7.238 s for
+/// the row — 5 s of exhausted budget plus ~2.2 s for its other nine spawns). A budget
+/// wider than `SETTLE` is only sound per row: raising the shared one would turn every
+/// other `Event::Seen` row's clean assertion failure into a 10 s kill. Ten legs at
+/// 10 s bound 100 s, so the row carries a 40 s kill (`.config/nextest.toml`) and
+/// absorbs three stalled legs; a fourth is a kill, which is a failure either way.
+const BRACE_BUDGET: Duration = Duration::from_secs(10);
+
 /// The `poll` timeout, i.e. the event loop's cadence.
 const POLL_STEP_MS: i32 = 50;
 
@@ -141,6 +152,17 @@ fn write_and_close(child: &mut Child, input: &str) {
 /// sleep (LESSONS: "Test tty-gated behavior from safe-crate integration tests
 /// via `script`"); `tests/ignoreeof.rs::run_tty` is the same shape.
 fn run_script(command: &str, input: &str, event: Event) -> (Vec<u8>, Option<i32>, bool) {
+    run_script_bounded(command, input, event, SETTLE)
+}
+
+/// [`run_script`] with the row's own event budget, for a row that spends the shared
+/// [`SETTLE`] many times over and cannot inherit it ([`BRACE_BUDGET`]).
+fn run_script_bounded(
+    command: &str,
+    input: &str,
+    event: Event,
+    budget: Duration,
+) -> (Vec<u8>, Option<i32>, bool) {
     let mut child = Command::new("script")
         .args(["-qec", command, "/dev/null"])
         .stdin(Stdio::piped())
@@ -160,7 +182,7 @@ fn run_script(command: &str, input: &str, event: Event) -> (Vec<u8>, Option<i32>
         return (observed, output.status.code(), false);
     }
     if let Event::Seen(needle) = &event {
-        let deadline = Instant::now() + SETTLE;
+        let deadline = Instant::now() + budget;
         loop {
             if child.try_wait().unwrap().is_some() {
                 break;
@@ -187,6 +209,13 @@ fn run_script(command: &str, input: &str, event: Event) -> (Vec<u8>, Option<i32>
 /// every needle the rows use is ASCII). `tests/ignoreeof.rs::run_tty` is the same shape.
 fn run_tty(input: &str, event: Event) -> (String, Option<i32>, bool) {
     let (bytes, code, alive) = run_script(BIN, input, event);
+    (String::from_utf8_lossy(&bytes).to_string(), code, alive)
+}
+
+/// [`run_tty`] with the row's own event budget ([`BRACE_BUDGET`]), for the one row whose
+/// pty legs multiply past what the shared bound can carry.
+fn run_tty_bounded(input: &str, event: Event, budget: Duration) -> (String, Option<i32>, bool) {
+    let (bytes, code, alive) = run_script_bounded(BIN, input, event, budget);
     (String::from_utf8_lossy(&bytes).to_string(), code, alive)
 }
 
@@ -1052,6 +1081,10 @@ fn a_dangling_operator_at_the_end_of_the_repl_input_reports() {
 /// and the joined buffer prints `b` as bash does (measured 2026-12-08). The two guard rows
 /// stay answered at once — an **argument-position** brace stays word data in
 /// bash and here, the callers' command-position gate holding it.
+///
+/// The row's pty legs run on their own event budget ([`BRACE_BUDGET`]): ten legs
+/// spending the shared [`SETTLE`] is what made the row the suite's worst load
+/// casualty on an over-subscribed host.
 #[test]
 fn a_brace_at_the_end_of_input_buffers_in_command_position() {
     // Closer on the next line: the buffer joins the lines into ONE dispatch.
@@ -1070,7 +1103,7 @@ fn a_brace_at_the_end_of_input_buffers_in_command_position() {
         assert_eq!(code, 0, "{input}: stderr: {err}");
         assert!(!err.contains("parse error"), "parse error: {err}");
         assert_eq!(out, want, "{input}: the joined buffer ran: {out:?}");
-        let (tty, code, alive) = run_tty(input, Event::Seen(HINT));
+        let (tty, code, alive) = run_tty_bounded(input, Event::Seen(HINT), BRACE_BUDGET);
         assert!(alive, "{input}: pty: {tty:?}");
         assert_eq!(code, None, "{input}: pty: {tty:?}");
         assert_buffered_until_eof(&tty);
@@ -1095,7 +1128,7 @@ fn a_brace_at_the_end_of_input_buffers_in_command_position() {
             1,
             "{input}: the diagnostic is reported once: {err}"
         );
-        let (tty, code, alive) = run_tty(input, Event::Seen(HINT));
+        let (tty, code, alive) = run_tty_bounded(input, Event::Seen(HINT), BRACE_BUDGET);
         assert!(alive, "{input}: pty: {tty:?}");
         assert_eq!(code, None, "{input}: pty: {tty:?}");
         assert_buffered_until_eof(&tty);
@@ -1107,7 +1140,11 @@ fn a_brace_at_the_end_of_input_buffers_in_command_position() {
     assert_eq!(code, 0, "stderr: {err}");
     assert!(!err.contains("parse error"), "parse error: {err}");
     assert_eq!(out, "a\na\n", "the loop ran its group body: {out:?}");
-    let (tty, code, alive) = run_tty("for ((i=0;i<2;i++)) {\necho a\n}\n", Event::Seen(HINT));
+    let (tty, code, alive) = run_tty_bounded(
+        "for ((i=0;i<2;i++)) {\necho a\n}\n",
+        Event::Seen(HINT),
+        BRACE_BUDGET,
+    );
     assert!(alive, "pty: {tty:?}");
     assert_eq!(code, None, "pty: {tty:?}");
     assert_buffered_until_eof(&tty);
@@ -1119,7 +1156,7 @@ fn a_brace_at_the_end_of_input_buffers_in_command_position() {
         let (out, err, code) = run_repl(input);
         assert_eq!(code, 0, "{input}: stderr: {err}");
         assert_eq!(out, want, "{input}: answered at once: {out:?}");
-        let (tty, code, alive) = run_tty(input, Event::Seen(HINT));
+        let (tty, code, alive) = run_tty_bounded(input, Event::Seen(HINT), BRACE_BUDGET);
         assert!(alive, "{input}: pty: {tty:?}");
         assert_eq!(code, None, "{input}: pty: {tty:?}");
         assert_answered_at_once(&tty);
