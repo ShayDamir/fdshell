@@ -2143,9 +2143,12 @@ fn block_body_heredoc_of_a_brace_word_body_is_verbatim_in_every_shape() {
 /// The append-mode shape reaches the text every pre-parse pass sees, so the
 /// same opacity covers all of them: an unbalanced quote byte in the body no
 /// longer reaches the statement tokenizer's quote check (task **#311**, the
-/// body-line half of #266's class; bash prints the body, rc 0). #266 keeps the
-/// **terminator-line** class — `cat <<'a <<b'` + body + `a <<b` and
-/// `cat <<a\"b` + body + `a"b` stay rc 1, measured unchanged by this fix.
+/// **body-line** half of #266's class; bash prints the body, rc 0). The
+/// **terminator-line** half is closed too: the terminator's structure bytes
+/// are blanked by the same pre-parse passes, so `cat <<'a <<b'` + body +
+/// `a <<b` and `cat <<a\"b` + body + `a"b` each print the body, rc 0 = bash,
+/// pinned by `tests/heredoc.rs::a_terminator_line_with_a_chevron_is_data`
+/// and `tests/heredoc.rs::a_terminator_line_with_an_unbalanced_quote_is_data`.
 #[test]
 fn single_line_block_body_heredoc_of_a_quoted_delimiter_and_unbalanced_body_is_verbatim() {
     for (script, want) in [
