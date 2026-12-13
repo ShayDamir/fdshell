@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C redirect -- -E 'test(/^redirect::/) | binary(redirect)'
+
 use crate::mask::MaskBit;
 use alloc::vec::Vec;
 use sys::ShortCStr;
