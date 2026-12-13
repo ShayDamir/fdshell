@@ -99,7 +99,7 @@ pub enum CmdError {
     ArrayIndexOutOfRange { name: sys::ShortCStr, index: usize },
     /// {0} {1}: '{2}' is not a byte count
     CaptureLimitBad(&'static str, &'static str, sys::ShortCStr),
-    /// hash: bad usage (hash [-rd] [name [path]])
+    /// hash: bad usage (hash [-lrdt] [-p pathname] [name ...])
     HashUsage,
     /// hash: failed to write to standard output
     HashWriteFailed,
