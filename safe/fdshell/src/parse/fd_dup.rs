@@ -10,7 +10,7 @@ use sys::ShortCStr;
 use super::redirect::token_fd;
 
 /// Parse `>&N` (dup), `>&-` (close), and `>&%var` (dup from an fd variable)
-/// redirections; every other `&…` tail becomes a [`RedirectSource::DupWord`]
+/// redirections; every other `&…` tail becomes a `RedirectSource::DupWord`
 /// operand the open pass classifies (task #370). The io-number prefix
 /// goes through `token_fd`: only **unquoted** digits select a descriptor,
 /// so a quoted `'2'>&1` dups at the operator's default fd 1. The digit arm

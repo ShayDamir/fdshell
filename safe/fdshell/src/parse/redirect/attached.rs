@@ -97,9 +97,9 @@ fn dup_word(
     if word.is_empty() {
         return Ok(None);
     }
-    // `parse_fd_dup_redirect` ran `token_fd` before returning `None` here, so
-    // the io-number is already proven; the arm answers the same question again
-    // only to tag the source with it.
+    // The io-number is already proven — `parse_fd_dup_redirect` returned `None`
+    // only after `token_fd` answered `Some` — so this arm reads it twice: once
+    // for the def's target, once to tag the source with it.
     let Some(export_to) = super::token_fd(prefix, mask, dir) else {
         return Ok(None);
     };
