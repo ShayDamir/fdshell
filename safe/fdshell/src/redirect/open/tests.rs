@@ -1035,8 +1035,11 @@ fn a_dup_word_classifies_on_its_resolved_name() {
         fds.first(),
         Some(OpenedTarget::File { fd: Some(_), .. })
     ));
+    // The signed name lives in the scratch dir: a bare `+1` would resolve
+    // against the unit test's cwd and drop a file in the source tree.
+    let signed = format!("{dir}/+1");
     let fds = open_redirect_files(
-        &[dup_word_def("+1", false, RedirectDirection::Write)],
+        &[dup_word_def(&signed, false, RedirectDirection::Write)],
         &cell,
     )
     .unwrap();
