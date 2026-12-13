@@ -159,47 +159,49 @@ fn bg_with_monitor_on_reports_an_already_backgrounded_job_at_rc_0() {
 /// absent from stdout (measured 3/20 and 5/20 misses under a 40-spinner load).
 #[test]
 fn every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line() {
-    let w = until_stopped("b");
+    // The fragment names the job each form stops: rows 3-5 suspend the older launch,
+    // the rest the newer one.
+    let (wa, wb) = (until_stopped("a"), until_stopped("b"));
     for (script, needle) in [
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {w}bg %%; echo rc=$?"
+                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %%; echo rc=$?"
             ),
             "+ sleep 0.8 &",
         ),
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {w}bg %+; echo rc=$?"
+                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %+; echo rc=$?"
             ),
             "+ sleep 0.8 &",
         ),
         (
             format!(
-                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {w}bg %-; echo rc=$?"
+                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %-; echo rc=$?"
             ),
             "- sleep 1 &",
         ),
         (
             format!(
-                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {w}bg %1; echo rc=$?"
+                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %1; echo rc=$?"
             ),
             "- sleep 1 &",
         ),
         (
             format!(
-                "set -m; sleep 1 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $a; {w}bg %sleep; echo rc=$?"
+                "set -m; sleep 1 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %sleep; echo rc=$?"
             ),
             "- sleep 1 &",
         ),
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $b; {w}bg %?0.8; echo rc=$?"
+                "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %?0.8; echo rc=$?"
             ),
             "+ sh -c 'sleep 0.8' &",
         ),
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sleep 0.8 &>&job; b=$!; sleep 0.2; kill -STOP $b; {w}bg '&job'; echo rc=$?"
+                "set -m; sleep 0.5 & a=$!; sleep 0.8 &>&job; b=$!; sleep 0.2; kill -STOP $b; {wb}bg '&job'; echo rc=$?"
             ),
             "[job] + sleep 0.8 &>&job &",
         ),
