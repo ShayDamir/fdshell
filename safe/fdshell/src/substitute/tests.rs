@@ -3362,11 +3362,14 @@ fn pattern_operator_scan_is_positional() {
     // marker — so `a` is the offset and `:-w` the length, not the colon arm (bash).
     assert_eq!(scan(c"v:a:-w"), Some((b(c"v"), Substring, b(c"a:-w"))));
     // A `:` at index 0 has no name in front of it, so it opens no operator and
-    // the scan moves on — and one byte later both spellings catch it: `-` and `?`
-    // are the bare arms, so `:-x` and `:?x` read as the name `:` with a word
-    // (bash rejects that name outright: `bad substitution`, rc 1). The index-0
-    // guard itself is pinned in scan_reads_both_spellings_of_the_four_arms.
+    // the scan moves on — and one byte later all four arm bytes catch it, each as
+    // the **bare** arm, so `:-x`, `:+x`, `:=x` and `:?x` all read as the name `:`
+    // with the word (bash rejects that name outright: `bad substitution`, rc 1).
+    // The index-0 guard itself is pinned in
+    // scan_reads_both_spellings_of_the_four_arms.
     assert_eq!(scan(c":-x"), Some((b(c":"), Default(Bare), b(c"x"))));
+    assert_eq!(scan(c":+x"), Some((b(c":"), Alternate(Bare), b(c"x"))));
+    assert_eq!(scan(c":=x"), Some((b(c":"), Assign(Bare), b(c"x"))));
     assert_eq!(scan(c":?x"), Some((b(c":"), Error(Bare), b(c"x"))));
 }
 

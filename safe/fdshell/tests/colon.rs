@@ -233,6 +233,37 @@ fn the_operator_reading_wins_over_a_name_that_is_not_one() {
     }
 }
 
+/// The colon byte at index 0 opens no arm: with no name in front of it the scan
+/// moves on, and one byte later the arm byte fires as a **bare** arm on the
+/// degenerate name `:` (pinned at scan level in
+/// `src/substitute/tests.rs::pattern_operator_scan_is_positional`). Measured on
+/// bash 5.3.20 and fdshell on this branch before pinning: bash rejects all four
+/// spellings (`bad substitution`, rc 1), fdshell answers the unset name `:` — the
+/// same shape as the pinned `${^x}` (case family) and `${:1}` (substring family).
+/// The rows are also the end-to-end kill of `split_operator`'s index-0 guard:
+/// under `i >= 0` the empty scan name falls through `brace.rs`'s degenerate guard
+/// and every row answers `[]` (measured).
+#[test]
+fn the_colon_at_index_zero_opens_no_arm() {
+    for (script, want) in [
+        (r#"printf "[%s]" "${:-y}""#, "[y]"),
+        (r#"printf "[%s]" "${:+y}""#, "[]"),
+        (r#"printf "[%s]" "${:=y}""#, "[y]"),
+        (r#": "${:=y}"; printf "[%s]" "${:}""#, "[y]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+    // The `?` arm bails on the degenerate name, as the family bails on an unset
+    // one: rc 1 and fdshell's own `: y` message, where bash reports the name.
+    let (out, err, code) = run(r#"printf "[%s]" "${:?y}""#);
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(out, "", "must print nothing");
+    assert!(err.contains(": y"), "stderr={err:?}");
+}
+
 /// The `:=` arm writes, and the write survives the command that made it — which
 /// for `:` means it survives a *fork*: `:` is intercepted in the parent, its words
 /// are expanded there, and the value the arm computed is committed to the parent's
