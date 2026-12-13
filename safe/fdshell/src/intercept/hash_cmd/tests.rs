@@ -208,16 +208,153 @@ fn dash_d_without_a_name_is_usage() {
     ));
 }
 
-/// A third field is fdshell's usage error, not a third name (bash hashes each
-/// name; the option/list surface is task #375).
+/// The needarg family: `-t` with no names and `-p` with no names are the same
+/// usage error (bash: `-t: option requires an argument`, `-p: option requires
+/// an argument` / usage, rc 1/2 — fdshell's one error, rc 1).
 #[test]
-fn three_fields_is_usage_error() {
+fn needarg_forms_are_usage() {
     let cell = ForkCell::new(ShellState::new());
-    let report = run(&["a", "b", "c"], &cell);
-    assert!(matches!(
-        report.unwrap_err().current_context(),
-        CmdError::HashUsage
-    ));
+    for args in [
+        &["-t"][..],
+        &["-p", "/bin/true"][..],
+        &["-p"][..],
+        &["-p/bin/true", "a"][..],
+        &["-x"][..],
+        &["-lx"][..],
+        &["-r", "-d"][..],
+    ] {
+        let report = run(args, &cell);
+        assert!(
+            matches!(report.unwrap_err().current_context(), CmdError::HashUsage),
+            "{args:?}"
+        );
+    }
+}
+
+/// The parser rows on the expanded fields: a flag cluster (`-lr`), the `--`
+/// terminator (`hash -- -r` hashes the name `-r`), and the lone `-` as a
+/// name word (measured: `hash: -: not found`).
+#[test]
+fn parser_cluster_terminator_and_lone_dash() {
+    let cell = ForkCell::new(ShellState::new());
+    run(&["ls", "/bin/true"], &cell).unwrap();
+    // `-lr`: the reset clears silently, rc 0, no listing.
+    run(&["-lr"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
+    assert!(cell.borrow().unwrap().hash_table.is_empty());
+    // `--` is consumed: the name `-r` is hashed, not found, rc 1.
+    run(&["--", "-r"], &cell).unwrap();
+    assert_eq!(status(&cell), 1);
+    // A lone `-` is a name word: not found, rc 1.
+    run(&["-"], &cell).unwrap();
+    assert_eq!(status(&cell), 1);
+}
+
+/// 3+ bare names run bash's per-name loop (task #375): each name is
+/// resolved, a hit is stored, a miss reports `not found`, rc 1 if any
+/// missed — and the run does **not** abort (the old 3-field usage error is
+/// gone).
+#[test]
+fn three_names_run_the_per_name_loop() {
+    let cell = ForkCell::new(ShellState::new());
+    run(&["aaa", "/tmp/aaa"], &cell).unwrap();
+    run(&["aaa", "zzz1", "zzz2"], &cell).unwrap();
+    assert_eq!(status(&cell), 1);
+    assert_eq!(
+        entry(&cell, "aaa").as_deref(),
+        Some(b"/tmp/aaa".as_slice()),
+        "the hit stays stored"
+    );
+    assert!(entry(&cell, "zzz1").is_none(), "a miss stores nothing");
+}
+
+/// `hash -p pathname name…` inserts each name → pathname.
+#[test]
+fn dash_p_inserts_each_name() {
+    let cell = ForkCell::new(ShellState::new());
+    run(&["-p", "/bin/true", "a", "b"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
+    assert_eq!(entry(&cell, "a").as_deref(), Some(b"/bin/true".as_slice()));
+    assert_eq!(entry(&cell, "b").as_deref(), Some(b"/bin/true".as_slice()));
+}
+
+/// `hash -t name…` translates from the table only — a miss is `not found`
+/// rc 1 even for a name PATH would resolve (measured), and several names
+/// print `name<TAB>path` per line.
+#[test]
+fn dash_t_translates_without_searching_path() {
+    let cell = ForkCell::new(ShellState::new());
+    run(&["-t", "ls"], &cell).unwrap();
+    assert_eq!(status(&cell), 1, "PATH is never searched");
+    run(&["aaa", "/tmp/aaa"], &cell).unwrap();
+    run(&["-t", "aaa"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
+    run(&["-t", "aaa", "zzz"], &cell).unwrap();
+    assert_eq!(status(&cell), 1, "a miss sets rc 1");
+}
+
+/// The branch order (measured, GNU): `-d -t name` translates (deletes
+/// nothing); `-r -t name` removes then translates (the name misses).
+#[test]
+fn branch_order_translates_before_deletes() {
+    let cell = ForkCell::new(ShellState::new());
+    run(&["aaa", "/tmp/aaa"], &cell).unwrap();
+    run(&["-d", "-t", "aaa"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
+    assert!(entry(&cell, "aaa").is_some(), "-t wins, nothing deleted");
+    run(&["-r", "-t", "aaa"], &cell).unwrap();
+    assert_eq!(status(&cell), 1);
+    // `-r -d name`: the removal runs, then `-d` misses (rc 1) — the acting
+    // set is `translate || delete || pathname`, not their conjunction.
+    run(&["-r", "-d", "aaa"], &cell).unwrap();
+    assert_eq!(status(&cell), 1);
+}
+
+/// The `-l` quoting rule (bash's `printable_filename`, measured): safe bytes
+/// verbatim, shell metas single-quoted, non-printables `$'…'`-escaped.
+#[test]
+fn quote_rule_rows() {
+    for (name, want) in [
+        ("abc", "abc"),
+        ("a%b", "a%b"),
+        ("a~b", "a~b"),
+        ("a#b", "a#b"),
+        ("a b", "'a b'"),
+        ("a'b", r#"'a'\''b'"#),
+        ("a$b", "'a$b'"),
+        ("~a", "'~a'"),
+        ("#a", "'#a'"),
+        ("a=~b", "'a=~b'"),
+        ("a\tb", "$'a\\tb'"),
+        ("a\nb", "$'a\\nb'"),
+        ("a\rb", "$'a\\rb'"),
+        ("a\x07b", "$'a\\ab'"),
+        ("a\x08b", "$'a\\bb'"),
+        ("a\x0bb", "$'a\\vb'"),
+        ("a\x0cb", "$'a\\fb'"),
+        ("a\\\tb", "$'a\\\\\\tb'"),
+        ("a'\tb", "$'a\\'\\tb'"),
+        ("\x7f", "$'\\177'"),
+        ("\x01", "$'\\001'"),
+        ("\x1b", "$'\\E'"),
+    ] {
+        let quoted = super::quote::quote(&s(name)).unwrap();
+        assert_eq!(bytes(&quoted), want.as_bytes(), "{name:?}");
+    }
+}
+
+/// `hash -l` lists the re-input lines and stays silent on an empty table
+/// (the empty message is the bare form's only — measured).
+#[test]
+fn dash_l_lists_and_is_silent_when_empty() {
+    let cell = ForkCell::new(ShellState::new());
+    run(&["a", "/tmp/a"], &cell).unwrap();
+    run(&["-l"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
+    run(&["-r"], &cell).unwrap();
+    run(&["-l"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
+    assert!(cell.borrow().unwrap().hash_table.is_empty());
 }
 
 /// `hash name path` pins, `hash -r` clears — the pair that ran on the raw

@@ -73,12 +73,16 @@ fn hash_stale_pin_self_heals() {
     assert!(!out.contains("/nonexistent-hash-stale"));
 }
 
-/// `hash -r` clears the whole table; `hash -r name` clears one entry.
+/// `hash -r` clears the whole table (the bare listing then prints bash's
+/// `hash: hash table empty`); `hash -r name` clears one entry.
 #[test]
 fn hash_dash_r_clears() {
     let (out, err, code) = run_with_path(&format!("hash exec_ok {HELPER}; hash -r; hash"));
     assert_eq!(code, 0, "stderr={err:?}");
-    assert!(out.is_empty(), "the table must be empty, stdout={out:?}");
+    assert_eq!(
+        out, "hash: hash table empty\n",
+        "the empty table's message, stdout={out:?}"
+    );
     let (out, err, code) = run_with_path(&format!(
         "hash a {HELPER}; hash b {HELPER}; hash -r a; hash"
     ));
@@ -220,8 +224,8 @@ fn hash_name_folds_escape_pairs() {
     // the folded keys, so `hash -r a\*` clears the entry stored under `a*`.
     let (out, err, code) = run_with_bin(&bin, &format!("hash a\\* {HELPER}; hash -r a\\*; hash"));
     assert_eq!(code, 0, "stderr={err:?}");
-    assert!(
-        out.is_empty(),
+    assert_eq!(
+        out, "hash: hash table empty\n",
         "the folded key must be removed, stdout={out:?}"
     );
 }
@@ -439,8 +443,8 @@ fn hash_dash_d_deletes_entries() {
 }
 
 /// fdshell's pin form takes the **expanded** path word too (its extension over
-/// bash's `-p`), and a third field stays the usage error (bash hashes each
-/// name; the option/list surface is task #375).
+/// bash's `-p`); 3+ fields run bash's per-name loop (task #375): each name is
+/// resolved, misses reported, rc 1, and the run continues.
 #[test]
 fn hash_pin_path_word_expands() {
     let (out, err, code) = run_with_path(&format!("hash exec_ok $(echo {HELPER}); hash"));
@@ -449,14 +453,17 @@ fn hash_pin_path_word_expands() {
         out.lines().any(|l| l == format!("exec_ok\t{HELPER}")),
         "the expanded path must be stored, stdout={out:?}"
     );
-    // Three fields: bash hashes each name, fdshell reports its usage error.
-    let (out, err, code) = run_with_path("hash a b c; echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
-    assert!(err.contains("bad usage"), "stderr={err:?}");
-    assert!(
-        !out.contains("after"),
-        "the usage error aborts the run, stdout={out:?}"
-    );
+    // Three fields: bash's per-name loop — each miss reports `not found`,
+    // rc 1, no usage abort.
+    let (out, err, code) = run_with_path("hash zzq1 zzq2 zzq3; echo rc=$?; echo after");
+    assert_eq!(code, 0, "stderr={err:?}");
+    for name in ["zzq1", "zzq2", "zzq3"] {
+        assert!(
+            err.contains(&format!("hash: {name}: not found")),
+            "{name}: stderr={err:?}"
+        );
+    }
+    assert_eq!(out.trim(), "rc=1\nafter", "stdout={out:?}");
 }
 
 /// A leading `~` expands in a name word. bash accepts a name with a slash
@@ -548,13 +555,13 @@ fn last_arg_is_the_expanded_field() {
 
 /// A 0-field expansion has no operand word, so `$_` falls back to the command
 /// word — bash's answer too (its `hash: hash table empty` line is the listing
-/// surface, task #375's, and it is on stdout there), and the field rule is what
+/// surface of task #375 and prints before `$_`), and the field rule is what
 /// this pins.
 #[test]
 fn last_arg_of_a_zero_field_line_is_the_command_word() {
     let (out, err, code) = run_with_path("hash $zz; builtin echo \"$_\"");
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, "hash\n");
+    assert_eq!(out, "hash: hash table empty\nhash\n");
 }
 
 /// A failed write to the user's standard output is a domain error the user can act
@@ -597,5 +604,137 @@ fn hash_list_write_failure_is_reported() {
     assert!(
         err.contains("hash: failed to write to standard output"),
         "the variant's own text: {err:?}"
+    );
+}
+
+/// Task #375: the empty table's answer — bare `hash` prints
+/// `hash: hash table empty` on stdout, rc 0 (measured); `-l` stays silent.
+#[test]
+fn hash_empty_table_message() {
+    let (out, err, code) = run_with_path("hash; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out.trim(), "hash: hash table empty\nrc=0", "stdout={out:?}");
+    let (out, err, code) = run_with_path("hash -l; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out.trim(), "rc=0", "the -l form is silent, stdout={out:?}");
+}
+
+/// Task #375: `hash -l` prints the re-input line `builtin hash -p <path>
+/// <name>` per entry, with the measured quoting rule (safe bytes verbatim,
+/// shell metas single-quoted — the folded `a*` and a space both quote).
+#[test]
+fn hash_dash_l_lists_re_input_lines() {
+    let bin = scratch_bin(&["a*"]);
+    let (out, err, code) = run_with_bin(&bin, r#"hash a\* /tmp/x; hash "a b" /tmp/y; hash -l"#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|l| l == "builtin hash -p /tmp/x 'a*'"),
+        "the folded name quotes, stdout={out:?}"
+    );
+    assert!(
+        out.lines().any(|l| l == "builtin hash -p /tmp/y 'a b'"),
+        "the space quotes, stdout={out:?}"
+    );
+    // The path quotes by the same rule.
+    let (out, err, code) = run_with_path("hash -p \"/tmp/x y\" nm; hash -l");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|l| l == "builtin hash -p '/tmp/x y' nm"),
+        "the path quotes, stdout={out:?}"
+    );
+}
+
+/// Task #375: `hash -t name…` translates from the table only — a hit prints
+/// the remembered path (the path alone for one name, `name<TAB>path` for
+/// several), a miss reports `hash: NAME: not found` rc 1, and `-t -l` prints
+/// the re-input line (measured).
+#[test]
+fn hash_dash_t_translates() {
+    let (out, err, code) = run_with_path(&format!("hash aaa {HELPER}; hash -t aaa"));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out.trim(), HELPER, "stdout={out:?}");
+    let (out, err, code) = run_with_path(&format!(
+        "hash aaa {HELPER}; hash bbb /tmp/bbb; hash -t aaa bbb"
+    ));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|l| l == format!("aaa\t{HELPER}")),
+        "the multi form names each line, stdout={out:?}"
+    );
+    let (out, err, code) = run_with_path("hash -t nosuch; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("hash: nosuch: not found"), "stderr={err:?}");
+    assert_eq!(out.trim(), "rc=1", "stdout={out:?}");
+    let (out, err, code) = run_with_path(&format!("hash aaa {HELPER}; hash -t -l aaa"));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out.trim(),
+        format!("builtin hash -p {HELPER} aaa"),
+        "stdout={out:?}"
+    );
+}
+
+/// Task #375: `hash -p pathname name…` inserts each name; `-p` with no names
+/// is fdshell's usage error (bash's usage, rc 2 — fdshell's rc 1, run abort).
+#[test]
+fn hash_dash_p_pins_and_lists() {
+    let (out, err, code) = run_with_path("hash -p /bin/true aaa bbb; hash");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.lines().any(|l| l == "aaa\t/bin/true"), "stdout={out:?}");
+    assert!(out.lines().any(|l| l == "bbb\t/bin/true"), "stdout={out:?}");
+    let (out, err, code) = run_with_path("hash -p /bin/true; echo after");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(err.contains("bad usage"), "stderr={err:?}");
+    assert!(
+        !out.contains("after"),
+        "the usage error aborts the run, stdout={out:?}"
+    );
+}
+
+/// Task #375's option parser, end to end: an unknown option is fdshell's
+/// usage error (run abort); `--` is the terminator (`hash -- -r` hashes the
+/// name `-r`); a flag cluster works (`-lr` clears silently); an option word
+/// **after** a name is a name (fdshell's 2-word pin owns `hash ls -r`).
+#[test]
+fn hash_option_parser_rows() {
+    let (out, err, code) = run_with_path("hash -q ls; echo after");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(err.contains("bad usage"), "stderr={err:?}");
+    assert!(
+        !out.contains("after"),
+        "the usage error aborts the run, stdout={out:?}"
+    );
+    let (out, err, code) = run_with_path("hash -- -r; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("hash: -r: not found"), "stderr={err:?}");
+    assert_eq!(out.trim(), "rc=1", "stdout={out:?}");
+    let (out, err, code) = run_with_path(&format!("hash aaa {HELPER}; hash -lr; hash"));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out, "hash: hash table empty\n",
+        "the cluster cleared the table, stdout={out:?}"
+    );
+    let (out, err, code) = run_with_path("hash ls -r; hash");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|l| l.starts_with("ls\t-r")),
+        "the option-after-name is the pin pair, stdout={out:?}"
+    );
+}
+
+/// Task #375: 3+ bare names run bash's per-name loop end to end — a hit is
+/// stored, a miss reports `not found`, rc 1, and the run continues.
+#[test]
+fn hash_three_names_loop_with_a_hit() {
+    let (out, err, code) = run_with_path(&format!(
+        "hash aaa {HELPER}; hash aaa zzq zzz; echo rc=$?; hash"
+    ));
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("hash: zzq: not found"), "stderr={err:?}");
+    assert!(err.contains("hash: zzz: not found"), "stderr={err:?}");
+    assert!(out.contains("rc=1"), "stdout={out:?}");
+    assert!(
+        out.lines().any(|l| l == format!("aaa\t{HELPER}")),
+        "the hit stays stored, stdout={out:?}"
     );
 }
