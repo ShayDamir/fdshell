@@ -22,18 +22,21 @@ fn st(b: &[u8]) -> ScriptText {
     )
 }
 
-fn run_one(b: &[u8], cell: &ForkCell<ShellState>) -> Result<Option<LoopControl>, Report<CmdError>> {
+pub(crate) fn run_one(
+    b: &[u8],
+    cell: &ForkCell<ShellState>,
+) -> Result<Option<LoopControl>, Report<CmdError>> {
     crate::run::run_one(&st(b), cell, false)
 }
 
-fn run_script(
+pub(crate) fn run_script(
     b: &[u8],
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     crate::script::run_script(&st(b), cell)
 }
 
-fn run_cond_list(
+pub(crate) fn run_cond_list(
     b: &[u8],
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
@@ -72,11 +75,13 @@ fn child_test(f: impl FnOnce()) {
     }
 }
 
-fn make_cell() -> ForkCell<ShellState> {
+pub(crate) fn make_cell() -> ForkCell<ShellState> {
     ForkCell::new(ShellState::new())
 }
 
-fn borrow_state<'a>(cell: &'a ForkCell<ShellState>) -> sys::fork_cell::Ref<'a, ShellState> {
+pub(crate) fn borrow_state<'a>(
+    cell: &'a ForkCell<ShellState>,
+) -> sys::fork_cell::Ref<'a, ShellState> {
     cell.borrow().unwrap()
 }
 

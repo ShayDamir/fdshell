@@ -4377,6 +4377,62 @@ fn echo_double_paren_is_plain_command() {
     assert_eq!(cmd.command, c"echo".into());
 }
 
+// --- `[[expr]]` conditional command (keyword, task #457) ---
+
+/// The raw expression body of a `TestCommand` parse, or `None`.
+fn bracket_body(line: &[u8]) -> Option<Vec<u8>> {
+    let ParsedLine::TestCommand(body) = parse(line).unwrap() else {
+        return None;
+    };
+    Some(body.as_bytes().unwrap().to_vec())
+}
+
+#[test]
+fn bracket_command_detects_body() {
+    assert_eq!(bracket_body(b"[[ a == b ]]"), Some(b" a == b ".to_vec()));
+    assert_eq!(bracket_body(b"  [[ a ]]"), Some(b" a ".to_vec()));
+    assert_eq!(bracket_body(b"[[  a  ]]"), Some(b"  a  ".to_vec()));
+}
+
+#[test]
+fn bracket_command_glued_opener_is_a_command_word() {
+    // `[[` is a keyword only as a word: `[[a]]` is the command word bash
+    // cannot find either (measured: `command not found`).
+    let ParsedLine::Cmd(cmd) = parse(b"[[a]]").unwrap() else {
+        panic!("expected Cmd")
+    };
+    assert_eq!(cmd.command, c"[[a]]".into());
+}
+
+#[test]
+fn bracket_command_glued_closer_is_malformed() {
+    assert!(parse(b"[[ a]]").is_err());
+    assert!(parse(b"[[ a == b]]").is_err());
+    assert!(parse(b"[[ a ]x]").is_err());
+}
+
+#[test]
+fn bracket_command_unbalanced_is_malformed() {
+    assert!(parse(b"[[ a").is_err());
+    assert!(parse(b"[[ a ]").is_err());
+    assert!(parse(b"[[ a ] ]").is_err());
+}
+
+#[test]
+fn bracket_command_trailing_words_is_malformed() {
+    assert!(parse(b"[[ a ]] | cat").is_err());
+    assert!(parse(b"[[ a ]] > f").is_err());
+    assert!(parse(b"[[ a ]] && echo x").is_err());
+}
+
+#[test]
+fn echo_double_bracket_is_plain_command() {
+    let ParsedLine::Cmd(cmd) = parse(b"echo [[ a ]]").unwrap() else {
+        panic!("expected Cmd")
+    };
+    assert_eq!(cmd.command, c"echo".into());
+}
+
 #[test]
 fn test_env_assign_prefix_on_command() {
     let ParsedLine::Cmd(cmd) = parse(b"FOO=bar cmd arg").unwrap() else {
