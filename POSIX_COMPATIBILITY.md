@@ -1201,7 +1201,8 @@ Retained divergences, each with its own owner:
   prints its identifier line and keeps going (the statement-by-statement parse, "Quoted keywords
   are command words, quoted control keywords are not" above).
 - `unset` validates nothing (measured, task #387; LESSONS "A parse-level keyword inherits an
-  operand grammar"), so it gains no check.
+  operand grammar"), so it gains no check (see "`unset` validates no operand and has no option
+  surface" below).
 - `local` is the same rule on its own surface, with its own task (#700);
   `declare`/`typeset`/`readonly`/`printf -v`/`select` have no fdshell builtin to fix.
 - `read $name` keeps fdshell's acceptance — bash rejects `read '$MYVAR'` (measured), pinned in
@@ -1214,6 +1215,56 @@ Pinned in `safe/fdshell/src/ident/tests.rs`, `safe/fdshell/src/parse/for_block/t
 `safe/fdshell/src/parse/function_block/tests.rs`, `safe/fdshell/src/intercept/read/tests.rs`,
 `safe/fdshell/tests/envvars.rs`, `safe/fdshell/tests/read.rs` and `safe/fdshell/tests/loops.rs`;
 the pin names are listed in the LESSONS entry for this rule.
+
+## `unset` validates no operand and has no option surface (task #387)
+
+POSIX puts `unset` in XCU's **Special Built-In Utilities** — the section the page above
+cites as XCU 2.14 for `export` — and two sentences of its DESCRIPTION carry the whole
+row. *"Unsetting a variable or function that was not previously set shall not be
+considered an error and does not cause the shell to abort"*: the leniency is therefore
+**POSIX-required**, not merely bash parity. *"If neither `-f` nor `-v` is specified,
+name refers to a variable; if a variable by that name does not exist, it is unspecified
+whether a function by that name, if any, shall be unset"*: the variable-first,
+function-second rule above (task #386) resolves that unspecified case, so that row is a
+decision, not a gap.
+
+The rule itself is one sentence: `unset`'s detector is **infallible** (task #290), every
+data word is a name, and a name no store holds is a run-time no-op at status 0. Measured
+on bash 5.3.20 on this host (2026-12-13), every shape below is a silent rc 0 in both
+shells — `1abc`, `a-b`, `""`, `1`, `*`, `$#`, `-` and `x*` — `unset 1` never touches
+`$1`, and `unset 'a b'` names one variable whose name carries a space.
+
+**No option surface is the design**, not a feature left half-built: the keyword has no
+option parser, so `-f`, `-v`, `-n`, `--`, `-x` and a quoted `"-f"` are all **names**.
+Task **#510** is the owner that would reintroduce an option surface, and the divergences
+below are what it has to flip. Each is measured on bash 5.3.20, and the `line N:` field
+bash prefixes its internal-error lines with is dropped here, as the `getopts` section
+records:
+
+- **`unset -x`** — bash reports `unset: -x: invalid option` and `unset: usage: unset
+  [-f] [-v] [-n] [name ...]` at status 2; fdshell answers **0**, silent. This is the
+  task's own row, and the shape of the whole section: bash rejects the *option word* and
+  validates no operand.
+- **`unset -f v`** and **`unset -n v`** on a variable `v` — bash leaves `v` bound
+  (status 0, `[1]`), fdshell removes it (`[U]`): the word is a name here, so the variable
+  is what it reaches.
+- **`unset -v f`** on a function `f` — bash leaves `f` defined and the later call prints
+  `F`; fdshell removes the function, so the call fails at fdshell's shell-wide 1 where
+  bash's is 127 — that status is the command-not-found family the "Quoted separators are
+  word data" section owns (STYLE §4), not a row of this section's.
+
+The parity rows are the same mechanism read from the other side: `unset -v v` unsets `v`
+because `-v` names nothing, `unset -- x`, `unset "-f" x` and `unset a -f` are rc 0 in
+both, and `unset -f f` removes `f` through the no-option rule rather than an option
+parser, its call landing in that same status family.
+
+Pinned in `safe/fdshell/tests/unset.rs`:
+`every_operand_shape_bash_accepts_is_a_plain_name` (the leniency rows, `-x` and
+`unset -v v`) and `the_option_words_reach_the_other_namespace_where_bash_does_not` (the
+three divergences, pinned as measured). Code owners:
+`safe/fdshell/src/parse/detect_keyword/unset.rs` (the infallible detector) and
+`safe/fdshell/src/run_dispatch/unset.rs` (the namespace rule); measurement owners: the
+LESSONS entry for task #290 and task **#510**.
 
 ## Strict mode
 
