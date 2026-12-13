@@ -2357,20 +2357,22 @@ listing: `hash $(true)` and `hash $@` with no positionals print the table
 instead of looking up an empty name.
 
 fdshell's accepted divergences from bash (the `hash -l` name/path quoting
-follows bash's measured rule: non-printable bytes `$'…'`-escaped, shell
-metacharacters single-quoted, everything else verbatim): the listing stays
-`name<TAB>path` with no `hits` header or counter column (bash prints a
-`hits`/`command` table and walks its hash buckets; fdshell's order is
-unspecified and has no counter), `hash NAME PATH` pins (bash hashes each
-name), `hash -r NAME…` removes those entries (bash clears the table and
-re-hashes each name), `hash NAME` prints the resolved path (bash prints
-nothing), a name with a `/` reports `hash: NAME: not found` in every name
-form (bash accepts it silently and stores nothing), `-p` stores slash names
-as given (bash's insert loop skips them) and has no directory check, usage
-errors are `hash: bad usage …` at rc 1 with a run abort (bash's diagnostics
-exit 2), the attached `-pVALUE` form is a usage error (bash accepts it), and
-`-l` with names keeps fdshell's name shapes (bash re-hashes each name
-silently). `hash -d NAME` on a name with no entry reports
+follows bash's measured rule for ASCII — non-printable bytes `$'…'`-escaped,
+shell metacharacters single-quoted, everything else verbatim — and treats a
+byte ≥ 0x80 as text): the listing stays `name<TAB>path` with no `hits` header
+or counter column (bash prints a `hits`/`command` table and walks its hash
+buckets; fdshell's order is unspecified and has no counter), `hash NAME PATH`
+pins (bash hashes each name), `hash -r NAME…` removes those entries (bash
+clears the table and re-hashes each name), `hash NAME` prints the resolved
+path (bash prints nothing), a name with a `/` reports `hash: NAME: not found`
+in every name form (bash accepts it silently and stores nothing), `-p` stores
+slash names as given (bash's insert loop skips them) and has no directory
+check, usage errors are `hash: bad usage …` at rc 1 with a run abort (bash's
+diagnostics exit 2), the attached `-pVALUE` form is a usage error (bash
+accepts it), `-l` with names keeps fdshell's name shapes (bash re-hashes each
+name silently), and a byte ≥ 0x80 that is not valid UTF-8 prints verbatim in
+a `-l` line where bash octal-escapes it (valid UTF-8 such as `aéb` lists
+verbatim in both). `hash -d NAME` on a name with no entry reports
 `hash: NAME: not found` and exits 1, as bash does.
 
 ### Brace expansion

@@ -3,8 +3,10 @@
 //! The `-l` name/path quoting (bash's `printable_filename`, measured byte
 //! for byte): a non-printable byte forces `$'…'`, a shell metacharacter
 //! forces `'…'` (each `'` rewritten `'\''`), otherwise the bytes pass
-//! through. Bytes ≥ 0x80 are text and pass through (bash octal-escapes an
-//! invalid UTF-8 byte; fdshell prints it verbatim — documented).
+//! through. Text is every byte ≥ 0x20 but DEL, so non-ASCII UTF-8 passes
+//! through verbatim (measured: bash prints `aéb` as-is) — and so does an
+//! *invalid* UTF-8 byte, which bash octal-escapes (README's divergence
+//! list).
 
 use crate::error::cmd::CmdError;
 use alloc::vec::Vec;
@@ -26,9 +28,11 @@ pub(super) fn quote(text: &ShortCStr) -> Result<ShortCStr, Report<CmdError>> {
     ShortCStr::from_vec(out).change_context(CmdError::Never)
 }
 
-/// bash's `ISPRINT` in a UTF-8 locale: `0x20..=0x7e`.
+/// bash's `ISPRINT` in a UTF-8 locale, widened: the printable ASCII band plus
+/// every byte ≥ 0x80, which is text (so `aéb` lists verbatim, as bash does).
+/// DEL is the one byte above the band that is not text — bash escapes it.
 fn printable(b: u8) -> bool {
-    matches!(b, 0x20..=0x7e)
+    matches!(b, 0x20..=0x7e | 0x80..)
 }
 
 /// bash's `sh_contains_shell_metas`: the quoting, metacharacter, reserved and
