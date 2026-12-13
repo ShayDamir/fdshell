@@ -48,6 +48,9 @@ fn target(source: &RedirectSource) -> String {
             String::from_utf8(path.as_bytes().unwrap_or(&[]).to_vec()).unwrap()
         }
         RedirectSource::Dup(from) => format!("dup{from}"),
+        RedirectSource::DupWord { word, .. } => {
+            String::from_utf8(word.as_bytes().unwrap_or(&[]).to_vec()).unwrap()
+        }
         RedirectSource::Close => String::from("close"),
         RedirectSource::HereDoc { .. } => String::from("heredoc"),
     }

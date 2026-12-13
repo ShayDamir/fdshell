@@ -423,7 +423,7 @@ fn open_file(path: &str) -> LocalFd {
 /// the flag, and no fd — the magic def's open belongs to the resolver, task
 /// #482).
 fn opened_target(path: &str) -> OpenedTarget {
-    OpenedTarget::new(Some(open_file(path)), None)
+    OpenedTarget::file(Some(open_file(path)), None)
 }
 
 fn pair_of(resolved: &[Redirect], first: i32, second: i32) -> (LocalFd, LocalFd) {
@@ -782,7 +782,7 @@ fn dev_fd_target_is_a_fresh_open_of_the_named_fd_s_file() {
     // The open pass flagged the final name and opened nothing (this test's word
     // is already canonical): the def's open — the truncating one — is the
     // resolver's own, judged at the def's point in the walk (task #482).
-    let opened = vec![OpenedTarget::new(None, Some(("/dev/fd/", 1)))];
+    let opened = vec![OpenedTarget::file(None, Some(("/dev/fd/", 1)))];
     let redirects = vec![RedirectDef::write_path(2, cstr("/dev/fd/1"))];
     let resolved = resolve_redirects(&redirects, &opened, &seed, &c).unwrap();
     let fd2 = dup_of(resolved.first().unwrap());
@@ -804,7 +804,7 @@ fn dev_fd_target_after_a_close_def_fails_the_open() {
     // def fails on the resolver's own open, which the walk runs at the def's
     // point: the `Close` entry leaves no fd and the kernel has no
     // `/dev/fd/1` entry for a closed descriptor.
-    let opened = vec![OpenedTarget::new(None, Some(("/dev/fd/", 1)))];
+    let opened = vec![OpenedTarget::file(None, Some(("/dev/fd/", 1)))];
     let redirects = vec![
         RedirectDef::close(1),
         RedirectDef::write_path(2, cstr("/dev/fd/1")),
@@ -828,7 +828,7 @@ fn dev_fd_target_after_a_close_def_fails_the_open() {
 fn a_magic_def_opens_through_the_fd_an_earlier_def_left() {
     let c = cell();
     let (path, _scratch) = temp_path("magic_through_earlier");
-    let magic_entry = OpenedTarget::new(None, Some(("/dev/fd/", 3)));
+    let magic_entry = OpenedTarget::file(None, Some(("/dev/fd/", 3)));
     let src = vec![opened_target(&path), magic_entry];
     let redirects = vec![
         RedirectDef::write_path(3, cstr(&path)),

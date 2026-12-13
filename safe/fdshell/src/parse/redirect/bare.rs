@@ -19,9 +19,12 @@ pub(super) fn operator_suffix(s: &ShortCStr) -> Option<ShortCStr> {
 }
 
 /// Whether the token is a bare operator: its suffix from the first `>`/`<`
-/// byte is exactly `>`, `>>`, `<>`, `>|` (an optional all-digit fd prefix
-/// precedes it). `>>` and `<>` are bare even though a byte follows the first
-/// operator byte, so "bare" is a suffix test, not an emptiness test.
+/// byte is exactly `>`, `>>`, `<`, `<>`, `>|`, `>&` or `<&` (an optional
+/// all-digit fd prefix precedes it). `>>` and `<>` are bare even though a byte
+/// follows the first operator byte, so "bare" is a suffix test, not an
+/// emptiness test. The two `&` arms carry a **word** operand the open pass
+/// classifies (task #370); `&>`, `&>>` and `&>&name` have different suffixes
+/// and are the background family's.
 pub(super) fn is_bare(s: &ShortCStr) -> bool {
     let Some(op) = operator_suffix(s) else {
         return false;
@@ -31,6 +34,8 @@ pub(super) fn is_bare(s: &ShortCStr) -> bool {
         || op.eq_bytes(b"<")
         || op.eq_bytes(b"<>")
         || op.eq_bytes(b">|")
+        || op.eq_bytes(b">&")
+        || op.eq_bytes(b"<&")
 }
 
 /// The bare operator at `i`: its operand is the next token. A non-numeric
@@ -53,7 +58,7 @@ pub(super) fn parse_bare(
         return Ok(None);
     }
     let prefix = t.get(..t.len() - op.len()).ok_or(ParseError::Never)?;
-    let dir = if op.eq_bytes(b"<") || op.eq_bytes(b"<>") {
+    let dir = if op.eq_bytes(b"<") || op.eq_bytes(b"<>") || op.eq_bytes(b"<&") {
         b'<'
     } else {
         b'>'
@@ -76,24 +81,27 @@ pub(super) fn parse_bare(
     if invalid_delimiter(word, omask, false) {
         bail!(ParseError::InvalidRedirect);
     }
-    Ok(Some(RedirectDef {
-        export_to,
-        extra_to: None,
-        direction: direction(&op),
-        source: operand.full(),
-    }))
+    // The `&`-operator family's operand is a word the open pass classifies
+    // (task #370); every other bare operator's operand is the path word.
+    let source = if op.eq_bytes(b">&") || op.eq_bytes(b"<&") {
+        operand.dup_word(super::has_io_number(&prefix, mask))
+    } else {
+        operand.full()
+    };
+    Ok(Some(RedirectDef::opened(export_to, direction(&op), source)))
 }
 
 /// The direction of a bare operator suffix: `>` writes, `>>` appends, `<`
-/// reads, `<>` reads and writes, `>|` clobbers (bypasses `noclobber`).
+/// reads, `<>` reads and writes, `>|` clobbers (bypasses `noclobber`), `>&`
+/// writes and `<&` reads (the file arm's flags; a dup and a close open nothing).
 fn direction(op: &ShortCStr) -> RedirectDirection {
     if op.eq_bytes(b">>") {
         RedirectDirection::Append
     } else if op.eq_bytes(b">|") {
         RedirectDirection::Clobber
-    } else if op.eq_bytes(b"<") {
+    } else if op.eq_bytes(b"<") || op.eq_bytes(b"<&") {
         RedirectDirection::Read
-    } else if op.eq_bytes(b">") {
+    } else if op.eq_bytes(b">") || op.eq_bytes(b">&") {
         RedirectDirection::Write
     } else {
         RedirectDirection::Rw

@@ -2,6 +2,7 @@
 
 mod def;
 mod direction;
+pub(crate) mod fdnum;
 mod heredoc;
 mod herestring;
 mod open;

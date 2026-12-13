@@ -867,21 +867,31 @@ fn test_fd_dup_var_redirect_bare_prefix() {
     );
 }
 
-/// With an io-number the dup word must be a number, and bash says so:
-/// `cmd 2>&abc` is its `ambiguous redirect` (rc 1, nothing opened), decided at
-/// the parse site on the literal word (task #461). The no-io-number twin
-/// (`cmd >&abc`) is the file word `abc` — pinned in
-/// `redirect/attached/tests.rs`.
+/// The dup arm's word is a **word on the target surface** now (task #370):
+/// `cmd 2>&abc` parses to one `DupWord` def carrying `abc` and the fact the
+/// open pass cannot derive — the operator's io-number. The `ambiguous redirect`
+/// answer for that word is the open pass's, pinned in `redirect/open/tests.rs`;
+/// the no-io-number twin (`cmd >&abc`) differs only in that flag.
 #[test]
-fn test_fd_dup_redirect_non_numeric_word_is_ambiguous_with_an_io_number() {
-    let Err(report) = parse(b"cmd 2>&abc") else {
-        panic!("`2>&abc` is bash's `ambiguous redirect`, not an argument");
+fn test_fd_dup_redirect_non_numeric_word_rides_the_target_surface() {
+    let ParsedLine::Cmd(cmd) = parse(b"cmd 2>&abc").unwrap() else {
+        panic!("expected Cmd")
     };
-    match report.current_context() {
-        ParseError::AmbiguousRedirect { name } => {
-            assert_eq!(name.as_bytes().unwrap(), b"abc");
+    let [def] = cmd.redirects.as_slice() else {
+        panic!("one def")
+    };
+    assert_eq!(
+        (def.export_to, def.direction),
+        (2, RedirectDirection::Write)
+    );
+    match &def.source {
+        RedirectSource::DupWord {
+            word, io_number, ..
+        } => {
+            assert_eq!(word.as_bytes().unwrap(), b"abc");
+            assert!(*io_number, "the operator carried an io-number");
         }
-        other => panic!("expected the ambiguous-redirect variant, got {other:?}"),
+        other => panic!("expected a dup word, got {other:?}"),
     }
 }
 
@@ -1249,18 +1259,20 @@ fn test_clobber_bare_in_pipeline_stage() {
     assert!(pl.command_at(1).unwrap().redirects.is_empty());
 }
 
-// `>&|f`: `>&` is the fd-dup operator, its `&…` tail is empty so no redirect
-// is produced, and the `|` (not absorbed: the word ends at `&`, not at `>`) is
-// the pipeline pipe. Measured: bash is a syntax error (rc 2); fdshell parses it
-// as a pipeline, which exits non-zero on the second stage.
+// `>&|f`: the tokenizer ends the word at `&`, so `2>&` is the bare `&`-operator
+// (task #370) and the `|` starts the next stage — the operator has no operand,
+// which is the same answer the bare `>` family gives a dangling operator:
+// `InvalidRedirect`. Measured: bash is a syntax error (rc 2); fdshell's rc-1
+// invalid redirect is the same family.
 #[test]
-fn test_amp_clobber_tail_is_a_pipeline_pipe() {
-    let ParsedLine::Pipeline(pl) = parse(b"cmd 2>&|f").unwrap() else {
-        panic!("expected Pipeline")
+fn test_amp_clobber_tail_is_a_dangling_bare_operator() {
+    let Err(report) = parse(b"cmd 2>&|f") else {
+        panic!("`2>&` with no operand is the bare operator's invalid redirect");
     };
-    assert!(pl.command_at(0).unwrap().redirects.is_empty());
-    assert_eq!(pl.command_at(0).unwrap().args, vec![c"2>&".into()]);
-    assert_eq!(pl.command_at(1).unwrap().command, c"f".into());
+    assert!(matches!(
+        report.current_context(),
+        ParseError::InvalidRedirect
+    ));
 }
 
 // The `%`-target arm is evaluated after the operator is interpreted, so every
@@ -1301,22 +1313,35 @@ fn test_fd_var_target_after_each_operator() {
     assert!(parse(b"cmd >>|%x").is_err());
 }
 
-/// `2>&-5` is not the close word `-`, so none of the dup arm's three shapes
-/// claims the tail and the io-number rule answers bash's `ambiguous redirect`
-/// naming the whole tail (task #461). Bash reaches a different answer by *splitting*
-/// the word — `2>&-` closes fd 2 and `5` is a separate word, so `echo a 2>&-5`
-/// prints `a 5` at rc 0 (measured) — while fdshell never splits a word at an
-/// operator byte (POSIX_COMPATIBILITY "Operators are recognized at word starts"),
-/// so the tail stays one word. The no-io-number twin (`>&-5`) is the path arm's
-/// word; both ends are pinned end to end in `tests/redirect.rs`.
+/// `2>&-5` is not the close word `-`, so the dup arm's three shapes leave the
+/// tail to the operand word (task #370): one `DupWord` def whose word is `-5`
+/// with the operator's io-number. Bash reaches a different answer by
+/// *splitting* the word — `2>&-` closes fd 2 and `5` is a separate word, so
+/// `echo a 2>&-5` prints `a 5` at rc 0 (measured) — while fdshell never splits a
+/// word at an operator byte (POSIX_COMPATIBILITY "Operators are recognized at
+/// word starts"), so the tail stays one word and the open pass answers
+/// `ambiguous redirect` for it. The no-io-number twin (`>&-5`) is the file word
+/// `-5`; both ends are pinned end to end in `tests/redirect.rs`.
 #[test]
-fn test_fd_dup_redirect_negative_tail_is_ambiguous_with_an_io_number() {
-    let Err(report) = parse(b"cmd 2>&-5") else {
-        panic!("`2>&-5` is the ambiguous tail, not an argument");
+fn test_fd_dup_redirect_negative_tail_is_an_operand_word() {
+    let ParsedLine::Cmd(cmd) = parse(b"cmd 2>&-5").unwrap() else {
+        panic!("expected Cmd")
     };
-    match report.current_context() {
-        ParseError::AmbiguousRedirect { name } => assert_eq!(name.as_bytes().unwrap(), b"-5"),
-        other => panic!("expected the ambiguous-redirect variant, got {other:?}"),
+    let [def] = cmd.redirects.as_slice() else {
+        panic!("one def")
+    };
+    assert_eq!(
+        (def.export_to, def.direction),
+        (2, RedirectDirection::Write)
+    );
+    match &def.source {
+        RedirectSource::DupWord {
+            word, io_number, ..
+        } => {
+            assert_eq!(word.as_bytes().unwrap(), b"-5");
+            assert!(*io_number, "the operator carried an io-number");
+        }
+        other => panic!("expected a dup word, got {other:?}"),
     }
 }
 

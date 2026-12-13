@@ -61,6 +61,7 @@ fn shape(redirects: &[RedirectDef]) -> Vec<(i32, RedirectDirection, Vec<u8>)> {
                     path.as_bytes().unwrap_or(&[]).to_vec()
                 }
                 RedirectSource::Dup(from) => format!("dup{from}").into_bytes(),
+                RedirectSource::DupWord { word, .. } => word.as_bytes().unwrap_or(&[]).to_vec(),
                 RedirectSource::Close => Vec::from(b"close".as_slice()),
                 RedirectSource::HereDoc { .. } => Vec::from(b"heredoc".as_slice()),
             };

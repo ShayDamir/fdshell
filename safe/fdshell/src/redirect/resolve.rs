@@ -91,6 +91,10 @@ fn resolve_one(
         super::RedirectSource::Dup(from) => {
             arms::resolve_dup(r.export_to, min_fd, *from, built, seed)
         }
+        super::RedirectSource::DupWord { .. } => {
+            let entry = opened_iter.next().ok_or(OpenRedirectError::Open)?;
+            arms::resolve_dup_word(r, entry, min_fd, built, seed)
+        }
         super::RedirectSource::Close => Ok((
             Redirect::Close {
                 export_to: r.export_to,

@@ -53,6 +53,7 @@ fn parsed_operand(tokens: &[Token], op: usize) -> Option<String> {
         RedirectSource::Path { path, .. } => path.as_bytes().unwrap().to_vec(),
         RedirectSource::Var(name) => [b"%".as_slice(), name.as_bytes().unwrap()].concat(),
         RedirectSource::Dup(n) => format!("{n}").into_bytes(),
+        RedirectSource::DupWord { word, .. } => word.as_bytes().unwrap().to_vec(),
         RedirectSource::Close => b"-".to_vec(),
         _ => return None,
     };
@@ -110,6 +111,9 @@ fn operand_offset_is_the_operand_region_of_the_token() {
         ("cat <> f", 2, Some("f")),
         ("cat >| f", 2, Some("f")),
         ("cat 2> f", 2, Some("f")),
+        ("cat >& f", 2, Some("f")),
+        ("cat <& f", 2, Some("f")),
+        ("cat 2>& f", 2, Some("f")),
         ("cat < f", 2, Some("f")),
         ("echo x &> f", 3, Some("f")),
         ("echo x &>> f", 3, Some("f")),
@@ -168,6 +172,11 @@ fn the_operand_slice_is_the_operand_the_parser_derives() {
         ("cat <> f", 1, 2),
         ("cat >| f", 1, 2),
         ("cat 2> f", 1, 2),
+        // The `&`-operator family joins the bare vocabulary (task #370): the
+        // spaced operand is the next token, so its offset is 0 of *that* token.
+        ("cat >& f", 1, 2),
+        ("cat <& f", 1, 2),
+        ("cat 2>& $(echo 1)", 1, 2),
         // The gate shapes of the main table's quoted rows, mirrored here so the
         // two owners agree on each spelling's operand.
         ("cat >>x", 1, 1),

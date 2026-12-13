@@ -52,8 +52,8 @@ pub(super) fn resolve_var(
 /// defs leave (`redirect/resolve/fd_path.rs`; the pass decided the flag on the
 /// final expanded name, `redirect/open/target.rs`, and opened nothing for it —
 /// task #482). An ordinary def is adopted: clone the pass's fd above the
-/// targets. `(None, None)` is the invariant arm: only a magic entry ever has no
-/// fd (§4.10).
+/// targets. `(None, None)` is the invariant arm of a `File` entry: only a magic
+/// entry ever has no fd (§4.10).
 pub(super) fn resolve_path(
     def: &RedirectDef,
     entry: &OpenedTarget,
@@ -61,13 +61,16 @@ pub(super) fn resolve_path(
     built: &[Redirect],
     seed: &[Redirect],
 ) -> Result<(Redirect, Option<Redirect>), Report<OpenRedirectError>> {
-    match (entry.magic, &entry.fd) {
-        (Some((prefix, n)), _) => fd_path::resolve(def, prefix, n, min_fd, built, seed),
-        (None, Some(fd)) => {
-            let local = fd
+    let OpenedTarget::File { magic, fd } = entry else {
+        return Err(Report::new(OpenRedirectError::Never));
+    };
+    match (magic, fd) {
+        (Some((prefix, n)), _) => fd_path::resolve(def, prefix, *n, min_fd, built, seed),
+        (None, Some(f)) => {
+            let local = f
                 .try_clone_above(min_fd)
                 .change_context(OpenRedirectError::Open)?;
-            let pair = pair_of(fd, def.extra_to, min_fd)?;
+            let pair = pair_of(f, def.extra_to, min_fd)?;
             Ok((Redirect::new(def.export_to, local), pair))
         }
         (None, None) => Err(Report::new(OpenRedirectError::Never)),
@@ -87,4 +90,26 @@ pub(super) fn resolve_dup(
 ) -> Result<(Redirect, Option<Redirect>), Report<OpenRedirectError>> {
     let local = table::source(from, built, seed, min_fd)?;
     Ok((Redirect::new(export_to, local), None))
+}
+
+/// A `&`-operator's operand word, classified by the open pass
+/// (`redirect/open/dupword.rs`): `Dup` and `Close` need no fd from the pass, a
+/// `File` entry is an ordinary path def and resolves like one.
+pub(super) fn resolve_dup_word(
+    def: &RedirectDef,
+    entry: &OpenedTarget,
+    min_fd: i32,
+    built: &[Redirect],
+    seed: &[Redirect],
+) -> Result<(Redirect, Option<Redirect>), Report<OpenRedirectError>> {
+    match entry {
+        OpenedTarget::Dup(from) => resolve_dup(def.export_to, min_fd, *from, built, seed),
+        OpenedTarget::Close => Ok((
+            Redirect::Close {
+                export_to: def.export_to,
+            },
+            None,
+        )),
+        OpenedTarget::File { .. } => resolve_path(def, entry, min_fd, built, seed),
+    }
 }

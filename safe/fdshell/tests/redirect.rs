@@ -2656,21 +2656,12 @@ fn brace_expanded_redirect_operand_parity_rows() {
         );
         assert!(created(&files).is_empty(), "{script}: {files:?}");
     }
-    // A `<&word` operand that needs dollar/quote expansion is not a dup number,
-    // so the parse arm decides it now (task #461) — and `<&` never files a word:
-    // the answer is bash's `ambiguous redirect` naming the word **as the parser
-    // read it**. The brace guard still does not claim these operands (no
-    // expansion runs before the parse bails, and a word with no brace group never
-    // reaches the rule). bash names the *expanded* word for the first two rows
-    // (`abc:` / `{3,4}: ambiguous redirect` at rc 1 — parity); with `n=1` bash
-    // expands `cat <&$n` to `1`, dups fd 1 and answers `cat: -: Bad file
-    // descriptor` at rc 1, so only the rc is parity there (task #370 owns the
-    // parse-time reading). Nothing is created anywhere.
-    for (script, word) in [
-        ("cat <&abc", "abc"),
-        ("cat <&\"{3,4}\"", "{3,4}"),
-        ("cat <&$n", "$n"),
-    ] {
+    // A `<&word` operand that is not a dup number never files a word: the answer
+    // is bash's `ambiguous redirect` naming the word **as it was written** — the
+    // open pass's reading now (task #370), which is why the expanded row below is
+    // parity too. The brace guard still does not claim these operands (a word
+    // with no brace group never reaches the rule). Nothing is created anywhere.
+    for (script, word) in [("cat <&abc", "abc"), ("cat <&\"{3,4}\"", "{3,4}")] {
         clean(dir);
         let (_out, err, code, files) = run_ls(dir, &format!("n=1; {script}"));
         assert_eq!(code, 1, "{script}: stderr={err:?}");
@@ -2680,28 +2671,31 @@ fn brace_expanded_redirect_operand_parity_rows() {
         );
         assert!(created(&files).is_empty(), "{script}: {files:?}");
     }
-    // One non-empty word keeps the fd arm: bash reports `Bad file descriptor`,
-    // fdshell its own fd message (rc parity). The row runs through
-    // `run_ls_fd3_closed` because it asserts a **process state** — that fd 3 is
-    // *closed* — which the harness does not guarantee: a jobserver-inherited
-    // fd 3 makes the dup succeed and `<&` degrades to `cat`'s argument
-    // (LESSONS: "A pin that asserts "the parent's fd N is closed" must close it
-    // in the child's start state (task #276)").
+    // The **expanded** `<&` operand is the same arm one step later: with `n=1`
+    // the word is the number `1`, so fdshell dups fd 1 and `cat` reports
+    // `Bad file descriptor` at rc 1 — full parity with bash, which reads the same
+    // fd (task #370, measured 2026-12-13).
+    clean(dir);
+    let (_out, err, code, files) = run_ls(dir, "n=1; cat <&$n");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(err.contains("Bad file descriptor"), "stderr={err:?}");
+    assert!(created(&files).is_empty(), "{files:?}");
+    // The `{,N}` rewrite gives the bare `&` family the **same** answer the bare
+    // `>` family gives `{,zz}` (above): the textual rewrite yields `<& <&3`, and
+    // an operand that starts with an operator byte is the operand guard's
+    // `invalid redirect`. Bash counts the non-empty words instead (`{,3}: Bad
+    // file descriptor` at rc 1 with fd 3 closed; it reads fd 3 with it open), so
+    // the rc is parity on the closed row and the message is the divergence —
+    // the family's, not the operator's.
     clean(dir);
     let (_out, err, code, files) = run_ls_fd3_closed(dir, "cat <&{,3}");
     assert_eq!(code, 1, "stderr={err:?}");
-    assert!(err.contains("fd 3 is not open"), "stderr={err:?}");
+    assert!(err.contains("invalid redirect"), "stderr={err:?}");
     assert!(created(&files).is_empty());
-    // The same script with fd 3 **occupied** is the other real outcome: the dup
-    // succeeds, so the empty word `<&` is `cat`'s argument (#370) and rc stays 1
-    // — the message is all that differs. Deterministic because the script opens
-    // fd 3 itself, whatever the harness holds; bash reads fd 3 instead
-    // (`bash -c` 5.3.9, fd 3 closed in the parent: stdout `x`, rc 0).
     clean(dir);
-    let (out, err, code, files) = run_ls(dir, "exec 3<<<x; cat <&{,3}");
-    assert_eq!((out.as_str(), code), ("", 1), "stderr={err:?}");
-    assert!(err.contains("cat: '<&'"), "stderr={err:?}");
-    assert!(created(&files).is_empty());
+    let (_out, err, code, files) = run_ls(dir, "exec 3<<<x; cat <&{,3}");
+    assert_eq!((code, created(&files)), (1, names(&[])), "stderr={err:?}");
+    assert!(err.contains("invalid redirect"), "stderr={err:?}");
     // The `&>&name` pidvar arm carries no redirect operand, so a brace there is
     // an ordinary word (bash rejects the form outright: rc 2).
     clean(dir);
@@ -3109,30 +3103,19 @@ fn percent_bytes_in_a_target_stay_file_name_data() {
     assert!(created(&files).is_empty(), "{files:?}");
 }
 
-/// Two shapes that stay as they were, pinned so the new surface cannot move
-/// them: the `>&N` dup word is decided at the **parse** site on the literal word
-/// (task #370 owns the expansion row: the word now rides the path arm's target
-/// surface, so fdshell files the *expanded* name while bash dups the fd —
-/// measured 2026-11-07, one fresh dir per shell), and a `<>` glued
-/// after a non-digit prefix stays an argument (POSIX_COMPATIBILITY "Operators
-/// are recognized at word starts"), where bash redirects.
+/// Two shapes pinned side by side: the `>&` operand word rides the target
+/// surface end to end (task #370 — `>&$(echo 1)` dups fd 1 and prints `hi`, the
+/// row this test used to pin as fdshell's divergence), and a `<>` glued after a
+/// non-digit prefix stays an argument (POSIX_COMPATIBILITY "Operators are
+/// recognized at word starts"), where bash redirects.
 #[test]
-fn the_dup_word_and_a_non_digit_prefixed_operator_stay_unexpanded() {
+fn the_dup_word_expands_and_the_glued_operator_stays_an_argument() {
     let dir = seeded("sub_dup");
     let dir = dir.to_str().unwrap();
     clean(dir);
     let (out, err, code, files) = run_ls(dir, "echo hi >&$(echo 1)");
-    assert_eq!(
-        (out.as_str(), code),
-        ("", 0),
-        "bash prints `hi` (it dups fd 1) and files nothing (#370); stderr={err:?}"
-    );
-    assert_eq!(created(&files), names(&["1"]), "{files:?}");
-    assert_eq!(
-        body(dir, "1"),
-        "hi\n",
-        "bash prints `hi` instead of filing it"
-    );
+    assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err:?}");
+    assert!(created(&files).is_empty(), "{files:?}");
     clean(dir);
     let (out, err, code, files) = run_ls(dir, "echo hi<>$(echo f)");
     assert_eq!(
@@ -4114,10 +4097,11 @@ fn the_dup_percent_target_stays_mask_blind() {
 // files a non-numeric word (through the shared target surface — fold, glob,
 // expand), while every spelling with an io-number, and every `<&` spelling,
 // answers `ambiguous redirect` at rc 1 and opens nothing. The `%` arm sits in
-// front of both (POSIX_COMPATIBILITY "`%` is a file descriptor namespace"), and
-// the decision is made on the literal word at the parse site — which is why an
-// operand that needs an expansion stays task #370's divergence. Every value
-// below is `bash -c` 5.3.9 measured against this tree's build on 2026-11-07,
+// front of both (POSIX_COMPATIBILITY "`%` is a file descriptor namespace").
+// Task #370 moved the classification from the parse site to the open pass, so
+// the operand expands first (`>&$(echo 1)` dups, the section's own rows) and
+// the `ambiguous redirect` rows below come from the same place bash reads them.
+// Every value below is `bash -c` 5.3.9 measured against this tree's build,
 // one scratch dir per row: the io-number and the operator byte each change the
 // answer, so never generalise from a single spelling.
 
@@ -4145,7 +4129,8 @@ fn the_dup_word_files_only_without_an_io_number() {
     }
     // With an io-number, and on the `<&` side always, the same word is bash's
     // `ambiguous redirect` naming the word, rc 1, nothing opened. fdshell reports
-    // its own house shape of the same message at the same rc, from the parse site.
+    // its own house shape of the same message at the same rc, from the open pass
+    // that classified the resolved word (task #370).
     for (script, name) in [("echo e 2>&x", "x"), ("cat <&x", "x"), ("cat 3<&x", "x")] {
         clean(dir);
         let (_out, err, code, files) = run_ls(dir, script);
@@ -4205,7 +4190,8 @@ fn the_dup_word_files_only_without_an_io_number() {
     // The word-no-split family: bash's parser splits these words at the operator
     // byte and stops at a syntax error (rc 2) or takes the tail as a separate
     // word, so only the empty word is unchanged (it is not a word at all).
-    // `cat >&`: bash rc 2, fdshell answers `cat: '>&': No such file or directory`.
+    // `cat >&`: the bare `&`-operator family has no operand, so the answer is
+    // the dangling-operator parse error — the same arm `cat >` gives (bash: rc 2).
     clean(dir);
     let (_out, err, code, files) = run_ls(dir, "cat >&");
     assert_eq!(
@@ -4213,17 +4199,21 @@ fn the_dup_word_files_only_without_an_io_number() {
         (1, names(&[])),
         "bash: rc 2; stderr={err:?}"
     );
-    assert!(err.contains("'>&'"), "bash is a syntax error: {err:?}");
-    // `>&>f`: bash rc 2; fdshell files `f` — the word `>f` is a non-numeric word
-    // and the append arm of the operator takes it (the no-split rule).
+    assert!(
+        err.contains("invalid redirect"),
+        "bash is a syntax error: {err:?}"
+    );
+    // `>&>f`: bash rc 2; fdshell's operand word is the tail `>f` — the operator
+    // is `>&`, the word is word data (the no-split rule), and the open pass files
+    // it as a non-numeric name.
     clean(dir);
     let (_out, err, code, files) = run_ls(dir, "echo a >&>f");
     assert_eq!(
         (code, created(&files)),
-        (0, names(&["f"])),
+        (0, names(&[">f"])),
         "bash: rc 2; stderr={err:?}"
     );
-    assert_eq!(body(dir, "f"), "a\n", "bash rejects the word outright");
+    assert_eq!(body(dir, ">f"), "a\n", "bash rejects the word outright");
     // `>&-5` / `2>&-5`: bash splits at the close `-` (`>&-` + the word `5`, so the
     // write fails at rc 1) and prints `a 5` with an io-number at rc 0; fdshell
     // keeps the whole tail as one word and answers per the rule above — the file

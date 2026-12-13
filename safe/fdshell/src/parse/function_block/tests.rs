@@ -563,6 +563,7 @@ fn shapes(b: &[u8]) -> Vec<(i32, crate::redirect::RedirectDirection, Vec<u8>)> {
                     path.as_bytes().unwrap_or(&[]).to_vec()
                 }
                 RedirectSource::Dup(from) => alloc::format!("dup{from}").into_bytes(),
+                RedirectSource::DupWord { word, .. } => word.as_bytes().unwrap_or(&[]).to_vec(),
                 RedirectSource::Close => Vec::from(b"close".as_slice()),
                 RedirectSource::HereDoc { .. } => Vec::from(b"heredoc".as_slice()),
             };

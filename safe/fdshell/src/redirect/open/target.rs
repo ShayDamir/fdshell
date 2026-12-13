@@ -25,13 +25,12 @@ use sys::LocalFd;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-use super::RedirectSource;
-
-/// The opened-target name for one redirect path source. A word with an
-/// expansion trigger goes through the **word pipeline** (task #278):
-/// `$( … )`, `` ` … ` ``, `$(( … ))`, `$name`, `%fd` and `~` expand, the
-/// result is split on IFS, and every field is globbed at the redirect's own
-/// base. A word without one keeps the fold-and-glob path below.
+/// The opened-target name for one redirect **word** source (a `Path` target or a
+/// `&`-operator's `DupWord` operand, task #370). A word with an expansion
+/// trigger goes through the **word pipeline** (task #278): `$( … )`, `` ` … ` ``,
+/// `$(( … ))`, `$name`, `%fd` and `~` expand, the result is split on IFS, and
+/// every field is globbed at the redirect's own base. A word without one keeps
+/// the fold-and-glob path below.
 ///
 /// Then bash's rule, once for both paths ([`one_name`]): exactly one name
 /// opens, anything else is `ambiguous redirect`. A `base` is strict mode's
@@ -40,25 +39,19 @@ use super::RedirectSource;
 /// (trigger), so `> $(echo /etc/x)` never reaches the filesystem root under
 /// strict mode. `None` is the non-strict process-CWD route, unchanged.
 pub(super) fn resolve(
-    source: &RedirectSource,
+    word: &ShortCStr,
+    mask: &[MaskBit],
+    spans: &[usize],
+    quoted: bool,
     cache: &mut HashMap<ShortCStr, ExportedFd>,
     base: Option<&LocalFd>,
     cell: &ForkCell<ShellState>,
 ) -> Result<ShortCStr, Report<OpenRedirectError>> {
-    let RedirectSource::Path {
-        path,
-        mask,
-        spans,
-        quoted,
-    } = source
-    else {
-        return Err(Report::new(OpenRedirectError::Never));
-    };
-    let bytes = path.as_bytes().change_context(OpenRedirectError::Never)?;
+    let bytes = word.as_bytes().change_context(OpenRedirectError::Never)?;
     if !crate::substitute::surface::has_trigger(bytes, PercentArm::Off) {
-        return literal(path, mask, base, cell);
+        return literal(word, mask, base, cell);
     }
-    expand::target(path, mask, spans, *quoted, base, cache, cell)
+    expand::target(word, mask, spans, quoted, base, cache, cell)
 }
 
 /// The no-trigger fast path, byte-for-byte what a target was before word

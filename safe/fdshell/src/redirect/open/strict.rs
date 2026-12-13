@@ -11,17 +11,13 @@
 
 mod openat;
 
-use super::target;
 use crate::error::redirect::OpenRedirectError;
-use crate::redirect::{RedirectDef, RedirectSource};
+use crate::redirect::RedirectDef;
+use crate::state::ShellState;
 use error_stack::{Report, ResultExt};
-use hashbrown::HashMap;
-use sys::ExportedFd;
 use sys::LocalFd;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
-
-use crate::state::ShellState;
 
 /// The strict resolution base dirfd clone every target opens through: the
 /// user's pin (`shopt -s strict --dirfd %X`, frozen — `cd` cannot move it) or,
@@ -42,26 +38,23 @@ pub(super) fn strict_base(
         .transpose()
 }
 
-/// One path redirect target under strict: expand and glob it rooted at the
-/// strict base `base` (the absolute ban runs on every **expanded**
-/// field), open it through `base`, clone it above every redirect target of the
-/// command (a `dup2` of another redirect must never clobber the open fd and
-/// then have this descriptor's drop close the target).
+/// One path def under strict: open the **already resolved** name (the caller's
+/// `target::resolve` pass — expand, glob, strict ban on every expanded field)
+/// rooted at the strict base `base`, clone it above every redirect target of the
+/// command (a `dup2` of another redirect must never clobber the open fd and then
+/// have this descriptor's drop close the target).
 pub(super) fn target(
     def: &RedirectDef,
-    source: &RedirectSource,
-    cache: &mut HashMap<ShortCStr, ExportedFd>,
+    target_name: &ShortCStr,
     base: &LocalFd,
     min_fd: i32,
     noclobber: bool,
-    cell: &ForkCell<ShellState>,
 ) -> Result<LocalFd, Report<OpenRedirectError>> {
-    let target_name = target::resolve(source, cache, Some(base), cell)?;
     let name = target_name.export();
     let noclobber_flag = noclobber && def.write_flag();
     let opened = match noclobber_flag {
-        true => openat::noclobber_open(def, &name, &target_name, base),
-        false => openat::open(&name, &target_name, &openat::open_how(def), base),
+        true => openat::noclobber_open(def, &name, target_name, base),
+        false => openat::open(&name, target_name, &openat::open_how(def), base),
     }?;
     let rehomed = opened
         .try_clone_above(min_fd)

@@ -9,8 +9,9 @@ use crate::error::parse::ParseError;
 use crate::mask::MaskBit;
 use crate::parse::Token;
 use crate::parse::fd_dup::parse_fd_dup_redirect;
-use crate::redirect::RedirectDef;
-use error_stack::{Report, ResultExt, bail};
+use crate::parse::redirect::path_word;
+use crate::redirect::{RedirectDef, RedirectDirection};
+use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
 /// The attached form: the operator byte is followed by its target inside the
@@ -76,13 +77,12 @@ impl Token {
     }
 }
 
-/// The dup arm's word, which its own three shapes did not claim (task #461).
-/// Bash's rule is asymmetric because its parser is: `>&word` **without** an
-/// io-number opens the word as a file — the path arm's own word surface, so the
-/// word is folded, globbed and expanded like any other target — while every
-/// spelling with an io-number, and every `<&` spelling, is `ambiguous redirect`
-/// at rc 1. The decision is made here, on the literal word, and nothing is
-/// opened. An empty word is not a word at all: `cmd 2>&|f` stays word data.
+/// The dup arm's word, which its own three shapes did not claim: the operand
+/// is a **word on the target surface** (task #370), carried with its own mask
+/// and quoting for the open pass, which resolves the name once and classifies
+/// it into dup / close / file (`redirect/open/dupword.rs`). Nothing is decided
+/// here beyond the one fact the def cannot answer — did the operator carry an
+/// io-number. An empty word is not a word at all: `cmd 2>&|f` stays word data.
 fn dup_word(
     token: &Token,
     after_op: &ShortCStr,
@@ -97,12 +97,21 @@ fn dup_word(
     if word.is_empty() {
         return Ok(None);
     }
-    if super::has_io_number(prefix, mask) || dir == b'<' {
-        bail!(ParseError::AmbiguousRedirect { name: word.clone() });
-    }
-    // The operator extended by its `&` byte, so the word is read at the
-    // `path_offset` `operand_offset` already reports for this shape.
-    path_redirect::parse_path_redirect(token, op_pos + 1, dir, prefix)
+    // `parse_fd_dup_redirect` ran `token_fd` before returning `None` here, so
+    // the io-number is already proven; the arm answers the same question again
+    // only to tag the source with it.
+    let Some(export_to) = super::token_fd(prefix, mask, dir) else {
+        return Ok(None);
+    };
+    let direction = if dir == b'<' {
+        RedirectDirection::Read
+    } else {
+        RedirectDirection::Write
+    };
+    // The operator is `>`/`<` plus its `&` byte, so the word starts two bytes
+    // in — the `path_offset` `operand_offset` reports for this shape.
+    let source = path_word::dup_suffix(token, op_pos + 2, super::has_io_number(prefix, mask))?;
+    Ok(Some(RedirectDef::dup_word(export_to, direction, source)))
 }
 
 #[cfg(test)]

@@ -201,29 +201,35 @@ fn quoted_percent_target_is_a_path_not_an_fd_variable() {
     }
 }
 
-/// bash's `>&word` rule, decided here at the parse site on the literal word
-/// (task #461). It is **not** one rule: only `>&` with **no** io-number files a
-/// non-numeric word — through the shared target surface, so the word rides with
-/// its own mask and quoting — while every io-number spelling, and every `<&`
-/// spelling, answers `ambiguous redirect` naming the word (rc 1, nothing
-/// opened). The digit, `-` and `%var` arms keep their answers, and an empty word
-/// is not a word at all, so `cat >&` stays word data. Every value is `bash -c`
-/// 5.3.9 measured in a fresh dir per row: `>&x` / `>&"x"` / `>&1x` / `>&$n`
-/// create their file at rc 0, `2>&x`, `<&x` and `<&%v` are ambiguous at rc 1.
+/// The `&`-operator's operand word rides the **target surface** (task #370):
+/// the parse hands the open pass the word with its own mask and quoting, plus
+/// the one fact the def cannot answer — the operator's io-number — and the
+/// digit, `-` and `%var` fast paths keep their answers. An empty word is not a
+/// word at all, so `cat >&` stays word data. The classification (file vs dup vs
+/// close vs `ambiguous redirect`) is the open pass's, pinned in
+/// `redirect/open/tests.rs`; end to end in `tests/redirect.rs`.
 #[test]
-fn a_non_numeric_dup_word_is_a_file_word_only_without_an_io_number() {
+fn a_non_numeric_dup_word_rides_the_target_surface() {
     for (line, path, quoted) in [
         (b"cat >&x".as_slice(), "x", false),
         (b"cat >&\"x\"", "x", true),
         (b"cat >&1x", "1x", false),
         (b"cat >&$n", "$n", false),
+        (b"cat >&$(echo 1)", "$(echo 1)", false),
+        (b"cat >&+1", "+1", false),
     ] {
         let def = attached_of(line).unwrap_or_else(|| panic!("line={line:?} must parse"));
         assert_eq!(def.export_to, 1, "line={line:?}");
         assert_eq!(def.direction, RedirectDirection::Write, "line={line:?}");
         match &def.source {
-            RedirectSource::Path { path: p, mask, .. } => {
+            RedirectSource::DupWord {
+                word: p,
+                mask,
+                io_number,
+                ..
+            } => {
                 assert_eq!(p.as_bytes().unwrap(), path.as_bytes(), "line={line:?}");
+                assert!(!io_number, "line={line:?}: no io-number here");
                 assert_eq!(
                     mask.len(),
                     path.len(),
@@ -235,23 +241,38 @@ fn a_non_numeric_dup_word_is_a_file_word_only_without_an_io_number() {
                     "line={line:?}"
                 );
             }
-            s => panic!("line={line:?} must be a path, got {s:?}"),
+            s => panic!("line={line:?} must be a dup word, got {s:?}"),
         }
     }
 
-    // With an io-number, and on the `<&` side, the same word is bash's
-    // `ambiguous redirect`, named alone.
-    for (line, name) in [
-        (b"cat 2>&x".as_slice(), "x"),
-        (b"cat <&x", "x"),
-        (b"cat 3<&abc", "abc"),
+    // With an io-number, and on the `<&` side, the same word is an operand word
+    // carrying the operator's io-number / the read direction (task #370): the
+    // `ambiguous redirect` answer is the open pass's, pinned in
+    // `redirect/open/tests.rs`.
+    for (line, name, io_number, direction, export_to) in [
+        (
+            b"cat 2>&x".as_slice(),
+            "x",
+            true,
+            RedirectDirection::Write,
+            2,
+        ),
+        (b"cat <&x", "x", false, RedirectDirection::Read, 0),
+        (b"cat 3<&abc", "abc", true, RedirectDirection::Read, 3),
     ] {
-        let report = attached_err_of(line);
-        match report.current_context() {
-            ParseError::AmbiguousRedirect { name: got } => {
-                assert_eq!(got.as_bytes().unwrap(), name.as_bytes(), "line={line:?}")
+        let def = attached_of(line).unwrap_or_else(|| panic!("line={line:?} must parse"));
+        assert_eq!(def.export_to, export_to, "line={line:?}");
+        assert_eq!(def.direction, direction, "line={line:?}");
+        match &def.source {
+            RedirectSource::DupWord {
+                word,
+                io_number: got,
+                ..
+            } => {
+                assert_eq!(word.as_bytes().unwrap(), name.as_bytes(), "line={line:?}");
+                assert_eq!(*got, io_number, "line={line:?}");
             }
-            other => panic!("line={line:?}: expected ambiguous redirect, got {other:?}"),
+            s => panic!("line={line:?} must be a dup word, got {s:?}"),
         }
     }
 

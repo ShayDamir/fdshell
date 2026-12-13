@@ -14,8 +14,13 @@ use crate::redirect::{RedirectDirection, RedirectSource};
 impl RedirectDef {
     /// The single place a plain single-descriptor redirect is assembled:
     /// `extra_to` is `None` here and is set only by `RedirectDef::combined`
-    /// (`def.rs`).
-    fn opened(export_to: i32, direction: RedirectDirection, source: RedirectSource) -> Self {
+    /// (`def.rs`). `pub(crate)` because the parse layer's two bare sites
+    /// assemble one too (task #370).
+    pub(crate) fn opened(
+        export_to: i32,
+        direction: RedirectDirection,
+        source: RedirectSource,
+    ) -> Self {
         RedirectDef {
             export_to,
             extra_to: None,
@@ -91,5 +96,12 @@ impl RedirectDef {
     /// Close redirect: drop fd `export_to` (`2>&-`).
     pub fn close(export_to: i32) -> Self {
         Self::opened(export_to, RedirectDirection::Read, RedirectSource::close())
+    }
+
+    /// The `&`-operator's operand word (`>&$(echo 1)`, `2>&x`): the def carries
+    /// the word for the open pass to resolve and classify (task #370), so the
+    /// direction here is the **file** arm's — a dup and a close open nothing.
+    pub fn dup_word(export_to: i32, direction: RedirectDirection, source: RedirectSource) -> Self {
+        Self::opened(export_to, direction, source)
     }
 }

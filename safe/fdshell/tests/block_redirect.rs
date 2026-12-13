@@ -108,6 +108,10 @@ fn a_glued_closer_takes_its_redirection() {
         ("while :; do echo a; break; done>&\"f\"", "a\n"),
         // The spaced-quoted control: the same block, the same file.
         ("while :; do echo a; break; done > \"f\"", "a\n"),
+        // The spaced `>&` operand joined the bare vocabulary in task #370, so
+        // the closer reads it as an operator with a spaced operand — parity with
+        // bash, which reads one operator across the spaces.
+        ("while :; do echo a; break; done >& \"f\"", "a\n"),
     ] {
         let dir = scratch("blockred");
         let o = run(&dir, script);
@@ -119,28 +123,6 @@ fn a_glued_closer_takes_its_redirection() {
         );
         assert_eq!(file(&dir, "f"), Some(want.as_bytes().to_vec()), "{script}");
     }
-    // The **spaced** `>& "f"` is the other half of the shape: bash's operator is
-    // one token across spaces, so bash files `f` (rc 0), while fdshell never reads
-    // an operator with a spaced operand here — the closer's own rule
-    // (`done > "f"` above is the bare operator and *does* file it, so the
-    // divergence is the `>&` spelling, not the space). The glued spelling is
-    // parity, and the whole family is the word-no-split rule
-    // (POSIX_COMPATIBILITY "Operators are recognized at word starts"); the
-    // simple-command level is pinned in `tests/redirect.rs`
-    // [`an_ampersand_operand_follows_the_loops_own_vocabulary`].
-    let dir = scratch("blockred");
-    let script = "while :; do echo a; break; done >& \"f\"";
-    let o = run(&dir, script);
-    assert_eq!(
-        (out(&o), rc(&o)),
-        ("a\n", Some(0)),
-        "{script}: stderr={}",
-        err(&o)
-    );
-    assert!(
-        file(&dir, "f").is_none(),
-        "{script}: bash files it, fdshell does not"
-    );
     // The **io-number** spelling glued to the closer: `done2>"f"` is not a closer
     // word — the digits belong to it — so bash stops at rc 2 and fdshell at its
     // rc-1 missing closer (the rc-1-vs-2 family), and the block never runs.

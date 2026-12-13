@@ -24,6 +24,19 @@ impl Token {
             self.word.is_shorter_than_span(self.start, self.end),
         )
     }
+
+    /// The whole operand token of a `&`-operator (`>& word`): the same
+    /// quadruple, tagged with `io_number` — the caller's own answer from
+    /// `has_io_number` on the token's prefix, never re-derived here (task #370).
+    pub(crate) fn dup_word(&self, io_number: bool) -> RedirectSource {
+        RedirectSource::dup_word(
+            self.word.clone(),
+            self.mask.clone(),
+            self.spans.clone(),
+            self.word.is_shorter_than_span(self.start, self.end),
+            io_number,
+        )
+    }
 }
 
 /// The target inside the operator token (`>f`, `>f$(echo x)`, `&>f`): the word
@@ -55,5 +68,34 @@ pub(crate) fn suffix(token: &Token, offset: usize) -> Result<RedirectSource, Rep
         word_mask(mask, offset),
         word_spans(spans, offset),
         t.is_shorter_than_span(*start, *end),
+    ))
+}
+
+/// The `&`-operator's operand word inside the operator token (`>&$(echo 1)`):
+/// the `suffix` slice at the word's own offset, tagged with `io_number` (the
+/// caller's `has_io_number` answer on the token's prefix). One owner for the
+/// quadruple, so the bare and the attached form cannot drift (task #370).
+pub(crate) fn dup_suffix(
+    token: &Token,
+    offset: usize,
+    io_number: bool,
+) -> Result<RedirectSource, Report<ParseError>> {
+    let Token {
+        word: t,
+        start,
+        end,
+        mask,
+        spans,
+        ..
+    } = token;
+    let Some(word) = t.get(offset..) else {
+        bail!(ParseError::Never);
+    };
+    Ok(RedirectSource::dup_word(
+        word,
+        word_mask(mask, offset),
+        word_spans(spans, offset),
+        t.is_shorter_than_span(*start, *end),
+        io_number,
     ))
 }

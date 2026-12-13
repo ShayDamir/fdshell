@@ -35,21 +35,38 @@ pub enum RedirectSource {
     },
     /// Dup from an already-open fd number (`2>&1`).
     Dup(i32),
+    /// The operand word of a `&`-operator that is not a plain digit run, a `-`
+    /// or a `%var` (`>&$(echo 1)`, `2>& $(echo 1)`, `2>&x`). The quadruple is
+    /// the `Path` target's — the word, its mask, its spans and its `quoted`
+    /// flag — so it expands on the same target surface, and `io_number` is the
+    /// one fact the def cannot answer: whether the operator carried an
+    /// io-number (`>&x` and `1>&x` differ, and bash's rule does too). The open
+    /// pass resolves the name once and classifies it (`redirect/open/dupword.rs`).
+    DupWord {
+        word: ShortCStr,
+        mask: Vec<MaskBit>,
+        spans: Vec<usize>,
+        quoted: bool,
+        io_number: bool,
+    },
     /// Close the target fd (`2>&-`).
     Close,
 }
 
 impl RedirectSource {
+    /// Whether the source carries a target **word** the open pass must resolve
+    /// (`Path` and a `&`-operator's `DupWord`): the open pass opens one entry
+    /// for each of them, so the resolver reads the two families in lockstep
+    /// (`redirect/resolve.rs`, task #370).
+    pub fn is_word(&self) -> bool {
+        matches!(self, Self::Path { .. } | Self::DupWord { .. })
+    }
+
     pub fn var(name: impl Into<ShortCStr>) -> Self {
         Self::Var(name.into())
     }
     pub fn path(name: impl Into<ShortCStr>, mask: Vec<MaskBit>) -> Self {
-        Self::Path {
-            path: name.into(),
-            mask,
-            spans: Vec::new(),
-            quoted: false,
-        }
+        Self::path_word(name.into(), mask, Vec::new(), false)
     }
     /// The target word as the parser derived it (`parse/redirect/path_word.rs`):
     /// the word, its own quote mask, its zero-byte quote spans and its
@@ -83,6 +100,24 @@ impl RedirectSource {
     }
     pub fn dup(from: i32) -> Self {
         Self::Dup(from)
+    }
+    /// The `&`-operator's operand word as the parser derived it: the same
+    /// quadruple `path_word` carries, plus `io_number` — did the operator spell
+    /// an fd number in front of itself (`redirect/path_word.rs` owns the slice).
+    pub fn dup_word(
+        word: impl Into<ShortCStr>,
+        mask: Vec<MaskBit>,
+        spans: Vec<usize>,
+        quoted: bool,
+        io_number: bool,
+    ) -> Self {
+        Self::DupWord {
+            word: word.into(),
+            mask,
+            spans,
+            quoted,
+            io_number,
+        }
     }
     pub fn close() -> Self {
         Self::Close

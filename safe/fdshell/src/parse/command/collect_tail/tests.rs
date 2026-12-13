@@ -40,6 +40,7 @@ fn target(source: &RedirectSource) -> Vec<u8> {
         | RedirectSource::Var(path)
         | RedirectSource::HereString { word: path, .. } => path.as_bytes().unwrap_or(&[]).to_vec(),
         RedirectSource::Dup(from) => format!("dup{from}").into_bytes(),
+        RedirectSource::DupWord { word, .. } => word.as_bytes().unwrap_or(&[]).to_vec(),
         RedirectSource::Close => Vec::from(b"close".as_slice()),
         RedirectSource::HereDoc { .. } => Vec::from(b"heredoc".as_slice()),
     }

@@ -13,7 +13,7 @@ use crate::error::redirect::OpenRedirectError;
 use crate::mask::MaskBit::Unquoted;
 use crate::options::{FAILGLOB, NOCLOBBER, NOGLOB, NULLGLOB, STRICT};
 use crate::redirect::{
-    MIN_SHELL_FD, RedirectDef, RedirectDirection, RedirectSource, open_redirect_files,
+    MIN_SHELL_FD, OpenedTarget, RedirectDef, RedirectDirection, RedirectSource, open_redirect_files,
 };
 use crate::state::ShellState;
 use sys::fcntl::{O_DIRECTORY, O_RDONLY};
@@ -122,8 +122,11 @@ fn combined_def_opens_the_path_once() {
         1,
         "one operator, one open: fd 2 is a clone, not a second open"
     );
+    let OpenedTarget::File { fd, .. } = fds.first().unwrap() else {
+        panic!("a combined def is a file entry");
+    };
     assert!(
-        fds.first().unwrap().fd.as_ref().unwrap().as_raw() >= MIN_SHELL_FD,
+        fd.as_ref().unwrap().as_raw() >= MIN_SHELL_FD,
         "the open sits above the def's highest target (fd 2) and the floor",
     );
 }
@@ -655,9 +658,11 @@ fn an_expanded_magic_word_flags_the_entry_and_opens_nothing() {
     let cell = ForkCell::new(ShellState::new());
     set_var(&cell, "p", "/dev/fd/1");
     let entries = open_redirect_files(&[word_def("$p", false)], &cell).unwrap();
-    let entry = entries.first().unwrap();
-    assert_eq!(entry.magic, Some(("/dev/fd/", 1)));
-    assert!(entry.fd.is_none(), "the plain arm's open is the resolver's");
+    let OpenedTarget::File { fd, magic } = entries.first().unwrap() else {
+        panic!("a magic word is a file entry");
+    };
+    assert_eq!(*magic, Some(("/dev/fd/", 1)));
+    assert!(fd.is_none(), "the plain arm's open is the resolver's");
 }
 
 /// The other arm of the decision: an ordinary word leaves the flag `None` and
@@ -669,9 +674,11 @@ fn an_ordinary_word_leaves_the_flag_none() {
     let cell = ForkCell::new(ShellState::new());
     let abs = format!("{dir}/a1");
     let entries = open_redirect_files(&[write_def(&abs)], &cell).unwrap();
-    let entry = entries.first().unwrap();
-    assert_eq!(entry.magic, None);
-    entry.fd.as_ref().unwrap().verify().unwrap();
+    let OpenedTarget::File { fd, magic } = entries.first().unwrap() else {
+        panic!("an ordinary word is a file entry");
+    };
+    assert_eq!(*magic, None);
+    fd.as_ref().unwrap().verify().unwrap();
 }
 
 /// The parser stores the word **without its quotes**, so the quoted spelling
@@ -680,7 +687,13 @@ fn an_ordinary_word_leaves_the_flag_none() {
 fn a_quoted_magic_word_flags_the_entry() {
     let cell = ForkCell::new(ShellState::new());
     let entries = open_redirect_files(&[word_def("/dev/fd/1", true)], &cell).unwrap();
-    assert_eq!(entries.first().unwrap().magic, Some(("/dev/fd/", 1)));
+    assert!(matches!(
+        entries.first().unwrap(),
+        OpenedTarget::File {
+            magic: Some(("/dev/fd/", 1)),
+            ..
+        }
+    ));
 }
 
 /// Escape pairs fold before the decision (POSIX 2.2.1: bash's tokenizer folds
@@ -689,7 +702,13 @@ fn a_quoted_magic_word_flags_the_entry() {
 fn an_escape_folded_magic_word_flags_the_entry() {
     let cell = ForkCell::new(ShellState::new());
     let entries = open_redirect_files(&[write_def("/dev/fd/\\1")], &cell).unwrap();
-    assert_eq!(entries.first().unwrap().magic, Some(("/dev/fd/", 1)));
+    assert!(matches!(
+        entries.first().unwrap(),
+        OpenedTarget::File {
+            magic: Some(("/dev/fd/", 1)),
+            ..
+        }
+    ));
 }
 
 /// Strict mode's absolute ban runs **before** the decision, on the word (fast
@@ -709,7 +728,10 @@ fn strict_bans_the_expanded_magic_word_before_the_flag() {
         OpenRedirectError::StrictAbsoluteTarget { .. }
     ));
     let entries = open_redirect_files(&[write_def("a1")], &cell_with(&dir, STRICT)).unwrap();
-    assert_eq!(entries.first().unwrap().magic, None);
+    assert!(matches!(
+        entries.first().unwrap(),
+        OpenedTarget::File { magic: None, .. }
+    ));
 }
 
 /// `set -C` on an **expanded** magic word whose fd is a **regular** file the
@@ -847,7 +869,10 @@ fn noclobber_opens_a_pipe_reached_through_the_magic_form() {
     let word = format!("/dev/fd/{}", wr.as_raw());
     let fds = open_redirect_files(&[write_def(&word)], &noclobber_cell()).unwrap();
     assert_eq!(fds.len(), 1, "the entry is still the pass's one per def");
-    assert!(fds.first().unwrap().fd.is_none(), "flags, does not open");
+    assert!(
+        matches!(fds.first().unwrap(), OpenedTarget::File { fd: None, .. }),
+        "flags, does not open"
+    );
 }
 
 /// The non-strict pipe row's strict twin: the stat gate's plain arm reaches
