@@ -4585,8 +4585,9 @@ fn exported_fd(raw: i32) -> ExportedFd {
 /// `word_fields` is exactly the **pre-glob** half of `substitute_args`:
 /// pathname-expanding its fields with the argument policy reproduces
 /// `substitute_args`' word list. The redirect target calls `word_fields` and
-/// globs with its own policy (base = the pinned `%CWD`, literal on no match),
-/// so the half they share must stay one pipeline (task #278).
+/// globs at the target's own base (the pinned `%CWD` under strict) with the
+/// no-match policy the argument pipeline shares (task #369), so the half they
+/// share must stay one pipeline (task #278).
 #[test]
 fn word_fields_are_the_pre_glob_step_of_substitute_args() {
     let cell = dummy_cell();

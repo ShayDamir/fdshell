@@ -11,7 +11,7 @@ use sys::fork_cell::ForkCell;
 
 use crate::error::redirect::OpenRedirectError;
 use crate::mask::MaskBit::Unquoted;
-use crate::options::{NOCLOBBER, STRICT};
+use crate::options::{FAILGLOB, NOCLOBBER, NOGLOB, NULLGLOB, STRICT};
 use crate::redirect::{
     MIN_SHELL_FD, RedirectDef, RedirectDirection, RedirectSource, open_redirect_files,
 };
@@ -487,21 +487,78 @@ fn expanded_target_globs_at_the_strict_base() {
     ));
 }
 
-/// The redirect's own policy on a **pattern** field with no match: the literal
-/// word opens (`nullglob` is task #369, measured against bash: bash deletes the
-/// pattern and reports `ambiguous redirect`; fdshell opens the pattern).
+/// The shared no-match policy on an expanded pattern field (task #369,
+/// measured against bash): `nullglob` deletes the field — 0 names is the
+/// `ambiguous redirect` and nothing is created; `failglob` errors naming the
+/// field, and wins when both are set; `set -f` keeps the pattern verbatim, so
+/// the list is never empty, the policy is never consulted, and the literal
+/// word opens.
 #[test]
-fn expanded_pattern_with_no_match_keeps_its_literal_word() {
+fn expanded_pattern_no_match_follows_the_shared_policy() {
     let (dir, _scratch) = scratch();
-    let cell = ForkCell::new(ShellState::new());
-    {
-        let mut state = cell.borrow_mut().unwrap();
-        state.options |= crate::options::NULLGLOB;
+    let pat = format!("{dir}/zzz*");
+    // nullglob: the no-match field is deleted, 0 names is ambiguous.
+    let cell = cell_with(&dir, NULLGLOB);
+    set_var(&cell, "pat", &pat);
+    let report = open_redirect_files(&[word_def("$pat", false)], &cell)
+        .err()
+        .unwrap();
+    assert!(matches!(
+        report.current_context(),
+        OpenRedirectError::AmbiguousRedirect { .. }
+    ));
+    assert!(
+        !std::path::Path::new(&pat).exists(),
+        "the deleted field never becomes a file"
+    );
+    // failglob (and both options set — failglob wins): the miss is the
+    // field's own error, named with the field.
+    for opts in [FAILGLOB, FAILGLOB | NULLGLOB] {
+        let cell = cell_with(&dir, opts);
+        set_var(&cell, "pat", &pat);
+        let report = open_redirect_files(&[word_def("$pat", false)], &cell)
+            .err()
+            .unwrap();
+        let OpenRedirectError::GlobNoMatch { name } = report.current_context() else {
+            panic!("expected GlobNoMatch, got {:?}", report.current_context());
+        };
+        assert_eq!(name.as_bytes().unwrap(), pat.as_bytes());
     }
-    set_var(&cell, "pat", &format!("{dir}/zzz*"));
+    // set -f + failglob: the pattern passes through verbatim, so the literal
+    // word opens (bash: `set -f` outranks both).
+    let cell = cell_with(&dir, NOGLOB | FAILGLOB);
+    set_var(&cell, "pat", &pat);
     let fds = open_redirect_files(&[word_def("$pat", false)], &cell).unwrap();
     assert_eq!(fds.len(), 1);
-    assert!(std::path::Path::new(&format!("{dir}/zzz*")).exists());
+    assert!(std::path::Path::new(&pat).exists());
+}
+
+/// The policy is **per field**, not per word (task #369, bash: `> $(echo
+/// "zzz* w")` under `nullglob` opens `w`): the deleted field contributes 0
+/// names, the surviving one its own — and `failglob` still names the miss.
+#[test]
+fn the_no_match_policy_is_per_field() {
+    let (dir, _scratch) = scratch();
+    let two = format!("{dir}/zzz* {dir}/w");
+    let cell = cell_with(&dir, NULLGLOB);
+    set_var(&cell, "pat", &two);
+    let fds = open_redirect_files(&[word_def("$pat", false)], &cell).unwrap();
+    assert_eq!(fds.len(), 1);
+    assert!(std::path::Path::new(&format!("{dir}/w")).exists());
+    assert!(
+        !std::path::Path::new(&format!("{dir}/zzz*")).exists(),
+        "the deleted field stays deleted"
+    );
+    // The same word under failglob: the miss is the first field's error.
+    let cell = cell_with(&dir, FAILGLOB);
+    set_var(&cell, "pat", &two);
+    let report = open_redirect_files(&[word_def("$pat", false)], &cell)
+        .err()
+        .unwrap();
+    let OpenRedirectError::GlobNoMatch { name } = report.current_context() else {
+        panic!("expected GlobNoMatch, got {:?}", report.current_context());
+    };
+    assert_eq!(name.as_bytes().unwrap(), format!("{dir}/zzz*").as_bytes());
 }
 
 /// The `%` byte stays out of the target's trigger gate (measured bash parity):

@@ -1,13 +1,15 @@
 //! The redirect *target* word: expand it when it carries a substitution
-//! trigger, fold its escape pairs, apply the strict absolute ban, glob it, and
-//! demand the one name bash's `ambiguous redirect` rule leaves. The final name
-//! is also what the magic-path reading runs on (task #479): the name the open
-//! pass produces is the word bash's tokenizer hands its redirection step.
+//! trigger, fold its escape pairs, apply the strict absolute ban, glob it at
+//! the target's own base with the shared no-match policy ([`glob`]), and
+//! demand the one name bash's `ambiguous redirect` rule leaves. The final
+//! name is also what the magic-path reading runs on (task #479): the name the
+//! open pass produces is the word bash's tokenizer hands its redirection step.
 
 // mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
 
 mod expand;
 mod fd_path;
+mod glob;
 
 pub(super) use fd_path::magic;
 
@@ -61,9 +63,11 @@ pub(super) fn resolve(
 
 /// The no-trigger fast path, byte-for-byte what a target was before word
 /// substitution existed (POSIX #4.1): bash folds every unquoted escape pair at
-/// tokenization, so `> a\*b` opens the file named `a*b`; then glob, and a
-/// pattern with **no** match opens the pattern word itself (`zzz*` is a file
-/// name, `failglob` does not apply to a redirect).
+/// tokenization, so `> a\*b` opens the file named `a*b`; then glob at the
+/// target's own base with the shared no-match policy (`glob::names`, task
+/// #369): `nullglob` deletes the word — 0 names is `ambiguous redirect` —
+/// `failglob` errors, and otherwise a pattern with **no** match opens the
+/// pattern word itself (`zzz*` is a file name).
 fn literal(
     path: &ShortCStr,
     mask: &[MaskBit],
@@ -72,12 +76,8 @@ fn literal(
 ) -> Result<ShortCStr, Report<OpenRedirectError>> {
     let (target, target_mask) = fold_word(path, mask).change_context(OpenRedirectError::Never)?;
     ban_absolute(&target, base)?;
-    let mut matches = crate::glob::matches(&target, &target_mask, cell, base)
-        .change_context(OpenRedirectError::Glob)?;
-    if matches.is_empty() {
-        matches.push(target);
-    }
-    one_name(&matches, path)
+    let names = glob::names(&target, &target_mask, cell, base)?;
+    one_name(&names, path)
 }
 
 /// Strict mode's ban on filesystem-root resolution, evaluated on the target

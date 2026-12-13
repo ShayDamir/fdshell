@@ -1,5 +1,6 @@
 //! The redirect target word **with** an expansion trigger: the word pipeline,
-//! then the redirect's own glob policy, then bash's one-name rule (task #278).
+//! then the shared no-match glob policy at the target's own base, then bash's
+//! one-name rule (tasks #278, #369).
 
 // mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
 
@@ -16,7 +17,7 @@ use crate::mask::MaskBit;
 use crate::state::ShellState;
 use crate::substitute::PercentArm;
 
-use super::{ban_absolute, one_name};
+use super::{ban_absolute, glob, one_name};
 
 /// Expand the target word to its fields and glob every field at the
 /// redirect's own `base`, then apply the one-name rule.
@@ -26,15 +27,16 @@ use super::{ban_absolute, one_name};
 /// word, task #278), and it is the one caller entering the shared pipeline
 /// with the `%` arm **off** (task #371): a `%` byte in a path word is
 /// file-name data, so `> a%log$(echo x)` writes the literal `a%logx` as bash
-/// does. The two deltas from an argument word's pipeline, and the reason the
-/// target calls [`word_fields`] instead of `substitute_args`: the glob is
-/// rooted at the strict resolution base (`glob::matches(…, base)`, the base
-/// `target.rs` is handed — the user's pin or the pinned `%CWD` fd) and not at
-/// the process CWD, and a pattern with
-/// **no** match keeps its literal word — `nullglob` and `failglob` do not
-/// apply to a redirect target (task #369 owns that decision, measured against
-/// bash). So `> $(true)` yields 0 names and `n="a b"; > $n` yields 2, both
-/// `ambiguous redirect` as bash reports, while `> zzz*` still creates `zzz*`.
+/// does. The one delta from an argument word's pipeline — and the reason the
+/// target calls [`word_fields`] instead of `substitute_args` — is the glob
+/// base: the strict resolution base (`glob::matches(…, base)`, the base
+/// `target.rs` is handed — the user's pin or the pinned `%CWD` fd), not the
+/// process CWD. The no-match policy is the shared one (task #369, measured
+/// against bash): **per field**, `nullglob` deletes a no-match field,
+/// `failglob` errors with the field's name, otherwise the literal word. So
+/// `> $(true)` yields 0 names and `n="a b"; > $n` yields 2, both `ambiguous
+/// redirect` as bash reports, `> $(echo "zzz* w")` under `nullglob` opens
+/// `w`, and `> zzz*` still creates `zzz*`.
 pub(super) fn target(
     path: &ShortCStr,
     mask: &[MaskBit],
@@ -52,12 +54,7 @@ pub(super) fn target(
         // The ban is evaluated on the **expansion**, before the walk: strict
         // mode exists to close `> $(echo /etc/x)`, not just `> /etc/x`.
         ban_absolute(field, base)?;
-        let mut matches = crate::glob::matches(field, field_mask, cell, base)
-            .change_context(OpenRedirectError::Glob)?;
-        if matches.is_empty() {
-            matches.push(field.clone());
-        }
-        names.extend(matches);
+        names.extend(glob::names(field, field_mask, cell, base)?);
     }
     one_name(&names, path)
 }

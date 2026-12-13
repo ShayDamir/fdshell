@@ -32,6 +32,8 @@ pub(crate) enum OpenRedirectError {
     TargetExpand,
     /// failed to glob the redirect target
     Glob,
+    /// no match: {name}
+    GlobNoMatch { name: sys::ShortCStr },
     /// failed to duplicate fd {n}; the descriptor table may be full
     DupFdFailed { n: i32 },
     /// failed to close redirection target fd {n}

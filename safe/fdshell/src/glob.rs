@@ -3,9 +3,9 @@
 //! Glob (pathname) expansion: a pattern word becomes its sorted matches.
 //!
 //! A word expands when it holds an unquoted, unescaped `*`, `?`, or valid
-//! bracket expression. `matches` returns the raw match list; `expand` applies
-//! the shell-option policy on an empty result (`failglob` errors, `nullglob`
-//! empties, otherwise the word passes through).
+//! bracket expression. `matches` returns the raw match list; the no-match
+//! policy is [`no_match`] — one owner of the option ordering, shared by name
+//! by `expand` (CWD-rooted) and the redirect target's own base.
 
 mod r#match;
 mod walk;
@@ -60,11 +60,33 @@ pub(crate) fn matches(
         .collect())
 }
 
-/// Glob-expand `word` into result words, applying the option policy on a
-/// pattern with no matches: `failglob` (checked first) errors, `nullglob`
-/// empties the result, otherwise the word passes through unchanged. A
-/// non-pattern word is one word (its own clone); matches are bytewise-sorted
-/// full paths (callers assign any trace origin).
+/// What a pattern with no matches means under the shell options: the policy
+/// both glob surfaces share (the argument pipeline via [`expand`], a redirect
+/// target via its own base — each renders the error in its own domain).
+pub(crate) enum NoMatch {
+    /// `failglob`: the no-match pattern is an error.
+    Error,
+    /// `nullglob`: the no-match pattern is deleted (zero words).
+    Delete,
+    /// Neither option: the pattern passes through as one word.
+    Literal,
+}
+
+/// The no-match policy on the option bits, `failglob` checked before
+/// `nullglob` (bash's ordering: both set, `failglob` wins).
+pub(crate) fn no_match(opts: u32) -> NoMatch {
+    if opts & options::FAILGLOB != 0 {
+        NoMatch::Error
+    } else if opts & options::NULLGLOB != 0 {
+        NoMatch::Delete
+    } else {
+        NoMatch::Literal
+    }
+}
+
+/// Glob-expand `word` into result words, applying [`no_match`] on a pattern
+/// with no matches. A non-pattern word is one word (its own clone); matches
+/// are bytewise-sorted full paths (callers assign any trace origin).
 pub(crate) fn expand(
     word: &ShortCStr,
     mask: &[MaskBit],
@@ -77,17 +99,17 @@ pub(crate) fn expand(
         return Ok(names);
     }
     // `matches` released the cell borrow; re-borrow for the option policy.
-    let state = cell.borrow().change_context(ResolveError::RefNotFound)?;
-    let opts = state.options;
-    if opts & options::FAILGLOB != 0 {
-        return Err(Report::new(ResolveError::GlobNoMatch {
+    let opts = cell
+        .borrow()
+        .change_context(ResolveError::RefNotFound)?
+        .options;
+    match no_match(opts) {
+        NoMatch::Error => Err(Report::new(ResolveError::GlobNoMatch {
             word: word.clone(),
-        }));
+        })),
+        NoMatch::Delete => Ok(Vec::new()),
+        NoMatch::Literal => Ok(vec![word.clone()]),
     }
-    if opts & options::NULLGLOB != 0 {
-        return Ok(Vec::new());
-    }
-    Ok(vec![word.clone()])
 }
 
 #[cfg(test)]

@@ -3400,15 +3400,16 @@ the third member, a function stage with a here-doc in its body, is closed here
 and now pins bash parity.
 
 
-## The redirect target is a substitution surface: expand to fields, glob with the redirect's own policy
+## The redirect target is a substitution surface: expand to fields, glob at the target's own base
 The target of `>`/`>>`/`<`/`<>`/`>|`/`&>`/`&>>` expands like a word (task
 #278): `echo hi > $(echo f)` writes `f`, not a file literally named
 `$(echo f)`. The surface is `redirect/open/target.rs::resolve` →
 `redirect/open/target/expand.rs`, and the pipeline is
-`substitute::word_fields` → per field: strict ban → `glob::matches(…, base)` →
+`substitute::word_fields` → per field: strict ban → `glob::names` (the raw
+`glob::matches(…, base)` plus the shared `glob::no_match` policy) →
 `one_name` (`word_fields` is the **pre-glob** half of `substitute_args`,
 extracted so the two surfaces share the expansion and keep their own glob
-policy). Each rule below is a bash 5.3.9 measurement:
+base). Each rule below is a bash 5.3.9 measurement:
 
 1. **The quote mask is never the gate.** bash's `"` does not suppress command
 substitution, so `> "$(echo f)"` writes `f`; only `'` suppresses
@@ -3424,13 +3425,17 @@ the same bytes.
 `> $(echo "f g")` splits into two fields and is ambiguous, while
 `> "$(echo 'f g')"` is one field naming `f g`. `target::one_name` is the
 single owner, shared by both paths, and reports the word **as written**.
-3. **`substitute_args` is the wrong surface for a target.** It globs
-CWD-rooted and honours `nullglob`/`failglob`; a target must glob at the strict
-`%CWD` base (`glob::matches(…, base)`) and keep the literal pattern word on 0
-matches (`> zzz*` creates `zzz*`, and `set -f` passes the pattern through).
-Sharing only the pre-glob half keeps the two surfaces from dragging each
-other's shopt policy; `nullglob`/`failglob` on a redirect word stay the
-accepted divergence (task #369).
+3. **The target keeps only the *base* of its own; the no-match policy is
+shared.** `substitute_args` globs CWD-rooted, so a target shares just the
+pre-glob half and globs at the strict `%CWD` base
+(`glob::matches(…, base)`). The no-match decision is one owner,
+`glob::no_match` (`safe/fdshell/src/glob.rs`), applied **per field** by
+`safe/fdshell/src/redirect/open/target/glob.rs` (task #369): `nullglob`
+deletes (0 names is the `ambiguous redirect`), `failglob` errors naming the
+field — the redirect's own `OpenRedirectError::GlobNoMatch` renders
+`no match: <field>`, not the resolve domain's — otherwise the literal word
+(`> zzz*` creates `zzz*`, and `set -f` passes the pattern through, so the
+policy never runs).
 4. **The strict absolute ban runs on the *expanded* field, before the walk.**
 Banning `> /etc/x` on the word alone leaves `: > $(echo /etc/x)` resolving at
 the filesystem root under `shopt -s strict` — exactly the hole strict mode

@@ -1024,11 +1024,14 @@ echo hi > a1*            # the one match of `a1*`
 The target must expand to **exactly one word**. A target that expands to
 nothing (`> $(true)`, `> $@` with no positionals) or to several
 (`n="a b"; echo hi > $n`, a glob with two matches) is an `ambiguous redirect`
-(rc 1) and the command does not run. An unmatched pattern keeps its literal
-word — `> zzz*` creates the file `zzz*`, which is also what `set -f` gives —
-and the `shopt -s nullglob`/`failglob` behaviour on a redirect word is the
-accepted divergence (task #369). A quoted byte never splits and never globs,
-and never suppresses a substitution region: only `'` does.
+(rc 1) and the command does not run. The glob options apply to the target's
+fields exactly as they apply to argument words, at the target's own base:
+`shopt -s nullglob` deletes a field with no match (0 fields left is the
+`ambiguous redirect` above), `shopt -s failglob` makes it a `no match: <field>`
+error, and a pattern under neither option keeps its literal word — `> zzz*`
+creates the file `zzz*`, which is also what `set -f` gives. A quoted byte
+never splits and never globs, and never suppresses a substitution region:
+only `'` does.
 
 The fd target forms are decided at parse time — the attached `>%var` and the
 `>&N` duplicate word — so a `%` byte inside a target word is file-name data:
@@ -2181,8 +2184,9 @@ row, `env` shows no `IFS=` line at all.
 A quoted byte never splits and never globs. `set -f` disables pathname
 expansion; `shopt -s dotglob` lets patterns match a leading dot;
 `shopt -s nullglob` deletes a pattern with no match; `shopt -s failglob`
-makes it an error. `[!…]` and `[^…]` negate a bracket expression (bash accepts
-both markers; POSIX defines only `!`).
+makes it an error. A redirect target's fields obey that same option policy at
+the target's own base ([Redirection](#redirection)). `[!…]` and `[^…]` negate
+a bracket expression (bash accepts both markers; POSIX defines only `!`).
 
 A `case` **pattern** gets neither treatment: it is one word, never split on the
 `IFS` and never globbed, and only its **first expanded word** is the pattern —

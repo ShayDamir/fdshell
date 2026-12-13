@@ -2338,8 +2338,8 @@ fn accepted_quoted_io_number_argument_list_divergences() {
 // `$(( … ))`, `$name`, `${name…}`, `~` expand, the result is split on `IFS`,
 // and every field is globbed (README "Redirection"). The target must expand to
 // **exactly one** word: 0 words (`> $(true)`) and >1 (`n="a b"; > $n`) are
-// bash's `ambiguous redirect`, and an unmatched pattern keeps its literal word
-// (`nullglob`/`failglob` are task #369). Every value below is `bash -c` 5.3.9
+// bash's `ambiguous redirect`, and the glob-option policy applies per field
+// (task #369). Every value below is `bash -c` 5.3.9
 // and this tree's build, measured 2026-10-21 in a scratch dir seeded with
 // `a1 a2 sub/`; the scratch listing is the assert.
 
@@ -2736,24 +2736,35 @@ fn ambiguous_redirect_fails_the_command_and_continues() {
     assert!(created(&files).is_empty());
 }
 
-/// The redirect's own glob policy: an unmatched pattern opens the pattern word,
-/// `set -f` passes the pattern through. The `nullglob`/`failglob` rows are the
-/// accepted divergence — bash deletes/errs the word and reports `ambiguous
-/// redirect` / `no match`, fdshell opens the literal pattern (task #369).
+/// The redirect's glob at its own base with the shared no-match policy (task
+/// #369): an unmatched pattern opens the pattern word and `set -f` passes the
+/// pattern through, while `nullglob` deletes the word — 0 words is the
+/// ambiguous redirect — and `failglob` errors naming the field, exactly as the
+/// argument words obey them.
 #[test]
-fn unmatched_pattern_target_keeps_its_literal_word() {
+fn unmatched_pattern_target_follows_the_glob_options() {
     let dir = seeded("sub_pattern");
     let dir = dir.to_str().unwrap();
-    for (script, want) in [
-        ("echo hi > zzz*", "zzz*"),
-        ("set -f; echo hi > a*", "a*"),
-        ("shopt -s nullglob; echo hi > zzz*", "zzz*"),
-        ("shopt -s failglob; echo hi > zzz*", "zzz*"),
-    ] {
+    for (script, want) in [("echo hi > zzz*", "zzz*"), ("set -f; echo hi > a*", "a*")] {
         clean(dir);
         let (out, err, code, files) = run_ls(dir, script);
         assert_eq!((out.as_str(), code), ("", 0), "{script}: stderr={err:?}");
         assert_eq!(created(&files), vec![want.to_string()], "{script}");
+    }
+    // The options now apply (the flipped rows, bash 5.3.20 measured
+    // 2026-12-13): neither creates a file.
+    for (script, want) in [
+        (
+            "shopt -s nullglob; echo hi > zzz*",
+            "ambiguous redirect: zzz*",
+        ),
+        ("shopt -s failglob; echo hi > zzz*", "no match: zzz*"),
+    ] {
+        clean(dir);
+        let (out, err, code, files) = run_ls(dir, script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+        assert!(err.contains(want), "{script}: stderr={err:?}");
+        assert!(created(&files).is_empty(), "{script}: {files:?}");
     }
     // One match opens the match (`a1*` → `a1`), and an expansion landing in a
     // subdirectory opens there (`$d/x` → `sub/x`); both write into seeded
@@ -2767,6 +2778,149 @@ fn unmatched_pattern_target_keeps_its_literal_word() {
             "{script}: stderr={err:?}"
         );
         assert!(created(&files).is_empty(), "{script}: {files:?}");
+    }
+}
+
+/// The full glob-option matrix on target words (task #369), every row
+/// measured against bash 5.3.20 on 2026-12-13 in a dir seeded `a1 a2 sub/`:
+/// the policy is **per field** (`$(echo "zzz* w")` opens `w`), `failglob`
+/// names the field while `nullglob`'s ambiguous names the word **as written**,
+/// `set -f` outranks both, `dotglob` only touches the walk, a quoted pattern
+/// byte never globs, and a failed redirect fails only the command (#179:
+/// `echo after` prints at rc 0). The two `strict` rows have no bash
+/// counterpart: they are pinned against README "Strict mode", the ban
+/// firing **before** the policy.
+#[test]
+fn redirect_targets_obey_the_glob_option_matrix() {
+    let dir = seeded("sub_matrix");
+    let dir = dir.to_str().unwrap();
+    // (script, rc, stdout, stderr substring, created)
+    for (script, rc, want_out, err_want, files) in [
+        ("echo hi > zzz*", 0, "", "", vec!["zzz*"]),
+        ("set -f; echo hi > zzz*", 0, "", "", vec!["zzz*"]),
+        // `set -f` answers the word verbatim: the list is never empty, so
+        // the policy never runs.
+        (
+            "set -f; shopt -s failglob; echo hi > zzz*",
+            0,
+            "",
+            "",
+            vec!["zzz*"],
+        ),
+        // `dotglob` only touches the walk.
+        ("shopt -s dotglob; echo hi > zzz*", 0, "", "", vec!["zzz*"]),
+        // nullglob deletes the word: 0 words is the field-count rule.
+        (
+            "shopt -s nullglob; echo hi > zzz*",
+            1,
+            "",
+            "ambiguous redirect: zzz*",
+            vec![],
+        ),
+        // failglob names the field; both set, failglob wins.
+        (
+            "shopt -s failglob; echo hi > zzz*",
+            1,
+            "",
+            "no match: zzz*",
+            vec![],
+        ),
+        (
+            "shopt -s nullglob; shopt -s failglob; echo hi > zzz*",
+            1,
+            "",
+            "no match: zzz*",
+            vec![],
+        ),
+        // A matched pattern is unaffected (writes the seeded `a1`).
+        (
+            "shopt -s nullglob; echo hi > a1*; cat a1",
+            0,
+            "hi\n",
+            "",
+            vec![],
+        ),
+        // Per field: the deleted half contributes 0 names, `w` its own.
+        (
+            "shopt -s nullglob; echo hi > $(echo \"zzz* w\")",
+            0,
+            "",
+            "",
+            vec!["w"],
+        ),
+        (
+            "shopt -s nullglob; echo hi > $(echo \"zzz* zzz*\")",
+            1,
+            "",
+            "ambiguous redirect",
+            vec![],
+        ),
+        (
+            "shopt -s failglob; echo hi > $(echo \"zzz* a1\")",
+            1,
+            "",
+            "no match: zzz*",
+            vec![],
+        ),
+        // The field is `sub/zzz*`; the ambiguous word is `$d/zzz*` as written.
+        (
+            "shopt -s nullglob; d=sub; echo hi > $d/zzz*",
+            1,
+            "",
+            "ambiguous redirect: $d/zzz*",
+            vec![],
+        ),
+        (
+            "shopt -s failglob; d=sub; echo hi > $d/zzz*",
+            1,
+            "",
+            "no match: sub/zzz*",
+            vec![],
+        ),
+        // A quoted pattern byte never globs: the word is one literal name.
+        (
+            "p='zzz*'; shopt -s nullglob; echo hi > \"$p\"",
+            0,
+            "",
+            "",
+            vec!["zzz*"],
+        ),
+        // The failure fails only the command (#179).
+        (
+            "shopt -s nullglob; echo hi > zzz*; echo after",
+            0,
+            "after\n",
+            "ambiguous redirect: zzz*",
+            vec![],
+        ),
+        // Strict's own rows (README "Strict mode"): the policy runs at the
+        // pinned `%CWD` base, and the absolute ban fires **before** it.
+        (
+            "shopt -s strict; shopt -s failglob; echo hi > zzz*",
+            1,
+            "",
+            "no match: zzz*",
+            vec![],
+        ),
+        (
+            "shopt -s strict; shopt -s failglob; echo hi > /etc/zzz*",
+            1,
+            "",
+            "absolute",
+            vec![],
+        ),
+    ] {
+        clean(dir);
+        let (out, err, code, got) = run_ls(dir, script);
+        assert_eq!(
+            (out.as_str(), code),
+            (want_out, rc),
+            "{script}: stderr={err:?}"
+        );
+        if !err_want.is_empty() {
+            assert!(err.contains(err_want), "{script}: stderr={err:?}");
+        }
+        assert_eq!(created(&got), files, "{script}");
     }
 }
 

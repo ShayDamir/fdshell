@@ -10,8 +10,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use crate::error::resolve::ResolveError;
-use crate::glob::expand;
-use crate::glob::matches;
+use crate::glob::{NoMatch, expand, matches, no_match};
 use crate::mask::MaskBit;
 use crate::mask::MaskBit::Unquoted;
 use crate::options::{FAILGLOB, NOGLOB, NULLGLOB};
@@ -109,6 +108,19 @@ fn noglob_passes_pattern_through_verbatim() {
     );
     // Non-pattern words are unaffected by noglob.
     assert_eq!(expand_to_bytes(&cell, "plain"), vec![b"plain".to_vec()]);
+}
+
+/// The pure option-policy pin: the shared no-match decision over the option
+/// bits, `failglob` checked before `nullglob` (bash's ordering — both set,
+/// `failglob` wins). The two `expand` twins below are the CWD-rooted surface
+/// of the same decision.
+#[test]
+fn no_match_policy_over_the_option_bits() {
+    assert!(matches!(no_match(0), NoMatch::Literal));
+    assert!(matches!(no_match(NOGLOB), NoMatch::Literal));
+    assert!(matches!(no_match(NULLGLOB), NoMatch::Delete));
+    assert!(matches!(no_match(FAILGLOB), NoMatch::Error));
+    assert!(matches!(no_match(FAILGLOB | NULLGLOB), NoMatch::Error));
 }
 
 #[test]
