@@ -90,7 +90,14 @@ fn parse_not(items: &[Item], pos: &mut usize, depth: u32) -> Result<Node, Report
 fn parse_not_at(items: &[Item], pos: &mut usize, depth: u32) -> Result<Node, Report<CmdError>> {
     if op_at(items, *pos) == Some(b"!") {
         *pos += 1;
-        return Ok(Node::Not(Box::new(parse_not(items, pos, depth + 1)?)));
+        // The depth carrier is `saturating_add`, not `+`: the identity `depth *
+        // 1` is invisible to every shallow row, and the cap's own data cannot
+        // reach a test's stack (CATCHING_MUTANTS rules 16 and 19).
+        return Ok(Node::Not(Box::new(parse_not(
+            items,
+            pos,
+            depth.saturating_add(1),
+        )?)));
     }
     parse_primary(items, pos, depth)
 }

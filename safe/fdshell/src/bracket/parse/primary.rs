@@ -22,8 +22,9 @@ pub(super) fn parse_primary(
     depth: u32,
 ) -> Result<Node, Report<CmdError>> {
     if op_at(items, *pos) == Some(b"(") {
-        // Entering a group is the nesting level the parent's guard counts.
-        return group(items, pos, depth + 1);
+        // Entering a group is the nesting level the parent's guard counts; the
+        // carrier is `saturating_add` for the reason `parse_not` states.
+        return group(items, pos, depth.saturating_add(1));
     }
     if !matches!(items.get(*pos), Some(Item::Word(_))) {
         bail!(CmdError::BracketUsage);
