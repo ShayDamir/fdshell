@@ -16,7 +16,12 @@
 //! unset -v v              bash rc 0, unsets v     fdshell rc 0, unsets v (`-v` names nothing)
 //! unset 1 / - / 1abc / a-b / "" / '$#'
 //!                           bash rc 0, silent     fdshell rc 0, silent (no identifier check)
-//! unset -x                bash rc 2 `invalid option`   fdshell rc 0  ← divergence
+//! unset -x                bash rc 2 `unset: -x: invalid option` +
+//!                           `unset: usage: unset [-f] [-v] [-n] [name ...]`
+//!                           fdshell rc 0, silent    ← divergence (5.3.20, #387)
+//! v=1; unset -f v         bash `[1]` v stays       fdshell `[U]` v goes ← divergence (5.3.20, #387)
+//! v=1; unset -n v         bash `[1]` v stays       fdshell `[U]` v goes ← divergence (5.3.20, #387)
+//! f(){ :; }; unset -v f; f    bash `F` f stays    fdshell the call fails ← divergence (5.3.20, #387)
 //! set -- x y; unset 1; $1 bash `x`                fdshell `x`
 //! unset a b; echo $_      bash `b`                fdshell `b`
 //! unset %v                bash rc 0 (a plain name)fdshell rc 0 (closes fd `%v`)  ← namespaces
@@ -33,7 +38,10 @@
 //! ```
 //!
 //! The two `IFS` rows were measured with the ambient `IFS` removed (`env -u IFS`),
-//! and they are what the `IFS` pins below spell out as `NO_IFS`.
+//! and they are what the `IFS` pins below spell out as `NO_IFS`. The rows tagged
+//! `5.3.20, #387` are task #387's re-measurement (bash 5.3.20, 2026-12-13) and own
+//! the option rows of POSIX_COMPATIBILITY.md; the rest above stay task #290's
+//! bash 5.3.9 rows.
 //!
 //! `-v` and `-f` stay **name-shaped** here (task #386): the keyword has no option
 //! surface, so `unset -v v` unsets `v` because `-v` names nothing, and `unset -f f`
@@ -232,7 +240,8 @@ fn nounset_reports_the_name_unbound() {
 /// silent no-ops. `unset 1` never touches `$1` (measured in both shells), and
 /// `unset -v v` unsets `v` because `-v` is a word naming nothing. The one
 /// measured divergence is option *validation*: `unset -x` is bash's rc-2
-/// `invalid option` and fdshell's rc 0 (POSIX_COMPATIBILITY.md, task #387).
+/// `invalid option` and fdshell's rc 0 (POSIX_COMPATIBILITY.md, "`unset`
+/// validates no operand and has no option surface", task #387).
 #[test]
 fn every_operand_shape_bash_accepts_is_a_plain_name() {
     for script in [
@@ -257,6 +266,40 @@ fn every_operand_shape_bash_accepts_is_a_plain_name() {
     let (out, err, code) = run("v=1; unset -v v; builtin echo [${v:-U}]");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "[U]\n");
+}
+
+/// The three **option rows that reach the other namespace** (task #387, bash 5.3.20
+/// measured 2026-12-13 — the header rows tagged `5.3.20, #387`): `-f`, `-v` and `-n`
+/// are names here, so each one lands on the namespace bash's option parser would have
+/// chosen for instead. Pinned **as measured, not fixed** — task #510 owns the option
+/// surface — with bash's answer in every message. `unset -x` itself is a row of
+/// `every_operand_shape_bash_accepts_is_a_plain_name`.
+#[test]
+fn the_option_words_reach_the_other_namespace_where_bash_does_not() {
+    let (out, err, code) = run("v=1; unset -f v; builtin echo [${v:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out, "[U]\n",
+        "bash measures `[1]` — its `-f` is an option, not a name"
+    );
+
+    let (out, err, code) = run("v=1; unset -n v; builtin echo [${v:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out, "[U]\n",
+        "bash measures `[1]` — its `-n` makes a nameref"
+    );
+
+    let (out, err, code) = run("f(){ builtin echo F; }; unset -v f; f");
+    assert_eq!(
+        code, 1,
+        "the call of the removed function fails: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "stdout={out:?}");
+    assert!(
+        err.contains("not found"),
+        "stderr={err:?} (bash measures `F` at rc 0 — its `-v` is an option, not a name)"
+    );
 }
 
 /// Function frames need no change: `local v` records its first-touch value, so
