@@ -1752,7 +1752,14 @@ because the tokenizer does not keep an unquoted `${…}` region whole (task #707
 and the **quoted** `"${u:?""}"` keeps the default message, because the parser
 strips the empty pair without recording the span (task #571) that would tell it
 apart from `${u:?}`; the same loss affects a quoted message written `~""`, while
-every other spelling matches bash. Pinned in `tests/unset_expand.rs`.
+every other spelling matches bash. An operator byte at **index 0** opens
+nothing, so `${:-y}` reads as the degenerate name `:` with the **bare** arm and
+the word (`[y]` at rc 0, `${:+y}` empty, `${:=y}` writing the name `:`) while
+`${:?y}` bails at rc 1 on fdshell's wording, where bash rejects all four (`bad
+substitution`, rc 1) — an **accepted divergence** of the same shape as `${^x}`
+and `${:1}`. Pinned in `tests/unset_expand.rs` and `tests/colon.rs`
+(`the_colon_at_index_zero_opens_no_arm`), and at helper level in
+`src/substitute/tests.rs` (`pattern_operator_scan_is_positional`).
 
 The four **pattern operators** (`#`/`##`/`%`/`%%`, task #174) route their word
 through the same word pipeline when it carries an expansion trigger, and the
