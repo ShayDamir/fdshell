@@ -403,10 +403,13 @@ expanded — `>&x` and `>&"x"` both name `x`, `>&1x` names `1x`, `n=x; >&$n`
 names `x`, and a no-match glob keeps its literal word: `>&x*` names `x*`); with
 an io-number, and on every `<&word` spelling, bash answers
 `ambiguous redirect` rc 1 naming the word and opens nothing (`2>&x`, `<&x`,
-`3<&x`). Digits, `-` and the fd-variable name keep their own arms, and the `%`
-namespace is decided at the parse site on the literal word — so
-`>&$(echo 1)` files `1` where bash dups fd 1 (task #370).
-Pins: `tests/redirect.rs::the_dup_word_files_only_without_an_io_number`.
+`3<&x`). The classification runs at the **open** site on the expanded name
+(task #370), so `>&$(echo 1)` dups fd 1 and `>&$(echo x)` files `x`, both as
+bash does; a plain digit run keeps its parse-time fast path. Digits, `-` and the
+fd-variable name keep their own arms, and the `%` namespace is decided at the
+parse site on the literal word.
+Pins: `tests/redirect.rs::the_dup_word_files_only_without_an_io_number`,
+`tests/redirect.rs::the_amp_operator_operand_expands_before_it_is_classified`.
 
 
 The same raw-byte rule decides the operand side: an operand of a bare `<<`,

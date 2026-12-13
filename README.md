@@ -972,7 +972,9 @@ echo "written through the variable" >%log
 The dup word is a **number**, and only a number — but a word that is not one or
 more digits is a **file** when the operator has no io-number, and an
 `ambiguous redirect` (rc 1, nothing opened) when it has one, and for every
-`<&word` spelling:
+`<&word` spelling. The classification runs **after** the word expands, on the
+name it resolved to, so an operand that needs a substitution is classified like
+any other target word:
 
 ```shell
 echo a >&x        # creates the file `x` with `a` (bash does the same)
@@ -981,11 +983,14 @@ echo c >&1x       # a digit run plus text is not a number: the file `1x`
 echo d 2>&x       # `x: ambiguous redirect`, rc 1
 cat <&x           # `x: ambiguous redirect`, rc 1
 echo e >&%v       # fdshell's fd lookup: `%` is its descriptor namespace
+echo f >&$(echo 1)  # the operand expands to a number: a dup of fd 1
+echo g >& $(echo 2) # the spaced spelling: `g` lands on fd 2
+echo h >&$(echo 9)  # `9` is not open: fdshell's `fd 9 is not open`, rc 1
 ```
 
-The word rides the target surface below (fold, glob, expand). The `%` arm sits
-in front of the file-word rule, so `>&%v` stays fdshell's fd lookup where bash
-creates the file `%v`
+The word rides the target surface below (fold, glob, expand), glued and spaced
+alike. The `%` arm sits in front of the file-word rule, so `>&%v` stays
+fdshell's fd lookup where bash creates the file `%v`
 ([POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md#-is-a-file-descriptor-namespace)).
 
 An operand that begins with `<`, `>`, `&` or `%` is a file name when that
@@ -1042,10 +1047,11 @@ everywhere else). A `/dev/fd/N` target is an ordinary word at parse time;
 the magic reading runs at open time on the **final expanded name** (task #337,
 task #479) — a word that merely *expands* to the magic form (`2> $p`,
 `2> /dev/fd/$((1))`, escape-folded or globbed) is opened as the magic path
-exactly like the literal one. The `>&N` duplicate word is decided on the
-**literal** word, so an operand that needs an expansion is decided before it:
-`>&$(echo 1)` files `1` where bash dups fd 1 (task #370), and a digit word has
-nothing to expand. In strict mode the ban on
+exactly like the literal one. The `&`-operator's operand word is decided the
+same way — at open time, on the **expanded** name (task #370): a plain digit
+run keeps its parse-time fast path, and every other operand expands first, so
+`>&$(echo 1)` dups fd 1 and `>&$(echo x)` files `x`, exactly as bash does.
+In strict mode the ban on
 an absolute target is checked on the **expanded** word, so a target expanding
 to `/etc/x` is refused before anything is opened.
 

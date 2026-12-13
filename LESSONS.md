@@ -3449,11 +3449,11 @@ path word, the magic meaning being read by the resolver at open time — task
 #337), so a `%` byte inside a target word is file-name data: `> a%b` creates
 `a%b`, `> a%CWD/x` is ENOENT on that name.
  A word carrying *another* trigger still reaches the `%name` arm, so
-`> a%log$(echo x)` expands `log`; accepted, owned by task #371. The `>&word`
-duplicate is decided on the **literal** word at the parse site, so expansion
-happens only when the word lands on the **path** arm: `>&$(echo 1)` files the
-file `1` while bash dups fd 1 (task #370's divergence), and the digit, `-` and
-`%` arms have nothing to expand (task #461).
+`> a%log$(echo x)` expands `log`; accepted, owned by task #371. The
+`&`-operator's operand word is a target word on this same surface (task
+#370): it expands, and the open pass classifies the resolved name, so
+`>&$(echo 1)` dups fd 1; only a plain digit run, the `-` and the `%` name keep
+a parse-time fast path (task #461).
 6. **The here-doc *delimiter* word is not a substitution surface; do not "unify" the neighbours.**
 `cat <<$(echo EOF)` delimits on the literal `$(echo EOF)` in bash, and the
 `<<<` word right beside it already expands (`cat <<< $(echo hi)` → `hi`).
@@ -14075,7 +14075,7 @@ no `&>` at all, so `3&>` as "fd 3 *and* stdout+stderr" would run `cat` with
 **no** argument — fdshell would wait on stdin where bash names `3` — and it
 would need exactly the word split this project has ruled out and pinned at
 `safe/fdshell/tests/redirect.rs::clobber_inside_a_word_stays_one_argument`,
-`safe/fdshell/tests/redirect.rs::the_dup_word_and_a_non_digit_prefixed_operator_stay_unexpanded`
+`safe/fdshell/tests/redirect.rs::the_dup_word_expands_and_the_glued_operator_stays_an_argument`
 and
 `safe/fdshell/tests/redirect.rs::quoted_combined_operator_bytes_are_an_argument`.
 
@@ -14954,3 +14954,29 @@ rebind succeeds even without the option, a vacuous pin. Pins:
 read-back — a bare `is_ok()` would not kill the wrapper's `Ok(())` mutant)
 and `safe/fdshell/tests/sockets.rs::listen_rebinds_a_port_its_own_active_close_left_in_time_wait`
 (rebind exits 0 post-fix, 98 pre-fix).
+
+## An operator's operand word is classified after expansion, not on the raw token
+
+The `>&`/`<&` operand used to be read as an fd number from the **token** at
+parse time (`parse/fd_dup.rs` + `parse/redirect.rs::parse_fd`), so any operand
+that needed an expansion stopped being a number and the whole token degraded to
+an ordinary argument: `echo hi >&$(echo 1)` filed `1` where bash dups fd 1, and
+`2>&$(echo 1)` was a parse error. The fix is not a better parse-time guess —
+it is moving the decision to the pass that already resolves words: the parse
+hands over `RedirectSource::DupWord` (the word, its mask, its spans, its
+`quoted` flag and **whether the operator carried an io-number**, the one fact
+the def cannot answer) and `redirect/open/dupword.rs::classify` answers dup /
+close / file on the **resolved** name, with bash's asymmetry (a file only when
+there is no io-number and the direction is `>`).
+
+The mechanism that keeps it honest: the digit reading is **one predicate**
+(`redirect/fdnum.rs::number` — a non-empty ASCII digit run that fits `i32`, no
+sign, leading zeros allowed) called by both the parse fast path and the
+classifier, so `2>&1` and `2>&$(echo 1)` cannot drift (LESSONS: "The redirect
+target is a substitution surface"). The bare (`>& word`) spelling joins the
+same family, so `>& $(echo 2)` works too. Pins:
+`parse/redirect/tests.rs::the_amp_operator_operand_is_a_word_carrying_its_io_number`,
+`redirect/open/tests.rs::a_dup_word_classifies_on_its_resolved_name`,
+`redirect/resolve/tests.rs::a_dup_word_resolves_through_the_entry_the_open_pass_classified`,
+`tests/redirect.rs::the_amp_operator_operand_expands_before_it_is_classified`,
+`tests/fddup.rs::dup_operand_word_expands_to_the_fd_it_names`.
