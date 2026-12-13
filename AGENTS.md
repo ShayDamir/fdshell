@@ -46,8 +46,12 @@ implementation"), and drop the row when the owner reaches `Done`:
   own report channel is fd 5) aborts a **raw** baseline; the changed-file gate
   avoids it with `--baseline skip`. Owners: **#740** (harness-safe row),
   **#747** (raw baseline).
-- The coverage build's timing rows (`safe/fdshell/tests/bg.rs` jobspec matrix
-  and friends) cross their nextest kill under host load. Owner: **#725**.
+- A pty row whose event is the `ignoreeof` hint can lose the pty's end of input
+  entirely under CPU oversubscription — 1 leg in 3 at 40 spinners (loadavg
+  35-39): the shell sits at a fresh prompt and the hint never prints, so no
+  budget absorbs it. Owner: **#761**. (#725 removed the wall-clock assumption
+  from the bg/fg/jobs rows and widened the kills of the `MAX_NESTING` and brace
+  rows; the rows it named otherwise pass under load.)
 
 ## Execution pipeline (`safe/fdshell/src/`)
 `script.rs` = `run_script` (split on `;`/`\n`), `cond.rs` = `run_cond_list` (split `&&`/`||`), `run.rs` = `run_one` (parse + dispatch). `if`/`fi`: split on space mid-segment to catch keywords; unmatched `if` → `EINVAL`. Separators apply only outside quotes.

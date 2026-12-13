@@ -15000,3 +15000,44 @@ same family, so `>& $(echo 2)` works too. Pins:
 `redirect/resolve/tests.rs::a_dup_word_resolves_through_the_entry_the_open_pass_classified`,
 `tests/redirect.rs::the_amp_operator_operand_expands_before_it_is_classified`,
 `tests/fddup.rs::dup_operand_word_expands_to_the_fd_it_names`.
+
+## A `kill -STOP` only queues the signal and fdshell's job state is a consumable `waitid` report, so a job-control row waits for the kernel's task state (task #725)
+
+A row that suspends a job and then asks the shell about it cannot assume the
+signal has landed. `kill -STOP` only **queues** it, and fdshell computes a job's
+state at list time from a `waitid(WUNTRACED|WNOHANG)` probe on the job's pidfd
+(`unsafe/sys/src/localfd/wait_pidfd.rs::poll_stop_or_exit`,
+`safe/fdshell/src/state/jobs/list.rs::stopped`) that **consumes** the pending
+stop, so `safe/fdshell/src/intercept/bg_cmd.rs::action` answers `Already`
+whenever the state it reads is not `Stopped`: the report goes to stderr and the
+row's stdout needle is simply absent. The gap between the signal and the query is
+a few instructions; the stop's landing is not — 9.3 ms quiet, 23-27 ms under 40
+CPU spinners — and the fixed gap the rows relied on is shorter than the landing.
+The miss rate is the case: 3/20 and 5/20 of the jobspec matrix under that load,
+every miss `stdout=[rc=0]`.
+
+The fix observes the kernel's own task state instead of a wall clock: a bounded
+poll of `/proc/<pid>/stat` field 3 for `T` between the signal and the query
+(`tests/bg.rs::until_stopped`, and its twins in `tests/fg.rs` and
+`tests/job_control.rs`). 0/20 misses in four loaded rounds, ~30 ms per script.
+Two caveats travel with it. Field 3 is the state only while `comm` holds no
+space, and the bound must not outlive the job: a job that exits before its stop
+lands empties the table and the row then fails on `no such job`, so the
+suspended job's sleep is sized past the bound — a `/proc` read is a pin with its
+own conditions (LESSONS: "The parent-side `setpgid` is the racy one"). Retrying
+the whole row would only mask the window, and making the probe non-consuming
+would invert the divergences `tests/job_control.rs` pins on purpose.
+
+The same measurement splits the suite's other timing rows in two, by *what the
+row waits for*. A row with no budget of its own
+(`safe/fdshell/tests/read.rs::run_on_a_tty` writes, closes and `wait_with_output()`s)
+can only fail by crossing nextest's kill, so its lever is the kill's width —
+measured 0.28-0.33 s under load, nowhere near it, so no pin moves. A row whose
+event is a pty report spends a budget **per leg**, and a leg that spends the
+shared settle ten times over needs its own (LESSONS: "Test tty-gated behavior
+from safe-crate integration tests via `script`"). What no budget absorbs is a leg
+whose event never arrives: under the same load one pty leg in three never sees
+the end of input at all, so the row is waiting for an event that is not coming —
+an event that never fires is not a slow event (LESSONS: "`connect` returns once
+the peer is queued in the listen backlog") — and that residual is filed, not
+widened away.
