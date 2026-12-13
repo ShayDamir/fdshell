@@ -643,3 +643,80 @@ fn ansi_c_escape_pair_at_the_line_start_jumps_two() {
     );
     assert!(s.word_active, "span bytes are word content");
 }
+
+// The `[[ … ]]` region arms (task #457), pinned one guard at a time: the
+// opener's pair, the closer's pair, and the bare state each arm reads. A
+// scan-level shape cannot see them (the closer in argument position scores
+// the same under both builds), so these are the direct `paren_depth` pins.
+
+// A `[[` opens the region: consumed together, advancing two and raising depth.
+#[test]
+fn advance_double_bracket_advances_two() {
+    let mut s = ScanState::new();
+    let next = s.advance(b"[[x", 0);
+    assert_eq!(next, 2, "[ [ must be consumed together");
+    assert_eq!(s.paren_depth, 1);
+}
+
+// A `[` opens no region, and a `[` whose **next** byte is not `[` opens none
+// either — the pair is adjacent, never merely present in the word.
+#[test]
+fn advance_single_bracket_does_not_raise_depth() {
+    let mut s = ScanState::new();
+    assert_eq!(s.advance(b"[a[", 0), 1);
+    assert_eq!(s.advance(b"[a[", 1), 2);
+    assert_eq!(s.paren_depth, 0);
+}
+
+// A quoted `[[` is word data: both arms read the bare state only.
+#[test]
+fn advance_quoted_double_bracket_opens_no_region() {
+    let line = b"\"[[\"";
+    let mut s = ScanState::new();
+    s.advance(line, 0); // '"'
+    s.advance(line, 1); // '[' inside the quotes
+    s.advance(line, 2); // '[' inside the quotes
+    assert_eq!(s.paren_depth, 0);
+}
+
+// A `]]` above zero lowers the depth and is consumed together.
+#[test]
+fn advance_double_bracket_close_lowers_depth() {
+    let line = b"[[a]]";
+    let mut s = ScanState::new();
+    s.advance(line, 0); // the opener
+    s.advance(line, 2); // 'a'
+    assert_eq!(s.advance(line, 3), 5, "] ] must be consumed together");
+    assert_eq!(s.paren_depth, 0);
+}
+
+// A lone `]` closes nothing, and the byte behind it is not swallowed.
+#[test]
+fn advance_single_bracket_closes_nothing() {
+    let line = b"[[a]x";
+    let mut s = ScanState::new();
+    s.advance(line, 0); // the opener
+    assert_eq!(s.advance(line, 3), 4);
+    assert_eq!(s.paren_depth, 1);
+}
+
+// A `]]` inside a backtick span closes nothing: the closer reads the bare
+// state only, as the opener does.
+#[test]
+fn advance_bracket_close_inside_backtick_keeps_the_region() {
+    let line = b"[[ `a]]b`";
+    let mut s = ScanState::new();
+    s.advance(line, 0); // the opener
+    s.advance(line, 3); // the backtick
+    s.advance(line, 4); // 'a' inside the span
+    assert_eq!(s.advance(line, 5), 6, "a quoted ]] closes nothing");
+    assert_eq!(s.paren_depth, 1);
+}
+
+// A `]]` at depth zero is two ordinary bytes: one position, no depth change.
+#[test]
+fn advance_stray_double_bracket_at_depth_zero_advances_one() {
+    let mut s = ScanState::new();
+    assert_eq!(s.advance(b"a]]b", 1), 2);
+    assert_eq!(s.paren_depth, 0);
+}
