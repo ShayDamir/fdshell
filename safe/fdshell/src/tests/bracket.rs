@@ -138,3 +138,16 @@ fn regex_is_unsupported() {
         CmdError::BracketRegex
     ));
 }
+
+/// A command substitution in the body expands like anywhere else — the region
+/// rides the shared depth counter — and a positional on the pattern side takes
+/// the `case` rule (the first expanded word), which is where bash's `[[ ]]`
+/// differs: there `"$@"` is the **whole** list, so `[[ "a b" == "$@" ]]` holds
+/// in bash and not here (the plan's Q5: pin the shared surface, do not invent a
+/// second rule).
+#[test]
+fn substitution_and_positional_rows() {
+    assert_eq!(rc(b"[[ $(echo x) == x ]]"), 0);
+    assert_eq!(script_rc(b"set -- a b; [[ a == \"$@\" ]]"), 0);
+    assert_eq!(script_rc(b"set -- a b; [[ \"a b\" == \"$@\" ]]"), 1);
+}

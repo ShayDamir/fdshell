@@ -1300,6 +1300,10 @@ edges, measured on bash 5.3.20 (2026-12-13) and pinned in
   them.
 - **`-fdsize±N` is a `test`-only extension.** It stays outside the shared
   registry (a prefix family, not a row), so it is no primary of `[[ ]]`.
+- **A positional on the pattern side takes the `case` rule.** `[[ a == "$@" ]]`
+  with `set -- a b` matches the **first** positional here, because the pattern
+  side is `case`'s pattern word (take-first); bash's `[[ ]]` expands `"$@"` to
+  the whole list, so `[[ "a b" == "$@" ]]` holds there and not here.
 
 ## Strict mode
 
