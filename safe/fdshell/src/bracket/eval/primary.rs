@@ -8,6 +8,8 @@
 use error_stack::{Report, ResultExt, bail};
 use hashbrown::HashMap;
 
+use crate::bracket::lex::Item;
+use crate::bracket::parse::PATTERN;
 use crate::child::test::registry;
 use crate::error::cmd::CmdError;
 use crate::glob::match_component;
@@ -16,10 +18,8 @@ use sys::ExportedFd;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-use super::expand;
+use super::expand::pattern as pattern_word;
 use super::{op_bytes, operand};
-use crate::bracket::lex::Item;
-use crate::bracket::parse::PATTERN;
 
 pub(super) fn unary(
     items: &[Item],
@@ -82,7 +82,7 @@ fn pattern(
     if op == b"=~" {
         bail!(CmdError::BracketRegex);
     }
-    let (pat, mask) = expand::pattern(
+    let (pat, mask) = pattern_word(
         items.get(rhs).ok_or(Report::new(CmdError::Never))?,
         cache,
         cell,

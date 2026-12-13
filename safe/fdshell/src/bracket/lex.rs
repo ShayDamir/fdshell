@@ -12,10 +12,12 @@
 //! that keeps a quoted `";"`/`"=="` word data (LESSONS: "A separator-shaped
 //! word needs the span gate").
 
-use crate::error::cmd::CmdError;
-use crate::parse::Token;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
+
+use crate::error::cmd::CmdError;
+use crate::parse::Token;
+use crate::parse::token::tokenize;
 
 /// The operator words of the `[[ … ]]` grammar. The `test` primaries (`-e`,
 /// `-eq`, `-fdsize±N`, …) are **not** here: they are ordinary words the parser
@@ -34,7 +36,7 @@ pub(crate) enum Item {
 
 /// Split a `[[ … ]]` body into its items.
 pub(crate) fn lex(body: &[u8]) -> Result<Vec<Item>, Report<CmdError>> {
-    let tokens = crate::parse::token::tokenize(body).change_context(CmdError::Parse)?;
+    let tokens = tokenize(body).change_context(CmdError::Parse)?;
     let mut items: Vec<Item> = Vec::new();
     let mut i = 0;
     while let Some(token) = tokens.get(i) {

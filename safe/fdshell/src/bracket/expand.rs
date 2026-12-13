@@ -15,10 +15,6 @@
 use alloc::vec::Vec;
 use error_stack::{Report, bail};
 use hashbrown::HashMap;
-
-use crate::error::resolve::ResolveError;
-use crate::mask::MaskBit;
-use crate::state::ShellState;
 use sys::ExportedCStr;
 use sys::ExportedFd;
 use sys::ShortCStr;
@@ -26,6 +22,11 @@ use sys::fork_cell::ForkCell;
 
 use crate::bracket::lex::Item;
 use crate::bracket::lex::Item::Word;
+use crate::error::resolve::ResolveError;
+use crate::mask::MaskBit;
+use crate::state::ShellState;
+use crate::substitute::pattern::word as pattern_word;
+use crate::substitute::substitute_arg;
 
 /// An operand as the `test` primaries read it: the expanded bytes (an
 /// `ExportedCStr` is what a registry mechanism takes) and the word **as
@@ -44,8 +45,7 @@ pub(crate) fn operand(
     let Word(token) = item else {
         bail!(ResolveError::Never);
     };
-    let (text, _) =
-        crate::substitute::substitute_arg(&token.word, &token.mask, &token.spans, cache, cell)?;
+    let (text, _) = substitute_arg(&token.word, &token.mask, &token.spans, cache, cell)?;
     Ok(Operand {
         value: text.export(),
         origin: token.word.clone(),
@@ -61,5 +61,5 @@ pub(crate) fn pattern(
     let Word(token) = item else {
         bail!(ResolveError::Never);
     };
-    crate::substitute::pattern::word(&token.word, &token.mask, &token.spans, cache, cell)
+    pattern_word(&token.word, &token.mask, &token.spans, cache, cell)
 }

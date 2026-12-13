@@ -9,6 +9,9 @@
 use error_stack::{Report, ResultExt, bail};
 use hashbrown::HashMap;
 
+use crate::bracket::lex::Item;
+use crate::bracket::lex::Item::{Op, Word};
+use crate::bracket::parse::Node;
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use sys::ExportedFd;
@@ -16,9 +19,6 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use super::expand::{self, Operand};
-use crate::bracket::lex::Item;
-use crate::bracket::lex::Item::{Op, Word};
-use crate::bracket::parse::Node;
 
 mod primary;
 

@@ -9,12 +9,12 @@
 use error_stack::{Report, bail};
 
 use crate::bracket::lex::Item;
+use crate::bracket::parse::{PATTERN, next, op_at};
 use crate::child::test::registry;
 use crate::error::cmd::CmdError;
 
 use super::Node;
 use super::parse_or;
-use crate::bracket::parse::{PATTERN, next, op_at};
 
 pub(super) fn parse_primary(
     items: &[Item],
