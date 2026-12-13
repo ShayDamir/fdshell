@@ -50,6 +50,7 @@ fn display_renders_standard_descriptions() {
         (libc::ELOOP, "Too many levels of symbolic links"),
         (libc::EMFILE, "Too many open files"),
         (libc::ENAMETOOLONG, "File name too long"),
+        (libc::ENFILE, "Too many open files in system"),
         (libc::ENOENT, "No such file or directory"),
         (libc::ENOSYS, "Function not implemented"),
         (libc::ENOTDIR, "Not a directory"),
