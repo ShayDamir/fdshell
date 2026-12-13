@@ -9,6 +9,7 @@ mod app;
 mod arith;
 mod brace;
 mod brace_expand;
+mod bracket;
 pub mod busybox;
 mod bytes;
 mod capture;

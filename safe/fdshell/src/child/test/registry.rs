@@ -29,14 +29,14 @@ type BinaryMechanism = fn(
     &ShellState,
 ) -> Result<bool, Report<BuiltinError>>;
 
-pub(super) struct UnaryRow {
-    pub(super) op: &'static [u8],
-    pub(super) mechanism: UnaryMechanism,
+pub(crate) struct UnaryRow {
+    pub(crate) op: &'static [u8],
+    pub(crate) mechanism: UnaryMechanism,
 }
 
-pub(super) struct BinaryRow {
-    pub(super) op: &'static [u8],
-    pub(super) mechanism: BinaryMechanism,
+pub(crate) struct BinaryRow {
+    pub(crate) op: &'static [u8],
+    pub(crate) mechanism: BinaryMechanism,
 }
 
 // The const builders keep every table row on one line (rustfmt splits a
@@ -50,7 +50,7 @@ const fn binary_row(op: &'static [u8], mechanism: BinaryMechanism) -> BinaryRow 
 }
 
 /// Every unary operator: row = gate = dispatch.
-pub(super) static UNARY: &[UnaryRow] = &[
+pub(crate) static UNARY: &[UnaryRow] = &[
     unary_row(b"-e", filetest::stat_row),
     unary_row(b"-f", filetest::stat_row),
     unary_row(b"-d", filetest::stat_row),
@@ -77,7 +77,7 @@ pub(super) static UNARY: &[UnaryRow] = &[
 
 /// Every binary operator: file comparisons, string equality, integer
 /// comparisons.
-pub(super) static BINARY: &[BinaryRow] = &[
+pub(crate) static BINARY: &[BinaryRow] = &[
     binary_row(b"-nt", filetest::file_binary_row),
     binary_row(b"-ot", filetest::file_binary_row),
     binary_row(b"-ef", filetest::file_binary_row),
@@ -95,10 +95,10 @@ pub(super) static BINARY: &[BinaryRow] = &[
     binary_row(b">", lexcmp::lexicographic),
 ];
 
-pub(super) fn lookup_unary(op: &[u8]) -> Option<&'static UnaryRow> {
+pub(crate) fn lookup_unary(op: &[u8]) -> Option<&'static UnaryRow> {
     UNARY.iter().find(|row| row.op == op)
 }
 
-pub(super) fn lookup_binary(op: &[u8]) -> Option<&'static BinaryRow> {
+pub(crate) fn lookup_binary(op: &[u8]) -> Option<&'static BinaryRow> {
     BINARY.iter().find(|row| row.op == op)
 }

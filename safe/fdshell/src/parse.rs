@@ -6,6 +6,7 @@ pub(crate) mod array_ref;
 mod backtick;
 mod bg_redirect;
 pub(crate) mod block_tail;
+mod bracket_cmd;
 mod builtin;
 mod capture;
 pub(crate) mod case_block;

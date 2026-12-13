@@ -52,7 +52,7 @@ mod filetest;
 mod lexcmp;
 mod ops;
 mod perm;
-mod registry;
+pub(crate) mod registry;
 mod stat;
 mod vartest;
 

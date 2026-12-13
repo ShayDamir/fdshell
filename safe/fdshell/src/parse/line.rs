@@ -21,6 +21,8 @@ pub enum ParsedLine {
     Pipeline(Pipeline),
     /// The `((expr))` arithmetic command: the raw expression body.
     ArithCommand(ScriptText),
+    /// The `[[expr]]` conditional command: the raw expression body (task #457).
+    TestCommand(ScriptText),
     AssignFd {
         var: ShortCStr,
         value: ShortCStr,

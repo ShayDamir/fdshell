@@ -120,6 +120,11 @@ pub enum CmdError {
     JobControlWriteFailed,
     /// let: expression expected
     LetExpressionExpected,
+    /// [[ ]]: malformed expression (expected a string, `! EXPR`, `( EXPR )`,
+    /// `A && B`, `A || B`, a `test` operator, or `A == pattern`)
+    BracketUsage,
+    /// [[ ]]: `=~` is not supported (the workspace has no regex engine)
+    BracketRegex,
     /// local: can only be used in a function
     LocalOutsideFunction,
     /// local: '{name}' is not a valid variable name

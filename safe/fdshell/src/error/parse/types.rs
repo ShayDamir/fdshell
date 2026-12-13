@@ -152,6 +152,8 @@ pub(crate) enum ParseError {
     InvalidRedirFdWord { prefix: sys::ShortCStr },
     /// arithmetic command must be `((expr))` with no trailing words
     MalformedArithCommand,
+    /// conditional command must be `[[expr]]` with `]]` as a word of its own
+    MalformedTestCommand,
     /// `for ((expr;expr;expr))` needs a closing `))`
     ArithForMissingCloseParen,
     /// `for ((expr;expr;expr))` needs exactly two `;` separators

@@ -28,7 +28,7 @@ mod run;
 mod setup_shellfd;
 mod simple;
 mod statx;
-mod test;
+pub(crate) mod test;
 mod type_cmd;
 mod user_function;
 mod verity;

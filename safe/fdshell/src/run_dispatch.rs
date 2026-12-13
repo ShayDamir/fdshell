@@ -11,6 +11,7 @@ mod arith_cmd;
 mod array_ops;
 mod assign_array;
 mod assign_str;
+mod bracket_cmd;
 mod loop_ctl;
 mod scoped;
 mod state;
@@ -32,7 +33,10 @@ pub(crate) fn run_simple(
         .change_context(CmdError::Never)?
         .last_substitution = None;
 
-    if arith_cmd::run(parsed, cell)? || array_ops::run(parsed, text, cell)? {
+    if arith_cmd::run(parsed, cell)?
+        || bracket_cmd::run(parsed, cell)?
+        || array_ops::run(parsed, text, cell)?
+    {
         return Ok(None);
     }
     match parsed {
