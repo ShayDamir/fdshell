@@ -145,10 +145,20 @@ block time is a failure of this rule.
 
 ## Out-of-scope work
 
-If you notice work belonging to a different task, create it immediately
-(`yask_create_task`), move it to `Todo`, and if the current task depends on
-it record that with `yask_set_prerequisites`. Do **not** implement it inside
-this task.
+If you notice work belonging to a different task: search the board first —
+the "Known host divergences" list in AGENTS.md, `yask_list_actionable_tasks`,
+and a title scan of `Todo`. Task origin does not matter; the subject is the
+match.
+
+- **Owned** → attach what you measured to the owner with
+  `yask_add_attachment` (`filename: carried-over-rows.md`) and name the owner
+  in your `session-summary.md`. Do not file a second task for it.
+- **Unowned** → create it (`yask_create_task`), move it to `Todo`, and if the
+  current task depends on it record that with `yask_set_prerequisites`.
+
+A re-discovery of a **known host divergence** is always the "owned" case: it
+already has an owner; attach your measurements there. Do **not** implement
+out-of-scope work inside this task.
 
 ## Rules
 

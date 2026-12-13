@@ -33,6 +33,22 @@ Environment quirks:
 - `.opencode/` and `opencode.json` are opencode tool state, tracked in git,
   not part of the build.
 
+Known host divergences — environment facts every agent re-encounters, each
+already owned on the board. **Do not file these as new tasks**; attach your
+measurements to the owner instead (see "When a new task arises during
+implementation"), and drop the row when the owner reaches `Done`:
+
+- `cargo clippy -- -D warnings` is red on the **host** toolchain (rustc/clippy
+  1.99.x; `rust-toolchain.toml`'s 1.95 pin reaches nix only) — two
+  pre-existing `clippy::byte_char_slices` errors at
+  `safe/fdshell/src/keywords/pair.rs:29`. Owner: **#726**.
+- `cargo mutants` holds fd 5-8, so the procsub low-range clobber row (fdshell's
+  own report channel is fd 5) aborts a **raw** baseline; the changed-file gate
+  avoids it with `--baseline skip`. Owners: **#740** (harness-safe row),
+  **#747** (raw baseline).
+- The coverage build's timing rows (`safe/fdshell/tests/bg.rs` jobspec matrix
+  and friends) cross their nextest kill under host load. Owner: **#725**.
+
 ## Execution pipeline (`safe/fdshell/src/`)
 `script.rs` = `run_script` (split on `;`/`\n`), `cond.rs` = `run_cond_list` (split `&&`/`||`), `run.rs` = `run_one` (parse + dispatch). `if`/`fi`: split on space mid-segment to catch keywords; unmatched `if` → `EINVAL`. Separators apply only outside quotes.
 
@@ -157,10 +173,11 @@ gate runs on every task, separate from the flake check.
   and reads only the attachments relevant to its role (`yask_last_attachment`,
   pulling older ones only when needed).
 - Subagents never touch anything outside their own task, with three exceptions:
-  creating a new task for out-of-scope work (below), the **Judge** archiving
-  tasks that the task under review's attachments flag as superseded (each with
-  a `verdict.md` explaining why; see `judge.md`), and the **Judge** spawning
-  the replacement Chore when it moves a Chore to `Done` (see Chore workflow).
+  creating a new task for *unowned* out-of-scope work (search the board
+  first; below), the **Judge** archiving tasks that the task under review's
+  attachments flag as superseded (each with a `verdict.md` explaining why; see
+  `judge.md`), and the **Judge** spawning the replacement Chore when it moves
+  a Chore to `Done` (see Chore workflow).
 
 ### Attachment conventions
 
@@ -175,6 +192,7 @@ Filenames are the contract; content is markdown unless noted:
 | `review.md`        | Reviewer     | plan→code verification, findings, verdict    |
 | `verdict.md`       | Judge        | what must be fixed (re-work round), or why a task was archived as superseded |
 | `unblock.md`       | any agent    | why a task is `Blocked` and what unblocks it |
+| `carried-over-rows.md` | any agent | measured rows/detail for a gap an existing task already owns (search-before-create rule) |
 
 Attach markdown by writing a temp file under `/tmp` and calling
 `yask_add_attachment` with `file_path`, `content_type: text/markdown`, and
@@ -243,8 +261,19 @@ the repository:
 ### When a new task arises during implementation
 
 If an agent (Planner, Executor, Reviewer) spots work outside the current
-task's scope: create it immediately with `yask_create_task`, move it to
-`Todo`, and — if the current task depends on it — record that with
-`yask_set_prerequisites`. Do **not** implement it inside the current task.
-Work in dependency order: finish prerequisite tasks first (through `Done`),
-then return to the task that depended on them.
+task's scope, **search the board before creating anything** — duplicates come
+from different agents filing the same gap independently:
+
+1. Check for an existing owner: the "Known host divergences" list above,
+   `yask_list_actionable_tasks`, and a `yask_list_tasks(project,
+   state="Todo")` title scan. A task owns the gap even when it was filed from
+   a different task; the subject, not the origin, is the match.
+2. **Owned → attach, do not create.** Put what you measured on the owner with
+   `yask_add_attachment` (`filename: carried-over-rows.md`) and name the owner
+   in your own `session-summary.md` / `review.md`.
+3. **Unowned → create** with `yask_create_task`, move it to `Todo`, and — if
+   the current task depends on it — record that with `yask_set_prerequisites`.
+
+Do **not** implement it inside the current task. Work in dependency order:
+finish prerequisite tasks first (through `Done`), then return to the task
+that depended on them.

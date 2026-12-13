@@ -225,3 +225,9 @@ to `Blocked`, and report.
 - Do not edit or write inside the repository.
 - Do not fix findings yourself; record them so the Judge/Executor can act.
 - Do not commit.
+- If you spot out-of-scope work, search the board before filing anything (the
+  "Known host divergences" list in AGENTS.md, `yask_list_actionable_tasks`, a
+  `Todo` title scan). An existing owner gets your measurement as a
+  `carried-over-rows.md` attachment and a mention in `review.md`; only an
+  unowned gap gets a new task (→ `Todo`). A re-discovered known host
+  divergence is always owned.

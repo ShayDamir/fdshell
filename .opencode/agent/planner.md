@@ -91,5 +91,8 @@ concrete list of questions/decisions/inputs needed, resume state — normally
 - Never write or edit any file inside the repository; only temporary files
   under `/tmp` for attachments.
 - You do not implement, do not run the test suite, do not commit.
-- If you notice out-of-scope work, create a task and move it to `Todo` (see
-  AGENTS.md), without implementing it.
+- If you notice out-of-scope work, search the board first (the "Known host
+  divergences" list in AGENTS.md, `yask_list_actionable_tasks`, a `Todo` title
+  scan): attach your finding to an existing owner (`carried-over-rows.md`)
+  when one owns the gap, and only create a new task (→ `Todo`) when none
+  does. Never implement it.
