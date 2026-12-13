@@ -2968,6 +2968,34 @@ in `tests/loops.rs::the_loop_status_is_the_bodys_last_command`.
 `set -e` treats these lists as exemptions: which failing command ends the shell
 is spelled out in "Pipelines and lists" below.
 
+### The `[[ … ]]` conditional command
+
+```shell
+[[ -f "$file" && "$name" == [a-z]* ]] && echo matched
+[[ ! $v == a* ]] || echo other
+```
+
+`[[ … ]]` is a compound command recognized on the **raw statement bytes**, like
+`((expr))`: its body is opaque to the statement splitters and to the tokenizer, so
+`&&`, `||`, `(`, `)`, `;`, `|` and `*` inside it are data of the expression, never
+separators — `[[ a == a && b == b ]] && echo both` is one conditional with its
+connective inside and one outside. Its grammar is bash's: `! EXPR`, `( EXPR )`,
+`EXPR && EXPR`, `EXPR || EXPR`, the `test` primaries — read from the **same**
+registry `[`/`test` uses, so a primary cannot exist on one surface only — and the
+pattern operators `==`, `!=` and `=`, which match with the `case` matcher:
+`[^…]`/`[!…]` negation, POSIX classes and ranges, and a **quoted** pattern byte is
+literal (`[[ ab == a["^"c] ]]` does not match). A word pattern has no FNM_PERIOD
+rule, so `[[ .b == [^x]b ]]` matches.
+
+Neither side is split or globs: `v="a b"; [[ $v == a* ]]` holds and `[[ f == * ]]`
+leaves `f` unexpanded. The pattern side is the `case` **pattern** word (PATTERN
+expansion, boundary cut, take-first), so `$@` in a pattern is the first
+positional. The status is `0` when the expression holds and `1` when it does not.
+
+`=~`, `-a`/`-o`, the rc of a malformed expression and the integer comparisons'
+operands are the deliberate divergences listed in
+[POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md) ("`[[ … ]]` is a bash extension").
+
 ### Functions and groups
 
 ```shell

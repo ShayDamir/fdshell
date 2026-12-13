@@ -1266,6 +1266,41 @@ three divergences, pinned as measured). Code owners:
 `safe/fdshell/src/run_dispatch/unset.rs` (the namespace rule); measurement owners: the
 LESSONS entry for task #290 and task **#510**.
 
+## `[[ … ]]` is a bash extension (task #457)
+
+POSIX has no `[[ … ]]`: the standard's conditional is the `test` special
+builtin and its `[` spelling, and everything `[[ ]]` adds — the opaque body,
+the pattern operators, `&&`/`||` inside the brackets — is a bash (and ksh)
+extension. fdshell implements it, so the rows below are the extension's own
+edges, measured on bash 5.3.20 (2026-12-13) and pinned in
+`safe/fdshell/src/tests/bracket.rs`:
+
+- **`=~` is unsupported.** The workspace is `#![no_std]` with no regex
+  dependency, so POSIX ERE plus `BASH_REMATCH` is its own project (task
+  **#756**); `[[ a =~ b ]]` reports ``[[ ]]: `=~` is not supported`` at rc 1
+  where bash matches and answers 0 or 1.
+- **A malformed expression is rc 1, not bash's rc 2.** bash reports a syntax
+  error at parse time and aborts; fdshell's expression is parsed when the
+  statement runs, and its report joins the shell-wide rc-1 family every other
+  parse error is in (`if`, `((expr))`, `let`). The abort matches; the status
+  does not.
+- **`-a` and `-o` are not connectives.** Inside `[[ ]]` bash refuses them
+  (`[[ a -a b ]]` is a syntax error, rc 2), and fdshell's grammar does too —
+  the two words reach the malformed-expression report — while `[[ -a file ]]`
+  is a *unary* test in bash (rc 0 for an existing file) and a malformed
+  expression here.
+- **The integer comparisons keep the `test` registry's operands.** `-eq`,
+  `-ne`, `-lt`, `-le`, `-gt` and `-ge` parse strictly decimal here and report
+  `test: operand is not an integer`; bash evaluates both sides **arithmetically**
+  inside `[[ ]]`, so `[[ 0x3 -eq 3 ]]` holds and `[[ x -eq y ]]` is true (0 -eq
+  0) at rc 0. The registry is `[`/`test`'s, where bash agrees with the strict
+  reading, so the leniency would have to live on this surface alone.
+- **A trailing pipeline, redirect or `&` is a parse error**, exactly as for
+  `((expr))`: `[[ a ]] | cat` and `[[ a ]] > f` report here where bash runs
+  them.
+- **`-fdsize±N` is a `test`-only extension.** It stays outside the shared
+  registry (a prefix family, not a row), so it is no primary of `[[ ]]`.
+
 ## Strict mode
 
 `shopt -s strict` is an opt-in FDSHELL extension: it bans absolute paths and

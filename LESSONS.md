@@ -1905,6 +1905,22 @@ on, so `<<` inside `((1<<2))` is no longer misread as a here-doc operator. A
 single bare `(` still opens no depth, so ordinary word/paren splitting
 (`echo (a) && echo b`) is unchanged.
 
+`[[ … ]]` (task #457) is the same keyword at a third granularity, and it
+**reuses the one counter instead of adding a field**: a bare `[[` raises
+`paren_depth` and a `]]` above zero lowers it (`scan/advance/bracket.rs`), so
+the body is opaque to the segment, cond and heredoc scans for free and
+`[[ ( a ) == a ]]`, `[[ $(f) == x ]]` balance through the nested arms. The
+opener and the closer are gated as **words**, not byte pairs — `[[a]]` is the
+command word bash cannot find either, and `[[ a]]` is bash's syntax error — so
+`detect` reads `[[` + whitespace and `whitespace` + `]]`. What the shared
+counter costs is the one shape it cannot tell apart: a `]]` written *inside*
+another open region lowers that region's depth (saturating, so no underflow).
+Its own grammar then owns `&&`/`||`/`!`/`( )` and reads its primaries from the
+`test` registry, while `==`/`!=`/`=` are intercepted before the lookup and
+matched with the `case` pattern surface — LESSONS: "Word patterns have no
+`FNM_PERIOD` rule" — so a pattern operand is `substitute::pattern::word`, not
+an argument word.
+
 ## The arithmetic `for` is a second raw-byte keyword: the token layer cannot see `(( … ))`, and its clause split is the byte scan's
 `for ((i=0;i<3;i++))` reaches `dispatch_keyword` as the words `for`, `((i=0`,
 `;`, `i<3`, `;`, `i++`, `)`, `)`, `;`, `do` — the tokenizer splits every `)`
