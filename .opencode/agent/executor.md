@@ -92,14 +92,26 @@ Orchestrator and stop.
    master --no-suite-baseline` (the nextest run above is the baseline; every
    changed mutated file must be mapped and clean); then `python3
    tools/complexity.py --check` (must pass with no non-test Rust file >90
-   LoC); then the hermetic check `nix flake check --build-all`. File length
-   is measured with `python3 tools/complexity.py` — the authoritative
-   measurement for all agents (never `wc -l`, awk, or raw `tokei`): if a
-   non-test file touched by this
-   change is >90 LoC (STYLE.md §2.2), split it before moving on. The 80–90 band
-   is the standing complexity Chore's work list (STYLE.md §2.3), not this
-   task's concern — do not split or report 80–90 files here. For
-   coverage-sensitive work run `nix build .#coverage` and check
+   LoC); then `python3 tools/lessons_check.py --check` when the change
+   touches `LESSONS.md` (must pass: no dangling citation, no unresolved
+   `*.rs` reference); then the hermetic check `nix flake check --build-all`.
+   File length is measured with `python3 tools/complexity.py` — the
+   authoritative measurement for all agents (never `wc -l`, awk, or raw
+   `tokei`): if a non-test file touched by this change is >90 LoC
+   (STYLE.md §2.2), split it before moving on. The 80–90 band is the
+   standing complexity Chore's work list (STYLE.md §2.3), not this task's
+   concern — do not split or report 80–90 files here.
+
+   LESSONS.md health is measured with `python3 tools/lessons_check.py` —
+   report mode is the authoritative measurement for all agents; when the
+   change touches `LESSONS.md` its two exit-1 categories (a dangling
+   `LESSONS: "<heading prefix>"` citation, an unresolved `*.rs` reference)
+   are blocking, like complexity violations. The report-only sections
+   (informal citations, missing `path.rs::ident`, sections over budget) are
+   the standing lessons-trimming chore's work list, not this task's concern
+   (same convention as the 80–90 band).
+
+   For coverage-sensitive work run `nix build .#coverage` and check
    `result/coverage-report.txt`. Fix what your own checks surface; make sure
    the change is clean, tested, matches the plan, and passes the complexity
    check.
