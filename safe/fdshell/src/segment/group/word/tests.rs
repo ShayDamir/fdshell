@@ -48,7 +48,7 @@ fn opens_at_is_the_byte_form_of_the_opener() {
     // form above — the asymmetry is documented on the two predicates). The
     // argument-position caller gate keeps `echo {` a word in the scan
     // (`prefix::group_at_run` answers `None` there; pinned end-to-end by
-    // `tests/group.rs::brace_in_argument_or_pipeline_position_is_a_word`).
+    // `tests/group.rs::a_brace_in_an_argument_position_is_a_word`).
     assert!(opens_at(b"echo {", 5));
     assert!(opens_at(b"{", 0));
     assert!(opens_at(b"echo a && {", 10));

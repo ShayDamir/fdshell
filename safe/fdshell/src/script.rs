@@ -23,7 +23,7 @@ pub(crate) fn run_script(
     // Task #487's arm, riding **first** in the preflight chain because bash names
     // the leftmost token: on `; x ;& y` the line-opener `;` reports even though
     // the `;&` also marks `AsyncInvalid` (the order is pinned by
-    // `tests/semi_semi.rs::the_line_leading_separator_family_reports`; the order
+    // `tests/semi_semi.rs::the_measured_families_stay_measured`; the order
     // among the three arms below is the old decision, pinned elsewhere). The
     // scan marked the line because the splitter erases the empty run in front of
     // the separator — the message is the #406 family's, naming the token (STYLE

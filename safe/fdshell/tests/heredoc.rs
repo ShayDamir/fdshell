@@ -3487,9 +3487,11 @@ fn numbered_heredoc_shape_inside_a_quoted_word_is_word_data() {
 
 /// The `N<<word` rule reads raw bytes, so a prefix that is quoted, escaped or
 /// glued to a longer word is word data: the token reaches the child as one
-/// argument and there is no here-doc. bash agrees (its io-number must be an
-/// unquoted word of digits); only the exit status of the follow-on commands
-/// differs (fdshell reports 1, bash 127 — pinned in tests/external.rs).
+/// argument and there is no here-doc. bash agrees the io-number must be an
+/// unquoted word of digits, and the rc is the shell-wide 1 these rows assert —
+/// bash's own rc depends on how *it* parses the glued word: the two quoted
+/// glue rows keep it one word, so their follow-on lines run as commands and
+/// report `command not found` at 127, while the rest answer `cat`'s own 1.
 /// The `cat 3<<<str` row that used to sit in this list is gone: task #312 made
 /// it a here-string on fd 3, and the here-string family pins that shape (and
 /// its own word-data rows) in `tests/herestring.rs`.
