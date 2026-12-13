@@ -70,13 +70,14 @@ seeds the next occurrence.
          Then run `python3 tools/lessons_check.py --check` on the rebased
          tree (the LESSONS.md health gate — whole-tree and cheap like the
          complexity check; `nix flake check` already enforces it, so a
-         failure implicates this branch). If it fails, LESSONS.md carries a
-         dangling `LESSONS: "…"` citation or an unresolved `*.rs` reference
+         failure implicates this branch). If it fails, the tree carries a
+         dangling `LESSONS: "…"` citation, an unresolved `*.rs` reference or a
+         dangling `path.rs::ident` reference inside a `*.rs` comment,
          and the task is not Done: go to the **back to `In progress`** branch
          below with a verdict naming the offending reference(s). The
-         report-only sections (informal citations, missing `path.rs::ident`,
-         sections over budget) are the trimming chore's work list and never a
-         verdict reason.
+         report-only sections (informal citations, missing `path.rs::ident`
+         in LESSONS.md prose, sections over budget) are the trimming chore's
+         work list and never a verdict reason.
 
          The changed-file mutation gate is the Reviewer's evidence; do not
          re-run `cargo mutants` here. A review that does not show a clean

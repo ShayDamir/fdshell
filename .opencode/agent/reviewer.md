@@ -55,8 +55,9 @@ access to inspect the change; you never edit inside the repository.
    `fork()`-based tests); then `python3 tools/mutants_gate.py --run --changed
    master --no-suite-baseline` (the full nextest run above is the baseline;
    every changed mutated file must be mapped and clean); then `python3
-   tools/lessons_check.py --check` when the diff touches `LESSONS.md` (a
-   dangling citation or unresolved `*.rs` reference is a finding on this
+   tools/lessons_check.py --check` when the diff touches `LESSONS.md` or any
+   `*.rs` (a dangling citation, an unresolved `*.rs` reference or a dangling
+   `path.rs::ident` reference in a comment is a finding on this
    task); then `nix flake check --build-all`. For coverage-sensitive work,
    `nix build .#coverage` and check `result/coverage-report.txt`.
 
@@ -163,14 +164,15 @@ access to inspect the change; you never edit inside the repository.
    - Read [`LESSONS.md`](../../LESSONS.md). Flag deviations from documented
      lessons as regression risks.
    - Run `python3 tools/lessons_check.py` (report mode is the authoritative
-     measurement for all agents); when the diff touches `LESSONS.md`,
-     `--check` must pass. Its two exit-1 categories — a dangling
-     `LESSONS: "<heading prefix>"` citation, an unresolved `*.rs` reference —
+     measurement for all agents); when the diff touches `LESSONS.md` or any
+     `*.rs`, `--check` must pass. Its three exit-1 categories — a dangling
+     `LESSONS: "<heading prefix>"` citation, an unresolved `*.rs` reference,
+     a dangling `path.rs::ident` reference inside a `*.rs` comment —
      are findings on the task that introduced them (flag per step 6 with
      severity and fix). The report-only sections (informal citations, missing
-     `path.rs::ident`, sections over budget) are the standing
-     lessons-trimming chore's work list, **not** findings on this task — the
-     same convention as the 80–90 band (§5a / STYLE.md §2.3).
+     `path.rs::ident` in LESSONS.md prose, sections over budget) are the
+     standing lessons-trimming chore's work list, **not** findings on this
+     task — the same convention as the 80–90 band (§5a / STYLE.md §2.3).
 
     ### 5l. Coverage and mutation gate
     - New code: 100% line, 90% region coverage. Suggest tests to fill gaps

@@ -24,8 +24,9 @@
   the active machine-readable registry is `tools/mutants_allowlist.toml`.
   Condense entries, never drop site + mutation + reason + pin.
 - `python3 tools/lessons_check.py` reports the sections over the byte budget
-  and the citation/reference health; `--check` gates dangling citations and
-  unresolved `*.rs` paths, and `nix flake check` enforces both.
+  and the citation/reference health; `--check` gates dangling citations,
+  unresolved `*.rs` paths and dangling `<file>.rs::ident` references inside
+  `*.rs` comments (task #483), and `nix flake check` enforces all three.
 - Trimming is the standing chore. Deleted text is recovered with
   `git log --follow -p LESSONS.md`; there is no archive file on purpose (an
   archive is read by nobody and re-creates the bloat).
@@ -10556,8 +10557,9 @@ position, pinned as measured, with the with-operand rows in
 
 **Renaming a pin is a LESSONS.md edit.**
 `python3 tools/lessons_check.py --check` gates a dangling heading citation and
-an unresolved `<file>.rs` **path**; the `::ident` rows (`Ident
-references … absent from the resolved file`) are **report-only** — see
+an unresolved `<file>.rs` **path**; the `::ident` rows are **report-only in
+this file** and check-fatal in `*.rs` comments (task **#483** extended the scan
+to the source tree) — see
 LESSONS: "The doc pointer is a dependency the health tool cannot gate".
 Deleting a helper (`is_token_byte`, `token_before`, `seen_token` — all folded
 into `opens_word` by this task) breaks the citations of records that
@@ -11561,13 +11563,15 @@ first paragraph's.
 
 ## The doc pointer is a dependency the health tool cannot gate
 
-`python3 tools/lessons_check.py --check` exits 1 on exactly two things: a
-cited heading that matches no heading, and a `*.rs` **path** that resolves to
-no file in the tree. A `<file>.rs::ident` reference whose ident is gone is
-**report-only**. So `--check` stayed green through all of #549 and #550 while
-seven prose pointers in this file named functions that no longer lived in the
-files they named; only the two that also named a *test* surfaced as report
-rows, because a test name is unique enough to be noticed missing.
+`python3 tools/lessons_check.py --check` exits 1 on a cited heading that
+matches no heading, on a `*.rs` **path** that resolves to no file in the tree,
+and — since task **#483** — on a `<file>.rs::ident` reference inside a `*.rs`
+comment whose ident is gone (a source comment is exact-or-wrong). In this
+file's own prose the ident rows stay **report-only**. So `--check` stayed green
+through all of #549 and #550 while seven prose pointers in this file named
+functions that no longer lived in the files they named; only the two that also
+named a *test* surfaced as report rows, because a test name is unique enough to
+be noticed missing.
 
 Rule: a move/rename task lists the doc pointers it strands, or schedules the
 reconciliation as a sibling task — epic #547 did exactly that, and this

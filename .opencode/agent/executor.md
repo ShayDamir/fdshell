@@ -93,8 +93,9 @@ Orchestrator and stop.
    changed mutated file must be mapped and clean); then `python3
    tools/complexity.py --check` (must pass with no non-test Rust file >90
    LoC); then `python3 tools/lessons_check.py --check` when the change
-   touches `LESSONS.md` (must pass: no dangling citation, no unresolved
-   `*.rs` reference); then the hermetic check `nix flake check --build-all`.
+   touches `LESSONS.md` or any `*.rs` (must pass: no dangling citation, no
+   unresolved `*.rs` reference, no dangling `path.rs::ident` reference in a
+   comment); then the hermetic check `nix flake check --build-all`.
    File length is measured with `python3 tools/complexity.py` — the
    authoritative measurement for all agents (never `wc -l`, awk, or raw
    `tokei`): if a non-test file touched by this change is >90 LoC
@@ -104,12 +105,13 @@ Orchestrator and stop.
 
    LESSONS.md health is measured with `python3 tools/lessons_check.py` —
    report mode is the authoritative measurement for all agents; when the
-   change touches `LESSONS.md` its two exit-1 categories (a dangling
-   `LESSONS: "<heading prefix>"` citation, an unresolved `*.rs` reference)
+   change touches `LESSONS.md` or any `*.rs` its three exit-1 categories (a
+   dangling `LESSONS: "<heading prefix>"` citation, an unresolved `*.rs`
+   reference, a dangling `path.rs::ident` reference inside a `*.rs` comment)
    are blocking, like complexity violations. The report-only sections
-   (informal citations, missing `path.rs::ident`, sections over budget) are
-   the standing lessons-trimming chore's work list, not this task's concern
-   (same convention as the 80–90 band).
+   (informal citations, missing `path.rs::ident` in LESSONS.md prose,
+   sections over budget) are the standing lessons-trimming chore's work list,
+   not this task's concern (same convention as the 80–90 band).
 
    For coverage-sensitive work run `nix build .#coverage` and check
    `result/coverage-report.txt`. Fix what your own checks surface; make sure
