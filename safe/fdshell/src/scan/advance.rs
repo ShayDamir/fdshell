@@ -3,6 +3,7 @@
 use super::ScanState;
 use crate::bytes::SQUOTE;
 
+mod bracket;
 mod single;
 mod subst;
 
@@ -10,11 +11,13 @@ impl ScanState {
     /// Fold the character at `i` into the state and return the next position
     /// to scan.
     ///
-    /// Toggles quotes and backticks and tracks `$( )` / `(( ))` depth. A `$(`
-    /// pair and a top-level `((` pair are consumed together, advancing two
-    /// positions. So is an escape pair `\X`: the backslash shields the next
-    /// byte from every byte-level rule, so it never toggles a quote, ends a
-    /// word, or closes a paren.
+    /// Toggles quotes and backticks and tracks `$( )` / `(( ))` / `[[ ]]`
+    /// depth. A `$(` pair and a top-level `((` pair are consumed together,
+    /// advancing two positions, and so is the `[[` opener of the conditional
+    /// command (task #457), whose `]]` lowers the depth the same way. So is an
+    /// escape pair `\X`: the backslash shields the next byte from every
+    /// byte-level rule, so it never toggles a quote, ends a word, or closes a
+    /// paren.
     ///
     /// Inside double quotes a nested `$( … )`, `${ … }` or `` ` … ` `` region
     /// is consumed whole (task #130): the region is one unit, so its inner
@@ -63,6 +66,11 @@ impl ScanState {
             self.paren_depth = self.paren_depth.saturating_add(1);
             self.word_active = true;
             i + 2
+        } else if let Some(next) = bracket::region(self, line, i, bare) {
+            // `[[ … ]]`: the region arms of [`bracket`], ahead of the `(` arms —
+            // a `[[` is not a `(`, and its `]]` must be seen before the paren
+            // arms would read the bytes as one.
+            next
         } else if bare && b == b'(' && self.paren_depth == 0 && line.get(i + 1) == Some(&b'(') {
             // `((…))` arithmetic command: consumed together, like `$(`.
             self.paren_depth = 1;
