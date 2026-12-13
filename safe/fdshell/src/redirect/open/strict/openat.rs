@@ -36,7 +36,7 @@ pub(super) fn open_how(def: &RedirectDef) -> OpenHow {
 /// forced by `sys`). Non-strict opens from the process CWD
 /// (redirect/open/cwd.rs). Under the resolve flag an `ELOOP` can only mean "a
 /// symlink was in the path", so it is the strict violation and gets its own
-/// variant; every other errno keeps the blanket `Open` context.
+/// variant; every other errno keeps the named `OpenTarget` context.
 pub(super) fn open(
     name: &ExportedCStr,
     path: &ShortCStr,
@@ -48,7 +48,9 @@ pub(super) fn open(
         Err(e) if e.errno() == sys::errno::ELOOP => {
             Err(OpenRedirectError::StrictSymlinkTarget { name: path.clone() }.into())
         }
-        Err(e) => Err(Report::new(e).change_context(OpenRedirectError::Open)),
+        Err(e) => {
+            Err(Report::new(e).change_context(OpenRedirectError::OpenTarget { name: path.clone() }))
+        }
     }
 }
 

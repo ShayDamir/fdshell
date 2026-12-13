@@ -1307,7 +1307,8 @@ fn set_c_on_a_character_device_target_opens_it() {
 
 /// A **directory** target: no refusal — the kernel answers its own errno
 /// (bash 5.3.9 measured 2026-11-10: rc 1, `Is a directory`; fdshell rc 1, its
-/// chain carries `Is a directory` under `failed to open redirection path`).
+/// chain carries `Is a directory` under a frame that names the directory,
+/// task #462).
 #[test]
 fn set_c_on_a_directory_target_reports_the_errno() {
     let (_path, sp) = temp_path("noclobber_dir");
@@ -1315,6 +1316,7 @@ fn set_c_on_a_directory_target_reports_the_errno() {
     let (_out, err, code) = run(&format!("set -o noclobber; echo e > {dir}"));
     assert_eq!(code, 1, "stderr={err:?}");
     assert!(err.contains("Is a directory"), "stderr={err:?}");
+    assert!(err.contains(dir), "the frame names the directory: {err:?}");
 }
 
 /// A symlink to a **regular** file is judged **through** the link (bash's
@@ -2967,6 +2969,10 @@ fn tilde_in_a_target_expands_with_its_own_rules() {
 /// (`Permission denied`) is environment-dependent — the sandbox runs as root
 /// and writes a `000` file (`openat2_path.rs::can_read`) — so it is pinned by
 /// the sys table pin `display_renders_standard_descriptions`, not here.
+///
+/// Every row also names its target, as bash does (task #462): the frame is
+/// `failed to open redirection path '<target>'`, so the same substring test
+/// covers the word bash prints before the colon.
 #[test]
 fn open_failures_render_their_standard_descriptions() {
     let (file, scratch) = temp_path("errno_leaf");
@@ -2993,6 +2999,10 @@ fn open_failures_render_their_standard_descriptions() {
             "{target}: bash says '{want}'; stderr={err:?}"
         );
         assert!(err.contains(want), "bash says '{want}'; stderr={err:?}");
+        assert!(
+            err.contains(target.as_str()),
+            "bash names the target; stderr={err:?}"
+        );
     }
     // Nothing was created: only the seeded file and the seeded symlink are left.
     let mut left: Vec<String> = std::fs::read_dir(&dir)
@@ -4021,7 +4031,8 @@ fn quoted_combined_target_takes_stdout_and_stderr() {
 }
 
 /// `cat <"%v"` opens the file: a seeded `%v` prints its body (bash rc 0), a
-/// missing one is rc 1 (bash: `No such file or directory`).
+/// missing one is rc 1 and **named** (bash: `%v: No such file or directory`;
+/// fdshell's chain carries `failed to open redirection path '%v'`, task #462).
 #[test]
 fn quoted_read_target_opens_the_plain_file() {
     let dir = scratch("redirect-att_pct_read");
@@ -4035,7 +4046,7 @@ fn quoted_read_target_opens_the_plain_file() {
     let (out, err, code, files) = run_ls(dir, "cat <\"%v\"");
     assert_eq!((out.as_str(), code), ("", 1), "stderr={err:?}");
     assert!(
-        err.contains("failed to open redirection path"),
+        err.contains("failed to open redirection path '%v'"),
         "bash names the file (`%v: No such file or directory`); stderr={err:?}"
     );
     assert!(created(&files).is_empty(), "{files:?}");

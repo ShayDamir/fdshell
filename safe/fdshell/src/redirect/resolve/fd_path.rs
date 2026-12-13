@@ -25,7 +25,9 @@ use error_stack::{Report, ResultExt};
 /// number the table resolves for `n` — a preceding def's own fd, else `n`
 /// itself — opened under `prefix` with the def's flags. A preceding `N>&-`
 /// leaves no fd and the kernel has no entry for a closed one, so the def fails
-/// on the open, as bash's does.
+/// on the open, as bash's does. The open failure **names** the magic word
+/// (bash 5.3.20: `2> /dev/fd/7: No such file or directory`); the number lookup
+/// and the clone above the floor keep the unnamed `Open` — neither has a path.
 pub(super) fn resolve(
     def: &RedirectDef,
     prefix: &str,
@@ -37,7 +39,7 @@ pub(super) fn resolve(
     let raw = table::number(n, built, seed).ok_or_else(|| Report::new(OpenRedirectError::Open))?;
     let word = sys::format!("{prefix}{raw}").change_context(OpenRedirectError::Open)?;
     let src = sys::openat2::open(word.export(), def.direction.open_flags())
-        .change_context(OpenRedirectError::Open)?;
+        .change_context(OpenRedirectError::OpenTarget { name: word.clone() })?;
     let local = src
         .try_clone_above(min_fd)
         .change_context(OpenRedirectError::Open)?;

@@ -23,8 +23,9 @@ pub(super) fn gate(path: &ShortCStr) -> Decision {
 /// expand, fold, glob) from the process CWD, dispatching on the decision:
 /// bash's stat gate's arms when the caller ran `gate`, the plain arm with the
 /// direction's flags when it runs no gate (`Decision::Plain` is that route
-/// too). The refusal names the **expanded** target, as bash does
-/// (`set -C; n=f; echo hi > $n` → `f: cannot overwrite existing file`).
+/// too). The refusal **and** the open failure name the **expanded** target, as
+/// bash does (`set -C; n=f; echo hi > $n` → `f: cannot overwrite existing
+/// file`; `echo hi > missing` → `missing: No such file or directory`).
 pub(super) fn open(
     def: &RedirectDef,
     path: &ShortCStr,
@@ -34,7 +35,7 @@ pub(super) fn open(
     match decision {
         Decision::Refuse => Err(OpenRedirectError::Noclobber { name: path.clone() }.into()),
         Decision::Plain => sys::openat2::open(&name, def.direction.open_flags())
-            .change_context(OpenRedirectError::Open),
+            .change_context(OpenRedirectError::OpenTarget { name: path.clone() }),
         // Open a fresh file exclusively: `EEXIST` means the target exists.
         Decision::Exclusive => {
             match sys::openat2::open(&name, RedirectDirection::noclobber_flags()) {
@@ -42,7 +43,9 @@ pub(super) fn open(
                 Err(e) if e.errno() == sys::errno::EEXIST => {
                     Err(OpenRedirectError::Noclobber { name: path.clone() }.into())
                 }
-                Err(e) => Err(Report::new(OpenRedirectError::Open).attach(e)),
+                Err(e) => {
+                    Err(Report::new(OpenRedirectError::OpenTarget { name: path.clone() }).attach(e))
+                }
             }
         }
     }

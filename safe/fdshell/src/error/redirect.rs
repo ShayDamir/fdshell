@@ -5,6 +5,8 @@
 pub(crate) enum OpenRedirectError {
     /// failed to open redirection path
     Open,
+    /// failed to open redirection path '{name}'
+    OpenTarget { name: sys::ShortCStr },
     /// fd variable '{var}' is not set
     VarNotFound { var: sys::ShortCStr },
     /// file descriptor number is out of range

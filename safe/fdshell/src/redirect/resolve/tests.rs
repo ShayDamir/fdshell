@@ -815,6 +815,35 @@ fn dev_fd_target_after_a_close_def_fails_the_open() {
     assert!(matches!(report.current_context(), OpenRedirectError::Open));
 }
 
+/// The **named** open of the magic arm (task #462): a `/dev/fd/<n>` def whose
+/// `<n>` the process has just closed, with **no** preceding def — the table
+/// answers `Some(n)`, the word is built, and the kernel has no entry for the
+/// closed descriptor, so the open fails `ENOENT` under a frame that names it
+/// (bash 5.3.20: `2> /dev/fd/7: No such file or directory`). The `Close`-entry
+/// twin above stays the unnamed `Open`: there the word is never built.
+#[test]
+fn a_magic_open_failure_names_its_word() {
+    let c = cell();
+    let (path, _scratch) = temp_path("magic_named");
+    let fd = open_file(&path);
+    let n = fd.as_raw();
+    drop(fd);
+    let word = format!("/dev/fd/{n}");
+    let opened = vec![OpenedTarget::file(None, Some(("/dev/fd/", n)))];
+    let redirects = vec![RedirectDef::write_path(2, cstr(&word))];
+    let report = resolve_redirects(&redirects, &opened, &[], &c)
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            report.current_context(),
+            OpenRedirectError::OpenTarget { name } if name.eq_bytes(word.as_bytes())
+        ),
+        "the magic open names its word: {:?}",
+        report.current_context()
+    );
+}
+
 /// The task's shape at the unit level (R2, task #482): a path def, then a
 /// magic def naming the fd that def leaves. The pass hands the ordinary word's
 /// entry **with** its pre-open and the magic word's entry **without** an fd —

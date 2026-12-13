@@ -312,7 +312,8 @@ fn noclobber_rejects_existing_target() {
 /// The process-CWD twin of `strict_noclobber_propagates_non_eexist_open_failure`:
 /// an exclusive create that fails with an errno **other than** `EEXIST` (here
 /// `ENOENT`: `sub/` is absent from the scratch dir) propagates the open failure,
-/// so the guard on `EEXIST` stays exact (task #479's gate run).
+/// so the guard on `EEXIST` stays exact (task #479's gate run). The frame names
+/// the target (task #462; bash: `nodir/ghost: No such file or directory`).
 #[test]
 fn noclobber_propagates_non_eexist_open_failure() {
     let (dir, _scratch) = scratch();
@@ -325,7 +326,13 @@ fn noclobber_propagates_non_eexist_open_failure() {
     let report = open_redirect_files(&[write_def(&abs)], &cell)
         .err()
         .unwrap();
-    assert!(matches!(report.current_context(), OpenRedirectError::Open));
+    let OpenRedirectError::OpenTarget { name } = report.current_context() else {
+        panic!(
+            "expected a named open failure, got {:?}",
+            report.current_context()
+        );
+    };
+    assert_eq!(name.as_bytes().unwrap(), abs.as_bytes());
 }
 
 /// `noclobber` under strict creates a *fresh* target through the base fd: the
@@ -342,7 +349,8 @@ fn strict_noclobber_creates_fresh_target() {
 /// A strict noclobber open that fails with an errno other than `EEXIST` (here
 /// `ENOENT`: the parent dir `sub/` is absent under the pinned base) propagates
 /// the open failure with its own errno — `Noclobber` is only the `EEXIST`
-/// refusal, so the guard on that errno must stay exact.
+/// refusal, so the guard on that errno must stay exact. The frame names the
+/// resolved target word, as the strict base's relative form (task #462).
 #[test]
 fn strict_noclobber_propagates_non_eexist_open_failure() {
     let (dir, _scratch) = scratch();
@@ -352,7 +360,13 @@ fn strict_noclobber_propagates_non_eexist_open_failure() {
     )
     .err()
     .unwrap();
-    assert!(matches!(report.current_context(), OpenRedirectError::Open));
+    let OpenRedirectError::OpenTarget { name } = report.current_context() else {
+        panic!(
+            "expected a named open failure, got {:?}",
+            report.current_context()
+        );
+    };
+    assert_eq!(name.as_bytes().unwrap(), b"sub/ghost");
 }
 
 /// The target word as the parser builds it: the word, its own mask, its
@@ -634,10 +648,16 @@ fn opens_run_in_source_order_and_stop_at_the_first_failure() {
         write_def_to(1, &format!("{dir}/a1")),
     ];
     let report = open_redirect_files(&defs, &cell).err().unwrap();
-    assert!(
-        matches!(report.current_context(), OpenRedirectError::Open),
-        "the fd-2 open of a missing directory fails: {:?}",
-        report.current_context()
+    let OpenRedirectError::OpenTarget { name } = report.current_context() else {
+        panic!(
+            "expected a named open failure, got {:?}",
+            report.current_context()
+        );
+    };
+    assert_eq!(
+        name.as_bytes().unwrap(),
+        format!("{dir}/nope/dir/e").as_bytes(),
+        "the fd-2 open of a missing directory names its target"
     );
     assert_eq!(
         std::fs::read_to_string(format!("{dir}/a1")).unwrap(),
@@ -897,7 +917,8 @@ fn strict_noclobber_rejects_a_symlink_to_the_pipe() {
 }
 
 /// A **directory** is not refused either: the plain arm opens it and the
-/// kernel's own errno answers (bash: `Is a directory`, rc 1).
+/// kernel's own errno answers (bash: `Is a directory`, rc 1), under a frame
+/// that names the target (task #462).
 #[test]
 fn noclobber_reports_the_errno_on_a_directory() {
     let (dir, _scratch) = scratch();
@@ -906,7 +927,14 @@ fn noclobber_reports_the_errno_on_a_directory() {
     let report = open_redirect_files(&[write_def(&abs)], &noclobber_cell())
         .err()
         .unwrap();
-    assert!(matches!(report.current_context(), OpenRedirectError::Open));
+    assert!(
+        matches!(
+            report.current_context(),
+            OpenRedirectError::OpenTarget { name } if name.eq_bytes(abs.as_bytes())
+        ),
+        "the plain open of a directory names it: {:?}",
+        report.current_context()
+    );
 }
 
 /// The non-strict directory row's strict twin: the stat gate's plain arm
