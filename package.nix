@@ -51,7 +51,8 @@
         python3 tools/complexity.py --check
       ''
       + lib.optionalString doLessons ''
-        # LESSONS.md health gate: citations and `*.rs` references must resolve
+        # Health gate: LESSONS.md citations, `*.rs` references and
+        # `path.rs::ident` references in `*.rs` comments must resolve
         python3 tools/lessons_check.py --check
       '';
   };

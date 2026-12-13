@@ -3,18 +3,22 @@
 
 LESSONS.md is binding reading for every agent (AGENTS.md line 3), and its
 accepted-equivalent-mutant entries carry the proofs behind the gate's
-allowlist, yet nothing checked its health. This tool reports, and with `--check` fails
-(exit code 1) on:
+allowlist, yet nothing checked its health. `*.rs` comments cite the same
+references, so the ident scan covers the source tree as well. This tool reports,
+and with `--check` fails (exit code 1) on:
 
   * a `LESSONS: "<heading prefix>"` cross-reference that matches no heading as
     a case-insensitive, whitespace-normalised prefix;
   * a `*.rs` path reference that resolves to no file in the tree (suffix match,
-    so `scan/heredoc/ops.rs` resolves under `safe/fdshell/src/...`).
+    so `scan/heredoc/ops.rs` resolves under `safe/fdshell/src/...`);
+  * a `path.rs::ident` reference in a `*.rs` file whose last segment is absent
+    from the resolved file — a source comment is exact-or-wrong.
 
 Reported, never failing:
 
   * `LESSONS:` citations not in the canonical quoted form (informal prose);
-  * `path.rs::ident` references whose last segment is absent from the file;
+  * `path.rs::ident` references in LESSONS.md prose whose last segment is
+    absent — a historical record, and a family citation is fair prose;
   * `## ` sections above SECTION_BUDGET_BYTES, so growth stays visible.
 
 Exit codes: 0 = clean, 1 = violations with `--check`, 2 = usage/environment
@@ -176,9 +180,15 @@ def path_references(text: str, index: dict[str, list[str]]) -> list[tuple[int, s
     return out
 
 
-def ident_references(text: str, root: Path, index: dict[str, list[str]]) -> list[tuple[int, str]]:
-    """`path.rs::ident` references whose last segment is absent from the file."""
-    cache: dict[str, str] = {}
+def ident_references(
+    text: str, root: Path, index: dict[str, list[str]], cache: dict[str, str] | None = None
+) -> list[tuple[int, str]]:
+    """`path.rs::ident` references whose last segment is absent from the file.
+
+    `cache` is shared by a caller that scans many files, so each target is read
+    once instead of per citing file.
+    """
+    cache = {} if cache is None else cache
     out: list[tuple[int, str]] = []
     seen: set[str] = set()
     for match in IDENT_RE.finditer(text):
@@ -195,10 +205,21 @@ def ident_references(text: str, root: Path, index: dict[str, list[str]]) -> list
             cache.setdefault(cand, (root / cand).read_text(encoding="utf-8", errors="replace"))
             for cand in candidates
         )
-        # a trailing `_` in LESSONS prose is a test-name prefix, not a full name
+        # a trailing `_` names a test family, not one full test name
         tail_word = "" if ident.endswith("_") else r"\b"
         if not re.search(rf"\b{re.escape(ident)}{tail_word}", blob):
             out.append((line_of(text, match.start()), key))
+    return out
+
+
+def code_ident_references(root: Path, index: dict[str, list[str]]) -> list[tuple[str, int, str]]:
+    """The ident scan over every `*.rs` in the tree, as (rel path, line, ref)."""
+    out: list[tuple[str, int, str]] = []
+    cache: dict[str, str] = {}
+    paths = sorted(rel for rels in index.values() for rel in rels)
+    for rel in paths:
+        text = (root / rel).read_text(encoding="utf-8", errors="replace")
+        out += [(rel, line, ref) for line, ref in ident_references(text, root, index, cache)]
     return out
 
 
@@ -221,7 +242,7 @@ def sections(text: str) -> list[tuple[int, str]]:
 
 def print_report(
     lessons: Path, titles: list[str], quoted: list[Citation], informal: list[Citation],
-    dangling, unresolved_paths, missing_idents, all_sections, budget: int
+    dangling, unresolved_paths, missing_idents, code_idents, all_sections, budget: int
 ) -> None:
     """Print the developer-facing report; `--check` adds one stderr summary."""
     print(f"LESSONS.md health on {lessons}")
@@ -237,13 +258,18 @@ def print_report(
         print(f"  line {line}: {ref}")
     print(f"({len(unresolved_paths)} reference(s))")
     print()
+    print("Dangling `path.rs::ident` references in `*.rs` code (fail under --check):")
+    for rel, line, ref in code_idents:
+        print(f"  {rel}:{line}: {ref}")
+    print(f"({len(code_idents)} reference(s))")
+    print()
     print("REPORT ONLY ---------------------------------------------------------")
     print("Informal citations (canonical form is LESSONS: \"<heading prefix>\"):")
     for cite in informal:
         print(f"  line {cite.line}: LESSONS: {cite.text}")
     print(f"({len(informal)} citation(s))")
     print()
-    print("Ident references `path.rs::ident` absent from the resolved file:")
+    print("Ident references in LESSONS.md prose absent from the resolved file:")
     for line, ref in missing_idents:
         print(f"  line {line}: {ref}")
     print(f"({len(missing_idents)} reference(s))")
@@ -258,7 +284,7 @@ def print_report(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Check LESSONS.md cross-references, code references and section sizes."
+        description="Check LESSONS.md and code-comment references, and section sizes."
     )
     parser.add_argument(
         "root",
@@ -274,7 +300,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="exit 1 on dangling cross-references or unresolved `*.rs` references",
+        help="exit 1 on dangling cross-references, unresolved `*.rs` references "
+             "or dangling `path.rs::ident` references in code",
     )
     parser.add_argument(
         "--budget",
@@ -304,13 +331,15 @@ def main(argv: list[str] | None = None) -> int:
     dangling = [(c.line, c.text) for c in quoted if not c.ok]
     unresolved_paths = path_references(text, index)
     missing_idents = ident_references(text, root, index)
+    code_idents = code_ident_references(root, index)
     print_report(lessons, titles, quoted, informal, dangling, unresolved_paths,
-                 missing_idents, sections(text), args.budget)
+                 missing_idents, code_idents, sections(text), args.budget)
 
-    if args.check and (dangling or unresolved_paths):
+    if args.check and (dangling or unresolved_paths or code_idents):
         print(
             f"error: {len(dangling)} dangling cross-reference(s), "
-            f"{len(unresolved_paths)} unresolved `*.rs` reference(s)",
+            f"{len(unresolved_paths)} unresolved `*.rs` reference(s), "
+            f"{len(code_idents)} dangling `path.rs::ident` reference(s) in code",
             file=sys.stderr,
         )
         return 1
