@@ -41,21 +41,46 @@ slow-timeout = { period = "10s", terminate-after = 4 }
 # profile, 32 cores), whose un-truncated tail runs to 17.29 s (median ~9.0 s, a
 # quarter of observations over 10 s), and the 40 s kill saw 0 timeouts in 320 such
 # runs — 2.3x over its own observed max, ~1e-8 per observation on that tail.
-# Verified the filter fires: period `1ms` kills exactly these three rows.
+# The three rows pinning the same cap from the other side (a nest restored after a
+# failure, the depth report, the word-0 message) join the same kill for the same
+# reason — the same pinned boundary, the same real parse CPU — and land in the same
+# band: quiet 0.76-1.32 s (3 runs each), 4.47-6.10 s under 40 CPU spinners
+# (loadavg 35-39, 3 runs each), so one filter carries all six.
+# Verified the filter fires: period `1ms` kills exactly these six rows.
 [[profile.default.overrides]]
-filter = 'test(case_body_counts_toward_limit) | test(while_body_counts_toward_limit) | test(for_body_counts_toward_limit)'
+filter = 'test(case_body_counts_toward_limit) | test(while_body_counts_toward_limit) | test(for_body_counts_toward_limit) | test(nesting_restored_after_failure) | test(deep_nesting_reports_the_depth_cap) | test(word0_nesting_cap_reports_the_message)'
 slow-timeout = { period = "10s", terminate-after = 4 }
 
 # The bg jobspec matrix resumes a stopped job seven times and each row is a real
 # sleep-and-signal round trip, so its wall time is the sum of the sleeps and the
 # job-control waits; coverage instrumentation (`cargo llvm-cov nextest`) slows the
 # shell's job-control path and the row crosses the 10 s period. Quiet
-# 5.665-5.667 s (3 runs); the coverage build timed it out at 10.006 s in 2 of 3
-# runs while the plain suite passes it every run. Keep the 10 s "slow" period —
-# the suite bounds itself by it — and widen only the kill (10 s -> 40 s), for this
-# one test: 40 s leaves ~3.6x over the observed coverage max.
+# 6.28-6.82 s (3 runs, after each row's stop-wait — the wait costs ~30 ms per
+# script and the stopped jobs sleep long enough that it cannot outlive them);
+# the coverage build timed it out at 10.006 s in 2 of 3 runs while the plain suite
+# passes it every run, and 40 CPU spinners (loadavg 35-39) pass it in 8.1 s. Keep
+# the 10 s "slow" period — the suite bounds itself by it — and widen only the kill
+# (10 s -> 40 s), for this one test: 40 s leaves ~6x over the observed coverage max.
 [[profile.default.overrides]]
 filter = 'test(every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line)'
+slow-timeout = { period = "10s", terminate-after = 4 }
+
+# The pty rows that decide on the `ignoreeof` hint spend the shared 5 s settle per
+# leg, and this row spends it ten times (three buffering shapes, four EOF reports,
+# the arithmetic-`for` group, two argument-position guards), so one leg's hint
+# landing after the settle is the whole row's failure — measured 7.238 s (5 s of
+# exhausted budget plus ~2.2 s for the other spawns). The row therefore runs on its
+# own per-leg budget (`BRACE_BUDGET`, 10 s: a budget wider than the shared one is
+# only sound per row, since raising `SETTLE` would turn every other `Event::Seen`
+# row's clean assertion failure into a 10 s kill), and the kill moves with it
+# (10 s -> 40 s): quiet 2.12 s, 4.58-10.05 s under 40 CPU spinners (loadavg
+# 35-39), where the plain period killed 5 of 5 runs at 10.006 s. The kill carries
+# three stalled legs (3 x 10 s plus the row's ~4 s of its own); a fourth is a kill,
+# which is a failure either way. Residual, measured and not fixed here: under that
+# same load one leg in three never sees the pty's end of input at all — the shell
+# sits at a fresh prompt and the hint is never printed — which no budget absorbs.
+[[profile.default.overrides]]
+filter = 'test(a_brace_at_the_end_of_input_buffers_in_command_position)'
 slow-timeout = { period = "10s", terminate-after = 4 }
 
 # Cap each test binary at 128MB of virtual address space (RLIMIT_AS).
