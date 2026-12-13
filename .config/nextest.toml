@@ -53,17 +53,20 @@ slow-timeout = { period = "10s", terminate-after = 4 }
 
 # The bg jobspec matrix resumes a stopped job seven times and each row is a real
 # sleep-and-signal round trip, so its wall time is the sum of the sleeps and the
-# job-control waits; coverage instrumentation (`cargo llvm-cov nextest`) slows the
-# shell's job-control path and the row crosses the 10 s period. Quiet
-# 6.28-6.82 s (3 runs, after each row's stop-wait — the wait costs ~30 ms per
-# script and the stopped jobs sleep long enough that it cannot outlive them);
-# the coverage build timed it out at 10.006 s in 2 of 3 runs while the plain suite
-# passes it every run, and 40 CPU spinners (loadavg 35-39) pass it in 8.1 s. Keep
-# the 10 s "slow" period — the suite bounds itself by it — and widen only the kill
-# (10 s -> 40 s), for this one test: 40 s leaves ~6x over the observed coverage max.
+# job-control waits — and of the seven orphaned jobs' sleeps, which is what the
+# harness's pipes stay open for. Quiet 6.28-6.82 s (3 runs, after each row's
+# stop-wait — the wait costs ~30 ms per script and the stopped jobs sleep long
+# enough that it cannot outlive them); inside the nix check phase alone the whole
+# suite runs in 10.654 s with no SLOW marker on this row. What crosses the kill is
+# **concurrency**: `nix flake check --build-all` builds the coverage package next
+# to the check, and there the row was TERMINATING at 40.006 s (the pre-existing
+# red this task owns), while 40 CPU spinners on an idle machine pass it in 8.1 s.
+# Keep the 10 s "slow" period — the suite bounds itself by it — and widen the kill
+# (10 s -> 120 s), for this one test: the observed hostile max is >40 s and the
+# 120 s width is what the concurrent `--build-all` run passed with.
 [[profile.default.overrides]]
 filter = 'test(every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line)'
-slow-timeout = { period = "10s", terminate-after = 4 }
+slow-timeout = { period = "10s", terminate-after = 12 }
 
 # The pty rows that decide on the `ignoreeof` hint spend the shared 5 s settle per
 # leg, and this row spends it ten times (three buffering shapes, four EOF reports,
