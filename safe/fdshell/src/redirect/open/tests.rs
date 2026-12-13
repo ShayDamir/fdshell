@@ -992,14 +992,14 @@ fn dup_word_def(word: &str, io_number: bool, direction: RedirectDirection) -> Re
 #[test]
 fn a_dup_word_classifies_on_its_resolved_name() {
     let cell = ForkCell::new(ShellState::new());
-    for (name, want) in [("1", 1), ("01", 1), ("0", 0), ("12", 12)] {
+    for (name, want) in [("1", 1i32), ("01", 1), ("0", 0), ("12", 12)] {
         let fds = open_redirect_files(
             &[dup_word_def(name, false, RedirectDirection::Write)],
             &cell,
         )
         .unwrap();
         assert!(
-            matches!(fds.first(), Some(OpenedTarget::Dup(n)) if *n == want as i32),
+            matches!(fds.first(), Some(OpenedTarget::Dup(n)) if *n == want),
             "name={name}"
         );
     }
