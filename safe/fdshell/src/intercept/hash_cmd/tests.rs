@@ -238,6 +238,9 @@ fn needarg_forms_are_usage() {
 fn parser_cluster_terminator_and_lone_dash() {
     let cell = ForkCell::new(ShellState::new());
     run(&["ls", "/bin/true"], &cell).unwrap();
+    // `--` alone is the bare listing of the table as it stands, rc 0.
+    run(&["--"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
     // `-lr`: the reset clears silently, rc 0, no listing.
     run(&["-lr"], &cell).unwrap();
     assert_eq!(status(&cell), 0);
@@ -289,6 +292,10 @@ fn dash_t_translates_without_searching_path() {
     run(&["aaa", "/tmp/aaa"], &cell).unwrap();
     run(&["-t", "aaa"], &cell).unwrap();
     assert_eq!(status(&cell), 0);
+    // `-t -l` prints the re-input line (the bytes land on this test's stdout,
+    // as in `bare_hash_lists_a_non_empty_table`); the status is the pin.
+    run(&["-t", "-l", "aaa"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
     run(&["-t", "aaa", "zzz"], &cell).unwrap();
     assert_eq!(status(&cell), 1, "a miss sets rc 1");
 }
@@ -311,7 +318,9 @@ fn branch_order_translates_before_deletes() {
 }
 
 /// The `-l` quoting rule (bash's `printable_filename`, measured): safe bytes
-/// verbatim, shell metas single-quoted, non-printables `$'…'`-escaped.
+/// verbatim, shell metas single-quoted, non-printables `$'…'`-escaped, and
+/// every byte ≥ 0x80 verbatim — valid UTF-8 as bash prints it, an invalid one
+/// as fdshell's documented divergence.
 #[test]
 fn quote_rule_rows() {
     for (name, want) in [
@@ -319,6 +328,7 @@ fn quote_rule_rows() {
         ("a%b", "a%b"),
         ("a~b", "a~b"),
         ("a#b", "a#b"),
+        ("aéb", "aéb"),
         ("a b", "'a b'"),
         ("a'b", r#"'a'\''b'"#),
         ("a$b", "'a$b'"),
@@ -341,6 +351,11 @@ fn quote_rule_rows() {
         let quoted = super::quote::quote(&s(name)).unwrap();
         assert_eq!(bytes(&quoted), want.as_bytes(), "{name:?}");
     }
+    // The invalid-byte row: a lone 0xff is no UTF-8, and fdshell prints it
+    // verbatim where bash octal-escapes it (README's divergence list). The
+    // `&str` table above cannot spell it, so this row is bytes.
+    let raw = ShortCStr::from_vec(b"a\xffb".to_vec()).unwrap();
+    assert_eq!(bytes(&super::quote::quote(&raw).unwrap()), b"a\xffb");
 }
 
 /// `hash -l` lists the re-input lines and stays silent on an empty table
