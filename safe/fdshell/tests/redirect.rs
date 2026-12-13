@@ -4236,6 +4236,91 @@ fn the_dup_word_files_only_without_an_io_number() {
     assert!(err.contains("ambiguous redirect: -5"), "bash: {err:?}");
 }
 
+/// The operand word of a `&`-operator rides the target surface end to end
+/// (task #370): the word expands **before** it is classified, so every spelling
+/// bash expands fdshell expands the same way. Every row is `bash -c` 5.3.20
+/// measured 2026-12-13, one scratch dir per row.
+#[test]
+fn the_amp_operator_operand_expands_before_it_is_classified() {
+    let dir = scratch("redirect-dup_word_expanded");
+    let dir = dir.to_str().unwrap();
+    // The digit arm: a dup of the fd the expansion names, leading zeros and an
+    // arithmetic expression included, glued and spaced alike.
+    for (script, stdout) in [
+        ("echo hi >&$(echo 1)", "hi\n"),
+        ("echo hi >& $(echo 2)", ""),
+        ("echo hi >&$((1+1))", ""),
+        ("echo hi 2>&$(echo 1)", "hi\n"),
+        ("echo hi >&$(echo 01)", "hi\n"),
+        ("n=1; echo hi >&$n", "hi\n"),
+    ] {
+        clean(dir);
+        let (out, err, code, files) = run_ls(dir, script);
+        assert_eq!(
+            (out.as_str(), code),
+            (stdout, 0),
+            "{script}: stderr={err:?}"
+        );
+        assert!(created(&files).is_empty(), "{script}: {files:?}");
+    }
+    // fd 9 is not open, so the dup fails where bash's `dup2` does — the fd's own
+    // report, at the same rc.
+    clean(dir);
+    let (_out, err, code, files) = run_ls(dir, "echo hi >&$(echo 9)");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(err.contains("fd 9 is not open"), "stderr={err:?}");
+    assert!(created(&files).is_empty(), "{files:?}");
+    // The read side, through a pipe: `<&$(echo 0)` dups the descriptor 0 the
+    // pipeline installed.
+    clean(dir);
+    let (out, err, code, files) = run_ls(dir, "printf x | cat <&$(echo 0)");
+    assert_eq!((out.as_str(), code), ("x", 0), "stderr={err:?}");
+    assert!(created(&files).is_empty(), "{files:?}");
+    // The file arm keeps the def's direction: a non-numeric word is a file only
+    // without an io-number and only on the write side, and the name is the
+    // **expanded** one.
+    for (script, name) in [
+        ("echo hi >&$(echo x)", "x"),
+        ("echo hi >&+1", "+1"),
+        ("echo hi >& foo", "foo"),
+    ] {
+        clean(dir);
+        let (out, err, code, files) = run_ls(dir, script);
+        assert_eq!((out.as_str(), code), ("", 0), "{script}: stderr={err:?}");
+        assert_eq!(created(&files), names(&[name]), "{script}");
+        assert_eq!(body(dir, name), "hi\n", "{script}");
+    }
+    // The ambiguous arms: an io-number, the read side, and a two-field expansion
+    // — each names the word **as written**, at rc 1, opening nothing.
+    for (script, word) in [
+        ("echo hi 2>&$(echo x)", "$(echo x)"),
+        ("echo hi <&$(echo x)", "$(echo x)"),
+        ("echo hi >&$(echo 1 2)", "$(echo 1 2)"),
+        ("echo hi 2>& foo", "foo"),
+    ] {
+        clean(dir);
+        let (_out, err, code, files) = run_ls(dir, script);
+        assert_eq!(code, 1, "{script}: stderr={err:?}");
+        assert!(
+            err.contains(&format!("ambiguous redirect: {word}")),
+            "{script}: stderr={err:?}"
+        );
+        assert!(created(&files).is_empty(), "{script}: {files:?}");
+    }
+    // A word-0 statement is a redirection-only statement, and the closer of a
+    // block reads the operator the same way (the block's own row is
+    // `tests/block_redirect.rs::a_glued_closer_takes_its_redirection`).
+    clean(dir);
+    let (_out, err, code, files) = run_ls(dir, ">&$(echo 1); echo rc=$?");
+    assert_eq!((_out.as_str(), code), ("rc=0\n", 0), "stderr={err:?}");
+    assert!(created(&files).is_empty(), "{files:?}");
+    clean(dir);
+    let (out, err, code, files) = run_ls(dir, "while :; do echo a; break; done >& $(echo f)");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err:?}");
+    assert_eq!(created(&files), names(&["f"]), "{files:?}");
+    assert_eq!(body(dir, "f"), "a\n");
+}
+
 /// A **bound** fd variable does not capture the quoted target: the target
 /// word's gate is `substitute::has_trigger` with the `%` arm **off** (task
 /// #371), so `>"%v"` reaches the opener as literal file-name data (the same

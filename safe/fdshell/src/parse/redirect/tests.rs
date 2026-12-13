@@ -381,3 +381,51 @@ fn a_quoted_separator_operand_is_a_path_and_the_unquoted_one_is_not() {
         assert!(bg_guard_bails(line.as_bytes()), "{line}");
     }
 }
+
+/// The `&`-operator family's operand **word** (task #370): the attached and the
+/// bare spelling both hand the open pass the word with its own quoting, plus the
+/// one fact the def cannot answer — the operator's io-number. The digit, `-`
+/// and `%var` fast paths keep their answers, and a dangling operator is the
+/// bare family's missing-operand parse error.
+#[test]
+fn the_amp_operator_operand_is_a_word_carrying_its_io_number() {
+    // Attached: the word is the token suffix from the operator's `&` byte.
+    let sub = runs(&[(false, 9)]);
+    assert_target(
+        b"echo x >&$(echo 1)",
+        RedirectSource::dup_word(c"$(echo 1)", sub.clone(), Vec::new(), false, false),
+    );
+    assert_target(
+        b"echo x 2>&$(echo 1)",
+        RedirectSource::dup_word(c"$(echo 1)", sub, Vec::new(), false, true),
+    );
+    // A sign is not a number (bash files `+1`), and `<&` reads.
+    assert_target(
+        b"echo x >&+1",
+        RedirectSource::dup_word(c"+1", runs(&[(false, 2)]), Vec::new(), false, false),
+    );
+    let tokens = tokenize_statement(b"echo x <&$(echo 0)").unwrap();
+    let (def, _n) = parse_redirect(&tokens, 2).unwrap().unwrap();
+    assert_eq!(def.direction, RedirectDirection::Read);
+    // Bare: the operand is the whole next token, with the prefix's io-number.
+    assert_target(
+        b"echo x >& f",
+        RedirectSource::dup_word(c"f", vec![Unquoted], Vec::new(), false, false),
+    );
+    assert_target(
+        b"echo x 2>& $(echo 1)",
+        RedirectSource::dup_word(c"$(echo 1)", runs(&[(false, 9)]), Vec::new(), false, true),
+    );
+    // The fast paths, unchanged.
+    assert_target(b"echo x 2>&1", RedirectSource::dup(1));
+    assert_target(b"echo x >&-", RedirectSource::close());
+    assert_target(b"echo x >&%v", RedirectSource::var(c"v"));
+    // A dangling operator is the bare family's missing operand.
+    for line in ["echo x >&", "echo x 2>&"] {
+        let tokens = tokenize_statement(line.as_bytes()).unwrap();
+        assert!(
+            parse_redirect(&tokens, 2).is_err(),
+            "{line}: a dangling `&`-operator"
+        );
+    }
+}

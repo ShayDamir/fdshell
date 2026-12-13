@@ -870,3 +870,65 @@ fn resolved_source_lands_above_the_shell_fd_floor() {
     drop(resolved);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "x");
 }
+
+/// A `&`-operator's operand word def (task #370): the resolver reads only the
+/// def's `export_to` and the entry the open pass classified the word into.
+fn dup_word_def(export_to: i32) -> RedirectDef {
+    RedirectDef {
+        export_to,
+        extra_to: None,
+        direction: RedirectDirection::Write,
+        source: RedirectSource::dup_word(
+            cstr("$(echo 1)"),
+            vec![Unquoted],
+            Vec::new(),
+            false,
+            true,
+        ),
+    }
+}
+
+/// The three answers at resolve granularity: `Dup(n)` dups the fd the
+/// **preceding** defs left on `n` (`> f 2>&$(echo 1)` lands fd 2 on `f`'s open
+/// file description), `Close` yields a close, and a `File` entry is an ordinary
+/// path def whose fd the pass opened.
+#[test]
+fn a_dup_word_resolves_through_the_entry_the_open_pass_classified() {
+    let c = cell();
+    let (a, _sa) = temp_path("dup_word_a");
+    let (b, _sb) = temp_path("dup_word_b");
+    let redirects = vec![
+        RedirectDef::write_path(1, cstr(&a)),
+        dup_word_def(2),
+        dup_word_def(3),
+        dup_word_def(4),
+    ];
+    let src = vec![
+        opened_target(&a),
+        OpenedTarget::dup(1),
+        OpenedTarget::close(),
+        opened_target(&b),
+    ];
+    let resolved = resolve_redirects(&redirects, &src, &[], &c).unwrap();
+    assert_eq!(resolved.len(), 4, "one entry per word-carrying def");
+    let fd2 = dup_of(resolved.get(1).unwrap()).try_clone().unwrap();
+    fd2.write_all(b"e\n").unwrap();
+    drop(fd2);
+    assert!(matches!(
+        resolved.get(2).unwrap(),
+        Redirect::Close { export_to: 3 }
+    ));
+    let fd4 = dup_of(resolved.get(3).unwrap()).try_clone().unwrap();
+    fd4.write_all(b"f\n").unwrap();
+    drop((fd4, resolved));
+    assert_eq!(
+        std::fs::read_to_string(&a).unwrap(),
+        "e\n",
+        "the dup shares the write def's description"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&b).unwrap(),
+        "f\n",
+        "the file entry is the pass's own open"
+    );
+}

@@ -201,3 +201,39 @@ fn exec_hands_over_no_descriptor_for_a_shell_side_fd_number() {
         "the exec'd image gained a descriptor"
     );
 }
+
+/// The operand word of a `&`-operator expands before it is classified (task
+/// #370): the fd-level rows of `tests/redirect.rs`'s
+/// `the_amp_operator_operand_expands_before_it_is_classified`, seen through the
+/// descriptors they land on. Every row is `bash -c` 5.3.20 measured 2026-12-13.
+#[test]
+fn dup_operand_word_expands_to_the_fd_it_names() {
+    // `>&$(echo 2)` is `>&2`: the body lands on fd 2.
+    let (out, err, code) = run("echo hi >&$(echo 2)");
+    assert_eq!((out.as_str(), err.as_str(), code), ("", "hi\n", 0));
+    // The spaced spelling and the arithmetic one are the same arm: both name fd
+    // 2, so the body lands on stderr.
+    for script in ["echo hi >& $(echo 2)", "echo hi >&$((1+1))"] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), err.as_str(), code),
+            ("", "hi\n", 0),
+            "{script}"
+        );
+    }
+    // A dup of an fd that is not open fails where bash's `dup2` does.
+    let (_out, err, code) = run("echo hi >&$(echo 9)");
+    assert_ne!(code, 0);
+    assert!(err.contains("fd 9 is not open"), "stderr={err:?}");
+    // The close arm expands too: `>&$(echo -)` closes stdout.
+    let (out, err, code) = run("echo hi >&$(echo -); echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "stderr={err:?}");
+}
+
+/// `<&$(echo 0)` dups the descriptor the pipeline installed on 0, so `cat`
+/// reads the pipe through it (bash parity, measured 2026-12-13).
+#[test]
+fn dup_operand_word_reads_through_an_expanded_fd() {
+    let (out, err, code) = run("printf x | cat <&$(echo 0)");
+    assert_eq!((out.as_str(), code), ("x", 0), "stderr={err:?}");
+}

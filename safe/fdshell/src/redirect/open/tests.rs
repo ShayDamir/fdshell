@@ -966,3 +966,82 @@ fn strict_noclobber_refuses_a_dangling_symlink() {
         "the refusal happens before the create"
     );
 }
+
+/// A `&`-operator's operand word def (task #370): the open pass resolves the
+/// word and classifies it. `io_number` is the operator's own answer and
+/// `direction` the file arm's flags.
+fn dup_word_def(word: &str, io_number: bool, direction: RedirectDirection) -> RedirectDef {
+    RedirectDef {
+        export_to: 2,
+        extra_to: None,
+        direction,
+        source: RedirectSource::dup_word(
+            ShortCStr::from_vec(word.as_bytes().to_vec()).unwrap(),
+            vec![Unquoted; word.len()],
+            Vec::new(),
+            false,
+            io_number,
+        ),
+    }
+}
+
+/// The classifier's answers on the **resolved name** (a unit test runs no
+/// command substitution, so the word *is* the name): all digits dup, `-`
+/// closes, and anything else is a file only when the operator carries no
+/// io-number and the direction is `>` (task #370).
+#[test]
+fn a_dup_word_classifies_on_its_resolved_name() {
+    let cell = ForkCell::new(ShellState::new());
+    for (name, want) in [("1", 1), ("01", 1), ("0", 0), ("12", 12)] {
+        let fds = open_redirect_files(
+            &[dup_word_def(name, false, RedirectDirection::Write)],
+            &cell,
+        )
+        .unwrap();
+        assert!(
+            matches!(fds.first(), Some(OpenedTarget::Dup(n)) if *n == want as i32),
+            "name={name}"
+        );
+    }
+    let fds =
+        open_redirect_files(&[dup_word_def("-", false, RedirectDirection::Write)], &cell).unwrap();
+    assert!(matches!(fds.first(), Some(OpenedTarget::Close)));
+    // The io-number spelling and the `<&` side are bash's `ambiguous redirect`,
+    // named as written; a sign is not a number, so `+1` is a file word.
+    for (word, io_number, direction) in [
+        ("x", true, RedirectDirection::Write),
+        ("x", false, RedirectDirection::Read),
+        ("x", true, RedirectDirection::Read),
+    ] {
+        let report = open_redirect_files(&[dup_word_def(word, io_number, direction)], &cell)
+            .err()
+            .unwrap();
+        assert!(
+            matches!(
+                report.current_context(),
+                OpenRedirectError::AmbiguousRedirect { .. }
+            ),
+            "word={word} io={io_number} dir={direction:?}"
+        );
+    }
+    let (dir, _scratch) = scratch();
+    let name = format!("{}/a1", dir);
+    let fds = open_redirect_files(
+        &[dup_word_def(&name, false, RedirectDirection::Write)],
+        &cell,
+    )
+    .unwrap();
+    assert!(matches!(
+        fds.first(),
+        Some(OpenedTarget::File { fd: Some(_), .. })
+    ));
+    let fds = open_redirect_files(
+        &[dup_word_def("+1", false, RedirectDirection::Write)],
+        &cell,
+    )
+    .unwrap();
+    assert!(
+        matches!(fds.first(), Some(OpenedTarget::File { .. })),
+        "a sign is not a number"
+    );
+}
