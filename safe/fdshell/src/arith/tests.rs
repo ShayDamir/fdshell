@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -44,6 +45,25 @@ fn var_bytes(cell: &ForkCell<ShellState>, name: &'static CStr) -> Vec<u8> {
 /// can't name the generated `a1..aN` depth-chain variables).
 fn nm(s: &str) -> ShortCStr {
     ShortCStr::from_vec(s.as_bytes().to_vec()).unwrap()
+}
+
+/// A cell with the positionals `set -- <args>` would leave, each spliced as
+/// the arithmetic pre-expansion pass sees it (task #517).
+fn positional_cell(args: &[&'static CStr]) -> ForkCell<ShellState> {
+    let cell = cell();
+    let positional: VecDeque<ImportedStr> = args
+        .iter()
+        .map(|a| ImportedStr::shell(ShortCStr::from(*a)))
+        .collect();
+    cell.borrow_mut().unwrap().set_positional(positional);
+    cell
+}
+
+/// A cell whose `$?` is `code` — the `$?` splice reads `last_status`.
+fn status_cell(code: i32) -> ForkCell<ShellState> {
+    let cell = cell();
+    cell.borrow_mut().unwrap().last_status = sys::siginfo::WaitStatus::Exited(code);
+    cell
 }
 
 // --- operators: each test yields a distinct value (mutant resistance) ---
@@ -923,20 +943,109 @@ fn arith_brace_quote_marker_in_region() {
 }
 
 #[test]
-fn arith_bare_positional_forms_stay_syntax_errors() {
-    // The v1 decision (task #397, implementation task #517): a bare `$1`/`$*`
-    // in an arithmetic body stays a syntax error even though the word path
-    // resolves both — bash expands them (measured: `$1` with `set -- 3 4` is
-    // `3`). The braced `${1}` parity lives in `tests/arith.rs`.
-    for body in ["$1", "$*"] {
-        assert!(
-            matches!(
-                eval_err(&cell(), body).current_context(),
-                ResolveError::ArithSyntax
-            ),
-            "{body:?} should stay a syntax error"
-        );
-    }
+fn arith_unbraced_specials_splice_like_the_word_path() {
+    // Task #517: the unbraced positional/special spellings are spliced by
+    // `expand_special` as a two-byte word through the word path, so they answer
+    // bash's rows (bash 5.3.20, measured 2026-12-14). `$10` is the load-bearing
+    // one: the two-byte word caps the digit run at one byte, so it reads `$1`
+    // plus a literal `0` → `30`, not positional 10 (bash's row, and the pin for
+    // `arg/arms.rs`'s `limit`).
+    let c = positional_cell(&[c"3", c"4"]);
+    assert_eq!(eval(&c, "$1"), 3);
+    assert_eq!(eval(&c, "$1+1"), 4);
+    assert_eq!(eval(&c, "$1$2"), 34);
+    assert_eq!(eval(&c, "$10"), 30);
+    assert_eq!(eval(&c, "$#"), 2);
+    // `$0` is the program name, unset here, so the spliced text parses to 0 —
+    // bash's row, for the same reason.
+    assert_eq!(eval(&c, "$0"), 0);
+    assert_eq!(eval(&status_cell(5), "$?"), 5);
+    assert_eq!(eval(&status_cell(5), "$? + 1"), 6);
+}
+
+#[test]
+fn arith_unbraced_star_and_at_join_with_ifs() {
+    // The `$*`/`$@` rows only fall out of bash's expand-then-parse model, so
+    // they pin the `Join::Text` mode the splice must keep: `$*` joins with the
+    // first `IFS` byte and concatenates on an empty one, `$@` space-joins. The
+    // joined text is then re-parsed, which is what makes `IFS=,` the comma
+    // operator and `IFS=:`/the default space a syntax error.
+    let default_ifs = positional_cell(&[c"3", c"4"]);
+    // The default `IFS` is a space, so the body is `3 4` — measured a syntax
+    // error on both shells.
+    assert!(matches!(
+        eval_err(&default_ifs, "$*").current_context(),
+        ResolveError::ArithSyntax
+    ));
+
+    let comma = positional_cell(&[c"3", c"4"]);
+    comma.borrow_mut().unwrap().ifs = c",".into();
+    assert_eq!(eval(&comma, "$*"), 4); // body `3,4` → the comma operator
+
+    let empty = positional_cell(&[c"3", c"4"]);
+    empty.borrow_mut().unwrap().ifs = ShortCStr::new();
+    assert_eq!(eval(&empty, "$*"), 34); // concatenation on an empty IFS
+
+    let colon = positional_cell(&[c"3", c"4"]);
+    colon.borrow_mut().unwrap().ifs = c":".into();
+    assert!(matches!(
+        eval_err(&colon, "$*").current_context(),
+        ResolveError::ArithSyntax
+    )); // body `3:4`
+    // `$@` space-joins whatever the IFS is, so its body is always `3 4`.
+    assert!(matches!(
+        eval_err(&colon, "$@").current_context(),
+        ResolveError::ArithSyntax
+    ));
+}
+
+#[test]
+fn arith_unbraced_special_unset_positional_is_the_empty_body_answer() {
+    // An unset positional splices to empty, landing on fdshell's pinned
+    // empty-expression syntax error; bash's empty-expression rule answers `0`
+    // at rc 0 (`set --; echo $(( $1 ))`). Same family as the `${x}`-unset row
+    // above, and the divergence the README carries.
+    let c = positional_cell(&[]);
+    assert!(matches!(
+        eval_err(&c, "$1").current_context(),
+        ResolveError::ArithSyntax
+    ));
+    // Only `$1` is unset: the body `0 + $2` collapses the same way, which is
+    // what makes the whole expression a syntax error rather than a value.
+    let one = positional_cell(&[c"3"]);
+    assert!(matches!(
+        eval_err(&one, "0 + $2").current_context(),
+        ResolveError::ArithSyntax
+    ));
+}
+
+#[test]
+fn arith_unbraced_special_honours_nounset() {
+    // The splice hands the word path the state, so `set -u` answers through
+    // `positional_value` with the index verbatim — exactly the braced row.
+    let c = positional_cell(&[]);
+    c.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert!(matches!(
+        eval_err(&c, "$1").current_context(),
+        ResolveError::UnboundVariable { .. }
+    ));
+    // A set positional never trips it.
+    let set = positional_cell(&[c"3"]);
+    set.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert_eq!(eval(&set, "$1"), 3);
+}
+
+#[test]
+fn arith_unbraced_special_text_is_reparsed() {
+    // The spliced text goes back through the lexer, so a positional's own text
+    // is re-parsed (`1+1` is an expression, `a` an unset name, `08` an
+    // out-of-base digit) rather than read as a value.
+    assert_eq!(eval(&positional_cell(&[c"1+1"]), "$1"), 2);
+    assert_eq!(eval(&positional_cell(&[c"a"]), "$1"), 0);
+    assert!(matches!(
+        eval_err(&positional_cell(&[c"08"]), "$1").current_context(),
+        ResolveError::ArithSyntax
+    ));
 }
 
 // --- assignment ---
@@ -1299,9 +1408,12 @@ fn arith_malformed_inc_dec_is_syntax_error() {
 
 #[test]
 fn arith_unsupported_dollar_forms() {
-    // v1: `$` before a non-`(` byte is a syntax error. `$(` is now a
-    // substitution (an unmatched one is `UnclosedParen`, see above).
-    for body in ["$1", "$)", "$-1", "$ x", "${x}"] {
+    // `$` before a byte that is not one of the splice triggers is a syntax
+    // error. `$(` is a substitution (an unmatched one is `UnclosedParen`, see
+    // above), `${` the brace arm, and the positional/special bytes
+    // (`0..9`, `*`, `@`, `?`, `#`, `-`) `expand_special` (task #517) — what is
+    // left is the byte the lexer genuinely does not know.
+    for body in ["$)", "$ x", "$", "${x}"] {
         let err = eval_err(&cell(), body);
         assert!(
             matches!(err.current_context(), ResolveError::ArithSyntax),

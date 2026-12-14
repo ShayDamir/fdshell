@@ -2482,16 +2482,23 @@ index reports, an unset element is 0). Pins:
 `safe/fdshell/tests/set_opts.rs::nounset_arith_read_bails` and
 `safe/fdshell/tests/arith.rs::arith_nounset_*`.
 
-`$name`, `$$`, `$!`, `$(…)`, nested `$((…))` and `${…}` regions expand inside
-an expression before it is parsed (bash's model: expand first, then evaluate
-the resulting string) — on every surface at once: `$((…))`, the `((expr))`
-command, `let` and the arithmetic `for`'s clauses. A braced region goes through
-the word expansion path, so its param-ops (`${n:-2}`, `${n#a}`, `${#n}`) and
-braced positionals (`${1}` is `3` with `set -- 3 4`, as in bash) work as bash
-does. v1 decisions (task #397, implementation task #517): a bare `$1` or `$*`
-inside an expression stays a syntax error (bash expands them, `3` measured),
-and an unset variable inside a region splices to empty — fdshell reports its
-own syntax error at rc 1 where bash's empty-expression rule prints `0` at rc 0.
+`$name`, `$$`, `$!`, `$(…)`, nested `$((…))`, `${…}` regions and the unbraced
+positional/special parameters (`$0`..`$9`, `$*`, `$@`, `$#`, `$?`, `$-`) expand
+inside an expression before it is parsed (bash's model: expand first, then
+evaluate the resulting string) — on every surface at once: `$((…))`, the
+`((expr))` command, `let` and the arithmetic `for`'s clauses. A braced region
+goes through the word expansion path, so its param-ops (`${n:-2}`, `${n#a}`,
+`${#n}`) and braced positionals (`${1}` is `3` with `set -- 3 4`, as in bash)
+work as bash does; the unbraced spellings take the same entry as a two-byte
+word, which is why `$10` reads `$1` plus a literal `0` (`30` with `set -- 3 4`,
+as in bash — POSIX and bash both allow only `$1`..`$9` unbraced) and `$*` joins
+with the first `IFS` byte before the body is re-parsed (`IFS=,; set -- 3 4;
+echo $(( $* ))` is `4`, the comma operator). v1 decision (task #397): an unset
+name or region inside an expression splices to empty — fdshell reports its own
+syntax error at rc 1 where bash's empty-expression rule prints `0` at rc 0.
+That covers an unset positional (`set --; echo $(( $1 ))`) and an empty `$-`,
+which is empty here by default while bash's carries `hBc`. Pins:
+`safe/fdshell/tests/arith.rs::arith_unbraced_specials_*`.
 
 ### Conditionals and loops
 

@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C arith -C --test -C set_opts -- -E 'test(/^arith::/) | binary(arith) | binary(set_opts)'
 //! `$((…))` arithmetic expansion: a small lex → parse → eval pipeline that
 //! runs in-process during the substitution pass (no child, no `unsafe`).
 
@@ -6,6 +7,7 @@ mod binop;
 mod eval;
 mod expand;
 mod expand_brace;
+mod expand_special;
 mod expr;
 mod lex;
 mod lex_name;

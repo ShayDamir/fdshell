@@ -1,4 +1,6 @@
-//! Pre-expansion of `$(…)`, nested `$((…))` and `${…}` regions inside a
+// mutants: -C --lib -C --test -C arith -C --test -C set_opts -- -E 'test(/^arith::/) | binary(arith) | binary(set_opts)'
+//! Pre-expansion of `$(…)`, nested `$((…))`, `${…}` and the unbraced
+//! positional/special parameters (`$1`, `$*`, `$?`, `$#`, `$-`) inside a
 //! `$((…))` body.
 //!
 //! The raw body bytes are walked once and each substitution is spliced in
@@ -6,21 +8,24 @@
 //! the lex/parse/eval pipeline can consume (bash's model: expand first, then
 //! evaluate the resulting string). A `${…}` region is handed to the word path's
 //! non-split substitution entry, which owns param-ops, positionals and nesting
-//! inside the region.
+//! inside the region; the unbraced specials take the same entry through
+//! [`expand_special`].
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail, ensure};
 use sys::fork_cell::ForkCell;
 
 use crate::arith::expand_brace::splice_brace;
+use crate::arith::expand_special::splice_special;
 use crate::error::resolve::ResolveError;
 use crate::paren_scan::scan_at;
 use crate::state::ShellState;
 
-/// Expand `$(…)` command substitutions, nested `$((…))` and `${…}` parameter
-/// expansions in a `$((…))` body, splicing each result in place. All other
-/// bytes (including the other `$` forms, which stay arithmetic syntax errors)
-/// are copied verbatim.
+/// Expand `$(…)` command substitutions, nested `$((…))`, `${…}` parameter
+/// expansions and the unbraced positional/special parameters in a `$((…))`
+/// body, splicing each result in place. The remaining `$` forms (`$$`, `$!`,
+/// `$name`, `$)`, `$ x`, a trailing `$`) are copied verbatim and reach the
+/// lexer, which owns the two Toks and the syntax error.
 pub(super) fn expand_body(
     body: &[u8],
     cell: &ForkCell<ShellState>,
@@ -35,6 +40,12 @@ pub(super) fn expand_body(
         }
         if c == b'$' && body.get(i) == Some(&b'{') {
             i = splice_brace(body, i - 1, cell, &mut out)?;
+            continue;
+        }
+        if c == b'$'
+            && let Some(j) = splice_special(body, i - 1, cell, &mut out)?
+        {
+            i = j;
             continue;
         }
         out.push(c);

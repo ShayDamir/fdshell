@@ -739,6 +739,25 @@ is dead — the consistency rule is "both rebind `$1..` and leave `$0` alone". A
 superseded lesson is rewritten in place (task #134), never left beside the
 code it no longer describes.
 
+## The splice word's length **is** the word path's name-run cap
+
+To reuse the word expansion path for a construct whose own syntax already says
+where the reference ends, hand it a word of exactly that length and an
+all-`Unquoted` mask: `substitute/arg/arms.rs` caps a name arm at
+`region_len(mask, idx) - 1`, so the cap is the word, not a parameter you pass.
+The arithmetic pre-expansion pass's unbraced `$1` is the case that earned the
+entry (task #517): the body byte after `$1` is often another digit, and a word
+built from the whole digit run would read `$10` as positional 10 — bash reads
+`${1}` then a literal `0`. A **two-byte** `$` + trigger word makes the cap 1,
+which is what produces bash's `30` and keeps `$0..$9` the only unbraced
+positionals. The same move is what makes `${…}` regions, `$*`/`$@` and the
+`set -u` report free: they are the word path's, so no arithmetic code re-states
+the join or the nounset rule.
+
+Pins:
+`safe/fdshell/src/arith/tests.rs::arith_unbraced_specials_splice_like_the_word_path`,
+`safe/fdshell/tests/arith.rs::arith_unbraced_specials_match_bash_on_every_surface`.
+
 ## Non-raw string literals in escape-handling tests pre-interpret the escapes under test
 Testing `printf` backslash escapes with `"a\nb"` fed the test *real* control
 bytes — rustc interpreted the escapes — so only the unknown-escape path

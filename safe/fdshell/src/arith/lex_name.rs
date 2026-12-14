@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C arith -C --test -C set_opts -- -E 'test(/^arith::/) | binary(arith) | binary(set_opts)'
+
 //! Name and `$` lexing: bare names, `$name`, `$$` (PID), `$!` (last bg PID).
 
 use alloc::vec::Vec;
@@ -37,10 +39,15 @@ pub(super) fn lex_dollar(
             toks.push(Tok::Name(name));
             Ok(j)
         }
-        // `$` before a digit, `)`, or any other byte is a syntax error in v1
-        // (no positional parameters inside arithmetic — task #517). `$(…)`,
-        // nested `$((…))` and `${…}` are expanded before lexing by the
-        // `expand` pass, so they never reach here.
+        // Everything else is a syntax error. The `$(…)`, nested `$((…))`,
+        // `${…}` and unbraced positional/special (`$1`, `$*`, `$?`, `$#`, `$0`,
+        // `$-`) forms are spliced before lexing by the `expand` pass
+        // (`expand_special`, task #517), so the bytes that reach here are the
+        // ones this module genuinely does not know: `$)`, a space, a trailing
+        // `$`. The recursive `eval_body` entry (a variable's value re-evaluated
+        // as an expression) runs no expand pass, so a `$`-form can still arrive
+        // from there — bash errors on `x='$1'; echo $(( $x ))` too, so the bail
+        // stays (measured 5.3.20).
         _ => bail!(ResolveError::ArithSyntax),
     }
 }

@@ -362,21 +362,82 @@ fn arith_brace_region_matches_bash_on_every_surface() {
     }
 }
 
-/// Pinned divergences of the same rule (the task #397 decision, implementation
-/// task #517): a bare `$1` in an arithmetic body stays a syntax error even
-/// though the word path resolves it (bash expands it — `3` measured), and an
-/// unset variable in a region splices to empty, landing on fdshell's own
-/// empty-expression answer where bash's rule prints `0` at rc 0 (measured).
+/// The unbraced positional and special parameters splice through the word path
+/// (task #517), so every surface that enters through `arith::eval` answers
+/// bash's rows: `$((…))`, the `((…))` command, `let` and the arithmetic `for`
+/// (the last also pinned in `tests/loops.rs`). bash 5.3.20 measured 2026-12-14.
+#[test]
+fn arith_unbraced_specials_match_bash_on_every_surface() {
+    for (script, want) in [
+        ("set -- 3 4; echo $(( $1 + 1 ))", "4"),
+        ("set -- 3 4; echo $(( $1$2 ))", "34"),
+        // `$10` is `$1` then a literal `0`: the two-byte splice word caps the
+        // digit run, so it is never positional 10.
+        ("set -- 3 4; echo $(( $10 ))", "30"),
+        ("set -- 3 4; echo $(( $# ))", "2"),
+        ("false; echo $(( $? + 1 ))", "2"),
+        // The spliced text is re-parsed, not read as a value.
+        ("set -- 1+1; echo $(( $1 ))", "2"),
+        ("set -- a; echo $(( $1 ))", "0"),
+        // The three `IFS` shapes of the `$*` join.
+        ("IFS=,; set -- 3 4; echo $(( $* ))", "4"),
+        ("IFS=; set -- 3 4; echo $(( $* ))", "34"),
+        // The same on the other surfaces.
+        ("set -- 3 4; (( r = $1 + $2 )); echo $r", "7"),
+        ("set -- 3 4; let \"r = $1 + $2\"; echo $r", "7"),
+        ("set -- 3 4; for ((i=$1; i<$2; i++)); do echo $i; done", "3"),
+    ] {
+        let out = run(script);
+        assert!(
+            out.status.success(),
+            "{script}: stderr={}",
+            str::from_utf8(&out.stderr).unwrap()
+        );
+        assert_eq!(
+            str::from_utf8(&out.stdout).unwrap().trim(),
+            want,
+            "{script}"
+        );
+    }
+}
+
+/// Pinned divergences around the unbraced specials: each lands on fdshell's own
+/// answer at a measured rc, where bash prints `0` at rc 0 or reports a base
+/// error. They are the empty-splice family (the `${x}`-unset row below is the
+/// same rule) plus the `set -- 08` number-lexer row.
+#[test]
+fn arith_unbraced_specials_pinned_divergences() {
+    for (script, message) in [
+        // bash: `set --; echo $(( $1 ))` → `0` at rc 0. fdshell's empty body is
+        // its own empty-expression syntax error.
+        (
+            "set --; echo $(( $1 ))",
+            "arithmetic expression has a syntax error",
+        ),
+        // bash: `set -- 3 4; echo $(( $- ))` → `0` (its `$-` is `hBc`, a name).
+        // fdshell's `$-` is empty by default, so the body is empty.
+        ("echo $(( $- ))", "arithmetic expression has a syntax error"),
+        // bash: `set -- 08; echo $(( $1 ))` → `value too great for base`.
+        (
+            "set -- 08; echo $(( $1 ))",
+            "arithmetic expression has a syntax error",
+        ),
+        // `set -u` answers through the word path's nounset rule, naming the
+        // index verbatim as bash does.
+        ("set -u; echo $(( $1 ))", "1: unbound variable"),
+    ] {
+        let out = run(script);
+        let stderr = str::from_utf8(&out.stderr).unwrap();
+        assert!(stderr.contains(message), "{script}: stderr={stderr}");
+        assert!(!out.status.success(), "{script}");
+    }
+}
+
+/// Pinned divergence of the `${…}` half (the unbraced half flipped to parity in
+/// task #517): an unset variable in a region splices to empty, landing on
+/// fdshell's own empty-expression answer where bash's rule prints `0` at rc 0.
 #[test]
 fn arith_brace_pinned_divergences() {
-    let out = run("set -- 3 4; echo $(( $1 ))");
-    let stderr = str::from_utf8(&out.stderr).unwrap();
-    assert!(
-        stderr.contains("arithmetic expression has a syntax error"),
-        "stderr={stderr}"
-    );
-    assert_eq!(out.status.code(), Some(1));
-
     let out = run("echo $(( ${x} ))");
     let stderr = str::from_utf8(&out.stderr).unwrap();
     assert!(
