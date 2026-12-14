@@ -12125,9 +12125,9 @@ stripped-body offset (`region_scan/brace.rs::scan_brace_spans`), so the
 quoted `"?""` rows print bash's empty message and the quoted `?~""` row keeps
 the tilde literal.
 
-## A `\`+newline pair at a word start is joined by the tokenizer (task #570)
+## A `\`+newline pair is joined before tokenization (#570 word start, #573 keyword edges)
 
-bash removes every `\<newline>` pair *before* tokenization, so such a pair can
+bash removes every `\<newline>` pair *before* tokenization, so a pair can
 never be word bytes. fdshell keeps a pair in the word text (see
 LESSONS: "POSIX #4.1 escapes") because a word's `start`/`end` index the
 **raw** line and the folding surfaces (`bytes/fold/raw.rs::fold_impl`,
@@ -12141,35 +12141,51 @@ and no quote has started it (`cur.is_empty() && !word_quoted`) and re-anchors
 
 What the join buys is the plain spelling the gap rules already accept: a `;`
 token, then the body keyword. Accepted at bash's rc 0 (measured, bash 5.3.9):
-`for i in 1 2 ;\` + row + `do …`, the glued `;\`, a space after the joined
-row, a blank row, a tab-only row, a comment row, a body-side here-doc on the
-same shape, and the `if`/`while`/`until`/C-style-`for` twins. Still rejected
-(bash's rc-2 class, fdshell rc 1): the **no-`;`** spellings — the join cannot
-rescue a head with no control operator, which task #559's gap rule owns — a
+`for i in 1 2 ;\` + row + `do …`, the glued `;\`, a space/tab/blank/comment
+row, a body-side here-doc, and the `if`/`while`/`until`/C-style-`for` twins.
+Still rejected (bash's rc-2 class, fdshell rc 1): the **no-`;`** spellings —
+the join cannot rescue a head with no control operator (#559 owns that) — a
 second `;`, and the `&`. A pair behind an empty quoted word (`""\` + row +
-`x`) has already started a word, so it stays word text; the shell-visible
-answer is still bash's, because the folding surface drops the pair at
-expansion — the unit pin pins the tokenizer's text, not the expansion.
+`x`) has already started a word, so it stays word text; bash's answer still
+holds: the folding surface drops the pair at expansion.
 
-The residual is the closing-keyword family (`for …; do echo a; \` + row +
-`done`, `if …; then echo a; \` + row + `fi`, `case …;; \` + row + `esac`,
-`done\` + row + `;`): those report `'for' is missing its closing 'done'` at
-`script/unclosed.rs:20`, because the *scan* layer consumes the pair as one
-unit (rule 1 of LESSONS: "POSIX #4.1 escapes") and never sees the line break;
-task #573 owns it.
+The closing-keyword family was the same seed where that rule does not reach;
+the fix is no third scanner: the recognition table (`keywords/kind.rs`)
+reads a keyword word **without the pairs at its edges**
+(`bytes.rs::continuation_free`) — `\<newline>done`, `done\<newline>`, both.
+The table is the one owner (four scorers, `script/unclosed.rs`) and the fold
+moves no offset: the quote gate, the lookahead rows and the stray caret keep
+the raw `word_end`. A fragment-level drop desyncs `span_start`/the caret; a
+tokenizer-wide drop moves every raw offset (above). Two readers feed it, each
+holding a different word: the **scan** reader's is a trimmed run, so a trailing
+pair's newline is gone and the word ends in the pair's `\` alone — the byte
+behind it (`line[word_end]`) says the break is there; the **token** reader's
+carries the pair verbatim, and a `\` ending its span is the pair's head
+(`continuation_free_span`). A `\` with no line break behind it — end of input,
+an escaped space, an escaped backslash — is no continuation, so bash's syntax
+error stays one. Mid-word pairs, the brace-group/subshell run tails, the opener side and the
+raw-span predecessor gate stay word bytes: #765's.
 
 Pins: `parse/token/tests.rs::a_pair_at_a_word_start_is_joined` (the raw range
 starts after the pair),
 `parse/token/tests.rs::a_pair_after_an_empty_quoted_word_stays_in_the_word_text`
 (the `word_quoted` gate),
 `parse/token/tests.rs::a_word_start_pair_joins_only_before_a_newline`,
-`parse/token/tests.rs::a_joined_pair_after_a_separator_keeps_the_separator_token`,
-next to the mid-word `escaped_newline_stays_in_the_word`; and the bash-parity
-rows in `tests/loops.rs`
+`parse/token/tests.rs::a_joined_pair_after_a_separator_keeps_the_separator_token`
+next to the mid-word `escaped_newline_stays_in_the_word`; the bash-parity rows
+in `tests/loops.rs`
 (`a_line_continuation_join_at_the_word_for_gap_matches_bash`,
 `a_line_continuation_join_at_the_c_style_for_gap_matches_bash`),
 `tests/cond_blocks.rs::a_line_continuation_join_at_a_block_head_gap_matches_bash`
 and `tests/backslash.rs::a_join_at_a_word_start_happens_before_the_word`.
+
+Task #573's: `bytes/tests.rs::a_continuation_pair_is_stripped_from_the_word_edges`,
+`a_line_break_after_the_word_takes_its_dangling_backslash`;
+`keywords/kind/tests.rs::an_edge_continuation_pair_is_not_word_text`;
+`parse/block_tail/tests.rs::a_closer_with_an_edge_continuation_pair_is_the_closer`;
+`tests/block_closers.rs::a_line_continuation_pair_at_a_closing_keyword_matches_bash`
+and `a_closer_pair_that_is_not_a_line_continuation_stays_rejected`;
+`repl/complete/tests.rs::a_continuation_pair_before_a_closing_keyword_completes_the_block`.
 
 ## A method can only be added to a type this crate defines (task #567)
 

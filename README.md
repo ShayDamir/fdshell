@@ -2593,8 +2593,17 @@ which bash performs before tokenization, so the tokenizer drops both bytes and
 the head is the plain spelling its gap rule already accepts: `for i in 1 2 ;\` +
 newline + `do …`, `while false ;\` + newline + `do …` and `if true ;\` + newline
 + `then …` run at rc 0 as bash does (task **#570**). The pair stays word bytes
-**inside** a word — the folding surfaces drop it there — and a join in front of a
-**closing** keyword is the scan layer's, not the tokenizer's (task **#573**).
+**inside** a word — the folding surfaces drop it there.
+
+A pair at a **closing** keyword is the scan layer's, not the tokenizer's: the
+recognition table reads a keyword word **without the pairs at its edges**
+(`\<newline>done`, `done\<newline>`, both), so `for i in 1 2; do echo a; \` +
+newline + `done` and `… done\` + newline + `; echo b` run at rc 0 as bash does
+(task **#573**). What that fold does not reach stays a word: a **mid-word** pair
+(`d\<newline>one`), the brace-group and subshell run tails and the opener side
+(`\<newline>if`) are task **#765**'s. A `\` with no line break behind it — at
+end of input, an escaped space, an escaped backslash — is no continuation at
+all, so bash's syntax error stays one.
 
 A `for` **word list** is read as **words**: no keyword scores inside it, so
 `for i in done`, `for i in esac`, `for i in { 1 2` and `for i in }` are ordinary
