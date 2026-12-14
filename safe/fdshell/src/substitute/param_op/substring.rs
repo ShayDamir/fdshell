@@ -31,7 +31,7 @@ use crate::substitute::borrow_state;
 /// The body's `offset[:length]` split at the first `:`. `Some` is a **present**
 /// length (whose text may be empty → 0); `None` is no length at all → the whole
 /// tail from the start.
-fn split_body(body: &ShortCStr) -> (ShortCStr, Option<ShortCStr>) {
+pub(in crate::substitute) fn split_body(body: &ShortCStr) -> (ShortCStr, Option<ShortCStr>) {
     match body.split_once_byte(b':') {
         Some((offset, length)) => (offset, Some(length)),
         None => (body.clone(), None),
@@ -41,7 +41,10 @@ fn split_body(body: &ShortCStr) -> (ShortCStr, Option<ShortCStr>) {
 /// One operand as its value: an arithmetic expression through `crate::arith` —
 /// which splices `$()`, `$(( ))` and `${}` and resolves variable references —
 /// or `0` when its text is empty, which is the zero rule, not an expression.
-fn operand(text: &ShortCStr, cell: &ForkCell<ShellState>) -> Result<i64, Report<ResolveError>> {
+pub(in crate::substitute) fn operand(
+    text: &ShortCStr,
+    cell: &ForkCell<ShellState>,
+) -> Result<i64, Report<ResolveError>> {
     if text.is_empty() {
         return Ok(0);
     }
@@ -55,7 +58,7 @@ fn operand(text: &ShortCStr, cell: &ForkCell<ShellState>) -> Result<i64, Report<
 /// `substring expression < 0`. `Ok(None)` is the empty result at rc 0: a start
 /// off either end of the value. The guards make the `i64`-to-`usize` casts
 /// lossless.
-fn byte_range(
+pub(in crate::substitute) fn byte_range(
     len: i64,
     offset: i64,
     length: Option<i64>,

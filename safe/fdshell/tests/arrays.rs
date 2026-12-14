@@ -280,6 +280,8 @@ fn an_element_write_materializes_the_scalar() {
         check(script, want);
     }
 }
+
+/// bash 5.3.9 answers an unset name's `[@]`/`[*]` with an empty expansion at
 /// rc 0, and bails for an out-of-range element; fdshell agrees on the outputs
 /// and keeps its own report and rc for the bail (the rc-1-vs-127 family).
 #[test]
@@ -308,21 +310,12 @@ fn nounset_keeps_the_list_reads_and_bails_on_an_element() {
 /// scalar `+=`).
 #[test]
 fn pinned_as_measured() {
-    // bash `x2` — negative indices are the follow-up task's.
-    // bash `x2` / `xz` / `xz` — the word-carrying arms answer the **store**
-    // (LESSONS "Every name the parameter gate claims inherits the store-reading
-    // arms"), and the store keeps nothing for `a[1]`/`a[5]` as far as the lookup is
-    // concerned: the arm sees an unset name, so `-` takes the word and `+` takes
-    // nothing. bash has the element (or the word, for the out-of-range index).
-    check(r#"a=(1 2); echo "x${a[1]-z}";"#, "xz\n");
-    check(r#"a=(1 2); echo "x${a[1]+z}";"#, "x\n");
-    check(r#"a=(1 2); echo "x${a[5]-z}";"#, "xz\n");
-    // bash `[2]` — slices per element. The answer now runs through the
-    // substring arm (task #175) into the parameter lookup, and that lookup does
-    // not consult the store — an unset name, so nothing (the rows above).
-    check(r#"a=(1 2); echo "[${a[@]:1:1}]";"#, "[]\n");
-    // bash `1 2` — word ops on the whole list as well.
-    check(r#"a=(1 2); echo "${a[@]:-x}";"#, "x\n");
+    // bash `-1: substring expression < 0` — bash's list slice refuses a negative
+    // length where its scalar and element slices accept it.
+    check(r#"a=(1 2); echo "[${a[@]:0:-1}]";"#, "[1]\n");
+    // bash `[1][2]` — the pattern family on a list-shaped name is the residual
+    // `array_fields/op.rs` leaves to the ordinary arms.
+    check(r#"a=(1 2); echo "[${a[@]#1}]";"#, "[]\n");
     // bash `1x 2` — `+=` on an **array** name appends to element 0, which is
     // `a[0]+=x`; both stay the ordinary name here.
     check(r#"a=(1 2); a+=x; echo "[${a[@]}]";"#, "[1 2]\n");
@@ -393,6 +386,86 @@ fn scalar_append_concatenates() {
     for (script, want) in cases {
         check(script, want);
     }
+}
+
+/// The operator arms on an array-shaped name (task #532): `[@]`/`[*]` slice the
+/// **element list**, `[idx]` slices the element's **bytes**, and the
+/// word-carrying arms take the shape's element list as their value — the same
+/// `arm_value` policy the scalar arms use, so `a=()` answers the word to `-z`
+/// and nothing to `+z` while `a=("")` answers nothing to `-z` and `z` to `+z`.
+#[test]
+fn the_operator_arms_read_the_shape() {
+    let cases: &[(&str, &str)] = &[
+        // Rows C and D: an index slice against a byte slice.
+        (r#"a=(1 2 3); echo "[${a[@]:1:1}]";"#, "[2]\n"),
+        (r#"a=(1 2 3); echo "[${a[@]:1}]";"#, "[2 3]\n"),
+        (r#"a=(1 2 3); echo "[${a[@]: -1}]";"#, "[3]\n"),
+        (r#"a=(b c); echo "[${a[1]:1:1}]";"#, "[]\n"),
+        (r#"a=(bc); echo "[${a[0]:1:1}]";"#, "[c]\n"),
+        (r#"a=(b c); printf "[%s]" "${a[*]:1:1}"; echo"#, "[c]\n"),
+        // Row E: the element and the word, per the arm's rule.
+        (r#"a=(1 2); echo "x${a[1]-z}";"#, "x2\n"),
+        (r#"a=(1 2); echo "x${a[5]-z}";"#, "xz\n"),
+        (r#"a=(1 2); echo "x${a[1]+z}";"#, "xz\n"),
+        (r#"a=(1 2); echo "x${a[5]+z}";"#, "x\n"),
+        (r#"a=(1 2); echo "x${a[1]:?e}";"#, "x2\n"),
+        (r#"a=(""); echo "x${a[0]-z}";"#, "x\n"),
+        (r#"a=(""); echo "x${a[0]:-z}";"#, "xz\n"),
+        // Row F: word ops on the whole list, and the `[@]` join rules.
+        (r#"a=(1 2); echo "${a[@]:-x}";"#, "1 2\n"),
+        (r#"a=(); echo "${a[@]:-x}";"#, "x\n"),
+        (r#"a=(); echo "${a[@]+x}"; echo"#, "\n\n"),
+        (r#"a=(); echo "${a[@]:+x}"; echo"#, "\n\n"),
+        (r#"a=(""); printf "[%s]" "${a[@]-x}"; echo"#, "[]\n"),
+        (r#"a=(""); printf "[%s]" "${a[@]:-x}"; echo"#, "[x]\n"),
+        (r#"a=(""); printf "[%s]" "${a[@]+x}"; echo"#, "[x]\n"),
+        (r#"a=(1 2); printf "[%s]" "${a[@]:+x}"; echo"#, "[x]\n"),
+        (
+            r#"a=("b c" d); printf "[%s]" "${a[@]:z}"; echo"#,
+            "[b c][d]\n",
+        ),
+        (
+            r#"a=("b c" d); printf "[%s]" ${a[@]:z}; echo"#,
+            "[b][c][d]\n",
+        ),
+        (
+            r#"a=("b c" d); printf "[%s]" "${a[*]:z}"; echo"#,
+            "[b c d]\n",
+        ),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
+}
+
+/// `:?` and `set -u` on an array-shaped name keep fdshell's own report and rc
+/// (the rc-1-vs-127 family); bash's message text is the same.
+#[test]
+fn the_reports_name_the_whole_subscript() {
+    check_report(r#"a=(1 2); echo "x${a[5]:?e}";"#, "", 1, "a[5]: e");
+    check_report(r#"a=(); echo "x${a[@]:?e}";"#, "", 1, "a[@]: e");
+    check_report(
+        r#"a=(); echo "x${a[@]:?}";"#,
+        "",
+        1,
+        "a[@]: parameter null or not set",
+    );
+    check_report(
+        r#"set -u; a=(1); echo "${a[5]:1}";"#,
+        "",
+        1,
+        "a[5]: unbound variable",
+    );
+    check_report(
+        r#"set -u; echo "${q[0]:1}";"#,
+        "",
+        1,
+        "q[0]: unbound variable",
+    );
+    // The list shapes never bail, under `set -u` or not.
+    check(r#"set -u; echo "[${q[@]:1}]";"#, "[]\n");
+    check(r#"set -u; a=(1 2); echo "[${a[@]:1}]";"#, "[2]\n");
+    check(r#"set -u; a=(1); echo "[${a[5]-z}]";"#, "[z]\n");
 }
 
 /// `local` scopes the array store the way it scopes the string (task #532): the

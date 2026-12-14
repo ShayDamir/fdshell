@@ -33,12 +33,14 @@ pub(crate) fn braced(
     let nounset = state.option_on(crate::options::NOUNSET);
     match &shape {
         Shape::All { name, star } => {
-            let elements = list(name, &state);
-            if *star || !quoted {
-                out.push(&join(&elements, state.ifs.first_byte())?);
-            } else {
-                adjacent(&elements, out, origin);
-            }
+            push_elements(
+                *star,
+                quoted,
+                &list(name, &state),
+                state.ifs.first_byte(),
+                out,
+                origin,
+            )?;
         }
         // An unresolved element is the nounset bail (bash reports the whole
         // `a[3]`, measured) or nothing at all.
@@ -53,6 +55,27 @@ pub(crate) fn braced(
         },
     }
     Ok(true)
+}
+
+/// Push a shape's elements the way its spelling joins them: `[*]`, and `[@]`
+/// whose trigger byte is unquoted, join with the first `IFS` byte into one span
+/// the caller splits; a quoted `[@]` pushes them adjacent with a word boundary
+/// between. The operator arms of `op.rs` reuse it, so the two surfaces cannot
+/// drift (LESSONS "`$@` has two join rules").
+pub(super) fn push_elements(
+    star: bool,
+    quoted: bool,
+    elements: &[ShortCStr],
+    sep: Option<u8>,
+    out: &mut ShortCStr,
+    origin: &mut Origin,
+) -> Result<(), Report<ResolveError>> {
+    if star || !quoted {
+        out.push(&join(elements, sep)?);
+    } else {
+        adjacent(elements, out, origin);
+    }
+    Ok(())
 }
 
 /// `${#name[@]}` (the element count) and `${#name[idx]}` (the element's length),

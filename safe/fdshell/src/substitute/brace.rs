@@ -86,6 +86,7 @@ pub(crate) fn handle_brace(
                 cell,
                 out,
                 origin,
+                quoted,
             );
         }
         _ => {}

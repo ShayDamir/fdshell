@@ -157,11 +157,11 @@ fn names_the_shared_lookup_reads() {
     // slices positional 1 as well: the row is bash parity now.
     let defs = "v=abcabc; a=1; set -- aa bb cc";
     assert_eq!(subs(defs, &["${1:1}", "${!a:1}"]), "[a][a]");
-    // bash `[2][3]` — bash slices the array **per element**; the arm's lookup
-    // ignores the array store (the `tests/arrays.rs` rows).
+    // bash `[2][3]` — the array arm of task #532: `[@]` slices the **element
+    // list**, so this is bash parity now (`tests/arrays.rs` owns the rows).
     let (out, err, code) = run("a1=(1 2 3); printf \"[%s]\\n\" \"${a1[@]:1}\"");
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[]\n");
+    assert_eq!(out, "[2]\n[3]\n");
 }
 
 #[test]

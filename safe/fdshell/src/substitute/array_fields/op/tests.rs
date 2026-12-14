@@ -1,0 +1,130 @@
+#![allow(clippy::unwrap_used)]
+
+//! The operator gate's own rows (task #532): which operators the array module
+//! owns, and which it hands back to `param_op.rs`'s ordinary arms. The answers
+//! themselves are pinned in `tests/arrays.rs`.
+
+use alloc::vec;
+
+use sys::ShortCStr;
+use sys::fork_cell::ForkCell;
+
+use crate::state::ShellState;
+use crate::substitute::Join;
+use crate::substitute::origin::Origin;
+use crate::substitute::param_op::CaseKind;
+use crate::substitute::param_op::ParamOp;
+use crate::substitute::param_op::word::Word;
+use crate::substitute::surface::{EscapeArm, PercentArm, TildeArm};
+
+use super::apply;
+
+fn bytes(text: &[u8]) -> ShortCStr {
+    ShortCStr::from_vec(text.to_vec()).unwrap()
+}
+
+fn cell() -> ForkCell<ShellState> {
+    let cell = ForkCell::new(ShellState::new());
+    cell.borrow_mut()
+        .unwrap()
+        .set_str_array(&bytes(b"a"), vec![sys::ImportedStr::shell(bytes(b"1"))]);
+    cell
+}
+
+/// A word with an empty body — the gate only reads `literal` for `:?`'s message.
+fn word<'a>(cell: &'a ForkCell<ShellState>, literal: &'a ShortCStr) -> Word<'a> {
+    Word {
+        literal,
+        mask: &[],
+        start: 0,
+        spans: &[],
+        cell,
+        join: Join::Args,
+        force_unquoted: false,
+        percent: PercentArm::Fires,
+        tilde: TildeArm::Fires,
+        escape: EscapeArm::Folds,
+    }
+}
+
+/// The gate answers an array-shaped name for the operators it owns.
+#[test]
+fn the_owned_operators_are_the_arms_of_the_task() {
+    let cell = cell();
+    let blank: ShortCStr = ShortCStr::new();
+    let w = word(&cell, &blank);
+    for op in [
+        ParamOp::Substring,
+        ParamOp::Default(crate::substitute::param_op::Spelling::Colon),
+        ParamOp::Alternate(crate::substitute::param_op::Spelling::Bare),
+        ParamOp::Error(crate::substitute::param_op::Spelling::Colon),
+    ] {
+        let mut out = ShortCStr::new();
+        assert!(
+            apply(
+                &bytes(b"a[@]"),
+                op,
+                &w,
+                &cell,
+                &mut out,
+                &mut Origin::new(),
+                true
+            )
+            .unwrap(),
+            "{op:?} must be the array module's"
+        );
+    }
+}
+
+/// The pattern, case, substitution and `:=` families are **not** the array
+/// module's: the gate hands them back, and the ordinary arms answer them through
+/// the parameter layer (the residual `tests/arrays.rs` pins).
+#[test]
+fn the_residual_families_go_back_to_the_ordinary_arms() {
+    let cell = cell();
+    let blank: ShortCStr = ShortCStr::new();
+    let w = word(&cell, &blank);
+    for op in [
+        ParamOp::ShortestPrefix,
+        ParamOp::LongestSuffix,
+        ParamOp::Case(CaseKind::Upper(false)),
+        ParamOp::Subst(false),
+        ParamOp::Assign(crate::substitute::param_op::Spelling::Colon),
+    ] {
+        let mut out = ShortCStr::new();
+        assert!(
+            !apply(
+                &bytes(b"a[@]"),
+                op,
+                &w,
+                &cell,
+                &mut out,
+                &mut Origin::new(),
+                true
+            )
+            .unwrap(),
+            "{op:?} must stay on the ordinary arms"
+        );
+    }
+}
+
+/// An ordinary name is no shape at all, so the gate declines every operator.
+#[test]
+fn an_ordinary_name_is_no_shape() {
+    let cell = cell();
+    let blank: ShortCStr = ShortCStr::new();
+    let w = word(&cell, &blank);
+    let mut out = ShortCStr::new();
+    assert!(
+        !apply(
+            &bytes(b"a"),
+            ParamOp::Substring,
+            &w,
+            &cell,
+            &mut out,
+            &mut Origin::new(),
+            true
+        )
+        .unwrap()
+    );
+}

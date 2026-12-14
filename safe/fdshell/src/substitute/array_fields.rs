@@ -31,6 +31,7 @@ use crate::state::shell_arrays::pipestatus;
 
 pub(crate) mod braced_arm;
 pub(crate) mod fields_word;
+pub(crate) mod op;
 
 pub(crate) use braced_arm::{braced, len};
 pub(crate) use fields_word::{fields, whole_word};

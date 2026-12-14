@@ -35,7 +35,7 @@ mod truncated;
 /// even when the reference is quoted (`"${u:?a\ b}"` reports `a b`). The three
 /// arm policies are the per-surface decision of `surface.rs` (tasks #371, #620
 /// and #174), set by the family at `apply_param_op` and read at the pipeline.
-pub(super) struct Word<'a> {
+pub(in crate::substitute) struct Word<'a> {
     pub literal: &'a ShortCStr,
     pub mask: &'a [MaskBit],
     pub start: usize,
@@ -53,7 +53,7 @@ pub(super) struct Word<'a> {
 /// pads the whole `${ … }` range with the outer trigger bit, which is bash's
 /// rule for the result); the pattern arm matches **with** it — the word's own
 /// quote bits govern its own bytes (task #174).
-pub(super) struct Expanded {
+pub(in crate::substitute) struct Expanded {
     pub text: ShortCStr,
     pub mask: Vec<MaskBit>,
     pub origin: Origin,
@@ -68,7 +68,7 @@ impl Word<'_> {
     /// into an `UnclosedParen` or `UnclosedBacktick` bail. The fd cache is fresh, as
     /// `arith/expand_brace.rs::splice_brace` does it — a `%fd` inside an operator
     /// word does not see the caller's cache (documented, not threaded).
-    pub(super) fn expand(&self) -> Result<Expanded, Report<ResolveError>> {
+    pub(in crate::substitute) fn expand(&self) -> Result<Expanded, Report<ResolveError>> {
         let bytes = self
             .literal
             .as_bytes()
@@ -112,7 +112,7 @@ impl Word<'_> {
     /// message is empty (bash); the quoted `"${u:?""}"` lost its span to the
     /// parser, so it still reads as no word and keeps the default message —
     /// task #571 owns that span, so the quoted spelling is not a parity pin.
-    pub(super) fn is_absent(&self) -> bool {
+    pub(in crate::substitute) fn is_absent(&self) -> bool {
         self.literal.is_empty() && !self.spans.contains(&self.start)
     }
 }
@@ -120,7 +120,7 @@ impl Word<'_> {
 /// Push an expanded word and replay its `$@` boundaries at the outer level,
 /// moved by where the word starts in the output. No mask bits are pushed: the
 /// caller's `resync` pads the whole range with the outer trigger's quote bit.
-pub(super) fn push(expanded: &Expanded, out: &mut ShortCStr, origin: &mut Origin) {
+pub(in crate::substitute) fn push(expanded: &Expanded, out: &mut ShortCStr, origin: &mut Origin) {
     let before = out.len();
     out.push(&expanded.text);
     origin.append_boundaries(&expanded.origin, before);
