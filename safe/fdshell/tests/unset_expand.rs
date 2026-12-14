@@ -978,12 +978,35 @@ fn colon_word_expansion_matches_bash() {
         (r#"u=; printf "%s" ${u:?""}"#, "u: "),
         (r#"HOME=/h; u=; printf "%s" ${u:?~""}"#, "u: ~"),
         (r#"u=; printf "%s" "${u:?$(true)}""#, "u: "),
+        // Task #571: the quoted spellings of the two `""` rows — the body scan
+        // now records the empty pair's zero-byte span, so both messages match
+        // bash (`''` too, since #156 made the span opaque).
+        (r#"u=; printf "%s" "${u:?""}""#, "u: "),
+        (r#"HOME=/h; u=; printf "%s" "${u:?~""}""#, "u: ~"),
+        (r#"u=; printf "%s" "${u:?''}""#, "u: "),
+        (r#"HOME=/h; u=; printf "%s" "${u:?~''}""#, "u: ~"),
     ] {
         // bash exits 127 with the same message; fdshell bails at its own status.
         let (out, err, code) = run(script);
         assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
         assert_eq!(out, "", "{script:?} must print nothing");
         assert!(err.contains(want), "{script:?} stderr={err}");
+    }
+    // The empty message is bash's own: `u: ` and nothing behind it. The bare
+    // `contains("u: ")` above cannot tell it from the default, so the two
+    // empty-word rows assert the default's words are **absent**.
+    for script in [
+        r#"u=; printf "%s" "${u:?""}""#,
+        r#"u=; printf "%s" "${u:?''}""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        assert!(err.contains("u: "), "{script:?} stderr={err}");
+        assert!(
+            !err.contains("parameter null"),
+            "{script:?} must use the empty message, stderr={err}"
+        );
     }
     // The one core row that stays divergent: a **quoted** space inside a
     // substitution written in a region body. bash has one word `a b`; the parser
