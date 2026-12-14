@@ -25,8 +25,8 @@ pub(crate) fn detect(
         return Ok(Some(line));
     }
 
-    if let Some(assigns) = array_literal::detect(tokens)? {
-        return Ok(Some(ParsedLine::AssignArray(assigns)));
+    if let Some(parsed) = array_literal::detect(tokens, line)? {
+        return Ok(Some(parsed));
     }
 
     if envassign::is_env_assign(first) {

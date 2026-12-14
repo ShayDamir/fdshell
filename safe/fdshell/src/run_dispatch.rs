@@ -59,8 +59,9 @@ pub(crate) fn run_simple(
             }
             state::finish_assignment(cell)?;
         }
-        crate::parse::ParsedLine::AssignArray(assigns) => {
-            let Some(()) = failing::pass(assign_array::run(assigns, text, cell), cell)? else {
+        crate::parse::ParsedLine::AssignArray { assigns, redirects } => {
+            let Some(()) = failing::pass(assign_array::run(assigns, redirects, text, cell), cell)?
+            else {
                 return Ok(None);
             };
         }

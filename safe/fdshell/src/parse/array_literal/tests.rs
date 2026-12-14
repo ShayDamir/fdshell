@@ -1,8 +1,10 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use crate::error::parse::ParseError;
+use crate::mask::MaskBit::Unquoted;
 use crate::parse::ParsedLine;
 use crate::parse::array_literal::{ArrayAssign, ArrayWord};
 use crate::parse::parse;
+use crate::redirect::{RedirectDef, RedirectDirection, RedirectSource};
 use alloc::vec;
 use alloc::vec::Vec;
 use sys::Origin;
@@ -20,14 +22,29 @@ fn s(b: &[u8]) -> ShortCStr {
     ShortCStr::from_vec(b.to_vec()).unwrap()
 }
 
+/// A `Path` redirect def with the unquoted mask, the shape the parser produces
+/// for an unquoted path word (the twin of `parse/tests.rs::path_def`).
+fn path_def(export_to: i32, path: &str) -> RedirectDef {
+    RedirectDef {
+        export_to,
+        extra_to: None,
+        direction: RedirectDirection::Write,
+        source: RedirectSource::path(s(path.as_bytes()), vec![Unquoted; path.len()]),
+    }
+}
+
+fn owned(line: &[u8]) -> (Vec<ArrayAssign>, Vec<RedirectDef>) {
+    let parsed = parse(&stext(line)).unwrap();
+    let ParsedLine::AssignArray { assigns, redirects } = parsed else {
+        panic!("the array arm must own this statement: {line:?}");
+    };
+    (assigns, redirects)
+}
+
 /// The array arm's shape of a statement: one `(name, append, element texts)`
 /// row per `name=(…)` word, in the order written.
 fn shape(line: &[u8]) -> Vec<(ShortCStr, bool, Vec<ShortCStr>)> {
-    let parsed = parse(&stext(line)).unwrap();
-    let ParsedLine::AssignArray(assigns) = parsed else {
-        panic!("the array arm must own this statement: {line:?}");
-    };
-    shape_of(&assigns)
+    shape_of(&owned(line).0)
 }
 
 fn shape_of(assigns: &[ArrayAssign]) -> Vec<(ShortCStr, bool, Vec<ShortCStr>)> {
@@ -50,11 +67,12 @@ fn shape_of(assigns: &[ArrayAssign]) -> Vec<(ShortCStr, bool, Vec<ShortCStr>)> {
 /// The words of one region, whole: mask length, spans and the quoted flag
 /// included (the parallel plumbing the runtime expands word by word).
 fn words(line: &[u8]) -> Vec<ArrayWord> {
-    let parsed = parse(&stext(line)).unwrap();
-    let ParsedLine::AssignArray(assigns) = parsed else {
-        panic!("the array arm must own this statement: {line:?}");
-    };
-    assigns.first().unwrap().elements.clone()
+    owned(line).0.into_iter().next().unwrap().elements
+}
+
+/// The statement's redirections (POSIX #2.4, task #612).
+fn redirects(line: &[u8]) -> Vec<RedirectDef> {
+    owned(line).1
 }
 
 #[test]
@@ -148,6 +166,45 @@ fn an_unclosed_region_is_the_arm_s_own_report() {
             "{line:?}: {err}"
         );
     }
+}
+
+#[test]
+fn a_trailing_redirect_is_the_arm_s_own() {
+    // `a=(1) >f` is an assignment statement carrying a redirection (POSIX #2.4):
+    // the owners classify the operator word, so it no longer ends the arm's claim
+    // (task #612 — bash applies the array and reports the open at rc 1).
+    assert_eq!(shape(b"a=(1) >f"), vec![(s(b"a"), false, vec![s(b"1")])]);
+    assert_eq!(redirects(b"a=(1) >f"), vec![path_def(1, "f")]);
+}
+
+#[test]
+fn a_spaced_operator_takes_its_operand() {
+    // The bare operator consumes the next token, so `> f` is one redirection and
+    // `f` is not a word of the statement (the walk's `1 + consumed`).
+    assert_eq!(redirects(b"a=(1) > f"), vec![path_def(1, "f")]);
+}
+
+#[test]
+fn a_dup_operator_keeps_its_target() {
+    // `2>&1` is a redirection of the statement too: the def's target is fd 2 and
+    // its source a dup of fd 1, the answer `unset`'s tail already gives.
+    let defs = redirects(b"a=(1) 2>&1");
+    let [def] = defs.as_slice() else {
+        panic!("expected one redirection");
+    };
+    assert_eq!(def.export_to, 2);
+    assert_eq!(def.source, RedirectSource::dup(1));
+}
+
+#[test]
+fn a_quoted_operator_word_stays_word_data() {
+    // `'>f'` is one quoted word, so no owner claims it and the arm's claim ends
+    // here: the statement stays the command walk's, as the mask gate says.
+    let parsed = parse(&stext(b"a=(1) '>f'")).unwrap();
+    assert!(
+        matches!(parsed, ParsedLine::Cmd(_)),
+        "the command walk owns it"
+    );
 }
 
 #[test]

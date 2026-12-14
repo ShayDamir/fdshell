@@ -9879,6 +9879,21 @@ caller contract is part of the rule too:
 for the next word; with the slot already closed, an assignment word is an
 ordinary argument. Both answers are pinned at the collector's own granularity.
 
+**The array-assignment arm is such a parser too, and its ordering is the
+opposite of the block executors' (task #612).** Outside a region the arm asks
+the same owners per token, so `A=(1) >f` is its statement with a redirection
+instead of a word that ends its claim — the `Cmd` walk it fell into ran `)` as
+the command word, so even a *successful* open answered `")" not found` at rc 1.
+The run applies the assignment, finishes it, and **then** opens the scope: a
+failing open keeps the array at status 1 (`A=(1) >d` → `[1] rc=1`, bash 5.3.20),
+the ordering `run/cmd/gate.rs::run_name_omitted` already gives the scalar arm.
+The block executors open **first** and the body runs inside — their body needs
+the scope, an assignment needs nothing from it — so the two orders are not a
+contradiction, and the conversion stays in `run/failing.rs::pass` because a bare
+assignment is not special. The in-region `>` stays an element (`A=(1 >f 2)`), and
+a here-doc tail is not on the classifier's arm list, so both keep their measured
+readings.
+
 Pins: `safe/fdshell/src/parse/tests.rs`
 (`an_unset_statement_carries_its_words_and_its_redirect`,
 `an_unset_statement_keeps_the_written_order`,
@@ -9889,7 +9904,11 @@ Pins: `safe/fdshell/src/parse/tests.rs`
 `parse/detect_keyword/umask/tests.rs`, and
 `parse/command/collect_tail/tests.rs` (the three slot answers). End-to-end
 rows: `tests/redirect_scope.rs`, `tests/umask.rs`, `tests/unset.rs`,
-`tests/env_assign.rs`.
+`tests/env_assign.rs`. The array arm's rows:
+`parse/array_literal/tests.rs` (`a_trailing_redirect_is_the_arm_s_own`,
+`a_spaced_operator_takes_its_operand`, `a_dup_operator_keeps_its_target`,
+`a_quoted_operator_word_stays_word_data`) and
+`tests/redirect.rs::failing_open_fails_the_command_and_continues`.
 
 
 ## A function-definition body is a block body for the region rule too: claim at the branch, re-attach at the builder (task #305)

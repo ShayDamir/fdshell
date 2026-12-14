@@ -58,7 +58,9 @@ pub(crate) fn collect_data_words(
 
 /// The owners' answer for token `i`: its redirections and the number of
 /// following tokens the operator consumes; `None` when the token is word data.
-fn def_at(
+/// `pub(crate)` so the array arm's walk asks the same owners per token instead of
+/// re-deriving the rule (task #612).
+pub(crate) fn def_at(
     tokens: &[Token],
     i: usize,
     line: &[u8],

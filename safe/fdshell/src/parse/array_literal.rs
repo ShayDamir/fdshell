@@ -9,6 +9,10 @@
 //! Nothing in the tokenizer or the `case` clause scan moves: the byte/token
 //! agreement of LESSONS ("the byte- and token-level scans must agree") is what
 //! task #300 pinned, and this module only reads the tokens it is handed.
+//!
+//! The arm claims a statement of array-assignment words **and redirections**
+//! (task #612, POSIX #2.4): a word the redirect owners classify is a
+//! redirection of the statement, not a word that ends its claim.
 
 mod words;
 
@@ -17,6 +21,9 @@ use alloc::vec::Vec;
 use crate::error::parse::ParseError;
 use crate::mask::MaskBit;
 use crate::parse::Token;
+use crate::parse::line::ParsedLine;
+use crate::parse::statement_redirect;
+use crate::redirect::RedirectDef;
 use error_stack::{Report, bail};
 use sys::ShortCStr;
 
@@ -46,47 +53,72 @@ pub(crate) struct ArrayAssign {
 }
 
 /// The `parse::detect` arm, before `envassign`'s walk: `Some` when the whole
-/// statement (up to the first `;`) is array-assignment words, `None` as soon as
-/// a word is not one — a mixed statement is `envassign`'s, and so is a scoped
-/// prefix (`a=(1 2) echo hi`, pinned as measured).
-pub(crate) fn detect(tokens: &[Token]) -> Result<Option<Vec<ArrayAssign>>, Report<ParseError>> {
+/// statement (up to the first `;`) is array-assignment words and redirections,
+/// `None` as soon as a word is neither — a mixed statement is `envassign`'s, and
+/// so is a scoped prefix (`a=(1 2) echo hi`, pinned as measured). Outside a
+/// region the shared owners decide first (task #612), so `a=(1) >f` is this arm's
+/// with one redirect; inside a region every word stays an element.
+pub(crate) fn detect(
+    tokens: &[Token],
+    line: &[u8],
+) -> Result<Option<ParsedLine>, Report<ParseError>> {
     let mut assigns: Vec<ArrayAssign> = Vec::new();
+    let mut redirects: Vec<RedirectDef> = Vec::new();
     let mut open: Option<ArrayAssign> = None;
-    for tok @ Token {
-        word: text,
-        fully_quoted: fq,
-        mask,
-        spans,
-        ..
-    } in tokens
-    {
+    let mut i = 0;
+    while i < tokens.len() {
+        let tok = tokens.get(i).ok_or(ParseError::Never)?;
         if tok.span_word(b";") {
             break;
         }
         if let Some(assign) = open.as_mut() {
-            // Inside a region every word is an element until the tokenizer's own
-            // `)` token closes it; a quoted or escaped `)` is a word, never a
-            // region end (the agreement task #300 pinned).
-            if text.eq_bytes(b")") {
+            if absorb(assign, tok) {
                 assigns.push(open.take().ok_or(ParseError::Never)?);
-            } else {
-                push(assign, text, mask, spans, *fq);
             }
+            i += 1;
             continue;
         }
-        let Some(opened) = tok.open_word() else {
-            // A word that is no array assignment ends the arm's claim: the
-            // statement is the walk `detect` is called from's, exactly as it was.
-            return Ok(None);
-        };
-        open = Some(opened);
+        match statement_redirect::def_at(tokens, i, line)? {
+            Some((defs, extra)) => {
+                redirects.extend(defs);
+                i += 1 + extra;
+            }
+            None => match tok.open_word() {
+                Some(opened) => {
+                    open = Some(opened);
+                    i += 1;
+                }
+                // A word that is neither ends the arm's claim: the statement is
+                // the walk `detect` is called from's, exactly as it was.
+                None => return Ok(None),
+            },
+        }
     }
     if open.is_some() {
         // The region is bounded by the statement, so an unclosed one is this
         // arm's own report (bash rejects the shape at rc 2, task #422).
         bail!(ParseError::ArrayLiteralMissingCloseParen);
     }
-    Ok(all_array(&assigns))
+    Ok(all_array(&assigns).map(|assigns| ParsedLine::AssignArray { assigns, redirects }))
+}
+
+/// One token inside a region: `true` when it ends the region, `false` after it
+/// was pushed as an element. A quoted or escaped `)` is a word — a token whose
+/// own word bytes are `)` and only that — never a region end (the byte/token
+/// agreement task #300 pinned).
+fn absorb(open: &mut ArrayAssign, tok: &Token) -> bool {
+    let Token {
+        word: text,
+        fully_quoted: fq,
+        mask,
+        spans,
+        ..
+    } = tok;
+    if text.eq_bytes(b")") {
+        return true;
+    }
+    push(open, text, mask, spans, *fq);
+    false
 }
 
 #[cfg(test)]
