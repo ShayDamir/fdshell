@@ -136,11 +136,12 @@ entry point is a domain error too — `signalfd --flags 0x<non-UTF-8>` answers
 name it.
 
 Two more classes join this adjudication. **Command-substitution output** is an
-ingestion point too, and it does answer a domain variant:
-`v=$(printf 'a\0b'); echo "$v"` reports `ResolveError::NulByte` — the
-*wording* naming a variable name while the NUL came from substituted data is a
-§4.7 wording fix for its own task, not a `Never`. And the **fork path is not
-an escape hatch** for the RefCell class: `ForkCell::fork_pidfd` calls
+ingestion point too, and it owns a variant of its own:
+`v=$(printf 'a\0b'); echo "$v"` reports `ResolveError::SubstNul` — the
+*producer's* bytes, so the frame names the substitution and not a variable name
+(task #527), pinned by `tests/cmd_subst.rs::a_nul_in_captured_output_names_the_substitution`.
+And the **fork path is not an escape hatch** for the RefCell class:
+`ForkCell::fork_pidfd` calls
 `reset_after_fork()` in the child, so a `ForkCellError` needs a borrow *held*
 across a nested borrow of the same cell — see LESSONS: "Never hold a ForkCell
 borrow across a recursive call that re-borrows".
