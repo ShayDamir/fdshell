@@ -64,8 +64,12 @@ pub(crate) fn run_simple(
                 return Ok(None);
             };
         }
-        crate::parse::ParsedLine::Unset { targets, redirects } => {
-            scoped::run(redirects, cell, || unset::run(targets, cell))?;
+        crate::parse::ParsedLine::Unset {
+            options,
+            targets,
+            redirects,
+        } => {
+            scoped::run(redirects, cell, || unset::run(options, targets, cell))?;
         }
         crate::parse::ParsedLine::Umask {
             mode,

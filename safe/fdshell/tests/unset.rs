@@ -1,9 +1,10 @@
 #![allow(clippy::unwrap_used)]
 
-//! `unset name…` (task #290): the operands are **shell variable names**, and a
-//! name no variable store holds is a **function** of that name (task #386's
-//! priority); the `%` spelling keeps fdshell's fd namespace. Every bash column
-//! below was measured with `bash -c` (5.3.9) and every fdshell column with
+//! `unset [-f] [-v] [-n] [name …]` (tasks #290, #510): the option letters select
+//! the namespace, every operand is a **shell variable name**, and a name no
+//! variable store holds is a **function** of that name (task #386's priority);
+//! the `%` spelling keeps fdshell's fd namespace. Every bash column below was
+//! measured with `bash -c` (5.3.20) and every fdshell column with
 //! `target/debug/fdshell -c` on this task's branch before the rows were pinned:
 //!
 //! ```text
@@ -13,15 +14,8 @@
 //! unset                   bash rc 0, `$_`=unset   fdshell rc 0, `$_`=unset
 //! v=q; unset v; ${v:-d}   bash `[d]`              fdshell `[d]`
 //! unset no_such           bash rc 0, silent       fdshell rc 0, silent
-//! unset -v v              bash rc 0, unsets v     fdshell rc 0, unsets v (`-v` names nothing)
 //! unset 1 / - / 1abc / a-b / "" / '$#'
 //!                           bash rc 0, silent     fdshell rc 0, silent (no identifier check)
-//! unset -x                bash rc 2 `unset: -x: invalid option` +
-//!                           `unset: usage: unset [-f] [-v] [-n] [name ...]`
-//!                           fdshell rc 0, silent    ← divergence (5.3.20, #387)
-//! v=1; unset -f v         bash `[1]` v stays       fdshell `[U]` v goes ← divergence (5.3.20, #387)
-//! v=1; unset -n v         bash `[1]` v stays       fdshell `[U]` v goes ← divergence (5.3.20, #387)
-//! f(){ :; }; unset -v f; f    bash `F` f stays    fdshell the call fails ← divergence (5.3.20, #387)
 //! set -- x y; unset 1; $1 bash `x`                fdshell `x`
 //! unset a b; echo $_      bash `b`                fdshell `b`
 //! unset %v                bash rc 0 (a plain name)fdshell rc 0 (closes fd `%v`)  ← namespaces
@@ -35,19 +29,40 @@
 //!                           bash `IFS: command not found` rc 127   fdshell the call fails, rc 1
 //!                           (no store holds `IFS` any more — the "if that fails" half,
 //!                           the rc-1-vs-127 family again)
+//!
+//! The option surface (task #510), every row measured in both shells:
+//!
+//! v=1; unset -v v         bash `[U]`              fdshell `[U]`
+//! f(){ :; }; unset -f f; f    bash rc 127         fdshell the call fails, rc 1
+//! v=1; unset -f v         bash `[1]` v stays      fdshell `[1]`
+//! f(){ :; }; unset -v f; f    bash `F` f stays    fdshell `F`
+//! v=1; unset -n v         bash `[1]` v stays      fdshell `[1]`  (no nameref store)
+//! f(){ :; }; unset -fn f; f    bash removes f     fdshell removes f   (`-f` > `-n`)
+//! v=1; unset -vn v        bash `[1]` v stays      fdshell `[1]`       (`-n` > `-v`)
+//! unset -x                bash rc 2 `unset: -x: invalid option` +
+//!                           `unset: usage: unset [-f] [-v] [-n] [name ...]`
+//!                           fdshell the same pair, rc 2, the script runs on
+//! unset -fx               bash `-x: invalid option` (the letter)   fdshell the same
+//! unset -f -v / -fv       bash rc 1 `unset: cannot simultaneously unset a function
+//!                           and a variable`, nothing unset          fdshell the same
+//! unset -- x / -- -f x / -    bash rc 0                          fdshell rc 0
+//! a=1; unset a -f         bash `[U]` (`-f` after an operand)     fdshell `[U]`
+//! x=1; unset "-f" x       bash `[1]` (a quoted option word IS the option)
+//!                           fdshell `[1]`
+//! x=1; unset \-f x        bash `[1]`               fdshell `[U]`  ← the tokenizer keeps
+//!                           the escape pair (#632), the one residual divergence
+//! true seed; unset -f; echo $_
+//!                           bash `[-f]`              fdshell `[unset]`  ← `$_` is the
+//!                           last **operand** here, the last **word** in bash (#290)
 //! ```
 //!
 //! The two `IFS` rows were measured with the ambient `IFS` removed (`env -u IFS`),
-//! and they are what the `IFS` pins below spell out as `NO_IFS`. The rows tagged
-//! `5.3.20, #387` are task #387's re-measurement (bash 5.3.20, 2026-12-13) and own
-//! the option rows of POSIX_COMPATIBILITY.md; the rest above stay task #290's
-//! bash 5.3.9 rows.
+//! and they are what the `IFS` pins below spell out as `NO_IFS`.
 //!
-//! `-v` and `-f` stay **name-shaped** here (task #386): the keyword has no option
-//! surface, so `unset -v v` unsets `v` because `-v` names nothing, and `unset -f f`
-//! removes `f` through the no-option rule, not through an option parser. bash's
-//! option rows (`-f`, `-v`, `-n`, `--`, and their rc-1/rc-2 error paths) are
-//! documented by task #510.
+//! The no-option rule is task #386's and is unchanged: with no option letter a
+//! name is a **variable first, a function second**. The option letters are task
+//! #510's, and the two residual divergences above (`\-f`, `$_`) are recorded in
+//! POSIX_COMPATIBILITY.md.
 
 use std::process::{Command, Stdio};
 use std::str;
@@ -235,13 +250,14 @@ fn nounset_reports_the_name_unbound() {
     assert!(err.contains("ZZ: unbound variable"), "stderr={err:?}");
 }
 
-/// bash 5.3.9 validates **no** operand of `unset`: `1`, `-`, `1abc`, `a-b`,
-/// `$#`, `*`, `-v` are ordinary words, and the ones naming no variable are
-/// silent no-ops. `unset 1` never touches `$1` (measured in both shells), and
-/// `unset -v v` unsets `v` because `-v` is a word naming nothing. The one
-/// measured divergence is option *validation*: `unset -x` is bash's rc-2
-/// `invalid option` and fdshell's rc 0 (POSIX_COMPATIBILITY.md, "`unset`
-/// validates no operand and has no option surface", task #387).
+/// bash validates **no** operand of `unset`: `1`, `-`, `1abc`, `a-b`, `$#`, `*`
+/// are ordinary words, and the ones naming no variable are silent no-ops.
+/// `unset 1` never touches `$1` (measured in both shells). The option *words*
+/// left this list in task #510 — `-x` is bash's rc-2 `invalid option` and
+/// `-v` selects the variable namespace — and they are pinned by
+/// `an_invalid_option_is_bashs_pair_and_the_script_continues` and
+/// `each_option_letter_reaches_its_own_namespace`. What stays here is the
+/// leniency half: no identifier check on an operand (#166/#387 own it).
 #[test]
 fn every_operand_shape_bash_accepts_is_a_plain_name() {
     for script in [
@@ -251,7 +267,6 @@ fn every_operand_shape_bash_accepts_is_a_plain_name() {
         "unset a-b",
         "unset '$#'",
         "unset '*'",
-        "unset -x",
         "unset \"\"",
         "unset \"a b\"",
     ] {
@@ -263,43 +278,180 @@ fn every_operand_shape_bash_accepts_is_a_plain_name() {
     let (out, err, code) = run("set -- x y; unset 1; builtin echo $1");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "x\n");
-    let (out, err, code) = run("v=1; unset -v v; builtin echo [${v:-U}]");
-    assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, "[U]\n");
 }
 
-/// The three **option rows that reach the other namespace** (task #387, bash 5.3.20
-/// measured 2026-12-13 — the header rows tagged `5.3.20, #387`): `-f`, `-v` and `-n`
-/// are names here, so each one lands on the namespace bash's option parser would have
-/// chosen for instead. Pinned **as measured, not fixed** — task #510 owns the option
-/// surface — with bash's answer in every message. `unset -x` itself is a row of
-/// `every_operand_shape_bash_accepts_is_a_plain_name`.
+/// The option surface (task #510): each letter reaches **its own namespace** and
+/// nothing else. bash 5.3.20 measured every row on this host (2026-12-14):
+/// `-f` the function store, `-v` the variable stores, and `-n` — a nameref store
+/// fdshell does not have — removes nothing. The precedence is `-f` > `-n` > `-v`.
 #[test]
-fn the_option_words_reach_the_other_namespace_where_bash_does_not() {
-    let (out, err, code) = run("v=1; unset -f v; builtin echo [${v:-U}]");
-    assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(
-        out, "[U]\n",
-        "bash measures `[1]` — its `-f` is an option, not a name"
-    );
-
-    let (out, err, code) = run("v=1; unset -n v; builtin echo [${v:-U}]");
-    assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(
-        out, "[U]\n",
-        "bash measures `[1]` — its `-n` makes a nameref"
-    );
-
-    let (out, err, code) = run("f(){ builtin echo F; }; unset -v f; f");
+fn each_option_letter_reaches_its_own_namespace() {
+    // `-f` takes a function and leaves a variable of the same name bound.
+    let (out, err, code) = run("f(){ builtin echo F; }; unset -f f; f");
     assert_eq!(
         code, 1,
         "the call of the removed function fails: stderr={err:?}"
     );
     assert!(out.is_empty(), "stdout={out:?}");
+    assert!(err.contains("not found"), "stderr={err:?}");
+
+    let (out, err, code) = run("v=1; unset -f v; builtin echo [${v:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[1]\n", "`-f` never reaches a variable");
+
+    // `-v` takes the variable and leaves a function of the same name defined.
+    let (out, err, code) = run("v=1; unset -v v; builtin echo [${v:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[U]\n");
+
+    let (out, err, code) = run("f(){ builtin echo F; }; unset -v f; f");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "F\n", "`-v` never reaches a function");
+
+    // `-n` removes nothing: fdshell has no nameref store (POSIX_COMPATIBILITY.md).
+    let (out, err, code) = run("v=1; w=2; unset -n v; builtin echo [${v:-U}][${w:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[1][2]\n");
+
+    let (out, err, code) = run("f(){ builtin echo F; }; unset -n f; f");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "F\n");
+
+    // The precedence: `-f` beats `-n`, and `-n` beats `-v`.
+    let (out, err, code) = run("f(){ builtin echo F; }; unset -fn f; f");
+    assert_eq!(code, 1, "`-f` beats `-n`: stderr={err:?}");
+    assert!(out.is_empty(), "stdout={out:?}");
+
+    let (out, err, code) = run("v=1; unset -vn v; builtin echo [${v:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[1]\n", "`-n` beats `-v`");
+
+    // The `$_` divergence (POSIX_COMPATIBILITY.md): bash's `$_` is the last
+    // **word**, fdshell's is the last **operand** with the command word as
+    // fallback (task #290), so an option-only statement answers `[unset]` where
+    // bash answers the option word.
+    let (out, err, code) = run("true seed; unset -f; builtin echo [$_]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[unset]\n", "bash measures `[-f]`");
+}
+
+/// An invalid option is a **run-time** usage error, not a parse error (task
+/// #510): bash's pair of lines at status 2, nothing unset, and the script runs
+/// on — a parse-level rejection would lose the whole statement (LESSONS, task
+/// #290). The message names the **letter**, not the cluster.
+#[test]
+fn an_invalid_option_is_bashs_pair_and_the_script_continues() {
+    let (out, err, code) = run("unset -x");
+    assert_eq!(code, 2, "stderr={err:?}");
+    assert!(out.is_empty(), "stdout={out:?}");
     assert!(
-        err.contains("not found"),
-        "stderr={err:?} (bash measures `F` at rc 0 — its `-v` is an option, not a name)"
+        err.contains("unset: -x: invalid option")
+            && err.contains("unset: usage: unset [-f] [-v] [-n] [name ...]"),
+        "stderr={err:?}"
     );
+
+    let (out, err, code) = run("unset -x; builtin echo hi");
+    assert_eq!(code, 0, "the script runs on: stderr={err:?}");
+    assert_eq!(out, "hi\n");
+
+    let (out, err, code) = run("y=1; unset -x y; builtin echo [${y:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[1]\n", "nothing is unset");
+
+    let (_out, err, code) = run("unset -fx");
+    assert_eq!(code, 2, "stderr={err:?}");
+    assert!(
+        err.contains("unset: -x: invalid option"),
+        "the letter, not the cluster: stderr={err:?}"
+    );
+}
+
+/// `-f` with `-v` is bash's conflict line at status **1** (not 2), nothing
+/// unset, and the script runs on (task #510, bash 5.3.20 measured).
+#[test]
+fn the_function_and_variable_options_together_are_a_conflict() {
+    for script in ["unset -f -v", "unset -fv", "unset -vf", "unset -fnv f"] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "script {script:?}: stderr={err:?}");
+        assert!(out.is_empty(), "script {script:?}: stdout={out:?}");
+        assert!(
+            err.contains("unset: cannot simultaneously unset a function and a variable"),
+            "script {script:?}: stderr={err:?}"
+        );
+    }
+
+    let (out, err, code) = run("v=1; unset -fv v; builtin echo [${v:-U}]");
+    assert_eq!(code, 0, "the script runs on: stderr={err:?}");
+    assert_eq!(out, "[1]\n", "nothing is unset");
+}
+
+/// The word-boundary rows the shared grammar already owns (task #694), measured
+/// against bash 5.3.20: `--` ends the options and is consumed, a lone `-` is a
+/// name, and the first operand stops the scan — so an option word written after
+/// an operand is a name.
+#[test]
+fn the_option_scan_stops_at_the_first_operand() {
+    for script in ["unset -- x", "unset -- -f x", "unset -"] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "script {script:?}: stderr={err:?}");
+        assert!(out.is_empty(), "script {script:?}: stdout={out:?}");
+    }
+
+    let (out, err, code) = run("a=1; unset a -f; builtin echo [${a:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[U]\n", "`-f` after an operand is a name");
+}
+
+/// A **quoted** option word is the option, not a name (task #510): bash removes
+/// quotes as part of ordinary word expansion and *then* runs `internal_getopt`,
+/// and fdshell's tokenizer has already removed them — the same rule `command`
+/// and `type` follow. The one residual divergence is the escape pair, which the
+/// tokenizer keeps in the word text (`unset \-f x` is a name here, an option in
+/// bash); that is the tokenizer's escape-fold rule (#632), unchanged by this
+/// task.
+#[test]
+fn a_quoted_option_word_is_the_option() {
+    let (out, err, code) = run("x=1; unset \"-f\" x; builtin echo [${x:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[1]\n", "the quoted `-f` is the option");
+
+    let (out, err, code) = run("x=1; unset '-f' x; builtin echo [${x:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "[1]\n", "single quotes likewise");
+
+    let (out, err, code) = run("f(){ builtin echo F; }; unset \"-v\" f; f");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "F\n", "and the quoted `-v` reaches the variable");
+
+    let (_out, err, code) = run("unset \"-x\"");
+    assert_eq!(code, 2, "stderr={err:?}");
+    assert!(err.contains("unset: -x: invalid option"), "stderr={err:?}");
+
+    let (out, err, code) = run("x=1; unset \\-f x; builtin echo [${x:-U}]");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out, "[U]\n",
+        "the escape pair stays in the word text (bash measures `[1]`, #632)"
+    );
+}
+
+/// The `%` capture stays **orthogonal** to the options (task #510): `%name` and
+/// `%arr[%src]` keep the fd arms whatever the letters are, because the `%` = fd
+/// namespace rule (STYLE §5) is a third namespace the option letters never
+/// reach. bash has no `%` spelling, so these rows are fdshell's own.
+#[test]
+fn the_fd_arms_are_orthogonal_to_the_option_letters() {
+    let (out, err, code) =
+        run("builtin openat2 --flags O_RDONLY /dev/null %>%f; unset -f %f; builtin statx %f");
+    assert_eq!(code, 1, "the descriptor is closed: stderr={err:?}");
+    assert!(out.is_empty(), "stdout={out:?}");
+    assert!(err.contains("fd variable"), "stderr={err:?}");
+
+    let (out, err, code) =
+        run("builtin openat2 --flags O_RDONLY /dev/null %>%f; unset -v %f; builtin statx %f");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(out.is_empty(), "stdout={out:?}");
+    assert!(err.contains("fd variable"), "stderr={err:?}");
 }
 
 /// Function frames need no change: `local v` records its first-touch value, so

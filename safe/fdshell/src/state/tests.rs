@@ -9,7 +9,7 @@ use crate::command_word::expand;
 use crate::intercept::getopts::{DEFAULT_OPTIND, counter};
 use crate::mask::MaskBit;
 use crate::parse::{BuiltinPrefix, CommandLine};
-use crate::state::functions::StoredFunction;
+use crate::state::functions::{StoredFunction, UnsetNamespace};
 
 use super::ctor::seeds::{seeded_environ, seeded_strings};
 use super::*;
@@ -235,6 +235,45 @@ fn an_unbound_name_leaves_both_stores_alone() {
     assert!(state.functions.contains_key(&kept), "nothing was removed");
     assert!(!state.strings.contains_key(&absent), "nothing was removed");
     assert!(!state.exports.contains_key(&absent), "nothing was removed");
+}
+
+/// Each option namespace reaches **its own store alone** (task #510, bash
+/// 5.3.20 measured): `Function` leaves a variable bound, `Variable` leaves a
+/// function defined, and `Auto` **is** [`ShellState::unset_name`] — the same
+/// variable-first rule the no-option operands take (task #386).
+#[test]
+fn each_namespace_reaches_its_own_store_alone() {
+    let mut state = ShellState::new();
+    let name = ShortCStr::from(c"n");
+    state.set_var(name.clone(), ImportedStr::shell(c"V".into()));
+    with_function(&mut state, &name);
+
+    state.unset_in(&name, UnsetNamespace::Function);
+    assert!(
+        !state.functions.contains_key(&name),
+        "`-f` takes the function"
+    );
+    assert!(
+        state.strings.contains_key(&name),
+        "and leaves the variable bound"
+    );
+
+    with_function(&mut state, &name);
+    state.unset_in(&name, UnsetNamespace::Variable);
+    assert!(
+        !state.strings.contains_key(&name),
+        "`-v` takes the variable"
+    );
+    assert!(
+        state.functions.contains_key(&name),
+        "and leaves the function defined"
+    );
+
+    state.unset_in(&name, UnsetNamespace::Auto);
+    assert!(
+        !state.functions.contains_key(&name),
+        "`Auto` is `unset_name`: no variable left, so the function goes"
+    );
 }
 
 /// The fresh shell **sets `IFS` to its default value** (POSIX XCU 2.5.1, bash

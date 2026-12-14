@@ -2038,7 +2038,10 @@ fn test_unset_no_operand_is_empty_list() {
 /// kept in the order it was written (`parse::statement_redirect`).
 #[test]
 fn an_unset_statement_carries_its_words_and_its_redirect() {
-    let ParsedLine::Unset { targets, redirects } = parse(b"unset x > a").unwrap() else {
+    let ParsedLine::Unset {
+        targets, redirects, ..
+    } = parse(b"unset x > a").unwrap()
+    else {
         panic!("expected Unset")
     };
     let [UnsetTarget::Var(name)] = targets.as_slice() else {
@@ -2050,7 +2053,10 @@ fn an_unset_statement_carries_its_words_and_its_redirect() {
 
 #[test]
 fn an_unset_statement_keeps_the_written_order() {
-    let ParsedLine::Unset { targets, redirects } = parse(b"unset > a x").unwrap() else {
+    let ParsedLine::Unset {
+        targets, redirects, ..
+    } = parse(b"unset > a x").unwrap()
+    else {
         panic!("expected Unset")
     };
     let [UnsetTarget::Var(name)] = targets.as_slice() else {

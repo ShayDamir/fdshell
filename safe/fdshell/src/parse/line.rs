@@ -1,3 +1,4 @@
+use crate::optparse::Outcome;
 use crate::parse::array_literal::ArrayAssign;
 use crate::parse::case_block::CaseBlock;
 use crate::parse::for_block::ForBlock;
@@ -46,10 +47,13 @@ pub enum ParsedLine {
     /// A statement of `name=(w1 w2 …)` words: each region's name (`+=` marked)
     /// and its element words, each kept as the tokenizer wrote it (task #422).
     AssignArray(Vec<ArrayAssign>),
-    /// `unset name…`: every operand word, in the order it was written (task
-    /// #290), plus the redirections written among them — POSIX #2.4 applies a
-    /// simple command's redirections to it.
+    /// `unset [-f] [-v] [-n] [name …]`: the option scan's answer (task #510 —
+    /// the run arm reads the letters and reports a rejected letter), every
+    /// operand word in the order it was written (task #290), plus the
+    /// redirections written among them — POSIX #2.4 applies a simple command's
+    /// redirections to it.
     Unset {
+        options: Outcome,
         targets: Vec<UnsetTarget>,
         redirects: Vec<RedirectDef>,
     },

@@ -18,7 +18,7 @@ mod command_args;
 mod comment;
 mod cond_bodies;
 mod detect;
-mod detect_keyword;
+pub(crate) mod detect_keyword;
 mod dispatch;
 mod elif;
 mod emit;

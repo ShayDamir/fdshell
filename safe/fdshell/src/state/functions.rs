@@ -18,7 +18,33 @@ pub(crate) struct StoredFunction {
     pub(crate) redirects: Vec<RedirectDef>,
 }
 
+/// Which store a plain `unset` operand reaches, chosen by the statement's option
+/// letters (task #510): `Auto` is the no-option rule of
+/// [`ShellState::unset_name`], and the two option namespaces skip the store the
+/// letter does not name — `-f` never touches a variable, `-v` never touches a
+/// function (bash 5.3.20, measured). `-n` needs no variant: fdshell has no
+/// nameref store, so the run arm removes nothing for it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UnsetNamespace {
+    Auto,
+    Function,
+    Variable,
+}
+
 impl ShellState {
+    /// The option-letter door onto the same stores [`ShellState::unset_name`]
+    /// owns: `Auto` **is** that rule, and each named namespace reaches its own
+    /// store alone. A name the chosen store does not hold is a silent no-op, as
+    /// it is everywhere here (POSIX XCU: unsetting a name that was not set "shall
+    /// not be considered an error").
+    pub(crate) fn unset_in(&mut self, name: &ShortCStr, namespace: UnsetNamespace) {
+        match namespace {
+            UnsetNamespace::Auto => self.unset_name(name),
+            UnsetNamespace::Function => self.unset_function(name),
+            UnsetNamespace::Variable => self.unset_var(name),
+        }
+    }
+
     /// The delete path of a plain `unset` operand: **variable first, function
     /// second** — bash 5.3.9 (measured, task #386), and `bash -c 'help unset'`
     /// says it outright: "Without options, unset first tries to unset a

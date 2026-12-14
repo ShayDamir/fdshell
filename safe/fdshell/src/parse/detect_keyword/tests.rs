@@ -148,7 +148,9 @@ fn the_quote_bytes_of_a_control_keyword_are_transparent() {
 /// syntax error, rc 2). The per-arm rows live in the two submodule test files.
 #[test]
 fn the_owners_mask_gate_answers_for_both_statements() {
-    let Some(ParsedLine::Unset { targets, redirects }) = detect_line(b"unset '>a' x").unwrap()
+    let Some(ParsedLine::Unset {
+        targets, redirects, ..
+    }) = detect_line(b"unset '>a' x").unwrap()
     else {
         panic!("expected Unset")
     };
@@ -164,7 +166,9 @@ fn the_owners_mask_gate_answers_for_both_statements() {
         ParseError::UmaskTakesAtMostOneArgument
     )));
 
-    let Some(ParsedLine::Unset { targets, redirects }) = detect_line(b"unset x &>&job").unwrap()
+    let Some(ParsedLine::Unset {
+        targets, redirects, ..
+    }) = detect_line(b"unset x &>&job").unwrap()
     else {
         panic!("expected Unset")
     };

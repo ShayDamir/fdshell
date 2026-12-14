@@ -26,6 +26,25 @@ fn targets(line: &[u8]) -> Vec<UnsetTarget> {
     }
 }
 
+/// `detect`'s option scan of a whole statement (task #510).
+fn options(line: &[u8]) -> Outcome {
+    match parse_line(line) {
+        ParsedLine::Unset { options, .. } => options,
+        _ => panic!("expected ParsedLine::Unset for {line:?}"),
+    }
+}
+
+/// The accepted scan of a whole statement, as `(letters, operands_from)`.
+fn scan(line: &[u8]) -> (Vec<u8>, usize) {
+    match options(line) {
+        Outcome::Accepted {
+            letters,
+            operands_from,
+        } => (letters, operands_from),
+        Outcome::Rejected { letter } => panic!("line {line:?} rejected at -{letter:?}"),
+    }
+}
+
 /// `(fd, extra fd, target)` of each def the detector carries — the shape
 /// `redirect_first/tests.rs` uses for a `CommandLine`.
 fn defs(line: &[u8]) -> Vec<(i32, Option<i32>, String)> {
@@ -141,7 +160,10 @@ fn a_quoted_word_is_one_name_quotes_and_all() {
 #[test]
 fn every_word_bash_accepts_is_a_target_not_an_error() {
     // bash 5.3.9: `unset 1`, `unset -`, `unset 1abc`, `unset a-b`, `unset '$#'`,
-    // `unset '*'`, `unset -x`, `unset ""` → rc 0, silent, no effect.
+    // `unset '*'`, `unset ""` → rc 0, silent, no effect. `unset -x` and `unset -v`
+    // left this list in task #510 — both are option words now, pinned by
+    // `the_option_words_are_scanned_before_the_targets` and
+    // `a_rejected_letter_leaves_the_operand_list_empty`.
     for (line, name) in [
         (&b"unset 1"[..], c"1"),
         (b"unset -", c"-"),
@@ -149,7 +171,6 @@ fn every_word_bash_accepts_is_a_target_not_an_error() {
         (b"unset a-b", c"a-b"),
         (b"unset $#", c"$#"),
         (b"unset *", c"*"),
-        (b"unset -v", c"-v"),
     ] {
         assert_eq!(
             shape(&targets(line)),
@@ -268,5 +289,50 @@ fn a_redirect_word_leaves_the_operand_list() {
     ] {
         assert_eq!(shape(&targets(line)), names, "line {line:?}");
         assert_eq!(defs(line), defs_of_line, "line {line:?}");
+    }
+}
+
+/// The option scan runs **before** target classification (task #510): the words
+/// the shared grammar reads as options are not operands, `--` is consumed, a lone
+/// `-` is data, and the scan stops at the first operand — so `unset a -f` keeps
+/// `-f` as a name. bash 5.3.20 measures every row.
+#[test]
+fn the_option_words_are_scanned_before_the_targets() {
+    for (line, letters, from) in [
+        (&b"unset -f x"[..], vec![b'f'], 1usize),
+        (b"unset -fv x", vec![b'f', b'v'], 1),
+        (b"unset -f -v x", vec![b'f', b'v'], 2),
+        (b"unset -n", vec![b'n'], 1),
+        (b"unset -- x", Vec::new(), 1),
+        (b"unset -- -f x", Vec::new(), 1),
+        (b"unset -", Vec::new(), 0),
+        (b"unset a -f", Vec::new(), 0),
+        (b"unset", Vec::new(), 0),
+        (b"unset x", Vec::new(), 0),
+    ] {
+        assert_eq!(scan(line), (letters, from), "line {line:?}");
+    }
+    // The quoted spellings are options too: the tokenizer has already removed the
+    // quotes, and bash's `internal_getopt` runs after quote removal as well.
+    assert_eq!(scan(b"unset \"-f\" x"), (vec![b'f'], 1));
+    assert_eq!(scan(b"unset '-f' x"), (vec![b'f'], 1));
+    assert_eq!(scan(b"unset \"-v\" f"), (vec![b'v'], 1));
+}
+
+/// A rejected letter leaves the operand list **empty** (task #510): bash unsets
+/// nothing when it refuses the option word, and the message names the **letter**,
+/// not the cluster (`unset -fx` is `-x`).
+#[test]
+fn a_rejected_letter_leaves_the_operand_list_empty() {
+    for (line, letter) in [
+        (&b"unset -x"[..], b'x'),
+        (b"unset -fx", b'x'),
+        (b"unset -xf", b'x'),
+        (b"unset -x y", b'x'),
+        (b"unset \"-x\"", b'x'),
+        (b"unset -v -x", b'x'),
+    ] {
+        assert_eq!(options(line), Outcome::Rejected { letter }, "line {line:?}");
+        assert!(targets(line).is_empty(), "line {line:?}");
     }
 }
