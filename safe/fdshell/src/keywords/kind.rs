@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^keywords::/) | test(/^comment::/) | test(/^segment::/) | test(/^parse::/) | test(/^script::/)'
+
 //! The **recognition table** of the block keywords: which block a scored
 //! keyword word opens, and which block a closer belongs to (task #309).
 //!
@@ -24,11 +26,18 @@
 //! and the arithmetic `for` whose region has a group opener behind it (task
 //! #394, [`arith_for`]) — there the brace pair nets zero, so the word
 //! contributes no pairing frame and the group branch takes the whole construct.
+//!
+//! One row rule sits above all of them: bash removes every `\<newline>` pair
+//! **before tokenizing**, so the rows match a word read without the pairs at its
+//! **edges** ([`crate::bytes::continuation_free`], task #573) — `\<newline>done`,
+//! `done\<newline>` and both are the closer. The table is the one owner: the four
+//! scorers and `script/unclosed.rs` all read it, and the scan's word slices
+//! stay raw, so no offset a caller measures moves.
 
 pub(crate) mod arith_for;
 
 use super::{keyword_is_quoted, time_prefix_len, wait_opens_block};
-use crate::bytes::word_break;
+use crate::bytes::{continuation_free, word_break};
 use crate::segment::group::{closes, opens};
 
 /// The closer an open block requires: the type half of the opener/closer
@@ -90,6 +99,17 @@ pub(crate) fn keyword_kind(word: &[u8], line: &[u8], word_end: usize) -> Option<
     if let Some(p) = time_prefix_len(word) {
         return keyword_kind(word.get(p..).unwrap_or(b""), line, word_end);
     }
+    // bash removed every `\<newline>` pair **before tokenizing**, so the rows match
+    // a word read without the pairs at its edges (task #573): `\<newline>done` and
+    // `done\<newline>` are the closer, as the bare word is. This table's own word is
+    // a **trimmed run**, so a trailing pair's newline has been eaten by the trim and
+    // the word ends in the pair's `\` alone — `line[word_end]` is what says the line
+    // break is right there ([`continuation_free`]). The fold is for row matching
+    // **only**: the gate above and the two lookahead rows below (`arith_for`,
+    // `wait`) keep the raw `word_end` into `line`, so no offset moves and the stray
+    // caret stays aligned. A **mid-word** pair stays word text; that surface is
+    // task #765's.
+    let word = continuation_free(word, line.get(word_end).copied());
     if word.starts_with(b"case") && boundary(word, 4) {
         return Some(Keyword::Opens(Closer::Esac));
     }

@@ -251,3 +251,79 @@ fn non_keywords_and_the_time_prefix() {
         Some(Keyword::Opens(Closer::Done))
     );
 }
+
+/// The **edge continuation fold** of the recognition table (task #573): bash
+/// removes every `\<newline>` pair before tokenizing, so a row matches a keyword
+/// word without the pairs at its edges. Two reader shapes, one rule
+/// ([`crate::bytes::continuation_free`]): the **scan** reader's word is a trimmed
+/// run, so a trailing pair's newline sits at `line[word_end]` and the word ends in
+/// the pair's `\` alone; the **token** reader's word carries the pair verbatim.
+/// Both spellings of every closer are the closer, and the `time` prefix is
+/// transparent to the fold.
+#[test]
+fn an_edge_continuation_pair_is_not_word_text() {
+    // The token shape: the word carries the pair.
+    assert_eq!(
+        keyword_kind(b"done\\\n", b"done\\\n", 6),
+        Some(Keyword::Closes(Closer::Done)),
+        "a trailing pair in the word"
+    );
+    assert_eq!(
+        keyword_kind(b"\\\ndone", b"\\\ndone", 6),
+        Some(Keyword::Closes(Closer::Done)),
+        "a leading pair in the word"
+    );
+    assert_eq!(
+        keyword_kind(b"\\\ndone\\\n", b"\\\ndone\\\n", 8),
+        Some(Keyword::Closes(Closer::Done)),
+        "both edges"
+    );
+    assert_eq!(
+        keyword_kind(b"\\\nif", b"\\\nif :; then :; fi", 4),
+        Some(Keyword::Opens(Closer::Fi)),
+        "an opener behind a leading pair"
+    );
+    assert_eq!(
+        keyword_kind(b"fi\\\n", b"fi\\\n", 4),
+        Some(Keyword::Closes(Closer::Fi))
+    );
+    assert_eq!(
+        keyword_kind(b"esac\\\n", b"esac\\\n", 6),
+        Some(Keyword::Closes(Closer::Esac))
+    );
+    // The scan shape: the run is trimmed, the line break is behind the word.
+    assert_eq!(
+        keyword_kind(b"done\\", b"done\\\n", 5),
+        Some(Keyword::Closes(Closer::Done)),
+        "the trimmed trailing pair, the line break behind it"
+    );
+    assert_eq!(
+        keyword_kind(b"fi\\", b"fi\\\n; echo b", 3),
+        Some(Keyword::Closes(Closer::Fi))
+    );
+    // The `time [-p]` prefix is transparent: the keyword behind it is folded too.
+    assert_eq!(
+        keyword_kind(b"time \\\ndone", b"time \\\ndone", 10),
+        Some(Keyword::Closes(Closer::Done))
+    );
+}
+
+/// What the fold does **not** reach, pinned so the boundary stays visible: a
+/// **mid-word** pair is word text (task #765's residual), a `\` with no line break
+/// behind it is an escape of its own (bash reports a syntax error there), and a
+/// quoted keyword stays data — the gate reads the raw word, before the fold.
+#[test]
+fn the_fold_reaches_edges_only_and_never_a_quoted_word() {
+    // A mid-word pair: the word is not the keyword, so no row matches.
+    assert_eq!(keyword_kind(b"d\\\none", b"d\\\none", 6), None);
+    assert_eq!(keyword_kind(b"done\\\n>", b"done\\\n>f", 7), None);
+    // A `\` at end of input, or behind any byte but a line break, is no pair:
+    // the keyword run then ends at the backslash, which no boundary accepts.
+    assert_eq!(keyword_kind(b"done\\", b"done\\", 5), None);
+    assert_eq!(keyword_kind(b"done\\", b"done\\ x", 5), None);
+    // An escaped backslash leaves one behind the strip, and the boundary refuses it.
+    assert_eq!(keyword_kind(b"done\\\\", b"done\\\\\n", 6), None);
+    // A quoted keyword is data, gate first: the fold never sees it.
+    assert_eq!(keyword_kind(b"\"done\"\\\n", b"\"done\"\\\n", 8), None);
+    assert_eq!(keyword_kind(b"'done'\\\n", b"'done'\\\n", 8), None);
+}
