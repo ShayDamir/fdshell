@@ -1412,8 +1412,10 @@ fn arith_unsupported_dollar_forms() {
     // error. `$(` is a substitution (an unmatched one is `UnclosedParen`, see
     // above), `${` the brace arm, and the positional/special bytes
     // (`0..9`, `*`, `@`, `?`, `#`, `-`) `expand_special` (task #517) — what is
-    // left is the byte the lexer genuinely does not know.
-    for body in ["$)", "$ x", "$", "${x}"] {
+    // left is the byte the lexer genuinely does not know. `$+1` is the pin for
+    // `lex_dollar`'s name guard: an operator byte there must bail, not fall
+    // through to the name arm (which would splice an empty name and parse).
+    for body in ["$)", "$ x", "$", "${x}", "$+1"] {
         let err = eval_err(&cell(), body);
         assert!(
             matches!(err.current_context(), ResolveError::ArithSyntax),
