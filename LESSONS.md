@@ -9371,12 +9371,17 @@ variable silent. So the parity fix is
 becomes **infallible**; adding `not a valid identifier` validation (the shape
 task **#166** proposed) would be a parity loss, and retires `unset` from that
 task's list (**#387** records the measurement; `export`/`read`/`for` keep
-bash's check). fdshell's single measured divergence is option *validation*:
+bash's check). The one measured divergence was option *validation*:
 `unset -x` is bash's rc-2 `invalid option`, fdshell's rc 0. Deleting the two
 now-unreachable `ParseError` variants (`ExpectedVariableNameAfterUnset`,
 `VariableMustStartWithPercent`, STYLE §4.16 / §4.17) is the signal that the
 parse layer has no decision left to make — a future option surface (`-f`,
 `-v`, namerefs) must reintroduce errors deliberately, not keep them around.
+Task **#510** did exactly that, and the deliberate reintroduction is the
+lesson's proof: the surface scans at parse level and **reports at run level**,
+so the detector stays infallible and the statement survives (LESSONS: "The
+option-word grammar is said once; the spec is data and each surface keeps its
+meanings, status and wording").
 
 One fact, one owner: a shell variable lives in **four** places — `strings`,
 `exports`, the inherited `environ` row, and `ifs` when the name is `IFS` — so
@@ -14399,16 +14404,26 @@ lines, and the usage line bash renders from that same optstring — is data the
 surface passes, so the table and its message cannot drift. A second parser for
 the second surface is what drifts.
 
-Three readers share the one boundary: `command`, `type`, and the `getopts`
+Four readers share the one boundary: `command`, `type`, the `getopts`
 intercept (`safe/fdshell/src/intercept/getopts/scan.rs`), which already made
 this word decision and now asks `word_class` at the word head instead of
-saying the same lines again. The **letters** layer is where the surfaces
+saying the same lines again, and `unset`'s detector
+(`safe/fdshell/src/parse/detect_keyword/unset.rs`). The **letters** layer is where the surfaces
 legitimately differ — `getopts` reports an unknown option and continues (task
 #590), while an answering builtin stops at it with bash's usage pair at status
 2 — so the kernel returns the decision (`Rejected { letter }`, naming the
 letter because bash's message for `-px` says `-x`) and each surface keeps its
 meanings, its wording and its status; the kernel assembles the message from
 the spec and never prints it.
+
+The fourth reader is a **parse-level keyword**, and it is the one that tests
+*where the report lives*. A rejection at the parse layer is a whole statement
+and stops the script, where bash prints its pair and runs on (task #290), so
+`unset`'s detector stays infallible and carries the scan's `Outcome` in the
+parsed line: the run arm writes bash's pair at status 2 and the conflict line
+at status 1, and removes nothing. The keyword's quoted option word is the
+option like every other reader's — the tokenizer has already removed the
+quotes, and bash's `internal_getopt` runs after quote removal too.
 
 The word list is an argument because the two spelling layers hand in different
 lists —
@@ -14442,7 +14457,16 @@ surfaces' grammar rows in `safe/fdshell/src/child/command_cmd/tests.rs`
 `a_option_answers_every_arm_of_the_set`,
 `clusters_the_terminator_and_the_spelling_layer`,
 `an_invalid_option_is_bashs_pair_and_the_script_continues`,
-`the_letters_beyond_t_and_a_are_recognized`).
+`the_letters_beyond_t_and_a_are_recognized`); the keyword reader's rows in
+`safe/fdshell/src/parse/detect_keyword/unset/tests.rs`
+(`the_option_words_are_scanned_before_the_targets`,
+`a_rejected_letter_leaves_the_operand_list_empty`) and
+`safe/fdshell/tests/unset.rs`
+(`each_option_letter_reaches_its_own_namespace`,
+`an_invalid_option_is_bashs_pair_and_the_script_continues`,
+`the_function_and_variable_options_together_are_a_conflict`,
+`the_option_scan_stops_at_the_first_operand`,
+`a_quoted_option_word_is_the_option`).
 
 ## The `${…}` body scanner keeps nested regions whole (task #174)
 

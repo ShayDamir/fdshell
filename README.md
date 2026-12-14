@@ -1553,8 +1553,8 @@ where bash takes `B`. Pinned in `tests/read.rs`
 `src/intercept/read/tests.rs` (`run_read_draws_the_expanded_operand`,
 `run_read_draws_the_first_field_of_a_split_operand`).
 
-`unset name…` removes each named shell variable — its value, its export
-attribute and the inherited environment row it came from, all three, so the
+`unset [-f] [-v] [-n] [name …]` removes each named shell variable — its value, its
+export attribute and the inherited environment row it came from, all three, so the
 name leaves `$name`, `${name:-word}` and the child environment together (after
 `unset HOME` the bare `cd` reports `HOME not set`). The `%` spelling stays
 fdshell's fd form: `unset %name` closes the fd variable (descriptor, fd array,
@@ -1565,17 +1565,39 @@ itself becomes unbound — it reads empty, and `set -u` reports it (bash). No
 operand is validated: `unset 1abc` names a variable no expansion can reach and
 exits 0, which is what bash does too.
 
-The name namespaces follow bash's no-option rule: **variable first, function
-second**. A name that is also a function keeps its function — the variable is
-what this reaches first — and a name that is not a variable removes a function of
-that name, so `f(){ :; }; unset f; f` runs nothing. A name counts as a variable
-**while a store holds it**: `IFS` does, because the shell seeds it at startup, so
-the first `unset IFS` leaves a function named `IFS` alone and a second one removes
-it — bash too. An unbound name stays the same silent no-op. The operand is never
-an option here: `-f` and `-v` are read as names (bash's `unset -f`, `-v` and `-x`
-rows are documented in
-[POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md) by task #387). The rule is pinned
-in `tests/unset.rs::a_bare_unset_names_a_variable_first_and_a_function_second`.
+With **no option letter** the name namespaces follow bash's no-option rule:
+**variable first, function second**. A name that is also a function keeps its
+function — the variable is what this reaches first — and a name that is not a
+variable removes a function of that name, so `f(){ :; }; unset f; f` runs
+nothing. A name counts as a variable **while a store holds it**: `IFS` does,
+because the shell seeds it at startup, so the first `unset IFS` leaves a function
+named `IFS` alone and a second one removes it — bash too. An unbound name stays
+the same silent no-op. The rule is pinned in
+`tests/unset.rs::a_bare_unset_names_a_variable_first_and_a_function_second`.
+
+The option letters select the namespace and nothing else (task #510): `-f` the
+function store, `-v` the variable stores, and `-n` **nothing** — fdshell has no
+nameref store, so `-n` is accepted and removes nothing. The precedence is bash's
+measured `-f` > `-n` > `-v`. The word boundary is the shared option-word grammar
+(`src/optparse.rs`): letters cluster (`-fv`), `--` ends the options and is
+consumed, a lone `-` is a name, and the scan stops at the first operand, so
+`unset a -f` keeps `-f` as a name. A quoted option word **is** the option —
+`unset "-f" x` — because the tokenizer has already removed the quotes, as bash's
+`internal_getopt` runs after quote removal; the one residual is the escape pair,
+which stays in the word text (`unset \-f x` is a name here, an option in bash —
+the tokenizer's escape-fold rule, #632).
+
+Both error paths are **run-time** reports, so the script runs on: a letter
+outside `fvn` is bash's pair — `unset: -x: invalid option`, then `unset: usage:
+unset [-f] [-v] [-n] [name ...]` — at rc 2, naming the **letter** and not the
+cluster (`unset -fx` says `-x`); `-f` with `-v` is `unset: cannot simultaneously
+unset a function and a variable` at rc 1. Neither removes anything. Pinned in
+`tests/unset.rs` (`each_option_letter_reaches_its_own_namespace`,
+`an_invalid_option_is_bashs_pair_and_the_script_continues`,
+`the_function_and_variable_options_together_are_a_conflict`,
+`the_option_scan_stops_at_the_first_operand`, `a_quoted_option_word_is_the_option`,
+`the_fd_arms_are_orthogonal_to_the_option_letters`) and in
+`src/parse/detect_keyword/unset/tests.rs`.
 
 `name=(words)` is a **string array** assignment (task #422): each word inside the
 parentheses is one element, on its own through the ordinary word pipeline
