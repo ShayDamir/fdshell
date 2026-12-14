@@ -15129,10 +15129,16 @@ arm families (they read the parameter layer **by name**) would have been the
 largest change in the repo for a residual. The word-carrying arms reuse the
 scalar arms' `arm_value` policy verbatim, so the spelling bit (`:-` vs `-`)
 comes free: `a=()` answers `z` to `${a[@]-z}` and nothing to `${a[@]+z}`, while
-`a=("")` answers nothing to `-z` and `z` to `+z`.
+`a=("")` answers nothing to `-z` and `z` to `+z`. `:=`/`=` is the gate's only
+**writer** and takes the shape's *slot*
+(`substitute/array_fields/op/assign.rs::arm`): `${a[5]:=z}` writes element 5,
+and `${a[@]:=z}` on an empty list writes the whole list — where bash gives the
+list shapes no `:=` at all (`a[@]: bad array subscript`, rc 1, no write).
 
 Pins: `safe/fdshell/tests/arrays.rs`
 (`a_negative_subscript_counts_elements`, `the_operator_arms_read_the_shape`,
+`the_assign_arm_writes_the_shapes_slot`,
+`a_negative_subscript_takes_the_operator_arms`,
 `the_reports_name_the_whole_subscript`, `the_length_arm_demands_a_real_array`,
 `the_indirect_shape_answers_the_indices`, `local_scopes_the_array_store`,
 `unset_one_element_leaves_the_array`, `scalar_append_concatenates`,

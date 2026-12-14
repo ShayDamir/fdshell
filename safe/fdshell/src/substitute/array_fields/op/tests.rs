@@ -5,6 +5,7 @@
 //! themselves are pinned in `tests/arrays.rs`.
 
 use alloc::vec;
+use alloc::vec::Vec;
 
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
@@ -58,6 +59,8 @@ fn the_owned_operators_are_the_arms_of_the_task() {
         ParamOp::Default(crate::substitute::param_op::Spelling::Colon),
         ParamOp::Alternate(crate::substitute::param_op::Spelling::Bare),
         ParamOp::Error(crate::substitute::param_op::Spelling::Colon),
+        ParamOp::Assign(crate::substitute::param_op::Spelling::Colon),
+        ParamOp::Assign(crate::substitute::param_op::Spelling::Bare),
     ] {
         let mut out = ShortCStr::new();
         assert!(
@@ -76,9 +79,9 @@ fn the_owned_operators_are_the_arms_of_the_task() {
     }
 }
 
-/// The pattern, case, substitution and `:=` families are **not** the array
-/// module's: the gate hands them back, and the ordinary arms answer them through
-/// the parameter layer (the residual `tests/arrays.rs` pins).
+/// The pattern, case and substitution families are **not** the array module's:
+/// the gate hands them back, and the ordinary arms answer them through the
+/// parameter layer (the residual `tests/arrays.rs` pins).
 #[test]
 fn the_residual_families_go_back_to_the_ordinary_arms() {
     let cell = cell();
@@ -89,7 +92,6 @@ fn the_residual_families_go_back_to_the_ordinary_arms() {
         ParamOp::LongestSuffix,
         ParamOp::Case(CaseKind::Upper(false)),
         ParamOp::Subst(false),
-        ParamOp::Assign(crate::substitute::param_op::Spelling::Colon),
     ] {
         let mut out = ShortCStr::new();
         assert!(
@@ -127,4 +129,45 @@ fn an_ordinary_name_is_no_shape() {
         )
         .unwrap()
     );
+}
+
+/// `:=` with the word `q`, which returns whether the gate took the operator.
+fn assign(cell: &ForkCell<ShellState>, content: &[u8]) -> bool {
+    let literal = bytes(b"q");
+    apply(
+        &bytes(content),
+        ParamOp::Assign(crate::substitute::param_op::Spelling::Colon),
+        &word(cell, &literal),
+        cell,
+        &mut ShortCStr::new(),
+        &mut Origin::new(),
+        true,
+    )
+    .unwrap()
+}
+
+/// The elements `name` answers.
+fn elements(cell: &ForkCell<ShellState>, name: &[u8]) -> Vec<ShortCStr> {
+    cell.borrow().unwrap().elements_of(&bytes(name))
+}
+
+/// `:=` writes the shape's **slot** (`op/assign.rs`, task #532's verdict round):
+/// the whole list for `[@]`, that one element for `[idx]`, and nothing at all
+/// when a negative subscript has no slot. The expansion itself is pinned in
+/// `tests/arrays.rs`.
+#[test]
+fn the_assign_arm_writes_the_shapes_slot() {
+    let empty = ForkCell::new(ShellState::new());
+    assert!(assign(&empty, b"a[@]"), "`[@]` is the gate's");
+    assert_eq!(elements(&empty, b"a"), vec![bytes(b"q")]);
+    let one = cell();
+    assert!(assign(&one, b"a[2]"), "`[idx]` is the gate's");
+    assert_eq!(
+        elements(&one, b"a"),
+        vec![bytes(b"1"), bytes(b"q")],
+        "sparse, exactly as the store is"
+    );
+    let past = cell();
+    assert!(assign(&past, b"a[-3]"), "`[-idx]` is the gate's");
+    assert_eq!(elements(&past, b"a"), vec![bytes(b"1")]);
 }

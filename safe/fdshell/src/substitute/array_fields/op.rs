@@ -14,13 +14,16 @@
 //!   `[@]`/`[*]` whose join is empty takes the word (`a=(); ${a[@]:-x}` → `x`,
 //!   `a=(1 2); ${a[@]:+z}` → `z`), and a `[idx]` whose element is unresolved
 //!   does the same (`a=(1 2); ${a[5]-z}` → `z`).
+//! * `:=`/`=` is the family's only **writer**: its no-value branch hands the word
+//!   to `assign::arm`, which stores it into the slot the shape denotes.
 //! * The value's fields join the way the shape's spelling joins them —
 //!   `braced_arm::push_elements`, the one owner the braced arms share.
 //! * `:?` on an empty shape reports the whole braced content (`a[@]: e`,
 //!   `a[5]: e`), which is `ResolveError::ParamNullOrNotSet`'s own line.
 //!
-//! The pattern, case, substitution and `:=` families stay on the ordinary arms:
-//! their array answers are a residual `tests/arrays.rs` pins as measured.
+//! The pattern, case, substitution and assignment-to-a-**scalar** families stay
+//! on the ordinary arms: their array answers are a residual `tests/arrays.rs`
+//! pins as measured.
 
 use alloc::vec;
 
@@ -35,6 +38,7 @@ use crate::substitute::origin::Origin;
 use crate::substitute::param_op::ParamOp;
 use crate::substitute::param_op::word::{Word, push};
 
+mod assign;
 mod slice;
 
 use super::braced_arm::push_elements;
@@ -57,7 +61,7 @@ pub(crate) fn apply(
     };
     match op {
         ParamOp::Substring => slice::apply(content, &shaped, word, cell, out, origin, quoted)?,
-        ParamOp::Default(_) | ParamOp::Alternate(_) | ParamOp::Error(_) => {
+        ParamOp::Default(_) | ParamOp::Alternate(_) | ParamOp::Error(_) | ParamOp::Assign(_) => {
             word_arm(content, &shaped, op, word, cell, out, origin, quoted)?
         }
         _ => return Ok(false),
@@ -70,7 +74,8 @@ pub(crate) fn apply(
 /// list — `None` when the list is empty, so a bare spelling still sees a value
 /// where a colon one does not (`a=()` answers `z` to `-z` and nothing to `+z`,
 /// `a=("")` answers nothing to `-z` and `z` to `+z`) — and each arm takes the
-/// word, the value or the report per that bit.
+/// word, the value or the report per that bit. `:=`/`=` takes the word **and**
+/// writes it (`assign::arm`); the has-value path is `:-`'s own.
 #[allow(clippy::too_many_arguments)]
 fn word_arm(
     content: &ShortCStr,
@@ -106,6 +111,7 @@ fn word_arm(
     }
     match op {
         ParamOp::Alternate(_) if !has_value => Ok(()),
+        ParamOp::Assign(_) => assign::arm(shaped, word, cell, out, origin),
         ParamOp::Default(_) | ParamOp::Alternate(_) => {
             push(&word.expand()?, out, origin);
             Ok(())

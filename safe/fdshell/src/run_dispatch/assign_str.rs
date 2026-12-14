@@ -49,6 +49,11 @@ pub(crate) fn set(
     // array — bash's `a=hello; a+=x` → `hellox`, and `a+=x` on an unset name is
     // the value alone. The `+=(…)` array append is `parse/array_literal`'s, and
     // `a[0]+=x` / `local a+=x` stay the ordinary name (pinned as measured).
+    //
+    // The trailing-`+` test has a **second** owner: `parse/array_literal/words.rs`
+    // recognises the same suffix with `ends_with` when it opens the `name+=(…)`
+    // region, and has no base value to guard on — so the rule is spelled twice,
+    // here with the non-empty-base guard it needs. Change both.
     if let Some(base) = assign.name.strip_suffix(b"+")
         && !base.is_empty()
         && !state.holds_str_array(&base)

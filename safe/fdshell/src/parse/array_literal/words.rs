@@ -40,6 +40,10 @@ impl Token {
         if !value.starts_with(b"(") || quoted_at(mask, open) {
             return None;
         }
+        // The trailing-`+` rule has a **second** owner: `run_dispatch/assign_str.rs`
+        // strips the same suffix for the scalar append, and needs the base's value
+        // too — which `ends_with` does not give — so it re-derives the test there
+        // instead of sharing this one. Two spellings of one rule; change both.
         let append = name.ends_with(b"+");
         let name = if append {
             name.get(..name.len() - 1)?

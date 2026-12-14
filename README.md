@@ -1692,6 +1692,7 @@ precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
 | `${name[-idx]}` | the element `idx` from the end; a mere scalar answers nothing |
 | `${name[@]}` / `${name[*]}` | the elements as separate words / joined with the first `IFS` byte |
 | `${name[@]:o}` / `${name[@]:o:l}` | the **element list** sliced; `${name[idx]:o:l}` slices that element's **bytes** |
+| `${name[@]:=word}` / `${name[idx]:=word}` | assign `word` to the **whole list** / that one **element** when the shape has no value |
 | `${#name[@]}` / `${#name[idx]}` | the element count / the length of one element |
 | `${!name[@]}` / `${!name[*]}` | the array's indices, in the order the elements are answered |
 | `PIPESTATUS` | the last pipeline's statuses, one per stage — its rules are in "Pipelines and lists" below |
@@ -1707,9 +1708,16 @@ array-shaped name goes through `src/substitute/array_fields/op.rs`, which reads
 the shape: `[@]`/`[*]` slice the element list, `[idx]` slices that element's
 bytes, and the word-carrying arms take the element list as their value — so
 `${a[1]-z}` is `2`, `${a[5]-z}` is `z` and `${a[@]:1:1}` is the second element.
-The pattern, case, substitution and `:=` families stay on the parameter lookup,
-which does not consult the store, so `${a[@]#1}` answers nothing (bash ` 2`).
-Pinned in `tests/arrays.rs`.
+`:=`/`=` is the family's only **writer**, and it takes the shape's *slot*:
+`${a[5]:=z}` writes element 5, and `${a[@]:=z}` on an empty list writes the whole
+list. Two cells of that arm diverge, both pinned: bash gives the **list** shapes
+no `:=` at all (`a=(); ${a[@]:=z}` is `a[@]: bad array subscript` at rc 1, no
+field, no write), and an array `:=` made inside a plain-launch child's own
+expansion does not reach the parent, because task #153's report channel replays a
+write through `set_var`, a **scalar** store. The pattern, case and substitution
+families stay on the parameter lookup, which does not consult the store, so
+`${a[@]#1}` answers nothing (bash ` 2`). Pinned in `tests/arrays.rs`
+(`the_assign_arm_writes_the_shapes_slot`, `pinned_as_measured`).
 
 The **`${#name}`** arm resolves a **positional** and the **special parameters**
 through the parameter layer (task #259, bash parity) and answers every other

@@ -360,6 +360,27 @@ fn pinned_as_measured() {
         1,
         "array assignment is missing its closing ')'",
     );
+    // bash rc 1 `a[@]: bad array subscript` (and `a[*]: …`, and `q[@]: …` for a
+    // name that is no array at all), no field and no write: bash gives the
+    // **list** shapes no `:=` at all, while the gate's rule stores the word into
+    // the slot the shape denotes — the whole list for `[@]`/`[*]`.
+    check(r#"a=(); : "${a[@]:=q}"; echo "[${a[@]}]";"#, "[q]\n");
+    check(r#"a=(); : "${a[*]=q}"; echo "[${a[@]}]";"#, "[q]\n");
+    check(r#"unset q; : "${q[@]:=z}"; echo "[${q[@]}]";"#, "[z]\n");
+    // The same write inside the plain-launch child's own expansion does not
+    // reach the parent: task #153's report channel replays a write through
+    // `set_var`, a **scalar** store, so an array `:=` stays with the child.
+    check(
+        r#"a=(); printf "[%s]" "${a[@]:=q}"; echo "[${a[@]-UNSET}]";"#,
+        "[q][UNSET]\n",
+    );
+    // bash adds `a: bad array subscript` on stderr and answers the same `z` at
+    // rc 0: an out-of-range negative subscript is the negative-index family's
+    // one report the operator arms omit (the read and the `:=` write agree).
+    check(r#"a=(1 2); echo "[${a[-3]-z}]";"#, "[z]\n");
+    // bash `[x]` — `local`'s intercept shadows the **literal** name `a+`, so
+    // the trailing-`+` append never reaches the array name inside the call.
+    check(r#"a=(1 2); f(){ local a+=x; echo "[$a]"; }; f"#, "[1]\n");
 }
 
 /// Scalar `+=` (task #532): a trailing `+` appends to the name's scalar, and an
@@ -425,6 +446,64 @@ fn the_operator_arms_read_the_shape() {
             r#"a=("b c" d); printf "[%s]" "${a[*]:z}"; echo"#,
             "[b c d]\n",
         ),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
+}
+
+/// `:=` / `=` over an array-shaped name (task #532's verdict round): the
+/// has-value path is `:-`'s own, and the no-value path pushes the word **and**
+/// stores it into the slot the shape denotes — the **whole list** for
+/// `[@]`/`[*]`, **that one element** for `[idx]`. The `:` prefix keeps the write
+/// out of a plain-launch child's expansion, which is where a scalar `:=`'s write
+/// travels through task #153's report channel instead.
+#[test]
+fn the_assign_arm_writes_the_shapes_slot() {
+    let cases: &[(&str, &str)] = &[
+        // The value wins, for both spellings, exactly as `:-` does.
+        (r#"a=(1 2); printf "[%s]" "${a[@]:=q}"; echo"#, "[1][2]\n"),
+        (r#"a=(1 2); printf "[%s]" "${a[@]=q}"; echo"#, "[1][2]\n"),
+        (r#"a=(1 2); echo "${a[0]:=z}";"#, "1\n"),
+        (r#"a=(1 2); echo "${a[-1]:=z}";"#, "2\n"),
+        (r#"a=(1 2); echo "${a[*]:=z}";"#, "1 2\n"),
+        (r#"a=(1 2); : "${a[0]:=z}"; echo "[${a[@]}]";"#, "[1 2]\n"),
+        // The word wins, and the slot takes it.
+        (r#"a=(); : "${a[@]:=q}"; echo "[${a[@]}]";"#, "[q]\n"),
+        (r#"a=(); : "${a[@]=q}"; echo "[${a[@]}]";"#, "[q]\n"),
+        (r#"a=(); : "${a[*]=q}"; echo "[${a[@]}]";"#, "[q]\n"),
+        (r#"a=(""); : "${a[@]:=x}"; echo "[${a[@]}]";"#, "[x]\n"),
+        (r#"a=(1 2); : "${a[5]:=z}"; echo "[${a[@]}]";"#, "[1 2 z]\n"),
+        (r#"a=(b c); : "${a[5]=z}"; echo "[${a[@]}]";"#, "[b c z]\n"),
+        // An element write materializes the scalar first, as every write does.
+        (
+            r#"a=hello; : "${a[1]:=z}"; echo "[$a] [${a[@]}]";"#,
+            "[hello] [hello z]\n",
+        ),
+        (r#"a=hello; : "${a[0]:=z}"; echo "[${a[@]}]";"#, "[hello]\n"),
+        // A negative subscript with no slot writes nothing.
+        (r#"a=(1 2); : "${a[-3]:=z}"; echo "[${a[@]}]";"#, "[1 2]\n"),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
+}
+
+/// A **negative** subscript through every operator spelling (plan risk 2: pin
+/// each one as measured). Every row is parity on stdout — the operator arms take
+/// the subscript through the shared `element_value`, so the spelling bit never
+/// reaches the subscript — and the out-of-range one is the family's single
+/// divergence, bash's extra `a: bad array subscript` on stderr, pinned in
+/// `pinned_as_measured`.
+#[test]
+fn a_negative_subscript_takes_the_operator_arms() {
+    let cases: &[(&str, &str)] = &[
+        (r#"a=(1 2); echo "[${a[-1]-z}]";"#, "[2]\n"),
+        (r#"a=(1 2); echo "[${a[-1]+z}]";"#, "[z]\n"),
+        (r#"a=(1 2); echo "[${a[-1]:1:1}]";"#, "[]\n"),
+        (r#"a=(1 2); echo "[${a[-1]:?e}]";"#, "[2]\n"),
+        (r#"a=(1 2); echo "x${a[-2]-z}";"#, "x1\n"),
+        (r#"a=(1 2); echo "x${a[-3]-z}";"#, "xz\n"),
     ];
     for (script, want) in cases {
         check(script, want);
