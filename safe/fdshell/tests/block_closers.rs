@@ -120,6 +120,12 @@ fn bounded_err(script: &str, msg: &str) {
     assert!(err.contains(msg), "`{script}` stderr: {err}");
 }
 
+/// rc 0 with this stdout, under a bounded child.
+fn bounded_ok(script: &str, want: &str) {
+    let (out, err, code) = run_bounded(script);
+    assert_eq!((out.as_str(), code), (want, 0), "`{script}` stderr: {err}");
+}
+
 /// The bash-accepted family: a compound command (an `if`, a group, a function
 /// body, a `for`, a `while`, a `case`, a subshell) as the body's last statement
 /// closes the block with no `;` in front of the closer. Every row is rc 0 in
@@ -531,5 +537,88 @@ fn a_clause_keyword_behind_a_compound_closer_is_accepted() {
     err(
         "if :; then { echo a; } then echo b; fi",
         "group: unexpected word after '}'",
+    );
+}
+
+/// A `\`+newline pair at a block's **closing** keyword is bash's plain spelling
+/// (task #573): bash removes every pair *before tokenizing*, so the pair is never
+/// word bytes and the closer scores. `master` reported `'…' is missing its closing
+/// '…'` (`script/unclosed.rs`) for every row below, and the mid-run row ran
+/// **silent** at rc 0 — the unclosed block swallowed its trailing statement.
+///
+/// Every row measured against `bash -c` (5.3.20) on this host, 2026-12-14, without
+/// a pipeline (`$?` after `cmd | tr` is `tr`'s). Loop rows go through
+/// [`run_bounded`]: a mis-paired closer must panic with the script, not stall the
+/// suite. The head-gap family (a pair before `do`/`then`, task #570) is pinned in
+/// `tests/cond_blocks.rs`/`tests/loops.rs`; the surfaces the keyword table does not
+/// own (opener side, brace group, subshell, mid-word pairs) are task #765's.
+#[test]
+fn a_line_continuation_pair_at_a_closing_keyword_matches_bash() {
+    // The pair in front of the closer, one row per block keyword, and the pair
+    // glued to the closer's own end (the spelling #570's word-start tokenizer join
+    // does not reach — the pair is mid-word there).
+    bounded_ok("for i in 1 2; do echo a; \\\ndone", "a\na\n");
+    bounded_ok("for i in 1 2; do echo a;\\\ndone", "a\na\n");
+    bounded_ok("if true; then echo a; \\\nfi", "a\n");
+    bounded_ok("while false; do echo a; \\\ndone", "");
+    bounded_ok("case x in x) echo a;; \\\nesac", "a\n");
+    bounded_ok("for i in 1 2; do echo a; done\\\n; echo b", "a\na\nb\n");
+    bounded_ok("for i in 1 2; do echo a; done\\\n", "a\na\n");
+    bounded_ok("while false; do echo a; break; done\\\n", "");
+    // Both edges at once, a trailing statement behind the closer, and the
+    // `until`/`fi`/`esac` twins.
+    bounded_ok("for i in 1 2; do echo a; \\\ndone\\\n; echo b", "a\na\nb\n");
+    bounded_ok("for i in 1 2; do echo a; \\\ndone; echo b", "a\na\nb\n");
+    bounded_ok("until false; do echo a; break; \\\ndone", "a\n");
+    bounded_ok("if true; then echo a; \\\nfi; echo b", "a\nb\n");
+    bounded_ok("if true; then echo a; fi\\\n; echo b", "a\nb\n");
+    bounded_ok("case x in x) echo a;; \\\nesac; echo b", "a\nb\n");
+    bounded_ok("case x in x) echo a;; esac\\\n; echo b", "a\nb\n");
+    // Nesting, the head+closer combo, and the mid-run row whose trailing
+    // statement the unclosed block used to swallow.
+    bounded_ok("if true; then if true; then echo a; \\\nfi; fi", "a\n");
+    bounded_ok(
+        "while :; do if true; then echo a; \\\nfi; break; done",
+        "a\n",
+    );
+    bounded_ok("for i in 1 2; \\\ndo echo a; \\\ndone", "a\na\n");
+    bounded_ok("true && while false; do echo a; \\\ndone; echo b", "b\n");
+    // Spelling variants and the guard already at parity: a blank row, and a
+    // comment row (its real newline breaks the run, so the closer is the plain
+    // word the next run starts with).
+    bounded_ok("for i in 1 2; do echo a; \\\n\ndone", "a\na\n");
+    bounded_ok("for i in 1 2; do echo a; \\\n# c\ndone", "a\na\n");
+}
+
+/// What stays rejected, pinned so the fold's boundary is visible (bash rc 2,
+/// fdshell rc 1 — the house parse-error family): the pair gluing the closer to the
+/// word behind it, a quoted closer, the head-gap negatives task #570 leaves to the
+/// gap rule, and the three `\` spellings that are **not** a line continuation —
+/// a `\` at end of input, an escaped space and an escaped backslash. Bash's syntax
+/// error there is the reason the fold reads the byte *behind* the word
+/// ([`crate::bytes::continuation_free`]) instead of dropping every trailing `\`.
+#[test]
+fn a_closer_pair_that_is_not_a_line_continuation_stays_rejected() {
+    bounded_err(
+        "while false; do echo a; done\\\necho b",
+        "'while' is missing its closing 'done'",
+    );
+    bounded_err(
+        "for i in 1 2; do echo a; \"done\"",
+        "'for' is missing its closing 'done'",
+    );
+    bounded_err("for i in 1 2 \\\ndo echo a; done", "expected 'do'");
+    bounded_err("for i in 1 2; \\\n;do echo a; done", "expected 'do'");
+    bounded_err(
+        "for i in 1 2; do echo a; done\\",
+        "'for' is missing its closing 'done'",
+    );
+    bounded_err(
+        "while :; do echo a; break; done\\ ",
+        "'while' is missing its closing 'done'",
+    );
+    bounded_err(
+        "while :; do echo a; break; done\\\\",
+        "'while' is missing its closing 'done'",
     );
 }
