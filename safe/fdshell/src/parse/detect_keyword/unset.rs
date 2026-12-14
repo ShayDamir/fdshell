@@ -21,6 +21,7 @@ use crate::parse::Token;
 use crate::parse::array_ref::split_element_ref;
 use crate::parse::line::{ParsedLine, UnsetTarget};
 use crate::parse::statement_redirect;
+use alloc::vec;
 use alloc::vec::Vec;
 use error_stack::Report;
 use sys::ShortCStr;
@@ -65,7 +66,7 @@ fn written(words: &[ShortCStr]) -> Vec<&[u8]> {
 /// leaves it **empty** — bash unsets nothing when it refuses the option word.
 fn targets_of(words: &[ShortCStr], options: &Outcome) -> Vec<UnsetTarget> {
     let Outcome::Accepted { operands_from, .. } = options else {
-        return Vec::new();
+        return vec![];
     };
     words
         .get(*operands_from..)
