@@ -19,6 +19,8 @@ pub(crate) enum ResolveError {
     CannotAssign { var: ShortCStr },
     /// NUL byte in variable name
     NulByte,
+    /// NUL byte in command-substitution output
+    SubstNul,
     /// prompt command substitution was killed by a signal or by its timeout; the prompt drew what it printed
     PromptRunKilled,
     /// unclosed subexpression parenthesis
@@ -56,7 +58,8 @@ pub(crate) enum ResolveError {
     // Truly never: the `write!`/`push_byte` arms can only fail on a NUL, and every
     // written value is a number (`$$`, `$!`, `$#`, `$?`, an fd number, a length)
     // or a span already cleared at the ingestion point — `substitute/mask.rs` is
-    // where a NUL answers `NulByte`; `arith/binop.rs`'s arm is dispatch completeness and
+    // where the shell's own bytes answer `NulByte` and a child's captured output
+    // answers `SubstNul`; `arith/binop.rs`'s arm is dispatch completeness and
     // `param_op/pattern.rs`/`glob.rs` are bounds/bookkeeping. Pinned by
     // `arith/tests.rs::arith_binop_rejects_non_binary_ops`.
     // LESSONS: "A NUL byte is reachable only at the entry points that ingest outside bytes"

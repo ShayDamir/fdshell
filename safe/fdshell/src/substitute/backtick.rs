@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C backtick -- -E 'test(/^substitute::backtick::/) | binary(backtick)'
 //! `` ` … ` `` command substitution in the argument pipeline: the body runs
 //! through the same `cmd_subst` machinery as `$( … )`, so the capture cap, the
 //! nesting cap, trailing-newline stripping and the mask rules are inherited.
@@ -7,7 +8,7 @@ use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-use super::mask::push_expanded;
+use super::mask::push_captured;
 use crate::cmd_subst::run_and_capture;
 use crate::error::resolve::ResolveError;
 use crate::mask::MaskBit;
@@ -26,7 +27,7 @@ pub(super) fn handle(
     let body = scan_body(peek)?;
     let bytes = body.as_bytes().change_context(ResolveError::RefNotFound)?;
     let output = run_and_capture(bytes, cell).change_context(ResolveError::Resolve)?;
-    push_expanded(out, out_mask, &output, quoted)
+    push_captured(out, out_mask, &output, quoted)
 }
 
 /// Read the body up to the closing backtick, delimiters excluded. An escape

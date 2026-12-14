@@ -1,62 +1,16 @@
-//! Quote-mask helpers for the substitution pass.
+// mutants: -C --lib -C --test -C cmd_subst -- -E 'test(/^substitute::/) | binary(cmd_subst)'
+//! Quote-mask helpers for the substitution pass: the output side. The input
+//! side — the counting byte stream every helper walks — is `counting.rs`.
 
 use alloc::vec::Vec;
-use core::cell::Cell;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
+// Re-exported, not just imported: the whole pass names the stream as
+// `mask::Counting`, and moving it must not rewrite two dozen `use` lines.
+pub(super) use super::counting::Counting;
 use crate::error::resolve::ResolveError;
 use crate::mask::MaskBit;
-
-/// Counts the bytes it **hands out**; a peeked byte is counted only when it is
-/// later handed out. `consumed` is therefore exactly the index of the next
-/// unread byte, which is what the loop's `idx` and the word's quote mask are
-/// indexed by. A plain `Peekable` counts a peeked byte at peek time, so every
-/// helper that peeks ahead left `idx` one byte ahead of the mask (task #223:
-/// the byte after a quoted expansion read its neighbour's mask bit).
-/// The stream type is fixed to the word's bytes, so the helpers take a plain
-/// `&mut Counting` instead of a `Peekable<impl Iterator>`.
-pub(super) struct Counting<'a> {
-    inner: core::iter::Copied<core::slice::Iter<'a, u8>>,
-    consumed: Cell<usize>,
-    peeked: Option<u8>,
-}
-
-impl<'a> Counting<'a> {
-    /// A stream over one word's bytes, counting into `consumed`.
-    pub(super) fn new(inner: core::iter::Copied<core::slice::Iter<'a, u8>>) -> Self {
-        Self {
-            inner,
-            consumed: Cell::new(0),
-            peeked: None,
-        }
-    }
-
-    /// Bytes handed out so far: the index of the next unread byte.
-    pub(super) fn consumed(&self) -> usize {
-        self.consumed.get()
-    }
-
-    /// The next byte without consuming it; `None` is the end of the word.
-    pub(super) fn peek(&mut self) -> Option<&u8> {
-        if self.peeked.is_none() {
-            self.peeked = self.inner.next();
-        }
-        self.peeked.as_ref()
-    }
-}
-
-impl Iterator for Counting<'_> {
-    type Item = u8;
-
-    fn next(&mut self) -> Option<u8> {
-        let item = self.peeked.take().or_else(|| self.inner.next());
-        if item.is_some() {
-            self.consumed.set(self.consumed.get() + 1);
-        }
-        item
-    }
-}
 
 pub(super) fn push_byte(
     out: &mut ShortCStr,
@@ -69,18 +23,44 @@ pub(super) fn push_byte(
     Ok(())
 }
 
-/// Append `text` to `out`, marking every byte with `quoted` in `mask`.
+/// Append `text` to `out`, marking every byte with `quoted` in `mask`. `nul` is
+/// the frame a NUL byte in `text` answers: the caller is the only one who knows
+/// where those bytes came from, and only it can name them (LESSONS: "A NUL byte
+/// is reachable only at the entry points that ingest outside bytes").
+fn append(
+    out: &mut ShortCStr,
+    mask: &mut Vec<MaskBit>,
+    text: &[u8],
+    quoted: bool,
+    nul: ResolveError,
+) -> Result<(), Report<ResolveError>> {
+    let before = out.len();
+    out.push_checked(text).change_context(nul)?;
+    pad_mask(mask, before, out.len(), quoted);
+    Ok(())
+}
+
+/// Append bytes the **shell rendered itself** — a tilde's `$HOME`, a `$((…))`
+/// number, a `/dev/fd/N` path. Those are NUL-free by construction, so a NUL is
+/// an invariant violation and answers `NulByte`.
 pub(super) fn push_expanded(
     out: &mut ShortCStr,
     mask: &mut Vec<MaskBit>,
     text: &[u8],
     quoted: bool,
 ) -> Result<(), Report<ResolveError>> {
-    let before = out.len();
-    out.push_checked(text)
-        .change_context(ResolveError::NulByte)?;
-    pad_mask(mask, before, out.len(), quoted);
-    Ok(())
+    append(out, mask, text, quoted, ResolveError::NulByte)
+}
+
+/// Append a **child's captured stdout**. The producer wrote those bytes, so the
+/// frame names the substitution the user wrote, never a variable name.
+pub(super) fn push_captured(
+    out: &mut ShortCStr,
+    mask: &mut Vec<MaskBit>,
+    text: &[u8],
+    quoted: bool,
+) -> Result<(), Report<ResolveError>> {
+    append(out, mask, text, quoted, ResolveError::SubstNul)
 }
 
 /// Extend `mask` with `quoted` bits until it is as long as `len`. Expansion

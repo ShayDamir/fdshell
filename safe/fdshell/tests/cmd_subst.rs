@@ -1214,3 +1214,37 @@ fn completion_waits_for_every_holder_of_the_capture_pipe() {
     assert_eq!(err, "", "stderr={err}");
     assert_eq!(rc, 0);
 }
+
+// ——— A NUL byte in the **captured** output (task #527). Command substitution is an
+// entry point that ingests outside bytes (LESSONS: "A NUL byte is reachable only at
+// the entry points that ingest outside bytes"), so the outer frame must name what the
+// user handed in — the child's stdout — and not the shell's own variable name. The
+// printed text is the pin; the `at …` frames are not (debug builds add them and they
+// move). Both spellings share the one capture path and must not drift apart.
+
+/// `v=$(printf 'a\0b'); echo "$v"` — the task's reproducer verbatim, in both the
+/// `$( … )` and the `` ` … ` `` spelling. The trailing `echo` is unreachable (the
+/// assignment's substitution fails first) and is kept so the row reads as the
+/// reproducer.
+#[test]
+fn a_nul_in_captured_output_names_the_substitution() {
+    for script in [
+        "v=$(printf 'a\\0b'); echo \"$v\"",
+        "v=`printf 'a\\0b'`; echo \"$v\"",
+    ] {
+        let (_out, err, rc) = run(script);
+        assert_ne!(rc, 0, "{script:?} must fail");
+        assert!(
+            err.contains("NUL byte in command-substitution output"),
+            "{script:?} must name the captured output, stderr={err}"
+        );
+        assert!(
+            err.contains("NUL byte in string data"),
+            "{script:?} must keep the cause frame, stderr={err}"
+        );
+        assert!(
+            !err.contains("NUL byte in variable name"),
+            "{script:?} must not name a variable, stderr={err}"
+        );
+    }
+}

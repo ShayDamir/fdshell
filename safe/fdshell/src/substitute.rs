@@ -4,6 +4,7 @@ mod arg;
 mod array_fields;
 mod backtick;
 mod brace;
+mod counting;
 mod dollar;
 mod fields;
 mod join;

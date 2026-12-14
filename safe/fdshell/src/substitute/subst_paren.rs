@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C cmd_subst -C --test -C arith -- -E 'test(/^substitute::/) | binary(cmd_subst) | binary(arith)'
 //! `$(…)` in the substitution pass: `$(cmd)` runs a child and captures its
 //! output; `$((expr))` is evaluated in-process as an arithmetic expression.
 
@@ -6,7 +7,7 @@ use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-use super::mask::push_expanded;
+use super::mask::{push_captured, push_expanded};
 use crate::error::resolve::ResolveError;
 use crate::mask::MaskBit;
 use crate::paren_scan::scan_paren_body;
@@ -26,7 +27,7 @@ pub(super) fn handle_dollar_paren(
     let inner = super::paren::read_paren_expr(peek)?;
     let expanded =
         crate::cmd_subst::run_and_capture(&inner, cell).change_context(ResolveError::Resolve)?;
-    push_expanded(out, out_mask, &expanded, quoted)
+    push_captured(out, out_mask, &expanded, quoted)
 }
 
 /// `$((…))`: the body scan starts at depth 2 — the inner `(` and the `)` that
