@@ -1,11 +1,15 @@
 //! Per-function-call variable frames: the names shadowed by `local` and the
 //! values to restore when the call returns. The shape is `run_env::EnvSave`
-//! (LESSONS: scoped assignments save `strings`, `exports` and `IFS` together).
+//! (LESSONS: scoped assignments save `strings`, `exports` and `IFS` together) —
+//! and, since task #532, the **array store** too: a `local` scopes the store the
+//! way it scopes the string, so `a=(1 2); f() { local a; echo "[$a]"; }; f`
+//! answers `[]` inside and `1 2` outside.
 
 // mutants: -C --lib -- -E 'test(/^state::frames::/)'
 
 pub(crate) mod cell;
 
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use error_stack::Report;
 use hashbrown::HashMap;
@@ -24,6 +28,7 @@ use crate::error::cmd::CmdError;
 /// carry").
 pub(crate) struct VarFrame {
     entries: HashMap<ShortCStr, (Option<ImportedStr>, Option<ImportedStr>)>,
+    arrays: HashMap<ShortCStr, Option<BTreeMap<usize, ImportedStr>>>,
     old_ifs: Option<ShortCStr>,
     old_optind: Option<u64>,
 }
@@ -33,6 +38,7 @@ impl ShellState {
     pub fn begin_frame(&mut self) {
         self.frames.push(VarFrame {
             entries: HashMap::new(),
+            arrays: HashMap::new(),
             old_ifs: None,
             old_optind: None,
         });
@@ -48,6 +54,9 @@ impl ShellState {
         for (name, (old_strings, old_exports)) in frame.entries {
             restore(&mut self.strings, &name, old_strings);
             restore(&mut self.exports, &name, old_exports);
+        }
+        for (name, saved) in frame.arrays {
+            restore(&mut self.str_arrays, &name, saved);
         }
         if let Some(ifs) = frame.old_ifs {
             self.ifs = ifs;
@@ -68,6 +77,7 @@ impl ShellState {
         }
         let old_strings = self.strings.get(name).cloned();
         let old_exports = self.exports.get(name).cloned();
+        let old_arrays = self.str_arrays.get(name).cloned();
         if name.eq_bytes(b"IFS") {
             frame.old_ifs = Some(self.ifs.clone());
         }
@@ -77,6 +87,7 @@ impl ShellState {
         frame
             .entries
             .insert(name.clone(), (old_strings, old_exports));
+        frame.arrays.insert(name.clone(), old_arrays);
         Ok(())
     }
 
@@ -97,11 +108,7 @@ impl ShellState {
 
 /// Put one `name`'s saved value back in a store: `Some` writes it, `None`
 /// removes the key (the declare form `local NAME` leaves the name unset).
-fn restore(
-    store: &mut HashMap<ShortCStr, ImportedStr>,
-    name: &ShortCStr,
-    saved: Option<ImportedStr>,
-) {
+fn restore<V>(store: &mut HashMap<ShortCStr, V>, name: &ShortCStr, saved: Option<V>) {
     match saved {
         Some(value) => {
             store.insert(name.clone(), value);

@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C local -- -E 'test(/^intercept::local::/) | binary(local)'
 //! `local NAME[=value] …` — string variables scoped to the current function
 //! call. A value is expanded with `substitute_arg` and the value word's own
 //! quote mask (no IFS splitting, no globbing — the bare-assignment rule, as
@@ -66,7 +67,13 @@ fn consumed_words(words: &[(ShortCStr, Option<ImportedStr>)]) -> Vec<ShortCStr> 
 /// inside the call see it, as bash), `None` — the declare form `local NAME` —
 /// leaves the name unset. The export attribute stays global in bash, so the
 /// declare form leaves `exports` untouched.
+///
+/// Both forms take the **array store** entry away as well (task #532): bash's
+/// `local a` over `a=(1 2)` answers `[]` inside and `1 2` outside, and
+/// `local a=zz` answers `zz` inside — the store is shadowed with the string, and
+/// `state/frames.rs` puts it back at the call's return.
 fn store(state: &mut ShellState, name: &ShortCStr, value: Option<ImportedStr>) {
+    state.remove_str_array(name);
     match value {
         Some(v) => {
             state.set_var(name.clone(), v.clone());

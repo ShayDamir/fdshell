@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C arrays -- -E 'test(/^run_dispatch::/) | binary(arrays)'
 //! Bare `NAME=value` assignment storage (the `AssignStr`/`AssignStrs` arms).
 
 use crate::error::cmd::CmdError;

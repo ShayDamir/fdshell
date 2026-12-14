@@ -270,3 +270,30 @@ fn last_arg_is_the_consumed_word() {
     assert_eq!(stored(&cell, &s(b"bare")), None, "the declare form");
     assert_eq!(stored(&cell, &s(b"_")), Some(s(b"bare")));
 }
+
+/// Both `local` forms take the **array store** entry away (task #532): the
+/// declare form leaves the name answering nothing inside the call and the value
+/// form shadows the array with the scalar — bash's `[]` and `zz`.
+#[test]
+fn local_scopes_the_array_store_too() {
+    let cell = make_cell();
+    cell.borrow_mut().unwrap().set_str_array(
+        &s(b"a"),
+        vec![ImportedStr::shell(s(b"1")), ImportedStr::shell(s(b"2"))],
+    );
+    assert!(run(&["a"], &cell).unwrap().is_some());
+    let state = cell.borrow().unwrap();
+    assert!(!state.holds_str_array(&s(b"a")));
+    assert_eq!(state.elements_of(&s(b"a")), Vec::<ShortCStr>::new());
+
+    let cell = make_cell();
+    cell.borrow_mut().unwrap().set_str_array(
+        &s(b"a"),
+        vec![ImportedStr::shell(s(b"1")), ImportedStr::shell(s(b"2"))],
+    );
+    set_caller_var(&cell, &s(b"b"), &s(b"x"));
+    assert!(run(&["a=zz"], &cell).unwrap().is_some());
+    let state = cell.borrow().unwrap();
+    assert!(!state.holds_str_array(&s(b"a")));
+    assert_eq!(state.elements_of(&s(b"a")), vec![s(b"zz")]);
+}

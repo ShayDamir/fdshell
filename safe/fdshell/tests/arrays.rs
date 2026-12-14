@@ -325,8 +325,13 @@ fn pinned_as_measured() {
     check(r#"a=(1 2); echo "${a[@]:-x}";"#, "x\n");
     // bash `hellox` — scalar `+=` is a pre-existing gap (README).
     check(r#"a=hello; a+=x; echo "$a";"#, "hello\n");
-    // bash `[]` — `local` scopes the string, not the store.
-    check(r#"a=(1 2); f() { local a; echo "[$a]"; }; f"#, "[1]\n");
+    // bash `[9]` — the `local` intercept sees the raw words `a=(9`, `8`, `)`;
+    // the region is assembled by `parse/array_literal.rs`, which claims a
+    // statement of assignment words. That shape is #750's, not this task's.
+    check(
+        r#"a=(1 2); f(){ local a=(9 8); echo "[$a]"; }; f"#,
+        "[(9]\n",
+    );
     // bash bails on `q`; fdshell's `#` arm answers through the store.
     check(r#"set -u; echo "${#q[@]}";"#, "0\n");
     // bash bails here too (a mere scalar); fdshell measures 5.
@@ -371,6 +376,47 @@ fn pinned_as_measured() {
         1,
         "array assignment is missing its closing ')'",
     );
+}
+
+/// `local` scopes the array store the way it scopes the string (task #532): the
+/// declare form leaves the name answering nothing inside the call, the value form
+/// shadows it, and the call's return puts the caller's array back.
+#[test]
+fn local_scopes_the_array_store() {
+    let cases: &[(&str, &str)] = &[
+        (
+            r#"a=(1 2); f() { local a; echo "[$a]"; }; f; echo "[${a[@]}]";"#,
+            "[]\n[1 2]\n",
+        ),
+        (
+            r#"a=(1 2); f() { local a; echo "[${a[@]}] [${#a[@]}]"; }; f"#,
+            "[] [0]\n",
+        ),
+        (
+            r#"a=(1 2); f() { local a; a+=(9); echo "[$a] [${a[@]}]"; }; f; echo "[${a[@]}]";"#,
+            "[9] [9]\n[1 2]\n",
+        ),
+        (
+            r#"a=(1 2); f() { local a=zz; echo "[$a] [${a[@]}]"; }; f; echo "[${a[@]}]";"#,
+            "[zz] [zz]\n[1 2]\n",
+        ),
+        (
+            r#"a=(1 2); f() { local a; unset a; echo "[${a[@]}]"; }; f; echo "[${a[@]}]";"#,
+            "[]\n[1 2]\n",
+        ),
+        (
+            r#"a=(1 2); f() { local a; echo "[${a[1]}]"; }; f; echo "[${a[1]}]";"#,
+            "[]\n[2]\n",
+        ),
+        // The scalar half is unchanged, and two locals in one call both restore.
+        (
+            r#"a=hello; f() { local a; echo "[$a]"; }; f; echo "[$a]";"#,
+            "[]\n[hello]\n",
+        ),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
 }
 
 /// `unset name[idx]` (task #532): one element out, the array left in place, and

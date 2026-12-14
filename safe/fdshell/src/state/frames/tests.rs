@@ -1,4 +1,6 @@
 #![allow(clippy::unwrap_used)]
+use alloc::vec;
+
 use super::cell::{pop_frame, push_frame};
 use sys::fork_cell::ForkCell;
 use sys::{ImportedStr, ShortCStr};
@@ -17,6 +19,10 @@ fn set(state: &mut ShellState, name: &ShortCStr, value: &ShortCStr) {
 
 fn strings(state: &ShellState, name: &ShortCStr) -> Option<ShortCStr> {
     state.strings.get(name).map(|v| v.value.clone())
+}
+
+fn shell(b: &[u8]) -> ImportedStr {
+    ImportedStr::shell(s(b))
 }
 
 fn exports(state: &ShellState, name: &ShortCStr) -> Option<ShortCStr> {
@@ -209,4 +215,50 @@ fn push_pop_frame_drive_the_state_through_the_cell() {
     drop(state);
     pop_frame(&cell).unwrap();
     assert_eq!(strings(&cell.borrow().unwrap(), &s(b"v")), Some(s(b"pre")));
+}
+
+/// The **array store** rides the same frame (task #532): `local` scopes it with
+/// the string, and the call's return puts the caller's array back — the third
+/// store a save/restore frame must carry (LESSONS: "A save/restore frame must
+/// carry").
+#[test]
+fn begin_shadow_end_restores_the_array_store() {
+    let mut state = ShellState::new();
+    state.set_str_array(&s(b"a"), vec![shell(b"1"), shell(b"2")]);
+    state.begin_frame();
+    shadow(&mut state, &s(b"a"));
+    state.remove_str_array(&s(b"a"));
+    assert!(!state.holds_str_array(&s(b"a")));
+    state.end_frame();
+    assert_eq!(
+        state.elements_of(&s(b"a")),
+        vec![s(b"1"), s(b"2")],
+        "the caller's array comes back"
+    );
+}
+
+#[test]
+fn a_name_with_no_array_restores_to_no_array() {
+    // The mirror half: a name the store never held stays out of it after the
+    // frame ends (the declare form's `None`).
+    let mut state = ShellState::new();
+    set(&mut state, &s(b"v"), &s(b"pre"));
+    state.begin_frame();
+    shadow(&mut state, &s(b"v"));
+    state.set_str_array(&s(b"v"), vec![shell(b"x")]);
+    state.end_frame();
+    assert!(!state.holds_str_array(&s(b"v")));
+}
+
+#[test]
+fn first_touch_keeps_the_callers_array() {
+    let mut state = ShellState::new();
+    state.set_str_array(&s(b"a"), vec![shell(b"1")]);
+    state.begin_frame();
+    shadow(&mut state, &s(b"a"));
+    state.set_str_element(&s(b"a"), 0, shell(b"2"));
+    shadow(&mut state, &s(b"a"));
+    state.set_str_element(&s(b"a"), 0, shell(b"3"));
+    state.end_frame();
+    assert_eq!(state.elements_of(&s(b"a")), vec![s(b"1")]);
 }
