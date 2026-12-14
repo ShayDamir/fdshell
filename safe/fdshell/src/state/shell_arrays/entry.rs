@@ -104,6 +104,15 @@ impl ShellState {
         out.extend(store.keys().copied());
         out
     }
+
+    /// The indices [`ShellState::indices_of`] answers, rendered the way bash
+    /// renders them — what `${!name[@]}` prints (task #532).
+    pub(crate) fn index_values_of(&self, name: &ShortCStr) -> Vec<ShortCStr> {
+        self.indices_of(name)
+            .iter()
+            .map(|i| sys::format!("{i}").unwrap_or_default())
+            .collect()
+    }
 }
 
 #[cfg(test)]

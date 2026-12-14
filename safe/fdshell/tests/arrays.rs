@@ -336,12 +336,13 @@ fn pinned_as_measured() {
     check_report(r#"a=(1 2)y; echo "[${a[@]}]";"#, "[]\n", 0, "not found");
     // bash `hi` (an assignment scoped to the command); same segmentation.
     check_report("a=(1 2) echo hi", "", 1, "not found");
-    // bash `[0 1]` — `${!name[@]}` is the follow-up task's.
+    // bash `[]` — `${!name[idx]}` is not the `[@]` shape, so it keeps the
+    // indirect report.
     check_report(
-        r#"a=(1 2); echo "[${!a[@]}]";"#,
+        r#"a=(1 2); echo "[${!a[0]}]";"#,
         "",
         1,
-        "a[@]: invalid indirect expansion",
+        "a[0]: invalid indirect expansion",
     );
     // bash `2`; `declare` is no builtin here, and the store is untouched.
     check_report(
@@ -530,6 +531,26 @@ fn unset_one_element_leaves_the_array() {
             r#"a=hello; unset "a[0]"; echo "[$a] [${a[@]}] ${#a[@]}";"#,
             "[] [] 0\n",
         ),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
+}
+
+/// `${!name[@]}` / `${!name[*]}` answer the array's **indices**, in the order the
+/// elements are answered (task #532, bash `[0 1]`), and `set -u` does not bail
+/// there. Only the two list shapes: `${!name[idx]}` keeps the indirect report
+/// (`pinned_as_measured`).
+#[test]
+fn the_indirect_shape_answers_the_indices() {
+    let cases: &[(&str, &str)] = &[
+        (r#"a=(b c); echo "[${!a[@]}]";"#, "[0 1]\n"),
+        (r#"a=(b c); echo "[${!a[*]}]";"#, "[0 1]\n"),
+        (r#"a=hello; echo "[${!a[@]}]";"#, "[0]\n"),
+        (r#"a=(); echo "[${!a[@]}]"; echo"#, "[]\n\n"),
+        (r#"a=(1); a[3]=x; echo "[${!a[@]}]";"#, "[0 3]\n"),
+        (r#"a=("b c" d); printf "[%s]" "${!a[@]}"; echo"#, "[0][1]\n"),
+        (r#"set -u; echo "[${!q[@]}]";"#, "[]\n"),
     ];
     for (script, want) in cases {
         check(script, want);

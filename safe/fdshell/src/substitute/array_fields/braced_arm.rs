@@ -62,7 +62,7 @@ pub(crate) fn braced(
 /// the caller splits; a quoted `[@]` pushes them adjacent with a word boundary
 /// between. The operator arms of `op.rs` reuse it, so the two surfaces cannot
 /// drift (LESSONS "`$@` has two join rules").
-pub(super) fn push_elements(
+pub(crate) fn push_elements(
     star: bool,
     quoted: bool,
     elements: &[ShortCStr],

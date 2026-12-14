@@ -93,7 +93,7 @@ pub(crate) fn handle_brace(
     }
     let state = super::borrow_state(cell)?;
     if indirect.is_some() {
-        return state.resolve_indirect(&content, out);
+        return state.resolve_indirect(&content, out, origin, quoted);
     }
     if super::array_fields::braced(&content, quoted, cell, out, origin)? {
         // `${name[@]}`, `${name[*]}`, `${name[idx]}` — the arm twin of

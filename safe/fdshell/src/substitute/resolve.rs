@@ -5,6 +5,8 @@ use error_stack::{Report, ResultExt};
 use crate::error::resolve::ResolveError;
 use crate::state::ShellState;
 use crate::state::shell_arrays::pipestatus;
+use crate::substitute::array_fields;
+use crate::substitute::origin::Origin;
 use sys::ShortCStr;
 
 mod param_name;
@@ -51,11 +53,31 @@ impl ShellState {
     /// Indirect reference: expand `name`, then expand its value as a variable
     /// name. `content` is the whole `${…}` body, so the nounset message carries
     /// the `!` and matches bash's `!q: unbound variable`.
+    ///
+    /// The one shape that is not a name is `${!name[@]}` / `${!name[*]}`, which
+    /// answers the array's **indices** in the order the elements are answered
+    /// (task #532, bash `[0 1]`) — and `set -u` does not bail there. Only the
+    /// `[@]`/`[*]` shapes: `${!name[idx]}` keeps the indirect report.
     pub(super) fn resolve_indirect(
         &self,
         content: &ShortCStr,
         out: &mut ShortCStr,
+        origin: &mut Origin,
+        quoted: bool,
     ) -> Result<(), Report<ResolveError>> {
+        if let Some(target) = content.strip_prefix(b"!")
+            && let Some(array_fields::Shape::All { name, star }) = array_fields::shape(&target)
+        {
+            let indices = self.index_values_of(&name);
+            return array_fields::braced_arm::push_elements(
+                star,
+                quoted,
+                &indices,
+                self.ifs.first_byte(),
+                out,
+                origin,
+            );
+        }
         if let Some(val) = self.param_value(content)? {
             out.push(&val);
         }

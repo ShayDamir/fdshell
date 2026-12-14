@@ -366,8 +366,8 @@ fn the_word_carrying_family_answers_the_name() {
 /// The indirect arm resolves its **name** through the shared lookup, so a name
 /// the store answers is a target source: `${!PIPESTATUS}` takes the first stage
 /// status (`1`) as a positional index and expands the unset positional — empty at
-/// rc 0, where bash measures `[]` too (task #260). `${!name[@]}` keeps its own
-/// gap (the row below, in `pinned_as_measured`).
+/// rc 0, where bash measures `[]` too (task #260). `${!name[@]}` answers the
+/// indices, one per stage (task #532).
 #[test]
 fn the_indirect_arm_reads_through_the_parameter_layer() {
     // The unquoted `echo` drops the empty word, so the line is blank.
@@ -375,6 +375,11 @@ fn the_indirect_arm_reads_through_the_parameter_layer() {
     check(
         "false | false\nprintf \"[%s]\\n\" \"${!PIPESTATUS}\"",
         "[]\n",
+    );
+    // bash `[0]`/`[1]` — the shape's own indices, one field per index.
+    check(
+        "true | false\nprintf \"[%s]\\n\" \"${!PIPESTATUS[@]}\"",
+        "[0]\n[1]\n",
     );
 }
 
@@ -390,13 +395,6 @@ fn pinned_as_measured() {
     check("false | false\nprintf \"[%s]\" \"${#PIPESTATUS}\"", "[0]");
     // bash `1` — arithmetic's bare name reads the store the same way.
     check("false | false\nprintf \"[%s]\" \"$((PIPESTATUS))\"", "[0]");
-    // bash `0 1` — `${!name[@]}` is a gap for every name (tests/arrays.rs).
-    check_report(
-        "true | false\necho \"${!PIPESTATUS[@]}\"",
-        "",
-        1,
-        "PIPESTATUS[@]: invalid indirect expansion",
-    );
     // bash `q` / `[q]` — `local` shadows the special name in bash; here the name is
     // answered by the store, which keeps nothing for it.
     check(
