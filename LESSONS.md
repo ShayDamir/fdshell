@@ -15132,8 +15132,9 @@ comes free: `a=()` answers `z` to `${a[@]-z}` and nothing to `${a[@]+z}`, while
 `a=("")` answers nothing to `-z` and `z` to `+z`. `:=`/`=` is the gate's only
 **writer** and takes the shape's *slot*
 (`substitute/array_fields/op/assign.rs::arm`): `${a[5]:=z}` writes element 5,
-and `${a[@]:=z}` on an empty list writes the whole list — where bash gives the
-list shapes no `:=` at all (`a[@]: bad array subscript`, rc 1, no write).
+and `${a[@]:=z}` on an empty list writes the whole list — where bash refuses to
+write a list shape whose join is empty (`a[@]: bad array subscript`, rc 1, no
+write).
 
 Pins: `safe/fdshell/tests/arrays.rs`
 (`a_negative_subscript_counts_elements`, `the_operator_arms_read_the_shape`,

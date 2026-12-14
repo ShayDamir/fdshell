@@ -361,9 +361,9 @@ fn pinned_as_measured() {
         "array assignment is missing its closing ')'",
     );
     // bash rc 1 `a[@]: bad array subscript` (and `a[*]: …`, and `q[@]: …` for a
-    // name that is no array at all), no field and no write: bash gives the
-    // **list** shapes no `:=` at all, while the gate's rule stores the word into
-    // the slot the shape denotes — the whole list for `[@]`/`[*]`.
+    // name that is no array at all), no field and no write: bash refuses to
+    // **write** a **list** shape whose join is empty, while the gate's rule stores
+    // the word into the slot the shape denotes — the whole list for `[@]`/`[*]`.
     check(r#"a=(); : "${a[@]:=q}"; echo "[${a[@]}]";"#, "[q]\n");
     check(r#"a=(); : "${a[*]=q}"; echo "[${a[@]}]";"#, "[q]\n");
     check(r#"unset q; : "${q[@]:=z}"; echo "[${q[@]}]";"#, "[z]\n");
@@ -374,10 +374,19 @@ fn pinned_as_measured() {
         r#"a=(); printf "[%s]" "${a[@]:=q}"; echo "[${a[@]-UNSET}]";"#,
         "[q][UNSET]\n",
     );
+    // bash rc 1 `a[@]: bad array subscript`, the run aborts and prints no `[x]`:
+    // a one-element list whose join is empty gets no write from bash either — the
+    // same empty-join rule as the `a=()` cells above, a cell of its own spelling.
+    check(r#"a=(""); : "${a[@]:=x}"; echo "[${a[@]}]";"#, "[x]\n");
     // bash adds `a: bad array subscript` on stderr and answers the same `z` at
     // rc 0: an out-of-range negative subscript is the negative-index family's
     // one report the operator arms omit (the read and the `:=` write agree).
     check(r#"a=(1 2); echo "[${a[-3]-z}]";"#, "[z]\n");
+    // bash rc 1 `a: bad array subscript` + `a[-3]: bad array subscript`, the run
+    // aborts and prints no `[1 2]`: the **write** face of that out-of-range
+    // negative subscript has no slot, so bash refuses it outright — unlike the
+    // read above, which drops only the report at rc 0.
+    check(r#"a=(1 2); : "${a[-3]:=z}"; echo "[${a[@]}]";"#, "[1 2]\n");
     // bash `[x]` — `local`'s intercept shadows the **literal** name `a+`, so
     // the trailing-`+` append never reaches the array name inside the call.
     check(r#"a=(1 2); f(){ local a+=x; echo "[$a]"; }; f"#, "[1]\n");
@@ -472,7 +481,6 @@ fn the_assign_arm_writes_the_shapes_slot() {
         (r#"a=(); : "${a[@]:=q}"; echo "[${a[@]}]";"#, "[q]\n"),
         (r#"a=(); : "${a[@]=q}"; echo "[${a[@]}]";"#, "[q]\n"),
         (r#"a=(); : "${a[*]=q}"; echo "[${a[@]}]";"#, "[q]\n"),
-        (r#"a=(""); : "${a[@]:=x}"; echo "[${a[@]}]";"#, "[x]\n"),
         (r#"a=(1 2); : "${a[5]:=z}"; echo "[${a[@]}]";"#, "[1 2 z]\n"),
         (r#"a=(b c); : "${a[5]=z}"; echo "[${a[@]}]";"#, "[b c z]\n"),
         // An element write materializes the scalar first, as every write does.
@@ -481,8 +489,6 @@ fn the_assign_arm_writes_the_shapes_slot() {
             "[hello] [hello z]\n",
         ),
         (r#"a=hello; : "${a[0]:=z}"; echo "[${a[@]}]";"#, "[hello]\n"),
-        // A negative subscript with no slot writes nothing.
-        (r#"a=(1 2); : "${a[-3]:=z}"; echo "[${a[@]}]";"#, "[1 2]\n"),
     ];
     for (script, want) in cases {
         check(script, want);

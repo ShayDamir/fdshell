@@ -1710,11 +1710,13 @@ bytes, and the word-carrying arms take the element list as their value — so
 `${a[1]-z}` is `2`, `${a[5]-z}` is `z` and `${a[@]:1:1}` is the second element.
 `:=`/`=` is the family's only **writer**, and it takes the shape's *slot*:
 `${a[5]:=z}` writes element 5, and `${a[@]:=z}` on an empty list writes the whole
-list. Two cells of that arm diverge, both pinned: bash gives the **list** shapes
-no `:=` at all (`a=(); ${a[@]:=z}` is `a[@]: bad array subscript` at rc 1, no
-field, no write), and an array `:=` made inside a plain-launch child's own
-expansion does not reach the parent, because task #153's report channel replays a
-write through `set_var`, a **scalar** store. The pattern, case and substitution
+list. Three cells of that arm diverge, all pinned: bash refuses to **write** a
+**list** shape whose join is empty (`a=(); ${a[@]:=z}` is `a[@]: bad array
+subscript` at rc 1, no field, no write), refuses an **out-of-range-negative**
+subscript outright (`a=(1 2); ${a[-3]:=z}` is `a[-3]: bad array subscript` at rc
+1, no write), and an array `:=` made inside a plain-launch child's own expansion
+does not reach the parent, because task #153's report channel replays a write
+through `set_var`, a **scalar** store. The pattern, case and substitution
 families stay on the parameter lookup, which does not consult the store, so
 `${a[@]#1}` answers nothing (bash ` 2`). Pinned in `tests/arrays.rs`
 (`the_assign_arm_writes_the_shapes_slot`, `pinned_as_measured`).
