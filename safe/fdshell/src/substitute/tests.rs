@@ -4913,9 +4913,9 @@ fn colon_question_message_respects_literal_emptiness() {
     );
     assert_eq!(colon_question_word(&cell, c"${u:?}", &[], &[5]), b"");
     assert_eq!(colon_question_word(&cell, c"${u:?$(true)}", &[], &[]), b"");
-    // The **quoted** `"${u:?""}"` still gives the default message here: the parser
-    // strips the empty pair and records no span, so this layer cannot see it — the
-    // divergence is task #571, pinned in `tests/quotes.rs`.
+    // The **quoted** `"${u:?""}"` reads the same as the `[5]` span row above:
+    // the body scan records the pair's stripped-body offset into the token's
+    // spans (task #571), so this layer sees the present empty word either way.
 }
 
 #[test]

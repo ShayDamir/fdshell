@@ -6845,11 +6845,16 @@ counts the pair as a quoted character in the prefix). The mask cannot be bent
 to carry it — parallelism is pinned by
 `parse/tests.rs::test_token_mask_is_parallel_to_the_word`, and marking the
 *following* byte's bit would claim the `/` of `~""/x` is quoted (IFS/glob
-semantics). The fact is recorded where it exists: the tokenizer's quote state
+ semantics). The fact is recorded where it exists: the tokenizer's quote state
 machine keeps a per-word `spans: Vec<usize>` of the word-text indices at which
 a pair closed **contributing nothing** (`~""/x` → text `~/x`, mask all-false,
 spans `[1]`; a trailing pair records the word's length, `a~""` → `[2]`), and
-the list travels with every mask into the gate, which stays in `tilde.rs`.
+the list travels with every mask into the gate, which stays in `tilde.rs`. A
+pair the tokenizer never sees — one nested inside a quoted `${ … }` **body** —
+gets its span from the body scan instead, under the same equality rule and in
+the same word-text coordinates (`region_scan/brace.rs::scan_brace_spans`,
+threaded by `parse/quotes/subst.rs`, task #571: `"${u:?""}"` records the pair
+at the `:?` word's start).
 Five consequences: (1) every structure with an
 `args_mask`/`command_mask`/`Assign.mask` carries the parallel `spans` and
 every substitution surface takes them (`substitute_args` takes `args_span`) —
@@ -12114,9 +12119,11 @@ Pins: `substitute/tests.rs::colon_dash_word_expands_*`,
 tests, with bash 5.3.9's measured values), whose
 `nested_paren_inside_a_brace_region_is_expanded` row is the one pin this task
 moved to parity; of the residuals it lists, the reader was task #174 — built,
-and its pins moved to parity with it — while the quoted zero-byte span inside
-a `${…}` body stays task #571's (the `"?""` rows still print the default
-message).
+and its pins moved to parity with it — and the quoted zero-byte span inside a
+`${…}` body was task #571's: the body scan now records the pair's
+stripped-body offset (`region_scan/brace.rs::scan_brace_spans`), so the
+quoted `"?""` rows print bash's empty message and the quoted `?~""` row keeps
+the tilde literal.
 
 ## A `\`+newline pair at a word start is joined by the tokenizer (task #570)
 

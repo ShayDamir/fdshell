@@ -107,11 +107,10 @@ impl Word<'_> {
     }
 
     /// The `:?` test for "no word at all": the empty word **without** a zero-byte
-    /// quote span at its own start. An unquoted `${u:?""}` has the tokenizer's
-    /// span there, so its word counts as a word, expands to nothing, and the
-    /// message is empty (bash); the quoted `"${u:?""}"` lost its span to the
-    /// parser, so it still reads as no word and keeps the default message —
-    /// task #571 owns that span, so the quoted spelling is not a parity pin.
+    /// quote span at its own start. The span is what makes an empty word present,
+    /// its message empty (bash): the unquoted `${u:?""}` gets it from the
+    /// tokenizer, the quoted `"${u:?""}"` from the body scan, which records the
+    /// pair's stripped-body offset into the token's spans (task #571).
     pub(in crate::substitute) fn is_absent(&self) -> bool {
         self.literal.is_empty() && !self.spans.contains(&self.start)
     }
