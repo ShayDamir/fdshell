@@ -99,6 +99,17 @@ fn unset_one(state: &mut ShellState, target: &UnsetTarget, namespace: Option<Uns
             state.jobs.remove_named(name);
         }
         UnsetTarget::FdArrayEntry { var, source } => state.remove_array_entry(var, source),
+        // An array entry is a **variable** (task #532): `-v` and no letter reach
+        // it, `-f` (the function store) and `-n` (a nameref store fdshell does not
+        // have) do not — bash measures `[1 2]` left alone under both.
+        UnsetTarget::ArrayEntry { name, subscript } => {
+            if matches!(
+                namespace,
+                Some(UnsetNamespace::Variable) | Some(UnsetNamespace::Auto)
+            ) {
+                state.remove_str_element(name, *subscript);
+            }
+        }
         UnsetTarget::Var(name) => {
             if let Some(namespace) = namespace {
                 state.unset_in(name, namespace);
@@ -107,10 +118,12 @@ fn unset_one(state: &mut ShellState, target: &UnsetTarget, namespace: Option<Uns
     }
 }
 
-/// The name `unset` leaves in `$_` for one operand.
+/// The name `unset` leaves in `$_` for one operand: an array entry reports the
+/// **array** name (#290's rule for `%arr[%src]`).
 fn stored_name(target: &UnsetTarget) -> ShortCStr {
     match target {
         UnsetTarget::Fd(name) | UnsetTarget::Var(name) => name.clone(),
         UnsetTarget::FdArrayEntry { var, .. } => var.clone(),
+        UnsetTarget::ArrayEntry { name, .. } => name.clone(),
     }
 }

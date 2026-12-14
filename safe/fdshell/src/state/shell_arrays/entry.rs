@@ -62,9 +62,15 @@ impl ShellState {
 
     /// `unset name[idx]` (task #532): one element out, the array left in place —
     /// `a=(1 2); unset "a[1]"` answers `[1] 1`. A negative subscript counts the
-    /// store's elements, and a name with no store entry has none to count.
+    /// store's elements, and a name with no store entry has none to count — there
+    /// index 0 **is** the scalar, and taking it away leaves the name unset, export
+    /// attribute included (bash measures `[] [] 0`).
     pub(crate) fn remove_str_element(&mut self, name: &ShortCStr, sub: Subscript) {
         let Some(len) = self.str_element_count(name) else {
+            if sub == Subscript::Pos(0) {
+                self.strings.remove(name);
+                let _ = self.exports.remove(name);
+            }
             return;
         };
         let Some(index) = sub.resolve(len) else {

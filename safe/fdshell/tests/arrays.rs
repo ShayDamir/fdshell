@@ -280,8 +280,6 @@ fn an_element_write_materializes_the_scalar() {
         check(script, want);
     }
 }
-
-/// bash 5.3.9 answers an unset name's `[@]`/`[*]` with an empty expansion at
 /// rc 0, and bails for an out-of-range element; fdshell agrees on the outputs
 /// and keeps its own report and rc for the bail (the rc-1-vs-127 family).
 #[test]
@@ -373,4 +371,31 @@ fn pinned_as_measured() {
         1,
         "array assignment is missing its closing ')'",
     );
+}
+
+/// `unset name[idx]` (task #532): one element out, the array left in place, and
+/// a negative subscript counts elements like the read does.
+#[test]
+fn unset_one_element_leaves_the_array() {
+    let cases: &[(&str, &str)] = &[
+        (
+            r#"a=(1 2); unset "a[1]"; echo "[${a[@]}] ${#a[@]}";"#,
+            "[1] 1\n",
+        ),
+        (
+            r#"a=(1 2); unset "a[0]"; echo "[${a[@]}] ${#a[@]}";"#,
+            "[2] 1\n",
+        ),
+        (r#"a=(1 2); unset "a[-1]"; echo "[${a[@]}]";"#, "[1]\n"),
+        (r#"a=(1 2); unset "a[9]"; echo "[${a[@]}]";"#, "[1 2]\n"),
+        // A scalar's index 0 **is** the scalar, so taking it away leaves the
+        // name unset — export attribute included.
+        (
+            r#"a=hello; unset "a[0]"; echo "[$a] [${a[@]}] ${#a[@]}";"#,
+            "[] [] 0\n",
+        ),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
 }

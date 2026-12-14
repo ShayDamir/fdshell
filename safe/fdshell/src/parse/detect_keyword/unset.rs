@@ -18,7 +18,7 @@
 use crate::error::parse::ParseError;
 use crate::optparse::{self, Outcome, Spec};
 use crate::parse::Token;
-use crate::parse::array_ref::split_element_ref;
+use crate::parse::array_ref::{split_element_ref, split_subscript};
 use crate::parse::line::{ParsedLine, UnsetTarget};
 use crate::parse::statement_redirect;
 use alloc::vec;
@@ -77,11 +77,17 @@ fn targets_of(words: &[ShortCStr], options: &Outcome) -> Vec<UnsetTarget> {
 }
 
 /// One operand word: `%`-prefixed words name the fd namespace, everything else
-/// is a shell variable. A malformed array tail stays a plain fd name
-/// (`%arr[conn]`), the rule this keyword has always had.
+/// is a shell variable — or one **element** of the shell string array when its
+/// tail is a subscript (task #532). A malformed array tail stays a plain fd name
+/// (`%arr[conn]`), the rule this keyword has always had, and so does a plain word
+/// whose tail does not parse: bash validates no operand, so an unparsable tail is
+/// a name that unsets nothing.
 fn target(word: &ShortCStr) -> UnsetTarget {
     let Some(name) = word.strip_prefix(b"%") else {
-        return UnsetTarget::Var(word.clone());
+        return match split_subscript(word) {
+            Some((name, subscript)) => UnsetTarget::ArrayEntry { name, subscript },
+            None => UnsetTarget::Var(word.clone()),
+        };
     };
     match split_element_ref(&name) {
         Some((var, source)) => UnsetTarget::FdArrayEntry { var, source },

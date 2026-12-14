@@ -129,3 +129,19 @@ fn the_element_count_is_the_store_only() {
     state.set_str_element(&s(b"a"), 4, shell(b"x"));
     assert_eq!(state.str_element_count(&s(b"a")), Some(2));
 }
+
+#[test]
+fn unset_index_zero_of_a_scalar_takes_the_scalar_away() {
+    // bash: `a=hello; unset "a[0]"` → `[] [] 0`, and the export attribute goes
+    // with it — a scalar's index 0 *is* the scalar.
+    let mut state = ShellState::new();
+    set_scalar(&mut state, b"a", b"hello");
+    state.exports.insert(s(b"a"), shell(b"hello"));
+    state.remove_str_element(&s(b"a"), Subscript::Pos(0));
+    assert_eq!(state.scalar_value(&s(b"a")), None);
+    assert!(!state.exports.contains_key(&s(b"a")));
+    // Another index has nothing to remove.
+    set_scalar(&mut state, b"b", b"hello");
+    state.remove_str_element(&s(b"b"), Subscript::Pos(1));
+    assert_eq!(state.scalar_value(&s(b"b")), Some(s(b"hello")).as_ref());
+}

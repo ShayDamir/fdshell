@@ -644,3 +644,40 @@ fn a_quoted_operator_word_stays_an_operand() {
         "stderr={err:?}"
     );
 }
+
+/// `unset name[idx]` (task #532): one element of the shell string array, the
+/// array left in place. An entry is a **variable**, so `-v` and no letter reach
+/// it and `-f`/`-n` do not; a subscript past the end removes nothing, and a
+/// scalar's index 0 takes the scalar away, export attribute included. bash
+/// 5.3.20 measured every row on this host.
+#[test]
+fn an_array_entry_is_one_element_of_the_array() {
+    for (script, want) in [
+        ("a=(1 2); unset a[1]; echo [${a[@]}]", "[1]\n"),
+        ("a=(1 2); unset 'a[1]'; echo [${a[@]}] ${#a[@]}", "[1] 1\n"),
+        ("a=(1 2); unset a[0]; echo [${a[@]}]", "[2]\n"),
+        ("a=(1 2); unset a[9]; echo [${a[@]}]", "[1 2]\n"),
+        ("a=(1 2); unset 'a[-1]'; echo [${a[@]}]", "[1]\n"),
+        ("a=(1 2); unset -v a[1]; echo [${a[@]}]", "[1]\n"),
+        ("a=(1 2); unset -f a[1]; echo [${a[@]}]", "[1 2]\n"),
+        ("a=(1 2); unset -n a[1]; echo [${a[@]}]", "[1 2]\n"),
+        ("a=hello; unset a[0]; echo [${a[@]}] [$a]", "[] []\n"),
+        ("unset a[1]; echo [${a[@]}]", "[]\n"),
+        ("a=(1 2); unset 'a[1]' b; echo [${a[@]}]", "[1]\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), code),
+            (want, 0),
+            "{script:?}: stderr={err:?}"
+        );
+    }
+}
+
+/// `$_` after an array-entry operand is the **array** name (#290's rule for
+/// `%arr[%src]`).
+#[test]
+fn an_array_entry_reports_the_array_name() {
+    let (out, err, code) = run("a=(1 2); unset a[1]; echo [$_]");
+    assert_eq!((out.as_str(), code), ("[a]\n", 0), "stderr={err:?}");
+}

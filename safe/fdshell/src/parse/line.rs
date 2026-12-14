@@ -1,5 +1,6 @@
 use crate::optparse::Outcome;
 use crate::parse::array_literal::ArrayAssign;
+use crate::parse::array_ref::Subscript;
 use crate::parse::case_block::CaseBlock;
 use crate::parse::for_block::ForBlock;
 use crate::parse::for_block::arith::ArithForBlock;
@@ -108,6 +109,13 @@ pub enum UnsetTarget {
     /// `%arr[%src]`: one entry of the fd array `arr` — the one whose provenance
     /// is `%src` — leaving the array in place.
     FdArrayEntry { var: ShortCStr, source: ShortCStr },
+    /// `name[idx]` / `name[-idx]` (task #532): one element of the shell string
+    /// array `name`, leaving the array in place. A variable, so the `-v`/no-letter
+    /// namespace reaches it and `-f`/`-n` do not.
+    ArrayEntry {
+        name: ShortCStr,
+        subscript: Subscript,
+    },
     /// `name`: a shell variable, taken out of every store that holds it.
     Var(ShortCStr),
 }

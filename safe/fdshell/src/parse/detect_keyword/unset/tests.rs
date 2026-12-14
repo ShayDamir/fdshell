@@ -5,6 +5,7 @@
 //! operand list.
 
 use super::*;
+use crate::parse::array_ref::Subscript;
 use crate::parse::token::tokenize_statement;
 use crate::redirect::RedirectSource;
 use alloc::format;
@@ -76,7 +77,8 @@ fn target(source: &RedirectSource) -> String {
 }
 
 /// Each target as `(kind, name)`: `b'v'` a shell variable, `b'f'` an fd
-/// variable, `b'a'` an array entry spelled `arr%src`.
+/// variable, `b'a'` an fd array entry spelled `arr%src`, `b'e'` a shell string
+/// array entry (task #532) spelled `name[idx]`.
 fn shape(list: &[UnsetTarget]) -> Vec<(u8, ShortCStr)> {
     let sep = ShortCStr::from(c"%");
     list.iter()
@@ -86,8 +88,20 @@ fn shape(list: &[UnsetTarget]) -> Vec<(u8, ShortCStr)> {
             UnsetTarget::FdArrayEntry { var, source } => {
                 (b'a', ShortCStr::concat(&[var, &sep, source]))
             }
+            UnsetTarget::ArrayEntry { name, subscript } => {
+                (b'e', subscript_shaped(name, *subscript))
+            }
         })
         .collect()
+}
+
+/// The array entry as written back, so a pin compares the spelling.
+fn subscript_shaped(name: &ShortCStr, subscript: Subscript) -> ShortCStr {
+    let (sign, digits) = match subscript {
+        Subscript::Pos(n) => ("", n),
+        Subscript::Neg(n) => ("-", n),
+    };
+    ShortCStr::from_vec(format!("{name}[{sign}{digits}]").into_bytes()).unwrap()
 }
 
 #[test]
@@ -335,4 +349,21 @@ fn a_rejected_letter_leaves_the_operand_list_empty() {
         assert_eq!(options(line), Outcome::Rejected { letter }, "line {line:?}");
         assert!(targets(line).is_empty(), "line {line:?}");
     }
+}
+
+/// `name[idx]` / `name[-idx]` is an **array entry** target (task #532); every
+/// other word keeps the plain-name arm, and a tail that is not a subscript stays
+/// a name that unsets nothing (bash validates no operand).
+#[test]
+fn a_subscript_tail_is_an_array_entry() {
+    assert_eq!(shape(&targets(b"unset a[1]")), vec![(b'e', c"a[1]".into())]);
+    assert_eq!(
+        shape(&targets(b"unset \"a[-2]\"")),
+        vec![(b'e', c"a[-2]".into())]
+    );
+    // A plain name and a malformed tail keep the `Var` arm.
+    assert!(matches!(targets(b"unset a")[..], [UnsetTarget::Var(_)]));
+    assert!(matches!(targets(b"unset a[x]")[..], [UnsetTarget::Var(_)]));
+    // The `%` namespace is untouched: its own arms, letters and all.
+    assert!(matches!(targets(b"unset %a[1]")[..], [UnsetTarget::Fd(_)]));
 }
