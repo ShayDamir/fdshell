@@ -3,8 +3,7 @@ use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::capture::Capture;
-use crate::error::launch::LaunchError;
-use crate::error::pipeline::PipelineError;
+use crate::error::cmd::CmdError;
 use crate::parse::{CommandLine, ExpandedStage};
 use crate::state::ShellState;
 use sys::ScriptText;
@@ -40,7 +39,7 @@ pub fn finish_cmd(
     outcome: crate::launch::LaunchOutcome,
     text: &ScriptText,
     state: &mut ShellState,
-) -> Result<WaitStatus, Report<LaunchError>> {
+) -> Result<WaitStatus, Report<CmdError>> {
     match cmdline.pidvar {
         Some(name) => {
             state.last_bg_pid = Some(outcome.child_pid);
@@ -60,10 +59,12 @@ pub fn finish_cmd(
         }
         None => {
             let (status, times, capture_fd, child_pid, captures) =
-                job_control::finish_the_wait(cmdline, text, outcome, state)?;
+                job_control::finish_the_wait(cmdline, text, outcome, state)
+                    .change_context(CmdError::Launch)?;
             state.add_child_times(times);
             if let Some(capture_fd) = &capture_fd
-                && let Some(arg) = crate::last_arg::recv(capture_fd, child_pid)?
+                && let Some(arg) =
+                    crate::last_arg::recv(capture_fd, child_pid).change_context(CmdError::Launch)?
             {
                 state.set_last_arg(arg);
             }
@@ -73,13 +74,18 @@ pub fn finish_cmd(
             // command line the capture loop below is the reader of the tail, and it
             // commits each report through `state::report::consume`.
             if let Some(capture_fd) = &capture_fd {
-                crate::state::report::drain(capture_fd, child_pid, &captures, state)?;
+                crate::state::report::drain(capture_fd, child_pid, &captures, state)
+                    .change_context(CmdError::Launch)?;
             }
+            // The capture layer owns its own frame: the socketpair was created, so a
+            // failed capture reports the `CaptureError` itself under the launch frame
+            // and never a middle frame naming a step that did not fail (STYLE §4.7,
+            // §4.16; task #528).
             if let WaitStatus::Exited(0) = status
                 && let Some(capture_fd) = capture_fd
             {
                 apply_captures(capture_fd, child_pid, captures, state)
-                    .change_context(LaunchError::CaptureSocket)?;
+                    .change_context(CmdError::Launch)?;
             }
             Ok(status)
         }
@@ -90,14 +96,16 @@ pub fn run_pipeline(
     stages: &[ExpandedStage<'_>],
     cell: &ForkCell<ShellState>,
     envs: &[crate::run_env::EnvAssigns],
-) -> Result<Vec<WaitStatus>, Report<PipelineError>> {
-    let (statuses, channels, times) = crate::pipeline::launch_pipeline(cell, stages, envs)?;
-    let mut state = cell.borrow_mut().change_context(PipelineError::Pipeline)?;
+) -> Result<Vec<WaitStatus>, Report<CmdError>> {
+    let (statuses, channels, times) =
+        crate::pipeline::launch_pipeline(cell, stages, envs).change_context(CmdError::Pipeline)?;
+    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.add_child_times(times);
     if let Some(WaitStatus::Exited(0)) = statuses.last() {
         for ch in channels {
+            // The capture layer owns its own frame here too (STYLE §4.7, §4.16).
             apply_captures(ch.capture_fd, ch.child_pid, ch.captures, &mut state)
-                .change_context(PipelineError::Pipeline)?;
+                .change_context(CmdError::Pipeline)?;
         }
     }
     Ok(statuses)

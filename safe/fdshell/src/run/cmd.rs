@@ -63,8 +63,11 @@ pub(crate) fn run_cmd(
     };
     {
         let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-        let status = crate::postlaunch::finish_cmd(cmdline.into_owned(), outcome, text, &mut state)
-            .change_context(CmdError::Launch)?;
+        // `finish_cmd` owns the launch frame, so a failed capture reports the
+        // `CaptureError` itself and not a middle frame naming the socketpair
+        // (STYLE §4.7, §4.16; task #528).
+        let status =
+            crate::postlaunch::finish_cmd(cmdline.into_owned(), outcome, text, &mut state)?;
         state.record_status(status);
     }
     Ok(None)

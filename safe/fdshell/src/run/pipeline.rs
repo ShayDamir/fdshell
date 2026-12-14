@@ -19,8 +19,9 @@ pub(crate) fn run_pipeline(
     // in its child, after its args were split (as in the simple-command path).
     let stages = crate::command_word::expand_pipeline(pipeline, cell)?;
     let envs = crate::run_env::expand_pipeline(&stages, text, cell)?;
-    let statuses =
-        crate::postlaunch::run_pipeline(&stages, cell, &envs).change_context(CmdError::Pipeline)?;
+    // `run_pipeline` owns the pipeline frame, so a failed capture reports the
+    // `CaptureError` itself (STYLE §4.7, §4.16; task #528).
+    let statuses = crate::postlaunch::run_pipeline(&stages, cell, &envs)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.record_pipeline_statuses(statuses);
     Ok(None)
