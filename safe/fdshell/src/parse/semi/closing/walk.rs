@@ -23,7 +23,7 @@
 
 use super::Token;
 use super::word::{List, glue_at, next_word, scores_at, seed_place, structure_flags};
-use crate::bytes::continuation_free_span;
+use crate::bytes::continuation::continuation_free_span;
 use crate::keywords::{Closer, Glue, Pairing, Place, after, pair_payload, scores, word_place};
 
 /// Walk `tokens` from `start` and answer the first index at which `stop` accepts

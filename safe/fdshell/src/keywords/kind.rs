@@ -29,7 +29,7 @@
 //!
 //! One row rule sits above all of them: bash removes every `\<newline>` pair
 //! **before tokenizing**, so the rows match a word read without the pairs at its
-//! **edges** ([`crate::bytes::continuation_free`], task #573) — `\<newline>done`,
+//! **edges** ([`crate::bytes::continuation::continuation_free`], task #573) — `\<newline>done`,
 //! `done\<newline>` and both are the closer. The table is the one owner: the four
 //! scorers and `script/unclosed.rs` all read it, and the scan's word slices
 //! stay raw, so no offset a caller measures moves.
@@ -37,7 +37,8 @@
 pub(crate) mod arith_for;
 
 use super::{keyword_is_quoted, time_prefix_len, wait_opens_block};
-use crate::bytes::{continuation_free, word_break};
+use crate::bytes::continuation::continuation_free;
+use crate::bytes::word_break;
 use crate::segment::group::{closes, opens};
 
 /// The closer an open block requires: the type half of the opener/closer

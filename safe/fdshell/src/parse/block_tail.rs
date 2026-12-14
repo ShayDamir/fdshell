@@ -29,7 +29,7 @@ pub(crate) mod pipe;
 pub(crate) mod word;
 
 use super::Token;
-use crate::bytes::continuation_free_span;
+use crate::bytes::continuation::continuation_free_span;
 use crate::error::parse::ParseError;
 use crate::parse::classify::parse_redirect;
 use crate::parse::here_string::parse_here_string;

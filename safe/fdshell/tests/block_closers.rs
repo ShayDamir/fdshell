@@ -596,7 +596,7 @@ fn a_line_continuation_pair_at_a_closing_keyword_matches_bash() {
 /// gap rule, and the three `\` spellings that are **not** a line continuation —
 /// a `\` at end of input, an escaped space and an escaped backslash. Bash's syntax
 /// error there is the reason the fold reads the byte *behind* the word
-/// ([`crate::bytes::continuation_free`]) instead of dropping every trailing `\`.
+/// ([`crate::bytes::continuation::continuation_free`]) instead of dropping every trailing `\`.
 #[test]
 fn a_closer_pair_that_is_not_a_line_continuation_stays_rejected() {
     bounded_err(
