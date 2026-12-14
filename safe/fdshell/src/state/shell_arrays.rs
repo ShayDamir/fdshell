@@ -79,18 +79,6 @@ impl ShellState {
         }
     }
 
-    /// `name[idx]=value`: one element write; `parse/array_ref.rs::split_index_ref`
-    /// owns the index syntax.
-    pub(crate) fn set_str_element(&mut self, name: &ShortCStr, index: usize, value: ImportedStr) {
-        if pipestatus::claims(name) {
-            return;
-        }
-        self.str_arrays
-            .entry(name.clone())
-            .or_default()
-            .insert(index, value);
-    }
-
     /// The index an append starts at: one past the store's highest element,
     /// 1 when the name holds only a scalar, 0 when it holds nothing.
     fn next_str_index(&self, name: &ShortCStr) -> usize {
@@ -103,15 +91,6 @@ impl ShellState {
             None if self.scalar_value(name).is_some() => 1,
             None => 0,
         }
-    }
-
-    /// One element **of the store**, no bridge: `None` is the caller's
-    /// out-of-range reading, decided against `set -u` in `substitute`.
-    pub(crate) fn str_element(&self, name: &ShortCStr, index: usize) -> Option<&ShortCStr> {
-        self.str_arrays
-            .get(name)
-            .and_then(|store| store.get(&index))
-            .map(|element| &element.value)
     }
 
     /// True when the store holds `name` as an array — what `set -u` demands of
@@ -128,6 +107,7 @@ impl ShellState {
     }
 }
 
+pub(crate) mod entry;
 pub(crate) mod pipestatus;
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
 use crate::error::resolve::ResolveError;
-use crate::parse::array_ref;
+use crate::parse::array_ref::{self, Subscript};
 use crate::state::ShellState;
 use crate::state::shell_arrays::pipestatus;
 
@@ -36,18 +36,24 @@ pub(crate) use braced_arm::{braced, len};
 pub(crate) use fields_word::{fields, whole_word};
 
 /// What a braced content is: the whole-array reads `[@]`/`[*]`, and the single
-/// element `[idx]` through the parse's one `[digits]` splitter.
+/// element `[idx]` / `[-idx]` through the parse's one subscript splitter.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum Shape {
-    All { name: ShortCStr, star: bool },
-    Element { name: ShortCStr, index: usize },
+    All {
+        name: ShortCStr,
+        star: bool,
+    },
+    Element {
+        name: ShortCStr,
+        subscript: Subscript,
+    },
 }
 
 /// The shape of a braced content. `None` is an ordinary name, and every scalar
 /// path then stays exactly as it was.
 pub(crate) fn shape(content: &ShortCStr) -> Option<Shape> {
-    if let Some((name, index)) = array_ref::split_index_ref(content) {
-        return Some(Shape::Element { name, index });
+    if let Some((name, subscript)) = array_ref::split_subscript(content) {
+        return Some(Shape::Element { name, subscript });
     }
     let star = content.ends_with(b"[*]");
     if !star && !content.ends_with(b"[@]") {
@@ -63,17 +69,38 @@ pub(crate) fn list(name: &ShortCStr, state: &ShellState) -> Vec<ShortCStr> {
 }
 
 /// One element, through the same rule: the store's element, the scalar answering
-/// index 0. `None` is unresolved — the caller decides that reading (the
-/// expansion's nounset bail, the length's own path).
+/// index 0. A **negative** subscript counts the elements in the order
+/// [`list`] answers them — not the highest index, so a sparse store still lands
+/// on its last element — and a name with no store entry has none to count at
+/// all (bash reports `a: bad array subscript` and answers nothing, rc 0).
+/// `None` is unresolved: the caller decides that reading (the expansion's
+/// nounset bail, the length's own path).
 pub(crate) fn element_value(
     name: &ShortCStr,
-    index: usize,
+    subscript: Subscript,
     state: &ShellState,
 ) -> Option<ShortCStr> {
-    if pipestatus::claims(name) {
+    let index = if pipestatus::claims(name) {
+        // Rendered elements, no store behind them: both subscripts read the
+        // list, whose length is the count.
         let elements = list(name, state);
+        let index = match subscript {
+            Subscript::Pos(index) => index,
+            Subscript::Neg(n) => elements.len().checked_sub(n)?,
+        };
         return elements.get(index).cloned();
-    }
+    } else {
+        match subscript {
+            Subscript::Pos(index) => index,
+            Subscript::Neg(n) => {
+                if state.str_element_count(name).is_none() {
+                    return None;
+                }
+                let elements = list(name, state);
+                return elements.get(elements.len().checked_sub(n)?).cloned();
+            }
+        }
+    };
     state.str_element(name, index).cloned().or_else(|| {
         (index == 0)
             .then(|| state.scalar_value(name))

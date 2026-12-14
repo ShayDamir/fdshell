@@ -84,37 +84,6 @@ fn a_sparse_store_keeps_bash_order() {
 }
 
 #[test]
-fn an_element_write_makes_the_name_an_array() {
-    // bash: `a[1]=x; echo "${a[1]}|${a[@]}"` → `x|x`, so the store answers both.
-    let mut state = ShellState::new();
-    state.set_str_element(&s(b"a"), 1, shell(b"x"));
-    assert_eq!(state.str_element(&s(b"a"), 1), Some(s(b"x")).as_ref());
-    assert_eq!(elements(&state, b"a"), vec![s(b"x")]);
-    assert!(state.holds_str_array(&s(b"a")));
-}
-
-#[test]
-fn the_store_wins_index_zero_over_the_scalar() {
-    // bash: `a=1; a[0]=x; echo "${a[@]}"` → `x` — the scalar is only the
-    // fallback while the store holds no index 0.
-    let mut state = ShellState::new();
-    set_scalar(&mut state, b"a", b"1");
-    state.set_str_element(&s(b"a"), 0, shell(b"x"));
-    assert_eq!(elements(&state, b"a"), vec![s(b"x")]);
-    assert_eq!(state.var_value(&s(b"a")), Some(s(b"x")).as_ref());
-}
-
-#[test]
-fn a_plain_write_to_a_stored_name_writes_element_zero() {
-    // bash: `a=(1 2); a=scalar; echo "${a[@]}"` → `scalar 2`.
-    let mut state = ShellState::new();
-    state.set_str_array(&s(b"a"), vec![shell(b"1"), shell(b"2")]);
-    state.set_str_element(&s(b"a"), 0, shell(b"scalar"));
-    assert_eq!(elements(&state, b"a"), vec![s(b"scalar"), s(b"2")]);
-    assert_eq!(state.var_value(&s(b"a")), Some(s(b"scalar")).as_ref());
-}
-
-#[test]
 fn the_environ_scalar_is_the_bridge_too() {
     // bash: `export FOO=bar; echo "${FOO[@]}"` → `bar`.
     let mut state = ShellState::new();
@@ -163,14 +132,4 @@ fn a_stored_name_without_index_zero_falls_back_to_the_scalar() {
     set_scalar(&mut state, b"a", b"hello");
     state.append_str_array(&s(b"a"), vec![shell(b"x")]);
     assert_eq!(state.var_value(&s(b"a")), Some(s(b"hello")).as_ref());
-}
-
-#[test]
-fn str_element_reads_the_store_only() {
-    // No bridge here: the caller decides the out-of-range reading (task #422).
-    let mut state = ShellState::new();
-    set_scalar(&mut state, b"a", b"hello");
-    assert_eq!(state.str_element(&s(b"a"), 0), None);
-    state.set_str_element(&s(b"a"), 0, shell(b"x"));
-    assert_eq!(state.str_element(&s(b"a"), 0), Some(s(b"x")).as_ref());
 }

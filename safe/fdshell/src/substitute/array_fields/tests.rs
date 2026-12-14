@@ -12,6 +12,7 @@ use sys::fork_cell::ForkCell;
 use crate::error::resolve::ResolveError;
 use crate::mask::MaskBit;
 use crate::mask::MaskBit::{Quoted, Unquoted};
+use crate::parse::array_ref::Subscript;
 use crate::state::ShellState;
 use crate::substitute::origin::Origin;
 
@@ -240,7 +241,10 @@ fn the_shape_reads_every_array_spelling() {
     ));
     assert!(matches!(
         shape(&bytes(b"a[12]")),
-        Some(Shape::Element { index: 12, .. })
+        Some(Shape::Element {
+            subscript: Subscript::Pos(12),
+            ..
+        })
     ));
     // `array_ref::split_index_ref` owns the `[digits]` read; a non-numeric tail
     // and an empty name are no array shape.
@@ -327,16 +331,73 @@ fn the_special_name_element_answer_stays_in_range() {
     let cell = pipeline_of_two();
     let state = cell.borrow().unwrap();
     let name = bytes(b"PIPESTATUS");
-    assert_eq!(element_value(&name, 0, &state), Some(bytes(b"0")));
-    assert_eq!(element_value(&name, 1, &state), Some(bytes(b"1")));
-    assert_eq!(element_value(&name, 9, &state), None);
+    assert_eq!(
+        element_value(&name, Subscript::Pos(0), &state),
+        Some(bytes(b"0"))
+    );
+    assert_eq!(
+        element_value(&name, Subscript::Pos(1), &state),
+        Some(bytes(b"1"))
+    );
+    assert_eq!(element_value(&name, Subscript::Pos(9), &state), None);
     // A regular name keeps the store's own rule: its sparse element answers, and
     // the scalar bridge answers index 0 of a plain variable (bash, task #422).
     let regular = bytes(b"a");
     let cell = cell_with(b"a", &[b"one", b"two"]);
     let state = cell.borrow().unwrap();
-    assert_eq!(element_value(&regular, 1, &state), Some(bytes(b"two")));
+    assert_eq!(
+        element_value(&regular, Subscript::Pos(1), &state),
+        Some(bytes(b"two"))
+    );
     let cell = bound_scalar(b"hello");
     let state = cell.borrow().unwrap();
-    assert_eq!(element_value(&regular, 0, &state), Some(bytes(b"hello")));
+    assert_eq!(
+        element_value(&regular, Subscript::Pos(0), &state),
+        Some(bytes(b"hello"))
+    );
+}
+
+#[test]
+fn a_negative_subscript_counts_the_elements() {
+    // bash: `a=(b c); echo "${a[-1]}"` → `c`, `${a[-2]}` → `b`, `${#a[-1]}` →
+    // `1` (task #532). A negative that runs past the start stays unresolved.
+    let cell = cell_with(b"a", &[b"b", b"c"]);
+    let state = cell.borrow().unwrap();
+    let name = bytes(b"a");
+    assert_eq!(
+        element_value(&name, Subscript::Neg(1), &state),
+        Some(bytes(b"c"))
+    );
+    assert_eq!(
+        element_value(&name, Subscript::Neg(2), &state),
+        Some(bytes(b"b"))
+    );
+    assert_eq!(element_value(&name, Subscript::Neg(3), &state), None);
+    // The sparse store counts elements, not the highest index: bash
+    // `a=(1); a[3]=x` answers `${a[-1]}` = `x`.
+    let cell = cell_with(b"a", &[b"1"]);
+    let state = cell.borrow().unwrap();
+    assert_eq!(element_value(&name, Subscript::Pos(3), &state), None);
+    let cell = cell_with(b"a", &[b"1"]);
+    let mut state = cell.borrow_mut().unwrap();
+    state.set_str_element(&name, 3, ImportedStr::shell(bytes(b"x")));
+    assert_eq!(
+        element_value(&name, Subscript::Neg(1), &state),
+        Some(bytes(b"x"))
+    );
+}
+
+#[test]
+fn a_negative_subscript_on_a_mere_scalar_is_unresolved() {
+    // bash: `a=hello; echo "${a[-1]}"` answers nothing at rc 0 with
+    // `a: bad array subscript` — a scalar has no elements to count (task #532).
+    let cell = bound_scalar(b"hello");
+    let state = cell.borrow().unwrap();
+    let name = bytes(b"a");
+    assert_eq!(element_value(&name, Subscript::Neg(1), &state), None);
+    // A positive one keeps the bridge's index 0.
+    assert_eq!(
+        element_value(&name, Subscript::Pos(0), &state),
+        Some(bytes(b"hello"))
+    );
 }

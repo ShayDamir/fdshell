@@ -42,7 +42,7 @@ pub(crate) fn braced(
         }
         // An unresolved element is the nounset bail (bash reports the whole
         // `a[3]`, measured) or nothing at all.
-        Shape::Element { name, index } => match element_value(name, *index, &state) {
+        Shape::Element { name, subscript } => match element_value(name, *subscript, &state) {
             Some(value) => out.push(&value),
             None if nounset => {
                 bail!(ResolveError::UnboundVariable {
@@ -69,7 +69,9 @@ pub(crate) fn len(
     };
     Ok(match &shape {
         Shape::All { name, .. } => Some(list(name, &state).len()),
-        Shape::Element { name, index } => element_value(name, *index, &state).map(|v| v.len()),
+        Shape::Element { name, subscript } => {
+            element_value(name, *subscript, &state).map(|v| v.len())
+        }
     })
 }
 

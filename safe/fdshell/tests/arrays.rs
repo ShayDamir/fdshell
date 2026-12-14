@@ -243,6 +243,44 @@ fn the_neighbours_stay_green() {
     }
 }
 
+/// A negative subscript counts **elements** from the end (bash 5.3.20, task
+/// #532), and the count is the element list's length — not the highest index —
+/// so a sparse store still lands on its last element. A negative past the start
+/// is unresolved, and a mere scalar has no elements to count at all: bash
+/// reports `a: bad array subscript` and answers nothing at rc 0 there, which is
+/// fdshell's answer without the report.
+#[test]
+fn a_negative_subscript_counts_elements() {
+    let cases: &[(&str, &str)] = &[
+        (r#"a=(b c); echo "[${a[-1]}]";"#, "[c]\n"),
+        (r#"a=(b c); echo "[${a[-2]}]";"#, "[b]\n"),
+        (r#"a=(b c); echo "[${#a[-1]}]";"#, "[1]\n"),
+        (r#"a=(1); a[3]=x; echo "[${a[-1]}] ${#a[@]}";"#, "[x] 2\n"),
+        (r#"a=(b c); echo "[${a[-3]}]";"#, "[]\n"),
+        (r#"a=(); echo "[${a[-1]}]";"#, "[]\n"),
+        (r#"a=hello; echo "[${a[-1]}]";"#, "[]\n"),
+        (r#"a=hello; echo "[${a[-1]}${a[0]}]";"#, "[hello]\n"),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
+}
+
+/// Rule 1 (task #532): a scalar **is** index 0, so an element write to a
+/// scalar-named name materializes it — `a=hello; a[1]=x` answers `hello x`, and
+/// the store then owns index 0 like any other element.
+#[test]
+fn an_element_write_materializes_the_scalar() {
+    let cases: &[(&str, &str)] = &[
+        (r#"a=hello; a[1]=x; echo "[${a[@]}]";"#, "[hello x]\n"),
+        (r#"a=hello; a[0]=x; echo "[${a[@]}] [$a]";"#, "[x] [x]\n"),
+        (r#"a=hello; a[1]=x; echo "$a";"#, "hello\n"),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
+}
+
 /// bash 5.3.9 answers an unset name's `[@]`/`[*]` with an empty expansion at
 /// rc 0, and bails for an out-of-range element; fdshell agrees on the outputs
 /// and keeps its own report and rc for the bail (the rc-1-vs-127 family).
@@ -268,12 +306,11 @@ fn nounset_keeps_the_list_reads_and_bails_on_an_element() {
 /// Pinned **as measured** (fdshell's answer; bash's in the comment, so the
 /// divergence is on record). All of them are the tokenizer's segmentation, the
 /// `set -u` reporting convention, and the bash features task #422 leaves to the
-/// follow-up task (scoped arrays/`local`, slices, `${!name[@]}`, negative
-/// indices, `declare`, scalar `+=`).
+/// follow-up task (scoped arrays/`local`, slices, `${!name[@]}`, `declare`,
+/// scalar `+=`).
 #[test]
 fn pinned_as_measured() {
     // bash `x2` — negative indices are the follow-up task's.
-    check(r#"a=(1 2); echo "x${a[-1]}";"#, "x\n");
     // bash `x2` / `xz` / `xz` — the word-carrying arms answer the **store**
     // (LESSONS "Every name the parameter gate claims inherits the store-reading
     // arms"), and the store keeps nothing for `a[1]`/`a[5]` as far as the lookup is
