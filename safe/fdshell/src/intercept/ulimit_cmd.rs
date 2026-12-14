@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C ulimit -- -E 'test(/^intercept::ulimit_cmd/) | binary(ulimit)'
+
 //! `ulimit [-HSa] [-cdeflmnstuv] [limit]` — bash-compatible resource limits.
 //!
 //! Runs in-shell: limits are per-process and children inherit them, so an
@@ -23,7 +25,9 @@ pub(crate) fn run_ulimit(
     let parsed = parse::parse(&cmdline.args)?;
     if parsed.list {
         let out = list::list(parsed.hard)?;
-        sys::OUT.write_all(&out).ok();
+        sys::OUT
+            .write_all(&out)
+            .change_context(CmdError::ListingWriteFailed("ulimit"))?;
     } else {
         let res = parsed.resource.unwrap_or(resources::DEFAULT);
         match parsed.value {
@@ -33,7 +37,9 @@ pub(crate) fn run_ulimit(
                 let raw = if parsed.hard { lim.hard } else { lim.soft };
                 let mut out = list::value_bytes(raw, res).into_bytes();
                 out.push(b'\n');
-                sys::OUT.write_all(&out).ok();
+                sys::OUT
+                    .write_all(&out)
+                    .change_context(CmdError::ListingWriteFailed("ulimit"))?;
             }
         }
     }

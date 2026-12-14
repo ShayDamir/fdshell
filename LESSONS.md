@@ -169,6 +169,12 @@ table. A `Never` whose report the caller drops is not unprintable: bash's rc 1
 where fdshell is silent at rc 0 is the reproduction; the remedy propagates it
 (§4.4).
 
+The class then reaches every builtin that lists on the user's stdout, and the
+whole set rides one coordinate, `CmdError::ListingWriteFailed`, whose field names
+the command: `envfilter --list`, bare `local`, `ulimit` (both the `-a` list and
+the single-value form), `umask`'s report site, and `set` / `set -F` / `set -o`.
+Each of those was silent at rc 0 on `/dev/full` before the propagation.
+
 Pins: the printed-words row
 `tests/cli_args.rs::script_file_with_a_nul_byte_names_the_nul_and_not_an_impossible_state`
 — the rc alone cannot tell these paths apart, every one of them exits 1 —
@@ -176,7 +182,16 @@ beside the in-process variant assert
 `intercept/source/tests.rs::run_source_nul_byte_content_fails`, the printed
 rows `tests/hash.rs::hash_name_write_failure_is_reported` and
 `tests/hash.rs::hash_list_write_failure_is_reported` (the `/dev/full` write
-probes), and the printed row
+probes), the listing-builtins rows
+`tests/envvars.rs::envfilter_listing_write_failure_is_reported`,
+`tests/local.rs::local_listing_write_failure_is_reported`,
+`tests/ulimit.rs::ulimit_listing_write_failure_is_reported`,
+`tests/ulimit.rs::ulimit_value_write_failure_is_reported`,
+`tests/umask.rs::umask_write_failure_is_reported`,
+`tests/set_cmd.rs::set_listing_write_failure_is_reported`,
+`tests/set_cmd.rs::set_fd_listing_write_failure_is_reported` and
+`tests/set_opts.rs::set_option_listing_write_failure_is_reported`, and the
+printed row
 `tests/signalfd.rs::signalfd_non_utf8_flag_value_names_the_argument`. Debug
 builds add `at …` source frames to the report, so assert text, never a frame.
 

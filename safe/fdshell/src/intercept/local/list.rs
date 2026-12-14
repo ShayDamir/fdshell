@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C local -- -E 'test(/^intercept::local/) | binary(local)'
+
 //! `local` with no arguments: the call's locals as `local NAME[=value]` lines,
 //! sorted by name. A declared-unset local prints as `local NAME` (the POSIX/dash
 //! form; bash prints `declare -- NAME="value"`, an accepted divergence).
@@ -27,7 +29,9 @@ pub(super) fn list_locals(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdE
         }
         out
     };
-    sys::OUT.write_all(&out).ok();
+    sys::OUT
+        .write_all(&out)
+        .change_context(CmdError::ListingWriteFailed("local"))?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_last_exit(0);
     Ok(())

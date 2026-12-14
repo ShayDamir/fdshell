@@ -716,6 +716,28 @@ fn the_filter_is_per_name_so_term_dumb_arrives_untouched() {
     );
 }
 
+/// Task #578: `envfilter --list` writes the rules to the user's stdout, and a
+/// full destination is a fact about their environment they can act on (§4.7), so
+/// the write failure propagates at rc 1 through `CmdError::ListingWriteFailed` —
+/// the `hash`/`jobs` precedent. bash has no `envfilter` row to mirror, so this is
+/// fdshell's own class rule. `--allow A` makes the listing non-empty
+/// (`write_all(&[])` makes no syscall), the failing statement is **last** (the
+/// task #179 family), and the row pins text and rc, never an `at …` frame.
+#[test]
+fn envfilter_listing_write_failure_is_reported() {
+    let dir = scratch("envvars-list-full");
+    let (out, err, code) = run(&dir, &[], "envfilter --allow A --list > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("envfilter: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}
+
 // The nested-shell row, under the pty — the repo's own shape (a copy per test file:
 // `tests/history.rs`, `tests/repl.rs`, `tests/ignoreeof.rs`).
 

@@ -349,3 +349,26 @@ fn the_heredoc_operators_stay_fdshells_parse_error() {
         assert!(err.contains(want), "{script}: stderr={err}");
     }
 }
+
+/// Task #578: the report site behind the bare, `-p` and `-S` forms is one write,
+/// so a full destination propagates it at rc 1 through
+/// `CmdError::ListingWriteFailed` — bash's `umask: write error: No space left on
+/// device` at rc 1, and the `hash`/`jobs` precedent for a destination the user can
+/// act on (§4.7). The three rows share one report site, so one test pins all
+/// three; the failing statement is **last** (the task #179 family) and the row
+/// asserts text and rc, never an `at …` frame (debug builds add them).
+#[test]
+fn umask_write_failure_is_reported() {
+    for script in ["umask > /dev/full", "umask -p > /dev/full", "umask -S > /dev/full"] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            code, 1,
+            "{script}: the write failure is reported, not dropped: stderr={err}"
+        );
+        assert!(out.is_empty(), "{script}: nothing reaches stdout: {out}");
+        assert!(
+            err.contains("umask: failed to write to standard output"),
+            "{script}: the variant's own text: {err}"
+        );
+    }
+}

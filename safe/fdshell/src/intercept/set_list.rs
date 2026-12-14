@@ -32,7 +32,9 @@ pub(super) fn list_fds(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdErro
         out.extend_from_slice(name.as_bytes().change_context(CmdError::Resolve)?);
         out.push(b'\n');
     }
-    sys::OUT.write_all(&out).ok();
+    sys::OUT
+        .write_all(&out)
+        .change_context(CmdError::ListingWriteFailed("set"))?;
     state.set_last_exit(0);
     Ok(())
 }
@@ -57,7 +59,7 @@ pub(super) fn list_options(cell: &ForkCell<ShellState>) -> Result<(), Report<Cmd
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     sys::OUT
         .write_all(&crate::options::list(state.options))
-        .ok();
+        .change_context(CmdError::ListingWriteFailed("set"))?;
     state.set_last_exit(0);
     Ok(())
 }

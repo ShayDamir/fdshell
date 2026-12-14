@@ -625,3 +625,23 @@ fn verbose_trace_of_a_joined_cond_list() {
         }
     }
 }
+
+/// Task #578: `set -o`'s option listing propagates a failing write at rc 1
+/// through `CmdError::ListingWriteFailed` — bash's `set: write error: No space
+/// left on device` at rc 1, and the `hash`/`jobs` precedent for a destination the
+/// user can act on (§4.7). The option list is never empty, the failing statement
+/// is **last** (the task #179 family), and the row pins text and rc, never an
+/// `at …` frame (debug builds add them).
+#[test]
+fn set_option_listing_write_failure_is_reported() {
+    let (out, err, code) = run("set -o > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("set: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}

@@ -165,3 +165,40 @@ fn positional_with_quoted_tilde_prefix_stays_literal() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, format!("[{home}/x]\n"), "bash gets [{home}/x]");
 }
+
+/// Task #578: bare `set`'s variable listing propagates a failing write at rc 1
+/// through `CmdError::ListingWriteFailed` — bash's `set: write error: No space
+/// left on device` at rc 1, and the `hash`/`jobs` precedent for a destination the
+/// user can act on (§4.7). `X=1` makes the listing non-empty (`write_all(&[])`
+/// makes no syscall), the failing statement is **last** (the task #179 family),
+/// and the row pins text and rc, never an `at …` frame (debug builds add them).
+#[test]
+fn set_listing_write_failure_is_reported() {
+    let (out, err, code) = run("X=1; set > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("set: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}
+
+/// `set -F` is the fd-variable listing of the same class. bash rejects `-F`
+/// (an fdshell extension), so there is no bash row to mirror: the class rule is
+/// fdshell's. `%CWD` is always listed, so the probe really issues a syscall.
+#[test]
+fn set_fd_listing_write_failure_is_reported() {
+    let (out, err, code) = run("set -F > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("set: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}

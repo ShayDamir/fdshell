@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C envvars -- -E 'test(/^intercept::envfilter/) | binary(envvars)'
+
 use builtins::error::Suggestion;
 use error_stack::{Report, ResultExt};
 
@@ -44,7 +46,10 @@ pub(crate) fn run_envfilter(
     if parsed.do_list {
         let state = cell.borrow().change_context(CmdError::Never)?;
         let text = rules_text(&state.env_filter);
-        let _ = sys::OUT.write_all(text.as_bytes().change_context(CmdError::Never)?);
+        let bytes = text.as_bytes().change_context(CmdError::Never)?;
+        sys::OUT
+            .write_all(bytes)
+            .change_context(CmdError::ListingWriteFailed("envfilter"))?;
     }
 
     Ok(true)

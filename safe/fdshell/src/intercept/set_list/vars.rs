@@ -43,7 +43,9 @@ pub fn list_vars(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
         out.extend_from_slice(value.as_bytes().change_context(CmdError::Resolve)?);
         out.push(b'\n');
     }
-    sys::OUT.write_all(&out).ok();
+    sys::OUT
+        .write_all(&out)
+        .change_context(CmdError::ListingWriteFailed("set"))?;
     state.set_last_exit(0);
     Ok(())
 }

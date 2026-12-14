@@ -9,7 +9,9 @@
 //! it names onto the complement). Without an operand the current mask is printed.
 //! With one, POSIX XCU 2.95 wants no output — bash prints whenever `-S` asked for
 //! the symbolic form, and fdshell follows bash (the divergence is recorded in
-//! `POSIX_COMPATIBILITY.md`). Either way the run succeeded, so `$?` is 0.
+//! `POSIX_COMPATIBILITY.md`). A report that reaches a full or closed destination
+//! fails the run at rc 1 (§4.7, the `hash` precedent); an operand-only run still
+//! leaves `$?` = 0.
 
 use crate::error::cmd::CmdError;
 use crate::parse::umask_mode::UmaskMode;
@@ -21,7 +23,8 @@ use sys::fork_cell::ForkCell;
 
 use crate::parse::umask_mode::symbolic::symbolic_text;
 
-/// Apply the operand (if any), report what the flags ask for, leave `$?` = 0.
+/// Apply the operand (if any) and report what the flags ask for; a failing report
+/// write aborts the run (§4.7), an operand-only run leaves `$?` = 0.
 pub(super) fn run(
     mode: Option<&UmaskMode>,
     dash_p: bool,
@@ -32,7 +35,9 @@ pub(super) fn run(
         apply(mode);
     }
     if let Some(text) = report(mode.is_some(), dash_p, dash_s, sys::umask::get()) {
-        sys::OUT.write_all(text.as_bytes()).ok();
+        sys::OUT
+            .write_all(text.as_bytes())
+            .change_context(CmdError::ListingWriteFailed("umask"))?;
     }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_last_exit(0);
@@ -75,8 +80,8 @@ fn report(applied: bool, dash_p: bool, dash_s: bool, mask: u32) -> Option<String
     Some(with_newline(&line))
 }
 
-/// The report's trailing newline is script-visible (task #472); the print failure is
-/// not the run's business, so the write is `.ok()`-tolerant as everywhere else.
+/// The report's trailing newline is script-visible (task #472). A write failure is
+/// not: it is a fact about the user's destination, so the caller propagates it.
 fn with_newline(text: &str) -> String {
     let mut text = String::from(text);
     text.push('\n');

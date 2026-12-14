@@ -340,3 +340,24 @@ fn local_home_drives_the_tilde_inside_the_call() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, format!("[/tmp/H/x]\n[{home}/x]\n"));
 }
+
+/// Task #578: a full destination is a fact about the user's environment they can
+/// act on (§4.7), so bare `local`'s listing propagates its write failure at rc 1
+/// through `CmdError::ListingWriteFailed` — the `hash`/`jobs` precedent, and the
+/// class rule is fdshell's own here: bash prints nothing for bare `local` and so
+/// has no row to mirror. The failing statement is **last** (the task #179 family),
+/// the listing is non-empty (`write_all(&[])` makes no syscall), and the row pins
+/// text and rc, never an `at …` frame — debug builds add them.
+#[test]
+fn local_listing_write_failure_is_reported() {
+    let (out, err, code) = run("f(){ local x; local; }; f > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("local: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}
