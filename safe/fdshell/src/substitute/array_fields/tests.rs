@@ -212,24 +212,6 @@ fn the_embedded_element_read_walks_the_one_namespace_rule() {
 }
 
 #[test]
-fn the_length_arm_answers_count_and_element_length() {
-    // bash: `a=("b c" d); echo "${#a[0]} ${#a[1]} ${#a[@]}"` → `3 1 2`.
-    let cell = cell_with(b"a", &[b"b c", b"d"]);
-    assert_eq!(len(&bytes(b"a[0]"), &cell).unwrap(), Some(3));
-    assert_eq!(len(&bytes(b"a[1]"), &cell).unwrap(), Some(1));
-    assert_eq!(len(&bytes(b"a[@]"), &cell).unwrap(), Some(2));
-    assert_eq!(len(&bytes(b"a[*]"), &cell).unwrap(), Some(2));
-    // The scalar bridge (bash: `a=hello; echo "${#a[@]} ${#a[0]}"` → `1 5`).
-    let cell = bound_scalar(b"hello");
-    assert_eq!(len(&bytes(b"a[@]"), &cell).unwrap(), Some(1));
-    assert_eq!(len(&bytes(b"a[0]"), &cell).unwrap(), Some(5));
-    // An unresolved element is the caller's reading, not this arm's; and so is
-    // an ordinary name.
-    assert_eq!(len(&bytes(b"a[1]"), &cell).unwrap(), None);
-    assert_eq!(len(&bytes(b"a"), &cell).unwrap(), None);
-}
-
-#[test]
 fn the_shape_reads_every_array_spelling() {
     assert!(matches!(
         shape(&bytes(b"a[@]")),

@@ -31,10 +31,12 @@ use crate::state::shell_arrays::pipestatus;
 
 pub(crate) mod braced_arm;
 pub(crate) mod fields_word;
+pub(crate) mod length;
 pub(crate) mod op;
 
-pub(crate) use braced_arm::{braced, len};
+pub(crate) use braced_arm::braced;
 pub(crate) use fields_word::{fields, whole_word};
+pub(crate) use length::len;
 
 /// What a braced content is: the whole-array reads `[@]`/`[*]`, and the single
 /// element `[idx]` / `[-idx]` through the parse's one subscript splitter.

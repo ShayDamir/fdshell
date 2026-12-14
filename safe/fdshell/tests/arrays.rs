@@ -326,10 +326,6 @@ fn pinned_as_measured() {
         r#"a=(1 2); f(){ local a=(9 8); echo "[$a]"; }; f"#,
         "[(9]\n",
     );
-    // bash bails on `q`; fdshell's `#` arm answers through the store.
-    check(r#"set -u; echo "${#q[@]}";"#, "0\n");
-    // bash bails here too (a mere scalar); fdshell measures 5.
-    check(r#"set -u; a=hello; echo "${#a[0]}";"#, "5\n");
     // bash `[(1 2)y]`: bash's word is a scalar assignment, since its region
     // ends at `)`; here the trailing `y` gives the statement back to the
     // ordinary walk and the tokenizer's `2` becomes a command word.
@@ -353,13 +349,6 @@ fn pinned_as_measured() {
     );
     // bash `declare -a a=([0]="1" [1]="2")`.
     check_report("a=(1 2); declare -p a", "", 1, "not found");
-    // bash `0` — bash's `#` arm does not bail on an out-of-range element.
-    check_report(
-        r#"set -u; a=(1); echo "${#a[5]}";"#,
-        "",
-        1,
-        "a[5]: unbound variable",
-    );
     // bash rc 2 `unexpected EOF while looking for matching ')'`; a newline
     // splitter cuts here, so this task reports its own message at rc 1.
     check_report("a=(1", "", 1, "array assignment is missing its closing ')'");
@@ -535,6 +524,40 @@ fn unset_one_element_leaves_the_array() {
     for (script, want) in cases {
         check(script, want);
     }
+}
+
+/// The `${#…}` arm's nounset rule (task #532, row J): it demands a **real
+/// array**, so a mere scalar bails — naming the name for `[@]`/`[*]` and the
+/// whole subscript for `[idx]` — while a real array answers `0` for an
+/// out-of-range element where the expansion arm bails. fdshell keeps its own rc 1.
+#[test]
+fn the_length_arm_demands_a_real_array() {
+    check_report(r#"set -u; echo "${#q[@]}";"#, "", 1, "q: unbound variable");
+    check_report(r#"set -u; echo "${#q[*]}";"#, "", 1, "q: unbound variable");
+    check_report(
+        r#"set -u; a=hello; echo "${#a[@]}";"#,
+        "",
+        1,
+        "a: unbound variable",
+    );
+    check_report(
+        r#"set -u; a=hello; echo "${#a[0]}";"#,
+        "",
+        1,
+        "a[0]: unbound variable",
+    );
+    check_report(
+        r#"set -u; a=hello; echo "${#a[1]}";"#,
+        "",
+        1,
+        "a[1]: unbound variable",
+    );
+    check(r#"set -u; a=(1); echo "${#a[5]}";"#, "0\n");
+    check(r#"set -u; a=(1); echo "${#a[0]}";"#, "1\n");
+    check(r#"set -u; a=(); echo "${#a[@]}";"#, "0\n");
+    // Without `set -u` the ordinary answers stand.
+    check(r#"a=hello; echo "${#a[@]} ${#a[0]} ${#a[1]}";"#, "1 5 0\n");
+    check(r#"echo "${#q[@]} ${#q[0]}";"#, "0 0\n");
 }
 
 /// `${!name[@]}` / `${!name[*]}` answer the array's **indices**, in the order the

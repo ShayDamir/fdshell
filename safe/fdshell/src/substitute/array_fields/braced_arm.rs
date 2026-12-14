@@ -78,26 +78,6 @@ pub(crate) fn push_elements(
     Ok(())
 }
 
-/// `${#name[@]}` (the element count) and `${#name[idx]}` (the element's length),
-/// read through the same lookups so no arm can disagree with the expansion.
-/// `None` is a content this module does not answer — the `#` arm's own nounset,
-/// empty-name and zero readings are unchanged.
-pub(crate) fn len(
-    content: &ShortCStr,
-    cell: &ForkCell<ShellState>,
-) -> Result<Option<usize>, Report<ResolveError>> {
-    let state = borrow_state(cell)?;
-    let Some(shape) = shape(content) else {
-        return Ok(None);
-    };
-    Ok(match &shape {
-        Shape::All { name, .. } => Some(list(name, &state).len()),
-        Shape::Element { name, subscript } => {
-            element_value(name, *subscript, &state).map(|v| v.len())
-        }
-    })
-}
-
 /// Push every element adjacent to the text built so far, recording a quoted word
 /// boundary at the start of each one after the first — `at_star::adjacent` for
 /// the positionals.
