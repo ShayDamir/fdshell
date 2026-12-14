@@ -60,7 +60,6 @@ fn the_length_arm_answers_count_and_element_length() {
     assert_eq!(len(&bytes(b"a"), &cell).unwrap(), None);
 }
 
-
 /// The `set -u` rule (task #532, row J): the arm demands a **real array**, so a
 /// mere scalar bails — the name for `[@]`/`[*]`, the whole subscript for `[idx]`
 /// — while a real array answers `0` for an out-of-range element.

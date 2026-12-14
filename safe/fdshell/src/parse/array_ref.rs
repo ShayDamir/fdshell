@@ -69,7 +69,7 @@ pub(crate) fn split_subscript(name: &ShortCStr) -> Option<(ShortCStr, Subscript)
 pub(crate) fn split_element_ref(var: &ShortCStr) -> Option<(ShortCStr, ShortCStr)> {
     let (base, inner) = bracket(var)?;
     let inner = inner.strip_prefix(b"%")?;
-    (!inner.is_empty()).then(|| (base, inner))
+    (!inner.is_empty()).then_some((base, inner))
 }
 
 #[cfg(test)]

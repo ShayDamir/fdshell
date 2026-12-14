@@ -1603,12 +1603,16 @@ unset a function and a variable` at rc 1. Neither removes anything. Pinned in
 parentheses is one element, on its own through the ordinary word pipeline
 (substitution, `IFS` splitting, glob), so `a=($(echo 1 2))` has two elements and
 `a=("*")` has one. `name+=(words)` appends, `name[idx]=value` writes one element,
-and `unset name` takes the whole store entry. One name is one namespace: a plain
-write to a name the store holds replaces element 0, and a scalar answers index 0
-(`a=hello; echo "${a[0]}"` is `hello`), so the two writers cannot drift.
-`local name` and `declare` do not scope the store yet, and the `%` namespace
-stays fdshell's fd form (`echo "[%a]"` prints `%a`, never the array). Pinned in
-`tests/arrays.rs`.
+`unset name[idx]` takes one element and `unset name` the whole store entry. One
+name is one namespace: a plain write to a name the store holds replaces element
+0, a scalar answers index 0 (`a=hello; echo "${a[0]}"` is `hello`) and the
+**first element write materializes it** there (`a=hello; a[1]=x` is `hello x`), so
+the two writers cannot drift. `local name` scopes the store with the string and
+the call's return puts the caller's array back; **`declare` is no builtin here**
+(#732), so `declare -a` / `declare -p` stay unreachable. A scalar's
+`name+=value` appends (`a=hello; a+=x` is `hellox`) while `a+=(words)` appends
+elements. The `%` namespace stays fdshell's fd form (`echo "[%a]"` prints `%a`,
+never the array). Pinned in `tests/arrays.rs`.
 
 `getopts` keeps two of these names as ordinary variables (epic #148): `OPTIND`
 is seeded to **1** at invocation, reads and writes like any other name (`set`
@@ -1685,8 +1689,11 @@ precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
 | `${#name}` | length of the value; a positional or special name answers its parameter |
 | `${!name}` | the value of the parameter `name`'s value names — both through the parameter layer |
 | `${name[idx]}` | the element of a string array (a mere scalar answers index 0) |
+| `${name[-idx]}` | the element `idx` from the end; a mere scalar answers nothing |
 | `${name[@]}` / `${name[*]}` | the elements as separate words / joined with the first `IFS` byte |
+| `${name[@]:o}` / `${name[@]:o:l}` | the **element list** sliced; `${name[idx]:o:l}` slices that element's **bytes** |
 | `${#name[@]}` / `${#name[idx]}` | the element count / the length of one element |
+| `${!name[@]}` / `${!name[*]}` | the array's indices, in the order the elements are answered |
 | `PIPESTATUS` | the last pipeline's statuses, one per stage — its rules are in "Pipelines and lists" below |
 
 The array reads obey the same two join rules as the positional ones (LESSONS:
@@ -1695,11 +1702,14 @@ quoted `[@]` keeps every element a field of its own, a fully quoted `[*]` joins
 them into one, and an embedded arm agrees with the whole-word one; the empty
 array keeps the positional contract of task #219 (`"${a[@]}"` yields no field at
 all, `"${a[*]}"` one empty field). `[@]`/`[*]` never bail under `set -u` (an
-unset name gives nothing), an unresolved `[idx]` does. A `[idx]` that stands alone
-is an array read (the arm above); a name with an operator on it goes through the
-parameter lookup, and that lookup does not consult the array store, so
-`${a[1]-z}` answers as an unset name — `z`, where bash has the element `2`. Pinned in
-`tests/arrays.rs`.
+unset name gives nothing), an unresolved `[idx]` does. An **operator** on an
+array-shaped name goes through `src/substitute/array_fields/op.rs`, which reads
+the shape: `[@]`/`[*]` slice the element list, `[idx]` slices that element's
+bytes, and the word-carrying arms take the element list as their value — so
+`${a[1]-z}` is `2`, `${a[5]-z}` is `z` and `${a[@]:1:1}` is the second element.
+The pattern, case, substitution and `:=` families stay on the parameter lookup,
+which does not consult the store, so `${a[@]#1}` answers nothing (bash ` 2`).
+Pinned in `tests/arrays.rs`.
 
 The **`${#name}`** arm resolves a **positional** and the **special parameters**
 through the parameter layer (task #259, bash parity) and answers every other
@@ -1730,6 +1740,10 @@ nor bash's name rejection:
   shared `TooLarge` bail — rc 1 where bash is rc 0 — the **accepted divergence**
   the value arm already carries, chosen over a per-path parse so one index map
   stays honest.
+- On an **array-shaped** name the arm demands a real array (task #532): a mere
+  scalar bails under `set -u` — `${#q[@]}` names `q`, `${#a[0]}` names the whole
+  subscript — while a real array answers `0` for an out-of-range element, where
+  the expansion arm of the same subscript bails.
 
 `${#}` — the empty name — is the count, and it stays rc 0 under `set -u`: the
 guard runs before the nounset bail, so an `UnboundVariable` with no name never
@@ -3284,8 +3298,8 @@ treats the name as always set — an unresolved `[idx]` still bails, naming the 
 bash function; bash's `set` and its bare `export` list the name while fdshell's
 print the stores only (`export -p` agrees at nothing); and the arms that read the
 store rather than the parameter layer — the bare `${#PIPESTATUS}`,
-`$((PIPESTATUS))`, the indirect `${!PIPESTATUS}` and `${!name[@]}` — answer the
-store, which holds nothing for the name (the rule task #651 states for `RANDOM`).
+`$((PIPESTATUS))` and the indirect `${!PIPESTATUS}` — answer the store, which
+holds nothing for the name (the rule task #651 states for `RANDOM`).
 The word-carrying forms answer through the shared lookup, both spellings, so the
 name is set for them and they print element 0 (or their word) at parity. Pinned in
 `tests/pipestatus.rs`.

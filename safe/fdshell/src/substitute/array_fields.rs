@@ -96,9 +96,7 @@ pub(crate) fn element_value(
         match subscript {
             Subscript::Pos(index) => index,
             Subscript::Neg(n) => {
-                if state.str_element_count(name).is_none() {
-                    return None;
-                }
+                state.str_element_count(name)?;
                 let elements = list(name, state);
                 return elements.get(elements.len().checked_sub(n)?).cloned();
             }

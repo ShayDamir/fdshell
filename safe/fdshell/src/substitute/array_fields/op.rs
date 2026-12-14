@@ -71,6 +71,7 @@ pub(crate) fn apply(
 /// where a colon one does not (`a=()` answers `z` to `-z` and nothing to `+z`,
 /// `a=("")` answers nothing to `-z` and `z` to `+z`) — and each arm takes the
 /// word, the value or the report per that bit.
+#[allow(clippy::too_many_arguments)]
 fn word_arm(
     content: &ShortCStr,
     shaped: &Shape,

@@ -4088,6 +4088,15 @@ write it back after the entry loop. Pins: `state/frames/tests.rs`
 `restore_reverts_the_counter_when_the_name_was_unbound`,
 `drop_new_exports_keeps_the_optind_entry_and_the_counter`).
 
+**Extension (task #532):** the **array store** is the third store a `local`
+must carry, beside `strings` and `exports`. `state/frames.rs::VarFrame` gained
+an `arrays` map recorded on the same first touch and written back by the same
+`restore()` helper (now generic over the value type), and
+`intercept/local.rs::store` takes the store entry away for **both** forms —
+bash's `a=(1 2); f(){ local a; echo "[$a]"; }; f` answers `[]` inside and
+`1 2` outside, and `local a=zz` shadows the array with the scalar. Miss it and
+the frame restores a name whose array the call has already mutated.
+
 ## `local`'s name comes from the raw word; its value from `substitute_arg` with the assignment mask
 The name is the raw word up to the first `=` (never substituted, so
 `local '$x'=1` shadows the literal name `$x`), and the value goes through
@@ -15085,3 +15094,51 @@ the end of input at all, so the row is waiting for an event that is not coming �
 an event that never fires is not a slow event (LESSONS: "`connect` returns once
 the peer is queued in the listen backlog") — and that residual is filed, not
 widened away.
+
+## A shell string array's subscript rules are four measurements, and every read goes through the store (task #532)
+
+Task #422 left the shapes below open; each is one measured bash 5.3.20 rule,
+and the reusable half is that **all four fall out of the store's own element
+order** — no arm invents index arithmetic of its own.
+
+1. **A scalar is index 0, and an element write materializes it.**
+   `a=hello; a[1]=x` answers `hello x`, so the first element write copies the
+   scalar into the store and retires it from `strings`
+   (`state/shell_arrays/entry.rs::set_str_element`), and the bridge in
+   `elements_of` then only serves names with no store entry. Reading it the
+   other way round — keeping the scalar and skipping index 0 — is what made
+   `a=hello; a[0]=x; unset "a[0]"` leave the name bound.
+2. **A negative subscript counts elements, not the highest index.**
+   `a=(1); a[3]=x` answers `${!a[@]}` = `0 3`, `${#a[@]}` = `2` and
+   `${a[-1]}` = `x`, so `-n` resolves against the element **list's** length
+   (`substitute/array_fields.rs::element_value`) — a sparse store still lands on
+   its last element. A mere scalar has no elements to count and answers nothing
+   (bash `a: bad array subscript` at rc 0).
+3. **`[@]`/`[*]` slice the element list; `[idx]` slices bytes.**
+   `a=(1 2 3); ${a[@]:1:1}` is `2` while `a=(b c); ${a[1]:1:1}` is empty — two
+   shapes, one range rule (`substitute/array_fields/op/slice.rs::apply`, on
+   `param_op/substring.rs::byte_range`).
+4. **`${#name[@]}` and `${#name[idx]}` demand a real array.** bash bails for a
+   mere scalar and answers `0` for an out-of-range element of a real array
+   (`substitute/array_fields/length.rs::len`); the expansion arm bails for both.
+
+The operator gate is **one** `if` in `substitute/param_op.rs::apply_param_op`
+routing an array-shaped name to `substitute/array_fields/op.rs::apply`, which
+returns `false` for the families it does not own — refactoring the five existing
+arm families (they read the parameter layer **by name**) would have been the
+largest change in the repo for a residual. The word-carrying arms reuse the
+scalar arms' `arm_value` policy verbatim, so the spelling bit (`:-` vs `-`)
+comes free: `a=()` answers `z` to `${a[@]-z}` and nothing to `${a[@]+z}`, while
+`a=("")` answers nothing to `-z` and `z` to `+z`.
+
+Pins: `safe/fdshell/tests/arrays.rs`
+(`a_negative_subscript_counts_elements`, `the_operator_arms_read_the_shape`,
+`the_reports_name_the_whole_subscript`, `the_length_arm_demands_a_real_array`,
+`the_indirect_shape_answers_the_indices`, `local_scopes_the_array_store`,
+`unset_one_element_leaves_the_array`, `scalar_append_concatenates`,
+`pinned_as_measured`), and at helper level
+`safe/fdshell/src/parse/array_ref/tests.rs`,
+`safe/fdshell/src/state/shell_arrays/entry/tests.rs`,
+`safe/fdshell/src/substitute/array_fields/op/tests.rs`,
+`safe/fdshell/src/substitute/array_fields/length/tests.rs`.
+
