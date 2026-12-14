@@ -359,7 +359,11 @@ fn the_heredoc_operators_stay_fdshells_parse_error() {
 /// asserts text and rc, never an `at …` frame (debug builds add them).
 #[test]
 fn umask_write_failure_is_reported() {
-    for script in ["umask > /dev/full", "umask -p > /dev/full", "umask -S > /dev/full"] {
+    for script in [
+        "umask > /dev/full",
+        "umask -p > /dev/full",
+        "umask -S > /dev/full",
+    ] {
         let (out, err, code) = run(script);
         assert_eq!(
             code, 1,
