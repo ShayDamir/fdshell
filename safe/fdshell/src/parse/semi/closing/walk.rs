@@ -23,6 +23,7 @@
 
 use super::Token;
 use super::word::{List, glue_at, next_word, scores_at, seed_place, structure_flags};
+use crate::bytes::continuation_free_span;
 use crate::keywords::{Closer, Glue, Pairing, Place, after, pair_payload, scores, word_place};
 
 /// Walk `tokens` from `start` and answer the first index at which `stop` accepts
@@ -67,6 +68,13 @@ pub(crate) fn walk_until(
         let Some(word) = t.as_bytes().ok() else {
             continue;
         };
+        // bash removed every `\<newline>` pair **before tokenizing**, so the walk
+        // reads the word without them (task #573): `done\<newline>` is the closer,
+        // as the bare word is. [`continuation_free_span`] is the token reader's
+        // entry — the span this walk holds is cut at the closer, so a `\` at its
+        // end is the pair's head with the line break just outside. **Matching
+        // only**: `end` and `mask` below stay the token's own, so no offset moves.
+        let word = continuation_free_span(word);
         // The tokenizer splits a glued `&&`/`||` into two operator tokens; the
         // first is the pair's head, the second its tail — the same glue the
         // byte-level scan computes from the line's bytes (task #236's S2).

@@ -20,6 +20,18 @@ fn while_block_open_and_closed() {
     assert!(is_complete(b"while true; do\necho hi\ndone"));
 }
 
+/// The completeness check rides `scan_segments`, so the recognition table's
+/// edge-continuation fold (task #573) reaches the REPL prompt too: a pair in
+/// front of a block's closing keyword closes the block, and the bare pair behind
+/// an open body keeps it open.
+#[test]
+fn a_continuation_pair_before_a_closing_keyword_completes_the_block() {
+    assert!(!is_complete(b"for i in 1; do echo a; \\\n"));
+    assert!(is_complete(b"for i in 1; do echo a; \\\ndone"));
+    assert!(is_complete(b"if true; then echo a; \\\nfi"));
+    assert!(is_complete(b"case x in x) echo a;; \\\nesac"));
+}
+
 #[test]
 fn case_block_open_and_closed() {
     assert!(!is_complete(b"case x in"));

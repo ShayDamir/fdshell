@@ -29,6 +29,7 @@ pub(crate) mod pipe;
 pub(crate) mod word;
 
 use super::Token;
+use crate::bytes::continuation_free_span;
 use crate::error::parse::ParseError;
 use crate::parse::classify::parse_redirect;
 use crate::parse::here_string::parse_here_string;
@@ -46,18 +47,18 @@ use sys::ScriptText;
 const GLUE: &[u8] = b"<>";
 
 /// Whether `tok` is the block's closing keyword `kw`: the bare word, or the word
-/// glued to a redirection operator (the form [`redirects`] splits).
+/// glued to a redirection operator (the form [`redirects`] splits). Both arms read
+/// the word **without its edge `\<newline>` pairs** — bash removed every pair
+/// before tokenizing, so `done\<newline>` is the closer, the token-side twin of the
+/// recognition table's fold (task #573, [`continuation_free_span`]: the span this
+/// reader holds is cut at the closer, so a `\` at its end is the pair's head).
 ///
 /// Stays free: it matches the word against this module's own `GLUE` set, not
 /// only against the token's state (task #550).
 pub(crate) fn is_closer(tok: &Token, kw: &[u8]) -> bool {
     let Token { word: t, .. } = tok;
-    if t.eq_bytes(kw) {
-        return true;
-    }
-    t.starts_with(kw)
-        && t.as_bytes()
-            .is_ok_and(|b| b.get(kw.len()).is_some_and(|&c| GLUE.contains(&c)))
+    let w = continuation_free_span(t.as_bytes().unwrap_or(b""));
+    w == kw || (w.starts_with(kw) && w.get(kw.len()).is_some_and(|&c| GLUE.contains(&c)))
 }
 
 /// The index of the block's closing keyword in `tokens`: the **last** token the
