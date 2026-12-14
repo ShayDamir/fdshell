@@ -323,8 +323,9 @@ fn pinned_as_measured() {
     check(r#"a=(1 2); echo "[${a[@]:1:1}]";"#, "[]\n");
     // bash `1 2` — word ops on the whole list as well.
     check(r#"a=(1 2); echo "${a[@]:-x}";"#, "x\n");
-    // bash `hellox` — scalar `+=` is a pre-existing gap (README).
-    check(r#"a=hello; a+=x; echo "$a";"#, "hello\n");
+    // bash `1x 2` — `+=` on an **array** name appends to element 0, which is
+    // `a[0]+=x`; both stay the ordinary name here.
+    check(r#"a=(1 2); a+=x; echo "[${a[@]}]";"#, "[1 2]\n");
     // bash `[9]` — the `local` intercept sees the raw words `a=(9`, `8`, `)`;
     // the region is assembled by `parse/array_literal.rs`, which claims a
     // statement of assignment words. That shape is #750's, not this task's.
@@ -376,6 +377,22 @@ fn pinned_as_measured() {
         1,
         "array assignment is missing its closing ')'",
     );
+}
+
+/// Scalar `+=` (task #532): a trailing `+` appends to the name's scalar, and an
+/// unset name starts from nothing. `a+=(…)` keeps the array append.
+#[test]
+fn scalar_append_concatenates() {
+    let cases: &[(&str, &str)] = &[
+        (r#"a=hello; a+=x; echo "$a";"#, "hellox\n"),
+        (r#"a+=x; echo "$a";"#, "x\n"),
+        (r#"a=hello; a+=x; a+=y; echo "$a";"#, "helloxy\n"),
+        (r#"a=hello; a+="x y"; echo "[$a]";"#, "[hellox y]\n"),
+        (r#"a=hello; a+=(x); echo "${a[@]}";"#, "hello x\n"),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
 }
 
 /// `local` scopes the array store the way it scopes the string (task #532): the

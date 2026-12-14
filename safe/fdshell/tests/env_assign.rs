@@ -500,3 +500,21 @@ fn a_quoted_operator_word_stays_the_command_word() {
     );
     assert!(err.contains("not found"), "stderr={err:?}");
 }
+
+/// `NAME+=value` on a scalar appends (task #532, bash 5.3.20 measured): the
+/// trailing `+` is the append marker, and an unset name starts from nothing.
+#[test]
+fn scalar_append_concatenates() {
+    for (script, want) in [
+        ("a=hello; a+=x; echo $a", "hellox\n"),
+        ("a+=x; echo $a", "x\n"),
+        ("a=hello; a+=x; a+=y; echo $a", "helloxy\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), code),
+            (want, 0),
+            "{script:?}: stderr={err:?}"
+        );
+    }
+}

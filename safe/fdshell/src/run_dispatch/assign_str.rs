@@ -8,7 +8,7 @@ use crate::state::ShellState;
 use error_stack::{Report, ResultExt};
 use hashbrown::HashMap;
 use sys::fork_cell::ForkCell;
-use sys::{ImportedStr, ScriptText, Trace};
+use sys::{ImportedStr, ScriptText, ShortCStr, Trace};
 
 /// Expand and store one `NAME=value` word, tracing the value's origin like
 /// any shell assignment. The value is expanded with **its own quote mask**
@@ -43,6 +43,22 @@ pub(crate) fn set(
     }
     if state.holds_str_array(&assign.name) {
         state.set_str_element(&assign.name, 0, value);
+        return Ok(());
+    }
+    // `a+=x` (task #532): a trailing `+` **appends** when the base holds no
+    // array — bash's `a=hello; a+=x` → `hellox`, and `a+=x` on an unset name is
+    // the value alone. The `+=(…)` array append is `parse/array_literal`'s, and
+    // `a[0]+=x` / `local a+=x` stay the ordinary name (pinned as measured).
+    if let Some(base) = assign.name.strip_suffix(b"+")
+        && !base.is_empty()
+        && !state.holds_str_array(&base)
+    {
+        let current = state.scalar_value(&base).cloned().unwrap_or_default();
+        let appended = ShortCStr::concat(&[&current, &value.value]);
+        state.set_var(
+            base.clone(),
+            ImportedStr::new(appended, value.trace.clone()),
+        );
         return Ok(());
     }
     state.set_var(assign.name.clone(), value);
