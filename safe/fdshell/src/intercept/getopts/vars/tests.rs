@@ -101,3 +101,40 @@ fn one_byte_refuses_a_nul_and_keeps_everything_else() {
     assert_eq!(one_byte(b'a').unwrap(), s(b"a"));
     assert!(one_byte(0).is_none(), "a NUL is not a value");
 }
+
+/// The value of a name's `exports` row, `None` when the name carries nothing there.
+fn exported(state: &ShellState, name: &[u8]) -> Option<Vec<u8>> {
+    state
+        .exports
+        .get(&s(name))
+        .map(|value| value.value.as_bytes().unwrap().to_vec())
+}
+
+/// An **exported** `OPTIND` reaches the child environment with the counter the scan
+/// committed (task #594): bash keeps one variable with the attribute, so
+/// `export OPTIND; set -- -a; getopts "ab:c" v; env_print` answers `OPTIND=2`
+/// (measured, plan §2's epic row B). The counter write bypasses `set_var`, so it
+/// calls the carried-row sync itself.
+#[test]
+fn an_exported_optind_row_follows_the_counter_into_the_exports() {
+    let mut state = ShellState::new();
+    state
+        .exports
+        .insert(c"OPTIND".into(), ImportedStr::shell(c"1".into()));
+    state.write_counter(2).unwrap();
+    assert_eq!(
+        exported(&state, b"OPTIND"),
+        Some(b"2".to_vec()),
+        "the child row is the counter's own value"
+    );
+}
+
+/// An **unexported** `OPTIND` stays out of the child environment (the #589 pin's
+/// mechanism): no `exports` entry, so the scan's commit reaches no child.
+#[test]
+fn an_unexported_optind_stays_out_of_the_exports() {
+    let mut state = ShellState::new();
+    state.environ.retain(|(k, _)| !k.eq_bytes(b"OPTIND"));
+    state.write_counter(2).unwrap();
+    assert_eq!(exported(&state, b"OPTIND"), None, "no exports entry");
+}

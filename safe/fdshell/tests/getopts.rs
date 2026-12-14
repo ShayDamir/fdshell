@@ -13,6 +13,8 @@
 //! the OPTIND row of `set`                                OPTIND=1    OPTIND=1
 //! OPTIND=7; OPTARG=z; env_print (rows)                   0           0
 //! OPTIND=7; export OPTIND; env_print (rows)              1           1
+//! export OPTARG; set -- -b val; getopts "ab:c" v (row)   OPTARG=val  OPTARG=val
+//! export OPTIND; set -- -a; getopts "ab:c" v (row)       OPTIND=2    OPTIND=2
 //! OPTARG=z; builtin echo "[$OPTARG]"                     [z]         [z]
 //! OPTARG=z; unset OPTARG; builtin echo "[$OPTARG]"       []          []
 //! set -- -a; getopts a o  (stderr)                       (empty)     (empty)
@@ -136,6 +138,30 @@ fn optind_and_optarg_stay_out_of_the_child_environment() {
     assert!(
         out.lines().any(|l| l == "OPTIND=7"),
         "the ordinary export path exports, in bash too"
+    );
+}
+
+/// The two **carried**-name rows of the getopts epic (task #594): an exported name
+/// reaches the child with the value the scan wrote, because bash keeps one variable
+/// with the attribute — `export OPTARG; set -- -b val; getopts "ab:c" v; env_print`
+/// answers `OPTARG=val`, and `export OPTIND; set -- -a; getopts "ab:c" v; env_print`
+/// answers `OPTIND=2`. Both measured on bash 5.3.20 on this machine, 2026-12-14; the
+/// harness removes both names from the environment, so a child row can only come from
+/// the stores (the #589 pins above stay green: unexported, zero rows).
+#[test]
+fn an_exported_getopts_name_reaches_the_child_with_the_scans_value() {
+    let (out, err, code) = run(r#"export OPTARG; set -- -b val; getopts "ab:c" v; env_print"#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "OPTARG=val"),
+        "the scan's argument reaches the child: {out:?}"
+    );
+
+    let (out, err, code) = run(r#"export OPTIND; set -- -a; getopts "ab:c" v; env_print"#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "OPTIND=2"),
+        "the counter the scan committed reaches the child: {out:?}"
     );
 }
 

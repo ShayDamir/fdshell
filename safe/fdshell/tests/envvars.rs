@@ -716,6 +716,61 @@ fn the_filter_is_per_name_so_term_dumb_arrives_untouched() {
     );
 }
 
+/// An assignment to an **exported** name updates the row the child sees (task #594):
+/// bash keeps one variable with the attribute, so `export FOO; FOO=bar; env_print`
+/// answers `FOO=bar`, and `export FOO=one; FOO=bar; env_print` answers `FOO=bar` —
+/// not an empty row and not the export-time value. Both rows measured on bash
+/// 5.3.20 on this machine, 2026-12-14.
+#[test]
+fn an_assignment_to_an_exported_name_reaches_the_child() {
+    let dir = scratch("envvars-exported-assign");
+    let rows = [("FOO", "\0")];
+
+    let (out, err, code) = run(&dir, &rows, "export FOO; FOO=bar; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(child_row(&out, "FOO").as_deref(), Some("FOO=bar"));
+
+    let (out, err, code) = run(&dir, &rows, "export FOO=one; FOO=bar; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(child_row(&out, "FOO").as_deref(), Some("FOO=bar"));
+}
+
+/// The inherited `environ` row is the other carrier of the attribute (the
+/// `state/ctor/seeds.rs` row), so an assignment to an inherited name reaches the
+/// child with its **new** value (task #594, bash measured the same row).
+#[test]
+fn an_assignment_to_an_inherited_name_reaches_the_child() {
+    let dir = scratch("envvars-inherited-assign");
+    let (out, err, code) = run(&dir, &[("FOO", "inherited")], "FOO=bar; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(child_row(&out, "FOO").as_deref(), Some("FOO=bar"));
+}
+
+/// The negative control of the same rule: a name the environment carries **nothing**
+/// for stays out of the child environment — the assignment writes the shell's store
+/// only (the #589 mechanism, task #594).
+#[test]
+fn an_assignment_to_a_plain_name_exports_no_row() {
+    let dir = scratch("envvars-plain-assign");
+    let (out, err, code) = run(&dir, &[("FOO", "\0")], "FOO=bar; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(child_row(&out, "FOO"), None, "no row in either shell");
+}
+
+/// The `export` listing shows the assigned value: the name carries the attribute, so
+/// the listing carries its current value (task #594). The `declare -x NAME="value"`
+/// row format is the pre-existing listing divergence, not this row's subject.
+#[test]
+fn the_export_listing_shows_the_assigned_value() {
+    let dir = scratch("envvars-export-list");
+    let (out, err, code) = run(&dir, &[("FOO", "\0")], "export FOO; FOO=bar; export");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "export FOO=bar"),
+        "the listing carries the assigned value: {out:?}"
+    );
+}
+
 /// Task #578: `envfilter --list` writes the rules to the user's stdout, and a
 /// full destination is a fact about their environment they can act on (§4.7), so
 /// the write failure propagates at rc 1 through `CmdError::ListingWriteFailed` —

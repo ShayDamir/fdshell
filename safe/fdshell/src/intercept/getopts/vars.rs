@@ -5,9 +5,11 @@
 //! operand receives the option character, `OPTIND` the index the scan committed,
 //! `OPTARG` the option's argument or **nothing at all** (an unbound name, not an empty
 //! one: bash 5.3.9 measures `set -- -a; getopts "ab:c" o` and then answers
-//! `${OPTARG+set}` empty). Both names stay **unexported** — nothing here touches
-//! `exports`/`environ`, so they never reach a child environment (the #589 pins) — and
-//! both are read back through the ordinary variable path.
+//! `${OPTARG+set}` empty). Both names stay **unexported unless the user exported
+//! them** — the sync of [`ShellState::sync_exported_row`] reaches an exported name, and
+//! nothing else here touches `exports`/`environ`, so unexported names never reach a
+//! child environment (the #589 pins) — and both are read back through the ordinary
+//! variable path.
 //!
 //! The measured matrix of plan §2 lives with the writers that drive it: the driver's
 //! `commit` for the found option and the end of options, [`diagnostic`] for the
@@ -116,11 +118,15 @@ impl ShellState {
     /// reports, the counter stays 1, the cursor moves to 2) and that same option would be
     /// reported forever. `set_var`/`unset_var` keep the **reverse** direction — a user
     /// assignment — working; `state/setters.rs` points back here.
+    ///
+    /// A name the user **exported** still reaches the child environment through the
+    /// carried-row sync (task #594): the row is built once and cloned into `exports`
+    /// as well, the way `set_var`'s sync does — only the counter write is bypassed.
     pub(crate) fn write_counter(&mut self, index: u64) -> Result<(), Report<CmdError>> {
-        let row = sys::format!("{index}").change_context(CmdError::Never)?;
+        let row = ImportedStr::shell(sys::format!("{index}").change_context(CmdError::Never)?);
         self.optind = index;
-        self.strings
-            .insert(c"OPTIND".into(), ImportedStr::shell(row));
+        self.strings.insert(c"OPTIND".into(), row.clone());
+        self.sync_exported_row(&c"OPTIND".into(), &row);
         Ok(())
     }
 }

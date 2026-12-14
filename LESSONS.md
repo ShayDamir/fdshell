@@ -15187,3 +15187,49 @@ Pins: `safe/fdshell/tests/arrays.rs`
 `safe/fdshell/src/substitute/array_fields/op/tests.rs`,
 `safe/fdshell/src/substitute/array_fields/length/tests.rs`.
 
+## An assignment updates the exported row of a carried name (task #594)
+
+bash keeps **one** variable with the export attribute, so an assignment reaches
+the child with its current value: `export FOO=one; FOO=bar; env` answers
+`FOO=bar`, and an inherited row carries the attribute the same way. fdshell
+splits the attribute across two stores — an `exports` entry and the inherited
+`environ` row, which `state/ctor/seeds.rs` documents as the carrier of "the
+parent exported this name" — so the assignment side has to push into `exports`
+explicitly, and it did not: `set_var` wrote `strings` only, leaving the child's
+row stale (a bare `export FOO` snapshot empty, an `export FOO=one` value frozen)
+while `unset_var` already reached **every** store (task #290's pins).
+
+The sync lives at the **door** — `state/setters/vars.rs::set_var`, where the
+per-name syncs already are (LESSONS: "A maintained exported name writes both
+stores"): `sync_exported_row` writes the new value into `exports` when either
+carrier holds the name, so every assignment path inherits it — a plain
+assignment, `read`, `for`, `:=`, `_`, the getopts name operand and `OPTARG` —
+while a name that carries nothing stays out of the child environment (the #589
+pins). The **env filter is not consulted**: `exec/environ.rs::export_entry`
+applies it downstream to both stores, so the child-visible result is identical.
+`get_environ` already prefers `exports` over `environ`, and every save/restore
+structure carries the `exports` half (LESSONS: "A save/restore frame must carry"),
+so **no new mirror field is needed**. The one documented bypass is getopts'
+`write_counter` (`intercept/getopts/vars.rs`, whose counter write skips
+`set_var` for task #590's cursor reason): it calls the helper itself with the
+row it builds.
+
+The `export` listing follows the same store: a carried name's row is its current
+value (bash `declare -x FOO="bar"`, fdshell `export FOO=bar` — the row format is
+the pre-existing listing divergence). `run_env/shell_local.rs::was_visible`
+keeps its own filter check: its question is "was it visible to the child", not
+"does it carry the attribute", so the two predicates must not merge.
+
+Pins: `safe/fdshell/src/state/tests.rs`
+(`an_assignment_updates_the_exported_row`,
+`an_assignment_updates_an_inherited_row`,
+`an_assignment_to_a_name_carrying_nothing_exports_no_row`,
+`an_assignment_and_then_an_unset_leaves_no_store_holding_the_name`),
+`safe/fdshell/src/intercept/getopts/vars/tests.rs`
+(`an_exported_optind_row_follows_the_counter_into_the_exports`,
+`an_unexported_optind_stays_out_of_the_exports`), `safe/fdshell/tests/envvars.rs`
+(`an_assignment_to_an_exported_name_reaches_the_child`,
+`an_assignment_to_an_inherited_name_reaches_the_child`,
+`an_assignment_to_a_plain_name_exports_no_row`,
+`the_export_listing_shows_the_assigned_value`) and the two epic rows of
+`safe/fdshell/tests/getopts.rs::an_exported_getopts_name_reaches_the_child_with_the_scans_value`.

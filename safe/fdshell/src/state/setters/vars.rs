@@ -27,6 +27,9 @@ impl ShellState {
     /// write goes through the array store and does not seed, measured). `PIPESTATUS`
     /// has an **anti**-sync (task #652): every write to the name lands here and
     /// stores nothing, because bash regenerates the array after every command.
+    ///
+    /// A name that **carries** the export attribute also has its carried row synced
+    /// ([`ShellState::sync_exported_row`], task #594).
     pub fn set_var(&mut self, name: ShortCStr, value: ImportedStr) {
         // A write to `PIPESTATUS` lands nowhere, silently, at rc 0 (measured, task
         // #652) — including `local`, which bash lets shadow the name (a pinned
@@ -45,9 +48,26 @@ impl ShellState {
             crate::random::assign_seed(self, &value);
         }
         let history = name.eq_bytes(b"HISTSIZE");
+        self.sync_exported_row(&name, &value);
         self.strings.insert(name, value);
         if history {
             crate::history::sync_bound(self);
+        }
+    }
+
+    /// Sync the **carried** row of an assignment: a name that already carries the
+    /// export attribute — an `exports` entry, or an inherited `environ` row, the two
+    /// carriers `functions.rs::is_variable` and [`ShellState::unset_var`] own — hands
+    /// the child its **current** value, because bash keeps one variable with the
+    /// attribute (measured, task #594). A name that carries nothing stays out of the
+    /// child environment (the #589 pins), and `unset` needs no counterpart:
+    /// [`ShellState::unset_var`] already reaches every store.
+    ///
+    /// The **env filter** is deliberately not consulted: `exec/environ.rs` applies it
+    /// downstream to both stores, so the child-visible result is the same either way.
+    pub(crate) fn sync_exported_row(&mut self, name: &ShortCStr, value: &ImportedStr) {
+        if self.exports.contains_key(name) || self.environ.iter().any(|(k, _)| k == name) {
+            self.exports.insert(name.clone(), value.clone());
         }
     }
 

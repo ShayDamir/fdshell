@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used)]
-use alloc::{format, vec};
+use alloc::{format, vec, vec::Vec};
 
 use sys::Origin;
 use sys::fork_cell::ForkCell;
@@ -235,6 +235,78 @@ fn an_unbound_name_leaves_both_stores_alone() {
     assert!(state.functions.contains_key(&kept), "nothing was removed");
     assert!(!state.strings.contains_key(&absent), "nothing was removed");
     assert!(!state.exports.contains_key(&absent), "nothing was removed");
+}
+
+/// The value of a name's `exports` row, `None` when the name carries nothing there.
+fn exported(state: &ShellState, name: &ShortCStr) -> Option<Vec<u8>> {
+    state
+        .exports
+        .get(name)
+        .map(|value| value.value.as_bytes().unwrap().to_vec())
+}
+
+/// An assignment to a name that **carries** the export attribute updates the row
+/// the child sees (task #594): bash keeps one variable with the attribute, so
+/// `export FOO=one; FOO=bar; env` answers `FOO=bar` — not the export-time value.
+/// The `exports` entry is the carrier the sync reads.
+#[test]
+fn an_assignment_updates_the_exported_row() {
+    let mut state = ShellState::new();
+    let name = ShortCStr::from(c"EXPC");
+    state.set_var(name.clone(), ImportedStr::shell(c"one".into()));
+    state
+        .exports
+        .insert(name.clone(), ImportedStr::shell(c"one".into()));
+    state.set_var(name.clone(), ImportedStr::shell(c"bar".into()));
+    assert_eq!(exported(&state, &name), Some(b"bar".to_vec()));
+}
+
+/// An **inherited** row carries the attribute too — `state/ctor/seeds.rs` names it
+/// as the carrier of "the parent exported this name" — so an assignment to an
+/// inherited name reaches the child with its new value (task #594, bash measured).
+#[test]
+fn an_assignment_updates_an_inherited_row() {
+    let mut state = ShellState::new();
+    let name = ShortCStr::from(c"INHC");
+    state
+        .environ
+        .push((name.clone(), ShortCStr::from(c"inherited")));
+    state.set_var(name.clone(), ImportedStr::shell(c"bar".into()));
+    assert_eq!(exported(&state, &name), Some(b"bar".to_vec()));
+}
+
+/// A name that carries **nothing** stays out of the child environment: the
+/// assignment writes the string store only (the #589 zero-row mechanism, task #594).
+#[test]
+fn an_assignment_to_a_name_carrying_nothing_exports_no_row() {
+    let mut state = ShellState::new();
+    let name = ShortCStr::from(c"PLAIN");
+    state.environ.retain(|(k, _)| *k != name);
+    state.set_var(name.clone(), ImportedStr::shell(c"bar".into()));
+    assert_eq!(exported(&state, &name), None, "no exports entry");
+}
+
+/// The asymmetry the sync closes, seen from the other side: after an assignment to
+/// a carried name, `unset` takes it away from **every** store — the #290 pins keep
+/// their meaning because `unset_var` is untouched (task #594).
+#[test]
+fn an_assignment_and_then_an_unset_leaves_no_store_holding_the_name() {
+    let mut state = ShellState::new();
+    let name = ShortCStr::from(c"EXPC");
+    state.set_var(name.clone(), ImportedStr::shell(c"one".into()));
+    state
+        .exports
+        .insert(name.clone(), ImportedStr::shell(c"one".into()));
+    state.environ.push((name.clone(), ShortCStr::from(c"one")));
+    state.set_var(name.clone(), ImportedStr::shell(c"two".into()));
+    state.unset_var(&name);
+    assert!(!state.strings.contains_key(&name), "the string store");
+    assert!(!state.exports.contains_key(&name), "the export attribute");
+    assert!(!state.str_arrays.contains_key(&name), "the array store");
+    assert!(
+        !state.environ.iter().any(|(k, _)| *k == name),
+        "the environ row"
+    );
 }
 
 /// Each option namespace reaches **its own store alone** (task #510, bash
