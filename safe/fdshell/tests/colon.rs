@@ -321,3 +321,30 @@ fn colon_sets_last_arg_from_the_expanded_word() {
         assert_eq!(out, want, "{script:?}");
     }
 }
+
+/// The `:=` word is the parameter's **one scalar text**, so its `$@` space-joins
+/// whatever `IFS` is (`Join::Assign`), while `$*` joins on the first `IFS` byte.
+/// Rows measured on bash 5.3.20; they are what keeps the arm's join policy on
+/// `substitute/param_op/policy.rs::join_of` honest.
+#[test]
+fn the_assign_word_joins_the_positionals_into_one_text() {
+    for (script, want) in [
+        (
+            r#"set -- a b; IFS=,; v=; echo "${v:=$@}"; echo "[$v]""#,
+            "a b\n[a b]\n",
+        ),
+        (
+            r#"set -- a b; IFS=,; v=; echo "${v:=$*}"; echo "[$v]""#,
+            "a,b\n[a,b]\n",
+        ),
+        (
+            r#"set -- a b; v=; echo "${v:=$@}"; echo "[$v]""#,
+            "a b\n[a b]\n",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must expand, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must report nothing");
+        assert_eq!(out, want, "{script:?}");
+    }
+}

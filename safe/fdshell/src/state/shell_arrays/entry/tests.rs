@@ -116,6 +116,12 @@ fn indices_of_mirrors_the_element_order() {
     state.set_str_element(&s(b"d"), 5, shell(b"x"));
     assert_eq!(state.indices_of(&s(b"d")), vec![0, 5]);
     assert_eq!(elements(&state, b"d"), vec![s(b"hello"), s(b"x")]);
+    // The bridge's other home: an **inherited** scalar, which the element write
+    // does not retire (it only takes `strings`), so index 0 is still the bridge.
+    state.environ.push((s(b"e"), s(b"scalar")));
+    state.set_str_element(&s(b"e"), 5, shell(b"x"));
+    assert_eq!(state.indices_of(&s(b"e")), vec![0, 5]);
+    assert_eq!(elements(&state, b"e"), vec![s(b"scalar"), s(b"x")]);
 }
 #[test]
 fn the_element_count_is_the_store_only() {

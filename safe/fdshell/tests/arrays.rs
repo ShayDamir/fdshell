@@ -391,6 +391,9 @@ fn the_operator_arms_read_the_shape() {
         (r#"a=(1 2 3); echo "[${a[@]:1}]";"#, "[2 3]\n"),
         (r#"a=(1 2 3); echo "[${a[@]: -1}]";"#, "[3]\n"),
         (r#"a=(b c); echo "[${a[1]:1:1}]";"#, "[]\n"),
+        // An unresolved element answers nothing without `set -u`; the bail is
+        // the nounset rule's, not the arm's.
+        (r#"a=(1); echo "[${a[5]:1}]";"#, "[]\n"),
         (r#"a=(bc); echo "[${a[0]:1:1}]";"#, "[c]\n"),
         (r#"a=(b c); printf "[%s]" "${a[*]:1:1}"; echo"#, "[c]\n"),
         // Row E: the element and the word, per the arm's rule.
