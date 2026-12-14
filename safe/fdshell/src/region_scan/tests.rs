@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
+use alloc::vec;
 use alloc::vec::Vec;
 
 /// `${ … }` at the start of `line`: `(body, consumed from the `$`, closed)`.
@@ -124,6 +125,34 @@ fn brace_at_returns_the_index_past_the_close() {
         "the unpaired trailing quote is not a close"
     );
     assert_eq!(scan_brace_at(b"abc", 5), None, "start past the line");
+}
+
+// The span sibling reports the stripped-body offsets of the pairs that
+// contributed no byte (task #571, the tokenizer's rule of task #321), while
+// `scan_brace` itself answers exactly as before.
+#[test]
+fn brace_spans_report_the_empty_pairs_at_their_stripped_offset() {
+    let (body, consumed, closed, spans) = scan_brace_spans(b"${u:?\"\"}", 0);
+    assert_eq!(
+        (body, consumed, closed),
+        (b"u:?".to_vec(), 8, true),
+        "the sibling is `scan_brace` plus the spans"
+    );
+    assert_eq!(spans, vec![3], "the `\"\"` closes at body length 3");
+    // `''` is the same rule — the span is opaque since task #156.
+    let (_, _, _, spans) = scan_brace_spans(b"${u:?''}", 0);
+    assert_eq!(spans, vec![3]);
+    // The tilde shape: the pair closes at the body's end (offset 4).
+    let (_, _, _, spans) = scan_brace_spans(b"${u:?~\"\"}", 0);
+    assert_eq!(spans, vec![4]);
+    // A pair with content grows the body, so it records nothing.
+    let (_, _, _, spans) = scan_brace_spans(b"${u:?\"a\"}", 0);
+    assert!(spans.is_empty());
+    // Two pairs: both offsets, in close order.
+    let (_, _, _, spans) = scan_brace_spans(b"${u:?\"\"\"\"}", 0);
+    assert_eq!(spans, vec![3, 3]);
+    // `scan_brace` is untouched: same tuple, the spans dropped.
+    assert_eq!(scan_brace(b"${u:?\"\"}", 0), (b"u:?".to_vec(), 8, true));
 }
 
 // `` ` … ` ``: no nesting, the first unescaped backtick closes.

@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^parse::/)'
+
 //! The `$( … )`, `${ … }` and `` ` … ` `` region readers used by the
 //! double-quote scanner (task #130).
 //!
@@ -8,7 +10,7 @@
 
 use super::super::token::State;
 use crate::error::parse::ParseError;
-use crate::region_scan::{scan_backtick, scan_brace};
+use crate::region_scan::{scan_backtick, scan_brace_spans};
 use error_stack::Report;
 
 /// Consume the region's raw bytes from the stream: the scanner worked on the
@@ -33,21 +35,28 @@ pub(super) fn dollar_paren(
 
 /// Read a `${ … }` region inside double quotes. Its quotes are dropped: the
 /// substitution pass takes the braced content verbatim, so a kept `"` would
-/// print literally (`${u:-"z w"}` → `z w`, like bash). An unterminated region
-/// consumes what it can and returns, leaving the enclosing quote open, so the
-/// parse reports the real unbalanced quote.
+/// print literally (`${u:-"z w"}` → `z w`, like bash). A quote pair that
+/// contributes no byte records its zero-byte span (task #321's rule) at the
+/// stripped body's offset — the outer tokenizer never sees a nested pair, so
+/// the body scan reports it (task #571). An unterminated region consumes what
+/// it can and returns, leaving the enclosing quote open, so the parse reports
+/// the real unbalanced quote.
 pub(super) fn brace(
     st: &mut State,
     bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
     line: &[u8],
 ) -> Result<(), Report<ParseError>> {
-    let (body, consumed, closed) = scan_brace(line, st.pos - 1);
+    let (body, consumed, closed, spans) = scan_brace_spans(line, st.pos - 1);
     take(bytes, consumed);
     // `consumed` starts at the `$`, which the token loop already counted.
     st.pos += consumed.saturating_sub(1);
     st.push_masked(b'$', true)?;
     st.push_masked(b'{', true)?;
+    let base = st.cur.len();
     st.push_masked_run(&body, true)?;
+    for &s in &spans {
+        st.spans.push(base + s);
+    }
     if closed {
         st.push_masked(b'}', true)?;
     }

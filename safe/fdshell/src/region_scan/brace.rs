@@ -21,6 +21,25 @@ use crate::bytes::{QUOTE, SQUOTE, escape_applies};
 /// *enclosing* region: the scan stops before it, so the enclosing quote can
 /// close and the unterminated `${ … }` stays literal text.
 pub(crate) fn scan_brace(line: &[u8], start: usize) -> (Vec<u8>, usize, bool) {
+    let (body, consumed, closed) = scan_core(line, start, &mut Vec::new());
+    (body, consumed, closed)
+}
+
+/// [`scan_brace`] plus the **stripped-body** offsets of the quote pairs that
+/// contributed no byte (`""`, `''`), under the same "contributed nothing"
+/// rule as the tokenizer's `State::close_span` (task #321): the outer
+/// tokenizer never sees a pair nested in the body, so the span is produced
+/// here instead (task #571).
+pub(crate) fn scan_brace_spans(line: &[u8], start: usize) -> (Vec<u8>, usize, bool, Vec<usize>) {
+    let mut spans = Vec::new();
+    let (body, consumed, closed) = scan_core(line, start, &mut spans);
+    (body, consumed, closed, spans)
+}
+
+/// The walk both forms share; `spans` collects the empty pairs' body offsets
+/// (`scan_brace` passes a throwaway `Vec`, which allocates nothing until a
+/// push never comes).
+fn scan_core(line: &[u8], start: usize, spans: &mut Vec<usize>) -> (Vec<u8>, usize, bool) {
     let mut body = Vec::new();
     let mut depth: u32 = 0;
     let mut in_quotes = false;
@@ -46,21 +65,23 @@ pub(crate) fn scan_brace(line: &[u8], start: usize) -> (Vec<u8>, usize, bool) {
         }
         if c == QUOTE && !in_single {
             in_quotes = !in_quotes;
-            open_quote = if in_quotes {
-                Some((i - 1 - start, body.len()))
+            if in_quotes {
+                open_quote = Some((i - 1 - start, body.len()));
             } else {
-                None
-            };
+                empty_pair(spans, open_quote, body.len());
+                open_quote = None;
+            }
             continue;
         }
         if c == SQUOTE && !in_quotes {
             in_single = !in_single;
             ansi = if in_single { opened } else { false };
-            open_quote = if in_single {
-                Some((i - 1 - start, body.len()))
+            if in_single {
+                open_quote = Some((i - 1 - start, body.len()));
             } else {
-                None
-            };
+                empty_pair(spans, open_quote, body.len());
+                open_quote = None;
+            }
             continue;
         }
         if in_quotes || in_single {
@@ -95,4 +116,15 @@ pub(crate) fn scan_brace(line: &[u8], start: usize) -> (Vec<u8>, usize, bool) {
 pub(crate) fn scan_brace_at(line: &[u8], start: usize) -> Option<usize> {
     let (_, consumed, closed) = scan_brace(line, start);
     closed.then_some(start + consumed)
+}
+
+/// A closing pair whose body had not grown since the opening quote recorded
+/// no byte: its body offset goes into `spans` — the tokenizer's zero-byte
+/// span rule (task #321), in the stripped-body coordinates (task #571). An
+/// unterminated scan truncates at the open quote's length, and every recorded
+/// offset is at or below it, so nothing needs filtering after the fact.
+fn empty_pair(spans: &mut Vec<usize>, open: Option<(usize, usize)>, len: usize) {
+    if open.is_some_and(|(_, at)| at == len) {
+        spans.push(len);
+    }
 }

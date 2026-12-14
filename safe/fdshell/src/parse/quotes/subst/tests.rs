@@ -61,6 +61,49 @@ fn unterminated_brace_region_stops_before_the_unpaired_quote() {
     );
 }
 
+/// The body scan's empty pairs become the token's zero-byte spans, rebased
+/// onto the word text (`$` and `{` push two bytes before the body): the
+/// substitution layer then reads `"${u:?""}"` as a present empty word, not
+/// the absent `${u:?}` (task #571, the rule of task #321). The tilde row's
+/// span sits at the word's **end**, which is where the tilde gate reads it.
+#[test]
+fn an_empty_pair_in_a_brace_body_records_its_span_at_the_word_text_offset() {
+    let line = b"\"${u:?\"\"}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line).unwrap();
+    assert_aligned(&st, b"${u:?}", 9);
+    assert_eq!(st.spans, vec![5]);
+
+    let line = b"\"${u:?''}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line).unwrap();
+    assert_aligned(&st, b"${u:?}", 9);
+    assert_eq!(st.spans, vec![5]);
+
+    let line = b"\"${u:?~\"\"}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line).unwrap();
+    assert_aligned(&st, b"${u:?~}", 10);
+    assert_eq!(st.spans, vec![6]);
+
+    // No pair: no span — the plain `${u:?}` keeps reading as the absent word.
+    let line = b"\"${u:?}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line).unwrap();
+    assert_aligned(&st, b"${u:?}", 7);
+    assert!(st.spans.is_empty());
+
+    // Bytes ahead of the region move `base` with them: the span tracks the
+    // word text, not the body.
+    let line = b"x\"${u:?\"\"}\"";
+    let (mut st, mut bytes) = at(line, 2);
+    st.cur.push(c"x");
+    st.mask.push(Quoted);
+    brace(&mut st, &mut bytes, line).unwrap();
+    assert_aligned(&st, b"x${u:?}", 10);
+    assert_eq!(st.spans, vec![6]);
+}
+
 // An unterminated region with no open inner quote consumes the rest of the
 // line, so the enclosing quote stays open and `State::finish` reports it.
 #[test]
