@@ -174,6 +174,97 @@ fn the_edit_file_is_named_under_tmpdir() {
     let _ = std::fs::remove_file(core::str::from_utf8(name.as_bytes().unwrap()).unwrap());
 }
 
+/// The editor's resolution, each precedence one measured row: `-e NAME` is ahead of both
+/// names, `FCEDIT` ahead of `EDITOR`, and an empty name is the next one's turn — `vi` last.
+#[test]
+fn the_editor_resolution_reads_the_names_in_order() {
+    let cell = ForkCell::new(ShellState::new());
+    cell.borrow_mut().unwrap().interactive = true;
+    set(&cell, "FCEDIT", "fcedit");
+    set(&cell, "EDITOR", "editor");
+    let bare = parse::parse(&[]).unwrap();
+    assert_eq!(super::editor::name(&bare, &cell).unwrap(), word("fcedit"));
+    let named = parse::parse(&[word("-e"), word("ed")]).unwrap();
+    assert_eq!(
+        super::editor::name(&named, &cell).unwrap(),
+        word("ed"),
+        "`-e` is ahead of both names"
+    );
+    set(&cell, "FCEDIT", "");
+    assert_eq!(
+        super::editor::name(&bare, &cell).unwrap(),
+        word("editor"),
+        "an empty `FCEDIT` is the next one's turn"
+    );
+    set(&cell, "EDITOR", "");
+    assert_eq!(
+        super::editor::name(&bare, &cell)
+            .unwrap()
+            .as_bytes()
+            .unwrap(),
+        b"vi",
+        "both empty answers `vi`"
+    );
+}
+
+/// An edited line whose designator finds nothing prints its message and the loop goes on:
+/// the line after it runs and is recorded, and the failed line reaches neither the run nor
+/// the list (measured: bash printed `bash: !zzq: event not found` and ran the next line). The
+/// cell carries the interactive seed, so `histexpand` is on as it is on a terminal.
+#[test]
+fn a_line_whose_designator_finds_nothing_reports_and_the_loop_goes_on() {
+    let guard = testutil::scratch("fc-designator");
+    let cell = seeded(&guard);
+    let temp = super::edit::open(b"echo !zzq\nkeep\n", &cell).unwrap();
+    let ran = super::run::back(&temp, &cell).unwrap();
+    super::edit::unlink(&temp);
+    assert!(ran, "the line after the failed one ran");
+    assert_eq!(
+        entries(&cell),
+        vec![b"keep".to_vec()],
+        "the failed line is in neither the list nor the run"
+    );
+}
+
+/// An edit that leaves **nothing** to run answers `false`, which is the caller's rc 0: the
+/// empty line's `continue` is the path this row reaches (measured: `false` then `fc` with an
+/// editor that truncates the file answers rc 0, and fdshell used to answer the stale 1).
+#[test]
+fn an_empty_edit_runs_no_line_and_answers_false() {
+    let guard = testutil::scratch("fc-empty");
+    let cell = ForkCell::new(ShellState::new());
+    cell.borrow_mut().unwrap().interactive = true;
+    named(&cell, guard.to_str().unwrap());
+    let temp = super::edit::open(b"\n\n", &cell).unwrap();
+    let ran = super::run::back(&temp, &cell).unwrap();
+    super::edit::unlink(&temp);
+    assert!(!ran, "an empty edit runs nothing");
+    assert!(entries(&cell).is_empty(), "and records nothing");
+}
+
+fn entries(cell: &ForkCell<ShellState>) -> Vec<Vec<u8>> {
+    crate::history::snapshot(cell)
+        .iter()
+        .map(|entry| entry.as_bytes().unwrap().to_vec())
+        .collect()
+}
+
+fn set(cell: &ForkCell<ShellState>, name: &str, value: &str) {
+    cell.borrow_mut()
+        .unwrap()
+        .set_var(word(name), sys::ImportedStr::shell(word(value)));
+}
+
+/// A cell with the interactive seed (the `histexpand` gate and `$TMPDIR`'s scratch dir), which
+/// is the shape `fc`'s own rows run in.
+fn seeded(guard: &testutil::Scratch) -> ForkCell<ShellState> {
+    let cell = ForkCell::new(ShellState::new());
+    cell.borrow_mut().unwrap().interactive = true;
+    cell.borrow_mut().unwrap().options |= crate::options::HISTEXPAND;
+    named(&cell, guard.to_str().unwrap());
+    cell
+}
+
 fn named(cell: &ForkCell<ShellState>, value: &str) {
     cell.borrow_mut()
         .unwrap()

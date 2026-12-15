@@ -3981,15 +3981,24 @@ none of them restates the entry policy — recording, `HISTSIZE` and `HISTCONTRO
   (`…::delete_removes_one_entry_and_clamps_the_boundary`,
   `tests/history.rs::history_d_deletes_one_entry_and_renumbers`);
 * `history -s WORDS` drops the command's own entry and appends the operands joined with
-  one space, through `HISTCONTROL`
+  one space, through `HISTCONTROL`, and leaves the boundary where it was (measured: an
+  append after it never re-appends a startup line); with **no operands** it leaves the list
+  alone, which is bash's own answer
   (`…::push_replaces_the_command_entry_with_the_joined_operands`,
+  `…::push_leaves_the_boundary_alone_so_the_append_set_is_the_sessions`,
+  `…::push_without_operands_leaves_the_list_alone`,
   `tests/history.rs::history_s_appends_one_joined_entry_through_the_policy`);
-* `history -w`/`-a` write the whole list / append the entries from the boundary on, and
-  `-r`/`-n` read the file in as new entries, `-n` skipping the lines the startup read
+* `history -w`/`-a` write the whole list / append the entries from the boundary on — and
+  `-a` **advances** the boundary, so a repeat appends nothing twice, while `-w` over an
+  empty list still truncates the file to 0 bytes and `-a` with nothing to append creates
+  nothing, both as bash does
+  (`…::write_to_writes_the_list_and_append_writes_the_session`,
+  `…::append_advances_the_boundary_so_a_repeat_appends_nothing_twice`,
+  `…::write_over_an_empty_list_truncates_and_append_creates_nothing`);
+* `-r`/`-n` read the file in as new entries, `-n` skipping the lines the startup read
   already brought — bash skips the file's first `history_read` **lines**, so an entry
   holding a newline diverges from it the way the exit write's own count does
-  (`…::write_to_writes_the_list_and_append_writes_the_session`,
-  `…::read_from_reads_the_file_and_n_skips_the_read_lines`,
+  (`…::read_from_reads_the_file_and_n_skips_the_read_lines`,
   `tests/history.rs::history_w_and_a_write_the_list_and_the_session`,
   `tests/history.rs::history_r_reads_and_n_skips_the_read_lines`). A failed write or read
   is the command's (rc 1, where bash is silent), and an unset or empty `HISTFILE` answers
@@ -4005,11 +4014,17 @@ run, with the last one's status as the command's (`src/intercept/fc_cmd.rs` and 
 submodules; `tests/history.rs::fc_edits_the_newest_entry_and_records_one_entry_per_line`
 pins the file byte-for-byte against bash). An editor that exits nonzero leaves `fc` at rc 1
 and runs nothing, and with `FCEDIT` and `EDITOR` both unset the editor is `vi`
-(`…::fc_answers_the_editor_rows`). Out-of-range operands **clamp** the way bash clamps
-them (POSIX: a first operand past the end becomes the oldest entry, a last one the
-newest), and a specification that finds nothing answers `fc: no command found`
-(`src/intercept/fc_cmd/tests.rs::an_out_of_range_specification_clamps`,
-`the_defaults_take_the_newest_end`, `a_reversed_pair_walks_from_the_newest_end`).
+(`…::fc_answers_the_editor_rows`). An **empty edit** answers rc 0 and an **empty list**
+still gets an editor and an empty file, both as bash answers
+(`tests/history.rs::an_empty_edit_answers_zero_and_runs_nothing`,
+`tests/history.rs::fc_on_an_empty_list_still_runs_the_editor`,
+`src/intercept/fc_cmd/tests.rs::an_empty_edit_runs_no_line_and_answers_false`). Out-of-range
+operands **clamp** the way bash clamps them (POSIX: a first operand past the end becomes the
+oldest entry, a last one the newest), and a specification that finds nothing answers
+`fc: no command found` (`src/intercept/fc_cmd/tests.rs::an_out_of_range_specification_clamps`,
+`the_defaults_take_the_newest_end`, `a_reversed_pair_walks_from_the_newest_end`); an edited
+line whose designator finds nothing prints its message and the loop goes on
+(`…::a_line_whose_designator_finds_nothing_reports_and_the_loop_goes_on`).
 
 The accepted divergences, all of them subsets: `history -p` (expansion print) is #21's
 surface and `--help` is the invalid-option row; a count word after a flag word is bash's
@@ -4020,7 +4035,11 @@ then `-d`) rather than bash's own order; `fc` reads **numbers only** — no `-s`
 `fc -l` numbers entries `1...len` where bash carries a `history_base` that grows with the
 trimmed entries (the list's own numbering is #644's); and bash's `history` listing prints
 the `history` command's own entry too, which fdshell does as well because its record point
-is the same one bash's is.
+is the same one bash's is. The **status** of the usage class differs too: bash answers rc
+**2** for `history -x` and `history abc` (and rc 1 for `-an` and `-d 9`, which fdshell
+matches), while fdshell answers **1** for both through the same `parse error` frame the
+`sendmsg`/`timeout` intercepts use (`src/intercept/dispatch.rs`) — the frame's headline is
+part of that precedent, and matching bash's 2 would need a variant per command.
 
 ### History expansion on the interactive line (task #21)
 

@@ -15381,18 +15381,26 @@ The same harness measures the mutators' boundary bookkeeping, which is the mecha
 worth keeping: `history -c` resets the session's append boundary to **0** (measured:
 with `histappend` on and a pre-existing file, only the entries typed after the clear
 were appended), `-d` leaves it **alone** clamped to the new length (both directions
-measured), and `-r`/`-n`/`-s` leave it where it was — so the append set is decided by
-that one counter and nothing else. `history -n` is a **line** count over the file, not
-a content comparison (measured: a file whose lines are already in the list appends
-nothing, and one with an extra line appends only the extra).
+measured), `-r`/`-n`/`-s` leave it where it was the same way, and `-a` **advances** it to
+the end of the list (measured: three `-a` calls to one file leave bash's file with no
+duplicated line) — so the append set is decided by that one counter and nothing else.
+`history -n` is a **line** count over the file, not a content comparison (measured: a file
+whose lines are already in the list appends nothing, and one with an extra line appends
+only the extra). The same harness answers the two rows a review sent back: an **empty edit**
+answers rc 0 (fdshell answered the previous command's status), and `fc` on an **empty list**
+still runs the editor.
 
 Pins: `safe/fdshell/tests/history.rs` (`history_lists_the_list_in_the_numbers_the_arms_draw`,
 `history_clear_resets_the_append_boundary`,
 `history_s_appends_one_joined_entry_through_the_policy`,
 `history_w_and_a_write_the_list_and_the_session`,
 `history_r_reads_and_n_skips_the_read_lines`,
-`fc_edits_the_newest_entry_and_records_one_entry_per_line`),
+`fc_edits_the_newest_entry_and_records_one_entry_per_line`,
+`an_empty_edit_answers_zero_and_runs_nothing`,
+`fc_on_an_empty_list_still_runs_the_editor`),
 `safe/fdshell/src/history/commands/tests.rs`
 (`clear_clears_the_list_and_resets_the_boundary`,
-`delete_removes_one_entry_and_clamps_the_boundary`),
+`delete_removes_one_entry_and_clamps_the_boundary`,
+`push_leaves_the_boundary_alone_so_the_append_set_is_the_sessions`,
+`append_advances_the_boundary_so_a_repeat_appends_nothing_twice`),
 `safe/fdshell/src/intercept/fc_cmd/tests.rs::an_out_of_range_specification_clamps`.

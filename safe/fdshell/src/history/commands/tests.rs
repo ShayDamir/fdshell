@@ -98,6 +98,88 @@ fn read_from_reads_the_file_and_n_skips_the_read_lines() {
     );
 }
 
+/// `-s` drops the command's own entry and **leaves the boundary where it was**, clamped, so
+/// an append after it carries the session's entries and never re-appends a startup one
+/// (measured: bash appends from the startup boundary — `L1`,`L2` then `history -s foo` +
+/// `history -a` appends the session's lines, not `L2` again).
+#[test]
+fn push_leaves_the_boundary_alone_so_the_append_set_is_the_sessions() {
+    let (dir, _guard) = temp();
+    let cell = seeded(&["L1", "L2", "history -s foo"], 2);
+    push(&cell, &[word("foo")]);
+    assert_eq!(
+        cell.borrow().unwrap().history_read,
+        2,
+        "the boundary is untouched"
+    );
+    assert_eq!(
+        bytes_of(&snapshot(&cell)),
+        vec![b"L1".to_vec(), b"L2".to_vec(), b"foo".to_vec()],
+        "the command's own entry is the one that leaves"
+    );
+    write_to(&cell, &word(&path(&dir, "t")), true).unwrap();
+    assert_eq!(
+        read(&dir, "t"),
+        "foo\n",
+        "the append carries the session's entry only"
+    );
+}
+
+/// `-a` **advances** the boundary to the end of the list, so a repeat carries nothing new
+/// (measured: three `-a` calls to one file leave bash's file with no duplicated line).
+#[test]
+fn append_advances_the_boundary_so_a_repeat_appends_nothing_twice() {
+    let (dir, _guard) = temp();
+    let cell = seeded(&["L1", "L2"], 1);
+    let target = word(&path(&dir, "t"));
+    write_to(&cell, &target, true).unwrap();
+    write_to(&cell, &target, true).unwrap();
+    write_to(&cell, &target, true).unwrap();
+    assert_eq!(read(&dir, "t"), "L2\n");
+    assert_eq!(cell.borrow().unwrap().history_read, 2);
+}
+
+/// `-w` over an **empty** list still touches the file: bash truncates or creates it at **0
+/// bytes**, mode 0600 (measured), while `-a` with nothing to append creates nothing.
+#[test]
+fn write_over_an_empty_list_truncates_and_append_creates_nothing() {
+    let (dir, _guard) = temp();
+    let cell = seeded(&[], 0);
+    let existing = path(&dir, "w");
+    std::fs::write(&existing, b"OLD\n").unwrap();
+    write_to(&cell, &word(&existing), false).unwrap();
+    assert_eq!(
+        read(&dir, "w"),
+        "",
+        "an empty list truncates what was there"
+    );
+    write_to(&cell, &word(&path(&dir, "new")), false).unwrap();
+    assert_eq!(read(&dir, "new"), "");
+    assert_eq!(
+        mode_of(&path(&dir, "new")),
+        0o600,
+        "the mode bash gives a file it creates"
+    );
+    write_to(&cell, &word(&path(&dir, "a")), true).unwrap();
+    assert!(
+        !std::path::Path::new(&path(&dir, "a")).exists(),
+        "-a with nothing to append creates nothing"
+    );
+}
+
+/// `history -s` with **no operands** leaves the list alone: bash keeps its own `history -s`
+/// entry and appends nothing (measured).
+#[test]
+fn push_without_operands_leaves_the_list_alone() {
+    let cell = seeded(&["a", "b"], 2);
+    push(&cell, &[]);
+    assert_eq!(
+        bytes_of(&snapshot(&cell)),
+        vec![b"a".to_vec(), b"b".to_vec()]
+    );
+    assert_eq!(cell.borrow().unwrap().history_read, 2);
+}
+
 /// `HISTFILE`'s name as the flags name it, and the two answers an unset or empty name has
 /// (measured: bash answers `HISTFILE: parameter null or not set` for both).
 #[test]
@@ -172,4 +254,10 @@ fn path(dir: &str, name: &str) -> String {
 
 fn read(dir: &str, name: &str) -> String {
     std::fs::read_to_string(path(dir, name)).unwrap()
+}
+
+/// The mode of a file the shell created, as the measurement reads it.
+fn mode_of(file: &str) -> u32 {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(file).unwrap().permissions().mode() & 0o777
 }

@@ -1222,3 +1222,76 @@ fn fc_answers_the_editor_rows() {
     );
     assert!(seen.contains("vi"), "the missing editor is named: {seen:?}");
 }
+
+/// An **empty edit** answers rc 0 and runs nothing: `false` then `fc` with an editor that
+/// truncates the file left fdshell at the previous command's status (measured: bash answers
+/// `status=0`), so the success path sets the status itself when no line ran.
+#[test]
+fn an_empty_edit_answers_zero_and_runs_nothing() {
+    let (dir, _guard) = scratch("fc-empty-edit");
+    let path = format!("{dir}/hist");
+    let ed = editor(&dir, ": > \"$1\"");
+    let seen = run_tty_with(
+        &format!("false{ENTER}fc{ENTER}echo status=$?{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    );
+    assert!(
+        seen.contains("status=0"),
+        "an empty edit answers rc 0: {seen:?}"
+    );
+    assert!(!seen.contains("EDITED"), "and nothing runs: {seen:?}");
+}
+
+/// `fc` on an **empty list** still runs the editor (measured: bash invoked it on a cleared
+/// list and ran what it left), and the edited line is expanded, recorded and run.
+#[test]
+fn fc_on_an_empty_list_still_runs_the_editor() {
+    let (dir, _guard) = scratch("fc-empty-list");
+    let path = format!("{dir}/hist");
+    let ed = editor(&dir, "printf 'echo EDITED\\n' >> \"$1\"");
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}history -c{ENTER}fc{ENTER}history{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    );
+    appears_before(&seen, "echo EDITED", "EDITED");
+    let stored = lines_of(&path);
+    assert!(
+        stored.contains(&"echo EDITED".to_string()),
+        "the edited line is recorded: {stored:?}"
+    );
+}
+
+/// `fc -ln` lists the selection **without** the number column (measured: bash printed the
+/// entries with only the tab and the space) and runs no editor; `fc -n` alone is an edit,
+/// because `-n` only strips the numbers of a listing.
+#[test]
+fn fc_ln_lists_without_the_number_column() {
+    let (dir, _guard) = scratch("fc-n");
+    let path = format!("{dir}/hist");
+    let ed = editor(&dir, "printf 'echo EDITED\\n' >> \"$1\"");
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}echo two{ENTER}fc -ln{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    );
+    assert!(
+        seen.contains("\t echo one") && seen.contains("\t echo two"),
+        "the unnumbered shape: {seen:?}"
+    );
+    assert!(!seen.contains("1\t echo one"), "no number column: {seen:?}");
+    assert_eq!(
+        lines_of(&path),
+        vec![
+            "echo one".to_string(),
+            "echo two".to_string(),
+            "fc -ln".to_string(),
+            "exit".to_string(),
+        ],
+        "the listing ran no editor"
+    );
+}
