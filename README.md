@@ -3957,7 +3957,70 @@ write is best-effort and reports nothing
 
 Two things epic #198 decided to leave out of this layer: `Ctrl+R` incremental search
 (decision 4) and the `history` builtin and `fc`, which consume the list and are task
-#649's.
+#649's — the next section.
+
+### The list's commands: `history` and `fc` (task #649)
+
+`history` reads the list in **its own numbering** — one line per entry, the number
+right-aligned in five columns, two spaces, then the entry's bytes, oldest first
+(`src/intercept/history_cmd/display.rs`,
+`tests/history.rs::history_lists_the_list_in_the_numbers_the_arms_draw`), and
+`history n` prints the **last** `n` entries with their own numbers
+(`…::history_with_a_count_prints_the_newest_end`). The mutators are the list's own, and
+none of them restates the entry policy — recording, `HISTSIZE` and `HISTCONTROL` stay in
+`src/history/`, and `-s` and both read paths append through the same door the REPL uses
+(`src/history/commands.rs`):
+
+* `history -c` clears the list **and resets the session's append boundary to 0**, so a
+  write after it carries only what comes later
+  (`src/history/commands/tests.rs::clear_clears_the_list_and_resets_the_boundary`,
+  `tests/history.rs::history_clear_resets_the_append_boundary`);
+* `history -d N` removes the entry with that displayed number and renumbers the rest,
+  leaving the boundary alone and clamped to the new length; `-d N-M` is a range and
+  `-d -N` counts back from the end
+  (`…::delete_removes_one_entry_and_clamps_the_boundary`,
+  `tests/history.rs::history_d_deletes_one_entry_and_renumbers`);
+* `history -s WORDS` drops the command's own entry and appends the operands joined with
+  one space, through `HISTCONTROL`
+  (`…::push_replaces_the_command_entry_with_the_joined_operands`,
+  `tests/history.rs::history_s_appends_one_joined_entry_through_the_policy`);
+* `history -w`/`-a` write the whole list / append the entries from the boundary on, and
+  `-r`/`-n` read the file in as new entries, `-n` skipping the lines the startup read
+  already brought — bash skips the file's first `history_read` **lines**, so an entry
+  holding a newline diverges from it the way the exit write's own count does
+  (`…::write_to_writes_the_list_and_append_writes_the_session`,
+  `…::read_from_reads_the_file_and_n_skips_the_read_lines`,
+  `tests/history.rs::history_w_and_a_write_the_list_and_the_session`,
+  `tests/history.rs::history_r_reads_and_n_skips_the_read_lines`). A failed write or read
+  is the command's (rc 1, where bash is silent), and an unset or empty `HISTFILE` answers
+  `history: HISTFILE: parameter null or not set`
+  (`…::read_from_reports_a_missing_file`,
+  `…::histfile_name_reads_the_name_and_answers_none_for_an_empty_one`).
+
+`fc` is the edit-then-run loop: it takes the entries the operands name (the newest one
+other than its own by default), writes them to a `$TMPDIR` file at mode 0600, runs the
+editor as a **foreground child**, and runs what the editor left — each line echoed to
+**stderr** as it is read, then history-expanded, recorded as **one entry per line** and
+run, with the last one's status as the command's (`src/intercept/fc_cmd.rs` and its
+submodules; `tests/history.rs::fc_edits_the_newest_entry_and_records_one_entry_per_line`
+pins the file byte-for-byte against bash). An editor that exits nonzero leaves `fc` at rc 1
+and runs nothing, and with `FCEDIT` and `EDITOR` both unset the editor is `vi`
+(`…::fc_answers_the_editor_rows`). Out-of-range operands **clamp** the way bash clamps
+them (POSIX: a first operand past the end becomes the oldest entry, a last one the
+newest), and a specification that finds nothing answers `fc: no command found`
+(`src/intercept/fc_cmd/tests.rs::an_out_of_range_specification_clamps`,
+`the_defaults_take_the_newest_end`, `a_reversed_pair_walks_from_the_newest_end`).
+
+The accepted divergences, all of them subsets: `history -p` (expansion print) is #21's
+surface and `--help` is the invalid-option row; a count word after a flag word is bash's
+`too many arguments` while a count after `-c` is ignored, and the mixed rows
+(`history -s foo -c`) follow fdshell's precedence (a file flag, then `-s`, then `-c`,
+then `-d`) rather than bash's own order; `fc` reads **numbers only** — no `-s`, no
+`old=new`, no string specification — and answers `no command found` for anything else;
+`fc -l` numbers entries `1...len` where bash carries a `history_base` that grows with the
+trimmed entries (the list's own numbering is #644's); and bash's `history` listing prints
+the `history` command's own entry too, which fdshell does as well because its record point
+is the same one bash's is.
 
 ### History expansion on the interactive line (task #21)
 
