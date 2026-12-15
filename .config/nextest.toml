@@ -86,6 +86,29 @@ slow-timeout = { period = "10s", terminate-after = 12 }
 filter = 'test(a_brace_at_the_end_of_input_buffers_in_command_position)'
 slow-timeout = { period = "10s", terminate-after = 4 }
 
+# The cap-boundary row writes the compile-time cap (`cmd_subst.rs`'s
+# `MAX_CAPTURED`, handed to `repl/line.rs::read_line` as the line limit) into a
+# child's stdin, so its wall cost is the product's own pipe I/O plus the child's
+# buffer growth and the accepted comment line's parse — and the write *is* the
+# comparison it pins (a smaller write pins a different boundary), so the kill
+# moves and the row does not. Keep the 10 s "slow" period — the suite bounds
+# itself by it — and widen only the kill (10 s -> 120 s), for this one test:
+# quiet 6.29 s (1 run), 11.29-14.43 s under 40 CPU spinners (loadavg 41-50,
+# 3 runs, where the plain period killed 3/3 at 10.00 s — the red this override
+# owns), 16.81 s inside the plain concurrent suite under that load, 15.27 s in
+# `nix build .#coverage`'s instrumented suite (TERMINATING at 10.00 s before
+# this override) and 16.47-23.02 s instrumented under the same spinners (3
+# runs). 120 s is the jobspec row's precedent and carries 5.2x over the observed
+# hostile max; the concurrent instrumented harness is not measured to bound it
+# (two `--build-all` runs under that load were cancelled by other rows' load
+# reds), which is the reason for the precedent's width and not for 40 s. The
+# sibling `oversize_single_line_is_capped` stays outside the filter — measured
+# 0.64-0.96 s under the same spinners. Verified the filter fires: period `1ms`
+# kills this row and not the sibling.
+[[profile.default.overrides]]
+filter = 'test(line_at_cap_is_accepted)'
+slow-timeout = { period = "10s", terminate-after = 12 }
+
 # Cap each test binary at 128MB of virtual address space (RLIMIT_AS).
 # Allocation failures abort the test cleanly instead of tripping the host
 # OOM killer, which filters out infinite-allocation mutants (e.g. in semi.rs).
