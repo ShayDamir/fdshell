@@ -1992,8 +1992,9 @@ fn run_read_strip_prefix_dollar() {
     // (`assign.rs`'s strip).
     let word = ShortCStr::from(c"\\$MYVAR");
     let len = word.as_bytes().unwrap().len();
-    let line = make_read_u_line(&[word.clone()], fd);
-    let mut cmdline = make_read_u_cmdline(&[word], fd);
+    let one = core::slice::from_ref(&word);
+    let line = make_read_u_line(one, fd);
+    let mut cmdline = make_read_u_cmdline(one, fd);
     if let Some(mask) = cmdline.args_mask.get_mut(2) {
         mask.push(crate::mask::MaskBit::QuotedStart);
         mask.resize(len, crate::mask::MaskBit::Quoted);
