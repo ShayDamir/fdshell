@@ -1136,10 +1136,7 @@ fn fc_edits_the_newest_entry_and_records_one_entry_per_line() {
         Some(&ed),
         Some(&dir),
     );
-    assert!(
-        seen.contains("echo EDITED"),
-        "the edited line is echoed as it is read: {seen:?}"
-    );
+    appears_before(&seen, "echo EDITED", "EDITED");
     assert_eq!(
         lines_of(&path),
         vec![

@@ -85,3 +85,10 @@ line = 52
 column = 22
 mutant = "replace < with <= in resolve"
 reason = "Equivalent by construction (task #649): the two spellings differ only at `offset == 0`, and both answers are rejected by the bounds guard — the mutant computes `len + 0 = len` and the real code's tail branch computes `len`, and neither is `< len`. Negative offsets take the same branch either way, so `the_handler_walks_the_delete_and_rejects_a_capture`'s `-d -1` and `-d 0` rows cannot separate them."
+
+[[allow]]
+file = "safe/fdshell/src/intercept/fc_cmd/select.rs"
+line = 42
+column = 29
+mutant = "replace > with >= in select"
+reason = "Equivalent by construction (task #649): the condition decides the walk **direction**, and the two spellings differ only when `first == last`, which is a one-element range — ascending and descending walk the same single index, so the returned vector is identical. `a_reversed_pair_walks_from_the_newest_end` pins both a reversed operand pair and the `-r` flag, which the mutant keeps."
