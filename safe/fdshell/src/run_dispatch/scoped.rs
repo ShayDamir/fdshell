@@ -5,10 +5,11 @@
 //! on them apply for the statement's duration and the shell's fds come back when
 //! it finishes — the shape `run_group`, `run_if` and `run_case` already use.
 //!
-//! The open's failure **propagates**, it is not converted here: `unset` and
-//! `umask` are in `run/failing.rs::SPECIAL`, so their redirect failure keeps the
-//! abort scope (POSIX; bash's `set -o posix` agrees with fdshell). The status
-//! bookkeeping stays in each handler, where every other builtin sets its status.
+//! The open's failure is decided by the caller's gate, not here: `unset` and
+//! `umask` are in `run/failing.rs::SPECIAL`, so `run_dispatch.rs` feeds the result
+//! through `failing::run_special` — it converts in the default mode and keeps the
+//! abort scope under `set -o posix` (task #631). The status bookkeeping stays in
+//! each handler, where every other builtin sets its status.
 //! The array arm is not special, so its open lands in `failing::pass` at the
 //! dispatch arm (task #612) — and it opens **after** its application, so a failing
 //! open keeps the array; the block executors below open first, because their body
