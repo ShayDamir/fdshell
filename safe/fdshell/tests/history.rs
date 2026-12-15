@@ -121,6 +121,18 @@ fn pace_first_output(child: &mut Child) {
 /// for. Returns everything read from the pty, so a prompt is assertable — the pty echoes the
 /// input, so only `contains`/counts are meaningful.
 fn run_tty(input: &str, histfile: Option<&str>) -> String {
+    run_tty_with(input, histfile, None, None)
+}
+
+/// The same run with an editor name and a `TMPDIR` in the child's environment, for the
+/// `fc` rows: the fake editor's path and the edit file's directory are both set by the row,
+/// never inherited.
+fn run_tty_with(
+    input: &str,
+    histfile: Option<&str>,
+    editor: Option<&str>,
+    tmpdir: Option<&str>,
+) -> String {
     let mut command = Command::new("script");
     command
         .args(["-qec", BIN, "/dev/null"])
@@ -129,6 +141,17 @@ fn run_tty(input: &str, histfile: Option<&str>) -> String {
         .stderr(Stdio::piped());
     if let Some(path) = histfile {
         command.env("HISTFILE", path);
+    }
+    match editor {
+        Some(path) => {
+            command.env("FCEDIT", path);
+        }
+        None => {
+            command.env_remove("FCEDIT").env_remove("EDITOR");
+        }
+    }
+    if let Some(dir) = tmpdir {
+        command.env("TMPDIR", dir);
     }
     let mut child = command.spawn().unwrap();
     let mut stdin = child.stdin.take().unwrap();
@@ -920,4 +943,285 @@ fn a_heredoc_body_line_with_a_word_designator_stays_as_typed() {
             "exit".to_string(),
         ]
     );
+}
+
+// ── The `history` builtin and `fc` (task #649) ─────────────────────────────────
+//
+// Every rule these rows pin is one measurement of bash 5.3.20 on this host (2026-12-15),
+// taken with the piped-interactive shape the plan owns (`printf … | bash --norc -i`), and
+// each row asserts what **fdshell** answers — the listing's numbering, the mutators'
+// boundary bookkeeping and the `fc` loop. The `#179` continuation family (#771 owns it) is
+// pinned as fdshell's answer, not fixed.
+
+/// A fake editor in the scratch dir: `body` runs with the edit file's path as `$1`. The
+/// row sets it through `FCEDIT`, never inherited.
+fn editor(dir: &str, body: &str) -> String {
+    let path = format!("{dir}/ed.sh");
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+/// `history` lists the list in the list's own numbering, and `!n` draws the same number:
+/// the seed is entry 1, so `!1` runs the seeded line (measured, and the numbering is #644's).
+#[test]
+fn history_lists_the_list_in_the_numbers_the_arms_draw() {
+    let (dir, _guard) = scratch("numbers");
+    let path = seeded(&dir, "hist", &["echo seeded"]);
+    let seen = run_tty(
+        &format!("history{ENTER}echo !1{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    assert!(
+        seen.contains("    1  echo seeded"),
+        "the `%5d` + two spaces line: {seen:?}"
+    );
+    assert!(
+        seen.contains("echo seeded"),
+        "and `!1` draws entry 1: {seen:?}"
+    );
+}
+
+/// `history n` prints the **last** n entries with their own numbers (measured: `history 2`
+/// of a 4-entry list printed entries 3 and 4).
+#[test]
+fn history_with_a_count_prints_the_newest_end() {
+    let (dir, _guard) = scratch("count");
+    let path = format!("{dir}/hist");
+    let seen = run_tty(
+        &format!("echo one{ENTER}echo two{ENTER}history 1{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    assert!(
+        seen.contains("    3  history 1"),
+        "the last entry, with its own number: {seen:?}"
+    );
+    assert!(
+        !seen.contains("    2  echo two"),
+        "a one-entry count is the newest entry only: {seen:?}"
+    );
+}
+
+/// `history -c` clears the list, and with `histappend` on the write after it carries only
+/// the entries typed after the clear (measured on a pre-populated file).
+#[test]
+fn history_clear_resets_the_append_boundary() {
+    let (dir, _guard) = scratch("clear");
+    let path = seeded(&dir, "hist", &["PRE-EXISTING"]);
+    run_tty(
+        &format!("shopt -s histappend{ENTER}history -c{ENTER}echo one{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    assert_eq!(
+        lines_of(&path),
+        vec![
+            "PRE-EXISTING".to_string(),
+            "echo one".to_string(),
+            "exit".to_string(),
+        ]
+    );
+}
+
+/// `history -s WORDS` drops the command's own entry and appends the operands as one joined
+/// entry (measured), and the append goes through `HISTCONTROL` (measured: `ignorespace`
+/// recorded nothing).
+#[test]
+fn history_s_appends_one_joined_entry_through_the_policy() {
+    let (dir, _guard) = scratch("push");
+    let path = format!("{dir}/hist");
+    let seen = run_tty(
+        &format!("echo one{ENTER}history -s foo bar{ENTER}history{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    assert!(
+        seen.contains("    2  foo bar"),
+        "one joined entry: {seen:?}"
+    );
+    let other = format!("{dir}/hist2");
+    let seen = run_tty(
+        &format!("HISTCONTROL=ignorespace{ENTER}history -s{ENTER}exit{ENTER}"),
+        Some(&other),
+    );
+    assert!(
+        !seen.contains("    2  history -s"),
+        "the entry the policy skips is gone: {seen:?}"
+    );
+}
+
+/// `history -d N` deletes the entry with that displayed number and renumbers the rest
+/// (measured: `-d 2` of a 4-entry list left 1, 3, 4).
+#[test]
+fn history_d_deletes_one_entry_and_renumbers() {
+    let (dir, _guard) = scratch("delete");
+    let path = format!("{dir}/hist");
+    let seen = run_tty(
+        &format!(
+            "echo one{ENTER}echo two{ENTER}echo three{ENTER}history -d 2{ENTER}history{ENTER}exit{ENTER}"
+        ),
+        Some(&path),
+    );
+    appears_in_order(
+        &seen_lines(&seen),
+        &[
+            "    1  echo one",
+            "    2  echo three",
+            "    3  history -d 2",
+            "    4  history",
+        ],
+    );
+}
+
+/// `history -w` writes the whole list and `-a` appends the session's lines, each to the
+/// operand file (measured: `-w` wrote every entry, `-a` appended the session's).
+#[test]
+fn history_w_and_a_write_the_list_and_the_session() {
+    let (dir, _guard) = scratch("write");
+    let path = format!("{dir}/hist");
+    let out = format!("{dir}/out");
+    run_tty(
+        &format!("echo one{ENTER}history -w {out}{ENTER}history -a {out}{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    assert_eq!(
+        lines_of(&out),
+        vec![
+            "echo one".to_string(),
+            format!("history -w {out}"),
+            "echo one".to_string(),
+            format!("history -w {out}"),
+            format!("history -a {out}"),
+        ],
+        "-w wrote the list, -a appended the session's"
+    );
+}
+
+/// `history -r FILE` reads the whole file in as new entries and `-n` only the lines the
+/// file holds beyond the ones the startup read brought (measured: bash skips the file's
+/// first `history_read` lines).
+#[test]
+fn history_r_reads_and_n_skips_the_read_lines() {
+    let (dir, _guard) = scratch("read");
+    let path = seeded(&dir, "hist", &["A"]);
+    let file = format!("{dir}/file");
+    std::fs::write(&file, "B\nC\n").unwrap();
+    let seen = run_tty(
+        &format!("history -r {file}{ENTER}history{ENTER}exit{ENTER}"),
+        Some(&path),
+    );
+    appears_in_order(&seen_lines(&seen), &["    3  B", "    4  C"]);
+    let other = seeded(&dir, "hist2", &["A"]);
+    let more = format!("{dir}/more");
+    std::fs::write(&more, "A\nB\n").unwrap();
+    let seen = run_tty(
+        &format!("history -n {more}{ENTER}history{ENTER}exit{ENTER}"),
+        Some(&other),
+    );
+    assert!(
+        seen.contains("    3  B") && !seen.contains("    3  A"),
+        "-n skips the line the startup read already brought: {seen:?}"
+    );
+}
+
+/// `fc` edits the newest entry other than its own, runs what the editor left, records **one
+/// entry per line**, and its own line is gone from the list (measured: the file after a
+/// successful edit is byte-identical to bash's).
+#[test]
+fn fc_edits_the_newest_entry_and_records_one_entry_per_line() {
+    let (dir, _guard) = scratch("fc-edit");
+    let path = format!("{dir}/hist");
+    let ed = editor(&dir, "printf 'echo EDITED\\n' >> \"$1\"");
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}echo two{ENTER}fc{ENTER}history{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    );
+    assert!(
+        seen.contains("echo EDITED"),
+        "the edited line is echoed as it is read: {seen:?}"
+    );
+    assert_eq!(
+        lines_of(&path),
+        vec![
+            "echo one".to_string(),
+            "echo two".to_string(),
+            "echo two".to_string(),
+            "echo EDITED".to_string(),
+            "history".to_string(),
+            "exit".to_string(),
+        ]
+    );
+    let leftovers = read_dir(&dir)
+        .iter()
+        .filter(|name| name.starts_with("fdshell-fc-"))
+        .count();
+    assert_eq!(leftovers, 0, "the edit file is unlinked");
+}
+
+/// The scratch dir's names, for the leftover pin above.
+fn read_dir(dir: &str) -> Vec<String> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// `fc -l` lists the selection: the entry's number, a tab, a space, then its text, and it
+/// runs no editor (measured: `fc -l` on a two-entry list printed both).
+#[test]
+fn fc_lists_the_selection_without_editing() {
+    let (dir, _guard) = scratch("fc-list");
+    let path = format!("{dir}/hist");
+    let ed = editor(&dir, "exit 3");
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}echo two{ENTER}fc -l{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    );
+    appears_in_order(&seen_lines(&seen), &["1\t echo one", "2\t echo two"]);
+    assert_eq!(
+        lines_of(&path),
+        vec![
+            "echo one".to_string(),
+            "echo two".to_string(),
+            "fc -l".to_string(),
+            "exit".to_string(),
+        ],
+        "nothing was recorded beyond the rows themselves"
+    );
+}
+
+/// An editor that exits nonzero leaves `fc` at rc 1 and runs nothing (measured), and with
+/// `FCEDIT` and `EDITOR` both unset the command runs `vi`, which is not here, and answers
+/// rc 1 (measured: bash prints `vi: command not found`; fdshell's resolve error names the
+/// same missing program).
+#[test]
+fn fc_answers_the_editor_rows() {
+    let (dir, _guard) = scratch("fc-fail");
+    let path = format!("{dir}/hist");
+    let ed = editor(&dir, "exit 3");
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}fc{ENTER}echo status=$?{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    );
+    assert!(
+        seen.contains("status=1"),
+        "an editor that fails answers rc 1: {seen:?}"
+    );
+    assert!(!seen.contains("echo EDITED"), "and nothing runs: {seen:?}");
+    let other = format!("{dir}/hist2");
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}fc{ENTER}echo status=$?{ENTER}exit{ENTER}"),
+        Some(&other),
+        None,
+        Some(&dir),
+    );
+    assert!(
+        seen.contains("status=1"),
+        "the unset names run `vi`: {seen:?}"
+    );
+    assert!(seen.contains("vi"), "the missing editor is named: {seen:?}");
 }
