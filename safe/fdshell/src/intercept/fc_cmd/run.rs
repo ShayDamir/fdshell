@@ -1,0 +1,71 @@
+// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::fc_cmd::/) | test(/^intercept::history_cmd::/) | binary(history)'
+
+//! The read-back loop of `fc` (task #649), measured against bash 5.3.20 on this host: each
+//! line the editor left is echoed to **stderr** as it is read, then history-expanded,
+//! recorded as **one entry per line** and run — the order the measurement shows (an edited
+//! `echo !!` expanded against the entry the line before it recorded). The last edited
+//! command's status is the command's, and an edited line whose designator finds nothing
+//! prints its message and the loop goes on (measured: the following line still ran).
+//!
+//! The per-line path is the REPL's own: [`crate::repl::run::expand::step`] for the
+//! expansion, [`crate::history::record`] for the entry, and `run_script` under `nest::deeper`
+//! so the nesting cap covers it — the `eval` shape (`intercept/eval_cmd.rs`).
+
+use core::fmt::Write;
+use error_stack::Report;
+
+use crate::error::cmd::CmdError;
+use crate::error::cmd::fc::FcError;
+use crate::history;
+use crate::state::ShellState;
+use sys::fork_cell::ForkCell;
+use sys::{Origin, Position, ScriptText, ShortCStr, ShortCStrError};
+
+/// Every line of the edited file, in order: echo, expand, record, run.
+pub(crate) fn back(temp: &ShortCStr, cell: &ForkCell<ShellState>) -> Result<(), Report<FcError>> {
+    let Some(text) = super::edit::read(temp) else {
+        return Err(Report::new(FcError::TempRead));
+    };
+    for line in text.split(|byte| *byte == b'\n') {
+        if line.is_empty() {
+            continue;
+        }
+        one(line, cell);
+    }
+    Ok(())
+}
+
+/// One edited line through the REPL's own three steps; a designator that finds nothing
+/// prints its report and the loop goes on, as bash does.
+fn one(line: &[u8], cell: &ForkCell<ShellState>) {
+    echo(line);
+    let Ok(text) = text_of(line) else {
+        return;
+    };
+    let text = match crate::repl::run::expand::step(cell, text) {
+        Ok(text) => text,
+        Err(report) => {
+            let _ = writeln!(crate::io::Stderr, "{report:?}");
+            return;
+        }
+    };
+    history::record(cell, &text);
+    let result = crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
+        crate::script::run_script(&text, cell)
+    });
+    if let Err(report) = result {
+        let _ = writeln!(crate::io::Stderr, "{report:?}");
+    }
+}
+
+/// The line as the text the expansion step and the run take.
+fn text_of(line: &[u8]) -> Result<ScriptText, ShortCStrError> {
+    let data = ShortCStr::from_vec(line.to_vec())?;
+    Ok(ScriptText::new(data, Position::new(1, 1), Origin::Stdin))
+}
+
+/// The line on stderr, as bash echoes it at read time (measured).
+fn echo(line: &[u8]) {
+    let _ = sys::ERR.write_all(line);
+    let _ = sys::ERR.write_all(b"\n");
+}

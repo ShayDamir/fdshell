@@ -5,7 +5,7 @@
 //! `seed`'s, the end-of-input exit is `finish`'s (the
 //! `EXIT` trap, then the history write, in the measured order).
 
-mod expand;
+pub(crate) mod expand;
 mod finish;
 mod seed;
 

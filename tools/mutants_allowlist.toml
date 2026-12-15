@@ -64,3 +64,24 @@ line = 18
 column = 5
 mutant = "replace handled -> Option<Handled> with Some(Default::default())"
 reason = "Unreachable arm (task #249, re-measured for task #632): the mutant replaces `handled`'s whole body with `Some((None, None))`, and every handler the dispatch table still maps through it answers `Ok(true)` — after task #632 those are `become`, `exec`, `times` and `export` — a repo-wide scan of the `Result<bool, Report<CmdError>>` handlers under `safe/fdshell/src/intercept/` finds no `Ok(false)` left, the last fall-through being `set`'s, which task #249 intercepted. So `handled`'s `else { None }` arm never runs and the replacement answers identically on every call; the gate measured it green over the 1214-test filter. Same class as LESSONS: \"A slice-range `get` is `Some(empty)` at the length, so write the length guard as a filter\" — an unreachable arm is an equivalent mutant to record, not to test around."
+
+[[allow]]
+file = "safe/fdshell/src/intercept/fc_cmd/edit.rs"
+line = 33
+column = 29
+mutant = "replace + with -"
+reason = "Equivalent by construction (task #649): `FLAGS` sums three disjoint bits (`O_WRONLY + O_CREAT + O_EXCL`), and the mutant drops `O_WRONLY` (1 - 64 + 128 = 65), leaving a file opened read-write — the payload's `write_all` succeeds on it exactly as on the write-only descriptor, and the mode and the path do not change. The sibling `+`->`*` and the second `+`'s mutants change the value into a flag set the open answers differently (`the_edit_file_is_named_under_tmpdir` and the `fc` pty rows kill them), so only this one is unreachable. Same class as LESSONS: \"`|` on disjoint bit flags produces equivalent mutants\" — the sum's shape is measured, and the bit that carries no rule for this path is the one the mutant removes."
+
+[[allow]]
+file = "safe/fdshell/src/intercept/history_cmd/act.rs"
+line = 50
+column = 27
+mutant = "replace > with >= in resolve"
+reason = "Equivalent by construction (task #649): the mutant sends `offset == 0` down the positive branch, whose answer is `-1` — outside `usize` — so the bounds guard rejects it, and the real code sends the same `0` to the tail branch, whose answer is `len`, which the same guard rejects. Both spellings answer `history position out of range` for every input, and `0` is measured out of range on bash, so no valid index distinguishes them. `the_handler_walks_the_delete_and_rejects_a_capture` pins the `-d 0` row and the other two arms are killed there."
+
+[[allow]]
+file = "safe/fdshell/src/intercept/history_cmd/act.rs"
+line = 52
+column = 22
+mutant = "replace < with <= in resolve"
+reason = "Equivalent by construction (task #649): the two spellings differ only at `offset == 0`, and both answers are rejected by the bounds guard — the mutant computes `len + 0 = len` and the real code's tail branch computes `len`, and neither is `< len`. Negative offsets take the same branch either way, so `the_handler_walks_the_delete_and_rejects_a_capture`'s `-d -1` and `-d 0` rows cannot separate them."

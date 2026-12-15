@@ -4,7 +4,7 @@ mod complete;
 mod control;
 mod line;
 pub(crate) mod prompt;
-mod run;
+pub(crate) mod run;
 mod trailing;
 
 pub(crate) use crate::cond::run_cond_list;

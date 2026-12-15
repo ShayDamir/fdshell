@@ -1,0 +1,66 @@
+// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::history_cmd::/) | test(/^history::commands::/) | binary(history)'
+
+//! The two list actions the command layer runs (task #649): the listing and the delete,
+//! each measured against bash 5.3.20 on this host — the listing's numbering is #644's, and
+//! `-d` takes displayed numbers with `-N` counting back from the end.
+
+use error_stack::{Report, ResultExt};
+
+use crate::error::cmd::history::HistoryError;
+use crate::history;
+use crate::history::commands;
+use crate::state::ShellState;
+use sys::ShortCStr;
+use sys::fork_cell::ForkCell;
+
+use super::display;
+
+/// The listing, to standard output; a failed write is the command's (the `jobs` precedent).
+pub(crate) fn list(
+    cell: &ForkCell<ShellState>,
+    count: Option<usize>,
+) -> Result<(), Report<HistoryError>> {
+    let list = history::snapshot(cell);
+    for line in display::listing(&list, count)? {
+        sys::OUT
+            .write_all(&line)
+            .change_context(HistoryError::WriteOut)?;
+    }
+    Ok(())
+}
+
+/// `-d START END`, both ends inclusive, deleted from the far end so the near one stays put
+/// (measured: `-d 2-3` removes both, `-d -1` counts back from the end).
+pub(crate) fn delete(
+    cell: &ForkCell<ShellState>,
+    start: i64,
+    end: i64,
+) -> Result<(), Report<HistoryError>> {
+    let len = history::snapshot(cell).len();
+    let (first, last) = (resolve(start, len)?, resolve(end, len)?);
+    for index in (first.min(last)..=first.max(last)).rev() {
+        commands::delete(cell, index);
+    }
+    Ok(())
+}
+
+/// One `-d` position as a list index: `N` is the displayed number, `-N` counts back from
+/// the end, and `0` or anything past the end is the out-of-range message (measured).
+fn resolve(offset: i64, len: usize) -> Result<usize, Report<HistoryError>> {
+    let index = if offset > 0 {
+        offset - 1
+    } else if offset < 0 {
+        i64::try_from(len).unwrap_or(0) + offset
+    } else {
+        i64::try_from(len).unwrap_or(0)
+    };
+    usize::try_from(index)
+        .ok()
+        .filter(|index| *index < len)
+        .ok_or_else(|| Report::new(HistoryError::OutOfRange { pos: named(offset) }))
+}
+
+/// The position as the message names it: the number as typed.
+fn named(offset: i64) -> ShortCStr {
+    ShortCStr::from_vec(alloc::format!("{offset}").into_bytes()).unwrap_or(c"0".into())
+}

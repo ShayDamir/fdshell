@@ -53,13 +53,13 @@ pub(crate) fn write_at_exit(cell: &ForkCell<ShellState>) {
         }
         (path, append, file::payload(&cap_of(&state), lines))
     };
-    file::write(&path, append, &payload);
+    let _ = file::write(&path, append, &payload);
 }
 
 /// The cap the write runs under: `HISTFILESIZE` when that name answers anything, and —
 /// measured — the `HISTSIZE` bound when it does not (`HISTSIZE=1` with a pre-populated
 /// file left exactly one line).
-fn cap_of(state: &ShellState) -> policy::Bound {
+pub(crate) fn cap_of(state: &ShellState) -> policy::Bound {
     match state.var_value(&ShortCStr::from(c"HISTFILESIZE")) {
         None => vars::histsize(state),
         Some(_) => vars::histfilesize(state),

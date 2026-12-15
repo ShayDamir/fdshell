@@ -1,5 +1,7 @@
 //! Command dispatch errors (run.rs, cond.rs).
 
+pub(crate) mod fc;
+pub(crate) mod history;
 pub(crate) mod sendmsg;
 pub(crate) mod timeout;
 

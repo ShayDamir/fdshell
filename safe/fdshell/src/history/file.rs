@@ -31,7 +31,7 @@ use alloc::vec::Vec;
 
 use sys::fcntl::{O_APPEND, O_CLOEXEC, O_CREAT, O_TRUNC, O_WRONLY};
 use sys::openat2::{OpenHow, open, openat2};
-use sys::{AtFd, ExportedCStr, ShortCStr};
+use sys::{AtFd, ExportedCStr, ShortCStr, SyscallError};
 
 use crate::history::policy::{Bound, trim};
 
@@ -116,19 +116,18 @@ fn flags(append: bool) -> i32 {
 }
 
 /// The write's two syscalls: the open with the flags the rules chose, then the payload in
-/// one write. A failed open or write is bash's silence, measured.
-pub(crate) fn write(path: &ExportedCStr, append: bool, payload: &[u8]) {
-    let Ok(fd) = openat2(AtFd::cwd(), path, &OpenHow::new(flags(append) as u64, MODE)) else {
-        return;
-    };
-    let _ = fd.write_all(payload);
+/// one write. The exit write ignores the answer (bash's silence, measured); the explicit
+/// `history -w`/`-a` flags answer it with rc 1 (measured), so the failure travels.
+pub(crate) fn write(path: &ExportedCStr, append: bool, payload: &[u8]) -> Result<(), SyscallError> {
+    let fd = openat2(AtFd::cwd(), path, &OpenHow::new(flags(append) as u64, MODE))?;
+    fd.write_all(payload)
 }
 
 /// The read's syscalls: the whole file, or nothing at all. `O_CLOEXEC` is the only
 /// flag it needs (STYLE §5.2), so the call names it alone — summing it with the zero
 /// `O_RDONLY` is a `+` that carries no rule (LESSONS: "An `O_RDONLY` (== 0) flag is
 /// inert and makes a `|` flag expression unkillable").
-fn read_all(path: &ExportedCStr) -> Option<Vec<u8>> {
+pub(crate) fn read_all(path: &ExportedCStr) -> Option<Vec<u8>> {
     let fd = open(path, O_CLOEXEC).ok()?;
     let mut out = Vec::new();
     let mut buf = [0u8; CHUNK];

@@ -17,7 +17,8 @@
 //! nor the command counter (measured: bash records neither), and a multi-line command is
 //! **one** entry — bash rewrites its newlines to `"; "` when it stores one, fdshell stores
 //! them as typed (the divergence README owns). Ctrl+R incremental search is out of scope
-//! (epic decision 4), and so are the `history` builtin and `fc` (task #649).
+//! (epic decision 4). The commands that consume the list are task #649's: `history`
+//! reads it through [`commands`] and `fc` edits it, and both leave the entry policy here.
 //!
 //! The list has **one owner**: the `ShellState` field, and every reader reaches it through
 //! this module. The editor gets a **snapshot** (data, not a borrow — the LESSONS recipe
@@ -30,7 +31,8 @@ pub(crate) mod expand;
 pub(crate) mod policy;
 pub(crate) mod vars;
 
-mod file;
+pub(crate) mod commands;
+pub(crate) mod file;
 mod persist;
 
 pub(crate) use expand::expand;
@@ -95,7 +97,7 @@ pub(crate) fn sync_bound(state: &mut ShellState) {
 /// The append boundary counts the entries the startup read put in that **survived** the bound,
 /// so it moves only by what a trim dropped from the front — those were the read's, and the
 /// entries behind them are this session's (`file::to_write` writes from here).
-fn shift_boundary(read: usize, before: usize, after: usize) -> usize {
+pub(crate) fn shift_boundary(read: usize, before: usize, after: usize) -> usize {
     read.saturating_sub(before.saturating_sub(after))
 }
 
