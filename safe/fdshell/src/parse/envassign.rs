@@ -4,7 +4,7 @@
 
 mod value;
 
-pub use value::{Assign, value_mask, value_spans};
+pub use value::{Assign, name_mask, name_spans, value_mask, value_spans};
 
 use super::Token;
 use crate::mask::MaskBit;

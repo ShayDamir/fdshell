@@ -909,9 +909,9 @@ fn a_nested_shell_adds_one_and_a_command_substitution_does_not() {
 /// `intercept/getopts/diagnostic.rs` states — and a non-ASCII name is echoed
 /// **verbatim**. The two exemptions are this builtin's own facts, untouched: the
 /// option words (task #578) and the `%` fd namespace (README, "File descriptor
-/// variables"). One row still diverges for a reason that is not this rule: bash
-/// names the **expanded** operand, while fdshell hands its builtins the word as
-/// written, so `export "$n"` prints `$n` here where bash prints `x-y`.
+/// variables"). Since task #632 R3 the name word runs the assignment
+/// substitution pass, so the rule judges the name the operand expands to — the
+/// row `export "$n"` prints `x-y` here, as bash does.
 #[test]
 fn a_rejected_export_name_prints_bashs_line_and_moves_the_status() {
     let dir = scratch("envvars-ident");
@@ -951,8 +951,11 @@ fn a_rejected_export_name_prints_bashs_line_and_moves_the_status() {
     let (out, err, code) = run(&dir, &[], "export \"v\"; echo rc=$?");
     assert_eq!((out.as_str(), code), ("rc=0\n", 0), "{err}");
 
+    // Task #632 R3 (bash 5.3.20 measured 2026-12-15, naming `x-y`): the name
+    // word runs the assignment substitution pass, so the name rule judges the
+    // name it expands to.
     let (out, err, code) = run(&dir, &[], "n=x-y; export \"$n\"; echo rc=$?");
-    assert_eq!(err, "sh: export: `$n': not a valid identifier\n");
+    assert_eq!(err, "sh: export: `x-y': not a valid identifier\n");
     assert_eq!(
         (out.as_str(), code),
         ("rc=1\n", 0),
@@ -974,6 +977,25 @@ fn a_rejected_export_name_prints_bashs_line_and_moves_the_status() {
     assert_eq!((out.as_str(), code), ("rc=0\n", 0), "{err}");
 }
 
+/// Task #632 R3 (bash 5.3.20 measured 2026-12-15: `x=1` reaches the child, and
+/// `export "$n"` names `x`): the name word runs the assignment substitution pass
+/// on its own mask prefix — the `local` rule extended to `export`'s name — so a
+/// word the operand expands to is the name judged and the name written.
+#[test]
+fn the_name_word_expands_like_the_value() {
+    let dir = scratch("envvars-name");
+    let (out, err, code) = run(&dir, &[], "n=x; v=1; export \"$n=$v\"; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        row_value(&out, "x").as_deref(),
+        Some("1"),
+        "the expanded name is the one exported: stderr={err:?}"
+    );
+    let (out, err, code) = run(&dir, &[], "n=x; export \"$n\"; env_print");
+    assert_eq!(code, 0, "the bare form is accepted: stderr={err:?}");
+    assert_eq!(child_row(&out, "x").as_deref(), Some("x="));
+}
+
 /// The **declaration** form of `export` expands the value the way a plain
 /// assignment does (task #667): `export x="$(echo OUT)"` stores `OUT`, quoted and
 /// unquoted alike, and so does every other substitution arm — parameter
@@ -982,10 +1004,9 @@ fn a_rejected_export_name_prints_bashs_line_and_moves_the_status() {
 /// (`$( … )` and backticks), a quoted value kept whole, and a quoted escape pair
 /// keeping its backslash (task #217). The value is stored whole — no field
 /// splitting, no pathname expansion: files in the cwd leave `export E=*` a
-/// literal `*`, as bash does (task #214). The **name** stays as written:
-/// `export x-y=$(echo OUT)` prints bash's line naming the *expanded* word and
-/// answers 1 (measured bash 5.3.20, 2026-12-09), while `export "$n"` still names
-/// `$n` (#166's record, pinned above). The expanded value reaches a child, the
+/// literal `*`, as bash does (task #214). The **name** runs the same pass on its
+/// own mask prefix (task #632 R3): `export x-y=$(echo OUT)` prints bash's line
+/// naming the *expanded* word and answers 1, and `export "$n"` names `x-y`. The expanded value reaches a child, the
 /// expansion runs inside a function, and `explain` reports the value's own source
 /// — "from command output", exactly the trace a plain assignment gives it. The rc
 /// rows are the pin `tests/cmd_subst.rs` keeps: `export x=$(false); echo rc=$?`

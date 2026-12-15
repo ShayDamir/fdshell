@@ -55,7 +55,7 @@ pub(crate) use array_literal::{ArrayAssign, ArrayWord};
 pub(crate) use case_block::literal_indices;
 pub use cmdline::stage::{BlockStage, ExpandedStage, Pipeline, Stage};
 pub use cmdline::{BuiltinPrefix, CommandLine};
-pub use envassign::{Assign, value_mask, value_spans};
+pub use envassign::{Assign, name_mask, name_spans, value_mask, value_spans};
 pub(crate) use here_string::word_indices;
 pub(crate) use heredoc::delimiter_token_indices;
 pub use line::{ParsedLine, UnsetTarget};

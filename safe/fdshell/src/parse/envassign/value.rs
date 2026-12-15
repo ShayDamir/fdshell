@@ -39,3 +39,20 @@ pub fn value_spans(word_spans: &[usize], name_len: usize) -> Vec<usize> {
         .map(|&i| i - off)
         .collect()
 }
+
+/// The name's mask: the word mask's own prefix (offset 0), the slice
+/// [`value_mask`] takes for the value — the name is expanded with the quoting
+/// it was written with (task #632 R3, the `local` rule extended to `export`).
+pub fn name_mask(word_mask: &[MaskBit], name_len: usize) -> &[MaskBit] {
+    word_mask.get(..name_len).unwrap_or_default()
+}
+
+/// The name's zero-byte quote spans (task #321): the ones inside the name's own
+/// bytes, unshifted — the name starts at index 0, so no offset applies.
+pub fn name_spans(word_spans: &[usize], name_len: usize) -> Vec<usize> {
+    word_spans
+        .iter()
+        .copied()
+        .filter(|&i| i < name_len)
+        .collect()
+}
