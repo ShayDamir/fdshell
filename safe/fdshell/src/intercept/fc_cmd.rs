@@ -8,7 +8,8 @@
 //!
 //! The list's own entry for this command is dropped before the edit (measured), and the
 //! editor is `${FCEDIT:-${EDITOR:-vi}}` with `-e NAME` ahead of both (measured: with both
-//! names unset bash runs `vi` and answers `vi: command not found` at rc 1).
+//! names unset bash runs `vi` and answers `vi: command not found` at rc 1). An **empty list**
+//! still gets an editor and an empty edit file (measured: bash runs the editor on it too).
 
 use alloc::vec::Vec;
 use error_stack::Report;
@@ -41,10 +42,6 @@ pub(crate) fn run_fc(
         .map_err(|report| report.change_context(FcError::Resolve))?;
     let cfg = parse::parse(&fields)?;
     let list = history::snapshot(cell);
-    if list.is_empty() {
-        exit(cell, 0);
-        return Ok(fields);
-    }
     let indices = select::select(&list, &cfg)?;
     if cfg.listing {
         list::lines(&list, &indices, &cfg)?;
@@ -89,8 +86,11 @@ fn edit_cell(
         exit(cell, 1);
         return Ok(());
     }
-    run::back(&temp, cell)?;
+    let ran = run::back(&temp, cell)?;
     edit::unlink(&temp);
+    if !ran {
+        exit(cell, 0);
+    }
     Ok(())
 }
 

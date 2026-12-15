@@ -5,7 +5,8 @@
 //! recorded as **one entry per line** and run — the order the measurement shows (an edited
 //! `echo !!` expanded against the entry the line before it recorded). The last edited
 //! command's status is the command's, and an edited line whose designator finds nothing
-//! prints its message and the loop goes on (measured: the following line still ran).
+//! prints its message and the loop goes on (measured: the following line still ran). An edit
+//! that leaves **nothing** to run leaves the status alone, so the caller answers rc 0.
 //!
 //! The per-line path is the REPL's own: [`crate::repl::run::expand::step`] for the
 //! expansion, [`crate::history::record`] for the entry, and `run_script` under `nest::deeper`
@@ -21,18 +22,22 @@ use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 use sys::{Origin, Position, ScriptText, ShortCStr, ShortCStrError};
 
-/// Every line of the edited file, in order: echo, expand, record, run.
-pub(crate) fn back(temp: &ShortCStr, cell: &ForkCell<ShellState>) -> Result<(), Report<FcError>> {
+/// Every line of the edited file, in order: echo, expand, record, run. The answer is whether
+/// any line ran — an empty edit leaves `$?` where the previous command left it, and the
+/// caller answers rc 0 instead (measured: `false` then `fc` with an empty edit → rc 0).
+pub(crate) fn back(temp: &ShortCStr, cell: &ForkCell<ShellState>) -> Result<bool, Report<FcError>> {
     let Some(text) = super::edit::read(temp) else {
         return Err(Report::new(FcError::TempRead));
     };
+    let mut ran = false;
     for line in text.split(|byte| *byte == b'\n') {
         if line.is_empty() {
             continue;
         }
         one(line, cell);
+        ran = true;
     }
-    Ok(())
+    Ok(ran)
 }
 
 /// One edited line through the REPL's own three steps; a designator that finds nothing
