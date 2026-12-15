@@ -15364,3 +15364,35 @@ Pins: `safe/fdshell/tests/starship_pty.rs` (`measured_render` and its two rows),
 `safe/fdshell/tests/repl.rs::the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record`;
 LESSONS: "A real decorator answers through host channels, so a pty row states every one it
 depends on".
+
+## A piped interactive bash is the harness for a history row (task #649)
+
+`printf 'cmd1\ncmd2\nexit\n' | env HISTFILE=$path PS1='$ ' bash --norc -i` is the
+measurement shape for anything that reads the history list: bash builds the list only
+for an interactive shell, and `-i` on a piped stdin **is** one, so the list records,
+`HISTFILE` is the row's own file, and the prompts land on stderr — a listing assertion
+is a plain substring check with no pty involved. A pty (`script -qec bash`) is worse
+for this: its bracketed-paste sequences (`^[[?2004h`) sit inside the transcript, so a
+line-anchored `grep` silently drops the first entry and the comparison reads as a
+divergence that is not one. fdshell's own rows keep `script -qec <bin>` because its
+prompts go to stdout and the row asserts the transcript, not a diff.
+
+The same harness measures the mutators' boundary bookkeeping, which is the mechanism
+worth keeping: `history -c` resets the session's append boundary to **0** (measured:
+with `histappend` on and a pre-existing file, only the entries typed after the clear
+were appended), `-d` leaves it **alone** clamped to the new length (both directions
+measured), and `-r`/`-n`/`-s` leave it where it was — so the append set is decided by
+that one counter and nothing else. `history -n` is a **line** count over the file, not
+a content comparison (measured: a file whose lines are already in the list appends
+nothing, and one with an extra line appends only the extra).
+
+Pins: `safe/fdshell/tests/history.rs` (`history_lists_the_list_in_the_numbers_the_arms_draw`,
+`history_clear_resets_the_append_boundary`,
+`history_s_appends_one_joined_entry_through_the_policy`,
+`history_w_and_a_write_the_list_and_the_session`,
+`history_r_reads_and_n_skips_the_read_lines`,
+`fc_edits_the_newest_entry_and_records_one_entry_per_line`),
+`safe/fdshell/src/history/commands/tests.rs`
+(`clear_clears_the_list_and_resets_the_boundary`,
+`delete_removes_one_entry_and_clamps_the_boundary`),
+`safe/fdshell/src/intercept/fc_cmd/tests.rs::an_out_of_range_specification_clamps`.
