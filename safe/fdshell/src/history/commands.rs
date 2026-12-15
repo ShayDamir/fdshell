@@ -13,6 +13,8 @@
 //! * `-d` leaves the boundary **alone**, clamped to the new length (measured both ways:
 //!   deleting a startup entry keeps the session's set intact, deleting a session entry
 //!   shrinks it by one).
+//! * `-s` and `fc`'s pop leave it **alone** the same way, clamped (measured: an append after
+//!   `history -s foo` carries the session's entries and never re-appends a startup one).
 
 pub(crate) mod files;
 
@@ -59,23 +61,25 @@ pub(crate) fn delete(cell: &ForkCell<ShellState>, index: usize) -> bool {
 
 /// `history -s WORDS`: the command's own entry is dropped and the operands become **one**
 /// entry, through the record policy and the bound (measured: `HISTCONTROL=ignorespace`
-/// recorded nothing, and the boundary did not move).
+/// recorded nothing, and the boundary did not move). **No operands** leave the list alone:
+/// bash keeps its own `history -s` entry and appends nothing (measured).
 pub(crate) fn push(cell: &ForkCell<ShellState>, operands: &[ShortCStr]) {
+    if operands.is_empty() {
+        return;
+    }
     pop_last(cell);
     let text = sys::ScriptText::new(join(operands), sys::Position::new(1, 1), sys::Origin::Stdin);
     history::record(cell, &text);
 }
 
-/// The command's own entry leaves the list, and the boundary follows it down (measured:
-/// `fc`'s own line is never in the list it edits — bash's `bash_delete_last_history`).
+/// The command's own entry leaves the list and the boundary stays **where it was**, clamped
+/// to the new length — the same rule `delete` follows (measured: `-s` and `fc` leave it
+/// alone, so an append after them never re-appends a startup entry).
 pub(crate) fn pop_last(cell: &ForkCell<ShellState>) {
-    let Ok(mut state) = cell.borrow_mut() else {
-        return;
-    };
-    let before = state.history.len();
-    state.history.pop();
-    let after = state.history.len();
-    state.history_read = history::shift_boundary(state.history_read, before, after);
+    let len = history::snapshot(cell).len();
+    if len > 0 {
+        delete(cell, len - 1);
+    }
 }
 
 /// The operands as one entry, joined with a single space (measured).

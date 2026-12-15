@@ -8,6 +8,12 @@
 //! * `-w` writes the whole list and `-a` appends the entries from the boundary on, both
 //!   under the cap the exit write uses; a failed open or write is the command's answer
 //!   (measured: rc 1, no message from bash).
+//! * `-w` over an **empty** list still touches the file — bash truncates or creates it at
+//!   **0 bytes**, mode 0600 (measured) — while `-a` with nothing to append creates nothing
+//!   (measured), so only the append shape takes the early return.
+//! * `-a` **advances the boundary** to the end of the list, so a repeat carries only what
+//!   came after (measured: three `-a` calls to one file leave bash's file with no duplicated
+//!   line), and `-w` leaves it where it was.
 //! * `-r` reads the whole file in as new entries and `-n` reads only the lines the file
 //!   holds beyond the ones the startup read already brought — bash skips the file's first
 //!   `history_read` **lines** (measured), so an entry holding a newline diverges from it
@@ -30,7 +36,9 @@ use crate::state::ShellState;
 
 /// `history -w` / `-a`: the whole list, or the entries from the boundary on, under the
 /// file cap. bash is silent about the exit write (README); an explicit flag answers a
-/// failed write with rc 1 (measured), which is what this report carries.
+/// failed write with rc 1 (measured), which is what this report carries. An empty list still
+/// touches the file under `-w` (bash truncates it to 0 bytes) and leaves it alone under
+/// `-a` (bash creates nothing).
 pub(crate) fn write_to(
     cell: &ForkCell<ShellState>,
     path: &ShortCStr,
@@ -41,14 +49,25 @@ pub(crate) fn write_to(
             return Ok(());
         };
         let lines = file::to_write(append, &state.history, state.history_read);
-        if lines.is_empty() {
+        if lines.is_empty() && append {
             return Ok(());
         }
         file::payload(&persist::cap_of(&state), lines)
     };
     file::write(&path.export(), append, &payload)
         .change_context(HistoryError::Write { path: path.clone() })?;
+    if append {
+        advance(cell);
+    }
     Ok(())
+}
+
+/// The append handed the boundary's entries over, so the boundary moves to the end of the
+/// list: a repeat of `-a` then carries only what came after (measured).
+fn advance(cell: &ForkCell<ShellState>) {
+    if let Ok(mut state) = cell.borrow_mut() {
+        state.history_read = state.history.len();
+    }
 }
 
 /// `history -r` / `-n`: the file's lines in as new entries, `-n` skipping the lines the
