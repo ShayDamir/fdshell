@@ -41,7 +41,9 @@ pub(crate) fn run(
     }
     let scope = match crate::redirect::Scope::open(redirects, cell) {
         Ok(scope) => scope,
-        Err(report) if !failing::classifies(&report) => return Err(report),
+        // No classification guard: `Scope::open` reports only the redirect layer
+        // (its four `change_context(CmdError::Redirect)` sites), so there is no
+        // other shape to propagate — an arm for it would be dead.
         Err(report) => {
             failing::fail(&report, cell)?;
             return Ok(None);
