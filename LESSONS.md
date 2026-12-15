@@ -15335,3 +15335,32 @@ Pins: `safe/fdshell/tests/read.rs` (`a_name_word_expands_to_the_name_it_names`,
 (`the_alias_name_folds_like_any_other_word`) and
 `safe/fdshell/src/intercept/read/tests.rs::run_read_strip_prefix_dollar` (the
 literal-`$` spelling is the tokenizer's `\$name`, so the strip rule keeps its pin).
+
+## Starship sanitises untrusted prompt text from 1.28.0, so a pty row that pins a decorator's render selects it by version (task #788)
+
+`safe/fdshell/tests/starship_pty.rs` feeds a marker through one `env_var` module and pins
+what the real decorator draws. Starship **1.28.0** (GHSA-xx2g-fvcw-25r5, `34258e4` "remove
+terminal control characters from untrusted prompt text") sanitises that text: a **whole
+SGR** passes through, a whole OSC 8 link with an empty or http(s) URI passes through, and
+every other control byte arrives in **caret notation** (`ESC` → `^[`). Measured byte-level on
+this host, `AAA<ESC>[KY` is drawn verbatim on 1.25.1 and as `AAA^[[KY` on 1.28.0, and the
+prompt's display width moves with it, 10 → 14 (2026-12-15).
+
+Two consequences for a row that pins a render. **The render is a version fact**, so the row
+selects the measured one from the decorator's own `--version` (`measured_render`) instead of
+pinning one box's bytes — the install gate's probe read rather than thrown away, which is
+what "a version bump can move one row" looks like when it happens. **An end-to-end fact about
+a non-SGR CSI exists only below 1.28.0**: there the sanitiser leaves no CSI on the wire, so
+the geometry row pins the sanitised render's width and the fact is carried in process by
+`safe/fdshell/src/repl/prompt/width/tests.rs::a_non_sgr_csi_is_zero` and
+`safe/fdshell/tests/repl.rs::the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record`.
+No other channel rescues it: a config `format` string cannot carry the byte — TOML decodes
+`\u001b` to a raw `ESC` and starship's format parser answers `expected escaped_char`, a
+literal `ESC` in a TOML basic string is invalid TOML — and a `custom` module is untrusted
+text anyway.
+
+Pins: `safe/fdshell/tests/starship_pty.rs` (`measured_render` and its two rows), beside
+`safe/fdshell/src/repl/prompt/width/tests.rs::a_non_sgr_csi_is_zero` and
+`safe/fdshell/tests/repl.rs::the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record`;
+LESSONS: "A real decorator answers through host channels, so a pty row states every one it
+depends on".
