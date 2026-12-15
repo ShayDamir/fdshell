@@ -20,7 +20,7 @@ use sys::ShortCStr;
 
 /// The command's parsed form: the editor and the listing flags it asks for, and the two
 /// operand specifications.
-#[derive(Debug, PartialEq)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) struct Fc {
     /// `-e NAME`: the editor to run, ahead of `FCEDIT`/`EDITOR`/`vi`.
     pub editor: Option<ShortCStr>,

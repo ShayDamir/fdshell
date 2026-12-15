@@ -30,11 +30,11 @@ pub(crate) fn listing(
         None => 0,
         Some(count) => list.len().saturating_sub(count),
     };
-    let mut out = Vec::new();
-    for (n, entry) in list.iter().enumerate().skip(start) {
-        out.push(line(n + 1, entry)?);
-    }
-    Ok(out)
+    list.iter()
+        .enumerate()
+        .skip(start)
+        .map(|(n, entry)| line(n + 1, entry))
+        .collect()
 }
 
 /// One entry's line: `%5d`, the gap, the entry's bytes, a newline.

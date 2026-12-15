@@ -22,7 +22,7 @@ use super::words;
 use super::words::Words;
 
 /// What the words ask for.
-#[derive(Debug, PartialEq)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum Action {
     /// `history [n]`: the whole list, or its last `n` entries.
     List(Option<usize>),
@@ -37,7 +37,8 @@ pub(crate) enum Action {
 }
 
 /// Which of the four file flags ran.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 pub(crate) enum Kind {
     /// `-w`: write the whole list.
     Write,
