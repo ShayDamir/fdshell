@@ -14,6 +14,7 @@ mod param_op;
 mod paren;
 pub(crate) mod pattern;
 mod percent;
+mod pipeline;
 mod positional;
 mod proc_subst;
 pub(crate) mod resolve;
@@ -23,8 +24,8 @@ pub(crate) mod surface;
 mod tilde;
 mod words;
 
-pub use words::substitute_args;
 pub(crate) use words::substitute_text_word;
+pub use words::{substitute_args, substitute_args_percent};
 
 pub(crate) use fields::word_fields;
 pub(crate) use join::Join;
