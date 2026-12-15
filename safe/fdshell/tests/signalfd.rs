@@ -46,6 +46,24 @@ fn signalfd_catches_delivered_signal() {
     );
 }
 
+/// Task #632 (measured 2026-12-15: rc 0 — the raw word answers
+/// `'$v' is not a signal`): the signal name expands before the grammar reads it,
+/// and the `%` arm stays off, so `%s` is still the fd variable the command binds.
+#[test]
+fn the_signal_name_expands_before_the_grammar_reads_it() {
+    let output = Command::new(BIN)
+        .args(["-c", "v=USR1; signalfd %s $v; echo rc=$?; unset %s"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let err = str::from_utf8(&output.stderr).unwrap();
+    assert_eq!(
+        str::from_utf8(&output.stdout).unwrap(),
+        "rc=0\n",
+        "the signalfd is created: stderr={err}"
+    );
+}
+
 /// `signalfd` with no signals is a clean error (exit 1).
 #[test]
 fn signalfd_no_signals_errors() {

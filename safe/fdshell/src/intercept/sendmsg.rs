@@ -9,6 +9,8 @@ use error_stack::{Report, ResultExt};
 use crate::error::cmd::CmdError;
 use crate::error::cmd::sendmsg::SendmsgError;
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
+use alloc::vec::Vec;
 use sys::fork_cell::ForkCell;
 use sys::{ImportedFd, LocalFd, ShortCStr, SyscallError};
 
@@ -20,7 +22,7 @@ pub(crate) fn run_sendmsg(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<SendmsgError>> {
+) -> Result<Vec<ShortCStr>, Report<SendmsgError>> {
     // The shared validator answers with `CmdError`; `sendmsg`'s type carries the
     // same two messages, so the conversion is per-variant (STYLE §4.5). A variant
     // the shared validator does not produce today is an invariant violation here,
@@ -36,7 +38,15 @@ pub(crate) fn run_sendmsg(
             _ => report.change_context(SendmsgError::Never),
         },
     )?;
-    let parsed = parse::parse(&cmdline.args)?;
+    // The words expand before the grammar reads them (task #632 R1); the `%`
+    // arm is off — `%sock` and the `%var` slots are fd-variable words (R2).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell).map_err(|report| {
+        match *report.current_context() {
+            CmdError::Never => report.change_context(SendmsgError::Never),
+            _ => report.change_context(SendmsgError::SendmsgResolve),
+        }
+    })?;
+    let parsed = parse::parse(&fields)?;
 
     let sock = resolve_socket(&parsed.sock, cell)?;
     if parsed.passcred {
@@ -51,7 +61,7 @@ pub(crate) fn run_sendmsg(
 
     let mut state = cell.borrow_mut().change_context(SendmsgError::Never)?;
     state.set_last_exit(0);
-    Ok(true)
+    Ok(fields)
 }
 
 /// `%var` → dup of the var's fd (the var keeps its own); a raw number → dup

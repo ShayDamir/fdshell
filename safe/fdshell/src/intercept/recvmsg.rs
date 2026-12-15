@@ -6,11 +6,13 @@
 //! mutation — an intercept, like `read`.
 
 use alloc::vec;
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::state::{FdVar, ShellState};
+use crate::substitute::PercentArm;
 use sys::fork_cell::ForkCell;
 use sys::{ImportedStr, ScriptText, ShortCStr, Trace};
 
@@ -26,9 +28,12 @@ pub(crate) fn run_recvmsg(
     cmdline: &CommandLine,
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept(line, "recvmsg", cmdline)?;
-    let parsed = parse::parse(&cmdline.args)?;
+    // The words expand before the grammar reads them (task #632 R1); the `%`
+    // arm is off — `%sock` and the `%fdvar` slots are fd-variable words (R2).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    let parsed = parse::parse(&fields)?;
 
     let sock = io::resolve_socket(&parsed.sock, cell)?;
     if parsed.cred.is_some() {
@@ -50,7 +55,7 @@ pub(crate) fn run_recvmsg(
             ImportedStr::new(ShortCStr::new(), Trace::at(text.start, origin)),
         );
         state.set_last_exit(1);
-        return Ok(true);
+        return Ok(fields);
     }
 
     if msg.fds.len() != parsed.fd_slots.len() {
@@ -84,7 +89,7 @@ pub(crate) fn run_recvmsg(
         );
     }
     state.set_last_exit(0);
-    Ok(true)
+    Ok(fields)
 }
 
 #[cfg(test)]

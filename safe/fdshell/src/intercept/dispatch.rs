@@ -48,7 +48,7 @@ pub(crate) fn dispatch(
         b"exit" | b"quit" => super::exit::run_exit(line, cmdline, cell).map(handled_words),
         b"become" => super::become_cmd::run_become(line, cmdline, cell).map(handled),
         b"exec" => super::become_cmd::run_exec(line, cmdline, cell).map(handled),
-        b"export_fd" => super::export_fd::run_export_fd(line, cmdline, cell).map(handled),
+        b"export_fd" => super::export_fd::run_export_fd(line, cmdline, cell).map(handled_words),
         b"waitpid" => super::waitpid::run_waitpid(line, cmdline, cell).map(handled_words),
         b"wait" => super::wait_cmd::run_wait(line, cmdline, cell).map(handled_fields),
         b"jobs" => super::jobs_cmd::run_jobs(line, cmdline, cell).map(handled_words),
@@ -67,16 +67,16 @@ pub(crate) fn dispatch(
         b"shopt" => super::shopt::run_shopt(line, cmdline, text, cell).map(handled_words),
         b"read" => super::read::run_read(line, cmdline, text, cell).map(handled_words),
         b"ulimit" => super::ulimit_cmd::run_ulimit(line, cmdline, cell).map(handled_words),
-        b"signalfd" => super::signalfd_cmd::run_signalfd(line, cmdline, cell).map(handled),
+        b"signalfd" => super::signalfd_cmd::run_signalfd(line, cmdline, cell).map(handled_words),
         b"timeout" => super::timeout_cmd::run_timeout(line, cmdline, cell)
             .map(handled_words)
             .change_context(CmdError::Parse),
         b"trap" => super::trap_cmd::run_trap(line, cmdline, text, cell).map(handled_fields),
-        b"send_fd" => super::send_fd::run_send_fd(line, cmdline, cell).map(handled),
+        b"send_fd" => super::send_fd::run_send_fd(line, cmdline, cell).map(handled_words),
         b"sendmsg" => super::sendmsg::run_sendmsg(line, cmdline, cell)
-            .map(handled)
+            .map(handled_words)
             .change_context(CmdError::Parse),
-        b"recvmsg" => super::recvmsg::run_recvmsg(line, cmdline, text, cell).map(handled),
+        b"recvmsg" => super::recvmsg::run_recvmsg(line, cmdline, text, cell).map(handled_words),
         b"getopts" => super::getopts::run_getopts(line, cmdline, cell).map(handled),
         _ => Ok(None),
     }

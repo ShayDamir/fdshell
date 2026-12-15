@@ -1,3 +1,5 @@
+use crate::substitute::PercentArm;
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
@@ -12,9 +14,12 @@ pub(crate) fn run_send_fd(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept(line, "send_fd", cmdline)?;
-    let (tag, vname) = parse_args(&cmdline.args)?;
+    // The words expand before the grammar reads them (task #632 R1); the `%`
+    // arm is off — `%var` is an fd-variable word (R2).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    let (tag, vname) = parse_args(&fields)?;
     {
         let state = cell.borrow().change_context(CmdError::Never)?;
         let sock = state.shell_sock.as_ref().ok_or(CmdError::FdPass)?;
@@ -24,7 +29,7 @@ pub(crate) fn run_send_fd(
     }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_last_exit(0);
-    Ok(true)
+    Ok(fields)
 }
 
 /// `send_fd %var` or `send_fd <tag> %var`.

@@ -6,10 +6,13 @@
 //! signals are blocked here and delivered via the fd), so an intercept is the
 //! right home — a forked child would block the signals in itself and exit.
 
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
+use sys::ShortCStr;
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
 use sys::fork_cell::ForkCell;
 
 mod parse;
@@ -19,9 +22,12 @@ pub(crate) fn run_signalfd(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept(line, "signalfd", cmdline)?;
-    let parsed = parse::parse(&cmdline.args)?;
+    // The words expand before the grammar reads them (task #632 R1); the `%`
+    // arm is off — `%var` is an fd-variable word (R2).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    let parsed = parse::parse(&fields)?;
     let name = parsed
         .var
         .strip_prefix(b"%")
@@ -37,7 +43,7 @@ pub(crate) fn run_signalfd(
         },
     );
     state.set_last_exit(0);
-    Ok(true)
+    Ok(fields)
 }
 
 #[cfg(test)]

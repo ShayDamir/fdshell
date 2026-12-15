@@ -26,6 +26,8 @@ pub(crate) enum SendmsgError {
     SendmsgSyscall,
     /// fd variable not set
     FdNotSet,
+    /// resolution error
+    SendmsgResolve,
     /// {command}: `builtin`/`command` prefix is not supported
     BuiltinKeywordNotSupported { command: &'static str },
     /// {command}: captures are not supported

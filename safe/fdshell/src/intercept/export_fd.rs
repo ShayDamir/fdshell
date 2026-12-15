@@ -1,7 +1,10 @@
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
+use sys::ShortCStr;
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
 use sys::fork_cell::ForkCell;
 use sys::siginfo::WaitStatus;
 
@@ -9,11 +12,14 @@ pub(crate) fn run_export_fd(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept_no_builtin(line, "export_fd", cmdline)?;
+    // The words expand before the grammar reads them (task #632 R1); the `%`
+    // arm is off — `%var` is an fd-variable word (R2).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
 
     let state = cell.borrow().change_context(CmdError::Never)?;
-    let status = match crate::child::fdpass::export_fd(&cmdline.args, &state) {
+    let status = match crate::child::fdpass::export_fd(&fields, &state) {
         Ok(_) => WaitStatus::Exited(0),
         Err(report) => WaitStatus::Exited(match report.current_context() {
             crate::error::fdpass::FdPassError::SendFailed
@@ -27,5 +33,5 @@ pub(crate) fn run_export_fd(
 
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_last_exit(status.exit_code());
-    Ok(true)
+    Ok(fields)
 }
