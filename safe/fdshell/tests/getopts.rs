@@ -107,6 +107,22 @@ fn run_file(path: &str) -> (String, String, i32) {
 
 /// The seed is a real variable: `$OPTIND` answers it and `set` lists it (bash
 /// measures `OPTIND=1`).
+/// Task #632 (bash 5.3.20 measured 2026-12-15: `rc=0 nm=[a]`, and an optstring
+/// that splits names the word `b:`): the operands expand before the scan reads
+/// them, so `getopts $opts nm` scans the optstring `opts` names.
+#[test]
+fn the_optstring_word_expands_before_the_scan_reads_it() {
+    let (out, err, code) =
+        run(r#"set -- -a; opts="a"; nm=x; getopts $opts nm; echo "rc=$? nm=[$nm]""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "rc=0 nm=[a]\n");
+    let (out, err, code) =
+        run(r#"set -- -a; o="a b:"; nm=x; getopts $o nm; echo "rc=$? nm=[$nm]""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "rc=1 nm=[x]\n", "the split word is a name: {out:?}");
+    assert!(err.contains("b:"), "the rejected name is reported: {err}");
+}
+
 #[test]
 fn the_startup_optind_is_visible_in_shell() {
     let (out, err, code) = run(r#"builtin echo "[$OPTIND]""#);

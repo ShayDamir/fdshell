@@ -7,10 +7,12 @@
 //! the `vars` and `diagnostic` submodules; the driver here validates, resolves the
 //! words, runs the scan and hands the result to them (bash 5.3.9, measured).
 
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
 use sys::ShortCStr;
 use sys::UintParse;
 use sys::fork_cell::ForkCell;
@@ -40,19 +42,23 @@ pub(crate) fn run_getopts(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept_no_builtin(line, "getopts", cmdline)?;
+    // The operands expand before the scan reads them (task #632 R1): the optstring
+    // and the name are ordinary words, so `getopts $opts nm` scans what `opts`
+    // names. The `%` arm is off — neither operand is an fd variable (R2).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let (Some(optstring), Some(name)) = (cmdline.args.first(), cmdline.args.get(1)) else {
+    let (Some(optstring), Some(name)) = (fields.first(), fields.get(1)) else {
         // A missing operand is a fact about the line the user typed, so it is a
         // **status**, not a `Report`: bash prints its usage line and keeps running
         // (measured with `let`; a `bail!` here would abort the script), and no scan
         // runs — nothing is written (plan §3.1).
         diagnostic::print(&diagnostic::usage());
         state.set_last_exit(vars::USAGE_STATUS);
-        return Ok(true);
+        return Ok(fields);
     };
-    let operands = cmdline.args.get(2..).ok_or(Report::new(CmdError::Never))?;
+    let operands = fields.get(2..).ok_or(Report::new(CmdError::Never))?;
     let words = words::Words::resolve(operands, &state.positional);
     let parsed = optstring::Optstring::parse(optstring);
     let index = words.normalize(state.optind);
@@ -66,7 +72,7 @@ pub(crate) fn run_getopts(
         },
     };
     commit(&mut state, &result, name, &parsed)?;
-    Ok(true)
+    Ok(fields)
 }
 
 /// Commit one call in bash's measured order (plan §3.1): the counters and the

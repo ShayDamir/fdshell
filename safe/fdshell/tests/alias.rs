@@ -26,6 +26,16 @@ fn alias_expands_command_word() {
     assert_eq!(out, "aliased\n");
 }
 
+/// Task #632 (bash 5.3.20 measured 2026-12-15: `alias v='echohi'`): the
+/// definition word expands before the grammar reads it, so the value is what the
+/// words name; the value is stored as text, never re-expanded.
+#[test]
+fn the_definition_word_expands_before_the_grammar_reads_it() {
+    let (out, err, code) = run(r#"f=echo; g=hi; alias v=$f$g; alias v"#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "alias v='echohi'\n");
+}
+
 #[test]
 fn alias_replaces_with_command_and_keeps_args() {
     let (out, err, code) = run(r#"alias x=echo; x hello world"#);

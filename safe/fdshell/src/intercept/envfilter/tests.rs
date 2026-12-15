@@ -43,7 +43,7 @@ fn help_returns_ok() {
     let cell = make_cell();
     let result = run_envfilter(&line, &cmdline, &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 }
 
 #[test]
@@ -53,7 +53,7 @@ fn short_help_returns_ok() {
     let cell = make_cell();
     let result = run_envfilter(&line, &cmdline, &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 }
 
 #[test]

@@ -5,6 +5,7 @@ mod args;
 use crate::error::cmd::CmdError;
 use crate::intercept::quoting;
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
 use sys::ScriptText;
@@ -17,20 +18,24 @@ pub(crate) fn run_alias(
     cmdline: &crate::parse::CommandLine,
     _text: &ScriptText,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept(line, "alias", cmdline)?;
+    // The definition words expand before the grammar reads them (task #632 R1):
+    // `alias v=$f$g` defines `echohi`, as bash does. The `%` arm is off — an
+    // alias name is never an fd variable (R2).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    if cmdline.args.is_empty() {
+    if fields.is_empty() {
         state.list_aliases();
     } else {
         let mut out = Vec::new();
-        for arg in cmdline.args.iter() {
+        for arg in fields.iter() {
             args::apply_alias_arg(&mut state, arg, &mut out)?;
         }
         sys::OUT.write_all(&out).ok();
     }
     state.set_last_exit(0);
-    Ok(true)
+    Ok(fields)
 }
 
 /// `unalias name…` — remove aliases.
@@ -39,16 +44,18 @@ pub(crate) fn run_unalias(
     cmdline: &crate::parse::CommandLine,
     _text: &ScriptText,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept(line, "unalias", cmdline)?;
+    // The names expand before the lookup reads them (task #632 R1).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    for name in cmdline.args.iter() {
+    for name in fields.iter() {
         if state.aliases.remove(name).is_none() {
             bail!(CmdError::AliasNotFound { name: name.clone() });
         }
     }
     state.set_last_exit(0);
-    Ok(true)
+    Ok(fields)
 }
 
 impl ShellState {

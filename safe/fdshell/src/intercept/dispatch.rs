@@ -41,8 +41,8 @@ pub(crate) fn dispatch(
 ) -> Result<Option<super::Handled>, Report<CmdError>> {
     // Add new commands here AND to `INTERCEPTED_COMMANDS` (commands.rs).
     match cmd {
-        b"alias" => super::alias_cmd::run_alias(line, cmdline, text, cell).map(handled),
-        b"unalias" => super::alias_cmd::run_unalias(line, cmdline, text, cell).map(handled),
+        b"alias" => super::alias_cmd::run_alias(line, cmdline, text, cell).map(handled_words),
+        b"unalias" => super::alias_cmd::run_unalias(line, cmdline, text, cell).map(handled_words),
         b"cd" => super::cd::run_cd(line, cmdline, text, cell).map(handled_fields),
         b":" => super::colon::run_colon(line, cmdline, cell).map(handled_fields),
         b"exit" | b"quit" => super::exit::run_exit(line, cmdline, cell).map(handled_words),
@@ -58,7 +58,7 @@ pub(crate) fn dispatch(
         b"export" => super::exports::run_export(line, cmdline, text, cell).map(handled),
         b"eval" => super::eval_cmd::run_eval(line, cmdline, text, cell).map(Some),
         b"source" | b"." => super::source::run_source(line, cmdline, text, cell).map(Some),
-        b"envfilter" => super::envfilter::run_envfilter(line, cmdline, cell).map(handled),
+        b"envfilter" => super::envfilter::run_envfilter(line, cmdline, cell).map(handled_words),
         b"shift" => super::shift::run_shift(line, cmdline, cell).map(handled_words),
         b"hash" => super::hash_cmd::run_hash(line, cmdline, cell).map(handled_fields),
         b"let" => super::let_cmd::run_let(line, cmdline, cell).map(handled_fields),
@@ -77,7 +77,7 @@ pub(crate) fn dispatch(
             .map(handled_words)
             .change_context(CmdError::Parse),
         b"recvmsg" => super::recvmsg::run_recvmsg(line, cmdline, text, cell).map(handled_words),
-        b"getopts" => super::getopts::run_getopts(line, cmdline, cell).map(handled),
+        b"getopts" => super::getopts::run_getopts(line, cmdline, cell).map(handled_words),
         _ => Ok(None),
     }
 }

@@ -6,6 +6,9 @@ use error_stack::{Report, ResultExt};
 use crate::error::cmd::CmdError;
 use crate::intercept::validation::err_at;
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
+use alloc::vec::Vec;
+use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use super::envfilter_display::rules_text;
@@ -18,10 +21,13 @@ pub(crate) fn run_envfilter(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept(line, "envfilter", cmdline)?;
+    // The patterns expand before the grammar reads them (task #632 R1); the `%`
+    // arm is off — no envfilter operand is an fd variable (R2).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
 
-    if cmdline.args.is_empty() {
+    if fields.is_empty() {
         return Err(
             err_at(line, 0, CmdError::EnvfilterNoArgs).attach_opaque(Suggestion(
                 "valid flags: --allow, --deny, --list, --clear, --help",
@@ -29,12 +35,12 @@ pub(crate) fn run_envfilter(
         );
     }
 
-    let parsed = parse::parse_args(&cmdline.args, line)?;
+    let parsed = parse::parse_args(&fields, line)?;
 
     if parsed.do_clear {
         let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
         state.env_filter.clear();
-        return Ok(true);
+        return Ok(fields);
     }
 
     if !parsed.allow_patterns.is_empty() || !parsed.deny_patterns.is_empty() {
@@ -52,7 +58,7 @@ pub(crate) fn run_envfilter(
             .change_context(CmdError::ListingWriteFailed("envfilter"))?;
     }
 
-    Ok(true)
+    Ok(fields)
 }
 
 #[cfg(test)]

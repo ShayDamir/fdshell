@@ -663,6 +663,23 @@ fn a_denied_name_is_the_only_one_that_goes() {
     );
 }
 
+/// Task #632 (measured 2026-12-15: the `STARSHIP_*` rule is the one the variable
+/// names): the pattern word expands before the grammar reads it, so
+/// `envfilter --allow $pat` installs the pattern `pat` holds.
+#[test]
+fn the_pattern_word_expands_before_the_grammar_reads_it() {
+    let dir = scratch("envvars-pattern");
+    let rows = [("TERM", "xterm"), ("HOME", "/home")];
+    let (out, err, code) = run(&dir, &rows, "pat='TERM'; envfilter --allow $pat; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "TERM").as_deref(),
+        Some("TERM=xterm"),
+        "the named rule ships"
+    );
+    assert_eq!(child_row(&out, "HOME"), None, "every other name goes");
+}
+
 /// An allowlist of the decorator's namespace leaves every other name out — including
 /// the two the shell maintains — because the filter decides per name
 /// (`safe/fdshell/src/envfilter.rs`).

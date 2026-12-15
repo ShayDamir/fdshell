@@ -53,9 +53,8 @@ fn seeded(positional: &[&[u8]]) -> ForkCell<ShellState> {
 
 fn run(cell: &ForkCell<ShellState>, args: &[&[u8]]) -> (i32, u64, usize) {
     let cmdline = cmdline_with(args);
-    let handled = run_getopts(b"getopts ab:c o", &cmdline, cell).unwrap();
     assert!(
-        handled,
+        run_getopts(b"getopts ab:c o", &cmdline, cell).is_ok(),
         "getopts is claimed (the launch path never sees it)"
     );
     let state = cell.borrow().unwrap();
@@ -91,7 +90,7 @@ fn run_getopts_is_handled_and_the_empty_scan_ends_at_the_seed() {
     // `colon` tests' shape): the handler must report bash's end status 1.
     cell.borrow_mut().unwrap().set_last_exit(0);
     let cmdline = make_cmdline();
-    assert!(run_getopts(b"getopts a o", &cmdline, &cell).unwrap());
+    assert!(run_getopts(b"getopts a o", &cmdline, &cell).is_ok());
     let state = cell.borrow().unwrap();
     assert_eq!(
         state.last_status.exit_code(),
@@ -358,7 +357,7 @@ fn called(
 ) -> (Option<Vec<u8>>, Option<Vec<u8>>, u64, usize, i32) {
     let cmdline = cmdline_with(args);
     assert!(
-        run_getopts(b"getopts o", &cmdline, cell).unwrap(),
+        run_getopts(b"getopts o", &cmdline, cell).is_ok(),
         "getopts is claimed (the launch path never sees it)"
     );
     let state = cell.borrow().unwrap();
@@ -569,7 +568,7 @@ fn a_missing_optstring_operand_answers_the_usage_line_too() {
     let cell = seeded(&[b"-a"]);
     cell.borrow_mut().unwrap().set_last_exit(0);
     let cmdline = cmdline_with(&[]);
-    assert!(run_getopts(b"getopts", &cmdline, &cell).unwrap());
+    assert!(run_getopts(b"getopts", &cmdline, &cell).is_ok());
     let state = cell.borrow().unwrap();
     assert_eq!(state.last_status.exit_code(), 2, "bash's measured 2");
     assert_eq!(state.optind, DEFAULT_OPTIND, "no scan ran");
