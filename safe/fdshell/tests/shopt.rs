@@ -171,6 +171,29 @@ fn shopt_query_exit_codes() {
     assert_eq!(code, 1);
 }
 
+/// Task #632 (bash 5.3.20 measured 2026-12-15: `rc=1`, then `rc=0`): the option
+/// word is expanded before the grammar runs, so `shopt -q $opt` queries the
+/// option the variable names and `-s $opt` sets it.
+#[test]
+fn the_option_word_is_expanded_before_the_grammar_runs() {
+    let (out, err, code) =
+        run("opt=nullglob; shopt -q $opt; echo rc=$?; shopt -s $opt; shopt -q $opt; echo rc=$?");
+    assert_eq!(out, "rc=1\nrc=0\n", "stderr={err:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
+}
+
+/// Task #632 R2 (the `%` arm is **off** for this family): `--dirfd %name` keeps
+/// its `%` for the fd-table lookup, so the pin resolves; an unbound name and a
+/// value with no `%` stay the pin's own two answers.
+#[test]
+fn the_dirfd_pin_keeps_its_percent() {
+    let (_out, err, code) = run("shopt -s strict --dirfd %CWD; shopt -q strict");
+    assert_eq!(code, 0, "the pin resolved: stderr={err:?}");
+    let (_out, err, code) = run("shopt -s strict --dirfd %nope");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(err.contains("fd variable not set"), "stderr={err:?}");
+}
+
 #[test]
 fn promptvars_on_by_default() {
     // bash's default too (measured `shopt promptvars` → `promptvars on`). The
