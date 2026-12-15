@@ -655,21 +655,19 @@ fn an_unquoted_operand_is_globbed_to_its_match() {
     );
 }
 
-/// Task #623 (bash 5.3.9 measured 2026-11-20: prompt `A`, and `B` is the variable
-/// name, so its `got=` is empty): the operand slot takes the **first** field of
-/// the split — the pin. Which fields become variable names is the word-expansion
-/// policy task's question, so fdshell's target list still comes from the raw
-/// words and its `got=` carries the line; the README records the pair.
+/// Task #632 (bash 5.3.20 measured 2026-12-15: prompt `A`, `B` is the name and
+/// takes the line): the operand slot takes the **first** field and the rest of the
+/// split become names. The whole word list goes through the pipeline before the
+/// handler parses its grammar, so the target list is the field list too.
 #[test]
 fn the_operand_slot_takes_the_first_field() {
     let dir = scratch("read");
-    let script = r#"v="A B"; read -p $v x; echo got=$x"#;
+    let script = r#"v="A B"; read -p $v x; echo "got=[$x] b=[$B]""#;
     let stream = run_on_a_tty(&dir, script, "data\n");
     assert!(
-        stream.contains("Agot="),
-        "the prompt is the first field, with no newline of its own: {stream}"
+        stream.contains("Agot=[] b=[data]"),
+        "the first field is the prompt, the rest are names: {stream}"
     );
-    assert!(stream.contains("got=data"), "fdshell's target: {stream}");
 }
 
 /// Task #623 (bash 5.3.9 measured 2026-11-20: `P\a$ `, the word text as the
@@ -712,13 +710,14 @@ fn the_operand_expands_even_when_nothing_is_drawn() {
     );
 }
 
-/// Task #623 (bash 5.3.9 measured 2026-11-20: `P[V]du=x`): the last expanded
-/// field after the read is the variable word, not the operand's expansion —
-/// expanding this one word does not hand the pipeline's field list to the frame
-/// (LESSONS: "`$_` is the last expanded field: expanding intercepts hand their
-/// list to one frame (task #376)" is that task's owner).
+/// Task #632 (bash 5.3.20 measured 2026-12-15: `P[V]du=x`): the read's words now
+/// go through the pipeline as a whole, so the handler hands its field list to the
+/// frame and `$_` is the last **expanded** field (LESSONS: "`$_` is the last
+/// expanded field: expanding intercepts hand their list to one frame
+/// (task #376)"). The answer is the same word `x` — the rule is the one that
+/// landed.
 #[test]
-fn the_last_expanded_field_after_the_read_stays_the_raw_word() {
+fn the_read_hands_its_field_list_to_the_frame() {
     let dir = scratch("read");
     let script = r#"v=V; read -p "P[$v]" x; echo du=$_"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
@@ -726,6 +725,81 @@ fn the_last_expanded_field_after_the_read_stays_the_raw_word() {
         stream.contains("P[V]du=x"),
         "bash measures the same: {stream}"
     );
+}
+
+/// Task #632 (bash 5.3.20 measured 2026-12-15, script and REPL: `N=data`): the
+/// name word is expanded like every other word, so `read "$v"` names `N` and not
+/// `$v`. The REPL row measures the same on a terminal-fed session.
+#[test]
+fn a_name_word_expands_to_the_name_it_names() {
+    let dir = scratch("read");
+    let script = r#"printf "data\n" > in; exec < in; v=N; read "$v"; echo "[$N]""#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "script={script} stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "[data]\n", "bash names `N`: script={script}");
+}
+
+/// Task #632 (bash 5.3.20 measured 2026-12-15: `read: 'P\a$': not a valid
+/// identifier`, rc 1): the escape-pair fold is not the operand's — **every** word
+/// folds, so the name rule judges the folded text.
+#[test]
+fn the_fold_of_a_name_word_reaches_the_name_rule() {
+    let dir = scratch("read");
+    let script = r#"printf "data\n" > in; exec < in; read "P\\a\$" x; echo rc=$?"#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the script keeps running: stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "rc=1\n", "the name rule rejects it: {out:?}");
+    assert!(
+        stderr(&out).contains("P\\a$"),
+        "the folded name is reported: {}",
+        stderr(&out)
+    );
+}
+
+/// Task #632 R2 (the `%` arm is **off** for `read`): `-u %name` keeps its `%` for
+/// the fd-variable lookup — the word list is not the `%fd` surface.
+#[test]
+fn an_fd_variable_source_keeps_its_percent() {
+    let dir = scratch("read");
+    let script = r#"printf "data\n" > in; \
+                  builtin openat2 --dirfd %CWD --flags O_RDONLY in %>%g; \
+                  read -u %g L; echo "got $L""#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "script={script} stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "got data\n", "script={script}");
+}
+
+/// Task #632 (bash 5.3.20 measured 2026-12-15: `read x` with the line in `x`): a
+/// word that expands to **no fields** is not a name — the list loses it, so the
+/// next word takes the name slot (LESSONS: "A parent-side intercept's words are a
+/// substitution surface", task #279 item 5).
+#[test]
+fn a_word_that_expands_to_no_fields_is_not_a_name() {
+    let dir = scratch("read");
+    let script = r#"printf "data\n" > in; exec < in; shopt -s nullglob; read $nope x; echo "[$x]""#;
+    let out = run(&dir, script);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "script={script} stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "[data]\n", "script={script}");
 }
 
 /// Task #623 (bash 5.3.9 measured 2026-11-20: `nope: unbound variable`, and the

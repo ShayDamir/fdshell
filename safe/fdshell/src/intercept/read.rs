@@ -13,12 +13,12 @@
 //! bash tests the fd it reads from (stdin, `-u <rawfd>`, or `-u %FDVAR`), not
 //! stdin, and the fd is resolved before the prompt is written.
 //!
-//! The `-p` operand is an ordinary word, not a prompt string: bash decodes prompt
-//! escapes only for its four prompt drawers, so the operand goes through the
-//! normal word pipeline and the **first** field is what gets drawn — and the
-//! pipeline runs whether or not the prompt is. Only this word; the others stay
-//! raw (the expansion-policy task owns them).
+//! Every word is an ordinary word (task #632 R1): the whole list goes through
+//! the argument pipeline and the flags, names and the `-p` operand are parsed on
+//! the **expanded fields**, as bash parses them after expansion. The pipeline
+//! runs whether or not the prompt is drawn, and `$_` is the last field.
 
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
@@ -37,27 +37,30 @@ use flags::source_is_tty;
 use io::read_line;
 use line::LineEnd;
 use putback::{put_back, take_pending};
-use words::prompt_operand;
+use words::{expand, prompt_operand};
 
+/// The command's expanded field list travels back to the frame, so `$_` is the
+/// last field `read` consumed (task #632 R4).
 pub(crate) fn run_read(
     line: &[u8],
     cmdline: &CommandLine,
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept(line, "read", cmdline)?;
+    // The expansion re-borrows the `ForkCell` (IFS, `%fd`, a `$( … )` forks), so
+    // it runs **before** any state borrow, never across one (LESSONS: "Never hold
+    // a ForkCell borrow across a recursive call that re-borrows").
+    let fields = expand(cmdline, cell)?;
 
-    let flags = parse_flags(&cmdline.args)?;
-    let targets = collect_targets(&cmdline.args)?;
+    let flags = parse_flags(&fields)?;
+    let targets = collect_targets(&fields)?;
     // The name rule (task #166): bash processes the names in order, prints one
     // line for the first rejected one, and stops assigning there.
     let rejected_at = first_rejected(&targets);
     let assignable = rejected_at.unwrap_or(targets.len());
 
-    let prompt_text = match flags.prompt_word {
-        Some(index) => prompt_operand(index, cmdline, cell)?,
-        None => ShortCStr::default(),
-    };
+    let prompt_text = prompt_operand(&fields, flags.prompt_word);
     let resolved_fd: Option<sys::LocalFd> = match &flags.source {
         SourceFd::FdVar(var) => {
             let state = cell.borrow().change_context(CmdError::Read)?;
@@ -96,24 +99,19 @@ pub(crate) fn run_read(
     // (bash), and so does EOF for a *named* target (pinned); bash does assign
     // its REPLY target at EOF, so the no-name path falls through.
     let leaves_untouched = matches!(end, LineEnd::Timeout) || !targets.is_empty();
-    if failed && nothing_read && leaves_untouched {
+    let exit = if failed && nothing_read && leaves_untouched {
         report_rejected(&targets, cell)?;
-        let mut state = cell.borrow_mut().change_context(CmdError::Read)?;
-        state.set_last_exit(1);
-        return Ok(true);
-    }
-
-    let origin = flags.source.origin();
-    assign_line(&targets, &data, text, &origin, cell, assignable)?;
-    report_rejected(&targets, cell)?;
-
-    let mut state = cell.borrow_mut().change_context(CmdError::Read)?;
-    state.set_last_exit(if failed || rejected_at.is_some() {
         1
     } else {
-        0
-    });
-    Ok(true)
+        let origin = flags.source.origin();
+        assign_line(&targets, &data, text, &origin, cell, assignable)?;
+        report_rejected(&targets, cell)?;
+        i32::from(failed || rejected_at.is_some())
+    };
+
+    let mut state = cell.borrow_mut().change_context(CmdError::Read)?;
+    state.set_last_exit(exit);
+    Ok(fields)
 }
 
 #[cfg(test)]

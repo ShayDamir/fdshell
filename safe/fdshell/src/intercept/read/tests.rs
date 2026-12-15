@@ -1314,7 +1314,7 @@ fn run_read_simple() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -1346,7 +1346,7 @@ fn run_read_eof_returns_status_1() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert!(matches!(state.last_status, WaitStatus::Exited(1)));
@@ -1405,7 +1405,7 @@ fn run_read_with_prompt() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -1431,7 +1431,7 @@ fn run_read_data_without_newline_sets_vars() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -1770,7 +1770,7 @@ fn run_read_with_n_max_bytes() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -1805,7 +1805,7 @@ fn run_read_with_u_fdvar() {
     let cmdline = make_read_cmdline(&[c"-u".into(), c"%MYFD".into(), c"var1".into()]);
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -1862,7 +1862,7 @@ fn run_read_multiple_targets() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -1903,7 +1903,7 @@ fn run_read_fewer_fields_than_targets() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -1944,7 +1944,7 @@ fn run_read_more_fields_than_targets() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -1971,7 +1971,7 @@ fn run_read_status_0_on_success() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert!(matches!(state.last_status, WaitStatus::Exited(0)));
@@ -1992,7 +1992,7 @@ fn run_read_strip_prefix_dollar() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2017,7 +2017,7 @@ fn run_read_empty_data_eof() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert!(matches!(state.last_status, WaitStatus::Exited(1)));
@@ -2043,7 +2043,7 @@ fn run_read_newline_stops_reading() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2069,7 +2069,7 @@ fn run_read_default_backslash_processing() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2097,7 +2097,7 @@ fn run_read_r_keeps_backslash_literal() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2124,7 +2124,7 @@ fn run_read_empty_delim_reads_to_eof() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2153,7 +2153,7 @@ fn run_read_colon_delimiter() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2179,7 +2179,7 @@ fn run_read_timeout_zero_no_data_status_1_unset() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert!(matches!(state.last_status, WaitStatus::Exited(1)));
@@ -2206,7 +2206,7 @@ fn run_read_timeout_zero_data_ready_status_0() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2234,7 +2234,7 @@ fn run_read_n_zero_empty_vars_status_0() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2593,7 +2593,7 @@ fn run_read_no_targets_assigns_the_raw_line_to_reply() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     // The whole stored row — value *and* trace — pinned to the trace a named
     // target gets from the same source.
@@ -2624,7 +2624,7 @@ fn run_read_no_targets_at_eof_assigns_empty_reply() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     // The counterpart of `run_read_empty_data_eof` (named: absent): bash
     // *assigns* its REPLY target at EOF — present, empty, status 1. The pair
@@ -2653,7 +2653,7 @@ fn run_read_no_targets_timeout_leaves_reply_untouched() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     // bash 5.3.9 measured (the task's table): a timeout assigns nothing, for
     // either kind — the row that keeps the EOF rule from collapsing into it.
@@ -2682,7 +2682,7 @@ fn run_read_no_targets_newline_only_assigns_empty_reply() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2710,7 +2710,7 @@ fn run_read_no_targets_n_cap_stops_at_two_bytes() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2738,7 +2738,7 @@ fn run_read_no_targets_colon_delimiter() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2766,7 +2766,7 @@ fn run_read_no_targets_r_keeps_backslash_literal() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2794,7 +2794,7 @@ fn run_read_no_targets_n_zero_empty_reply_status_0() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2830,7 +2830,7 @@ fn run_read_no_targets_with_u_fdvar() {
     let cmdline = make_read_cmdline(&args);
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();
     assert_eq!(
@@ -2858,7 +2858,7 @@ fn run_read_explicit_name_reply_is_trimmed() {
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
     assert!(result.is_ok());
-    assert!(result.unwrap());
+    assert!(result.is_ok());
 
     // bash 5.3.9 measured: an explicit `REPLY` is an ordinary target — the
     // named rule trims it to `a  b`, raw edges and all.
@@ -2888,8 +2888,8 @@ fn run_read_no_targets_with_prompt_on_a_pipe_stays_silent() {
 
     let expected = c"answer".into();
     let captured = run_in_a_child_with_a_pipe_on_stderr(|| {
-        run_read(&line, &cmdline, &text(&line), &cell).is_ok_and(|ok| {
-            ok && cell.borrow().is_ok_and(|state| {
+        run_read(&line, &cmdline, &text(&line), &cell).is_ok_and(|_| {
+            cell.borrow().is_ok_and(|state| {
                 state
                     .strings
                     .get::<ShortCStr>(&c"REPLY".into())
