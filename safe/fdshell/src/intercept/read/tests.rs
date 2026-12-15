@@ -1986,12 +1986,21 @@ fn run_read_strip_prefix_dollar() {
 
     let exported = read_end.export().unwrap();
     let fd = exported.as_raw();
-    let line = make_read_u_line(&[c"$MYVAR".into()], fd);
-    let cmdline = make_read_u_cmdline(&[c"$MYVAR".into()], fd);
+    // Task #632 R1: the words expand, so the literal-`$` target is the spelling
+    // the tokenizer stores — a single-quoted word in the double-quote escape
+    // form (`\$MYVAR`) — and the name rule judges the name the write would use
+    // (`assign.rs`'s strip).
+    let word = ShortCStr::from(c"\\$MYVAR");
+    let len = word.as_bytes().unwrap().len();
+    let line = make_read_u_line(&[word.clone()], fd);
+    let mut cmdline = make_read_u_cmdline(&[word], fd);
+    if let Some(mask) = cmdline.args_mask.get_mut(2) {
+        mask.push(crate::mask::MaskBit::QuotedStart);
+        mask.resize(len, crate::mask::MaskBit::Quoted);
+    }
     let cell = make_read_cell();
 
     let result = run_read(&line, &cmdline, &text(&line), &cell);
-    assert!(result.is_ok());
     assert!(result.is_ok());
 
     let state = cell.borrow().unwrap();

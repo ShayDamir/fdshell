@@ -496,15 +496,16 @@ fn for_list_words_fold_escape_pairs() {
     assert_eq!(out, "[a*][a1]");
 }
 
-/// Accepted divergence, pinned: fdshell matches alias names on the raw token
-/// text, so `alias a\*=echo` stores the name `a\*` and `a\* hi` finds it.
-/// bash folds the name, stores `a*`, and the lookup misses, so it reports
-/// `a*: command not found` (rc 127).
+/// Task #632 (bash 5.3.20 measured 2026-12-15: `a*: command not found`, rc 127):
+/// the alias words expand before the grammar reads them, so the name folds like
+/// every other word's and the lookup misses — the table is keyed on the folded
+/// name in both shells (the row below is the store's own answer).
 #[test]
-fn alias_name_keeps_the_escape_pair() {
-    let (out, _err, code) = run("alias a\\*=echo; a\\* hi");
-    assert_eq!(code, 0);
-    assert_eq!(out, "hi\n");
+fn the_alias_name_folds_like_any_other_word() {
+    let (_, err, code) = run("alias a\\*=echo; alias");
+    assert_eq!(code, 0, "stderr={err:?}");
+    let (_out, err, code) = run("alias a\\*=echo; a\\* hi");
+    assert_eq!(code, 1, "the lookup misses, as bash's does: {err:?}");
 }
 
 /// Accepted divergence, pinned: keyword recognition runs on the raw token text,
