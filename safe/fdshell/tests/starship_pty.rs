@@ -26,6 +26,14 @@
 //! shell-exec modules (custom commands) empty even as a child of the shell, so a
 //! custom-command marker here would pin starship's exec path, not fdshell's behaviour.
 //!
+//! **A render is a version fact.** What starship draws for a value's control bytes moved at
+//! 1.28.0: its sanitiser passes a whole SGR through and shows every other control byte in
+//! caret notation (`ESC` → `^[`), so the marker's CSI is no longer on the wire. The two rows
+//! that pin a render select the measured one by the installed decorator's version
+//! ([`measured_render`]) — the shape LESSONS: "A real decorator answers through host
+//! channels, so a pty row states every one it depends on" asks of a bump: one row moves, and
+//! it says which version drew it.
+//!
 //! What lives elsewhere: the usage line and the divergence table (#638), the in-process
 //! width rules (`src/repl/prompt/width/tests.rs`), the stored prompt text and the hook
 //! installation (`tests/starship_init.rs`), the envfilter delivery name by name
@@ -73,18 +81,42 @@ const CHUNK: usize = 1024;
 const CONFIG_ENVVAR: &str = "add_newline = false\nformat = \"$env_var\"\n\n[env_var.PTYMARK]\nvariable = \"STARSHIP_SESSION_KEY\"\n";
 
 /// The value of that module, carrying the non-SGR CSI (`ESC [ K`) whose display width the
-/// geometry row measures — the issue-#7435 class, end to end.
+/// geometry row measures — the issue-#7435 class, end to end, **on a decorator below
+/// 1.28.0**: from 1.28.0 on the sanitiser shows those bytes in caret notation, so the value
+/// never carries a CSI onto the wire ([`measured_render`]).
 const MARKER: &str = "AAA\u{1b}[KY";
 
-/// The render that config produces, measured on this box (starship 1.25.1, 2026-11-28):
-/// starship's own style bytes around the value, kept byte-exact only where a row's point is
-/// the real decorator's answer.
-const DRAWN: &str = "with \u{1b}[1;2;30mAAA\u{1b}[KY\u{1b}[0m ";
+/// The render a decorator **below 1.28.0** draws for that value, measured on this box
+/// (starship 1.25.1, 2026-11-28): starship's own style bytes around the value verbatim,
+/// kept byte-exact only where a row's point is the real decorator's answer.
+const DRAWN_PASSTHROUGH: &str = "with \u{1b}[1;2;30mAAA\u{1b}[KY\u{1b}[0m ";
 
 /// That prompt's **display** width: `with ` + `AAA` + `Y` + the trailing space = 10
 /// printable, the CSI contributing 0. Counting the CSI's three bytes would answer 13, and
 /// counting every byte of the render 26; the erase walk answers 10.
-const DRAWN_WIDTH: usize = 10;
+const PASSTHROUGH_WIDTH: usize = 10;
+
+/// The render **1.28.0 and later** draw for that value, measured on this box 2026-12-15:
+/// the sanitiser of GHSA-xx2g-fvcw-25r5 (`34258e4`, "remove terminal control characters
+/// from untrusted prompt text") passes a **whole SGR** through and shows every other control
+/// byte in caret notation, so the marker's `ESC` arrives as the visible pair `^[`.
+const DRAWN_SANITISED: &str = "with \u{1b}[1;2;30mAAA^[[KY\u{1b}[0m ";
+
+/// That prompt's **display** width: `with ` + `AAA` + `^[[KY` + the trailing space = 14
+/// printable, the decorator's own SGR bytes contributing 0. There is no CSI left to cost
+/// nothing here — the non-SGR fact is pinned in process from 1.28.0 on.
+const SANITISED_WIDTH: usize = 14;
+
+/// The render the installed decorator draws, and the display width it forces. The cut is
+/// starship 1.28.0's sanitiser: a whole SGR survives it, everything else arrives in caret
+/// notation, so which of the two measured renders lands on the wire is a version fact.
+fn measured_render(version: (u32, u32)) -> (&'static str, usize) {
+    if version >= (1, 28) {
+        (DRAWN_SANITISED, SANITISED_WIDTH)
+    } else {
+        (DRAWN_PASSTHROUGH, PASSTHROUGH_WIDTH)
+    }
+}
 
 /// The size the geometry row sets for itself, before anything is pinned
 /// (`tests/winsize.rs`): the line it types is 25 columns, so it lands on the second row and
@@ -97,13 +129,14 @@ const ROW_SIZE: &str = "stty rows 10 cols 20";
 const TYPED: &str = "echo aaaaaaaaaaaaaaaaaaaa";
 const KILL: &str = "\u{15}";
 
-/// The erase walk measured on this box (2026-11-28) for a prompt ten columns wide: up to
-/// the row the killed text starts on, back to its first column, erase down through the rows
-/// it emptied, back to the prompt's end — the run of rights is the prompt's display width.
-fn walk() -> String {
+/// The erase walk measured on this box (2026-11-28) for a prompt of the given display
+/// width: up to the row the killed text starts on, back to its first column, erase down
+/// through the rows it emptied, back to the prompt's end — the run of rights is the prompt's
+/// display width ([`measured_render`]).
+fn walk(width: usize) -> String {
     format!(
         "\u{1b}[A\u{8}\u{8}\u{8}\u{8}\u{8}\u{1b}[K\r\u{1b}[B\u{1b}[K\u{1b}[A\r{}",
-        "\u{1b}[C".repeat(DRAWN_WIDTH)
+        "\u{1b}[C".repeat(width)
     )
 }
 
@@ -175,19 +208,36 @@ fn tool(name: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-/// The rows that need the installed starship probe it first, so a plain `cargo nextest run`
-/// stays green on a box without it; the nix flake check, which wires starship into the test
-/// environment, is the enforcement point (the environment-gated rows of `tests/redirect.rs`
-/// and `tests/openat2_path.rs` skip the same way).
+/// The installed decorator's version as `(major, minor)`, `None` when there is none to ask —
+/// its `--version` first line is `starship X.Y.Z` on both this host's build and the nixpkgs
+/// one, and an unparseable line answers `None` so no row guesses.
+fn starship_version() -> Option<(u32, u32)> {
+    let bin = tool("starship")?;
+    let printed = Command::new(bin)
+        .arg("--version")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?
+        .stdout;
+    let first_line = String::from_utf8_lossy(&printed);
+    let mut fields = first_line.lines().next()?.split_whitespace();
+    if fields.next()? != "starship" {
+        return None;
+    }
+    let mut numbers = fields.next()?.split('.');
+    let major = numbers.next()?.parse().ok()?;
+    let minor = numbers.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+/// The rows that need no render, only a decorator: they probe the installed one and skip
+/// with this idiom when there is none answering, so a plain `cargo nextest run` stays green
+/// on a box without it; the nix flake check, which wires starship into the test environment,
+/// is the enforcement point (the environment-gated rows of `tests/redirect.rs` and
+/// `tests/openat2_path.rs` skip the same way).
 fn have_starship() -> bool {
-    let answered = tool("starship").is_some_and(|bin| {
-        Command::new(bin)
-            .arg("--version")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
-    });
+    let answered = starship_version().is_some();
     if !answered {
         eprintln!("skipped: no starship answering `--version` on the inherited PATH");
     }
@@ -312,14 +362,19 @@ fn source_line() -> String {
 }
 
 /// The row the epic asks for first: the starship prompt is **drawn** under a pty, and it is
-/// drawn as raw ANSI — the marker's bytes reach the wire verbatim, non-SGR CSI included, and
-/// no `\[…\]`/`%{…%}` delimiter appears anywhere on the stream. The init script writes no
+/// drawn as raw ANSI — the decorator's own style bytes reach the wire verbatim, and no
+/// `\[…\]`/`%{…%}` delimiter appears anywhere on the stream. Which render the **value** gets
+/// is a version fact ([`measured_render`]): a decorator below 1.28.0 passes the marker's
+/// non-SGR CSI through, so the raw-CSI half of this fact is that version's alone, and 1.28.0
+/// and later sanitise it into the caret pair the row pins instead. The init script writes no
 /// delimiters (#635 pins the stored text); this is the drawing.
 #[test]
 fn the_drawn_prompt_carries_the_decorators_raw_ansi() {
-    if !have_starship() {
+    let Some(version) = starship_version() else {
+        eprintln!("skipped: no starship --version to read a render from on the inherited PATH");
         return;
-    }
+    };
+    let (drawn, _) = measured_render(version);
     let dir = scratch("starship-pty-raw-ansi");
     let config = write_config(&dir, CONFIG_ENVVAR);
     let env = control(&[
@@ -329,9 +384,9 @@ fn the_drawn_prompt_carries_the_decorators_raw_ansi() {
     ]);
     let (out, code) = run_tty(BIN, &typed(&[&source_line(), "exit"]), None, &env);
     assert_eq!(code, Some(0), "pty: {out:?}");
-    assert!(out.contains(DRAWN), "the drawn prompt, raw: {out:?}");
+    assert!(out.contains(drawn), "the drawn prompt, raw: {out:?}");
     assert_eq!(
-        out.matches(MARKER).count(),
+        out.matches(drawn).count(),
         1,
         "one draw, for the row's own `exit`: {out:?}"
     );
@@ -344,19 +399,24 @@ fn the_drawn_prompt_carries_the_decorators_raw_ansi() {
 }
 
 /// The same prompt, now the geometry: the display width the editor edits with is computed
-/// from the raw ANSI, so the non-SGR CSI in the drawn prompt costs **no** columns — the erase
-/// walk's run of rights is the printable count ([`DRAWN_WIDTH`]), where counting the CSI's
-/// three bytes would answer 13 and counting every byte 26. The pinned segment starts at the
-/// echo of the line the row types (`tests/winsize.rs::the_line_rewraps_at_the_width_the_row_set`
-/// is the shape); the in-process rule lives in
-/// `src/repl/prompt/width/tests.rs::an_sgr_sequence_is_zero` and its neighbours, and
+/// from the raw ANSI, so the decorator's own SGR bytes cost **no** columns and the erase
+/// walk's run of rights is the printable count ([`measured_render`]). On a decorator below
+/// 1.28.0 the marker's non-SGR CSI is on the wire and this row measures that it costs no
+/// columns end to end — 10, where counting the CSI's three bytes would answer 13 and
+/// counting every byte 26. From 1.28.0 on the sanitiser leaves no CSI on the wire at all, so
+/// the row pins the sanitised render's width (14) and the non-SGR fact is carried in process
+/// by `src/repl/prompt/width/tests.rs::a_non_sgr_csi_is_zero` and its neighbours, and
 /// `tests/repl.rs::the_display_width_of_a_starship_shaped_prompt_is_measured_from_the_record`
 /// pins the mechanism with a shaped prompt — this row is the first one with the real thing.
+/// The pinned segment starts at the echo of the line the row types
+/// (`tests/winsize.rs::the_line_rewraps_at_the_width_the_row_set` is the shape).
 #[test]
 fn a_non_sgr_csi_in_the_drawn_prompt_costs_no_width() {
-    if !have_starship() {
+    let Some(version) = starship_version() else {
+        eprintln!("skipped: no starship --version to read a render from on the inherited PATH");
         return;
-    }
+    };
+    let (_, width) = measured_render(version);
     let dir = scratch("starship-pty-csi-width");
     let config = write_config(&dir, CONFIG_ENVVAR);
     let env = control(&[
@@ -372,7 +432,7 @@ fn a_non_sgr_csi_in_the_drawn_prompt_costs_no_width() {
     ]);
     let (out, code) = run_tty(BIN, &input, None, &env);
     assert_eq!(code, Some(0), "pty: {out:?}");
-    let segment = format!("{TYPED}{}echo ok\r\nok\r\n", walk());
+    let segment = format!("{TYPED}{}echo ok\r\nok\r\n", walk(width));
     assert!(
         out.contains(&segment),
         "the erase walk from the prompt the row's own width draws: {out:?}"
