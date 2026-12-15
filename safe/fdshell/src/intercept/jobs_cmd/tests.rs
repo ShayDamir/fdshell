@@ -95,7 +95,7 @@ fn builtin_prefix_is_accepted() {
     let mut cmdline = make_cmdline(b"jobs", &[]);
     cmdline.prefix = BuiltinPrefix::Builtin;
     let cell = make_cell();
-    assert!(run_jobs(b"builtin jobs", &cmdline, &cell).unwrap());
+    assert!(run_jobs(b"builtin jobs", &cmdline, &cell).is_ok());
     let state = cell.borrow().unwrap();
     assert_eq!(state.last_status.exit_code(), 0);
 }
@@ -113,7 +113,7 @@ fn a_reported_termination_is_forgotten() {
         state.jobs.push_anon(task);
     }
     let cmdline = make_cmdline(b"jobs", &[]);
-    assert!(run_jobs(b"jobs", &cmdline, &cell).unwrap());
+    assert!(run_jobs(b"jobs", &cmdline, &cell).is_ok());
     let state = cell.borrow().unwrap();
     assert!(
         state.jobs.is_empty(),
@@ -134,7 +134,7 @@ fn the_pid_column_format_reports_and_forgets() {
         state.jobs.push_anon(task);
     }
     let cmdline = make_cmdline(b"jobs", &["-l"]);
-    assert!(run_jobs(b"jobs -l", &cmdline, &cell).unwrap());
+    assert!(run_jobs(b"jobs -l", &cmdline, &cell).is_ok());
     let state = cell.borrow().unwrap();
     assert!(
         state.jobs.is_empty(),
@@ -158,7 +158,7 @@ fn the_pid_list_reports_nothing_and_keeps_the_job() {
         state.jobs.push_anon(task);
     }
     let cmdline = make_cmdline(b"jobs", &["-p"]);
-    assert!(run_jobs(b"jobs -p", &cmdline, &cell).unwrap());
+    assert!(run_jobs(b"jobs -p", &cmdline, &cell).is_ok());
     let mut state = cell.borrow_mut().unwrap();
     assert_eq!(
         state.jobs.anon_len(),
@@ -182,7 +182,7 @@ fn a_report_operand_forgets_and_reaps_what_it_prints() {
         state.jobs.push_anon(task);
     }
     let cmdline = make_cmdline(b"jobs", &["%1"]);
-    assert!(run_jobs(b"jobs %1", &cmdline, &cell).unwrap());
+    assert!(run_jobs(b"jobs %1", &cmdline, &cell).is_ok());
     let state = cell.borrow().unwrap();
     assert!(
         state.jobs.is_empty(),
@@ -206,7 +206,7 @@ fn a_pid_list_operand_keeps_the_job() {
         state.jobs.push_anon(task);
     }
     let cmdline = make_cmdline(b"jobs", &["-p", "%1"]);
-    assert!(run_jobs(b"jobs -p %1", &cmdline, &cell).unwrap());
+    assert!(run_jobs(b"jobs -p %1", &cmdline, &cell).is_ok());
     let mut state = cell.borrow_mut().unwrap();
     assert_eq!(
         state.jobs.anon_len(),

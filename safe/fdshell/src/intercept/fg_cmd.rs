@@ -23,8 +23,10 @@ use crate::intercept::jobs_cmd::format;
 use crate::state::ShellState;
 use crate::state::jobs::list::{JobRow, JobState};
 use crate::state::jobs::spec;
+use crate::substitute::PercentArm;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
+use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 use sys::siginfo::WaitStatus;
 
@@ -41,13 +43,15 @@ pub(crate) fn run_fg(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept_no_builtin(line, "fg", cmdline)?;
+    // The job spec word expands before the resolver reads it (task #632 R1).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     if !state.job_control(&sys::env::getpid()) {
         bail!(CmdError::NoJobControl("fg"));
     }
-    let job = match cmdline.args.first() {
+    let job = match fields.first() {
         None => spec::default_job(),
         Some(word) => {
             spec::parse_operand(word).ok_or(Report::new(CmdError::NoSuchJob("fg", word.clone())))?
@@ -60,7 +64,7 @@ pub(crate) fn run_fg(
         bail!(CmdError::NoSuchJob("fg", job.word().clone()));
     }
     bring_forward(&mut state, row, &rows, index)?;
-    Ok(true)
+    Ok(fields)
 }
 
 /// The run, in bash's measured order: the command line first, then `SIGCONT` for a job

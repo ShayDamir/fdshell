@@ -21,8 +21,10 @@ use crate::intercept::jobs_cmd::format;
 use crate::state::ShellState;
 use crate::state::jobs::list::{JobRow, JobState};
 use crate::state::jobs::spec::{self, Spec};
+use crate::substitute::PercentArm;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
+use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 /// What `bg` can do with a job it resolved — the decision table, pinned in-process in
@@ -52,8 +54,11 @@ pub(crate) fn run_bg(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept_no_builtin(line, "bg", cmdline)?;
+    // The job spec words expand before the resolver reads them (task #632 R1); the `%` arm is off —
+    // `%name` here is a job spec, not an fd variable (R2).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     if !state.job_control(&sys::env::getpid()) {
         bail!(CmdError::NoJobControl("bg"));
@@ -62,13 +67,13 @@ pub(crate) fn run_bg(
     if cmdline.args.is_empty() {
         act(&mut state, &spec::default_job(), &rows)?;
     }
-    for word in &cmdline.args {
+    for word in &fields {
         let job = spec::parse_operand(word)
             .ok_or(Report::new(CmdError::NoSuchJob("bg", word.clone())))?;
         act(&mut state, &job, &rows)?;
     }
     state.set_last_exit(0);
-    Ok(true)
+    Ok(fields)
 }
 
 /// One operand, resolved against the snapshot the whole listing reads, and the action its

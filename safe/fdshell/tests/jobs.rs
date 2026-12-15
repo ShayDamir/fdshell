@@ -647,6 +647,24 @@ fn the_pid_list_with_an_operand_prints_only_that_pid() {
     assert_ne!(lines[0], lines[1], "the two jobs are different children");
 }
 
+/// Task #632 (bash 5.3.20 measured 2026-12-15: the named job's own row): the job
+/// spec word expands before the resolver reads it, so `jobs %$n` names the job `n`
+/// holds — the row the literal spec prints.
+#[test]
+fn the_job_spec_word_expands_before_the_resolver_reads_it() {
+    let literal = run("sleep 2 &>&first\nsleep 2 &>&second\njobs %1\nwait;\n");
+    let spelled = run("sleep 2 &>&first\nsleep 2 &>&second\nn=1\njobs %$n\nwait;\n");
+    assert_eq!(rc(&literal), 0, "stderr={}", stderr(&literal));
+    assert_eq!(rc(&spelled), 0, "stderr={}", stderr(&spelled));
+    assert_eq!(
+        rows(&literal),
+        rows(&spelled),
+        "the same one row: {:?}",
+        rows(&spelled)
+    );
+    assert_eq!(rows(&spelled).len(), 1, "one row: {:?}", rows(&spelled));
+}
+
 /// The `%` namespace, measured across modules: fd's fd variables own `%name`, and the
 /// name here is bound to a real descriptor — `echo` renders its number for a word that
 /// goes through the substitution pipeline — yet `jobs %sleep` still answers the
