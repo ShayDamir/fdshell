@@ -27,6 +27,15 @@ fn set_and_get_nofile() {
     assert_eq!(out.trim(), "64", "stdout={out}");
 }
 
+/// Task #632 (bash 5.3.20 measured 2026-12-15: `64`): the limit value is
+/// expanded before the grammar reads it, so `ulimit -n $u` sets what `u` names.
+#[test]
+fn the_limit_value_word_expands_before_the_grammar_reads_it() {
+    let (out, err, code) = run("u=64; ulimit -n $u; ulimit -n");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out.trim(), "64", "stdout={out}");
+}
+
 /// `ulimit -f N; ulimit -f` on the block-counted file size.
 #[test]
 fn set_and_get_fsize() {

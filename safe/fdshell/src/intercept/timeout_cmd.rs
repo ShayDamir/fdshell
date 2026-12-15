@@ -17,6 +17,8 @@ use crate::error::cmd::CmdError;
 use crate::error::cmd::timeout::TimeoutError;
 use crate::parse::BuiltinPrefix;
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
+use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 mod parse;
@@ -26,7 +28,7 @@ pub(crate) fn run_timeout(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<TimeoutError>> {
+) -> Result<Vec<ShortCStr>, Report<TimeoutError>> {
     // The shared validator answers with `CmdError`; `timeout`'s type carries the
     // same two messages, so the conversion is per-variant (STYLE §4.5). A variant
     // the shared validator does not produce today is an invariant violation here,
@@ -42,8 +44,18 @@ pub(crate) fn run_timeout(
             _ => report.change_context(TimeoutError::Never),
         },
     )?;
+    // The words expand before the deadline is read (task #632 R1): `timeout $t
+    // cmd` reads the value the variable names. The metadata lists stay the
+    // caller's — the command and its arguments are expanded by the launch.
+    let fields =
+        super::expanded_words(cmdline, PercentArm::Fires, cell).map_err(|report| match *report
+            .current_context()
+        {
+            CmdError::Never => report.change_context(TimeoutError::Never),
+            _ => report.change_context(TimeoutError::Resolve),
+        })?;
     let cfg = parse::parse(
-        &cmdline.args,
+        &fields,
         &cmdline.args_mask,
         &cmdline.args_span,
         &cmdline.args_quoted,
@@ -82,7 +94,7 @@ pub(crate) fn run_timeout(
     let mut state = cell.borrow_mut().change_context(TimeoutError::Never)?;
     state.add_child_times(times);
     state.set_last_exit(exit);
-    Ok(true)
+    Ok(fields)
 }
 
 #[cfg(test)]

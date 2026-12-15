@@ -3,16 +3,23 @@ use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::parse::numarg::{LEGAL_NUMBER, decimal};
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
+use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
+/// The word list travels back to the frame, so `$_` is the last field `shift`
+/// consumed (task #632 R4).
 pub(crate) fn run_shift(
     _line: &[u8],
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
+    // The count word is expanded before the grammar reads it (task #632 R1).
+    let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let n = match cmdline.args.first() {
+    let n = match fields.first() {
         None => 1,
         Some(arg) => {
             let bytes = arg.as_bytes().change_context(CmdError::Never)?;
@@ -29,5 +36,5 @@ pub(crate) fn run_shift(
         state.shift(n);
     }
     state.set_last_exit(0);
-    Ok(true)
+    Ok(fields)
 }

@@ -554,6 +554,15 @@ fn exit_max_valid_code() {
     assert_eq!(output.status.code(), Some(255));
 }
 
+/// Task #632 (bash 5.3.20 measured 2026-12-15: rc 7): the code word is expanded
+/// before the grammar reads it, so `exit $c` exits with what `c` names.
+#[test]
+fn the_exit_code_word_expands_before_the_grammar_reads_it() {
+    let dir = scratch("readme-example");
+    let output = run_c("c=7; exit $c", &dir);
+    assert_eq!(output.status.code(), Some(7));
+}
+
 #[test]
 fn exec_builtin_replaces_shell() {
     let dir = scratch("readme-example");

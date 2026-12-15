@@ -83,6 +83,15 @@ fn shift_accepts_legal_number_shapes() {
     assert_eq!(out, "[1][c]\n");
 }
 
+/// Task #632 (bash 5.3.20 measured 2026-12-15: `[1][c]`): the count word is
+/// expanded before the grammar reads it, so `shift $n` shifts what `n` names.
+#[test]
+fn the_shift_count_word_expands_before_the_grammar_reads_it() {
+    let (out, err, code) = run(r#"set -- a b c; n=1; shift $n; echo "[$#][$1]""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[2][b]\n");
+}
+
 /// `shift` moves `$1..` and never `$0` (bash: `[bash][2][b][c]`).
 #[test]
 fn shift_keeps_program_name_and_rebases_positionals() {

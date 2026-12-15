@@ -1,20 +1,27 @@
 // mutants: -C --lib -C --test -C trap -C --test -C history -- -E 'binary(trap) | binary(history)'
 
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, ensure};
+use sys::ShortCStr;
 
 use crate::error::cmd::CmdError;
 use crate::parse::numarg::{LEGAL_NUMBER, decimal};
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
 use sys::fork_cell::ForkCell;
 
+/// The word list travels back to the frame, so `$_` is the last field `exit`
+/// consumed (task #632 R4).
 pub(crate) fn run_exit(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept(line, "exit", cmdline)?;
+    // The code word is expanded before the grammar reads it (task #632 R1).
+    let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
 
-    let code = match cmdline.args.first() {
+    let code = match fields.first() {
         Some(arg) => {
             let bytes = arg.as_bytes().change_context(CmdError::Never)?;
             decimal(bytes, &LEGAL_NUMBER).ok_or(CmdError::InvalidArgument { arg: "exit code" })?

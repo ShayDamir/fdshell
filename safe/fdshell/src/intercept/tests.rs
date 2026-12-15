@@ -99,7 +99,7 @@ fn run_shift_removes_positional_args() {
             .push_back(sys::ImportedStr::shell(c"one".into()));
     }
     let cmdline = make_cmdline(b"shift", &["1"]);
-    assert!(shift::run_shift(b"shift", &cmdline, &cell).unwrap());
+    assert!(shift::run_shift(b"shift", &cmdline, &cell).is_ok());
     let state = cell.borrow().unwrap();
     assert_eq!(state.positional.len(), 1);
     assert_eq!(
@@ -124,7 +124,7 @@ fn run_shift_beyond_the_list_keeps_positional_args() {
             .push_back(sys::ImportedStr::shell(c"b".into()));
     }
     let cmdline = make_cmdline(b"shift", &["5"]);
-    assert!(shift::run_shift(b"shift", &cmdline, &cell).unwrap());
+    assert!(shift::run_shift(b"shift", &cmdline, &cell).is_ok());
     let state = cell.borrow().unwrap();
     assert_eq!(state.positional.len(), 2);
     assert_eq!(state.positional.front().unwrap().as_bytes().unwrap(), b"a");
@@ -148,7 +148,7 @@ fn run_shift_accepts_legal_number_shapes() {
         }
         let cmdline = make_cmdline(b"shift", &[arg]);
         assert!(
-            shift::run_shift(b"shift", &cmdline, &cell).unwrap(),
+            shift::run_shift(b"shift", &cmdline, &cell).is_ok(),
             "{arg:?}"
         );
         let state = cell.borrow().unwrap();

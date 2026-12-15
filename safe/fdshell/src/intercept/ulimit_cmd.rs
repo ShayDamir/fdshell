@@ -5,10 +5,13 @@
 //! Runs in-shell: limits are per-process and children inherit them, so an
 //! intercept is the right home (like bash's own `ulimit` builtin).
 
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
+use crate::substitute::PercentArm;
+use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 mod list;
@@ -20,9 +23,11 @@ pub(crate) fn run_ulimit(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     super::validation::validate_intercept(line, "ulimit", cmdline)?;
-    let parsed = parse::parse(&cmdline.args)?;
+    // The limit value is expanded before the grammar reads it (task #632 R1).
+    let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
+    let parsed = parse::parse(&fields)?;
     if parsed.list {
         let out = list::list(parsed.hard)?;
         sys::OUT
@@ -45,7 +50,7 @@ pub(crate) fn run_ulimit(
     }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_last_exit(0);
-    Ok(true)
+    Ok(fields)
 }
 
 #[cfg(test)]
