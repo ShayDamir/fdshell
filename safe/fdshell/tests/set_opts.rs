@@ -545,6 +545,46 @@ fn monitor_is_the_same_option_as_dash_o_monitor() {
     assert_eq!(out, "[em]\n", "stdout={out:?}");
 }
 
+// --- `-o posix`: the option and the abort scope it gates (task #631) ---
+
+/// Measured on bash 5.3.20 on this host, 2026-12-14: `set -o posix` answers
+/// `posix on` at rc 0, `set +o posix` turns it back off, and `set -o posix; echo $-`
+/// still answers `hBc` — the option carries **no byte** in `$-` (fdshell's
+/// non-interactive `$-` is empty either way). The abort rule the bit gates is
+/// pinned in `redirect.rs`; here is the option's own surface.
+#[test]
+fn posix_is_accepted_listed_and_reversible() {
+    let (out, err, code) = run("set -o posix; builtin echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=0\n", 0), "stderr={err:?}");
+    let (out, err, code) = run("set -o posix; set -o");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.contains("posix on"), "stdout={out:?}");
+    let (out, err, code) = run("set -o posix; set -o | grep posix");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.contains("posix on"), "stdout={out:?}");
+    let (out, err, code) = run("set -o posix; set +o posix; set -o | grep posix");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.contains("posix off"), "stdout={out:?}");
+    // `$-` gains no byte: the option has no short flag in the table.
+    let (out, err, code) = run("builtin echo [$-]; set -o posix; builtin echo [$-]");
+    assert_eq!((out.as_str(), code), ("[]\n[]\n", 0), "stderr={err:?}");
+}
+
+/// fdshell has **one** option table, so `shopt -s posix` answers where bash
+/// rejects it (`shopt: posix: invalid shell option name`, rc 1) — the
+/// `monitor`/`checkwinsize` precedent, POSIX_COMPATIBILITY.md's divergence.
+#[test]
+fn posix_answers_through_the_one_table() {
+    let (out, err, code) = run("shopt -s posix; shopt -q posix; builtin echo $?");
+    assert_eq!((out.as_str(), code), ("0\n", 0), "stderr={err:?}");
+    let (out, err, code) = run("set -o posix; shopt -q posix; builtin echo $?");
+    assert_eq!((out.as_str(), code), ("0\n", 0), "stderr={err:?}");
+    let (out, err, code) = run("set -o posix; set +o posix; shopt -q posix; builtin echo $?");
+    assert_eq!((out.as_str(), code), ("1\n", 0), "stderr={err:?}");
+    let (out, err, code) = run("set +o posix; shopt -q posix; builtin echo $?");
+    assert_eq!((out.as_str(), code), ("1\n", 0), "stderr={err:?}");
+}
+
 // --- `$-` and free integration ---
 
 #[test]

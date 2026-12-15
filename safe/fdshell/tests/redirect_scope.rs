@@ -900,15 +900,15 @@ fn a_failing_open_on_an_assignment_reports_and_continues() {
     assert!(err.contains("redirection failed"), "stderr={err:?}");
 }
 
-/// A failing open on `unset` or `umask` — the SPECIAL list — ends the shell with
-/// status 1 after the report, per POSIX #2.14 (the assignment row above is the
-/// non-special twin). bash's default mode continues for both rows; `bash --posix`
-/// agrees with fdshell for `unset` (nothing printed, rc 1). For `umask` even
-/// `bash --posix` continues — it is not a POSIX special builtin, and fdshell's
-/// SPECIAL list has it as the documented UNIX extension (README accepted
-/// divergence).
+/// A failing open on `unset` or `umask` — the SPECIAL list — is decided by the
+/// posix bit (task #631). bash's default mode continues for both rows (report,
+/// status 1, `after` at rc 0), and so does fdshell now. Under `set -o posix`
+/// fdshell ends the run at rc 1 for both: `unset` agrees with bash's posix mode,
+/// and `umask` is fdshell's **divergence** — bash's posix mode continues for
+/// `umask` because it is not a POSIX special builtin, while fdshell's SPECIAL list
+/// carries it as the documented UNIX extension (README accepted divergence).
 #[test]
-fn a_failing_open_on_a_special_statement_ends_the_shell() {
+fn a_special_statement_open_converts_or_aborts_on_the_posix_bit() {
     for script in [
         "cd {scratch} 2>/dev/null; x=1; unset x > nodir-x/y; echo rc=$?; echo after",
         "cd {scratch} 2>/dev/null; umask 022 > nodir-x/y; echo rc=$?; echo after",
@@ -918,12 +918,21 @@ fn a_failing_open_on_a_special_statement_ends_the_shell() {
         let (out, err, code) = run(&script.replace("{scratch}", &dir));
         assert_eq!(
             (out.as_str(), code),
-            ("", 1),
-            "{script}: stdout={out:?} stderr={err:?}"
+            ("rc=1\nafter\n", 0),
+            "{script}: stderr={err:?}"
         );
         assert!(
             err.contains("redirection failed"),
             "{script}: stderr={err:?}"
         );
+
+        let (_s, scratch) = temp_path("failing_special_posix");
+        let dir = scratch.display().to_string();
+        let (out, err, code) = run(&format!(
+            "set -o posix; {}",
+            script.replace("{scratch}", &dir)
+        ));
+        assert_eq!((out.as_str(), code), ("", 1), "stderr={err:?}");
+        assert!(err.contains("redirection failed"), "stderr={err:?}");
     }
 }

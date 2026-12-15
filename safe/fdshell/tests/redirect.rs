@@ -4398,12 +4398,14 @@ fn a_line_ending_on_a_cond_operator_skips_the_redirected_command() {
 /// A failing open on a regular command fails **only the command**: the report
 /// goes to stderr, the command's status is 1, and the shell continues with the
 /// next statement (task #179 — every value below is bash 5.3.9's own, measured
-/// on this build). The EACCES rows are gated on the `noperm` read probe (the
-/// nix sandbox runs as root, LESSONS, `openat2_path.rs::can_read`; the mutants
-/// gate runs as a normal uid, where the rows assert). The `&&`-position row is
-/// the gate-exempt shape: `echo yes` short-circuits and only `after` prints.
-/// The assignment row pins bash's kept assignment (`[1] rc=1`) — its order must
-/// not be "fixed".
+/// on this build). The POSIX specials convert here too, because this battery runs
+/// in bash's **default** mode (task #631); the posix-mode aborts are pinned in
+/// `a_posix_special_builtin_open_ends_the_run`. The EACCES rows are gated on the
+/// `noperm` read probe (the nix sandbox runs as root, LESSONS,
+/// `openat2_path.rs::can_read`; the mutants gate runs as a normal uid, where the
+/// rows assert). The `&&`-position row is the gate-exempt shape: `echo yes`
+/// short-circuits and only `after` prints. The assignment row pins bash's kept
+/// assignment (`[1] rc=1`) — its order must not be "fixed".
 #[test]
 fn failing_open_fails_the_command_and_continues() {
     let dir = seeded("failing_open");
@@ -4510,17 +4512,30 @@ fn failing_open_fails_the_command_and_continues() {
             "Permission denied",
             true,
         ),
-        // POSIX specials: the report ends the run (bash's default mode prints
-        // `after` at rc 0; bash's `set -o posix` aborts as fdshell does).
-        (": >noperm; echo after", "", 1, "Permission denied", true),
+        // POSIX specials: the default mode converts them like every other command
+        // (bash 5.3.20 measured, task #631); `set -o posix` keeps the abort, which
+        // `a_posix_special_builtin_open_ends_the_run` pins.
         (
-            "export X=1 >noperm; echo after",
-            "",
-            1,
+            ": >noperm; echo after",
+            "after\n",
+            0,
             "Permission denied",
             true,
         ),
-        ("exec >noperm; echo after", "", 1, "Permission denied", true),
+        (
+            "export X=1 >noperm; echo after",
+            "after\n",
+            0,
+            "Permission denied",
+            true,
+        ),
+        (
+            "exec >noperm; echo after",
+            "after\n",
+            0,
+            "Permission denied",
+            true,
+        ),
         // Deterministic arm pins, measured on bash 5.3.20 and this build: the
         // EACCES-gated rows above only run off-sandbox, so each arm the battery
         // plans to feed also gets a deterministic EISDIR row. Every assignment
@@ -4529,9 +4544,8 @@ fn failing_open_fails_the_command_and_continues() {
         // the failing-open conversion too (task #612), so the array is kept at
         // status 1. The successful-open row pins the same parity on the open
         // that succeeds: the array persists and the status is 0. The `:` row
-        // keeps the POSIX gate's abort (bash's default mode prints `after` at
-        // rc 0; bash's `set -o posix` agrees with fdshell), and the `wait` row
-        // matches bash at parity.
+        // converts in the default mode (bash's `set -o posix` keeps the abort,
+        // task #631), and the `wait` row matches bash at parity.
         (
             "X=1 >adir; echo [$X] rc=$?",
             "[1] rc=1\n",
@@ -4560,12 +4574,165 @@ fn failing_open_fails_the_command_and_continues() {
             "",
             false,
         ),
-        (": >adir; echo after", "", 1, "Is a directory", false),
+        (": >adir; echo after", "after\n", 0, "Is a directory", false),
         (
             "wait >adir; echo after",
             "after\n",
             0,
             "Is a directory",
+            false,
+        ),
+    ] {
+        if skip && gated {
+            continue;
+        }
+        let (out, err, code) = run(&format!("cd {dir}; {script}"));
+        assert_eq!((out.as_str(), code), (want, rc), "{script}: stderr={err:?}");
+        if errsub.is_empty() {
+            assert!(err.is_empty(), "{script}: stderr={err:?}");
+        } else {
+            assert!(err.contains(errsub), "{script}: stderr={err:?}");
+        }
+    }
+}
+
+/// Under `set -o posix` a failing open on a **special builtin** ends the run
+/// (task #631): the report goes to stderr and the shell exits at rc 1 — bash
+/// 5.3.20's own answer, measured on this host. The default mode converts (the
+/// battery above); the two never-opened-close control rows are the task's own,
+/// and they do **not** move: a close of a never-opened fd is not an error to
+/// abort on. The EISDIR rows are deterministic; the EACCES rows are gated on the
+/// `noperm` read probe like the battery above.
+///
+/// Two rows pin fdshell's own shape where it differs from bash, both named:
+/// the subshell's abort stays inside the child (bash agrees, rc 0), and the EXIT
+/// trap does **not** run on the abort channel at all — fdshell's pre-existing
+/// property of every abort, measured with `trap 'echo caught' EXIT; cd /nope/x`
+/// (bash prints `caught` there too).
+#[test]
+fn a_posix_special_builtin_open_ends_the_run() {
+    let dir = seeded("posix_special");
+    std::fs::create_dir_all(dir.join("adir")).unwrap();
+    std::fs::write(dir.join("noperm"), b"").unwrap();
+    std::fs::set_permissions(dir.join("noperm"), std::fs::Permissions::from_mode(0o000)).unwrap();
+    let dir = dir.to_str().unwrap();
+    let gated = std::fs::File::open(std::path::Path::new(dir).join("noperm")).is_ok();
+    if gated {
+        eprintln!("the test process can read the 000 file; skipping the EACCES rows");
+    }
+    // (script, want stdout, want rc, want stderr substring, gated-on-the-000-file)
+    for (script, want, rc, errsub, skip) in [
+        // The abort is not protected by a control operator.
+        (
+            "set -o posix; : >adir; echo after",
+            "",
+            1,
+            "Is a directory",
+            false,
+        ),
+        (
+            "set -o posix; export X=1 >adir; echo after",
+            "",
+            1,
+            "Is a directory",
+            false,
+        ),
+        (
+            "set -o posix; exec >adir; echo after",
+            "",
+            1,
+            "Is a directory",
+            false,
+        ),
+        (
+            "set -o posix; : >adir && echo yes; echo after",
+            "",
+            1,
+            "Is a directory",
+            false,
+        ),
+        (
+            "set -o posix; : >adir || echo handled; echo after",
+            "",
+            1,
+            "Is a directory",
+            false,
+        ),
+        // The function frame propagates the body's abort: the whole run ends.
+        (
+            "set -o posix; f(){ : >adir; }; f; echo after",
+            "",
+            1,
+            "Is a directory",
+            false,
+        ),
+        // The abort is confined to the subshell, and the toggle-back restores.
+        (
+            "set -o posix; ( : >adir ); echo after",
+            "after\n",
+            0,
+            "Is a directory",
+            false,
+        ),
+        (
+            "set -o posix; set +o posix; : >adir; echo after",
+            "after\n",
+            0,
+            "Is a directory",
+            false,
+        ),
+        // fdshell's abort channel runs no EXIT trap (named above).
+        (
+            "set -o posix; trap 'echo caught' EXIT; : >adir; echo after",
+            "",
+            1,
+            "Is a directory",
+            false,
+        ),
+        // The task's own control rows: a close of a never-opened fd is silent.
+        (
+            "set -o posix; exec 4>&-; echo rc=$?",
+            "rc=0\n",
+            0,
+            "",
+            false,
+        ),
+        (
+            "set -o posix; f(){ exec 4>&-; }; f; echo rc=$?",
+            "rc=0\n",
+            0,
+            "",
+            false,
+        ),
+        (
+            "set -o posix; : >noperm; echo after",
+            "",
+            1,
+            "Permission denied",
+            true,
+        ),
+        (
+            "set -o posix; shift >noperm; echo after",
+            "",
+            1,
+            "Permission denied",
+            true,
+        ),
+        (
+            "set -o posix; set -- a >noperm; echo after",
+            "",
+            1,
+            "Permission denied",
+            true,
+        ),
+        // The default-mode twin of the row above, and the option's own listing,
+        // in the same scratch dir.
+        (": >adir; echo after", "after\n", 0, "Is a directory", false),
+        (
+            "set -o posix; set -o | grep posix",
+            "posix on\n",
+            0,
+            "",
             false,
         ),
     ] {

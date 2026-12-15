@@ -378,7 +378,10 @@ fn strict_readwrite_target() {
     let abs = dir.join("f").to_str().unwrap().to_string();
     let script = format!("shopt -s strict; exec 3<>{abs}; exec 3>&-");
     let out = run_path(&dir, ".", &script);
-    assert!(!out.status.success(), "stdout={:?}", stdout(&out));
+    // The ban is a redirect-layer report, and `exec` is special: the default mode
+    // converts it (report, status 1, the shell continues) while `set -o posix`
+    // keeps the abort (task #631).
+    assert!(out.status.success(), "stdout={:?}", stdout(&out));
     assert!(stderr(&out).contains("strict"), "stderr={}", stderr(&out));
 }
 

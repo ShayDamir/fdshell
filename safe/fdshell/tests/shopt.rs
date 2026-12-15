@@ -93,7 +93,9 @@ fn clobber_bypasses_noclobber_on_stderr() {
 
 // `exec >|file` is permanent, and noclobber does not block it (bash 5.3.9: rc 0,
 // later output lands in the file). The `exec >file` control fails under
-// noclobber and leaves the file unchanged.
+// noclobber and leaves the file unchanged — and `exec` is special, so the
+// default mode converts the report and the shell continues at rc 0 (bash 5.3.20
+// measured, task #631); `set -o posix` keeps the abort.
 #[test]
 fn exec_clobber_is_permanent_and_bypasses_noclobber() {
     let (path, _scratch) = temp_path("clobber_exec");
@@ -107,8 +109,18 @@ fn exec_clobber_is_permanent_and_bypasses_noclobber() {
     std::fs::write(&path, b"keep\n").unwrap();
     let (_out2, err2, code2) = run(&format!("set -o noclobber; exec >{path}; echo hi"));
     let content2 = std::fs::read_to_string(&path).unwrap();
-    assert_eq!(code2, 1, "stderr={err2:?}");
+    assert_eq!(code2, 0, "stderr={err2:?}");
+    assert!(err2.contains("noclobber"), "stderr={err2:?}");
     assert_eq!(content2, "keep\n");
+
+    std::fs::write(&path, b"keep\n").unwrap();
+    let (_out3, err3, code3) = run(&format!(
+        "set -o posix; set -o noclobber; exec >{path}; echo hi"
+    ));
+    let content3 = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(code3, 1, "stderr={err3:?}");
+    assert!(err3.contains("noclobber"), "stderr={err3:?}");
+    assert_eq!(content3, "keep\n");
 }
 
 // The bypass is the direction, not the option: a `>|` redirect never mutates
