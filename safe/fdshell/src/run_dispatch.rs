@@ -70,7 +70,8 @@ pub(crate) fn run_simple(
             targets,
             redirects,
         } => {
-            scoped::run(redirects, cell, || unset::run(options, targets, cell))?;
+            let scope = scoped::run(redirects, cell, || unset::run(options, targets, cell));
+            failing::run_special(b"unset", scope, cell)?;
         }
         crate::parse::ParsedLine::Umask {
             mode,
@@ -78,9 +79,10 @@ pub(crate) fn run_simple(
             dash_s,
             redirects,
         } => {
-            scoped::run(redirects, cell, || {
+            let scope = scoped::run(redirects, cell, || {
                 umask::run(mode.as_ref(), *dash_p, *dash_s, cell)
-            })?;
+            });
+            failing::run_special(b"umask", scope, cell)?;
         }
         crate::parse::ParsedLine::Function(def) => state::function_def(def, cell)?,
         crate::parse::ParsedLine::Break(n) => return loop_ctl::raise_break(n, cell),

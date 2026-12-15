@@ -23,6 +23,12 @@ impl ShellState {
     pub(crate) fn monitor(&self) -> bool {
         self.option_on(options::MONITOR)
     }
+
+    /// The `posix` bit (`set -o posix`) — the special-builtin abort scope's gate
+    /// (task #631); the decision itself is `run/failing.rs`'s.
+    pub(crate) fn posix(&self) -> bool {
+        self.option_on(options::POSIX)
+    }
 }
 
 #[cfg(test)]

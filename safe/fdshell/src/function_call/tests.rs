@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)]
 use alloc::format;
-use alloc::string::ToString;
 use alloc::vec;
 use std::os::unix::ffi::OsStrExt;
 
@@ -335,13 +334,15 @@ fn a_definition_target_names_the_call_argument() {
 
 /// A target that cannot be opened fails the call with its body unrun, and the
 /// caller's frame is popped on the way out (the LESSONS rule for every `try_call`
-/// exit path).
+/// exit path). The open converts **inside** the call (task #631): a definition's
+/// redirect belongs to the call, and a function is never special, so the call
+/// ends at status 1 in both modes and the caller continues.
 #[test]
 fn a_failed_definition_open_fails_the_call_with_the_body_unrun() {
     let cell = make_cell();
     crate::script::run_script(&text(b"f() { ran=1; } > /nope/x"), &cell).unwrap();
-    let report = try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap_err();
+    try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap();
     assert_eq!(strings(&cell, b"ran"), None, "bash: the body never runs");
     assert!(!cell.borrow().unwrap().in_frame(), "the frame is popped");
-    assert!(!report.current_context().to_string().is_empty());
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 1);
 }

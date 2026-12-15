@@ -8,11 +8,18 @@
 //!
 //! An empty list opens no scope at all, so the per-command boundary of a call with
 //! no definition redirect stays exactly as every existing pin measures it.
+//!
+//! The open's failure converts **here**, not at the caller's frame (task #631): a
+//! definition's redirect belongs to the call, and a function is never a special
+//! builtin, so it converts in both modes. The body's own report propagates
+//! unchanged — a special builtin that aborts under `set -o posix` ends the run
+//! through the call.
 // mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^function_call::/) | binary(function_keyword)'
 
 use crate::error::cmd::CmdError;
 use crate::loop_control::LoopControl;
 use crate::redirect::RedirectDef;
+use crate::run::failing;
 use crate::state::ShellState;
 use error_stack::Report;
 use sys::ScriptText;
@@ -21,10 +28,9 @@ use sys::fork_cell::ForkCell;
 /// Run the body with the definition's stored `redirects` applied for the duration
 /// of the call. The scope opens **after** the caller has swapped the positional
 /// parameters, so a definition target naming `"$1"` is the call's argument
-/// (bash-measured). A failed open is the report the caller propagates: the call
-/// fails with its body unrun, and the caller's frame is popped on the way out
-/// (LESSONS "A function-call frame must be popped on **every** `try_call` exit
-/// path").
+/// (bash-measured). A failed open converts: the call fails with status 1 and its
+/// body unrun, and the caller's frame is popped on the way out (LESSONS "A
+/// function-call frame must be popped on **every** `try_call` exit path").
 pub(crate) fn run(
     redirects: &[RedirectDef],
     body: &ScriptText,
@@ -33,7 +39,14 @@ pub(crate) fn run(
     if redirects.is_empty() {
         return run_body(body, cell);
     }
-    let scope = crate::redirect::Scope::open(redirects, cell)?;
+    let scope = match crate::redirect::Scope::open(redirects, cell) {
+        Ok(scope) => scope,
+        Err(report) if !failing::classifies(&report) => return Err(report),
+        Err(report) => {
+            failing::fail(&report, cell)?;
+            return Ok(None);
+        }
+    };
     scope.run(|| run_body(body, cell))
 }
 

@@ -41,8 +41,8 @@ pub(crate) fn classifies_launch(report: &Report<LaunchError>) -> bool {
 /// The POSIX #2.14 special builtins plus `umask` as the UNIX extension; the
 /// intercepted names among them are cross-checked against the
 /// `intercept/commands.rs` table. A redirect failure on one of these keeps the
-/// abort scope (POSIX; bash's default mode continues, bash's `set -o posix`
-/// agrees with fdshell).
+/// abort scope **only under `set -o posix`** (task #631): bash's default mode
+/// converts it like any other command, and posix mode restores the POSIX rule.
 const SPECIAL: &[&[u8]] = &[
     b":",
     b".",
@@ -65,11 +65,25 @@ pub(crate) fn is_special(name: &[u8]) -> bool {
     SPECIAL.contains(&name)
 }
 
+/// A special builtin keeps the abort scope **only in posix mode** (task #631):
+/// bash's default mode converts its failing redirect like every other command,
+/// and `set -o posix` restores the POSIX rule. The borrow is dropped here — no
+/// caller holds one across this call.
+fn keeps_abort(name: &[u8], cell: &ForkCell<ShellState>) -> bool {
+    is_special(name) && cell.borrow().is_ok_and(|state| state.posix())
+}
+
 /// The composition at the function-call frame and the intercepts: a
-/// user-defined function (`is_function`) is not a special builtin, and a
-/// non-special intercepted command converts; the gate keeps its abort scope.
-pub(crate) fn converts(name: &[u8], is_function: bool, report: &Report<CmdError>) -> bool {
-    (is_function || !is_special(name)) && classifies(report)
+/// user-defined function (`is_function`) is not a special builtin, a
+/// non-special intercepted command converts in both modes, and a special one
+/// converts unless posix mode is on.
+pub(crate) fn converts(
+    name: &[u8],
+    is_function: bool,
+    report: &Report<CmdError>,
+    cell: &ForkCell<ShellState>,
+) -> bool {
+    (is_function || !keeps_abort(name, cell)) && classifies(report)
 }
 
 /// The conversion: print the report the way the top level and the child path
@@ -98,9 +112,9 @@ pub(crate) fn convert(
     fail(&report, cell)
 }
 
-/// The `run_dispatch.rs` assignment-arm wrapper: a bare assignment is not a
-/// special builtin, so a classifying report converts (`Ok(None)`) and the
-/// caller continues; anything else propagates unchanged.
+/// The `run_dispatch.rs` assignment-arm wrapper: a bare assignment is not on
+/// [`SPECIAL`], so a classifying report converts (`Ok(None)`) and the caller
+/// continues in both modes; anything else propagates unchanged.
 pub(crate) fn pass<T>(
     result: Result<T, Report<CmdError>>,
     cell: &ForkCell<ShellState>,
@@ -111,6 +125,22 @@ pub(crate) fn pass<T>(
             fail(&report, cell)?;
             Ok(None)
         }
+        Err(report) => Err(report),
+    }
+}
+
+/// The `run_dispatch.rs` `unset`/`umask` arm wrapper (task #631): both are on
+/// [`SPECIAL`], so their scope open converts in the default mode and propagates
+/// under `set -o posix`. The scoped result itself is the handler's own status,
+/// which the arm discards.
+pub(crate) fn run_special<T>(
+    name: &[u8],
+    result: Result<T, Report<CmdError>>,
+    cell: &ForkCell<ShellState>,
+) -> Result<(), Report<CmdError>> {
+    match result {
+        Ok(_) => Ok(()),
+        Err(report) if !keeps_abort(name, cell) && classifies(&report) => fail(&report, cell),
         Err(report) => Err(report),
     }
 }

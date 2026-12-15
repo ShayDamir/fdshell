@@ -28,3 +28,16 @@ fn monitor_off_by_default_on_after_a_set() {
     state.options = options::set(state.options, options::MONITOR, false);
     assert!(!state.monitor());
 }
+
+#[test]
+fn posix_off_by_default_on_after_a_set() {
+    // Off on a fresh state — bash's non-interactive `$-` has no byte for it
+    // (task #631) — and on after the option layer's own toggle, the one
+    // `set -o posix` and `shopt -s posix` both run.
+    let mut state = ShellState::new();
+    assert!(!state.posix());
+    state.options = options::set(options::DEFAULTS, options::POSIX, true);
+    assert!(state.posix());
+    state.options = options::set(state.options, options::POSIX, false);
+    assert!(!state.posix());
+}

@@ -5,7 +5,7 @@ use sys::ShortCStr;
 
 use super::{
     CHECKWINSIZE, DEFAULTS, DOTGLOB, ERREXIT, EXPAND_ALIASES, FAILGLOB, HISTAPPEND, HISTEXPAND,
-    IGNOREEOF, MONITOR, NOCLOBBER, NOGLOB, NOUNSET, NULLGLOB, OPTIONS, PROMPTVARS, STRICT,
+    IGNOREEOF, MONITOR, NOCLOBBER, NOGLOB, NOUNSET, NULLGLOB, OPTIONS, POSIX, PROMPTVARS, STRICT,
     VERBOSITY, XTRACE, flag_lookup, flags, list, lookup, name_of, set,
 };
 
@@ -32,6 +32,7 @@ fn lookup_known_names() {
         Some(CHECKWINSIZE)
     );
     assert_eq!(lookup(&ShortCStr::from(c"monitor")), Some(MONITOR));
+    assert_eq!(lookup(&ShortCStr::from(c"posix")), Some(POSIX));
 }
 
 #[test]
@@ -57,9 +58,10 @@ fn name_of_round_trips() {
     assert_eq!(name_of(HISTAPPEND), Some(b"histappend".as_slice()));
     assert_eq!(name_of(HISTEXPAND), Some(b"histexpand".as_slice()));
     assert_eq!(name_of(MONITOR), Some(b"monitor".as_slice()));
+    assert_eq!(name_of(POSIX), Some(b"posix".as_slice()));
     assert_eq!(name_of(0), None);
-    // One bit past the highest row in the table (`monitor`, task #684).
-    assert_eq!(name_of(1 << 18), None);
+    // One bit past the highest row in the table (`posix`, task #631).
+    assert_eq!(name_of(1 << 19), None);
 }
 
 #[test]
@@ -262,4 +264,25 @@ fn monitor_is_off_by_default_and_has_a_short_flag() {
     let on = list(DEFAULTS + MONITOR);
     let text = core::str::from_utf8(&on).unwrap();
     assert!(text.contains("monitor on"), "{text}");
+}
+
+/// Measured on bash 5.3.20 on this host, 2026-12-14 (task #631): `set -o posix`
+/// answers `posix on`, `set +o posix` turns it back off, and `set -o posix; echo $-`
+/// still answers `hBc` — the option has **no short flag**, so the bit is off in
+/// [`DEFAULTS`] and never reaches `$-`. Its only reader is `run/failing.rs`'s
+/// special-builtin abort gate.
+#[test]
+fn posix_is_off_by_default_and_has_no_short_flag() {
+    assert_eq!(DEFAULTS & POSIX, 0);
+    assert_eq!(set(DEFAULTS, POSIX, true), DEFAULTS + POSIX);
+    assert_eq!(set(set(DEFAULTS, POSIX, true), POSIX, false), DEFAULTS);
+    assert_eq!(flags(POSIX), b"");
+    assert_eq!(flags(DEFAULTS + POSIX), b"");
+    assert_eq!(flag_lookup(b'p'), None);
+    let off = list(DEFAULTS);
+    let text = core::str::from_utf8(&off).unwrap();
+    assert!(text.contains("posix off"), "{text}");
+    let on = list(DEFAULTS + POSIX);
+    let text = core::str::from_utf8(&on).unwrap();
+    assert!(text.contains("posix on"), "{text}");
 }

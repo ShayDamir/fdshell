@@ -36,6 +36,10 @@ pub const HISTEXPAND: u32 = 65536;
 /// (bash's interactive `$-` is `imBHs`, so `set +m` there is what turns job control
 /// back off).
 pub const MONITOR: u32 = 131072;
+/// `set -o posix`. Off by default in both modes with **no `$-` byte** — measured on
+/// bash 5.3.20 on this host (2026-12-14): `set -o posix; echo $-` still answers `hBc`.
+/// Its one reader is [`crate::run::failing`]'s special-builtin abort gate (task #631).
+pub const POSIX: u32 = 262144;
 
 /// All shell options, bash-compatible names.
 ///
@@ -62,6 +66,7 @@ pub const OPTIONS: &[(&[u8], u32, u8)] = &[
     (b"histappend", HISTAPPEND, 0),
     (b"histexpand", HISTEXPAND, b'H'),
     (b"monitor", MONITOR, b'm'),
+    (b"posix", POSIX, 0),
 ];
 
 /// The options on by default (bash: `expand_aliases` is on in interactive shells,

@@ -8,6 +8,13 @@ fn new_cell() -> ForkCell<ShellState> {
     ForkCell::new(ShellState::new())
 }
 
+/// A cell with the `posix` bit on (task #631): the special gate reads it.
+fn posix_cell() -> ForkCell<ShellState> {
+    let cell = new_cell();
+    cell.borrow_mut().unwrap().options = crate::options::POSIX;
+    cell
+}
+
 fn status(cell: &ForkCell<ShellState>) -> i32 {
     cell.borrow().unwrap().last_status.exit_code()
 }
@@ -68,15 +75,65 @@ fn the_gate_names_the_special_builtins() {
     }
 }
 
-/// The function-call frame is not a special builtin even when the interception
-/// gate would name the lookup's word; a gated name on a non-function call is.
+/// The composition, on **both** sides of the posix bit (task #631): a
+/// user-defined function is never special, a non-special intercept converts in
+/// both modes, and a special one converts only while the bit is off — under
+/// `set -o posix` it keeps the abort scope.
 #[test]
-fn the_composition_keeps_the_frame_outside_the_gate() {
+fn the_composition_gates_a_special_builtin_on_the_posix_bit() {
     let report = Report::new(CmdError::Redirect);
-    assert!(converts(b"set", true, &report));
-    assert!(converts(b"echo", false, &report));
-    assert!(!converts(b"set", false, &report));
-    assert!(!converts(b"echo", false, &Report::new(CmdError::Cd)));
+    let off = new_cell();
+    assert!(converts(b"set", true, &report, &off));
+    assert!(converts(b"echo", false, &report, &off));
+    assert!(
+        converts(b"set", false, &report, &off),
+        "the default mode converts"
+    );
+    assert!(!converts(b"echo", false, &Report::new(CmdError::Cd), &off));
+
+    let on = posix_cell();
+    assert!(converts(b"set", true, &report, &on));
+    assert!(converts(b"echo", false, &report, &on));
+    assert!(!converts(b"set", false, &report, &on));
+    assert!(!converts(b"unset", false, &Report::new(CmdError::Cd), &on));
+}
+
+/// The `unset`/`umask` arms' boundary (task #631): a classifying open converts in
+/// the default mode (status 1, the caller continues) and propagates under
+/// `set -o posix`; anything non-classifying propagates in both, and `Ok` rides
+/// through.
+#[test]
+fn the_scoped_arms_convert_only_when_the_posix_bit_is_off() {
+    let off = new_cell();
+    run_special(
+        b"unset",
+        Err::<(), Report<CmdError>>(Report::new(CmdError::Redirect)),
+        &off,
+    )
+    .unwrap();
+    assert_eq!(status(&off), 1);
+
+    let on = posix_cell();
+    let aborted = run_special(
+        b"umask",
+        Err::<(), Report<CmdError>>(Report::new(CmdError::Redirect)),
+        &on,
+    )
+    .unwrap_err();
+    assert!(matches!(aborted.current_context(), CmdError::Redirect));
+    assert_eq!(status(&on), 0);
+
+    for cell in [new_cell(), posix_cell()] {
+        let propagated = run_special(
+            b"unset",
+            Err::<(), Report<CmdError>>(Report::new(CmdError::Cd)),
+            &cell,
+        )
+        .unwrap_err();
+        assert!(matches!(propagated.current_context(), CmdError::Cd));
+        assert_eq!(status(&cell), 0);
+    }
+    run_special(b"umask", Ok::<(), Report<CmdError>>(()), &new_cell()).unwrap();
 }
 
 /// The conversion: the status channel carries 1 (not the errno) and the caller

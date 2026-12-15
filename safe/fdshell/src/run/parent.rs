@@ -3,7 +3,8 @@
 //! intercepted in-process builtin. POSIX #2.4: the command's redirections apply
 //! to it, and the shell's fds are put back when it finishes. A redirect-layer
 //! failure converts here for a user-function call and a non-special intercept
-//! (task #179); the POSIX gate keeps its abort scope.
+//! (task #179); a special intercept keeps its abort scope only under
+//! `set -o posix` (task #631).
 
 use crate::error::cmd::CmdError;
 use crate::loop_control::LoopControl;
@@ -32,7 +33,7 @@ pub(crate) fn run_parent(
     let scope = if body.is_some() || crate::intercept::commands::is_in_process(name) {
         match crate::redirect::Scope::open(&cmdline.redirects, cell) {
             Ok(scope) => Some(scope),
-            Err(report) if failing::converts(name, body.is_some(), &report) => {
+            Err(report) if failing::converts(name, body.is_some(), &report, cell) => {
                 failing::fail(&report, cell)?;
                 return Ok(Some(None));
             }
@@ -54,13 +55,16 @@ pub(crate) fn run_parent(
         }
         // The handler's report is the actionable error; the restore is
         // best-effort, the same rule as `run_env::restore` on the error path.
-        // A classifying report from a function frame or a non-special
-        // intercept converts after the restore (task #179).
+        // A classifying report from a non-special intercept converts after the
+        // restore (task #179), a special one propagates under `set -o posix`
+        // (task #631). A **function's** own open converts inside the call
+        // (`function_call::def_scope`), so a report that escapes the body is the
+        // body's own decision — the frame propagates it whatever the bit says.
         Err(report) => {
             if let Some(scope) = scope {
                 let _ = scope.restore();
             }
-            if failing::converts(name, body.is_some(), &report) {
+            if body.is_none() && failing::converts(name, false, &report, cell) {
                 failing::fail(&report, cell)?;
                 return Ok(Some(None));
             }
