@@ -15252,3 +15252,24 @@ Pins: `safe/fdshell/src/state/tests.rs`
 `an_assignment_to_a_plain_name_exports_no_row`,
 `the_export_listing_shows_the_assigned_value`) and the two epic rows of
 `safe/fdshell/tests/getopts.rs::an_exported_getopts_name_reaches_the_child_with_the_scans_value`.
+
+## A frame converts the call's own open, never the body's abort (task #631)
+
+`run/parent.rs`'s error arm converts a classifying report from an intercepted
+command — and, until task #631, one from a user-function call too. Making the
+abort scope a `set -o posix` bit broke that equivalence: a special builtin inside
+the body aborts **by its own gate**, and the frame's `is_function` arm then
+converted the very report the body had decided to propagate, so
+`f(){ : >adir; }; f` answered at rc 0 where bash's posix mode ends the run at
+rc 1. The fix gives each layer the report it owns: a definition's redirect
+belongs to the call, so `safe/fdshell/src/function_call/def_scope.rs` converts
+its own open (a function is never special, so it converts in both modes), and the
+frame propagates whatever escaped the body, whatever the bit says.
+
+The rule underneath: a layer must not re-decide a decision a lower layer already
+made, and a predicate that reads only a report's *shape* cannot see who made it.
+
+Pins: `safe/fdshell/src/function_call/tests.rs::a_failed_definition_open_fails_the_call_with_the_body_unrun`
+(the definition's open converts inside the call),
+`safe/fdshell/tests/redirect.rs::a_posix_special_builtin_open_ends_the_run`
+(the function-frame row of the posix battery).

@@ -1122,6 +1122,47 @@ Three measured facts shape the divergence, all from bash 5.3.20 on this host
   the bit, not the interactive flag, is the mode; README's job-control section
   owns what the mode does.
 
+## `set -o posix` is fdshell's option table too (posix mode, task #631)
+
+`set -o posix` / `set +o posix` is bash's option and fdshell implements it, as
+the one table's row with **no `$-` byte** (measured on bash 5.3.20 on this host,
+2026-12-14: `set -o posix; echo $-` still answers `hBc`, and the option is off in
+both modes). What the bit turns on is one rule, and README's redirection section
+owns it: a failing redirection on a POSIX special builtin converts in the default
+mode and ends the run under `set -o posix`. The pins are
+`tests/redirect.rs::a_posix_special_builtin_open_ends_the_run` (the posix aborts,
+the two never-opened-close control rows and the subshell row),
+`tests/redirect.rs::failing_open_fails_the_command_and_continues` (the default
+mode's conversion of the same names), and
+`tests/redirect_scope.rs::a_special_statement_open_converts_or_aborts_on_the_posix_bit`
+(`unset`/`umask`).
+
+Four parts of the surface stay out, each a measured decision, not an omission:
+
+- **fdshell's abort channel is broader than bash's posix mode.** In posix mode
+  bash aborts at rc 2 on a special builtin's *usage* error (`export -Z`,
+  `trap BADSIG`, `set -Z`) and at rc 1 on a `readonly` violation, while `shift`'s
+  count-out-of-range and `.`'s missing file do not abort; fdshell ends the run at
+  rc 1 for every **non-classifying** report in *both* modes, where bash's default
+  mode continues at rc 0 (`cd ""; echo after` → `after`). Flipping that whole
+  family is a different decision — the `#179` abort pins in `tests/hash.rs`,
+  `tests/cd_expand.rs` and `tests/ulimit.rs` move with it.
+- **`umask` aborts under posix mode in fdshell and not in bash.** bash's posix
+  mode continues for `umask` because it is not a POSIX special builtin; fdshell's
+  `SPECIAL` list carries it as the documented UNIX extension, so the bit gates it
+  too (README's accepted divergence, now visible on both sides of the bit).
+- **`--posix` is not a CLI flag.** fdshell's CLI parses `--dirfd`, `--fd` and
+  positionals only; the option is set from inside the script.
+- **`SHELLOPTS`/`BASHOPTS`/`BASH_VERSINFO` are not carried.** bash sets all three
+  as shell variables (not exported, measured in a `bash -c` and in an interactive
+  pty shell) and posix mode appends `posix` to `SHELLOPTS`; fdshell carries none
+  of the three.
+
+The one-table mirror is a divergence in fdshell's favour, as it is for `monitor`
+and `checkwinsize`: `shopt -s posix` answers here at rc 0 where bash rejects the
+name (`shopt: posix: invalid shell option name`, rc 1). Pinned as
+`tests/set_opts.rs::posix_answers_through_the_one_table`, not fixed.
+
 ## The `fg`/`bg` jobspec surface (audit #6.9, task #683)
 
 `fg` and `bg` take the job-spec words XBD 3.182 lists — `%%`, `%+`, `%-`, `%n`,

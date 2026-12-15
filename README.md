@@ -937,8 +937,8 @@ survive a later failure (`cmd > f 2> missing/dir/x` creates the empty `f`,
 open — an errno, a noclobber refusal, an ambiguous operand — fails **only the
 command**: the report goes to stderr, its status is 1, and the shell continues
 with the next statement, as bash does; special builtins and `exec` keep the
-POSIX abort scope (the report ends the run — bash's default mode continues,
-`set -o posix` agrees with fdshell). A pipeline
+POSIX abort scope **only under `set -o posix`** (the report ends the run —
+bash's default mode continues, and its posix mode aborts, task #631). A pipeline
 stage's own pipe ends are part of that state before the stage's redirections
 run, so `cat missing 2>&1 | cat > g` puts the message into the pipe, and
 `cat missing > f 2>&1 | cat > g` puts it in `f`.
@@ -1075,6 +1075,13 @@ wins.
 `m` joins `$-` like the other short flags; what the bit turns on is
 ["Job control"](#job-control-the-terminal-the-groups-fg-and-bg).
 
+`set -o posix` is that table's `posix` row: off by default in both modes and
+carrying **no `$-` byte** (bash's own `$-` is unchanged by it), and the one bit
+it turns on is the special-builtin abort scope of a failing redirection —
+["Redirection"](#redirection) above and
+[POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md#set--o-posix-is-fdshells-option-table-too-posix-mode-task-631)
+for what stays out of scope.
+
 A redirection belongs to the command it is written on and is undone when the
 command finishes — the shell's own descriptors come back. `exec >file` has no
 command to run, so its redirection stays for the rest of the script.
@@ -1175,11 +1182,11 @@ order, so the path family, the here-string and the `&>` family all answer here
 (`umask 022 <<< hi`, `unset x &> f`); the quoted-operator rows above stay data,
 so `umask 022 '>f'` is the second-operand error and `unset '>x'` a name to forget.
 A failing open on these statements follows the scope's rule quoted above: the
-report ends the run for `unset`, and for `umask` — the POSIX special-builtin rule
-covers `unset` (bash's default mode continues, `set -o posix` agrees), while
-`umask` is on the list as fdshell's UNIX extension and bash continues there in
-both modes. The assignment form is no special builtin, so it reports and continues
-exactly as bash does. A **here-document** operator on these two statements stays
+report ends the run under `set -o posix` for `unset` and for `umask`, while the
+default mode reports and continues for both (bash 5.3.20 measures both at rc 0;
+`umask` is on the list as fdshell's UNIX extension, where bash continues in its
+posix mode too — accepted divergence, task #631). The assignment form is no
+special builtin, so it reports and continues exactly as bash does in both modes. A **here-document** operator on these two statements stays
 fdshell's parse error — `umask 022 <<EOF` reports the second operand, `umask <<EOF`
 the unknown operator `<`, both at rc 1 — where bash feeds the body to the builtin
 and answers at rc 0: the statement's own operand grammar sees the operator byte
