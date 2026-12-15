@@ -725,6 +725,15 @@ fn the_read_hands_its_field_list_to_the_frame() {
         stream.contains("P[V]du=x"),
         "bash measures the same: {stream}"
     );
+    // The word the frame would report **raw** is `A B`; the field list's last
+    // field is `B`, which is what both shells answer (bash 5.3.20 measured
+    // 2026-12-15). A handler that kept the raw rule answers `A B` here.
+    let script = r#"v="A B"; read x $v; echo du=$_"#;
+    let stream = run_on_a_tty(&dir, script, "data\n");
+    assert!(
+        stream.contains("du=B"),
+        "the last field, not the raw word: {stream}"
+    );
 }
 
 /// Task #632 (bash 5.3.20 measured 2026-12-15, script and REPL: `N=data`): the

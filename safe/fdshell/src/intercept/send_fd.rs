@@ -1,3 +1,4 @@
+// mutants: -C --lib -- -E 'test(/^intercept::send_fd::/)'
 use crate::substitute::PercentArm;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};

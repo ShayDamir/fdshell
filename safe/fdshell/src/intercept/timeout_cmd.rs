@@ -47,13 +47,8 @@ pub(crate) fn run_timeout(
     // The words expand before the deadline is read (task #632 R1): `timeout $t
     // cmd` reads the value the variable names. The metadata lists stay the
     // caller's — the command and its arguments are expanded by the launch.
-    let fields =
-        super::expanded_words(cmdline, PercentArm::Fires, cell).map_err(|report| match *report
-            .current_context()
-        {
-            CmdError::Never => report.change_context(TimeoutError::Never),
-            _ => report.change_context(TimeoutError::Resolve),
-        })?;
+    let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)
+        .map_err(|report| report.change_context(TimeoutError::Resolve))?;
     let cfg = parse::parse(
         &fields,
         &cmdline.args_mask,

@@ -125,3 +125,26 @@ fn the_name_guard_answers_through_assign_of() {
     assert!(assign_of(&word(b"%x=1"), &[], &[]).is_none());
     assert!(assign_of(&word(b"a\\b=1"), &[], &[]).is_none());
 }
+
+/// The name half's mask and spans slice at offset 0 (task #632 R3): the name
+/// keeps the quoting it was written with (`name_mask`), and the value keeps its
+/// own (`value_mask`, at `name.len() + 1`). A span **at** the boundary belongs
+/// to the value, so the name's filter is `<`, never `<=`.
+#[test]
+fn the_name_half_slices_the_word_at_the_offset_of_its_own_half() {
+    let mask = vec![
+        MaskBit::QuotedStart,
+        MaskBit::Quoted,
+        MaskBit::Unquoted,
+        MaskBit::Unquoted,
+    ];
+    assert_eq!(name_mask(&mask, 1), &mask[..1]);
+    assert_eq!(name_mask(&mask, 3), &mask[..3]);
+    assert_eq!(
+        value_mask(&mask, 1),
+        vec![MaskBit::Unquoted, MaskBit::Unquoted]
+    );
+    let spans = vec![0, 1, 2, 3];
+    assert_eq!(name_spans(&spans, 2), vec![0, 1]);
+    assert_eq!(value_spans(&spans, 1), vec![0, 1]);
+}

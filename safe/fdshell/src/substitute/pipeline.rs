@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
 //! The word-list pipeline itself: [`super::words`] holds the entry points that
 //! pick the `%` arm's policy, this module runs it (task #632).
 

@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C env_assign -- -E 'test(/^parse::envassign::/) | binary(env_assign)'
 //! The value half of a `NAME=value` word: the parsed `Assign`, and the one
 //! place its mask and spans are sliced at the `=` (tasks #217, #321).
 

@@ -7,8 +7,7 @@ use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 use crate::substitute::PercentArm;
-use crate::substitute::substitute_args_percent;
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -21,15 +20,7 @@ pub(crate) fn expand(
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    substitute_args_percent(
-        &cmdline.args,
-        &cmdline.args_mask,
-        &cmdline.args_span,
-        &cmdline.args_quoted,
-        PercentArm::Off,
-        cell,
-    )
-    .change_context(CmdError::Resolve)
+    crate::intercept::expanded_words(cmdline, PercentArm::Off, cell)
 }
 
 /// The `-p` operand: the **field** at the operand's word index. bash decodes

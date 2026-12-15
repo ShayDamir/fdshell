@@ -40,12 +40,10 @@ pub(crate) fn run_sendmsg(
     )?;
     // The words expand before the grammar reads them (task #632 R1); the `%`
     // arm is off — `%sock` and the `%var` slots are fd-variable words (R2).
-    let fields = super::expanded_words(cmdline, PercentArm::Off, cell).map_err(|report| {
-        match *report.current_context() {
-            CmdError::Never => report.change_context(SendmsgError::Never),
-            _ => report.change_context(SendmsgError::SendmsgResolve),
-        }
-    })?;
+    // The shared pipeline answers with `CmdError` and this type carries the same
+    // report's word, so the conversion is one variant (STYLE §4.5).
+    let fields = super::expanded_words(cmdline, PercentArm::Off, cell)
+        .map_err(|report| report.change_context(SendmsgError::SendmsgResolve))?;
     let parsed = parse::parse(&fields)?;
 
     let sock = resolve_socket(&parsed.sock, cell)?;

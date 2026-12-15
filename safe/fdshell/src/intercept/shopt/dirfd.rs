@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C shopt -- -E 'test(/^intercept::shopt::/) | binary(shopt)'
 //! The strict-base pin: `--dirfd` / `--dirfd=VALUE` and the base decision that
 //! follows it (README "Strict mode").
 
