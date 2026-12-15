@@ -421,15 +421,13 @@ and `::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`.
   answers its second `%1` with `no such job`. Where nothing is reported, both print
   twice. Pin: `safe/fdshell/tests/jobs.rs`
   `::a_duplicate_operand_of_a_reported_job_prints_twice`.
-- **A job-spec word arrives raw, so a bound fd variable does not steal it.** fd's fd
-  variables own the `%name` namespace (and `%?` is the `wait` arm's matched
-  descriptor), but `jobs` is one of the intercepts that consume raw words, so
-  `jobs %sleep` is a job spec even when `%sleep` is bound to a live descriptor — for
-  the commands that do expand their words the same word is the fd number. Quoting is
-  not needed here (it is, for those commands). Pins:
-  `safe/fdshell/tests/jobs.rs::a_bound_fd_variable_does_not_steal_the_job_spec_word`,
-  LESSONS: "A raw-word intercept sees `%name` verbatim, so a bound fd variable cannot
-  steal its word (task #678)".
+- **A bound fd variable does not steal a job-spec word.** fd's fd variables own the
+  `%name` namespace (and `%?` is the `wait` arm's matched descriptor), and the
+  job-spec families (`jobs`, `bg`, `fg`) enter the word pipeline with the `%` arm
+  **off** (task #632), so `jobs %sleep` is a job spec even when `%sleep` is bound to
+  a live descriptor — for the families whose `%` arm fires the same word is the fd
+  number. Quoting is not needed here (it is, for those commands). Pins:
+  `safe/fdshell/tests/jobs.rs::a_bound_fd_variable_does_not_steal_the_job_spec_word`.
 - **The markers.** `+` on the most recent launch, `-` on the launch before it, a
   plain space on every older row — counted over the whole snapshot **before** any
   removal this run performs, so markers move as launches and removals move (bash
@@ -1464,6 +1462,42 @@ of a definer word)`, rc 1 with nothing run — on a one-line line whose body is 
 names the keyword it wants —
 `'if' is missing its closing 'fi'` — and fails with that same parse-error rc 1.
 
+An **intercepted** command — a builtin that runs in the shell process
+(`read`, `shopt`, `export`, `exit`, `jobs`, `alias`, `getopts`, …) — expands
+every word through this same pipeline **before** its handler parses its grammar,
+as bash expands every word of a simple command before the builtin runs:
+parameter expansion, command substitution in both spellings, arithmetic, the
+escape-pair fold, `IFS` splitting and pathname expansion. The handler parses on
+the **expanded fields**, so `exit $c`, `shift $n`, `ulimit -n $u`, `shopt -s $opt`,
+`alias v=$f$g`, `getopts $opts name`, `jobs %$n` and `read "$v"` answer what the
+variables name, and `$_` is the last **expanded** field (LESSONS: "`$_` is the
+last expanded field: expanding intercepts hand their list to one frame").
+Two exceptions, each a per-surface decision of the kind the redirect target
+already makes:
+
+- **The `%` arm is off for a family that reads an fd-variable word** — `cd`'s
+  `%`-path, `shopt --dirfd`, `read -u`, `send_fd`, `signalfd`, `sendmsg`,
+  `recvmsg`, `export_fd`, and the job-spec words of `jobs`/`bg`/`fg` — so
+  `%name` stays verbatim for that family's own grammar to strip (`cd %dir` is
+  the fd, `jobs %sleep` is the job, `read -u %p` is the descriptor). Every
+  other family keeps the arm firing, so its `%name` words are fd numbers.
+- **The assignment-shaped family expands each half separately**: `export`
+  (and `local`, unchanged) runs the bare-assignment path — no splitting, no
+  globbing — on the name and on the value, because `NAME=value` is one word
+  whose halves are not fields.
+
+Two rows stay as they were: `export`'s `$_` reports the word as written
+(#712 owns it), and an intercept's `xtrace` line prints the raw words. Pinned
+per family in `safe/fdshell/tests/` (`read.rs::a_name_word_expands_to_the_name_it_names`,
+`shopt.rs::the_option_word_is_expanded_before_the_grammar_runs`,
+`envvars.rs::the_name_word_expands_like_the_value`,
+`positional.rs::the_shift_count_word_expands_before_the_grammar_reads_it`,
+`ulimit.rs::the_limit_value_word_expands_before_the_grammar_reads_it`,
+`jobs.rs::the_job_spec_word_expands_before_the_resolver_reads_it`,
+`alias.rs::the_definition_word_expands_before_the_grammar_reads_it`,
+`getopts.rs::the_optstring_word_expands_before_the_scan_reads_it`,
+`signalfd.rs::the_signal_name_expands_before_the_grammar_reads_it`).
+
 ### Variables
 
 `name=value` sets a shell variable; `$name` or `${name}` reads it:
@@ -1549,14 +1583,19 @@ serves the four prompt drawers only — and treats it as an **ordinary word**: t
 pipeline expands it at parse time (parameter, command substitution in both spellings,
 arithmetic, the escape-pair fold, `IFS` splitting, glob), and that expansion runs
 whether or not anything is drawn, so a `read -p` off a terminal still pays for it (and
-for a `$( … )` in it, one fork). fdshell expands the `-p` **operand word** and draws its
-**first field**, which is what bash draws, and leaves the rest of the word pipeline to
-the open question of which fields become **variable names** after a split — so
-`v="A B"; read -p $v x` prompts `A` in both shells, and stores the line in `x` here
-where bash takes `B`. Pinned in `tests/read.rs`
+for a `$( … )` in it, one fork). fdshell runs the pipeline over the command's **whole
+word list** (task #632) and draws the field at the operand's index, which is what bash
+draws: when the word splits, the first field is the prompt and the rest of the split
+are names, so `v="A B"; read -p $v x` prompts `A` and stores the line in `B` in both
+shells. Pinned in `tests/read.rs`
 (`the_operand_word_expands_on_a_tty`, `the_operand_slot_takes_the_first_field`,
+`the_operand_folds_its_escape_pairs_and_decodes_nothing`,
 `the_operand_expands_even_when_nothing_is_drawn`,
-`a_nounset_operand_is_reported_and_runs_nothing`) and in
+`a_nounset_operand_is_reported_and_runs_nothing`,
+`a_name_word_expands_to_the_name_it_names`,
+`the_fold_of_a_name_word_reaches_the_name_rule`,
+`an_fd_variable_source_keeps_its_percent`,
+`a_word_that_expands_to_no_fields_is_not_a_name`) and in
 `src/intercept/read/tests.rs` (`run_read_draws_the_expanded_operand`,
 `run_read_draws_the_first_field_of_a_split_operand`).
 

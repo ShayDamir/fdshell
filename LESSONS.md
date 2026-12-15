@@ -4125,7 +4125,11 @@ slices it at the `=` with `parse::envassign::value_mask`, the same offset the
 "A value substituted with an empty mask folds quoted escape pairs as unquoted").
 `substitute_args` would glob `x=*` into a file list. Rule: any new
 assignment-shaped builtin expands its values with the bare-assignment path,
-not the command-argument path, and passes the value's own mask.
+not the command-argument path, and passes the value's own mask. Task #632
+extends the rule to the **name** half of `export` (LESSONS: "Every word of an
+intercepted command is a substitution surface"): the name runs the same pass on
+the word's own mask prefix (`parse::envassign::name_mask`/`name_spans`), so
+`export "$n"` names what `n` holds; `local` keeps its raw name.
 
 ## Verify the syntax against fdshell itself before pinning a bash-verified expectation
 
@@ -10793,16 +10797,18 @@ over the fallback (`eval "$zz"` leaves `$_` empty, as bash). Measured against
 bash 5.3.9 on every row pinned below.
 
 The field list travels as the dispatch tuple (`intercept/dispatch.rs` →
-`intercept.rs::try_intercept` → `intercept/last_arg_frame.rs`): the seven
-handlers whose words go through the pipeline — `hash`, `cd`, `eval`, `source`,
-`local`, `let`, `wait` — report their list, and every other handler reports
-`None` and keeps the raw-word rule.
+`intercept.rs::try_intercept` → `intercept/last_arg_frame.rs`): the handlers
+whose words go through the pipeline report their list, and a handler that does
+not report `None` and keeps the raw-word rule. Task #632 moved nearly every
+intercept to the expanded rule; four keep the raw one and each for a reason —
+`become`/`exec` replace the process image (their words expand inside
+`replacer::execute`), `times` consumes no operand word, and `export` reports the
+word as written until #712 lands.
 **Why the handler reports and the frame does not expand:** the pipeline
 already ran, and a frame that expanded on its own would re-run command
-substitutions and forks. One adapter (`handled_fields`) and one rule site
-(`last_arg::last_word`) keep the sentence in one place, so the ~22 handlers
-that consume raw words (`read`, `shopt`, `export` — where bash disagrees, the
-disagreement is the expansion-policy task) keep their signatures untouched.
+substitutions and forks. Two adapters (`handled_fields` for an optional list,
+`handled_words` for a handler's own) and one rule site (`last_arg::last_word`)
+keep the sentence in one place.
 `cd`'s `%name` path reports `None`, because its pipeline never ran; `local`
 reports the **consumed** word — name, `=`, expanded value — because that is
 the word it processed.
@@ -12831,12 +12837,10 @@ so the operand goes through the normal word pipeline at parse time —
 parameter, command substitution in both spellings, arithmetic, the escape-pair
 fold, `IFS` splitting, glob — and that expansion runs
 **whether or not the gate above lets anything be drawn**. fdshell expands the
-operand word and draws its **first field**, which is bash's answer, and stops
-there: which fields become **variable names** after a split belongs to the
-general word-expansion policy of the raw-word intercepts, so
-`v="A B"; read -p $v x` prompts `A` in both shells but stores the line in `x`
-here where bash takes `B` — pinned as fdshell's own answer, with the README's
-prompt-layer paragraph owning the wording. Pins:
+operand and draws the field at its index, which is bash's answer; task #632 ran
+the pipeline over the command's **whole** word list, so when the word splits the
+first field is the prompt and the rest are names — `v="A B"; read -p $v x`
+prompts `A` and stores the line in `B` in both shells. Pins:
 `safe/fdshell/src/intercept/read/tests.rs`
 (`run_read_draws_the_expanded_operand`,
 `run_read_draws_the_first_field_of_a_split_operand`,
@@ -14003,21 +14007,21 @@ markers — and prints the row twice. Pins:
 fd's fd variables own the `%name` namespace — and `%?` is the `wait` arm's
 matched descriptor — so a word like `%sleep` looks like a fd reference in a
 job spec. It is one only for the commands whose words go through the
-substitution pipeline: bound to a real descriptor, `echo [%sleep]` renders the
-**fd number**, and that is what such a command receives. `jobs` is not one of
-them. It is one of the intercepts that consume **raw** words (`handled` in
-`safe/fdshell/src/intercept.rs`, the counterpart of `handled_fields`), so the
-job-spec word arrives exactly as typed, and a bound `%sleep` does not steal
-`jobs %sleep`: it still matches the job whose command begins with `sleep`,
-exactly as it does when nothing is bound. Quoting is therefore not needed for
+substitution pipeline with the `%` arm **live**: bound to a real descriptor,
+`echo [%sleep]` renders the **fd number**, and that is what such a command
+receives. `jobs` is not one of them. Its words enter the pipeline through
+`substitute_args_percent` with `PercentArm::Off` (task #632), so the job-spec
+word arrives exactly as typed and a bound `%sleep` does not steal `jobs %sleep`:
+it still matches the job whose command begins with `sleep`, exactly as it does
+when nothing is bound. Quoting is therefore not needed for
 `jobs` — and for the commands that *do* expand, quoting (`jobs '%sleep'`,
 `echo '[%sleep]'`) is the way to keep the word.
 
 The asymmetry is not obvious from either module alone: the resolver in
 `safe/fdshell/src/state/jobs/spec.rs` is written against the word it is
 handed, and nothing there says whether that word was substituted; the answer
-is the dispatch table's raw-vs-expanded split, which the `$_` rule already
-depends on
+is the per-family `%`-arm policy the dispatch table hands each pipeline entry,
+which the `$_` rule already depends on
 (LESSONS: "A parent-side intercept's words are a substitution surface: expand before borrowing the state").
 Pins: `safe/fdshell/tests/jobs.rs`
 (`a_bound_fd_variable_does_not_steal_the_job_spec_word`, with its unbound
@@ -15273,3 +15277,61 @@ Pins: `safe/fdshell/src/function_call/tests.rs::a_failed_definition_open_fails_t
 (the definition's open converts inside the call),
 `safe/fdshell/tests/redirect.rs::a_posix_special_builtin_open_ends_the_run`
 (the function-frame row of the posix battery).
+
+## Every word of an intercepted command is a substitution surface; the raw-word class was an artifact, not a rule (task #632)
+
+The intercept layer ran **two** word rules for one command shape: the forked-launch
+path expanded every word, while the handlers split into expanding ones (`hash`, `cd`,
+`colon`, `wait`, `let`, `local`, `set`, `trap`, `eval`, `source`) and ~17 that read
+`cmdline.args` verbatim (`read`, `shopt`, `export`, `exit`, `shift`, `alias`, …). bash
+has one rule — every word of a simple command is expanded before the builtin runs, and
+the builtin parses its own grammar on the expanded fields. The raw class was what the
+architecture left behind, not a decision anyone made, and its divergences are
+user-visible and cheap: `exit $c`, `shift $n`, `read "$v"`, `shopt -s $opt`,
+`alias v=$f$g` answered literally where bash expands.
+
+Four rules landed, each with the reason that generalises:
+
+1. **Every word expands before the handler parses; the handler parses on the fields.**
+The shape is `hash_cmd.rs`'s — validate → expand → borrow → parse on the fields →
+return the field list — one call per family through `intercept.rs::expanded_words`.
+2. **The `%` arm's policy belongs to the family's grammar, not to the pipeline.** A
+family that reads an fd-variable word (`cd`'s `%`-path, `shopt --dirfd`, `read -u`,
+`send_fd`, `signalfd`, `sendmsg`, `recvmsg`, `export_fd`) *and* a family whose `%` word
+is fdshell's own namespace (`jobs`/`bg`/`fg`'s job specs) enter with `Off`, so `%name`
+stays verbatim for the grammar to strip; every other family keeps `Fires`. Measured:
+under `Fires` `jobs %sleep` becomes the descriptor number and the job row dies, which
+is what made the choice for the job families — not a preference.
+3. **The assignment-shaped family expands each half with the bare-assignment path.**
+`export`'s name now runs `substitute_arg` on the word's own mask prefix (`name_mask`/
+`name_spans` beside `value_mask`/`value_spans`), the `local` rule extended. A
+`NAME=value` word's halves are not fields, so neither half splits or globs.
+4. **`$_` keeps its one rule.** A handler whose words went through the pipeline hands
+its field list to the frame (`handled_fields`/`handled_words`); every other handler
+keeps the raw rule. The expansion runs before any `cell.borrow_mut()`, because the
+pipeline re-borrows the cell (LESSONS: "Never hold a ForkCell borrow across a
+recursive call that re-borrows").
+
+What the rule does **not** decide, and why that is the right boundary: a word count
+shift can move positional parsing (`timeout $t cmd` splits the seconds word into a
+count and a command in bash, and fdshell reads the first field as the count and keeps
+the caller's own word 1 as the command), and `export`'s `$_` stays the raw word until
+#712 lands. Both are per-family residuals, not the rule's.
+
+Pins: `safe/fdshell/tests/read.rs` (`a_name_word_expands_to_the_name_it_names`,
+`the_fold_of_a_name_word_reaches_the_name_rule`,
+`an_fd_variable_source_keeps_its_percent`,
+`a_word_that_expands_to_no_fields_is_not_a_name`),
+`safe/fdshell/tests/shopt.rs` (`the_option_word_is_expanded_before_the_grammar_runs`,
+`the_dirfd_pin_keeps_its_percent`), `safe/fdshell/tests/envvars.rs`
+(`the_name_word_expands_like_the_value`,
+`the_pattern_word_expands_before_the_grammar_reads_it`),
+`safe/fdshell/tests/positional.rs`
+(`the_shift_count_word_expands_before_the_grammar_reads_it`),
+`safe/fdshell/tests/ulimit.rs`, `safe/fdshell/tests/jobs.rs`
+(`the_job_spec_word_expands_before_the_resolver_reads_it`),
+`safe/fdshell/tests/alias.rs`, `safe/fdshell/tests/getopts.rs`,
+`safe/fdshell/tests/signalfd.rs`, `safe/fdshell/tests/backslash.rs`
+(`the_alias_name_folds_like_any_other_word`) and
+`safe/fdshell/src/intercept/read/tests.rs::run_read_strip_prefix_dollar` (the
+literal-`$` spelling is the tokenizer's `\$name`, so the strip rule keeps its pin).

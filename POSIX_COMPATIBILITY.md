@@ -1231,8 +1231,8 @@ first and stops assigning there.
 Two layers, because bash has two. The parse-level surfaces (`for`'s name slot, the function
 definer) judge the word **as written**, quotes and backslash included — `for "xy"` reports the
 word with its quotes — while the runtime builtins judge the **expanded** operand: `export "v"` is
-fine and `export "$n"` with `n=x-y` is the error, named there by the word fdshell's builtin was
-handed (the no-expansion divergence predates this rule, which measures identical). The definer's
+fine and `export "$n"` with `n=x-y` is the error, named `x-y` — the name word runs
+the same assignment pass as the value's (task #632), so the row measures identical. The definer's
 set is **wider** than the name rule and stays so: bash defines `x-y()`, `1abc()`, `x*y()`,
 `f[g]()`, `f/g()`, `f~g()`, `.fg()`, `..()` and a backtick name, and reports only a name carrying
 an expansion (`a$b()`, `$F()`, `function $F`) or an empty one.
