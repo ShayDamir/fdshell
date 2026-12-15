@@ -138,8 +138,8 @@ fn the_name_half_slices_the_word_at_the_offset_of_its_own_half() {
         MaskBit::Unquoted,
         MaskBit::Unquoted,
     ];
-    assert_eq!(name_mask(&mask, 1), &mask[..1]);
-    assert_eq!(name_mask(&mask, 3), &mask[..3]);
+    assert_eq!(name_mask(&mask, 1), mask.get(..1).unwrap());
+    assert_eq!(name_mask(&mask, 3), mask.get(..3).unwrap());
     assert_eq!(
         value_mask(&mask, 1),
         vec![MaskBit::Unquoted, MaskBit::Unquoted]
