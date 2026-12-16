@@ -9363,7 +9363,9 @@ indexing and the `& ;` scan of #355), so the fact lives nowhere in the text:
 the parse layer computes it once (`parse/semi/trim.rs::condition_background` →
 `IfBlock`/`ElifArm`/`LoopBlock::cond_background`) and hands it to
 `run_cond_list`'s **existing** `background` argument. No `run*` signature
-grew; the flag has one owner.
+grew; the flag has one owner — and since task #716 that owner is the entry's
+wrap (the whole list is one job), so the per-part plumbing shrank the
+signatures instead of growing them.
 
 The predicate reads the `;` **token's byte** (#355's rule reused): a newline
 byte steps the walk back — `if true &` newline `then` is a job, measured like
@@ -9390,7 +9392,9 @@ runs, that file's own comment).
 
 Two shapes the measurements named as their own tasks, both the same arm list:
 a compound condition (`{ … } &`, `for … done &`) and a short-circuited last
-part (`if false && true &`) stay foreground (**#352**); a loop-control
+part (`if false && true &`) stayed foreground (**#352**) — the compound is a
+job since **#705**, and the short-circuited last part plus the group's last
+part are whole-list parity since **#716**; a loop-control
 **keyword** with the `&` (`while break & do echo x; break; done`) is a **job**
 too (**#362**, closed) — the arm list in `run.rs::run_parsed` is the flag's
 single owner, so it gained the three keywords: the child runs the keyword in
@@ -11991,10 +11995,12 @@ units the scan produced, so the "no scan-side twin" rule stands. Two rules
 survived the move. The parse-error pre-passes stay the entry's, run over the
 **whole** text before anything runs, because bash parses the whole input
 before running anything — the pinned rows of #367/#406 were measured on them
-and the units dispatcher invents no error paths. And the plain-`&` flag rides
-on the **last** unit only: a plain `&` ends the statement before it (task
-#326), and a condition slice carries no `&` byte (task #356), so the flag is
-the parse layer's, handed to the entry as an argument. A text that yields one
+and the units dispatcher invents no error paths. And the plain-`&` flag is the
+parse layer's, handed to the entry as an argument (a condition slice carries
+no `&` byte, task #356) — and since task **#716** the entry's wrap makes the
+**whole** list one job: `spawn_list` forks the entry's text and the child
+re-enters `run_units` with every unit foreground, so the per-unit ride (task
+#326) is retired and the `run*` signatures shrank. A text that yields one
 unit — every top-level statement and every condition whose separators are all
 data — runs the operator walk (now `run_list`) byte-identical to the pre-#557
 entry. Loop control raised by **any** unit leaves the condition at once, and
@@ -12009,7 +12015,7 @@ of the list: in a text that mixes a region inside it with a region travelling
 in the list, serving the scan's copy without advancing the cursor hands the
 first body to the second unit too. Pins: `cond/units/tests.rs` (the split
 shapes, the per-unit body allocation — including the mix of the two sources —
-the flag on the last unit only, the immediate control exit) and
+the whole-list job at the flag (task #716), the immediate control exit) and
 `tests/cond_blocks.rs::the_condition_runs_every_command_and_gates_on_the_last`
 (this task's table and the flipped #498 family, at bash's measured values; the
 file shape that mixes the sources is pinned at fdshell's value and names
@@ -15707,3 +15713,47 @@ Pins: `parse/detect_keyword/tests.rs`
 `a_return_statement_carries_its_status_and_its_redirect`) and
 `tests/redirect_scope.rs` (the scope and restore rows, the arm rows, the abort
 scope and the divergent rows).
+
+## A trailing `&` makes the whole cond list one job: the wrap is the entry's (task #716)
+
+`echo a && echo b &` was two jobs where bash makes one: `cond/units.rs` rode the
+plain-`&` flag on the list's **last** part (task #326's design), and every
+non-final part ran foreground in the parent — so `x=1 && x=2 &` left the parent
+with `x=1`, `if false && true & then …` gated on the short-circuited part's
+status and recorded no job, and a group condition's record was the part's text
+where bash shows the list. Bash forks the whole list and `$!` is that job's pid;
+the residual #705 left open was the family's last piece.
+
+The fix is one wrap at the cond-list entry, the same shape #705 gave the
+statement level: `run_cond_list` runs the two parse-error pre-passes in the
+parent (bash parses before it forks; #367/#406's reports are parent-side), then
+`spawn_list` forks the entry's text and the child re-enters `run_units` with
+every part foreground. The per-part `background` plumbing is retired —
+`run_units`, `run_list` and `run_part` lost their parameter; `run_one` keeps its
+own (the closer-flag join and the parse-level owners for texts that still carry
+a `&` byte). The recorded `cmd` text is the whole list's — the scanner strips
+the `&`, as every backgrounded statement's record already does.
+
+The blast radius #705 feared (#356's pinned rows) measures **zero** observable
+change: every single-part condition is a job where "whole list" and "last part"
+are the same job. What moves is measured against bash first: the list's side
+effects die with the child (`x=1 && x=2 &` leaves the parent's `x` unset), a
+multi-part condition's loop control dies with the child (`while break && true &
+do` runs the body to its bound), errexit never touches the parent
+(`set -e; true && false & echo after` continues at rc 0), and a malformed
+backgrounded list reports from the child — the wrap forks before the parts
+parse, so the job is recorded and the parent continues where bash stops at rc 2.
+An unterminated quote swallows the `&` as data (the quote region runs to the
+line end), so such a list stays foreground and reports in the parent unchanged.
+
+Pins: `tests/async.rs`
+(`and_list_with_trailing_ampersand_is_one_job`,
+`an_and_list_background_leaves_the_parent_unset`,
+`a_multi_part_conditional_job_leaves_the_parent_cwd`,
+`a_multi_part_condition_is_one_job_per_iteration`,
+`a_conditional_family_pins_the_measured_divergences`),
+`tests/group.rs::a_group_condition_with_a_trailing_ampersand_is_backgrounded`,
+`tests/cond_blocks.rs::ampersand_terminated_condition_parses_and_runs`,
+`tests/errexit.rs::errexit_gate_covers_a_backgrounded_list`,
+`cond/units/tests.rs::the_background_flag_makes_the_whole_list_one_job`,
+`run/async_job/tests.rs` (the `spawn_list` record and child-status pins).

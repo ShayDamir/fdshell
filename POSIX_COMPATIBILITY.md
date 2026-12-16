@@ -110,8 +110,9 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   backgrounds the whole statement as one job, and the child's state changes die
   with it (task #705 closed owners #352 and #353; a backgrounded definition
   leaves the parent without the function, as bash does). `echo a && echo b &`
-  is two jobs where bash makes one (identical output set and rc): the cond list
-  backgrounds its **last** part, not the whole list. A `%>%name` capture on a
+  is one job in both shells since task #716: the cond list backgrounds its
+  **whole list** — `$!` is the list's pid, the output set and rc identical.
+  A `%>%name` capture on a
   backgrounded command commits in the discarded child, so the parent never sees
   the fd variable — the named capture form for background stays `cmd &>&name`.
   `$!` for a backgrounded pipeline is the job's shell pid, not the last stage's.
@@ -186,17 +187,20 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   the top level, README "`&`"). Parity there is stdout and status only: bash
   **warns** for a top-level `break`/`continue`/`return`, fdshell prints its own
   report from the child and nothing for a `return` that escaped.
-  Measured divergences of the condition family, all pinned: a condition whose last part
-  is **short-circuited away** records no job and gates on that part's status
-  (`if false && true & then echo x; fi` prints nothing where bash prints `x`,
-  and `if cd a && cd a &` cds in the parent) — bash backgrounds the whole
-  list, owner **#352**; every **compound** last part is a job since task
-  **#705** (`for … done &` written as a condition records one, like the
-  **group** last part has since task **#188** — fdshell backgrounds the
-  group's last part, bash the whole list); a `&` on its **own
-  line** behind the condition is the deferral family, owner **#313**; an
-  **empty** condition (`if & then`, `while & do`) is a parse error since task
-  **#299** (bash rc 2, rc 1 here), so it has no job to record;
+   A trailing `&` makes the **whole** cond list one job (task **#716**, bash's
+   shape): `echo a && echo b &` is one job whose `$!` is the list's pid; a
+   short-circuited last part is parity (`if false && true & then echo x; fi`
+   prints `x`, the short-circuit dying in the child); a **group** condition
+   (`{ … } &`) backgrounds the whole list with the list's text as the record's
+   `cmd` (owner #352, closed). Every **compound** condition is a job since task
+   **#705** (`for … done &` written as a condition records one, like the
+   **group** condition has since task **#188**); a `&` on its **own
+   line** behind the condition is the deferral family, owner **#313**; an
+   **empty** condition (`if & then`, `while & do`) is a parse error since task
+   **#299** (bash rc 2, rc 1 here), so it has no job to record; a
+   **malformed** backgrounded list reports from the **child** — the wrap forks
+   before the parts parse, so the job is recorded and the parent continues
+   where bash stops with rc 2.
   `{ cat <<T & }` plus body prints the body at rc 0 and
    `{ echo <<T & }` plus body prints nothing at rc 0 — the `&` job of a
    single-line group body rides the region the group claims, at parity since
@@ -239,8 +243,9 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   `here-document … delimited by end-of-file` at rc 0 (owner **#275**); a body that never arrives
   empties the **whole line's** region list (owner **#275**); a **block opened
   behind the `&`** (`cat <<A & if true; then cat <<B … fi`) prints the prefix's
-  body lines twice, since the block's span has to cover them — the one-job async
-  list family **#352**/**#316**. Async output has no order, so the pins give each
+   body lines twice, since the block's span has to cover them — the one-job async
+   list family (tasks **#352**/**#316**, closed; the whole cond list is one job
+   since **#716**). Async output has no order, so the pins give each
   writer its own file. Pinned in `safe/fdshell/tests/async.rs`, `heredoc.rs`,
   `repl.rs` and the `segment` unit tests.
 - **Line deferral** (the accepted divergence behind those multi-line shapes):
@@ -538,8 +543,8 @@ and `` x=`false`; echo rc=$? `` prints `rc=1`, while `x=$(true); echo rc=$?` pri
 performed none. `if`, `&&`, `||` and `set -e` test the same status. A statement whose
 own command — or builtin — runs takes that command's status, which is why bash's
 `f(){ local x=$(false); }; f` and `export x=$(false); echo rc=$?` both leave 0. No
-documented divergence closes here; the backgrounded-assignment rows stay the
-**#352**/**#353** divergence above.
+documented divergence closes here; the backgrounded-assignment rows are the
+parity rows above (#705's job shape; the `%>%name` capture stays the child's).
 
 ## Here-document and here-string descriptor numbers
 

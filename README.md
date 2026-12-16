@@ -317,15 +317,17 @@ iteration (`while : & do …; break; done`): the arm it gates sees the async
 status 0 (`if true & then echo x; fi` prints `x`, and so does
 `if false & then echo x; else echo y; fi`), the condition's side effects stay
 in the discarded child (`if cd /tmp & then :; fi` leaves the cwd alone), and the
-`&`-newline form is the same shape (`if true &` newline `then echo x; fi`). An
-AND-list condition is the job too: `if true && false & then echo x; fi` prints
-`x` like bash. Every compound condition is a job too (`if for i in 1; do echo
-y; done & then echo x; fi` records one, task #705); what stays divergent is a
-condition whose last part is short-circuited away (`if false && true & then
-echo x; fi`) — it records no job and gates on that part's status, where bash
-backgrounds the whole list (owner #352). A **group** condition (`{ … } &`) has
-been a background job since task #188: fdshell backgrounds the group's last part
-where bash backgrounds the whole list. The fully **empty** condition of this
+`&`-newline form is the same shape (`if true &` newline `then echo x; fi`). A
+trailing `&` makes the **whole** AND-OR list one job (task #716, bash's shape):
+`echo a && echo b &` is one job whose `$!` is the list's pid, with the identical
+output set. A condition whose last part is short-circuited away
+(`if false && true & then echo x; fi`) prints `x` like bash — the list is one
+job, the arm gates on the async status 0, and the short-circuit itself dies in
+the child. A **group** condition (`{ … } &`) has been a background job since
+task #188 and is at the same parity since task #716: fdshell backgrounds the
+whole list and the recorded `cmd` text is the list's, as bash's is. Every
+compound condition is a job too (`if for i in 1; do echo
+y; done & then echo x; fi` records one, task #705). The fully **empty** condition of this
 family (`if & then`, `while & do`) is a parse error since task #299 — there is
 no condition to background (see "Conditionals and loops").
 
@@ -2757,7 +2759,8 @@ it: every command runs, in order, and the **last** one's status gates the test
 — `if true; false; then echo y; fi` prints nothing and `if false; true; then
 echo y; fi` prints `y` (bash parity, task **#557**; the splitter is the one
 shared scanner, so quotes, comments, regions and blocks keep their owners'
-rules, and a plain `&` flag rides on the last unit only). A newline **behind**
+rules, and a trailing plain `&` makes the whole list one job, task **#716**).
+A newline **behind**
 an operator is not such a separator — it belongs to the operator (POSIX #2.9's
 AND-IF/OR-IF terminator), so the list continues onto the next line there as
 one command (task **#492**, "Pipelines and lists").
@@ -3155,9 +3158,9 @@ not three (`for ((i=0))`, `for ((i=0;i<2;i++;))`) and any word between `))` and
 the body, the loop behind a pipe and a here-doc in the body stay pinned divergences
 for the brace body: bash runs them, fdshell reports an error at rc 1 (#188/#192 for
 the here-doc). A trailing `&` backgrounds the whole brace loop as one job since
-task #705 (owner #352): the compound carries the flag through the wrap above the
-dispatch match, so the loop's body runs in the forked child and the parent
-records the job. The plain group's own readings of the
+task #705 (owner #352): the loop's body runs in the forked child and the parent
+records the job — task #716 moved the wrap that produces it to the cond-list
+entry's whole-list wrap. The plain group's own readings of the
 two pipeline positions are parity now — a group runs as a pipeline stage since #186
 (see "Functions and groups") — so what the brace body keeps from that layer is the
 group **tail**'s refusal of a pipe behind `}` and task #467's stray closer, not a
