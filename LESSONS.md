@@ -14731,6 +14731,23 @@ surfaces' grammar rows in `safe/fdshell/src/child/command_cmd/tests.rs`
 `the_option_scan_stops_at_the_first_operand`,
 `a_quoted_option_word_is_the_option`).
 
+A fifth reader takes the boundary but **not** the letter walk, and that split is
+the rule: an optstring with `:` entries cannot be read by `optparse::scan`, which
+judges every byte behind `-` as a letter, so `-n1` would reject `1` — a value
+letter's operand is the rest of the word, consumed before the next letter is
+judged. `read` keeps its own letter loop on `word_class`
+(`safe/fdshell/src/intercept/read/flags/parse.rs`), and its two `internal_getopt`
+complaints are run-time pairs at status 2, never error reports, so the parse
+answer is an outcome the caller reports exactly as `unset`'s detector does. The
+message skeleton stays in the grammar layer (`rejected_message`,
+`missing_operand_message`): the surface owns the meanings and the status, the
+layer owns the wording, per LESSONS: "The shared lookup chain takes its arm set
+as data; each surface keeps its own wording, status rule and divergences".
+
+Pins: `safe/fdshell/src/optparse/tests.rs::the_missing_operand_message_shares_the_pair`,
+`safe/fdshell/src/intercept/read/tests.rs::test_parse_flags_glued_values` and
+`safe/fdshell/tests/read.rs::glued_short_options_are_parsed`.
+
 ## The `${…}` body scanner keeps nested regions whole (task #174)
 
 The byte reader of a `${ … }` body (`substitute/brace/scan.rs`, the entry

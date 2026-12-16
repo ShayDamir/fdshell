@@ -814,6 +814,63 @@ bash's pair of lines at rc 2 with the script running on; the house usage error
 stays where there are no options and no name at all, and `type --` — options, no
 name — keeps it at rc 1 where bash answers silence at rc 0.
 
+`read` walks its option words **getopt-style** on the expanded fields (task
+#719), on bash's optstring `Eersa:d:i:n:p:t:u:N:`: the letters **cluster**
+(`-rp P` is `-r` plus `-p P`), each value letter takes the **rest of its word**
+when that holds bytes and the whole next word otherwise (`-n1`, `-u3`, `-d:`,
+`-t1`, `-prP`), and a bare flag consumes only itself (`-rn1` is `-r` plus `-n 1`).
+`E`, `e` and `s` are bash's readline letters and `-i`'s seeded text, which are
+accepted **no-ops** here — fdshell has no readline to drive — while `-N` is `-n`'s
+count under the same grammar. The optstring's `:` markers are not letters, so
+`read -e:` rejects `:`. `--` ends the options and is consumed, a lone `-` is a
+name, and the options stop at the first operand, so `read a -x` keeps `-x` as a
+name. The word boundary is the shared option-word grammar
+(`src/optparse.rs`); the letter loop is `read`'s own, because `optparse::scan`
+judges every byte behind `-` as a letter and would reject `-n1`'s `1`.
+
+Two complaints are **run-time** reports at status 2 with the script running on,
+never an error report. A letter outside the set is bash's pair —
+`read: -x: invalid option`, then `read: usage: read [-Eers] [-a array] [-d delim]
+[-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]` —
+naming the **letter** and not the cluster (`read -rx` says `-x`), and a value
+letter with no operand left is `read: -p: option requires an argument` plus the
+same usage line. The value grammars keep their existing propagated-error shape:
+`read -n abc` reports `read: abc: invalid number` at rc 1 and ends the run —
+that abort channel is #771's, not this one's.
+
+`-a array` fills the array with **all** the line's fields — IFS-split, replacing
+the store from index 0, so there is no pad and no head-and-tail — and the names
+are **never assigned**, because bash's array branch returns before its name loop.
+Only the **first** name is therefore judged: `read -a arr v x-y` answers the array
+at rc 0 and says nothing, while `read -a arr v-w` reports
+`` `v-w': not a valid identifier `` and assigns nothing. An empty line clears the
+array at rc 0 and so does EOF (`arr=()` exists at rc 1); a timeout leaves it
+untouched, so the name rule's empty-line bail does not apply to `-a`. `-a` rides
+the #422 scalar/array bridge, so `a=5; read -a a <<< "x"` answers `x` for both
+`${a[@]}` and `$a`.
+
+Accepted divergences, each measured: the `-p` operand's **glued** value is raw —
+`read -p$v` draws the literal `$v` where bash draws the expanded first field
+(the expansion-policy task owns operand expansion) — `-N` shares `-n`'s
+`max_bytes` without bash's `ignore_delim`, `read --help` answers the
+invalid-option pair where bash prints its long documentation (#779), `read -a arr
+-t 0` with data ready assigns the array where bash's readiness probe assigns
+nothing, and under `-a` an invalid first name is reported after the line is
+consumed where bash's early check precedes the read.
+
+Pinned in `safe/fdshell/tests/read.rs`
+(`glued_short_options_are_parsed`, `clusters_split_into_their_letters`,
+`an_unknown_option_letter_is_bashs_pair_and_the_script_runs_on`,
+`a_missing_operand_is_bashs_pair_and_the_script_runs_on`,
+`the_a_option_fills_an_array_and_ignores_the_names`,
+`the_a_option_clears_the_array_at_eof_and_on_an_empty_line`,
+`the_a_option_honours_a_cap_and_leaves_the_name_alone`,
+`the_readline_letters_are_accepted_no_ops`,
+`the_word_boundary_rows_end_in_the_name_rule`,
+`the_a_option_reaches_a_scalar_named_variable_through_the_bridge`) and in
+`safe/fdshell/src/intercept/read/tests.rs`, `safe/fdshell/src/optparse/tests.rs`
+and `safe/fdshell/src/intercept/read/flags/parse.rs`'s own pins.
+
 Numeric arguments follow bash's parsers, and each builtin names the one it
 uses (Rust's `FromStr` is a fourth grammar that belongs to no builtin):
 `shift`, `read -n` and `exit` use bash's `legal_number` — surrounding
