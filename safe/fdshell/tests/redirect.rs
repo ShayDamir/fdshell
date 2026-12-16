@@ -551,6 +551,25 @@ fn paren_targets_of_the_two_char_operators_are_parse_errors() {
     assert_ne!(code, 0, "script={script:?} stdout={out:?}");
     assert!(err.contains("invalid redirect"), "stderr={err:?}");
     assert!(!target.exists(), "must not create the target");
+    // The operand-less spellings of the same rule: `>&(`, `>|(` and the bare
+    // delimiter `<< (` are rc 2 in bash and rc 1 `invalid redirect` here, where
+    // the operator used to take `(` as its operand word (task #687).
+    for script in [
+        format!("{cd} echo hi >&("),
+        format!("{cd} echo hi >|("),
+        format!("{cd} cat << ("),
+    ] {
+        let (out, err, code) = run(&script);
+        assert_ne!(code, 0, "script={script:?} stdout={out:?}");
+        assert!(
+            err.contains("invalid redirect"),
+            "script={script:?} stderr={err:?}"
+        );
+        assert!(
+            !target.exists(),
+            "script={script:?} must not create the target"
+        );
+    }
 }
 
 // `cat >| <<EOF`: the bare `>|` has no operand, so the command is a parse

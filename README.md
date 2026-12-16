@@ -2248,8 +2248,15 @@ word, and `echo hi 2>(cat)` is a word, not a redirect to fd 2 — both as bash
 renders them. A quote or an escape inside the pair ends the operator the way every
 quoted byte does, so `> "(cat)"` writes the file `(cat)` and `echo '<(x)'` prints
 the word ([POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md) "Operators are
-recognized at word starts"). Bash rejects the *other* two-byte operators followed
-by `(` (`>>(`, `>&(`, `<&(`, `<>(`); fdshell still reads them as operators.
+recognized at word starts"). The *other* two-byte operators — `>>`, `<>`, `>|`,
+`>&`, `<&`, `&>`, `&>>` — are syntax errors in bash when an unquoted `(` follows
+them, glued or spaced, with or without an io-number prefix (5.3.20: rc 2), and
+fdshell rejects them as `invalid redirect` parse errors at rc 1 (the
+rc-1-vs-2 family, task #687); a quoted `(` after any of them stays the ordinary
+file word. A pair word is **not** a redirect, so the guard that refuses a brace
+group as an operand stays silent for it: `echo x >(cat{a,b})` is two regions at
+rc 0, as bash answers, where the guard used to report `ambiguous redirect`
+(task #687) — the two-byte operators keep theirs.
 
 The shell **never waits** for the body — that is the whole point:
 `cat <(sleep 0.3; echo hi)` reads as soon as the data lands, and
