@@ -9898,6 +9898,23 @@ assignment is not special. The in-region `>` stays an element (`A=(1 >f 2)`), an
 a here-doc tail is not on the classifier's arm list, so both keep their measured
 readings.
 
+**The `%`-namespace assignment forms are such a parser too, and they take the
+block executors' order (task #709).** `%v=%x`, `%v=%arr[N]`, `%v=[]` and
+`%v+=%x` are word-0-only detectors: the statement was claimed from word 0 alone,
+so a redirect word in the tail was dropped and nothing was opened
+(`%v=%CWD > a` created no `a`). Their tails go through the same classifier,
+keeping only the redirect list — the arm keeps its word-0 claim, so trailing
+**data** words stay dropped. The open is **first**, the handler runs inside it and
+the fds come back at the statement's end: `x=1; %v=%x > a` creates `a` empty
+before the `fd variable not set` report ends the script, because the row that
+matters is the redirection happening at all, not the copy succeeding. The array
+arm's apply-first order is forced by *its* measured row (`A=(1) >d` → `[1] rc=1`);
+the `%` forms have no such row, since bash reads the word as a job spec, so the
+family shape — the statement detectors this classifier was built for — wins. The
+conversion stays in `run/failing.rs::pass` at the dispatch arm, a bare assignment
+not being special, and the `%`-namespace message itself is the accepted
+divergence that design owns: only the redirection lands here.
+
 Pins: `safe/fdshell/src/parse/tests.rs`
 (`an_unset_statement_carries_its_words_and_its_redirect`,
 `an_unset_statement_keeps_the_written_order`,
@@ -9912,7 +9929,16 @@ rows: `tests/redirect_scope.rs`, `tests/umask.rs`, `tests/unset.rs`,
 `parse/array_literal/tests.rs` (`a_trailing_redirect_is_the_arm_s_own`,
 `a_spaced_operator_takes_its_operand`, `a_dup_operator_keeps_its_target`,
 `a_quoted_operator_word_stays_word_data`) and
-`tests/redirect.rs::failing_open_fails_the_command_and_continues`.
+`tests/redirect.rs::failing_open_fails_the_command_and_continues`. The `%`-fd
+forms' rows: `parse/tests.rs`
+(`test_assign_fd_carries_a_trailing_redirect`,
+`test_assign_fd_spaced_operator_takes_its_operand`,
+`test_assign_fd_dup_operator_keeps_its_target`,
+`test_assign_fd_combined_operator_is_a_combined_open`,
+`test_assign_fd_quoted_operator_word_stays_word_data`,
+`test_assign_fd_redirect_after_a_separator_is_not_its_own`,
+`test_fd_assign_forms_carry_the_statement_redirect`) and
+`tests/redirect.rs::fd_assign_forms_apply_their_redirections_and_restore`.
 
 
 ## A function-definition body is a block body for the region rule too: claim at the branch, re-attach at the builder (task #305)

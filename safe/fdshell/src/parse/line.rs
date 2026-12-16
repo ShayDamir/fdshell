@@ -25,22 +25,16 @@ pub enum ParsedLine {
     ArithCommand(ScriptText),
     /// The `[[expr]]` conditional command: the raw expression body (task #457).
     TestCommand(ScriptText),
-    AssignFd {
-        var: ShortCStr,
-        value: ShortCStr,
-    },
-    AssignFdIndex {
-        var: ShortCStr,
-        value: ShortCStr,
-        index: usize,
-    },
-    AssignArrayEmpty {
-        var: ShortCStr,
-    },
-    AppendFd {
-        var: ShortCStr,
-        value: ShortCStr,
-    },
+    /// The four `%`-namespace assignment forms — `%var=%name` copy, `%var=%arr[N]`
+    /// indexed read-out, `%var=[]` empty array, `%var+=%name` append — each ending
+    /// in the redirections written on the statement: POSIX #2.4 applies a simple
+    /// command's redirections to it (task #709), as the `Unset`/`Umask` variants
+    /// state. The fields are positional — the names, then `index` where the form
+    /// has one, then the redirect list.
+    AssignFd(ShortCStr, ShortCStr, Vec<RedirectDef>),
+    AssignFdIndex(ShortCStr, ShortCStr, usize, Vec<RedirectDef>),
+    AssignArrayEmpty(ShortCStr, Vec<RedirectDef>),
+    AppendFd(ShortCStr, ShortCStr, Vec<RedirectDef>),
     /// A bare `NAME=value` statement: the raw word with its value's quote mask.
     AssignStr(Assign),
     /// A bare statement of several `NAME=value` words; all persist.

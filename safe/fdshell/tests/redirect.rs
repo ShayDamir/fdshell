@@ -4622,7 +4622,10 @@ fn failing_open_fails_the_command_and_continues() {
         // status 1. The successful-open row pins the same parity on the open
         // that succeeds: the array persists and the status is 0. The `:` row
         // converts in the default mode (bash's `set -o posix` keeps the abort,
-        // task #631), and the `wait` row matches bash at parity.
+        // task #631), and the `wait` row matches bash at parity. The two `%`
+        // rows are fdshell's own (bash reads the word as a job spec, rc 1, no
+        // file): the forms are simple commands too, so the open converts here
+        // and the successful one leaves status 0 (task #709).
         (
             "X=1 >adir; echo [$X] rc=$?",
             "[1] rc=1\n",
@@ -4645,10 +4648,21 @@ fn failing_open_fails_the_command_and_continues() {
             false,
         ),
         (
-            "A=(1) >existing; echo [${A[@]}] rc=$?",
-            "[1] rc=0\n",
+            "%v=%CWD >adir; echo after",
+            "after\n",
             0,
-            "",
+            "Is a directory",
+            false,
+        ),
+        ("%v=%CWD >existing; echo rc=$?", "rc=0\n", 0, "", false),
+        // The three array forms convert too, through their own dispatch arm's
+        // `failing::pass` (`run_dispatch/array_ops.rs`): the open fails before
+        // the empty array is stored, so the statement reports and the run goes on.
+        (
+            "%arr=[] >adir; echo after",
+            "after\n",
+            0,
+            "Is a directory",
             false,
         ),
         (": >adir; echo after", "after\n", 0, "Is a directory", false),
@@ -4852,4 +4866,34 @@ fn the_partial_scope_restores_before_the_shell_continues() {
         b"",
         "bash creates the empty ok1 too; nothing lands in it"
     );
+}
+
+/// The `%`-namespace assignment forms are simple commands, so their redirections
+/// apply for the statement's duration and the fds come back when it finishes
+/// (POSIX #2.4, task #709). Both rows are fdshell's own: bash reads the word as
+/// a job spec (`fg: no job control`, rc 1, no file), the accepted `%`-namespace
+/// divergence — what lands here is the **redirection**.
+///
+/// The first row is the restore proof: had the scope left fd 1 on the file, `hi`
+/// would land in `a` and stdout would be empty. The second pins the open-first
+/// ordering — the copy fails (`fd variable not set`, non-classifying, so the
+/// script ends at rc 1), yet the file exists, empty: the redirection happens
+/// before the handler, which is what the description's row asks for.
+#[test]
+fn fd_assign_forms_apply_their_redirections_and_restore() {
+    let dir = scratch("redirect-fd_assign");
+    let dir = dir.to_str().unwrap();
+    clean(dir);
+    let (out, err, code) = run(&format!("cd {dir}; %v=%CWD > a; echo hi"));
+    assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err:?}");
+    assert_eq!(
+        body(dir, "a"),
+        "",
+        "the scope restored fd 1; nothing landed in `a`"
+    );
+    clean(dir);
+    let (out, err, code) = run(&format!("cd {dir}; x=1; %v=%x > a; echo after"));
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err:?}");
+    assert!(err.contains("fd variable not set"), "stderr={err:?}");
+    assert_eq!(body(dir, "a"), "", "the open ran before the failing copy");
 }

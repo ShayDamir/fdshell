@@ -6,6 +6,7 @@ use crate::parse::array_ref;
 use crate::parse::detect_keyword;
 use crate::parse::envassign;
 use crate::parse::line::ParsedLine;
+use crate::parse::statement_redirect;
 use error_stack::Report;
 use sys::ShortCStr;
 
@@ -20,7 +21,7 @@ pub(crate) fn detect(
 
     if let Some((lhs, rhs)) = first.split_once_byte(b'=')
         && let Some(var) = lhs.strip_prefix(b"%")
-        && let Some(line) = fd_assign(var, rhs)
+        && let Some(line) = fd_assign(var, rhs, tokens, line)?
     {
         return Ok(Some(line));
     }
@@ -63,25 +64,30 @@ fn detect_assigns(tokens: &[Token]) -> Result<Option<ParsedLine>, Report<ParseEr
 
 /// `%var=%name` fd copy, `%var=%arr[N]` indexed read-out, `%var=[]` empty
 /// array, `%var+=%name` array append; `None` when the token is not an fd assign.
-fn fd_assign(var: ShortCStr, rhs: ShortCStr) -> Option<ParsedLine> {
+/// The statement's tail goes through the shared classifier (POSIX #2.4, task
+/// #709): a word the redirect owners classify is a redirection of the statement,
+/// and the arm keeps its word-0 claim — trailing **data** words stay dropped.
+fn fd_assign(
+    var: ShortCStr,
+    rhs: ShortCStr,
+    tokens: &[Token],
+    line: &[u8],
+) -> Result<Option<ParsedLine>, Report<ParseError>> {
+    let (_, redirects) = statement_redirect::collect_data_words(tokens, line)?;
     let Some(value) = rhs.strip_prefix(b"%") else {
-        return rhs
+        return Ok(rhs
             .eq_bytes(b"[]")
-            .then_some(ParsedLine::AssignArrayEmpty { var });
+            .then_some(ParsedLine::AssignArrayEmpty(var, redirects)));
     };
     if let Some(base) = var.strip_suffix(b"+") {
-        return if base.is_empty() {
+        return Ok(if base.is_empty() {
             None
         } else {
-            Some(ParsedLine::AppendFd { var: base, value })
-        };
-    }
-    if let Some((arr, index)) = array_ref::split_index_ref(&value) {
-        return Some(ParsedLine::AssignFdIndex {
-            var,
-            value: arr,
-            index,
+            Some(ParsedLine::AppendFd(base, value, redirects))
         });
     }
-    Some(ParsedLine::AssignFd { var, value })
+    if let Some((arr, index)) = array_ref::split_index_ref(&value) {
+        return Ok(Some(ParsedLine::AssignFdIndex(var, arr, index, redirects)));
+    }
+    Ok(Some(ParsedLine::AssignFd(var, value, redirects)))
 }

@@ -43,8 +43,9 @@ pub(crate) fn run_simple(
         return Ok(Some(control));
     }
     match parsed {
-        crate::parse::ParsedLine::AssignFd { var, value } => {
-            let Some(()) = failing::pass(state::assign_fd(var, value, text, cell), cell)? else {
+        crate::parse::ParsedLine::AssignFd(var, value, redirects) => {
+            let opened = scoped::run(redirects, cell, || state::assign_fd(var, value, text, cell));
+            let Some(()) = failing::pass(opened, cell)? else {
                 return Ok(None);
             };
         }

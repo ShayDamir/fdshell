@@ -1859,54 +1859,152 @@ fn test_renameat2() {
 
 #[test]
 fn test_assign_fd() {
-    let ParsedLine::AssignFd { var, value } = parse(b"%server_pid=%!").unwrap() else {
+    let ParsedLine::AssignFd(var, value, redirects) = parse(b"%server_pid=%!").unwrap() else {
         panic!("expected AssignFd")
     };
 
     assert_eq!(var, c"server_pid".into());
     assert_eq!(value, c"!".into());
+    assert!(redirects.is_empty());
 }
 
 #[test]
 fn test_assign_array_empty() {
-    let ParsedLine::AssignArrayEmpty { var } = parse(b"%arr=[]").unwrap() else {
+    let ParsedLine::AssignArrayEmpty(var, redirects) = parse(b"%arr=[]").unwrap() else {
         panic!("expected AssignArrayEmpty")
     };
     assert_eq!(var, c"arr".into());
+    assert!(redirects.is_empty());
 }
 
 #[test]
 fn test_append_fd() {
-    let ParsedLine::AppendFd { var, value } = parse(b"%arr+=%conn").unwrap() else {
+    let ParsedLine::AppendFd(var, value, redirects) = parse(b"%arr+=%conn").unwrap() else {
         panic!("expected AppendFd")
     };
     assert_eq!(var, c"arr".into());
     assert_eq!(value, c"conn".into());
+    assert!(redirects.is_empty());
 }
 
 #[test]
 fn test_assign_fd_index() {
-    let ParsedLine::AssignFdIndex { var, value, index } = parse(b"%x=%arr[2]").unwrap() else {
+    let ParsedLine::AssignFdIndex(var, value, index, redirects) = parse(b"%x=%arr[2]").unwrap()
+    else {
         panic!("expected AssignFdIndex")
     };
     assert_eq!(var, c"x".into());
     assert_eq!(value, c"arr".into());
     assert_eq!(index, 2);
+    assert!(redirects.is_empty());
 }
 
 #[test]
 fn test_assign_fd_index_zero() {
     let result = parse(b"%x=%arr[0]").unwrap();
-    assert!(matches!(result, ParsedLine::AssignFdIndex { index: 0, .. }));
+    assert!(matches!(result, ParsedLine::AssignFdIndex(_, _, 0, _)));
 }
 
 #[test]
 fn test_assign_fd_non_numeric_index_is_plain_name() {
-    let ParsedLine::AssignFd { var, value } = parse(b"%x=%arr[abc]").unwrap() else {
+    let ParsedLine::AssignFd(var, value, redirects) = parse(b"%x=%arr[abc]").unwrap() else {
         panic!("expected AssignFd")
     };
     assert_eq!(var, c"x".into());
     assert_eq!(value, c"arr[abc]".into());
+    assert!(redirects.is_empty());
+}
+
+/// The four `%`-assignment forms are simple commands, so a trailing redirect
+/// word is the statement's (POSIX #2.4, task #709): every construction site
+/// carries the list its own arm reads.
+#[test]
+fn test_fd_assign_forms_carry_the_statement_redirect() {
+    let ParsedLine::AssignArrayEmpty(var, redirects) = parse(b"%arr=[] >a").unwrap() else {
+        panic!("expected AssignArrayEmpty")
+    };
+    assert_eq!(var, c"arr".into());
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+
+    let ParsedLine::AppendFd(var, value, redirects) = parse(b"%arr+=%conn >a").unwrap() else {
+        panic!("expected AppendFd")
+    };
+    assert_eq!(var, c"arr".into());
+    assert_eq!(value, c"conn".into());
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+
+    let ParsedLine::AssignFdIndex(var, value, index, redirects) = parse(b"%x=%arr[1] >a").unwrap()
+    else {
+        panic!("expected AssignFdIndex")
+    };
+    assert_eq!(var, c"x".into());
+    assert_eq!(value, c"arr".into());
+    assert_eq!(index, 1);
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+}
+
+/// The glued operator on the copy form: one redirect of fd 1 with a path source,
+/// unquoted mask, the shape `unset`'s tail already gives (task #709).
+#[test]
+fn test_assign_fd_carries_a_trailing_redirect() {
+    let ParsedLine::AssignFd(_, _, redirects) = parse(b"%v=%x >a").unwrap() else {
+        panic!("expected AssignFd")
+    };
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+}
+
+/// The spaced operator consumes its operand token: `> a` is one redirection and
+/// `a` is not a word of the statement (the classifier's `1 + consumed`).
+#[test]
+fn test_assign_fd_spaced_operator_takes_its_operand() {
+    let ParsedLine::AssignFd(_, _, redirects) = parse(b"%v=%x > a").unwrap() else {
+        panic!("expected AssignFd")
+    };
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+}
+
+/// The dup arm of the copy form: `2>&1` is a redirection of the statement with
+/// target fd 2 and a dup source (the description's `2>` arm).
+#[test]
+fn test_assign_fd_dup_operator_keeps_its_target() {
+    let ParsedLine::AssignFd(_, _, redirects) = parse(b"%v=%x 2>&1").unwrap() else {
+        panic!("expected AssignFd")
+    };
+    let [def] = redirects.as_slice() else {
+        panic!("expected one redirection");
+    };
+    assert_eq!(def.export_to, 2);
+    assert_eq!(def.source, RedirectSource::dup(1));
+}
+
+/// The `&>` family answers as a combined open (fd 1 and fd 2 to one path), the
+/// def shape `parse/tests.rs::combined_def` already names.
+#[test]
+fn test_assign_fd_combined_operator_is_a_combined_open() {
+    let ParsedLine::AssignFd(_, _, redirects) = parse(b"%v=%x &>f").unwrap() else {
+        panic!("expected AssignFd")
+    };
+    assert_eq!(redirects, vec![combined_def(RedirectDirection::Write, "f")]);
+}
+
+/// A quoted operator word stays word data (the owners' mask gate): `'>a'` is one
+/// quoted word, so no owner claims it and the statement carries no redirect.
+#[test]
+fn test_assign_fd_quoted_operator_word_stays_word_data() {
+    let ParsedLine::AssignFd(_, _, redirects) = parse(b"%v=%x '>a'").unwrap() else {
+        panic!("expected AssignFd")
+    };
+    assert!(redirects.is_empty());
+}
+
+/// The separator ends the statement, so a redirect after `;` belongs to the
+/// statement that follows, not to this one (the classifier's shared rule).
+#[test]
+fn test_assign_fd_redirect_after_a_separator_is_not_its_own() {
+    let ParsedLine::AssignFd(_, _, redirects) = parse(b"%v=%x; >a").unwrap() else {
+        panic!("expected AssignFd")
+    };
+    assert!(redirects.is_empty());
 }
 
 #[test]
