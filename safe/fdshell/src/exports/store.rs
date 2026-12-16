@@ -28,10 +28,18 @@ impl ShellState {
         self.set_var(name, value);
     }
 
-    /// Mark a bare `export NAME`: keep the existing traced value if the name is
-    /// already set (shell string first, then inherited environment); otherwise
-    /// export an empty shell value.
+    /// Mark a bare `export NAME`: a name the gate claims is a **reference**, so it
+    /// draws and exports the draw (bash's `export RANDOM` advances the sequence —
+    /// measured, task #659). Every other name keeps its existing traced value if
+    /// it is already set (shell string first, then inherited environment);
+    /// otherwise it exports an empty shell value.
     pub(super) fn mark_exported(&mut self, arg: &ShortCStr) {
+        if self.is_param_name(arg) {
+            // The render is a number, so `Never` is the only failure it can carry.
+            let drawn = crate::random::reference(self).unwrap_or_default();
+            self.exports.insert(arg.clone(), ImportedStr::shell(drawn));
+            return;
+        }
         if let Some(existing) = self.strings.get(arg) {
             self.exports.insert(arg.clone(), existing.clone());
             return;

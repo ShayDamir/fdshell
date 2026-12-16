@@ -31,13 +31,7 @@ pub fn list_vars(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
     }
     super::sort_by_bytes(&mut names);
     for name in names {
-        let value = state
-            .strings
-            .get(name)
-            .or_else(|| state.exports.get(name))
-            .ok_or(CmdError::Never)?
-            .value
-            .clone();
+        let value = listed_value(&state, name)?;
         out.extend_from_slice(name.as_bytes().change_context(CmdError::Resolve)?);
         out.push(b'=');
         out.extend_from_slice(value.as_bytes().change_context(CmdError::Resolve)?);
@@ -48,4 +42,22 @@ pub fn list_vars(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
         .change_context(CmdError::ListingWriteFailed("set"))?;
     state.set_last_exit(0);
     Ok(())
+}
+
+/// The value the listing shows for `name`: a name the parameter gate claims
+/// answers its **recorded draw** when one exists — bash's `set` lists the drawn
+/// value after a read and never draws here (measured, task #659) — and every
+/// other name is the store row (the assigned bytes before the first read).
+fn listed_value(state: &ShellState, name: &ShortCStr) -> Result<ShortCStr, CmdError> {
+    if state.is_param_name(name)
+        && let Some(drawn) = crate::random::recorded(state)
+    {
+        return Ok(drawn);
+    }
+    state
+        .strings
+        .get(name)
+        .or_else(|| state.exports.get(name))
+        .map(|row| row.value.clone())
+        .ok_or(CmdError::Never)
 }
