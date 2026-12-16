@@ -3,8 +3,6 @@
 /// [ReadError] read builtin errors
 #[derive(displaydoc::Display, Debug)]
 pub(crate) enum ReadError {
-    /// missing argument for -{0} flag
-    MissingArgument(char),
     /// invalid argument for -{0} flag
     InvalidArgument(char),
     /// variable not found

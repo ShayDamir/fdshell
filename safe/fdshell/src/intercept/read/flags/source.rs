@@ -7,6 +7,13 @@ pub(crate) enum SourceFd {
     FdVar(ShortCStr),
 }
 
+/// The default source: `read` with no `-u` reads stdin.
+impl Default for SourceFd {
+    fn default() -> Self {
+        SourceFd::Stdin
+    }
+}
+
 impl SourceFd {
     /// The origin tag for values read from this source.
     pub(crate) fn origin(&self) -> Origin {

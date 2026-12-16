@@ -147,3 +147,27 @@ fn the_message_is_bashs_pair() {
         b"command: -n: invalid option\ncommand: usage: command [-pVv] command [arg ...]\n"
     );
 }
+
+/// The same loop's other complaint (task #719): a value letter with no operand
+/// left answers the pair's skeleton with getopt's own wording, and the same
+/// status. Measured on bash 5.3.20 for `read -p`, `-a`, `-u` and `-t` — all four
+/// are this exact shape.
+#[test]
+fn the_missing_operand_message_shares_the_pair() {
+    static READ: Spec = Spec {
+        letters: b"EersadinpNtu",
+        name: b"read",
+        usage: b"read [-Eers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] \
+                [-p prompt] [-t timeout] [-u fd] [name ...]",
+    };
+    assert_eq!(
+        missing_operand_message(&READ, b'p'),
+        b"read: -p: option requires an argument\nread: usage: read [-Eers] [-a array] \
+          [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] \
+          [name ...]\n"
+    );
+    assert_eq!(
+        missing_operand_message(&TYPE, b'P'),
+        b"type: -P: option requires an argument\ntype: usage: type [-afptP] name [name ...]\n"
+    );
+}

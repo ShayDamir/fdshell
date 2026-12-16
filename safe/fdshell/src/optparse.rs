@@ -107,15 +107,28 @@ fn accepted(letters: Vec<u8>, operands_from: usize) -> Outcome {
     }
 }
 
-/// bash's pair of lines for a rejected letter, assembled from the spec's own name
-/// and usage line, with no `line N:` field (the house runtime-report rule). Each
-/// surface writes the message with its own writer and keeps bash's status 2.
+/// bash's pair of lines for a letter the optstring does not hold, assembled from
+/// the spec's own name and usage line, with no `line N:` field (the house
+/// runtime-report rule). Each surface writes the message with its own writer and
+/// keeps bash's status 2.
 pub(crate) fn rejected_message(spec: &Spec, letter: u8) -> Vec<u8> {
+    pair(spec, letter, b": invalid option\n")
+}
+
+/// The same loop's other complaint: a value letter with no operand left, which
+/// shares the pair's skeleton and its status.
+pub(crate) fn missing_operand_message(spec: &Spec, letter: u8) -> Vec<u8> {
+    pair(spec, letter, b": option requires an argument\n")
+}
+
+/// The two lines both complaints share: `<name>: -<letter>: <complaint>`, then
+/// `<name>: usage: <usage>`.
+fn pair(spec: &Spec, letter: u8, complaint: &[u8]) -> Vec<u8> {
     [
         spec.name,
         b": -",
         &[letter],
-        b": invalid option\n",
+        complaint,
         spec.name,
         b": usage: ",
         spec.usage,

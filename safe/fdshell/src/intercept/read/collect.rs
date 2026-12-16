@@ -11,32 +11,25 @@ use crate::state::ShellState;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-pub(crate) fn collect_targets(args: &[ShortCStr]) -> Result<Vec<ShortCStr>, Report<CmdError>> {
+/// The operand list is the name list: the option words and their operands are
+/// consumed by [`super::flags`]'s walk, so the boundary is said once and this is
+/// the names left over (task #719). An empty list is a valid answer: bash's
+/// no-name `read` fills REPLY, and `run_read` keeps the "no names" signal this
+/// return provides.
+pub(crate) fn collect_targets(operands: &[ShortCStr]) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     let mut targets = Vec::new();
-    let mut iter = args.iter();
-
-    while let Some(arg) = iter.next() {
+    for arg in operands {
         let bytes = arg.as_bytes().change_context(CmdError::Read)?;
-        match bytes {
-            b"-u" | b"-n" | b"-p" | b"-d" | b"-t" => {
-                iter.next();
-            }
-            b"-r" => {}
-            _ => {
-                if bytes.starts_with(b"%") {
-                    return Err(Report::new(ReadError::FdVarUnsupported)
-                        .attach_opaque(Suggestion(
-                            "use a bare name like 'read var' for string variables",
-                        ))
-                        .change_context(CmdError::Read));
-                }
-                targets.push(arg.clone());
-            }
+        if bytes.starts_with(b"%") {
+            return Err(Report::new(ReadError::FdVarUnsupported)
+                .attach_opaque(Suggestion(
+                    "use a bare name like 'read var' for string variables",
+                ))
+                .change_context(CmdError::Read));
         }
+        targets.push(arg.clone());
     }
 
-    // An empty list is a valid answer: bash's no-name `read` fills REPLY,
-    // and `run_read` keeps the "no names" signal this return provides.
     Ok(targets)
 }
 
@@ -46,6 +39,9 @@ pub(crate) fn collect_targets(args: &[ShortCStr]) -> Result<Vec<ShortCStr>, Repo
 /// arm above owns them), and a `$name` target is this builtin's own rule
 /// (`assign.rs`'s strip, pinned by `tests.rs::run_read_strip_prefix_dollar`) — the
 /// name that would be *written* is the one judged.
+///
+/// Under `-a` the caller hands this the **first** name alone: bash's array branch
+/// returns before the name loop, so a later name is never judged (measured).
 pub(crate) fn first_rejected(targets: &[ShortCStr]) -> Option<usize> {
     targets.iter().position(|name| !is_valid_target(name))
 }

@@ -3,19 +3,33 @@
 use crate::error::cmd::CmdError;
 use error_stack::{Report, ResultExt};
 use sys::ImportedFd;
+use sys::ShortCStr;
 
-/// Parsed `read` flags.
+/// Parsed `read` flags; [`Default`] is the no-option shape — stdin, no cap, no
+/// prompt, cooked, no delimiter, no timeout, no array.
+#[derive(Default)]
 #[cfg_attr(test, derive(Debug))]
 pub(crate) struct ReadFlags<'a> {
     pub source: SourceFd,
     pub max_bytes: Option<usize>,
-    /// The `-p` operand's **word index** in the caller's argument list, not its
-    /// bytes: the operand is an ordinary word, so the call site expands it with
-    /// its own mask, spans and quoted bit, which are keyed by word index.
-    pub prompt_word: Option<usize>,
+    pub prompt: Option<Prompt<'a>>,
     pub raw: bool,
     pub delim: Option<&'a [u8]>,
     pub timeout: Option<u64>,
+    /// The `-a` operand: the array the read fields go into.
+    pub array: Option<ShortCStr>,
+}
+
+/// Where the `-p` operand comes from (task #719).
+#[cfg_attr(test, derive(Debug))]
+pub(crate) enum Prompt<'a> {
+    /// A spaced operand: its **word index** in the caller's argument list, not
+    /// its bytes — the operand is an ordinary word, so the call site expands it
+    /// with its own mask, spans and quoted bit, which are keyed by word index.
+    Word(usize),
+    /// A glued operand (`-pWORD`): the bytes the word already carries, which the
+    /// argument pipeline folded into the word before the parse saw it.
+    Glued(&'a [u8]),
 }
 
 impl<'a> ReadFlags<'a> {
@@ -32,6 +46,8 @@ impl<'a> ReadFlags<'a> {
     }
 }
 
+pub(crate) use parse::Parsed;
+pub(crate) use parse::SPEC;
 pub(crate) use parse::parse_flags;
 pub(crate) use source::SourceFd;
 
@@ -59,3 +75,4 @@ pub(crate) fn source_is_tty(
 
 mod parse;
 mod source;
+mod values;

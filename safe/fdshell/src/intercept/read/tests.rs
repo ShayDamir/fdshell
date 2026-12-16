@@ -1,6 +1,12 @@
+use super::collect::{collect_targets, first_rejected};
+use super::flags::Prompt;
 use super::flags::ReadFlags;
+use super::flags::SourceFd;
+use super::flags::source_is_tty;
+use super::io::read_line;
 use super::line::{Line, LineEnd};
 use super::read_from_fd::read_line_from_fd;
+use super::words::prompt_text;
 use super::words::split_fields;
 use super::*;
 use crate::capture::Capture;
@@ -8,6 +14,7 @@ use crate::mask::MaskBit;
 use crate::parse::{BuiltinPrefix, CommandLine};
 use crate::substitute::{Origin, split_word};
 use alloc::format;
+use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -29,11 +36,37 @@ fn make_flags(
     ReadFlags {
         source: SourceFd::Stdin,
         max_bytes: max,
-        prompt_word: None,
+        prompt: None,
         raw,
         delim,
         timeout,
+        array: None,
     }
+}
+
+/// The flags of an accepted parse; the two complaints have their own pins.
+fn flags_of<'a>(args: &'a [ShortCStr]) -> ReadFlags<'a> {
+    match parse_flags(args).unwrap() {
+        Parsed::Accepted { flags, .. } => flags,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The operand list of an accepted parse.
+fn operands_of<'a>(args: &'a [ShortCStr]) -> &'a [ShortCStr] {
+    match parse_flags(args).unwrap() {
+        Parsed::Accepted { operands, .. } => operands,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The `-a` array name as text, so an assertion reads as a name.
+fn array_name(flags: &ReadFlags) -> String {
+    flags
+        .array
+        .as_ref()
+        .map(|name| name.to_string())
+        .unwrap_or_default()
 }
 
 fn make_read_cmdline(args: &[ShortCStr]) -> CommandLine {
@@ -124,58 +157,59 @@ fn test_fdvar_target_rejected() {
 
 // parse_flags tests
 
+/// The no-option shape: stdin, no cap, no prompt, cooked, no delimiter, no
+/// timeout, no array — and no operands.
 #[test]
 fn test_parse_flags_empty() {
     let args: Vec<ShortCStr> = vec![];
-    let flags = parse_flags(&args).unwrap();
+    let flags = flags_of(&args);
     assert!(matches!(flags.source, SourceFd::Stdin));
     assert!(flags.max_bytes.is_none());
-    assert!(flags.prompt_word.is_none());
+    assert!(flags.prompt.is_none());
     assert!(!flags.raw);
     assert!(flags.delim.is_none());
     assert!(flags.timeout.is_none());
+    assert!(flags.array.is_none());
+    assert!(operands_of(&args).is_empty());
 }
 
 #[test]
 fn test_parse_flags_u_numeric() {
     let args = vec![c"-u".into(), c"3".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert!(matches!(flags.source, SourceFd::RawFd(_)));
+    assert!(matches!(flags_of(&args).source, SourceFd::RawFd(_)));
 }
 
 #[test]
 fn test_parse_flags_u_negative() {
     let args = vec![c"-u".into(), c"-1".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert!(matches!(flags.source, SourceFd::RawFd(_)));
+    assert!(matches!(flags_of(&args).source, SourceFd::RawFd(_)));
 }
 
 #[test]
 fn test_parse_flags_u_fdvar() {
     let args = vec![c"-u".into(), c"%MYVAR".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert!(matches!(flags.source, SourceFd::FdVar(v) if v.as_bytes().unwrap() == b"MYVAR"));
+    assert!(matches!(
+        flags_of(&args).source,
+        SourceFd::FdVar(v) if v.as_bytes().unwrap() == b"MYVAR"
+    ));
 }
 
 #[test]
 fn test_parse_flags_u_invalid() {
     let args = vec![c"-u".into(), c"abc".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert!(matches!(flags.source, SourceFd::RawFd(_)));
+    assert!(matches!(flags_of(&args).source, SourceFd::RawFd(_)));
 }
 
 #[test]
 fn test_parse_flags_n_positive() {
     let args = vec![c"-n".into(), c"10".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.max_bytes, Some(10));
+    assert_eq!(flags_of(&args).max_bytes, Some(10));
 }
 
 #[test]
 fn test_parse_flags_n_zero() {
     let args = vec![c"-n".into(), c"0".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.max_bytes, Some(0));
+    assert_eq!(flags_of(&args).max_bytes, Some(0));
 }
 
 /// Task #600 (the verified-unknown sibling): `-n` parses its count through
@@ -185,8 +219,7 @@ fn test_parse_flags_n_accepts_legal_number_shapes() {
     for arg in [" 3", "+3", "03"] {
         let arg_word = ShortCStr::from_vec(arg.as_bytes().to_vec()).unwrap();
         let args = vec![c"-n".into(), arg_word];
-        let flags = parse_flags(&args).unwrap();
-        assert_eq!(flags.max_bytes, Some(3), "{arg:?}");
+        assert_eq!(flags_of(&args).max_bytes, Some(3), "{arg:?}");
     }
 }
 
@@ -202,59 +235,51 @@ fn test_parse_flags_n_rejects_outside_grammar() {
 #[test]
 fn test_parse_flags_n_invalid() {
     let args = vec![c"-n".into(), c"abc".into()];
-    let result = parse_flags(&args);
-    assert!(result.is_err());
+    assert!(parse_flags(&args).is_err());
 }
 
 #[test]
 fn test_parse_flags_p_prompt() {
     let args = vec![c"-p".into(), c"Enter: ".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.prompt_word, Some(1));
+    assert!(matches!(flags_of(&args).prompt, Some(Prompt::Word(1))));
 }
 
 #[test]
 fn test_parse_flags_r_raw() {
     let args = vec![c"-r".into(), c"x".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert!(flags.raw);
+    assert!(flags_of(&args).raw);
 }
 
 #[test]
 fn test_parse_flags_d_delim() {
     let args = vec![c"-d".into(), c":".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.delim, Some(b":" as &[u8]));
+    assert_eq!(flags_of(&args).delim, Some(b":" as &[u8]));
 }
 
 #[test]
 fn test_parse_flags_d_empty_delim() {
     let args = vec![c"-d".into(), c"".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.delim, Some(b"" as &[u8]));
+    assert_eq!(flags_of(&args).delim, Some(b"" as &[u8]));
 }
 
 #[test]
 fn test_parse_flags_t_seconds() {
     let args = vec![c"-t".into(), c"5".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.timeout, Some(5000));
-    assert_eq!(flags.timeout_ms(), Some(5000));
+    assert_eq!(flags_of(&args).timeout, Some(5000));
+    assert_eq!(flags_of(&args).timeout_ms(), Some(5000));
 }
 
 #[test]
 fn test_parse_flags_t_zero() {
     let args = vec![c"-t".into(), c"0".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.timeout, Some(0));
-    assert_eq!(flags.timeout_ms(), Some(0));
+    assert_eq!(flags_of(&args).timeout, Some(0));
+    assert_eq!(flags_of(&args).timeout_ms(), Some(0));
 }
 
 #[test]
 fn test_parse_flags_t_overflow_saturates_infinite() {
     let args = vec![c"-t".into(), c"4294967295".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.timeout_ms(), Some(-1));
+    assert_eq!(flags_of(&args).timeout_ms(), Some(-1));
 }
 
 #[test]
@@ -262,8 +287,7 @@ fn test_parse_flags_t_saturation_boundary() {
     // A `-t` value below the millisecond cap passes through the saturation
     // rule; task #600 moved the field to whole milliseconds.
     let args = vec![c"-t".into(), c"2147483".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.timeout_ms(), Some(2147483000));
+    assert_eq!(flags_of(&args).timeout_ms(), Some(2147483000));
 }
 
 #[test]
@@ -271,29 +295,25 @@ fn test_parse_flags_t_saturation_exact_boundary() {
     // Exactly `i32::MAX` milliseconds — a measured grammar shape (the
     // fraction attaches) — must pass the saturation rule unmoved.
     let args = vec![c"-t".into(), c"2147483.647".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.timeout_ms(), Some(i32::MAX));
+    assert_eq!(flags_of(&args).timeout_ms(), Some(i32::MAX));
 }
 
 #[test]
 fn test_parse_flags_t_well_below_saturation_boundary() {
     let args = vec![c"-t".into(), c"1000".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.timeout_ms(), Some(1000000));
+    assert_eq!(flags_of(&args).timeout_ms(), Some(1000000));
 }
 
 #[test]
 fn test_parse_flags_t_invalid() {
     let args = vec![c"-t".into(), c"abc".into()];
-    let result = parse_flags(&args);
-    assert!(result.is_err());
+    assert!(parse_flags(&args).is_err());
 }
 
 #[test]
 fn test_parse_flags_t_negative() {
     let args = vec![c"-t".into(), c"-1".into()];
-    let result = parse_flags(&args);
-    assert!(result.is_err());
+    assert!(parse_flags(&args).is_err());
 }
 
 #[test]
@@ -301,9 +321,8 @@ fn test_parse_flags_t_fraction_accepted() {
     // Task #600 (#608): bash's `read -t` grammar accepts fractions; the old
     // `FromStr` path rejected them.
     let args = vec![c"-t".into(), c"0.5".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.timeout, Some(500));
-    assert_eq!(flags.timeout_ms(), Some(500));
+    assert_eq!(flags_of(&args).timeout, Some(500));
+    assert_eq!(flags_of(&args).timeout_ms(), Some(500));
 }
 
 #[test]
@@ -321,137 +340,290 @@ fn test_parse_flags_combined() {
         c"-t".into(),
         c"2".into(),
     ];
-    let flags = parse_flags(&args).unwrap();
+    let flags = flags_of(&args);
     assert!(matches!(flags.source, SourceFd::RawFd(_)));
     assert_eq!(flags.max_bytes, Some(5));
-    assert_eq!(flags.prompt_word, Some(5));
+    assert!(matches!(flags.prompt, Some(Prompt::Word(5))));
     assert!(flags.raw);
     assert_eq!(flags.delim, Some(b":" as &[u8]));
     assert_eq!(flags.timeout, Some(2000));
+    assert!(operands_of(&args).is_empty());
 }
 
 #[test]
 fn test_parse_flags_d_last_wins() {
     let args = vec![c"-d".into(), c":".into(), c"-d".into(), c"|".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.delim, Some(b"|" as &[u8]));
+    assert_eq!(flags_of(&args).delim, Some(b"|" as &[u8]));
 }
 
 #[test]
 fn test_parse_flags_t_last_wins() {
     let args = vec![c"-t".into(), c"5".into(), c"-t".into(), c"2".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert_eq!(flags.timeout, Some(2000));
+    assert_eq!(flags_of(&args).timeout, Some(2000));
 }
 
 #[test]
 fn test_parse_flags_u_missing_arg() {
     let args = vec![c"-u".into()];
-    let result = parse_flags(&args);
-    assert!(result.is_err());
+    assert!(matches!(
+        parse_flags(&args).unwrap(),
+        Parsed::MissingOperand { letter: b'u' }
+    ));
 }
 
 #[test]
 fn test_parse_flags_n_missing_arg() {
     let args = vec![c"-n".into()];
-    let result = parse_flags(&args);
-    assert!(result.is_err());
+    assert!(matches!(
+        parse_flags(&args).unwrap(),
+        Parsed::MissingOperand { letter: b'n' }
+    ));
 }
 
 #[test]
 fn test_parse_flags_p_missing_arg() {
     let args = vec![c"-p".into()];
-    let result = parse_flags(&args);
-    assert!(result.is_err());
+    assert!(matches!(
+        parse_flags(&args).unwrap(),
+        Parsed::MissingOperand { letter: b'p' }
+    ));
 }
 
 #[test]
 fn test_parse_flags_d_missing_arg() {
     let args = vec![c"-d".into()];
-    let result = parse_flags(&args);
-    assert!(result.is_err());
+    assert!(matches!(
+        parse_flags(&args).unwrap(),
+        Parsed::MissingOperand { letter: b'd' }
+    ));
 }
 
 #[test]
 fn test_parse_flags_t_missing_arg() {
     let args = vec![c"-t".into()];
-    let result = parse_flags(&args);
-    assert!(result.is_err());
+    assert!(matches!(
+        parse_flags(&args).unwrap(),
+        Parsed::MissingOperand { letter: b't' }
+    ));
 }
 
+/// Task #719: a value letter with no operand left is getopt's complaint — an
+/// outcome the caller reports at status 2, never an error report.
 #[test]
-fn test_parse_flags_unknown_arg_ignored() {
+fn test_parse_flags_missing_operand_is_an_outcome() {
+    for word in ["-a", "-i", "-N"] {
+        let args = vec![ShortCStr::from_vec(word.as_bytes().to_vec()).unwrap()];
+        assert!(
+            matches!(parse_flags(&args).unwrap(), Parsed::MissingOperand { .. }),
+            "{word} must answer a missing operand"
+        );
+    }
+}
+
+/// Task #719: an unknown letter is bash's pair of lines, not a name.
+#[test]
+fn test_parse_flags_unknown_letter_rejects() {
     let args = vec![c"-x".into(), c"value".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert!(matches!(flags.source, SourceFd::Stdin));
-    assert!(flags.max_bytes.is_none());
-    assert!(flags.prompt_word.is_none());
-    assert!(!flags.raw);
-    assert!(flags.delim.is_none());
-    assert!(flags.timeout.is_none());
+    assert!(matches!(
+        parse_flags(&args).unwrap(),
+        Parsed::Rejected { letter: b'x' }
+    ));
+}
+
+/// The message names the **letter**, never the word: `-rx` is `-x`.
+#[test]
+fn test_parse_flags_rejection_names_the_letter() {
+    let args = vec![c"-rx".into()];
+    assert!(matches!(
+        parse_flags(&args).unwrap(),
+        Parsed::Rejected { letter: b'x' }
+    ));
+}
+
+/// bash's `:` markers are not letters: `-e:` rejects `:`.
+#[test]
+fn test_parse_flags_colon_is_not_a_letter() {
+    let args = vec![c"-e:".into()];
+    assert!(matches!(
+        parse_flags(&args).unwrap(),
+        Parsed::Rejected { letter: b':' }
+    ));
+}
+
+/// `--` ends the options and is consumed, so the operands start after it; a lone
+/// `-` is a name and stays one.
+#[test]
+fn test_parse_flags_terminator_and_lone_dash() {
+    let args = vec![c"--".into(), c"-x".into()];
+    let want: Vec<ShortCStr> = vec![c"-x".into()];
+    assert_eq!(operands_of(&args), want.as_slice());
+
+    let args = vec![c"-".into(), c"echo".into()];
+    let want: Vec<ShortCStr> = vec![c"-".into(), c"echo".into()];
+    assert_eq!(operands_of(&args), want.as_slice());
+}
+
+/// Options stop at the first operand, so an option-shaped word behind one is a
+/// name and stays in the operand list.
+#[test]
+fn test_parse_flags_options_stop_at_the_first_operand() {
+    let args = vec![c"a".into(), c"-x".into()];
+    let want: Vec<ShortCStr> = vec![c"a".into(), c"-x".into()];
+    assert_eq!(operands_of(&args), want.as_slice());
 }
 
 #[test]
 fn test_parse_flags_multiple_u_last_wins() {
     let args = vec![c"-u".into(), c"3".into(), c"-u".into(), c"5".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert!(matches!(flags.source, SourceFd::RawFd(_)));
+    assert!(matches!(flags_of(&args).source, SourceFd::RawFd(_)));
+}
+
+// The glued spellings task #719 lands.
+
+/// `-n1` is `-n 1`, `-u3` is `-u 3`, `-d:` is `-d :`, `-t1` is `-t 1`, `-N2` is
+/// `-N 2` under `-n`'s own grammar.
+#[test]
+fn test_parse_flags_glued_values() {
+    let args = vec![c"-n1".into()];
+    assert_eq!(flags_of(&args).max_bytes, Some(1));
+
+    let args = vec![c"-u3".into()];
+    assert!(matches!(
+        flags_of(&args).source,
+        SourceFd::RawFd(fd) if fd.as_bytes().unwrap() == b"3"
+    ));
+
+    let args = vec![c"-d:".into()];
+    assert_eq!(flags_of(&args).delim, Some(b":" as &[u8]));
+
+    let args = vec![c"-t1".into()];
+    assert_eq!(flags_of(&args).timeout, Some(1000));
+
+    let args = vec![c"-N2".into()];
+    assert_eq!(flags_of(&args).max_bytes, Some(2));
+}
+
+/// `-n1c` is `-n` with the value `1c`, which `legal_number` rejects: the value
+/// grammar is untouched, so the complaint stays an error report.
+#[test]
+fn test_parse_flags_glued_value_keeps_its_grammar() {
+    let args = vec![c"-n1c".into()];
+    assert!(parse_flags(&args).is_err());
+}
+
+/// A cluster: `-rp` is `-r` plus `-p` with the next word as its operand, `-prP`
+/// is `-p` with the **glued** `rP` (so no `-r`), and `-rn1` is `-r` plus `-n 1`.
+#[test]
+fn test_parse_flags_clusters() {
+    let args = vec![c"-rp".into(), c"P".into(), c"c".into()];
+    let flags = flags_of(&args);
+    assert!(flags.raw);
+    assert!(matches!(flags.prompt, Some(Prompt::Word(1))));
+    let want: Vec<ShortCStr> = vec![c"c".into()];
+    assert_eq!(operands_of(&args), want.as_slice());
+
+    let args = vec![c"-prP".into(), c"c".into()];
+    let flags = flags_of(&args);
+    assert!(!flags.raw);
+    assert!(matches!(flags.prompt, Some(Prompt::Glued(b"rP"))));
+
+    let args = vec![c"-rn1".into()];
+    let flags = flags_of(&args);
+    assert!(flags.raw);
+    assert_eq!(flags.max_bytes, Some(1));
+}
+
+/// `-a` names the array the fields go into, and the last `-a` wins.
+#[test]
+fn test_parse_flags_array() {
+    let args = vec![c"-a".into(), c"arr".into(), c"v".into()];
+    assert_eq!(array_name(&flags_of(&args)), "arr");
+    let want: Vec<ShortCStr> = vec![c"v".into()];
+    assert_eq!(operands_of(&args), want.as_slice());
+
+    let args = vec![c"-a".into(), c"one".into(), c"-a".into(), c"two".into()];
+    assert_eq!(array_name(&flags_of(&args)), "two");
+}
+
+/// `-a` is a value letter, so `-aa` names the array `a` and leaves the next word
+/// a name.
+#[test]
+fn test_parse_flags_glued_array_name() {
+    let args = vec![c"-aa".into(), c"arr".into()];
+    assert_eq!(array_name(&flags_of(&args)), "a");
+    let want: Vec<ShortCStr> = vec![c"arr".into()];
+    assert_eq!(operands_of(&args), want.as_slice());
+}
+
+/// `-e`, `-s` and `-E` are accepted no-ops, and `-i` consumes its operand: bash's
+/// readline letters and its seeded text have nothing to drive here.
+#[test]
+fn test_parse_flags_readline_letters_are_no_ops() {
+    let args = vec![
+        c"-e".into(),
+        c"-s".into(),
+        c"-E".into(),
+        c"-i".into(),
+        c"text".into(),
+    ];
+    let flags = flags_of(&args);
+    assert!(!flags.raw);
+    assert!(flags.max_bytes.is_none());
+    assert!(operands_of(&args).is_empty());
+}
+
+/// The `-p` prompt's two shapes: a spaced operand is a word index, a glued one
+/// the bytes the word carries. An empty operand word is still a word.
+#[test]
+fn test_parse_flags_prompt_shapes() {
+    let args = vec![c"-p".into(), c"P".into()];
+    assert!(matches!(flags_of(&args).prompt, Some(Prompt::Word(1))));
+
+    let args = vec![c"-pP".into()];
+    assert!(matches!(flags_of(&args).prompt, Some(Prompt::Glued(b"P"))));
+
+    let args = vec![c"-p".into(), c"".into()];
+    assert!(matches!(flags_of(&args).prompt, Some(Prompt::Word(1))));
+}
+
+/// The `-p` prompt bytes: the field at the operand's index for a spaced operand,
+/// the glued bytes for `-pWORD`, and nothing for no prompt or an index past the
+/// list.
+#[test]
+fn test_prompt_text_answers_both_shapes() {
+    let fields = vec![c"cmd".into(), c"prompt".into(), c"name".into()];
+    assert_eq!(
+        prompt_text(&fields, Some(&Prompt::Word(1))),
+        Some(b"prompt".as_slice())
+    );
+    assert_eq!(
+        prompt_text(&fields, Some(&Prompt::Glued(b"glued"))),
+        Some(b"glued".as_slice())
+    );
+    assert_eq!(prompt_text(&fields, None), None);
+    assert_eq!(prompt_text(&fields, Some(&Prompt::Word(9))), None);
 }
 
 // collect_targets tests
 
 #[test]
 fn test_collect_targets_single() {
-    let args = vec![c"var1".into()];
-    let targets = collect_targets(&args).unwrap();
-    assert_eq!(targets, vec![c"var1".into()]);
+    assert_eq!(
+        collect_targets(&[c"var1".into()]).unwrap(),
+        vec![c"var1".into()]
+    );
 }
 
 #[test]
 fn test_collect_targets_multiple() {
     let args = vec![c"a".into(), c"b".into(), c"c".into()];
-    let targets = collect_targets(&args).unwrap();
-    assert_eq!(targets.len(), 3);
-}
-
-#[test]
-fn test_collect_targets_skips_flags() {
-    let args = vec![
-        c"-u".into(),
-        c"3".into(),
-        c"-n".into(),
-        c"5".into(),
-        c"var1".into(),
-    ];
-    let targets = collect_targets(&args).unwrap();
-    assert_eq!(targets, vec![c"var1".into()]);
+    assert_eq!(collect_targets(&args).unwrap().len(), 3);
 }
 
 #[test]
 fn test_collect_targets_fdvar_in_targets_rejected() {
     let args = vec![c"var1".into(), c"%fd".into()];
-    let result = collect_targets(&args);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_collect_targets_r_consumes_nothing() {
-    let args = vec![c"-r".into(), c"x".into()];
-    let targets = collect_targets(&args).unwrap();
-    assert_eq!(targets, vec![c"x".into()]);
-}
-
-#[test]
-fn test_collect_targets_d_t_args_consumed() {
-    let args = vec![
-        c"-d".into(),
-        c":".into(),
-        c"-t".into(),
-        c"5".into(),
-        c"x".into(),
-    ];
-    let targets = collect_targets(&args).unwrap();
-    assert_eq!(targets, vec![c"x".into()]);
+    assert!(collect_targets(&args).is_err());
 }
 
 // Line accumulator tests (pure, no fds)
@@ -1235,20 +1407,12 @@ fn test_split_fields_matches_split_word_on_pure_delimiter_ifs() {
 
 // collect.rs edge cases
 
+/// The operand list is the name list (task #719): the option words and their
+/// operands are consumed by the walk, so what reaches this is only the names.
 #[test]
-fn test_collect_targets_with_flags_and_vars() {
-    let args = vec![
-        c"-u".into(),
-        c"3".into(),
-        c"-n".into(),
-        c"10".into(),
-        c"-p".into(),
-        c"prompt".into(),
-        c"var1".into(),
-        c"var2".into(),
-    ];
-    let targets = collect_targets(&args).unwrap();
-    assert_eq!(targets.len(), 2);
+fn test_collect_targets_takes_the_operand_list_as_is() {
+    let args = vec![c"var1".into(), c"var2".into()];
+    assert_eq!(collect_targets(&args).unwrap().len(), 2);
 }
 
 #[test]
@@ -1561,8 +1725,7 @@ fn run_read_reports_a_missing_fd_var_before_writing_the_prompt() {
 #[test]
 fn source_is_tty_a_clone_less_fd_var_is_not_a_terminal() {
     let args = vec![c"-u".into(), c"%MYFD".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert!(!source_is_tty(&flags.source, None).unwrap());
+    assert!(!source_is_tty(&flags_of(&args).source, None).unwrap());
 }
 
 /// Task #607: the pair to the pin above — a fd var whose clone is a pty is a
@@ -1571,8 +1734,7 @@ fn source_is_tty_a_clone_less_fd_var_is_not_a_terminal() {
 fn source_is_tty_a_fd_var_clone_on_a_pty_is_a_terminal() {
     let (_master, slave) = sys::pty::openpty().unwrap();
     let args = vec![c"-u".into(), c"%MYFD".into()];
-    let flags = parse_flags(&args).unwrap();
-    assert!(source_is_tty(&flags.source, Some(&slave)).unwrap());
+    assert!(source_is_tty(&flags_of(&args).source, Some(&slave)).unwrap());
 }
 
 /// Task #623: the setup `run_read_prompt_is_drawn_on_a_tty_fd_var` builds by hand

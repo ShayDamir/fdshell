@@ -17,27 +17,26 @@
 //! the argument pipeline and the flags, names and the `-p` operand are parsed on
 //! the **expanded fields**, as bash parses them after expansion. The pipeline
 //! runs whether or not the prompt is drawn, and `$_` is the last field.
+//!
+//! The two option complaints — an unknown letter, a value letter with no operand
+//! — are **run-time** reports at status 2 with the script running on (task #719,
+//! bash's `internal_getopt`), so they never become an error report.
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
-use crate::error::read::ReadError;
+use crate::optparse;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 use sys::ScriptText;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-use assign::assign_line;
-use collect::{collect_targets, first_rejected, report_rejected};
-use flags::SourceFd;
+use flags::Parsed;
+use flags::SPEC;
 use flags::parse_flags;
-use flags::source_is_tty;
-use io::read_line;
-use line::LineEnd;
-use putback::{put_back, take_pending};
-use words::{expand, prompt_operand};
+use words::expand;
 
 /// The command's expanded field list travels back to the frame, so `$_` is the
 /// last field `read` consumed (task #632 R4).
@@ -53,64 +52,34 @@ pub(crate) fn run_read(
     // a ForkCell borrow across a recursive call that re-borrows").
     let fields = expand(cmdline, cell)?;
 
-    let flags = parse_flags(&fields)?;
-    let targets = collect_targets(&fields)?;
-    // The name rule (task #166): bash processes the names in order, prints one
-    // line for the first rejected one, and stops assigning there.
-    let rejected_at = first_rejected(&targets);
-    let assignable = rejected_at.unwrap_or(targets.len());
-
-    let prompt_text = prompt_operand(&fields, flags.prompt_word);
-    let resolved_fd: Option<sys::LocalFd> = match &flags.source {
-        SourceFd::FdVar(var) => {
-            let state = cell.borrow().change_context(CmdError::Read)?;
-            Some(
-                state
-                    .fds
-                    .get(var)
-                    .ok_or(ReadError::VarNotFound)
-                    .change_context(CmdError::Read)?
-                    .fd
-                    .try_clone()
-                    .change_context(CmdError::Read)?,
-            )
+    match parse_flags(&fields)? {
+        Parsed::Rejected { letter } => {
+            report_pair(&optparse::rejected_message(&SPEC, letter), cell, fields)
         }
-        _ => None,
-    };
-
-    // bash draws the prompt only when the fd it is about to read from is a
-    // terminal, so a resolved-fd failure (a missing var) precedes the write.
-    if !prompt_text.is_empty() && source_is_tty(&flags.source, resolved_fd.as_ref())? {
-        sys::ERR
-            .write_all(prompt_text.as_bytes().change_context(CmdError::Read)?)
-            .change_context(CmdError::Read)?;
+        Parsed::MissingOperand { letter } => report_pair(
+            &optparse::missing_operand_message(&SPEC, letter),
+            cell,
+            fields,
+        ),
+        Parsed::Accepted { flags, operands } => {
+            accepted::run(&fields, operands, &flags, text, cell)?;
+            Ok(fields)
+        }
     }
+}
 
-    // The source's putback buffer (task #609): what an earlier read of it did not
-    // consume. The drain-first reader serves it before any syscall, and whatever
-    // the line leaves behind goes back for the next read on the same source.
-    let mut pending = take_pending(cell, &flags.source, resolved_fd.as_ref())?;
-    let (data, end) = read_line(&flags.source, resolved_fd.as_ref(), &flags, &mut pending)?;
-    put_back(cell, &flags.source, resolved_fd.as_ref(), pending)?;
-
-    let failed = matches!(end, LineEnd::Eof | LineEnd::Timeout);
-    let nothing_read = data.is_empty();
-    // The empty-line bail is per kind: a timeout leaves every target alone
-    // (bash), and so does EOF for a *named* target (pinned); bash does assign
-    // its REPLY target at EOF, so the no-name path falls through.
-    let leaves_untouched = matches!(end, LineEnd::Timeout) || !targets.is_empty();
-    let exit = if failed && nothing_read && leaves_untouched {
-        report_rejected(&targets, cell)?;
-        1
-    } else {
-        let origin = flags.source.origin();
-        let refused = assign_line(&targets, &data, text, &origin, cell, assignable)?;
-        report_rejected(&targets, cell)?;
-        i32::from(failed || rejected_at.is_some() || refused)
-    };
-
-    let mut state = cell.borrow_mut().change_context(CmdError::Read)?;
-    state.set_last_exit(exit);
+/// bash's pair of lines for a getopt complaint: written best-effort like every
+/// builtin diagnostic, status 2, and the script runs on — the
+/// `run_dispatch/unset.rs::apply` shape.
+fn report_pair(
+    message: &[u8],
+    cell: &ForkCell<ShellState>,
+    fields: Vec<ShortCStr>,
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
+    sys::ERR.write_all(message).ok();
+    cell.borrow_mut()
+        .change_context(CmdError::Read)?
+        .set_last_exit(2);
     Ok(fields)
 }
 
@@ -118,6 +87,7 @@ pub(crate) fn run_read(
 #[allow(clippy::unwrap_used)]
 mod tests;
 
+mod accepted;
 mod assign;
 mod collect;
 mod flags;

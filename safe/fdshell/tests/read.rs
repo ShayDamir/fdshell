@@ -204,7 +204,7 @@ fn timeout_zero_no_data_fifo() {
     let dir = scratch("read");
     let script = "builtin mkfifoat --mode 0600 ch %>%ch; \
                   builtin openat2 --flags O_RDWR ch %>%p; \
-                  read -t 0 L -u %p; \
+                  read -u %p -t 0 L; \
                   echo $?:$L";
     let out = run(&dir, script);
     assert_eq!(
@@ -230,9 +230,9 @@ fn timeout_fractions_wait_and_time_out() {
     let dir = scratch("read");
     let script = "builtin mkfifoat --mode 0600 ch %>%ch; \
                   builtin openat2 --flags O_RDWR ch %>%p; \
-                  read -t 0.5 L -u %p; echo $?:$L; \
-                  read -t .5 L -u %p; echo $?:$L; \
-                  read -t 1.0 L -u %p; echo $?:$L";
+                  read -u %p -t 0.5 L; echo $?:$L; \
+                  read -u %p -t .5 L; echo $?:$L; \
+                  read -u %p -t 1.0 L; echo $?:$L";
     let start = std::time::Instant::now();
     let out = run(&dir, script);
     let elapsed = start.elapsed();
@@ -1349,4 +1349,253 @@ fn a_rejected_target_prints_the_line_and_stops_the_assignments() {
         }
         assert_eq!(out.status.code(), Some(0), "script={script}");
     }
+}
+
+// ---- task #719: the option surface — glued spellings, clusters, the pair ----
+
+/// bash's pair of lines for a getopt complaint: the letter's name, then the
+/// usage line bash renders from its own optstring. No `line N:` field, and the
+/// script runs on at status 2.
+const USAGE_PAIR: &str = "read: usage: read [-Eers] [-a array] [-d delim] [-i text] \
+                          [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]\n";
+
+/// The glued spellings (bash 5.3.20 measured): `-n1` is `-n 1`, `-u3` is `-u 3`
+/// and `-N1` is `-N 1` under `-n`'s own grammar. Every one reads one byte.
+#[test]
+fn glued_short_options_are_parsed() {
+    let dir = scratch("read");
+    for (script, want) in [
+        (
+            r#"printf 'ab\n' > in; exec < in; read -n1 c; printf "[%s] rc=%s\n" "$c" "$?""#,
+            "[a] rc=0\n",
+        ),
+        (
+            r#"printf 'ab\n' > in; exec < in; read -N1 c; printf "[%s] rc=%s\n" "$c" "$?""#,
+            "[a] rc=0\n",
+        ),
+        (
+            r#"printf 'hi\n' > in; exec 3< in; read -u3 l; printf "[%s] rc=%s\n" "$l" "$?""#,
+            "[hi] rc=0\n",
+        ),
+    ] {
+        let out = run(&dir, script);
+        assert_eq!(stdout(&out), want, "script={script}");
+        assert_eq!(stderr(&out), "", "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// The clusters (bash measured): `-rp P` is `-r` plus `-p P`, `-prP` is `-p` with
+/// the **glued** `rP` and so no `-r`, and `-rn1` is `-r` plus `-n 1`. The prompt
+/// is not drawn off a terminal, so the rows pin the option parse and the name.
+#[test]
+fn clusters_split_into_their_letters() {
+    let dir = scratch("read");
+    for (script, want) in [
+        (
+            r#"printf 'x\n' > in; exec < in; read -rp P c; printf "[%s] rc=%s\n" "$c" "$?""#,
+            "[x] rc=0\n",
+        ),
+        (
+            r#"printf 'x\n' > in; exec < in; read -prP c; printf "[%s] rc=%s\n" "$c" "$?""#,
+            "[x] rc=0\n",
+        ),
+        (
+            r#"printf 'ab\n' > in; exec < in; read -rn1 c; printf "[%s] rc=%s\n" "$c" "$?""#,
+            "[a] rc=0\n",
+        ),
+    ] {
+        let out = run(&dir, script);
+        assert_eq!(stdout(&out), want, "script={script}");
+        assert_eq!(stderr(&out), "", "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// The unknown letter (bash measured): the pair naming the **letter**, not the
+/// word — `-rx` says `-x` — at status 2, and the script runs on.
+#[test]
+fn an_unknown_option_letter_is_bashs_pair_and_the_script_runs_on() {
+    let dir = scratch("read");
+    for script in [
+        "read -x c; echo \"after rc=$?\"",
+        "read -rx c; echo \"after rc=$?\"",
+    ] {
+        let out = run(&dir, script);
+        assert_eq!(
+            stderr(&out),
+            format!("read: -x: invalid option\n{USAGE_PAIR}"),
+            "script={script}"
+        );
+        assert_eq!(stdout(&out), "after rc=2\n", "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// A value letter with no operand left (bash measured): the same pair's shape
+/// with getopt's own wording, at status 2, and the script runs on.
+#[test]
+fn a_missing_operand_is_bashs_pair_and_the_script_runs_on() {
+    let dir = scratch("read");
+    for (script, letter) in [
+        ("read -u; echo \"after rc=$?\"", "-u"),
+        ("read -p; echo \"after rc=$?\"", "-p"),
+        ("read -a; echo \"after rc=$?\"", "-a"),
+        ("read -t; echo \"after rc=$?\"", "-t"),
+    ] {
+        let out = run(&dir, script);
+        assert_eq!(
+            stderr(&out),
+            format!("read: {letter}: option requires an argument\n{USAGE_PAIR}"),
+            "script={script}"
+        );
+        assert_eq!(stdout(&out), "after rc=2\n", "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// `-a` (bash measured): the array takes **all** the fields, the names are never
+/// assigned, and only the first name is judged — a later bad name is silent.
+#[test]
+fn the_a_option_fills_an_array_and_ignores_the_names() {
+    let dir = scratch("read");
+    let cases = [
+        (
+            r#"printf 'x y\n' > in; exec < in; read -a arr; printf "[%s][%s] rc=%s\n" "${arr[0]}" "${arr[1]}" "$?""#,
+            "[x][y] rc=0\n",
+            "",
+        ),
+        (
+            r#"printf 'x\n' > in; exec < in; read -a arr v; printf "[%s] v=%s rc=%s\n" "${arr[0]}" "${v-UNSET}" "$?""#,
+            "[x] v=UNSET rc=0\n",
+            "",
+        ),
+        (
+            r#"printf 'x y\n' > in; exec < in; read -a arr v w-w; printf "[%s] rc=%s\n" "${arr[*]}" "$?""#,
+            "[x y] rc=0\n",
+            "",
+        ),
+        (
+            r#"arr=(p q); printf 'x\n' > in; exec < in; read -a arr; printf "[%s] n=%s rc=%s\n" "${arr[*]}" "${#arr[@]}" "$?""#,
+            "[x] n=1 rc=0\n",
+            "",
+        ),
+        (
+            r#"IFS=":"; printf 'x:y\n' > in; exec < in; read -a arr; printf "[%s] n=%s rc=%s\n" "${arr[*]}" "${#arr[@]}" "$?""#,
+            "[x:y] n=2 rc=0\n",
+            "",
+        ),
+        (
+            r#"printf 'x\n' > in; exec < in; read -a arr v-w; echo "rc=$?""#,
+            "rc=1\n",
+            "sh: read: `v-w': not a valid identifier\n",
+        ),
+    ];
+    for (script, want, err) in cases {
+        let out = run(&dir, script);
+        assert_eq!(stdout(&out), want, "script={script}");
+        assert_eq!(stderr(&out), err, "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// `-a`'s status rule (bash measured): an empty line clears the array at rc 0,
+/// and EOF clears it too — `arr=()` exists at rc 1, and data read before the EOF
+/// lands in it. The name rule's empty-line bail does not apply here.
+#[test]
+fn the_a_option_clears_the_array_at_eof_and_on_an_empty_line() {
+    let dir = scratch("read");
+    let cases = [
+        (
+            r#"printf '\n' > in; exec < in; read -a arr; printf "[%s] n=%s rc=%s\n" "${arr[*]}" "${#arr[@]}" "$?""#,
+            "[] n=0 rc=0\n",
+        ),
+        (
+            r#"printf '' > in; exec < in; read -a arr; echo "rc=$? n=${#arr[@]}""#,
+            "rc=1 n=0\n",
+        ),
+        (
+            r#"printf 'x' > in; exec < in; read -a arr; printf "[%s] rc=%s\n" "${arr[*]}" "$?""#,
+            "[x] rc=1\n",
+        ),
+    ];
+    for (script, want) in cases {
+        let out = run(&dir, script);
+        assert_eq!(stdout(&out), want, "script={script}");
+        assert_eq!(stderr(&out), "", "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// `-a` with `-n1` (bash measured): the cap applies to the read, and the array
+/// takes what was read — the name is never assigned.
+#[test]
+fn the_a_option_honours_a_cap_and_leaves_the_name_alone() {
+    let dir = scratch("read");
+    let script = r#"printf 'xy\n' > in; exec < in; read -a arr -n1 c; printf "[%s] c=%s rc=%s\n" "${arr[0]}" "${c-UNSET}" "$?""#;
+    let out = run(&dir, script);
+    assert_eq!(stdout(&out), "[x] c=UNSET rc=0\n", "script={script}");
+    assert_eq!(stderr(&out), "", "script={script}");
+    assert_eq!(out.status.code(), Some(0), "script={script}");
+}
+
+/// bash's readline letters are accepted no-ops (measured): `-e`, `-s` and `-E`
+/// leave the read otherwise untouched, and `-i` consumes its operand.
+#[test]
+fn the_readline_letters_are_accepted_no_ops() {
+    let dir = scratch("read");
+    for script in [
+        r#"printf 'x\n' > in; exec < in; read -e c; printf "[%s] rc=%s\n" "$c" "$?""#,
+        r#"printf 'x\n' > in; exec < in; read -s c; printf "[%s] rc=%s\n" "$c" "$?""#,
+        r#"printf 'x\n' > in; exec < in; read -E c; printf "[%s] rc=%s\n" "$c" "$?""#,
+        r#"printf 'x\n' > in; exec < in; read -i text c; printf "[%s] rc=%s\n" "$c" "$?""#,
+    ] {
+        let out = run(&dir, script);
+        assert_eq!(stdout(&out), "[x] rc=0\n", "script={script}");
+        assert_eq!(stderr(&out), "", "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// The word boundary (bash measured): `--` ends the options and is consumed, a
+/// lone `-` is a name, and the options stop at the first operand — so all three
+/// rows end in the name rule's report.
+#[test]
+fn the_word_boundary_rows_end_in_the_name_rule() {
+    let dir = scratch("read");
+    let cases = [
+        (
+            "read -- -x; echo \"rc=$?\"",
+            "rc=1\n",
+            "sh: read: `-x': not a valid identifier\n",
+        ),
+        (
+            r#"printf 'x\n' > in; exec < in; read - c; echo "rc=$?""#,
+            "rc=1\n",
+            "sh: read: `-': not a valid identifier\n",
+        ),
+        (
+            r#"printf 'x\n' > in; exec < in; read a -x; echo "rc=$?""#,
+            "rc=1\n",
+            "sh: read: `-x': not a valid identifier\n",
+        ),
+    ];
+    for (script, want, err) in cases {
+        let out = run(&dir, script);
+        assert_eq!(stdout(&out), want, "script={script}");
+        assert_eq!(stderr(&out), err, "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// `-a` on a scalar-named variable (bash measured): the array store takes the
+/// name and index 0 answers the bare name, which is the #422 scalar/array bridge.
+#[test]
+fn the_a_option_reaches_a_scalar_named_variable_through_the_bridge() {
+    let dir = scratch("read");
+    let script = r#"a=5; printf 'x\n' > in; exec < in; read -a a; printf "[%s] [%s] rc=%s\n" "${a[*]}" "$a" "$?""#;
+    let out = run(&dir, script);
+    assert_eq!(stdout(&out), "[x] [x] rc=0\n", "script={script}");
+    assert_eq!(stderr(&out), "", "script={script}");
+    assert_eq!(out.status.code(), Some(0), "script={script}");
 }
