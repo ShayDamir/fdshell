@@ -15757,3 +15757,31 @@ Pins: `tests/async.rs`
 `tests/errexit.rs::errexit_gate_covers_a_backgrounded_list`,
 `cond/units/tests.rs::the_background_flag_makes_the_whole_list_one_job`,
 `run/async_job/tests.rs` (the `spawn_list` record and child-status pins).
+
+## The transform family opens on one table byte; every other byte stays a name (task #718)
+
+`split_operator` recognized only the word-carrying bytes, the pattern bytes and
+the subscripts, so any other byte inside `${…}` never opened an operator and the
+whole braced content became the parameter NAME — an unset-name lookup that
+silently answered empty where bash transformed the value (`${x@Q}` → empty
+instead of `'abcdef'`). The fix is one table in `param_op/transform.rs::op_at`:
+`@` plus one of `Q K k E U u L a A` opens the family, every other byte —
+including nothing — keeps its name reading. That is what makes bash's
+`bad substitution` rows zero-code divergences: `${x@z}`, `${x@}`, `${@Q}` are
+name reads at rc 0, pinned as measured. Two measured rules shape the family:
+the case aliases (`@U`/`@u`/`@L`) are the case arm's own spellings (equal to
+`^^`/`^`/`,,`, including on non-letters), so they borrow `Case` — and the scan
+gives the whole family its two-byte width whatever arm the byte answers,
+because `@u`'s single spelling would slice one byte too few and make `u` the
+pattern argument; and `@Q` always quotes — `'…'` when every byte is printable,
+`$'…'` with the measured escape set (`\a\b\t\n\v\f\r\E`, `\\`, `\'`, else
+3-digit octal) when a control or non-printable high byte is present — with the
+host's `iswprint` rule as the printable test (valid printable UTF-8 literal,
+invalid bytes octal one at a time). An escape answering NUL truncates the whole
+rest of an `@E` expansion — bash's C string drops it — which is the scanner's
+stop bit, and the attribute rows read the stores, not the value lookup:
+parameter names are bound and attribute-less, `!name` resolves its target first.
+
+Pins: `tests/transform.rs` (parity rows, nounset rows, divergence rows),
+`src/substitute/param_op/transform/tests.rs`,
+`src/substitute/param_op/scan/tests.rs`.

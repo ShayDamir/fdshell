@@ -1792,6 +1792,11 @@ precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
 | `${name^}` / `${name^^}` | upper-case the first byte's / every byte's ASCII case |
 | `${name,}` / `${name,,}` | lower-case the first byte's / every byte's ASCII case |
 | `${name~}` / `${name~~}` | toggle the first byte's / every byte's ASCII case |
+| `${name@U}` / `${name@u}` / `${name@L}` | upper every byte's / upper the first byte's / lower every byte's case — the case family's aliases |
+| `${name@Q}` / `${name@K}` / `${name@k}` | the value quoted for reuse: `'…'`, `$'…'` for control and non-printable high bytes |
+| `${name@E}` | the value's backslash escapes expanded (the `printf %b` family, plus `\u`/`\U` UTF-8 and `\cX`) |
+| `${name@a}` | the attribute flags: `a` array, `x` exported or inherited, `i` the registered `RANDOM` |
+| `${name@A}` | the assignment form: `name=value`, `declare -flags name=value`, the array's element 0 |
 | `${name:offset}` / `${name:offset:length}` | slice the value's bytes; each operand is an arithmetic expression |
 | `${#name}` | length of the value; a positional or special name answers its parameter |
 | `${!name}` | the value of the parameter `name`'s value names — both through the parameter layer |
@@ -2052,6 +2057,41 @@ nothing, so `${^x}` reads as the name `^x` (empty at rc 0) where bash rejects it
 doubled spellings match bash and the single ones flip only the joined value's
 first byte where bash flips each element's. Pinned in `tests/case_modify.rs` and
 at helper level in `src/substitute/param_op/case/tests.rs`.
+
+The **transform family** (`@Q` `@K` `@k` `@E` `@a` `@A`, bash 5.3; task #718)
+rewrites the value itself: `@U`/`@u`/`@L` are the case family's aliases (measured
+equal to `^^`/`^`/`,,`, including on non-letters), so they take the case arm's own
+code; `@Q`/`@K`/`@k` always quote the value — `'…'` when every byte is printable,
+`$'…'` with the measured escape set (`\a\b\t\n\v\f\r\E`, `\\`, `\'`, else 3-digit
+octal) when a control byte or a non-printable high byte is present, and a valid
+printable UTF-8 sequence passes through literal (the host's `iswprint` rule,
+measured; the unassigned gaps stay literal here, a pinned divergence); `@E`
+expands the value's backslash escapes — the `printf %b` family plus `\cX`, `\u`
+and `\U` UTF-8, an escape answering NUL truncating the rest, unknown escapes kept;
+`@a`/`@A` read the stores, not the value lookup — `a` for the array store, `x`
+for the export attribute or the inherited `environ`, `i` for the registered
+`RANDOM`, flags joined alphabetically, `@A` answering `name=value` with the value
+quoted and an array's element 0 as its value. The name goes through the shared
+nounset-checked lookup for the value rows, so positionals work by name and an
+unbound name bails `nope: unbound variable` at rc 1 under `set -u` — the message
+names the parameter, not the whole body (before the fix it named `nope@Q`). The
+attribute rows' boundness is the store test: parameter names are bound and
+attribute-less (empty), an unbound name bails under `set -u`, and `!name`
+resolves its target first. Pinned in `tests/transform.rs` and at helper level in
+`src/substitute/param_op/transform/tests.rs`.
+
+Kept divergences, bash 5.3.20 (2026-12-16): `@P` prompt-expands in bash (`\n`→NL,
+`\t`→time, `\d`→date, `\H`→host, `\w`→cwd) where fdshell answers empty at rc 0 —
+the `repl/prompt` seam (tasks #617-#619); `${name@}`, `${name@<unknown byte>}`
+and `${@Q}` are bash's `bad substitution` at rc 1 where fdshell answers empty at
+rc 0 (the #706 convention — a byte outside the table keeps its name reading);
+a trailing byte after the operator is the family's ignored word (`${x@QQ}`
+answers `'abc'`) where bash rejects the spelling; the array subscript shapes
+(`${a[idx]@T}`, `${a[@]@T}`, `${a[*]@T}`) answer empty where bash transforms
+element 0, the joined list (`AB CD`) and enumerates (`0 "ab" 1 "cd"`, `a a`) —
+the pattern and case family's residual; `SECONDS` is an integer variable in bash
+(`i` / `declare -i SECONDS='0'`) where fdshell has no `SECONDS`, and `readonly`/
+`declare -i` for plain names is #732's seam, which reopens the `r` and `i` flags.
 
 The two **substitution forms** `${name/pat/rep}` / `${name//pat/rep}` (XCU 2.6.2,
 task #289) replace the first — or, for the doubled spelling, every — match of a
