@@ -1552,19 +1552,24 @@ do not, which bash agrees with. `unset RANDOM` ends the name's specialness: it
 reads as an ordinary variable from then on (empty, and `set -u` reports it), and
 re-assigning does not restore it. Every fork that keeps running shell code —
 `$( … )`, a pipeline stage, a `&` job, a `wait` arm — reseeds its child as bash
-reseeds each of its subshells, and the parent's sequence continues unaffected. The
-arms that read the **store** — `${#RANDOM}`, `$((RANDOM))`, `set`,
-`export RANDOM` — answer the stored value, not the draw; bash's numbers on those
-rows come from its own generator. The indirect arm `${!n}` resolves its target
-through the parameter layer (task #260), so `n=RANDOM; ${!n}` answers the draw.
-Pinned in `tests/random.rs`
+reseeds each of its subshells, and the parent's sequence continues unaffected. Every
+arm answers the parameter layer (task #659): `${#RANDOM}` measures the drawn
+number, `$((RANDOM))` is the draw, the `set` listing shows the **recorded** draw
+(the listing never draws — bash's rows measured), and `export RANDOM` is itself a
+reference, so it draws and exports the draw. bash's numbers on those rows come from
+its own generator, so only the seeded rows are comparable. The indirect arm
+`${!n}` resolves its target through the parameter layer (task #260), so
+`n=RANDOM; ${!n}` answers the draw too. Pinned in `tests/random.rs`
 (`a_seeded_run_is_byte_identical_across_two_runs`,
 `the_range_holds_over_two_hundred_draws`,
 `two_references_in_one_word_are_two_draws`,
 `the_command_substitution_child_gets_its_own_seed`,
 `an_array_element_write_does_not_seed`,
 `set_u_bails_after_unset_random_and_the_modes_keep_their_rc`,
-`the_length_arm_answers_the_stored_value`,
+`the_length_arm_answers_the_length_of_the_draw`,
+`arithmetics_bare_name_answers_the_draw`,
+`an_explicit_export_exports_the_draw`,
+`the_set_listing_answers_the_recorded_draw`,
 `the_indirect_arm_answers_the_draw`), in `src/random/tests.rs`, and in
 `src/state/tests.rs`.
 
@@ -1789,9 +1794,9 @@ nor bash's name rejection:
   (`x:-y: unbound variable`, `a b: unbound variable`) except for the space name,
   whose message names nothing (` : unbound variable` — the one exception here,
   kept as measured).
-- `${#RANDOM}` keeps answering the **store**, not a draw — an **accepted
-  divergence**: `RANDOM` is a dynamic variable, not a special parameter, and the
-  store-reading arms answer the store for a name the gate claims.
+- `${#RANDOM}` measures the **drawn** number (task #659): a name the parameter
+  gate claims answers the parameter layer on every arm, and the length of a draw
+  is a number of its own digits.
 - A digit run too large for `usize` (`${#99999999999999999999}`) keeps the
   shared `TooLarge` bail — rc 1 where bash is rc 0 — the **accepted divergence**
   the value arm already carries, chosen over a per-path parse so one index map
@@ -2061,10 +2066,10 @@ the arguments, `$#` the argument count, `$0` the program name, `$?` the last
 status, `$$` the shell pid, `$!` the last background pid, and `$RANDOM` the next
 pseudo-random number — the first multi-byte name the parameter layer claims, so the
 braced and bare arms agree and `set -u` never reports it (its rules are in
-*Variables*). The arms that reach the parameter layer see the draw
-(`${RANDOM:-word}`, `${RANDOM:+word}`, `${RANDOM#pat}`, and `${!n}` with
-`n=RANDOM` — task #260); the arms that read the store — `${#RANDOM}`,
-`$((RANDOM))` — answer the stored value instead.
+*Variables*). Every arm that reaches the parameter layer sees the draw
+(`${RANDOM:-word}`, `${RANDOM:+word}`, `${RANDOM#pat}`, `${!n}` with `n=RANDOM` —
+task #260, and `${#RANDOM}` and `$((RANDOM))` — task #659, which routes the shared
+lookup through that layer).
 `"$@"` expands to
 the arguments as separate words; `"$*"` joins them with the first `IFS` byte.
 

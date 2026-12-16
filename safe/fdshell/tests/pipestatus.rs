@@ -385,7 +385,7 @@ fn the_indirect_arm_reads_through_the_parameter_layer() {
 
 /// Pinned **as measured** (fdshell's answer; bash's in the comment, so the
 /// divergence is on record). The first block is the LESSONS rule
-/// "Every name the parameter gate claims inherits the store-reading arms": the
+/// "Every arm of a gate-claimed name answers the parameter layer": the
 /// arms that read the **store** answer the store, and nothing is stored for this
 /// name. `local` is bash's shadowing rule; the last row is a pre-existing parse
 /// gap, not this name's (the subshell row reached parity with task #316).

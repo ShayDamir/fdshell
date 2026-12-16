@@ -13349,54 +13349,89 @@ Pins: `src/random/tests.rs::seeded_determinism_pins_the_sequence`,
 `tests/random.rs::a_seeded_run_is_byte_identical_across_two_runs`,
 `tests/random.rs::the_range_holds_over_two_hundred_draws`.
 
-## Every name the parameter gate claims inherits the store-reading arms (task #651)
+## Every arm of a gate-claimed name answers the parameter layer (task #659)
 
 The gate in `src/substitute/resolve/param_name.rs` answers the plain-name
 reference paths — bare `$name`, `${name}`, the colon and pattern families —
-because those go through the shared lookup. The arms that read the **store** do
-not: `${#name}`, arithmetic's bare name, the `set` listing and `export NAME`
-answer the stored value, and they keep doing so for a name the gate claims
-(`RANDOM` included). That is not drift, it is the shape of the two lookups: the
-shared one returns owned values because the specials render theirs, while
-`var_value` returns a borrow, and a rendered value has no home to borrow from.
+because those go through the shared lookup, and since task #659 it answers
+**every** arm: `resolve.rs::var_value`, the one lookup arithmetic, the `${#…}`
+length arm, the indirect arm, tilde/`cd`/`HOME`, the prompt readers and `history`
+meet, consults the gate first. `${#RANDOM}` measures the drawn number and
+`$((RANDOM))` is the draw. The two rows the lookup cannot reach — the `set`
+listing and `export NAME` — read the **record** the draw leaves behind, which is
+what bash shows there (LESSONS: "A rendered value has no borrowable home, so the
+record is the observable").
 
-The indirect arm left that list in task #260: `${!n}` resolves its **target**
-through the shared lookup, so `n=RANDOM; ${!n}` answers the draw, and the name
-side resolves through the same layer (`${!#}` is the argc indirection). The
-lesson's shape still holds for the arms that did not move — a store-reading arm
-borrows, a parameter arm owns — so when a name is added to the gate, audit
-**which** arms read the store and which reach the parameter layer, and move the
-pin with the arm, not against it.
+The divergence this entry used to record was the shape of the two lookups, not
+drift: the shared one returns owned values because a rendered value has no home
+to borrow from, and `var_value`'s borrow is exactly what kept the store arms
+answering the store. Task #651 left those arms on the store deliberately and
+pinned them; task #659 moved them, and the measurement moved them too (bash
+5.3.20 on this host, 2026-12-16, four rows: `${#RANDOM}`, `$((RANDOM))`, the
+listing after a read, `export RANDOM`). The shape lesson survives for the next
+name added to the gate: audit **which** arms read which layer, because an arm
+that reaches a name through the store still answers the store, and the pin moves
+with the arm. A rendered special name (`PIPESTATUS`, task #652) is the standing
+case: the store holds nothing for it, so its store-reading arms answer `0`.
 
-Consequence for the next name added to the gate: it inherits both halves, so
-its tests pin the gate arms as draws and the store arms as stored bytes, and
-the README says which is which — bash agrees with the store arms on nothing,
-since its numbers there come from its own generator. Cross-reference the
+Consequence for the next name added to the gate: every arm answers the draw, so
+its tests pin the draw on all of them and the README says which number is whose —
+bash agrees with the draw on none of the numbers, since its numbers come from its
+own generator. Cross-reference the
 mechanism entries:
 LESSONS: "Special parameters render values, so the shared lookup returns owned `ShortCStr`s"
 and
 LESSONS: "The nounset rule is operator-family-dependent, the indirect rule is not".
 
-The length arm is the one store-reading arm that also answers without
+The length arm is the one arm that answers without
 consulting the identifier predicate, so a name the program would reject
 (`${# }`, `${#a b}`, `${#x:-y}`) reaches the store as a plain name — and every
 row of that family is documented once (README *Parameter expansion*) and
 pinned twice, in integration bytes and at helper level (task #173). Task #706
 owns that rejection and task #259 gave the arm the parameter layer for the
-positional and special names, so the store row is now the rule for plain names
-and `RANDOM` only; update the pins consciously, do not "fix" them.
+positional and special names, so the store row is now the rule for **plain
+names** only; `RANDOM` answers the draw through `var_value` (task #659). Update
+the pins consciously, do not "fix" them.
 
 Pins:
 `src/substitute/resolve/param_name/tests.rs::dollar_and_braced_reference_answer_the_seeded_draw`,
-`tests/random.rs::the_length_arm_answers_the_stored_value`,
-`tests/random.rs::arithmetics_bare_name_answers_the_stored_value`,
+`tests/random.rs::the_length_arm_answers_the_length_of_the_draw`,
+`tests/random.rs::arithmetics_bare_name_answers_the_draw`,
 `tests/random.rs::the_indirect_arm_answers_the_draw`,
-`tests/random.rs::the_set_listing_answers_the_stored_value`,
+`tests/random.rs::the_set_listing_answers_the_recorded_draw`,
+`tests/random.rs::an_explicit_export_exports_the_draw`,
 `tests/unset_expand.rs::an_invalid_length_name_is_zero_where_bash_rejects_it`,
 `tests/unset_expand.rs::an_invalid_length_name_bails_under_nounset`,
 `tests/unset_expand.rs::special_parameter_lengths_answer_the_parameter`,
 `src/substitute/tests.rs::the_length_arm_answers_a_name_the_program_would_reject`,
-`src/substitute/tests.rs::the_length_arm_keeps_random_on_the_store`.
+`src/substitute/tests.rs::the_length_arm_answers_the_drawn_length`.
+
+## A rendered value has no borrowable home, so the record is the observable (task #659)
+
+A draw is computed under a shared borrow of the state, so it cannot be written
+into the `strings` map (that sits behind `&mut`) and `Cell<ShortCStr>::borrow()`
+needs `Copy` (verified on the pinned toolchain). The observable is therefore a
+**record**: one `RefCell<ShortCStr>` field beside the seed, written by every
+reference (`RefCell::borrow_mut` takes `&self`), empty before the first draw — a
+draw always renders at least one byte, so empty is the sentinel.
+
+The record is what the readers that cannot reach a lookup show, and it is the
+right value because bash updates the variable on each reference and `set` shows
+that value without drawing (measured: two reads leave the last draw listed, and
+a third `set` repeats it). `export NAME` is itself a reference, so it draws and
+exports the draw (measured: the sequence advances past it). A forked child
+inherits the record, which is bash's measured subshell row — the fork rule
+reseeds the generator and leaves the record alone.
+
+The record is **not** a second source of truth for the name: the strings row keeps
+the assigned bytes, the parameter layer answers every lookup, and the record is
+read only where the gate claims the name and a draw exists. Exotic store readers
+that bypass all three (`state/frames.rs`'s `local` save, `run_env/apply/save.rs`,
+`child/explain.rs`) keep answering the stored bytes.
+
+Pins: `src/random/tests.rs::a_draw_records_its_value`,
+`tests/random.rs::the_set_listing_answers_the_recorded_draw`,
+`tests/random.rs::an_explicit_export_exports_the_draw`.
 
 ## bash regenerates `PIPESTATUS` after every command; a write is unobservable, not an error (task #652)
 
@@ -13443,7 +13478,7 @@ Everything else that reads the store keeps answering the store, and the store
 holds nothing for a name that is only rendered — `${#PIPESTATUS}`,
 `$((PIPESTATUS))`, the indirect arm, the `set` listing, `export NAME` — so
 those are its divergences
-(LESSONS: "Every name the parameter gate claims inherits the store-reading arms").
+(LESSONS: "Every arm of a gate-claimed name answers the parameter layer").
 
 Pins:
 `src/state/shell_arrays/pipestatus/tests.rs::a_pipeline_renders_every_stage_in_order`,
@@ -14951,10 +14986,10 @@ the count, and its `.len()` is bash's answer.
 Two guards stay. The **empty name** is the count and stays rc 0 under `set -u`,
 because the guard runs before the nounset bail — an `UnboundVariable` with no
 name names nothing (STYLE §4.7) — and with no positionals the count is `0`, so
-the old `${#}` pin stays green. `RANDOM` stays on the **store**: it is a dynamic
-variable, not a special parameter, and the store-reading arms answer the store
-for a name the gate claims (LESSONS: "Every name the parameter gate claims
-inherits the store-reading arms"). Routing the digit run through
+the old `${#}` pin stays green. `RANDOM` left the store in task #659: the length
+arm reaches the name through `var_value`, which answers a gate-claimed name from
+the parameter layer, so it measures the drawn number (LESSONS: "Every arm of a
+gate-claimed name answers the parameter layer"). Routing the digit run through
 `positional_value` also carries the pinned overflow bail (LESSONS: "A digit run
 that overflows keeps the pinned `TooLarge` bail") — rc 1 where bash is rc 0, an
 accepted divergence documented in the README.
@@ -14970,11 +15005,11 @@ Pins:
 `src/substitute/tests.rs::the_length_arm_answers_the_parameter_layer_for_special_names`,
 `src/substitute/tests.rs::the_length_arm_answers_the_count_for_the_empty_name`,
 `src/substitute/tests.rs::the_length_arm_bails_on_an_out_of_range_positional_under_nounset`,
-`src/substitute/tests.rs::the_length_arm_keeps_random_on_the_store`,
+`src/substitute/tests.rs::the_length_arm_answers_the_drawn_length`,
 `src/substitute/tests.rs::the_length_arm_overflow_index_keeps_the_too_large_bail`,
 `tests/unset_expand.rs::special_parameter_lengths_answer_the_parameter`,
 `tests/positional.rs::braced_positional_nounset_bails_and_specials_stay_bound`,
-`tests/random.rs::the_length_arm_answers_the_stored_value`.
+`tests/random.rs::the_length_arm_answers_the_length_of_the_draw`.
 
 ## A close hidden in a `Drop` is invisible to the cleanup module's audit — close by number and `forget` the stale owner
 
