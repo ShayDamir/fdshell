@@ -1212,3 +1212,40 @@ fn an_export_declaration_expands_its_value_like_an_assignment() {
     );
     assert_eq!((out.as_str(), code), ("rc=1 after\n", 0), "bash: same");
 }
+
+/// `$_` after `export` is bash's: the **consumed word, expanded** (task #712) —
+/// `v=hi; export x=$v; echo "$_"` answers `x=hi` and `export x=$(echo OUT)`
+/// answers `x=OUT`, exactly the word the name rule's diagnostic names. A rejected
+/// operand counts as consumed and is named with its expanded value; a bare name
+/// carries no value to expand; the last operand is the last argument; and a call
+/// with no operand consumes no word, so `$_` falls back to the command word.
+/// Measured on bash 5.3.20, row by row.
+#[test]
+fn the_export_last_arg_is_the_expanded_word() {
+    let dir = scratch("envvars-last-arg");
+    for (script, wanted) in [
+        ("v=hi; export x=$v; echo \"$_\"", "x=hi\n"),
+        ("export x=$(echo OUT); echo \"$_\"", "x=OUT\n"),
+        ("v=\"a b\"; export x=$v; echo \"$_\"", "x=a b\n"),
+        ("export x-y=$(echo OUT); echo \"$_\"", "x-y=OUT\n"),
+        ("export FOO; echo \"$_\"", "FOO\n"),
+        ("export x=; echo \"$_\"", "x=\n"),
+        ("export a=1 b=2; echo \"$_\"", "b=2\n"),
+    ] {
+        let (out, err, code) = run(&dir, &[], script);
+        assert_eq!(code, 0, "stderr={err:?}");
+        assert_eq!(out, wanted, "{script:?}: bash: same");
+        if script.contains("x-y") {
+            assert!(err.contains("not a valid identifier"), "{err:?}");
+        }
+    }
+    // No operand: the listing goes out first, and `$_` falls back to the command
+    // word after it.
+    let (out, err, code) = run(&dir, &[], "export; echo \"$_\"");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out.lines().last(),
+        Some("export"),
+        "the command word is the fallback: {out:?}"
+    );
+}

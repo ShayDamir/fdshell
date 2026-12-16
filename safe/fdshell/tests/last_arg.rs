@@ -273,6 +273,41 @@ fn local_reports_the_consumed_word() {
 }
 
 #[test]
+fn export_reports_the_expanded_word() {
+    // `export`'s `$_` is bash's: the consumed word after expansion (task #712).
+    for (script, wanted) in [
+        ("v=hi; export x=$v; builtin echo \"$_\"", "x=hi\n"),
+        (
+            "export x=$(builtin echo OUT); builtin echo \"$_\"",
+            "x=OUT\n",
+        ),
+        ("v=\"a b\"; export x=$v; builtin echo \"$_\"", "x=a b\n"),
+        // A rejected operand is consumed too, named with its expanded value.
+        (
+            "export x-y=$(builtin echo OUT); builtin echo \"$_\"",
+            "x-y=OUT\n",
+        ),
+        // A bare name carries no value to expand.
+        ("export FOO; builtin echo \"$_\"", "FOO\n"),
+        // The last operand is the last argument.
+        ("export a=1 b=2; builtin echo \"$_\"", "b=2\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "stderr={err:?}");
+        assert_eq!(out, wanted, "{script:?}: bash: same");
+    }
+    // No operand: the listing goes out first, and `$_` falls back to the command
+    // word after it.
+    let (out, err, code) = run("export; builtin echo \"$_\"");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out.lines().last(),
+        Some("export"),
+        "the command word is the fallback: {out:?}"
+    );
+}
+
+#[test]
 fn wait_reports_the_expanded_pid() {
     // The pid is whatever this run produced, so the row asserts that the two
     // halves of one line agree — bash prints the same pair.

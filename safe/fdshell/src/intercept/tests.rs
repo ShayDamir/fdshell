@@ -794,6 +794,35 @@ fn let_reports_the_expanded_expression() {
     assert_eq!(last_arg(&cell).as_deref(), Some(b"x=1".as_slice()));
 }
 
+/// Task #712: `export` reports the **expanded** word it consumed (bash's
+/// `v=hi; export x=$v; echo "$_"` answers `x=hi`), the same rule `local` keeps.
+#[test]
+fn export_reports_the_consumed_word() {
+    let cell = make_cell();
+    bind(&cell, "V", "hi");
+    let cmdline = make_cmdline_masked(b"export", &["x=$V"], &[false; 4]);
+    assert!(
+        try_intercept(&text(b"export x=$V"), &cmdline, &cell)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(last_arg(&cell).as_deref(), Some(b"x=hi".as_slice()));
+}
+
+/// Task #712: `export` with no operand consumes no word, so `$_` falls back to
+/// the command word — the same fallback every intercepted call keeps.
+#[test]
+fn export_without_operands_falls_back_to_the_command_word() {
+    let cell = make_cell();
+    let cmdline = make_cmdline_masked(b"export", &[], &[]);
+    assert!(
+        try_intercept(&text(b"export"), &cmdline, &cell)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(last_arg(&cell).as_deref(), Some(b"export".as_slice()));
+}
+
 /// Task #376: `wait` reports the pid **expansion** it reaped; a 0-field line
 /// (nothing to reap, the status unchanged) falls back to the command word, as
 /// bash's does. The pid-shaped row is at integration level, where the pid is a

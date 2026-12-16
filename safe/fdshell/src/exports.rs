@@ -63,9 +63,11 @@ fn apply_operand(name: &ShortCStr, value: Option<&ImportedStr>, state: &mut Shel
     false
 }
 
-/// The whole word the diagnostic names: the name and the value it would have
-/// stored. A bare operand is the name alone.
-fn named(name: &ShortCStr, value: Option<&ImportedStr>) -> ShortCStr {
+/// The whole word: the name and the value it would have stored, `=`-joined.
+/// The name rule's diagnostic names it, and so does `$_` — bash reports the
+/// **expanded** word (task #712), which is this same word. A bare operand is the
+/// name alone.
+pub(crate) fn named(name: &ShortCStr, value: Option<&ImportedStr>) -> ShortCStr {
     let eq: ShortCStr = c"=".into();
     match value {
         Some(v) => ShortCStr::concat(&[name, &eq, &v.value]),

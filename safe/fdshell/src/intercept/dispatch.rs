@@ -61,7 +61,7 @@ pub(crate) fn dispatch(
             .map(handled_words)
             .change_context(CmdError::Parse),
         b"times" => super::times::run_times(line, cmdline, cell).map(handled),
-        b"export" => super::exports::run_export(line, cmdline, text, cell).map(handled),
+        b"export" => super::exports::run_export(line, cmdline, text, cell).map(handled_fields),
         b"eval" => super::eval_cmd::run_eval(line, cmdline, text, cell).map(Some),
         b"source" | b"." => super::source::run_source(line, cmdline, text, cell).map(Some),
         b"envfilter" => super::envfilter::run_envfilter(line, cmdline, cell).map(handled_words),

@@ -6,7 +6,8 @@
 //! `export x="$(echo OUT)"` stores `OUT` exactly as a plain assignment does
 //! (task #667), and its **name** runs the same pass on the word's own mask prefix
 //! (task #632 R3, the `local` rule extended), so `export "$n"` names `x`. A bare
-//! `NAME` carries no value to expand.
+//! `NAME` carries no value to expand. The consumed words travel back expanded
+//! (task #712), so `$_` is bash's `x=hi` for `export x=$v`.
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
@@ -24,20 +25,26 @@ pub(crate) fn run_export(
     cmdline: &CommandLine,
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
+) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
     super::validation::validate_intercept(line, "export", cmdline)?;
     // The expansion re-borrows the `ForkCell` — the substitution forks, and
     // `assign_origin` reads state — so it runs **before** the state borrow, never
     // across it (LESSONS: "Never hold a ForkCell borrow across a recursive call
     // that re-borrows"; the `run_local`/`run_hash` shape).
     let words = expand_words(cmdline, text, cell)?;
+    // bash's `$_` is the last argument **after** expansion (task #712): the
+    // consumed words rebuilt from their expanded values.
+    let consumed: Vec<ShortCStr> = words
+        .iter()
+        .map(|(name, value)| crate::exports::named(name, value.as_ref()))
+        .collect();
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let rejected =
         crate::exports::handle_export(&words, &mut state).change_context(CmdError::ExportName)?;
     // bash answers 1 for a call whose operand it rejected, and 0 otherwise
     // (task #166); the script keeps running either way.
     state.set_last_exit(if rejected { 1 } else { 0 });
-    Ok(true)
+    Ok(Some(consumed))
 }
 
 /// One word per operand: the expanded name and the expanded value. The word's
