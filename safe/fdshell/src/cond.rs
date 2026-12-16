@@ -8,6 +8,7 @@ pub(crate) mod errexit;
 pub(crate) mod part;
 mod parts;
 mod units;
+pub(crate) use units::run_units;
 
 use crate::error::cmd::CmdError;
 use crate::error::parse::ParseError;
@@ -20,20 +21,24 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 /// The condition entry: the two parse-error pre-passes (bash parses the whole
-/// input before running anything), then [`units`] — the shared scanner's split
-/// at real separators (task #557), so a condition that lists several commands
-/// runs **every** one and gates on the **last**, as bash's `compound_list`
-/// does. Bash's errexit exemption is **one** mechanism: the execution-context
-/// gate ([`errexit::gated`], [`crate::state::ShellState::errexit_gated`]). The
+/// input before running anything), then the background **wrap** and [`units`] —
+/// the shared scanner's split at real separators (task #557), so a condition
+/// that lists several commands runs **every** one and gates on the **last**, as
+/// bash's `compound_list` does. Bash's errexit exemption is **one** mechanism:
+/// the execution-context gate ([`errexit::gated`],
+/// [`crate::state::ShellState::errexit_gated`]). The
 /// list's **non-final** parts run inside it, and the
 /// `if`/`elif`/`while`/`until` **condition** callers (`if_exec.rs`, `loop_.rs`)
 /// run a whole condition list inside it, because bash exempts the test *and*
 /// everything a compound written in it executes — the flag riding the state is
 /// what reaches through the nesting. A list reached ungated keeps exiting on a
 /// failing final part; `should_exit` consults the flag.
-/// `background` marks the list's **last** part to run asynchronously (the plain
-/// `&` ends the statement after that part — task #326); the preceding parts of
-/// the list run foreground.
+/// `background` makes the **whole** list one job (task #716, bash's shape):
+/// [`crate::run::spawn_list`] forks the entry's text, and the child
+/// re-enters [`run_units`] with every part foreground; the per-part flag that
+/// task #326 rode on the last unit is retired. The wrap sits **after** the
+/// pre-passes — the parent-side reports of #367/#406 fire before any part runs,
+/// and the wrap is the one owner of the rule.
 pub(crate) fn run_cond_list(
     text: &ScriptText,
     bodies: &[Vec<u8>],
@@ -64,7 +69,10 @@ pub(crate) fn run_cond_list(
             Report::new(ParseError::ExpectedCommandBeforeOp { op }).change_context(CmdError::Parse)
         );
     }
-    units::run_units(text, bodies, cell, background)
+    if background {
+        return crate::run::spawn_list(text, bodies, cell);
+    }
+    run_units(text, bodies, cell)
 }
 
 /// The condition's heredoc bodies as byte vectors (for [`run_cond_list`]),

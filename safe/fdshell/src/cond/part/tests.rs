@@ -66,7 +66,7 @@ fn the_part_start_sum_at_zero_lead_keeps_the_part_at_its_start() {
     // `builtin echo L` = 0..14, ` &&` = 14..17, `builtin echo x` = 17..31.
     // The right part is (17, 31), lead 0: its text is `builtin echo x`.
     let out = capture_stdout(|| {
-        run_part(&stext(line), line, 17, 31, &[], &cell, false).unwrap();
+        run_part(&stext(line), line, 17, 31, &[], &cell).unwrap();
     });
     assert_eq!(out, b"x\n");
 }
@@ -85,7 +85,7 @@ fn a_leading_whitespace_part_skips_its_lead_and_stays_in_range() {
     // A first part at index 0 with one leading space: start 0, lead 1, end 15.
     // The part's text is `builtin echo x` (1..15).
     let out = capture_stdout(|| {
-        run_part(&stext(line), line, 0, 15, &[], &cell, false).unwrap();
+        run_part(&stext(line), line, 0, 15, &[], &cell).unwrap();
     });
     assert_eq!(out, b"x\n");
 }

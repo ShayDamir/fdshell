@@ -19,12 +19,13 @@ use sys::fork_cell::ForkCell;
 /// through here byte-identical), or one split unit of a multi-unit condition
 /// (task #557, [`super::units`]). The entry's pre-passes run once over the
 /// whole text **before** anything runs, because bash parses the whole input
-/// before running anything (tasks #367/#406).
+/// before running anything (tasks #367/#406). Every part runs **foreground**:
+/// a backgrounded whole list re-enters [`crate::cond::run_units`] in the forked
+/// child (task #716), and the per-part flag is retired.
 pub(crate) fn run_list(
     text: &ScriptText,
     bodies: &[Vec<u8>],
     cell: &ForkCell<ShellState>,
-    background: bool,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     let line = text.as_bytes().change_context(CmdError::Never)?;
     let mut state = ScanState::new();
@@ -34,9 +35,7 @@ pub(crate) fn run_list(
         let (i, is_or) = boundary::next_boundary(line, start, &mut state);
         let part_bodies = parts::take_bodies(line, start, i, bodies, &mut body_idx);
         if i == line.len() {
-            if let Some(control) =
-                part::run_part(text, line, start, i, &part_bodies, cell, background)?
-            {
+            if let Some(control) = part::run_part(text, line, start, i, &part_bodies, cell)? {
                 return Ok(Some(control));
             }
             // Errexit only for a final part that actually ran: a list that
@@ -53,10 +52,10 @@ pub(crate) fn run_list(
             break;
         }
         if !parts::is_empty_part(line, start, i) {
-            // A non-final part of the list always runs foreground: the plain
-            // `&` flag marks only the list's last part.
+            // Every part runs foreground; the whole list's job-ness is the
+            // entry's wrap, not a per-part flag (task #716).
             if let Some(control) = errexit::gated(cell, || {
-                part::run_part(text, line, start, i, &part_bodies, cell, false)
+                part::run_part(text, line, start, i, &part_bodies, cell)
             })? {
                 return Ok(Some(control));
             }

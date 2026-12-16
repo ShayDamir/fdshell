@@ -14,11 +14,11 @@
 //! runs; this dispatcher acts only on statement and block units and invents no
 //! error paths. Loop control raised by **any** unit leaves the condition at
 //! once, as the existing early-return contract does; the last unit's status is
-//! what the state carries to the test, so no extra bookkeeping is needed. The
-//! plain-`&` flag rides on the **last** unit only — a plain `&` ends the
-//! statement before it (task #326), and a condition slice carries no `&` byte
-//! (task #356): the flag is the parse layer's, handed to the entry as an
-//! argument.
+//! what the state carries to the test, so no extra bookkeeping is needed.
+//! The plain-`&` flag does not travel here (task #716): the entry wraps the
+//! **whole** list in one job before this walk runs, and the child re-enters
+//! here with every unit foreground — a condition slice carries no `&` byte
+//! (task #356), so the flag is the parse layer's, owned at the entry's wrap.
 
 // mutants: -C --lib -C --test -C cond_blocks -C --test -C errexit -C --test -C set_opts -C --test -C group -C --test -C loops -- -E 'test(/^cond::/) | test(/^tests::run::/) | binary(errexit) | binary(cond_blocks) | binary(set_opts) | binary(group) | binary(loops)'
 
@@ -33,25 +33,24 @@ use sys::ScriptText;
 use sys::fork_cell::ForkCell;
 
 /// Run the (pre-passed) cond text: one unit → the walk as before; several →
-/// every unit in order, each through `run_list` with the bodies it owns, the
-/// background flag on the last one only.
-pub(super) fn run_units(
+/// every unit in order, each through `run_list` with the bodies it owns.
+/// The backgrounded whole list re-enters here in the forked child (task
+/// #716), where every unit is foreground.
+pub(crate) fn run_units(
     text: &ScriptText,
     bodies: &[Vec<u8>],
     cell: &ForkCell<ShellState>,
-    background: bool,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     let line = text.as_bytes().change_context(CmdError::Never)?;
     let units = units_of(line);
     if units.len() < 2 {
-        return run_list(text, bodies, cell, background);
+        return run_list(text, bodies, cell);
     }
     let mut body_idx = 0;
-    for (n, seg) in units.iter().enumerate() {
-        let last = n + 1 == units.len();
+    for seg in units.iter() {
         let own = own_bodies(seg, line, bodies, &mut body_idx);
         let unit_text = unit_text(text, line, seg)?;
-        if let Some(control) = run_list(&unit_text, &own, cell, background && last)? {
+        if let Some(control) = run_list(&unit_text, &own, cell)? {
             return Ok(Some(control));
         }
     }

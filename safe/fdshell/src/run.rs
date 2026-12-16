@@ -10,6 +10,7 @@ use crate::parse::ParsedLine;
 use crate::state::ShellState;
 
 mod async_job;
+pub(crate) use async_job::spawn_list;
 mod boundary;
 mod case_exec;
 mod cmd;

@@ -14,8 +14,11 @@ use sys::fork_cell::ForkCell;
 /// Run the conditional part spanning `line[start..i]` as a subsliced
 /// statement. When the part carries heredoc bodies, the part text is
 /// reconstructed as the command bytes plus a newline plus the bodies, so the
-/// parse layer sees a contiguous heredoc. `background` is the plain-`&` flag
-/// of the list's last part (see [`crate::cond::run_cond_list`]).
+/// parse layer sees a contiguous heredoc. Every part runs foreground (task
+/// #716): a backgrounded whole list re-enters the cond walk in the forked
+/// child, and `run_one`'s own parameter keeps the statement-level and
+/// parse-level owners (the closer-flag join) for texts that still carry a
+/// `&` byte.
 pub(crate) fn run_part(
     text: &ScriptText,
     line: &[u8],
@@ -23,7 +26,6 @@ pub(crate) fn run_part(
     i: usize,
     bodies: &[Vec<u8>],
     cell: &ForkCell<ShellState>,
-    background: bool,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     let raw = line.get(start..i).unwrap_or(b"");
     if raw.trim_ascii().is_empty() {
@@ -35,10 +37,10 @@ pub(crate) fn run_part(
         let part_text = text
             .subslice(part_start, i - part_start)
             .ok_or(CmdError::Never)?;
-        return crate::run::run_one(&part_text, cell, background);
+        return crate::run::run_one(&part_text, cell, false);
     }
     let part_text = reconstruct(text, line, part_start, i, bodies)?;
-    crate::run::run_one(&part_text, cell, background)
+    crate::run::run_one(&part_text, cell, false)
 }
 
 /// Reconstruct a part's text: the command bytes plus a newline plus the
