@@ -168,43 +168,51 @@ fn nounset_off_restores_empty_for_every_arm() {
     assert_eq!(out, "0\n");
 }
 
-// --- accepted divergences: the `${#…}` arm's names (task #173) ---
+// --- the `${#…}` arm's names: invalid names bail, parameters answer (#706) ---
 
 #[test]
-fn an_invalid_length_name_is_zero_where_bash_rejects_it() {
-    // The `#` arm reads the body up to `}` as a plain name — the operator bytes
-    // are swallowed — so the store answers an unset name with length 0 at rc 0
-    // where bash rejects each spelling (`bad substitution`, rc 1). The rows
-    // assume no ambient env var is named ` `, `a b` or `x:-y`. Task #706 owns
-    // the rejection, so this pin freezes today's answer, not the intended one.
+fn an_invalid_length_name_bails_where_bash_rejects_it() {
+    // The `#` arm reads the body up to `}` as one plain name — the operator
+    // bytes are swallowed — so ` `, `x:-y` and `a b` reach the name guard as
+    // words that are neither a parameter name nor an identifier. Task #706:
+    // they bail `{name}: invalid variable name` at rc 1, bash's own rc (its
+    // wording is `bad substitution` — README's divergence bullet). Task #173
+    // froze this row as the `[0]` rc 0 answer; the pin is now the fix.
     for script in [
         r#"printf "%s\n" "[${# }]""#,
         r#"printf "%s\n" "[${#x:-y}]""#,
         r#"printf "%s\n" "[${#a b}]""#,
     ] {
         let (out, err, code) = run(script);
-        assert_eq!(code, 0, "{script:?} must answer at rc 0, stderr={err}");
-        assert_eq!(out, "[0]\n", "{script:?}");
+        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
+        assert_eq!(out, "", "{script:?} must print nothing");
+        assert!(
+            err.contains("invalid variable name"),
+            "{script:?} stderr={err}"
+        );
     }
 }
 
 #[test]
 fn an_invalid_length_name_bails_under_nounset() {
-    // The same names under `set -u`: rc 1 in both shells, but bash says `bad
-    // substitution` while fdshell bails on the store lookup — and the message
-    // names the swallowed body (`x:-y`, `a b`) except the space name, whose
-    // message names nothing (the one STYLE §4.7 exception, kept as measured).
-    // `${#}` — the truly empty name — is not part of this family:
-    // `empty_length_name_is_zero_under_nounset` owns that row.
+    // The same names under `set -u`: rc was 1 and stays 1, and the message
+    // moves from `…: unbound variable` to `…: invalid variable name` — the
+    // name guard outranks the nounset bail now (task #706), so every row names
+    // its bytes, the space name included (that nameless message was the one
+    // STYLE §4.7 exception). `${#}` — the truly empty name — is not part of
+    // this family: `empty_length_name_is_zero_under_nounset` owns that row.
     for (script, want) in [
-        (r#"set -u; printf "%s\n" "[${# }]""#, " : unbound variable"),
+        (
+            r#"set -u; printf "%s\n" "[${# }]""#,
+            " : invalid variable name",
+        ),
         (
             r#"set -u; printf "%s\n" "[${#x:-y}]""#,
-            "x:-y: unbound variable",
+            "x:-y: invalid variable name",
         ),
         (
             r#"set -u; printf "%s\n" "[${#a b}]""#,
-            "a b: unbound variable",
+            "a b: invalid variable name",
         ),
     ] {
         let (out, err, code) = run(script);

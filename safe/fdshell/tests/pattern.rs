@@ -496,15 +496,22 @@ fn pattern_family_join_rows() {
 
 #[test]
 fn name_arms_with_nested_regions_are_measured_divergences() {
-    // The scanner now reads these names whole; bash rejects the names that
-    // carry an expansion (`bad substitution`, rc 1) while fdshell answers the
-    // store at rc 0 (the name part is not expanded — the task #173/#176
-    // shape). `${!n}` answers empty in both shells at rc 0 (it is not a
-    // rejection there). Values re-measured 2026-12-07.
+    // The scanner reads these names whole. Task #706 closes the length arm's
+    // face: `${#v$(printf x)}` is `v$(printf x)` — neither a parameter name nor
+    // an identifier — so it now bails `v$(printf x): invalid variable name` at
+    // rc 1, where bash says `bad substitution` rc 1 (the wording is the
+    // remaining divergence). The **value** arm keeps answering `[]` rc 0 (the
+    // #106/#173 shape) and `${!n}` stays rc 0 in both shells. Values re-measured
+    // against bash 5.3.20 on this host.
     let (out, err, code) = run("v=abcabc; n=abc; printf \"[%s]\" \"${v$(printf x)}\"");
     assert_eq!((out.as_str(), code), ("[]", 0), "stderr={err}"); // bash: rc 1, bad substitution
     let (out, err, code) = run("v=abcabc; n=abc; printf \"[%s]\" \"${#v$(printf x)}\"");
-    assert_eq!((out.as_str(), code), ("[0]", 0), "stderr={err}"); // bash: rc 1, bad substitution
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out.as_str(), "");
+    assert!(
+        err.contains("v$(printf x): invalid variable name"),
+        "stderr={err}"
+    );
     let (out, err, code) = run("v=abcabc; n=abc; printf \"[%s]\" \"${!n}\"");
     assert_eq!((out.as_str(), code), ("[]", 0), "stderr={err}"); // bash parity
 }
@@ -636,12 +643,16 @@ fn positional_parameter_in_braces_is_the_parameter() {
 }
 
 #[test]
-fn length_operator_with_a_pattern_reads_the_whole_body_as_a_name() {
-    // `${#v#a}` is a `bad substitution` (rc 1) in bash; fdshell reads the name
-    // `v#a` (unset) and prints `0` at rc 0 — task #173 owns this arm.
+fn length_operator_with_a_pattern_body_is_a_name_the_guard_rejects() {
+    // `${#v#a}` is `bad substitution` (rc 1) in bash: the body up to `}` is the
+    // whole name, and `v#a` is neither a parameter name nor an identifier. Task
+    // #706 makes fdshell reject it too — `v#a: invalid variable name` at rc 1,
+    // bash's rc with the family's own wording (README). Task #173 pinned the
+    // old `0` rc 0 answer here.
     let (out, err, code) = run("v=abcabc; printf \"[%s]\" \"${#v#a}\"");
-    assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[0]");
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "");
+    assert!(err.contains("v#a: invalid variable name"), "stderr={err}");
 }
 
 /// A `for … in` word now runs the argument substitution pipeline (task #131),
