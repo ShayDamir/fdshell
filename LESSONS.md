@@ -15489,3 +15489,17 @@ Pins: `safe/fdshell/src/repl/line/keymap/tests.rs`
 `unset_then_a_boundary_restores_the_row`),
 `safe/fdshell/tests/starship_init.rs::the_prompt_holds_the_decorator_call`,
 `safe/fdshell/tests/starship_pty.rs::the_keymap_reaches_the_decorator_as_an_argument`.
+
+## A docs trim drops the README half of an accepted divergence while every pin stays green (task #685)
+
+The README trim (25832511) deleted the per-section deviation lists, and six live
+arithmetic rows went with them — each still pinned by a passing test, each named
+by a pin comment that cited the README row. Nothing failed and nothing was
+reported: the pins stayed green, and the comments' `(README)` references dangled
+silently — the same mechanism that turned the `**` negative-exponent row into a
+task of its own (#161) after its README line was already gone. Rule: a docs
+rewrite changes an accepted divergence's **record**, not only its wording — after
+a trim, walk every divergence's pin comment and restore the README row when the
+pin still cites it. The walk is what task #685 performed: six rows restored, one
+superseded by a newer row, one stale claim (`((x)) &` as a parse error) left out
+because it is parity today.

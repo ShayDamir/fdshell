@@ -2587,6 +2587,57 @@ That covers an unset positional (`set --; echo $(( $1 ))`) and an empty `$-`,
 which is empty here by default while bash's carries `hBc`. Pins:
 `safe/fdshell/tests/arith.rs::arith_unbraced_specials_*`.
 
+`++`/`--` on an operand that is not a variable is accepted: the chain is
+evaluated and only the inner variable's write is stored, so `x=3; echo
+$((++x++))` prints `4` at rc 0 while `x` stays `3` in the parent (the write dies
+in the forked child — the side-effect row below), and the in-process
+`((++x++))`/`let "++x++"` forms leave `x` at `4`. bash 5.3.20 reports
+`++x++: ++: assignment requires lvalue (error token is "++")` and its `-c` ends
+at rc 1. Pin:
+`safe/fdshell/src/arith/tests.rs::arith_inc_of_inc_is_accepted_without_outer_write`.
+
+A `$name` in front of a postfix operator is a variable node, not a textual
+expansion: `x=3; echo "$(( $x++ ))"` prints `3` at rc 0 and increments `x` (the
+in-process `(( $x++ ))` form leaves `x` at `4`), where bash expands `$x` to `3`
+first and reports `3++ : arithmetic syntax error: operand expected (error token
+is "+ ")` at rc 1. Pin:
+`safe/fdshell/src/arith/tests.rs::arith_dollar_name_post_inc`.
+
+A `$((…))` side effect stops at the forked child: `x=3; echo $((x++)); echo $x`
+prints `3` then `3` here, `3` then `4` in bash. The same command sees the write
+(`echo $((x++)) $x` → `3 4` in both), and the `((x++))` and `let x++` forms run
+in-process, so their write persists in both. Pins:
+`safe/fdshell/tests/arith.rs::arith_increment_side_effect_stays_in_the_command`,
+`safe/fdshell/tests/arith.rs::arith_post_increment_expansion`,
+`safe/fdshell/tests/arith.rs::arith_increment_in_arith_command`.
+
+`((expr))` takes no redirections and no pipeline position: `((x)) >f` and
+`((1)) | cat` are parse errors — `arithmetic command must be ((expr)) with no
+trailing words`, rc 1, and the rest of the line never runs — where bash 5.3.20
+runs the command, creates `f` and exits with the value's status (1 for an unset
+`x`, 0 for `((1)) >f`). The background form `((1+1)) &` is parity: it forks like
+every other statement
+([POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md#-names-background-tasks)). Pins:
+`safe/fdshell/src/parse/tests.rs::arith_command_redirect_is_malformed`,
+`safe/fdshell/src/parse/tests.rs::arith_command_trailing_words_is_malformed`.
+
+The `$((…))` body is scanned by paren depth and closes at the first `)` that
+brings the depth back to 2, so an inner `(` stays inside the body:
+`echo $((1,2)+3)` prints `5` here, `echo $((1,2)*3)` → `6`,
+`echo $((1,2,3)+1)` → `4` and `echo $((1+2)*3)` → `9`, where bash reports a
+command-substitution syntax error and `echo` runs on the empty substitution at
+rc 0. The `((…))` keyword form stays strict — `((1,2)+3)` is the trailing-words
+parse error above, rc 1 here, rc 2 in bash — and `let "1,2,3)+1"` is a syntax
+error at rc 1 in both. Pins:
+`safe/fdshell/tests/arith.rs::arith_inner_paren_body_is_accepted_by_paren_scan`,
+`safe/fdshell/tests/arith.rs::arith_paren_leniency_leaves_strict_forms`.
+
+A statement that *starts* with `((` is the arithmetic keyword on every surface,
+so `((x)=1` is the keyword form with a trailing word rather than an assignment:
+fdshell reports the trailing-words parse error at rc 1, bash's `-c` a syntax
+error at rc 2. Pin:
+`safe/fdshell/src/parse/tests.rs::arith_command_keyword_wins_over_assignment`.
+
 ### Conditionals and loops
 
 ```shell
