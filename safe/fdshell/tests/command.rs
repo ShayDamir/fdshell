@@ -462,6 +462,12 @@ fn command_p_searches_the_default_path_not_path() {
     // owns for the option-less shape).
     let (_out, err, code) = run("command -p ls");
     assert_eq!(code, 1, "stderr={err}");
+    // A word carrying `/` is the program itself; a directory opens and its exec
+    // fails, which is the shell's own exec-arm failure at rc 1 where bash prints
+    // `Is a directory` at 126 (the divergence the arm names).
+    let (_exe, scratch) = make_external("stdpathdir", "cmd_p_dir", "#!/bin/sh\nexit 0\n");
+    let (_out, err, code) = run(&format!("command -p {}", scratch.0.display()));
+    assert_eq!(code, 1, "stderr={err}");
 }
 
 #[test]
