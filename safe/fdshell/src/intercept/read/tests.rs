@@ -53,7 +53,7 @@ fn flags_of<'a>(args: &'a [ShortCStr]) -> ReadFlags<'a> {
 }
 
 /// The operand list of an accepted parse.
-fn operands_of<'a>(args: &'a [ShortCStr]) -> &'a [ShortCStr] {
+fn operands_of(args: &[ShortCStr]) -> &[ShortCStr] {
     match parse_flags(args).unwrap() {
         Parsed::Accepted { operands, .. } => operands,
         other => panic!("{other:?}"),
