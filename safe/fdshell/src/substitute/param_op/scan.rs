@@ -5,10 +5,11 @@
 //! one (`${v+a#y}` is the `+` arm with the word `a#y`, as in bash) — and a
 //! subscript's bytes belong to the name, never to an operator.
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(arith) | binary(quotes) | binary(substring) | binary(pattern_subst)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -C --test -C pattern_subst -C --test -C transform -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(arith) | binary(quotes) | binary(substring) | binary(pattern_subst) | binary(transform)'
 
 use sys::ShortCStr;
 
+use super::transform;
 use super::{CaseKind, ParamOp, Spelling};
 
 /// Splits `${name<op>word}` content at the first operator, scanned
@@ -42,6 +43,13 @@ pub(in crate::substitute) fn split_operator(
             if let Some(op) = doubled_op(b0, b1) {
                 let skip = op.word_offset();
                 return Some((content.get(0..i)?, op, content.get(i + skip..)?));
+            }
+            if let Some(op) = transform_op(b0, b1) {
+                // The family's width is `@` + one byte, whatever arm the byte
+                // answers: `@u` borrows the case arm's single spelling, whose
+                // own width would slice one byte too few and make `u` the
+                // pattern argument.
+                return Some((content.get(0..i)?, op, content.get(i + 2..)?));
             }
             if b0 == b'[' {
                 i = past_subscript(bytes, i)?;
@@ -102,6 +110,15 @@ fn doubled_op(op: u8, next: Option<u8>) -> Option<ParamOp> {
         b'/' => Some(ParamOp::Subst(double)),
         _ => None,
     }
+}
+
+/// The `@` transform family at the scan position: one table byte after the `@`
+/// opens the operator (`@U`/`@u`/`@L` answer the case family's arms, measured
+/// equal to `^^`/`^`/`,,`), and any other byte — including nothing — keeps its
+/// name reading. The table is the family's whole rule and lives in
+/// `transform.rs`; the operator's width is `@` + one byte.
+fn transform_op(op: u8, next: Option<u8>) -> Option<ParamOp> {
+    transform::op_at(op, next)
 }
 
 /// `#`/`%` with the doubled byte as the long form (`##`, `%%`).

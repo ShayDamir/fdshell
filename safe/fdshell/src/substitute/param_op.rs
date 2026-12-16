@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C pattern -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(pattern_subst)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C pattern -C --test -C pattern_subst -C --test -C transform -- -E 'test(/^substitute::/) | binary(pattern) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(pattern_subst) | binary(transform)'
 
 use error_stack::Report;
 use sys::ShortCStr;
@@ -26,6 +26,7 @@ pub(super) mod colon;
 pub(super) mod pattern;
 pub(super) mod subst;
 pub(super) mod substring;
+pub(super) mod transform;
 
 /// Applies the operator, appending the expansion to `out`. `mask` is the word's
 /// quote mask, `spans` its zero-byte quote spans and `content_start` the word
@@ -89,6 +90,7 @@ pub(super) fn apply_param_op(
         | ParamOp::ShortestSuffix
         | ParamOp::LongestSuffix => pattern::apply(name, op, &w, cell, out),
         ParamOp::Case(kind) => case::apply(name, kind, &w, cell, out),
+        ParamOp::Transform(kind) => transform::apply(name, kind, cell, out),
         ParamOp::Subst(double) => subst::apply(name, double, &w, content_start, cell, out, origin),
         ParamOp::Substring => substring::apply(name, source, cell, out),
     }

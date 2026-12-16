@@ -86,8 +86,10 @@ impl ShellState {
     /// out-of-range positional name is an unset parameter, so `Ok(None)` leaves
     /// the nounset policy to the caller. A target that is neither a parameter
     /// name nor a valid variable name is bash's `{target}: invalid variable
-    /// name`, on every face.
-    pub(super) fn indirect_target(
+    /// name`, on every face. The attribute rows read it directly (task #718):
+    /// `@a`/`@A` resolve `!name` the same way and answer the target's
+    /// attributes.
+    pub(crate) fn indirect_target(
         &self,
         name: &ShortCStr,
     ) -> Result<Option<ShortCStr>, Report<ResolveError>> {

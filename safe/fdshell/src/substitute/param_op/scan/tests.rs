@@ -28,3 +28,85 @@ fn a_one_byte_subscript_resumes_one_past_its_bracket() {
 fn a_deeper_open_keeps_its_own_offset() {
     assert_eq!(past_subscript(b"ab[c]d", 2), Some(5));
 }
+
+/// The `@` transform family's scan rows (task #718): one table byte after `@`
+/// opens the operator — the case aliases answer the case arm, the rest the
+/// transform arm — and the family's width is `@` + one byte whatever the arm.
+#[test]
+fn the_transform_family_opens_on_one_table_byte() {
+    use super::split_operator;
+    use crate::substitute::param_op::transform::TransformKind;
+    use crate::substitute::param_op::{CaseKind, ParamOp, Spelling};
+    use sys::ShortCStr;
+    let scan = |body: &'static core::ffi::CStr| split_operator(&ShortCStr::from(body));
+    let s = |lit: &'static core::ffi::CStr| ShortCStr::from(lit);
+    assert_eq!(
+        scan(c"x@Q"),
+        Some((s(c"x"), ParamOp::Transform(TransformKind::Quote), s(c"")))
+    );
+    assert_eq!(
+        scan(c"x@K"),
+        Some((s(c"x"), ParamOp::Transform(TransformKind::Quote), s(c"")))
+    );
+    assert_eq!(
+        scan(c"x@k"),
+        Some((s(c"x"), ParamOp::Transform(TransformKind::Quote), s(c"")))
+    );
+    assert_eq!(
+        scan(c"x@E"),
+        Some((s(c"x"), ParamOp::Transform(TransformKind::Escape), s(c"")))
+    );
+    assert_eq!(
+        scan(c"x@a"),
+        Some((
+            s(c"x"),
+            ParamOp::Transform(TransformKind::AttrFlags),
+            s(c"")
+        ))
+    );
+    assert_eq!(
+        scan(c"x@A"),
+        Some((
+            s(c"x"),
+            ParamOp::Transform(TransformKind::AssignForm),
+            s(c"")
+        ))
+    );
+    assert_eq!(
+        scan(c"x@U"),
+        Some((s(c"x"), ParamOp::Case(CaseKind::Upper(true)), s(c"")))
+    );
+    assert_eq!(
+        scan(c"x@u"),
+        Some((s(c"x"), ParamOp::Case(CaseKind::Upper(false)), s(c"")))
+    );
+    assert_eq!(
+        scan(c"x@L"),
+        Some((s(c"x"), ParamOp::Case(CaseKind::Lower(true)), s(c"")))
+    );
+    // The family's width is two whatever the arm answers: `@u`'s single case
+    // spelling would slice one byte too few and make `u` the pattern argument.
+    assert_eq!(
+        scan(c"x@uq"),
+        Some((s(c"x"), ParamOp::Case(CaseKind::Upper(false)), s(c"q")))
+    );
+    // Bytes outside the table keep their name reading, so the whole content is
+    // the name and no operator opens — bash's `bad substitution` rows.
+    assert_eq!(scan(c"x@z"), None);
+    assert_eq!(scan(c"x@P"), None);
+    assert_eq!(scan(c"x@"), None);
+    assert_eq!(scan(c"@Q"), None);
+    // A subscript keeps its bytes for the name; the `@` behind it opens.
+    assert_eq!(
+        scan(c"a[0]@U"),
+        Some((s(c"a[0]"), ParamOp::Case(CaseKind::Upper(true)), s(c"")))
+    );
+    assert_eq!(
+        scan(c"a[@]@Q"),
+        Some((s(c"a[@]"), ParamOp::Transform(TransformKind::Quote), s(c"")))
+    );
+    assert_eq!(
+        scan(c"a[x@]-z"),
+        Some((s(c"a[x@]"), ParamOp::Default(Spelling::Bare), s(c"z")))
+    );
+}

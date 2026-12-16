@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C colon -C --test -C pattern -- -E 'test(/^substitute::/) | binary(colon) | binary(pattern)'
+// mutants: -C --lib -C --test -C colon -C --test -C pattern -C --test -C transform -- -E 'test(/^substitute::/) | binary(colon) | binary(pattern) | binary(transform)'
 //! The two per-arm policies `apply_param_op` reads, split out for the line
 //! budget (task #532): which [`Join`] an operator word uses, and whether the arm
 //! belongs to the **pattern family** — which is what decides the three surface
@@ -30,7 +30,8 @@ pub(super) fn join_of(op: ParamOp) -> Join {
 /// `\` arm keeps its pairs because the pattern grammar consumes them at the
 /// match (measured 2026-12-07 against bash 5.3.20, pinned in `tests/pattern.rs`).
 /// The case family's pattern argument is a pattern word too, so it takes the
-/// same policy.
+/// same policy, and the transform family has no word at all — the same
+/// wordless classification (task #718).
 pub(super) fn pattern_family(op: ParamOp) -> bool {
     matches!(
         op,
@@ -39,5 +40,6 @@ pub(super) fn pattern_family(op: ParamOp) -> bool {
             | ParamOp::ShortestSuffix
             | ParamOp::LongestSuffix
             | ParamOp::Case(_)
+            | ParamOp::Transform(_)
     )
 }

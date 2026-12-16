@@ -118,7 +118,9 @@ impl ShellState {
     /// bash's dynamic-variable registration: present from startup, ended by
     /// `unset RANDOM`, not restored by re-assigning (measured, task #651). The
     /// flag is data, so the gate consults it; the draw is [`crate::random`]'s.
-    fn random_claimed(&self, name: &ShortCStr) -> bool {
+    /// The attribute rows read it too (task #718): bash's `@a` answers `i` for
+    /// the registered dynamic variable.
+    pub(crate) fn random_claimed(&self, name: &ShortCStr) -> bool {
         self.random_registered.get() && name.eq_bytes(b"RANDOM")
     }
 }

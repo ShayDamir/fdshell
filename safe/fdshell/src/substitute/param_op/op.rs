@@ -8,9 +8,11 @@
 //! whether a null value counts as unset (bash: `v=; ${v+x}` prints `x` and
 //! `${v:+x}` prints nothing, because a null value **is** set for the bare form).
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(substring) | binary(pattern_subst)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -C --test -C pattern_subst -C --test -C transform -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(substring) | binary(pattern_subst) | binary(transform)'
 
 use core::ffi::CStr;
+
+use super::transform::TransformKind;
 
 /// One arm's two spellings. It carries exactly two facts, measured on bash 5.3.9:
 /// the operator's byte width, and whether a null value counts as unset for the
@@ -113,6 +115,10 @@ pub(in crate::substitute) enum ParamOp {
     /// replacement. The body behind the operator is `pat/rep`, split by
     /// `subst/scan.rs`; the flag is the doubled spelling's width.
     Subst(bool),
+    /// `@Q` `@K` `@k` `@E` `@a` `@A` — the transform family (bash 5.3): the
+    /// value is rewritten in place (quoted, escaped, or as an attribute form);
+    /// no word follows, the operator's width is `@` + one byte.
+    Transform(TransformKind),
 }
 
 impl ParamOp {
