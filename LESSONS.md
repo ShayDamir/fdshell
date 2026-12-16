@@ -14453,13 +14453,16 @@ runs. `unset` stays out — it validates nothing
 
 Each surface keeps its exemptions: `export`'s option words and `%`-fd names,
 `read`'s `$name` strip (the name that would be *written* is the one judged, so
-`read $MYVAR` assigns and a bare `$` does not), `for`'s fd-array spelling and
-the control-operator words of its name slot, which are the tokenizer-shape
-family with an answer pinned elsewhere. One measured fact about the builtins:
-bash applies every valid operand and
+`read $MYVAR` assigns and a bare `$` does not), `local`'s empty / `%` /
+leading-`-` house report (task #699 keeps `LocalBadName` for those names),
+`for`'s fd-array spelling and the control-operator words of its name slot,
+which are the tokenizer-shape family with an answer pinned elsewhere. One
+measured fact about the builtins: bash applies every valid operand and
 **stops assigning at the first rejected one** — `export zz x-y` ships `zz`,
 `read v x-y` fills `v`, `read x-y v` fills nothing — and it prints one line
-per rejected `export` operand but only the first for `read`. Parse-level
+per rejected `export` operand but only the first for `read`; `local` follows
+`export`'s apply-everything shape in both operand orders and names the
+assignment form whole (task #699). Parse-level
 reports are the parse-error family (house rc 1, nothing runs) where bash
 prints its identifier line and keeps going; runtime lines are bash's message
 with `$0` as given and no `line N:` field, and they move the status without
@@ -14483,7 +14486,14 @@ Pins: `safe/fdshell/src/ident/tests.rs`
 `safe/fdshell/tests/read.rs`
 (`a_rejected_target_prints_the_line_and_stops_the_assignments`),
 `safe/fdshell/tests/loops.rs`
-(`the_for_variable_name_is_judged_before_the_loop_runs`).
+(`the_for_variable_name_is_judged_before_the_loop_runs`),
+`safe/fdshell/src/intercept/local/tests.rs`
+(`an_invalid_name_is_rejected_without_a_shadow_and_moves_the_status`,
+`the_rejection_and_the_valid_operand_hold_in_both_orders`,
+`the_assignment_form_is_judged_as_a_whole_word`),
+`safe/fdshell/tests/local.rs`
+(`a_rejected_local_name_prints_bashs_line_and_moves_the_status`,
+`the_consumed_words_include_the_rejected_operand`).
 
 ## The shared lookup chain takes its arm set as data; each surface keeps its own wording, status rule and divergences (task #692)
 

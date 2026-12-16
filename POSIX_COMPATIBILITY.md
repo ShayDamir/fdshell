@@ -1260,8 +1260,12 @@ Retained divergences, each with its own owner:
 - `unset` validates nothing (measured, task #387; LESSONS "A parse-level keyword inherits an
   operand grammar"), so it gains no check (see "`unset` validates no operand; its option
   surface is bash's" below).
-- `local` is the same rule on its own surface, with its own task (#700);
-  `declare`/`typeset`/`readonly`/`printf -v`/`select` have no fdshell builtin to fix.
+- `local` runs the same rule on its own surface (task #699, landed): one line per rejected
+  operand, every valid operand applied in order, status 1, the script continues, and the
+  assignment form is named whole with its expanded value. Its empty / `%` / leading-`-` names
+  keep the house report (`LocalBadName`, rc 1, the run aborts), and the `+=` append form is an
+  open gap (task #776). `declare`/`typeset`/`readonly`/`printf -v`/`select` have no fdshell
+  builtin to fix.
 - `read $name` keeps fdshell's acceptance — bash rejects `read '$MYVAR'` (measured), pinned in
   `intercept/read/tests.rs` — and `read %x`, `export %x` and the `for %x` fd-array spelling keep
   the `%` namespace's rules ("`%` is a file descriptor namespace" above). `export`'s option words
@@ -1270,7 +1274,8 @@ Retained divergences, each with its own owner:
 
 Pinned in `safe/fdshell/src/ident/tests.rs`, `safe/fdshell/src/parse/for_block/tests.rs`,
 `safe/fdshell/src/parse/function_block/tests.rs`, `safe/fdshell/src/intercept/read/tests.rs`,
-`safe/fdshell/tests/envvars.rs`, `safe/fdshell/tests/read.rs` and `safe/fdshell/tests/loops.rs`;
+`safe/fdshell/src/intercept/local/tests.rs`, `safe/fdshell/tests/envvars.rs`,
+`safe/fdshell/tests/read.rs`, `safe/fdshell/tests/local.rs` and `safe/fdshell/tests/loops.rs`;
 the pin names are listed in the LESSONS entry for this rule.
 
 ## `unset` validates no operand; its option surface is bash's (tasks #387, #510)
