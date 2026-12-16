@@ -8,11 +8,14 @@
 //! "differs across runs"). Seed 5's own sequence is fdshell's:
 //! `14187 32549 29024 6841`.
 //!
-//! bash 5.3.9 rows this file mirrors (measured on this box, 2026-11-25): the range
-//! `0..=32767` decimal with no leading zeros, one draw per reference, an assignment
-//! seeding (every write path, an array-element write not), the name stopping being
-//! special after `unset RANDOM`, each subshell reseeding, and `set -u` never bailing
-//! while the name is registered.
+//! bash 5.3.9 rows this file mirrors (measured on this box, 2026-11-25; the
+//! task #659 rows on 5.3.20, 2026-12-16): the range `0..=32767` decimal with no
+//! leading zeros, one draw per reference, an assignment seeding (every write path,
+//! an array-element write not), the name stopping being special after `unset
+//! RANDOM`, each subshell reseeding, and `set -u` never bailing while the name is
+//! registered. The store-reading arms — `${#RANDOM}`, `$((RANDOM))`, the `set`
+//! listing and `export RANDOM` — answer the parameter layer too (task #659):
+//! bash's numbers there come from its own draw, so only the seeded rows are pinned.
 
 use std::process::{Command, Stdio};
 use std::str;
@@ -309,31 +312,38 @@ fn random_stays_out_of_the_child_environment() {
 }
 
 #[test]
-fn an_explicit_export_exports_the_stored_value() {
-    // bash exports the value at export time — the draw the `export` reference
-    // produced (measured: `RANDOM=5; export RANDOM; printenv RANDOM` → 18498).
-    // fdshell's export reads the store, so it exports the assigned bytes.
+fn an_explicit_export_exports_the_draw() {
+    // bash's `export RANDOM` is itself a reference, so it draws and exports the
+    // draw (measured 18498 for seed 5); fdshell's export draws through the same
+    // entry and records it like any other reference.
     let (out, err, code) = run("RANDOM=5; export RANDOM; printenv RANDOM");
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "5\n");
+    assert_eq!(out, format!("{}\n", SEED5[0]));
+
+    // `export RANDOM=7` is the assignment form: the value is the operand's own
+    // bytes (bash exports its own draw here — a divergence the module doc names).
+    let (out, _, _) = run("RANDOM=5; export RANDOM=7; printenv RANDOM");
+    assert_eq!(out, "7\n");
 }
 
-// --- the store-reading arms (documented divergences: they read the store) ---
+// --- the arms that read the store: they answer the parameter layer (task #659) ---
 
 #[test]
-fn the_length_arm_answers_the_stored_value() {
-    // bash: the length of the **drawn** number (measured `[5]` for seed 5).
+fn the_length_arm_answers_the_length_of_the_draw() {
+    // bash: the length of the **drawn** number (measured `[5]`, its draw 18498);
+    // fdshell's seeded draw is `SEED5[0]`, five digits, so the row is the same.
     let (out, err, code) = run("RANDOM=5; printf \"[%s]\\n\" \"${#RANDOM}\"");
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[1]\n", "the length of the stored `5`");
+    assert_eq!(out, "[5]\n", "the length of the drawn number");
 }
 
 #[test]
-fn arithmetics_bare_name_answers_the_stored_value() {
-    // bash: a draw (measured 29338 for seed 5, the second reference).
+fn arithmetics_bare_name_answers_the_draw() {
+    // bash: a draw (measured 18498 for seed 5, its first). fdshell's arithmetic
+    // resolves the bare name through the same lookup, so it answers the draw too.
     let (out, err, code) = run("RANDOM=5; printf \"[%s]\\n\" \"$((RANDOM))\"");
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[5]\n");
+    assert_eq!(out, format!("[{}]\n", SEED5[0]));
 }
 
 #[test]
@@ -348,11 +358,33 @@ fn the_indirect_arm_answers_the_draw() {
 }
 
 #[test]
-fn the_set_listing_answers_the_stored_value() {
-    // bash lists the assigned value and, after a read, the **drawn** number;
-    // fdshell's listing reads the store, so the assignment's bytes stay.
-    let (out, err, code) = run("RANDOM=5; printf \"[%s]\\n\" \"$RANDOM\"; set");
+fn the_set_listing_answers_the_recorded_draw() {
+    // bash lists the assigned bytes before the first read and the **drawn** number
+    // after it, and the listing itself never draws (measured: two reads leave the
+    // last draw listed, not a third). fdshell records every draw, so the listing
+    // shows the record — and a read that reaches the parent is an **assignment**:
+    // a command's own argument expansion runs in the launch child (task #651's
+    // shape), so its draw stays in that child.
+    let (out, err, code) = run("RANDOM=5; set | grep \"^RANDOM=\"");
     assert_eq!(code, 0, "stderr={err}");
-    assert!(out.contains("RANDOM=5"), "stdout={out}");
-    assert_eq!(err, "");
+    assert_eq!(
+        out, "RANDOM=5\n",
+        "before a read the store's bytes are listed"
+    );
+
+    let (out, _, _) = run("RANDOM=5; y=$RANDOM; set | grep \"^RANDOM=\"");
+    assert_eq!(
+        out,
+        format!("RANDOM={}\n", SEED5[0]),
+        "after a read the draw is listed"
+    );
+
+    // The export's own draw is what the listing shows — bash measures the same row.
+    let (out, _, _) = run("RANDOM=5; export RANDOM; set | grep \"^RANDOM=\"");
+    assert_eq!(out, format!("RANDOM={}\n", SEED5[0]));
+
+    // A forked child inherits the record, which is bash's measured subshell row.
+    let (out, _, _) =
+        run("RANDOM=5; y=$RANDOM; c=$(set | grep \"^RANDOM=\"); printf \"%s\\n\" \"$c\"");
+    assert_eq!(out, format!("RANDOM={}\n", SEED5[0]));
 }

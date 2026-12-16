@@ -119,9 +119,9 @@ fn a_plain_name_reads_element_zero() {
     // starts at index 0, so the store answers the plain name too.
     let mut state = ShellState::new();
     state.set_str_array(&s(b"a"), vec![shell(b"1"), shell(b"2")]);
-    assert_eq!(state.var_value(&s(b"a")), Some(s(b"1")).as_ref());
+    assert_eq!(state.var_value(&s(b"a")), Some(s(b"1")));
     state.append_str_array(&s(b"b"), vec![shell(b"x")]);
-    assert_eq!(state.var_value(&s(b"b")), Some(s(b"x")).as_ref());
+    assert_eq!(state.var_value(&s(b"b")), Some(s(b"x")));
 }
 
 #[test]
@@ -131,5 +131,5 @@ fn a_stored_name_without_index_zero_falls_back_to_the_scalar() {
     let mut state = ShellState::new();
     set_scalar(&mut state, b"a", b"hello");
     state.append_str_array(&s(b"a"), vec![shell(b"x")]);
-    assert_eq!(state.var_value(&s(b"a")), Some(s(b"hello")).as_ref());
+    assert_eq!(state.var_value(&s(b"a")), Some(s(b"hello")));
 }

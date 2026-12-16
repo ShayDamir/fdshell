@@ -45,7 +45,7 @@ fn the_store_wins_index_zero_over_the_scalar() {
     set_scalar(&mut state, b"a", b"1");
     state.set_str_element(&s(b"a"), 0, shell(b"x"));
     assert_eq!(elements(&state, b"a"), vec![s(b"x")]);
-    assert_eq!(state.var_value(&s(b"a")), Some(s(b"x")).as_ref());
+    assert_eq!(state.var_value(&s(b"a")), Some(s(b"x")));
 }
 #[test]
 fn a_plain_write_to_a_stored_name_writes_element_zero() {
@@ -54,7 +54,7 @@ fn a_plain_write_to_a_stored_name_writes_element_zero() {
     state.set_str_array(&s(b"a"), vec![shell(b"1"), shell(b"2")]);
     state.set_str_element(&s(b"a"), 0, shell(b"scalar"));
     assert_eq!(elements(&state, b"a"), vec![s(b"scalar"), s(b"2")]);
-    assert_eq!(state.var_value(&s(b"a")), Some(s(b"scalar")).as_ref());
+    assert_eq!(state.var_value(&s(b"a")), Some(s(b"scalar")));
 }
 #[test]
 fn str_element_reads_the_store_only() {
@@ -74,7 +74,7 @@ fn an_element_write_materializes_the_scalar_at_index_zero() {
     state.set_str_element(&s(b"a"), 1, shell(b"x"));
     assert_eq!(elements(&state, b"a"), vec![s(b"hello"), s(b"x")]);
     assert_eq!(state.scalar_value(&s(b"a")), None);
-    assert_eq!(state.var_value(&s(b"a")), Some(s(b"hello")).as_ref());
+    assert_eq!(state.var_value(&s(b"a")), Some(s(b"hello")));
 }
 #[test]
 fn unset_one_element_leaves_the_array_in_place() {

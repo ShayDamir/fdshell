@@ -1896,15 +1896,20 @@ fn the_length_arm_bails_on_an_out_of_range_positional_under_nounset() {
 }
 
 #[test]
-fn the_length_arm_keeps_random_on_the_store() {
-    // `RANDOM` is a dynamic variable, not a special parameter (bash's own
-    // classification), and LESSONS "Every name the parameter gate claims
-    // inherits the store-reading arms" keeps the store-reading arms answering
-    // the store for a name the gate claims. Task #259 resolves only the
-    // positional and special parameters, so `${#RANDOM}` stays a store read.
+fn the_length_arm_answers_the_drawn_length() {
+    // Task #659 routes this arm through `resolve.rs::var_value`, which answers a
+    // gate-claimed name from the parameter layer: `${#RANDOM}` measures the
+    // **drawn** number, bash's row (measured `[5]`). The seed through the
+    // production setter makes the draw fdshell's (`14187`, five digits).
     let cell = env_cell();
-    bind(&cell, c"RANDOM", c"5");
-    assert_eq!(expand(&cell, c"${#RANDOM}", &[]), b"1");
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.set_var(
+            ShortCStr::from(c"RANDOM"),
+            ImportedStr::shell(ShortCStr::from(c"5")),
+        );
+    }
+    assert_eq!(expand(&cell, c"${#RANDOM}", &[]), b"5");
 }
 
 #[test]

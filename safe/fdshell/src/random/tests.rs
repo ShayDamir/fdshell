@@ -96,6 +96,28 @@ fn seed_domain_rows() {
     assert_eq!(draws(&seeded(c"4294967296"), 2), ["3465", "30727"]);
 }
 
+/// Every reference **records** its draw, and the record is what the store-reading
+/// readers show: the `set` listing lists it and never draws (measured), and a forked
+/// child inherits it (bash's subshell row). Empty before the first draw — the
+/// sentinel those readers test (task #659).
+#[test]
+fn a_draw_records_its_value() {
+    let state = seeded(c"5");
+    assert_eq!(super::recorded(&state), None, "nothing drawn yet");
+    assert_eq!(reference_text(&state), "14187");
+    assert_eq!(
+        super::recorded(&state),
+        Some(ShortCStr::from(c"14187")),
+        "the record is the draw"
+    );
+    assert_eq!(draws(&state, 2), ["32549", "29024"]);
+    assert_eq!(
+        super::recorded(&state),
+        Some(ShortCStr::from(c"29024")),
+        "the record is the last draw"
+    );
+}
+
 /// The registration flag is data, and the gate runs on it: while the name is
 /// registered the shared path answers a draw. After `deregister` the gate stops
 /// claiming the name and the **store** answers — the value the seed assignment

@@ -2308,12 +2308,12 @@ fn unset_last_arg_is_the_operand_or_the_keyword() {
     run_script(b"true seed; unset a b", &cell).unwrap();
     assert_eq!(
         borrow_state(&cell).var_value(&ShortCStr::from(c"_")),
-        Some(&ShortCStr::from(c"b"))
+        Some(ShortCStr::from(c"b"))
     );
     run_script(b"unset", &cell).unwrap();
     assert_eq!(
         borrow_state(&cell).var_value(&ShortCStr::from(c"_")),
-        Some(&ShortCStr::from(c"unset"))
+        Some(ShortCStr::from(c"unset"))
     );
 }
 
