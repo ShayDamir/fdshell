@@ -11,6 +11,7 @@ use crate::state::ShellState;
 use builtins::error::BuiltinError;
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
+use sys::ShortCStr;
 
 /// The arms this surface answers; the alias and fd-variable arms are the
 /// full chain's alone (measured: bash answers neither for `command -v`).
@@ -67,6 +68,15 @@ fn not_found(name: &CStr) -> Result<(), Report<BuiltinError>> {
     let _ = sys::ERR.write_all(b"command: ");
     let _ = sys::ERR.write_all(name.to_bytes());
     let _ = sys::ERR.write_all(b": not found\n");
+    Ok(())
+}
+
+/// The `-p` run's not-found line: bash's own runtime report for a name its
+/// search cannot find, with the script-runner's `line N:` field the house rule
+/// drops (measured: `NAME: command not found` at rc 127).
+pub(super) fn run_not_found(name: &ShortCStr) -> Result<(), Report<BuiltinError>> {
+    let _ = sys::ERR.write_all(name.as_bytes().unwrap_or(&[]));
+    let _ = sys::ERR.write_all(b": command not found\n");
     Ok(())
 }
 

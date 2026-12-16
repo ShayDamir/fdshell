@@ -97,6 +97,42 @@ fn the_grammar_reads_clusters_the_terminator_and_the_unknown_letter() {
     assert_eq!(run(&["echo", "-v"], &state), 0);
 }
 
+/// The `-p` arm's miss (task #704): a name no table holds is searched in the
+/// system default path, and the miss prints bash's runtime line — the bytes land
+/// in the file stderr is redirected to (the `ident/tests.rs` shape).
+#[test]
+fn the_default_path_miss_prints_bashs_runtime_line() {
+    let dir = scratch("command-cmd-stdpath");
+    let path = dir.0.join("err");
+    let cell = ForkCell::new(ShellState::new());
+    let line = format!("command -p fdshell_absent_704 2>{}", path.display());
+    let text = ScriptText::new(s(line.as_bytes()), Position::new(1, 1), Origin::Shell);
+    crate::run::run_one(&text, &cell, false).unwrap();
+    assert_eq!(
+        std::fs::read(path).unwrap(),
+        b"fdshell_absent_704: command not found\n"
+    );
+}
+
+/// bash's hash bypass under `CMD_STDPATH`: a `hash -p` pin is not consulted by a
+/// `-p` run, so the name is searched in the default path and the miss answers —
+/// the pin stays in the table and the same name answers through `-v` (measured:
+/// bash's `command -p myname` is `command not found` at 127).
+#[test]
+fn the_hash_table_is_bypassed_by_the_default_path_run() {
+    let cell = ForkCell::new(ShellState::new());
+    {
+        let mut st = cell.borrow_mut().unwrap();
+        st.hash_table.insert(
+            s(b"fdshell_absent_704"),
+            s(b"/run/current-system/sw/bin/sh"),
+        );
+    }
+    let state = cell.borrow().unwrap();
+    assert_eq!(run(&["-p", "fdshell_absent_704"], &state), 127);
+    assert_eq!(run(&["-v", "fdshell_absent_704"], &state), 0);
+}
+
 /// The pair of lines byte-exact in the file stderr is redirected to (the
 /// `ident/tests.rs` shape), naming the letter bash names — `-x`, not the whole
 /// `-px` cluster — with no `line N:` field, and the script's status is bash's 2.

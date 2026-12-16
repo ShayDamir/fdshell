@@ -6,8 +6,9 @@
 //! spelling layer — and what each letter means is this file's: `-v` and `-V` send
 //! the names behind them through the shared lookup chain with the name-lookup arm
 //! set (function, keyword, the dispatch table, `PATH` — no alias arm, no
-//! fd-variable arm), and `-p` is recognized and leaves the search the shell's own
-//! `PATH` (bash resolves `-p` through `CS_PATH`, task #704). A letter outside the
+//! fd-variable arm), and `-p` runs the operand through the **system default path**
+//! ([`stdpath`], task #704): builtins still run as builtins, and a name no table
+//! holds is searched in `confstr(_CS_PATH)` and exec'd. A letter outside the
 //! set is bash's pair of lines at status 2 and the script continues. `-v` prints
 //! the name per class (the resolved path for a `PATH` name) and is silent on
 //! not-found; `-V` prints `type`'s lines, with the function answered by the single
@@ -18,6 +19,7 @@
 //! wording lives in [`render`].
 
 pub(crate) mod render;
+mod stdpath;
 
 use crate::optparse::{self, Outcome, Spec};
 use builtins::error::BuiltinError;
@@ -56,8 +58,8 @@ fn written(args: &[ShortCStr]) -> Vec<&[u8]> {
         .collect()
 }
 
-/// What the letters mean here: `-v` and `-V` are the report, and anything else —
-/// `-p` alone, or no option word at all — is the name.
+/// What the letters mean here: `-v` and `-V` are the report, `-p` is the
+/// default-path run, and no option word at all is the option-less run.
 fn answer(ctx: &Ctx, letters: &[u8], from: usize) -> Result<i32, Report<BuiltinError>> {
     let names = ctx.refs.get(from..).unwrap_or(&[]);
     if letters.contains(&b'v') {
@@ -65,6 +67,9 @@ fn answer(ctx: &Ctx, letters: &[u8], from: usize) -> Result<i32, Report<BuiltinE
     }
     if letters.contains(&b'V') {
         return render::report(names, true, ctx.state);
+    }
+    if letters.contains(&b'p') {
+        return stdpath::run(ctx, from);
     }
     run(ctx, from)
 }

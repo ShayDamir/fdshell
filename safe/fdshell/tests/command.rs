@@ -444,6 +444,100 @@ fn command_v_option_does_not_answer_aliases() {
     assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
 }
 
+// ---- `command -p`: the system default path (task #704) ----
+//
+// The bash column is bash 5.3.20 on this host, measured 2026-12-15. `-p` searches
+// `confstr(_CS_PATH)` — the system default path, **not** `$PATH` — and bypasses
+// the hash table; builtins still run as builtins, and a name no entry holds is
+// bash's runtime line at its status 127.
+
+#[test]
+fn command_p_searches_the_default_path_not_path() {
+    // bash: `STD` rc 0 — the default path holds `sh` on this host and in the nix
+    // sandbox, so the row pins the program's own output, never a host path.
+    let (out, err, code) = run("command -p sh -c 'printf STD'");
+    assert_eq!((out.as_str(), code), ("STD", 0), "stderr={err}");
+    // The arm-set divergence stands: fdshell answers `ls` as a builtin where
+    // bash's `-p` runs the file (the same row `command_prefers_builtin_over_path_shadow`
+    // owns for the option-less shape).
+    let (_out, err, code) = run("command -p ls");
+    assert_eq!(code, 1, "stderr={err}");
+}
+
+#[test]
+fn command_p_miss_is_bashs_line_at_127() {
+    // bash: `NAME: command not found` rc 127 — parity, minus the `line N:` field
+    // the house rule drops. An empty name is the same row (bash measures it).
+    let (out, err, code) = run("command -p fdshell_absent_704");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        ("", "fdshell_absent_704: command not found\n", 127)
+    );
+    let (out, err, code) = run("command -p ''");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        ("", ": command not found\n", 127)
+    );
+}
+
+#[test]
+fn command_p_bypasses_the_hash_table() {
+    // bash: `myname: command not found` rc 127 — its `CMD_STDPATH` skips the
+    // hash search (measured), and fdshell's search consults no table entry.
+    let (exe, _scratch) = make_external("stdpath", "cmd_p_xyz", "#!/bin/sh\necho P\n");
+    let (out, err, code) = run_with_path(
+        &path_with(exe.parent().unwrap().to_str().unwrap()),
+        "hash cmd_p_xyz > /dev/null; command -p cmd_p_xyz",
+    );
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        ("", "cmd_p_xyz: command not found\n", 127)
+    );
+    // The same pin *is* consulted by the `-v` report (the table is the lookup
+    // there), which is the pair that proves the bypass.
+    let (out, err, code) = run_with_path(
+        &path_with(exe.parent().unwrap().to_str().unwrap()),
+        "hash cmd_p_xyz > /dev/null; command -v cmd_p_xyz",
+    );
+    assert_eq!(
+        (out.as_str(), code),
+        (format!("{}\n", exe.display()).as_str(), 0),
+        "stderr={err}"
+    );
+}
+
+#[test]
+fn command_p_keeps_the_report_letters_and_the_empty_run() {
+    // bash: the report answers, rc 0 — the `-v`/`-V` letters win over `-p`.
+    let (out, err, code) = run("command -pv echo");
+    assert_eq!((out.as_str(), code), ("echo\n", 0), "stderr={err}");
+    let (out, err, code) = run("command -pV echo");
+    assert_eq!(
+        (out.as_str(), code),
+        ("echo is a shell builtin\n", 0),
+        "stderr={err}"
+    );
+    // bash: nothing at rc 0 for a bare `-p`, and `--` ends the options with `-p`
+    // still applying to the name behind it (measured).
+    let (out, err, code) = run("command -p");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
+    let (out, err, code) = run("command -p -- echo hi");
+    assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err}");
+}
+
+#[test]
+fn command_p_under_strict_bans_the_absolute_entries() {
+    // Strict bans the default path's absolute entries the moment the loop
+    // reaches them: the strict violation's report at rc 1 (bash has no `strict`
+    // option, so this row is fdshell's own rule).
+    let (out, err, code) = run("shopt -s strict; command -p sh");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+    assert!(
+        err.contains("strict mode forbids absolute paths"),
+        "stderr={err}"
+    );
+}
+
 // ---- the option-word grammar (task #694): clusters, `--`, the invalid option ----
 //
 // The rows below are bash 5.3.20 on this host, measured 2026-12-07. The grammar
@@ -463,8 +557,8 @@ fn an_option_cluster_is_read_letter_by_letter() {
             "{script}: stderr={err}"
         );
     }
-    // `-p` is recognized, and the name behind it runs through the shell's own
-    // `PATH` (bash's `CS_PATH` default path is task #704's) — parity.
+    // `-p` runs the operand through the builtins table first, exactly as the
+    // option-less shape does (its default-path search is the row below).
     let (out, err, code) = run("command -p echo hi");
     assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err}");
     // A cluster carrying a letter the set does not have is the usage error; the
