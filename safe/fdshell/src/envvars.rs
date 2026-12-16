@@ -1,7 +1,7 @@
 // mutants: -C --lib -C --test -C envvars -- -E 'test(/^envvars::/) | binary(envvars)'
 
-//! `PWD` and `SHLVL`: the two names the shell maintains for a decorator's init
-//! script, written the way [`crate::winsize`] writes its pair — the variables
+//! `PWD`, `OLDPWD` and `SHLVL`: the names the shell maintains for a decorator's
+//! init script, written the way [`crate::winsize`] writes its pair — the variables
 //! live in the stores that already own visible names (`strings` and `exports`),
 //! so a user assignment reaches them and the export to children needs no new
 //! path: `exec/environ.rs` already ships every name the filter allows. One
@@ -17,6 +17,14 @@
 //! `unset PWD` + `cd` (measured 2026-11-27), so [`refresh_pwd`] writes **both**
 //! rows; a failing `getcwd` writes nothing.
 //!
+//! **`OLDPWD` is the previous cwd's printed path**, captured by [`crate::cd`]
+//! **before** the move and written to both rows on every *successful* `cd` — XCU
+//! `cd` requires the set once `PWD` is set. It is **not seeded at startup**: bash
+//! measures the name unset at a clean startup and blanks an inherited row there
+//! (2026-12-16), so only a move gives it a value, and a failing `cd` leaves it
+//! alone. `cd -` keeps resolving against the `%OLDCWD` fd variable; the name is a
+//! visible, exported variable and nothing more (README).
+//!
 //! **`SHLVL` is a startup rule, not a per-fork rule**: at startup the shell
 //! parses the inherited row and takes `parsed + 1`, and nothing else ever moves
 //! it — a `$( … )` child answers the parent's number (measured), because the
@@ -27,7 +35,8 @@
 //! precedent, so no base-0 parser is built to chase them.
 //!
 //! README owns the user wording; every number here is a bash 5.3.9 measurement
-//! on this box (2026-11-27), and the pinnable rows are the two pure halves.
+//! on this box (2026-11-27), `OLDPWD` re-measured on bash 5.3.20 (2026-12-16), and
+//! the pinnable rows are the two pure halves.
 
 use alloc::vec::Vec;
 
@@ -49,10 +58,21 @@ pub(crate) fn seed(state: &mut ShellState) {
 
 /// The post-`cd` write of `PWD`, through the same two rows the seed writes.
 pub(crate) fn refresh_pwd(state: &mut ShellState) {
-    let Some(path) = printable(sys::env::getcwd()) else {
+    let Some(path) = printed() else {
         return;
     };
     store(state, c"PWD".into(), path);
+}
+
+/// The post-`cd` write of `OLDPWD`: the previous cwd's printed path, captured by
+/// the caller **before** the move, into the same two rows — the `refresh_pwd`
+/// shape over a value the caller already holds. `None` is the failing `getcwd`,
+/// the "no news" answer, so nothing is written and the name keeps its old value.
+pub(crate) fn refresh_oldpwd(state: &mut ShellState, old: Option<ShortCStr>) {
+    let Some(path) = old else {
+        return;
+    };
+    store(state, c"OLDPWD".into(), path);
 }
 
 /// The rule table's **data** half for `SHLVL`: the inherited row in, the shell's
@@ -70,6 +90,12 @@ fn printable(bytes: Result<Vec<u8>, SyscallError>) -> Option<ShortCStr> {
         return None;
     };
     ShortCStr::from_vec(bytes).ok()
+}
+
+/// The cwd's printed path **now** — the value `PWD` writes, and the old-cwd
+/// capture [`crate::cd`] reads before a move.
+pub(crate) fn printed() -> Option<ShortCStr> {
+    printable(sys::env::getcwd())
 }
 
 /// Strict base-10 decimal over the **whole** value: `parse_base0_uint` is not

@@ -1,12 +1,12 @@
 #![allow(clippy::unwrap_used)]
 
-//! `PWD` and `SHLVL`: the two names the shell maintains and exports for a
-//! decorator's init script, at the two sites that write them — the startup seed
-//! (`state/setters.rs::insert_cwd`) and the post-`cd` refresh (`cd.rs`) — plus the
+//! `PWD`, `OLDPWD` and `SHLVL`: the names the shell maintains and exports for a
+//! decorator's init script, at the sites that write them — the startup seed
+//! (`state/setters.rs::insert_cwd`), the post-`cd` refresh (`cd.rs`) — plus the
 //! per-name `envfilter` that ships them. Every row **sets or removes** `PWD`,
-//! `SHLVL`, `TERM`, `HOME` and the `STARSHIP_*` names (and, in the rows that pin
-//! the third injected name, that name too), so nothing is inherited from the
-//! harness, and the child rows come from the `env_print` helper.
+//! `OLDPWD`, `SHLVL`, `TERM`, `HOME` and the `STARSHIP_*` names (and, in the rows
+//! that pin the third injected name, that name too), so nothing is inherited from
+//! the harness, and the child rows come from the `env_print` helper.
 //!
 //! `FDSHELL_DIRFD` — the env form of the fd hand-off contract (README): the value
 //! is the **number the child sees**, i.e. the fork-window export number, so every
@@ -52,6 +52,21 @@
 //! child PWD: `cd %dir` from a captured fd            no fd variables | the printed path ✓
 //! set -u after unset PWD / unset SHLVL                        reported, rc 127 | reported, rc 1
 //! ```
+//!
+//! `OLDPWD` — the previous cwd's printed path, written to both rows on every
+//! **successful** `cd` and captured **before** the move (task #666); the name has
+//! no startup seed, and `cd -` keeps reading the `%OLDCWD` fd variable:
+//!
+//! ```text
+//!                                                              bash   fdshell
+//! clean startup, ${OLDPWD+set}                                  unset | unset ✓
+//! $OLDPWD / child row after cd sub                                old  | old ✓
+//! cd . (a same-directory move)                                   old  | old ✓
+//! child PWD/OLDPWD after `cd sub; cd -`              dir / sub | dir / sub ✓
+//! unset OLDPWD + cd sub → child row                     gone     | present (divergence)
+//! inherited OLDPWD row at startup                          blanked | kept (divergence)
+//! a failed move                                               unset | unset ✓ (rc 1)
+//! ```
 
 use std::io::{Read, Write};
 use std::os::unix::fs::MetadataExt;
@@ -70,8 +85,9 @@ const HELPER: &str = env!("ENV_PRINT_PATH");
 /// The names every row states for itself, so no expectation depends on the
 /// harness's environment (the `tests/ifs_startup.rs` shape). A `"\0"` value
 /// **removes** the name.
-const CONTROL: [(&str, &str); 6] = [
+const CONTROL: [(&str, &str); 7] = [
     ("PWD", "\0"),
+    ("OLDPWD", "\0"),
     ("SHLVL", "\0"),
     ("TERM", "\0"),
     ("HOME", "\0"),
@@ -476,7 +492,8 @@ fn an_inherited_logical_path_is_a_pinned_divergence() {
 }
 
 /// `cd` recomputes the printed path, and the child's row follows it (bash's rows
-/// measured identically). `OLDPWD` is another task's name, so only `PWD` is pinned.
+/// measured identically). `OLDPWD` is this task's name, so the move pins both names
+/// (task #666).
 #[test]
 fn a_cd_rewrites_the_printed_path_and_the_child_row() {
     let dir = scratch("envvars-cd");
@@ -487,12 +504,25 @@ fn a_cd_rewrites_the_printed_path_and_the_child_row() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, format!("[{sub}]\n"), "bash measures the same");
 
+    let (out, err, code) = run(&dir, &[], r#"cd sub; builtin echo "[${OLDPWD}]""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out,
+        format!("[{}]\n", printed(&dir)),
+        "the previous cwd, in the shell too: bash measures the same"
+    );
+
     let (out, err, code) = run(&dir, &[("SHLVL", "5")], "cd sub; env_print");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         child_row(&out, "PWD").as_deref(),
         Some(format!("PWD={sub}").as_str()),
         "the child row after the `cd`; bash has it too"
+    );
+    assert_eq!(
+        child_row(&out, "OLDPWD").as_deref(),
+        Some(format!("OLDPWD={}", printed(&dir)).as_str()),
+        "the previous cwd ships to the child: bash has that row too"
     );
     assert_eq!(
         child_row(&out, "SHLVL").as_deref(),
@@ -505,9 +535,9 @@ fn a_cd_rewrites_the_printed_path_and_the_child_row() {
 /// `%OLDCWD` slot) and `cd %dir` from a captured fd, where the fd carries no path of its
 /// own. Both land on the same rule as a path `cd` — the printed path — and the child's
 /// row follows it. bash measures the `cd -` row identically (its `PWD`↔`OLDPWD` swap
-/// ships the directory it came back to, measured); the `%dir` row has no bash
-/// counterpart, since bash has no fd variables, so it pins fdshell's own rule. `OLDPWD`
-/// is task #666's name, so only `PWD` is pinned.
+/// ships the directory it came back to and the one it left, measured); the `%dir` row
+/// has no bash counterpart, since bash has no fd variables, so it pins fdshell's own
+/// rule. Task #666: the swap pins `OLDPWD`'s row too.
 #[test]
 fn a_provenance_only_move_writes_the_printed_path_too() {
     let dir = scratch("envvars-prov");
@@ -519,6 +549,11 @@ fn a_provenance_only_move_writes_the_printed_path_too() {
         child_row(&out, "PWD").as_deref(),
         Some(format!("PWD={}", printed(&dir)).as_str()),
         "the directory the swap came back to; bash ships the same row"
+    );
+    assert_eq!(
+        child_row(&out, "OLDPWD").as_deref(),
+        Some(format!("OLDPWD={}/sub", printed(&dir)).as_str()),
+        "the directory the swap left, in bash's row too"
     );
 
     // `mkdirat` is the sanctioned way to capture a directory fd (`tests/cd_expand.rs`),
@@ -534,6 +569,66 @@ fn a_provenance_only_move_writes_the_printed_path_too() {
         Some(format!("PWD={}/new", printed(&dir)).as_str()),
         "the fd has no path origin, so `getcwd` is all `PWD` has"
     );
+}
+
+/// Task #666: `OLDPWD` is the previous cwd's printed path, in the shell and in the
+/// child's environment. Every row is measured on bash 5.3.20 on this box
+/// (2026-12-16): a clean startup leaves the name unset, a same-directory move sets
+/// it to the old path, and a failed move leaves it alone. The two divergences are
+/// the `unset` row (bash revalues the name and stops exporting it) and an inherited
+/// row (bash blanks the name at startup); the failed move is pinned in
+/// `src/cd/tests.rs` because fdshell's report aborts the script here.
+#[test]
+fn oldpwd_is_the_previous_cwd_of_every_successful_move() {
+    let dir = scratch("envvars-oldpwd");
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    let here = printed(&dir);
+
+    let (out, err, code) = run(&dir, &[], r#"builtin echo "[${OLDPWD+set}]""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out, "[]\n",
+        "the name has no startup seed; bash measures unset"
+    );
+
+    let (out, err, code) = run(&dir, &[], r#"cd .; builtin echo "[${OLDPWD}]""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out,
+        format!("[{here}]\n"),
+        "a same-directory move sets it too, as bash does"
+    );
+
+    let (out, err, code) = run(&dir, &[], "cd sub; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "OLDPWD").as_deref(),
+        Some(format!("OLDPWD={here}").as_str()),
+        "the row a child gets"
+    );
+
+    let (out, err, code) = run(&dir, &[], "unset OLDPWD; cd sub; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "OLDPWD").as_deref(),
+        Some(format!("OLDPWD={here}").as_str()),
+        "fdshell writes both rows; bash's child row stays gone (measured)"
+    );
+
+    let (out, err, code) = run(
+        &dir,
+        &[("OLDPWD", "/inherited")],
+        r#"builtin echo "[${OLDPWD}]""#,
+    );
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out, "[/inherited]\n",
+        "fdshell keeps the inherited row; bash blanks it at startup"
+    );
+
+    let (out, err, code) = run(&dir, &[], "cd /nonexistent; builtin echo after");
+    assert_eq!(code, 1, "the report aborts the script: {err:?}");
+    assert_eq!(out, "", "nothing after the failure runs: {out:?}");
 }
 
 /// `unset` takes both rows at once, so the name reads empty and the child row is

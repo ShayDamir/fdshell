@@ -2,6 +2,7 @@
 use super::*;
 use crate::state::{FdVar, ShellState};
 use alloc::format;
+use alloc::string::String;
 use sys::ImportedStr;
 use sys::siginfo::WaitStatus;
 use testutil::{Scratch, scratch};
@@ -22,6 +23,19 @@ fn home_dir(tag: &str) -> Scratch {
     let dir = scratch(&format!("cd-{tag}"));
     std::fs::write(dir.join("marker"), b"x").unwrap();
     dir
+}
+
+/// The two rows a maintained name writes, in store order: the variable store and
+/// the export table (task #666, `envvars::store`).
+fn rows(state: &ShellState, name: &str) -> (Option<String>, Option<String>) {
+    let key = sys::ShortCStr::from_vec(name.as_bytes().to_vec()).unwrap();
+    let row = |value: &sys::ImportedStr| {
+        String::from_utf8_lossy(value.value.as_bytes().unwrap()).into_owned()
+    };
+    (
+        state.strings.get(&key).map(row),
+        state.exports.get(&key).map(row),
+    )
 }
 
 fn child_test(f: impl FnOnce()) {
@@ -49,6 +63,25 @@ fn cd_to_tmp() {
         cd(CdTarget::Path(tmp), &mut state, pos()).unwrap();
         let cwd = state.fds.get::<sys::ShortCStr>(&c"CWD".into()).unwrap();
         cwd.fd.verify().unwrap();
+    });
+}
+
+/// Task #666: a **successful** move writes `OLDPWD` into both stores with the
+/// **previous** cwd's printed path — the value captured *before* `fchdir`, so a
+/// capture after the move would record `/tmp` here instead. bash measures the same
+/// value: `cd sub` puts the old directory in the shell's `OLDPWD` and in the child's
+/// environment (bash 5.3.20, 2026-12-16), and XCU `cd` requires the set.
+#[test]
+fn a_successful_move_writes_oldpwd_to_both_stores() {
+    child_test(|| {
+        let mut state = ShellState::new();
+        let old = std::env::current_dir()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        assert_ne!(old, "/tmp", "the old path must differ from the target");
+        cd(CdTarget::Path(c"/tmp".into()), &mut state, pos()).unwrap();
+        assert_eq!(rows(&state, "OLDPWD"), (Some(old.clone()), Some(old)));
     });
 }
 
@@ -182,6 +215,9 @@ fn cd_missing_path() {
         let bad = c"/nonexistent-cd-test-xxxxxxxx".into();
         let e = cd(CdTarget::Path(bad), &mut state, pos()).unwrap_err();
         assert!(matches!(e.current_context(), CdError::CdPathOpen));
+        // Task #666: a failed move leaves `OLDPWD` alone — bash's name stays put
+        // there too (measured 2026-12-16), so neither row is written.
+        assert_eq!(rows(&state, "OLDPWD"), (None, None));
     });
 }
 

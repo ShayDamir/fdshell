@@ -4,9 +4,10 @@
 //! their data as parameters, so every measured row has a pin here (LESSONS:
 //! "Integration tests contribute **no** coverage — the fdshell child exits without
 //! flushing gcov data"). Every expected number is a bash 5.3.9 measurement on this
-//! box (2026-11-27), and the rows where bash answers something else are named. The
-//! rows that need a real process — the seed through a real fd's `getcwd`, the child
-//! environment, the nested shell — are `safe/fdshell/tests/envvars.rs`.
+//! box (2026-11-27), the `OLDPWD` rows on bash 5.3.20 (2026-12-16), and the rows
+//! where bash answers something else are named. The rows that need a real process —
+//! the seed through a real fd's `getcwd`, the child environment, the nested shell —
+//! are `safe/fdshell/tests/envvars.rs`.
 
 use super::*;
 use alloc::string::String;
@@ -129,6 +130,71 @@ fn a_failing_getcwd_writes_nothing() {
         printable(Ok(vec![b'/', b't', b'm', b'p'])),
         Some(name("/tmp")),
         "the bytes go through untouched, no utf-8 round trip (STYLE §6.7)"
+    );
+}
+
+// `OLDPWD`: the previous cwd's printed path, both rows, no startup seed (task #666).
+
+#[test]
+fn refresh_oldpwd_writes_both_rows() {
+    // The value is the caller's captured path, written the way `refresh_pwd` writes
+    // its own: one row in each store, so `envfilter` still decides it per name.
+    let mut state = ShellState::new();
+    refresh_oldpwd(&mut state, Some(name("/tmp/old")));
+    assert_eq!(stored(&state, &name("OLDPWD")).as_deref(), Some("/tmp/old"));
+    assert_eq!(
+        exported(&state, &name("OLDPWD")).as_deref(),
+        Some("/tmp/old"),
+        "the export row is what ships the name to a child"
+    );
+}
+
+#[test]
+fn a_missing_old_path_writes_nothing() {
+    // The failing-`getcwd` "no news" rule at the move: a failed `getcwd` on the old
+    // cwd writes nothing, so the name keeps whatever it held.
+    let mut state = ShellState::new();
+    refresh_oldpwd(&mut state, None);
+    assert_eq!(stored(&state, &name("OLDPWD")), None);
+    assert_eq!(exported(&state, &name("OLDPWD")), None);
+}
+
+#[test]
+fn the_seed_leaves_oldpwd_unset() {
+    // bash measures the name unset at a clean startup (2026-12-16), so the seed
+    // writes it nothing: only a successful move gives `OLDPWD` a value.
+    let mut state = ShellState::new();
+    inherited_row(&mut state, "5");
+    seed(&mut state);
+    assert_eq!(stored(&state, &name("OLDPWD")), None);
+    assert_eq!(exported(&state, &name("OLDPWD")), None);
+    assert_eq!(
+        stored(&state, &name("PWD")).as_deref(),
+        Some(cwd().as_str()),
+        "the seed still writes `PWD`"
+    );
+}
+
+#[test]
+fn unset_oldpwd_then_the_move_writes_both_rows_again() {
+    // The `PWD` asymmetry at a third name: `unset` takes both rows, and the next
+    // move writes the pair back (bash revalues without re-exporting — measured; the
+    // divergence is pinned in `safe/fdshell/tests/envvars.rs`).
+    let mut state = ShellState::new();
+    inherited_row(&mut state, "5");
+    seed(&mut state);
+    refresh_oldpwd(&mut state, Some(name("/tmp/first")));
+    state.unset_var(&name("OLDPWD"));
+    assert_eq!(stored(&state, &name("OLDPWD")), None);
+    assert_eq!(exported(&state, &name("OLDPWD")), None);
+    refresh_oldpwd(&mut state, Some(name("/tmp/second")));
+    assert_eq!(
+        stored(&state, &name("OLDPWD")).as_deref(),
+        Some("/tmp/second")
+    );
+    assert_eq!(
+        exported(&state, &name("OLDPWD")).as_deref(),
+        Some("/tmp/second")
     );
 }
 

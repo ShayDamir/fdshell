@@ -21,6 +21,9 @@ pub(crate) enum CdTarget {
     Home,
     /// `OLDPWD`: the `cd -` form, which bash reads on the **expanded** field
     /// (`D=-; cd "$D"` is the old cwd even when a directory named `-` exists).
+    /// The form reads the `%OLDCWD` **fd variable**, not the `OLDPWD` *variable*
+    /// this task maintains ([`crate::envvars`]): editing the name does not
+    /// redirect `-` (POSIX leaves that unspecified).
     OldCwd,
     /// The fdshell-only `%name` form, read on the **raw** word: `name` carries
     /// **no** `%`, the fd table's key shape. Expanding the word would hand the
@@ -41,9 +44,11 @@ pub(crate) fn cd(
         CdTarget::Var(name) => cd_var(&name, state)?,
         CdTarget::Path(path) => cd_path(&path)?,
     };
+    let old = envvars::printed();
     new_fd.fchdir().change_context(CdError::CdPathOpen)?;
     state.move_cwd(new_fd, origin, set_at);
     envvars::refresh_pwd(state);
+    envvars::refresh_oldpwd(state, old);
     Ok(())
 }
 
