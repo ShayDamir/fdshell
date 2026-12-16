@@ -3,6 +3,7 @@
 //! Reading one line from the REPL's stdin, with the `ignoreeof` EOF policy.
 
 mod editor;
+pub(crate) mod keymap;
 mod keys;
 mod reader;
 mod session;
