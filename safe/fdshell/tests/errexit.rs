@@ -257,6 +257,20 @@ fn errexit_gate_covers_a_nested_and_or_list() {
     ]);
 }
 
+/// A `&`-terminated list never touches the parent's errexit (task #716): every
+/// part — the gated ones and the ungated final one — evaluates **inside the
+/// forked child**, which exits with the list's own status; the parent continues
+/// with the async 0 and never consults `should_exit`. bash measures the same
+/// shape (5.3.20 on this host, 2026-12-16: `after`, rc 0 — the child's exit 1 is
+/// the job's, visible only through `wait <pid>`).
+#[test]
+fn errexit_gate_covers_a_backgrounded_list() {
+    assert_rows(&[
+        // bash: `after` rc 0.
+        ("set -e; true && false & echo after; wait", "after\n", 0),
+    ]);
+}
+
 /// The gate is symmetric: it covers the `||` side as well, including a gated
 /// function frame that hands its failure to a `||` fallback.
 #[test]

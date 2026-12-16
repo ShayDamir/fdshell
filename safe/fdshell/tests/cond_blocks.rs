@@ -1507,11 +1507,12 @@ fn ampersand_terminated_condition_parses_and_runs() {
         let (out, err, rc) = run(&format!("{script}\nwait"));
         assert_eq!((out.as_str(), rc), (want, 0), "{script}: {err}");
     }
-    // A condition whose last part is short-circuited away records no job and
-    // gates on that part's status, where bash backgrounds the **whole** list
-    // (measured divergence, owner #352): bash prints `x`, fdshell prints `f`.
+    // A condition whose last part is short-circuited away is **parity** since
+    // task #716 (owner #352, closed): the whole AND-list is one job, the arm
+    // gates on the async launch status 0, and the short-circuit dies in the
+    // child — bash prints `x`, and so does fdshell now.
     let (out, _err, rc) = run("if false && true & then echo x; else echo f; fi\nwait");
-    assert_eq!((out.as_str(), rc), ("f\n", 0), "bash prints x: #352");
+    assert_eq!((out.as_str(), rc), ("x\n", 0), "bash prints x: #716");
 }
 
 /// The **job record** of a `&`-terminated condition (task #356): `$!` is a

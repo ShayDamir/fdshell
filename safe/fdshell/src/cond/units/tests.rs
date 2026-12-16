@@ -3,8 +3,8 @@
 //! The unit scan: which texts split into how many units (the splitter is the
 //! one scanner — these rows pin its answer at the cond granularity), and the
 //! dispatch rules the scan feeds: run every unit in order, carry the last
-//! unit's status to the test, give each unit the bodies it owns, and let the
-//! plain-`&` flag ride on the last unit only (task #557).
+//! unit's status to the test, give each unit the bodies it owns, and the
+//! whole-list job the entry's wrap makes of a flagged list (task #716).
 
 use super::{span, units_of};
 use crate::state::ShellState;
@@ -169,25 +169,31 @@ fn each_unit_gets_the_bodies_it_owns() {
     assert_eq!(out, b"q-body\nr-body\n");
 }
 
-/// The plain-`&` flag rides on the **last** unit only: the first unit runs in
-/// the foreground (its `cd` moves this process), the flagged one is the single
-/// job. Without the flag there is no job at all (task #326's rule at the new
-/// granularity).
+/// The plain-`&` flag makes the **whole** list one job (task #716): the entry's
+/// wrap forks the list, every unit runs in the child — the `cd` dies there — and
+/// the parent records exactly one job. Without the flag every unit runs in the
+/// foreground and no job exists (the walk's own granularity, task #557).
 #[test]
-fn the_background_flag_rides_on_the_last_unit_only() {
+fn the_background_flag_makes_the_whole_list_one_job() {
     child_test(|| {
         let cell = make_cell();
+        let before = std::env::current_dir().unwrap();
         run_cond_list(b"cd /tmp; builtin true", &cell, true);
         assert_eq!(borrow_state(&cell).jobs.anon_len(), 1);
         assert_eq!(
             std::env::current_dir().unwrap(),
-            std::path::Path::new("/tmp")
+            before,
+            "the cd died with the child"
         );
     });
     child_test(|| {
         let cell = make_cell();
         run_cond_list(b"cd /tmp; builtin true", &cell, false);
         assert_eq!(borrow_state(&cell).jobs.anon_len(), 0);
+        assert_eq!(
+            std::env::current_dir().unwrap(),
+            std::path::Path::new("/tmp")
+        );
     });
 }
 

@@ -194,18 +194,39 @@ fn pipeline_is_one_async_job() {
     );
 }
 
-/// `echo a && echo b &` is two async jobs in fdshell where bash backgrounds the
-/// whole list as one (measured divergence, owner #352); the output set and rc
-/// are identical.
+/// `echo a && echo b &` is **one** job (bash parity, task #716): the whole
+/// AND-list is forked, `$!` reports the job, both files carry their output and
+/// the parent continues at rc 0. The job's recorded text is the list's — the
+/// scanner strips the `&`, as every backgrounded statement's record does.
 #[test]
-fn and_list_with_trailing_ampersand_runs_both_elements() {
+fn and_list_with_trailing_ampersand_is_one_job() {
     let (a, b, _s) = two_paths("ala", "alb");
     let out = run(&format!(
-        "builtin echo a >{a} && builtin echo b >{b} &\nwait"
+        "builtin echo a >{a} && builtin echo b >{b} & builtin echo pid=$!; wait"
     ));
     let got = (contents(&a), contents(&b));
     assert_eq!(rc(&out), 0);
     assert_eq!(got, (String::from("a\n"), String::from("b\n")));
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
+}
+
+/// The list's side effects die with the child (bash parity, measured 2026-12-16:
+/// bash 5.3.20 prints `v=`): both assignments run inside the job, so the
+/// parent's `x` stays unset — the same rule as `x=1 &` (task #705).
+#[test]
+fn an_and_list_background_leaves_the_parent_unset() {
+    let out = run("x=1 && x=2 & builtin echo v=$x; builtin echo pid=$!; wait");
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["v="]);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
 }
 
 /// A top-level compound with a trailing `&` is **one job** (bash parity,
@@ -1084,6 +1105,22 @@ fn a_conditional_job_leaves_the_parent_cwd() {
     );
 }
 
+/// The **multi-part** twin (task #716): every part of a backgrounded condition
+/// runs in the child, so a two-`cd` list leaves the parent's cwd alone too —
+/// bash parity, measured 2026-12-16 (both shells print the parent's cwd).
+#[test]
+fn a_multi_part_conditional_job_leaves_the_parent_cwd() {
+    let cwd = std::env::current_dir().unwrap();
+    let out = run("if cd /tmp && cd /tmp & then builtin true; fi\nbuiltin pwd\nwait");
+    assert_eq!(rc(&out), 0);
+    assert_eq!(
+        str::from_utf8(&out.stdout).unwrap().trim(),
+        cwd.to_string_lossy().trim_end_matches('/'),
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
+}
+
 /// `exit` in a `&`-terminated condition dies with the child: the script keeps
 /// running and takes the arm (bash prints `x` then `tail`).
 #[test]
@@ -1103,6 +1140,38 @@ fn a_loop_control_keyword_in_a_condition_is_a_job() {
     let out = run("while break & do builtin echo x; break; done\nbuiltin echo tail\nwait");
     assert_eq!(rc(&out), 0);
     assert_eq!(lines(&out), ["tail", "x"], "measured against bash 5.3.9");
+}
+
+/// The **multi-part** condition family (task #716), both rows measured against
+/// bash 5.3.20 on this host (2026-12-16):
+///
+/// * `while false && true & do …` — the short-circuit dies **in the child**, so
+///   the parent's launch status 0 gates the body: it runs once per iteration and
+///   records one job per iteration (the count is the iteration pin). Master ran
+///   the short-circuited part in the parent and recorded no job;
+/// * `while break && true & do …` — the condition's `break` dies with the child,
+///   so the parent's loop runs its body to its own bound: `n=2` where master's
+///   parent consumed the break and ran nothing (`n=0`). Both shells answer `n=2`.
+#[test]
+fn a_multi_part_condition_is_one_job_per_iteration() {
+    let out = run(
+        "i=0; while false && true & do i=$((i+1)); [ $i -ge 2 ] && break; done\n\
+         builtin echo n=$i; builtin echo pid=$!; wait",
+    );
+    assert_eq!(rc(&out), 0);
+    contains_all(&out, &["n=2"]);
+    assert!(
+        reported_pid(&out) > 0,
+        "stdout={:?}",
+        str::from_utf8(&out.stdout)
+    );
+    let out = run(
+        "i=0; while break && true & do i=$((i+1)); [ $i -ge 2 ] && break; done\n\
+         builtin echo n=$i; wait",
+    );
+    assert_eq!(rc(&out), 0);
+    // The condition's break dies with the child, so the body runs to its bound.
+    contains_all(&out, &["n=2"]);
 }
 
 /// The whole parity family of task **#362**: a loop-control keyword written with
@@ -1205,15 +1274,17 @@ fn a_conditional_records_one_job_per_iteration() {
 }
 
 /// The residual divergences of the family, pinned as measured with their owners
-/// (all measured against bash the same way as the rows above, 2026-12-09):
+/// (all measured against bash the same way as the rows above, 2026-12-09; the
+/// short-circuit row re-measured 2026-12-16 after task #716):
 ///
 /// * a **compound** condition other than a group used to run foreground; since
 ///   task **#705** every statement form carries the flag through the wrap above
 ///   the dispatch match, so `for … done &` as a condition records a job like the
 ///   group condition did in task **#188** (the row is pinned below);
-/// * a condition whose last part is **short-circuited away** records no job and
-///   gates on that part's status, where bash backgrounds the whole AND-list
-///   (owner **#352**);
+/// * a condition whose last part is **short-circuited away** is **parity** since
+///   task **#716** (owner #352, closed): the whole AND-list is one job, the arm
+///   gates on the async launch status 0 and prints `x`, and the short-circuit
+///   itself dies in the child (row pinned below);
 /// * a `&` on its **own line** behind the condition is the deferral family
 ///   (owner **#313**): fdshell accepts it and, since the slice ends in the `&`,
 ///   records the job;
@@ -1225,19 +1296,38 @@ fn a_conditional_records_one_job_per_iteration() {
 ///   (`if & then`, `if ; then`) is a parse error since task #299 (bash rc 2),
 ///   so it is no longer a row here;
 /// * `if true; & then` is the `; &` leniency (owner **#313**): the slice ends in
-///   the plain `&`, so the job is recorded where bash stops with rc 2.
+///   the plain `&`, so the job is recorded where bash stops with rc 2;
+/// * a **malformed** backgrounded list reports from the **child** (task #716):
+///   the wrap forks before the parts parse, so a bad non-final part's report dies
+///   with the child, the job is recorded and the parent continues — bash stops
+///   before running anything at rc 2, and all three differ (row pinned below).
+///   An **unterminated quote** swallows the `&` as data (the quote region runs to
+///   the line end), so such a list stays foreground and reports in the parent as
+///   before (`echo a && "x &` prints `a` then the report at rc 1 — unchanged).
 #[test]
 fn a_conditional_family_pins_the_measured_divergences() {
-    // The short-circuited part: the flag never reaches a run, so no job is
-    // recorded and the gate is that part's own status.
+    // The short-circuited twin is parity since task #716: the whole AND-list is
+    // one job, the arm gates on the async launch status 0 (prints `x`), and the
+    // short-circuit dies in the child. bash 5.3.20 measures the same shape.
     let out = run(
         "if false && true & then builtin echo x; else builtin echo f; fi\nbuiltin echo pid=$!; wait",
     );
     assert_eq!(rc(&out), 0);
-    assert_eq!(
-        reported_pid(&out),
-        -1,
-        "no job is recorded here, stdout={}",
+    assert!(
+        reported_pid(&out) > 0,
+        "the list is one job, stdout={}",
+        str::from_utf8(&out.stdout).unwrap_or_default()
+    );
+    contains_all(&out, &["x"]);
+    // The malformed backgrounded list: the bad part (`| x`, an unexpected pipe)
+    // is not the last one, so its parse report dies with the child — the job is
+    // recorded and the parent continues at rc 0. bash: syntax error, rc 2,
+    // nothing runs (all three differ; fdshell's measured shape is the pin).
+    let out = run("| x && builtin echo a & builtin echo pid=$!; wait");
+    assert_eq!(rc(&out), 0, "bash rc 2");
+    assert!(
+        reported_pid(&out) > 0,
+        "the job is recorded, stdout={}",
         str::from_utf8(&out.stdout).unwrap_or_default()
     );
     // The compound condition is the shape task #705 moved to parity: the `for`

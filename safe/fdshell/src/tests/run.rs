@@ -3253,6 +3253,26 @@ fn a_subshell_tail_ampersand_joins_the_async_family_at_the_boundary() {
     });
 }
 
+/// The group half of the same contract (task #188's `Group` arm): a group whose
+/// text ends in the bare `&` carries the parse layer's closer flag, and the join
+/// must fire with the plain flag **off** — the statement-level carrier is the
+/// segment's mark, one layer above (task #705); at this boundary the tail flag
+/// is the only one (CATCHING_MUTANTS rule 2's direct probe, the twin of the
+/// subshell row above).
+#[test]
+fn a_group_tail_ampersand_joins_the_async_family_at_the_boundary() {
+    child_test(|| {
+        let cell = make_cell();
+        crate::run::run_one(&st(b"{ builtin true; } &"), &cell, false).unwrap();
+        let state = borrow_state(&cell);
+        assert!(state.jobs.anon_len() >= 1, "the job is recorded");
+        assert!(state.last_bg_pid.is_some(), "$! moved");
+        drop(state);
+        let mut state = borrow_state_mut(&cell);
+        crate::task::posix_wait(&[], &mut state).unwrap();
+    });
+}
+
 /// A loop-control **keyword** written with the plain `&` is a job too (task
 /// #362): the wrap **above** `run_parsed`'s arm list is the single owner of what
 /// the flag does (task #705), the child runs the keyword in its own copy of the

@@ -207,3 +207,55 @@ fn spawn_records_the_command_line_and_launch_seq() {
     assert!(exited(status));
     assert!(recorded.is_empty());
 }
+
+/// The cond-list wrap (`run_cond_list`'s background arm, task #716): the whole
+/// list is **one** nameless job — `$!` reports it, the parent continues with the
+/// async 0, and the recorded command text is the list's (bash shows the list,
+/// where the retired per-part rule showed its last part). The child is reaped
+/// in-test.
+#[test]
+fn spawn_list_records_one_job_for_the_whole_list() {
+    let cell = cell();
+    let text = st(b"builtin true && builtin true");
+    let bodies: Vec<Vec<u8>> = Vec::new();
+    let control = spawn_list(&text, &bodies, &cell).unwrap();
+    assert!(control.is_none());
+    let mut state = cell.borrow_mut().unwrap();
+    assert_eq!(state.jobs.anon_len(), 1);
+    assert_eq!(state.last_bg_pid, state.jobs.anon_pids()[0].into());
+    assert!(matches!(
+        state.last_status,
+        sys::siginfo::WaitStatus::Exited(0)
+    ));
+    let mut recorded = state.jobs.drain_anon();
+    let job = recorded.pop_front().unwrap();
+    assert_eq!(
+        job.cmd,
+        ShortCStr::from_vec(b"builtin true && builtin true".to_vec()).unwrap()
+    );
+    let (status, _) = job.pidfd.wait_pidfd_rusage().unwrap();
+    assert!(exited(status));
+    assert!(recorded.is_empty());
+}
+
+/// The child runs **every** part of the list, in order, and `_exit`s with the
+/// list's own status (task #716): the short-circuited failure is the child's to
+/// carry, and the parent's status stays the async 0 — the job's status is read
+/// through the pid form (POSIX no-operand `wait` reports 0 whatever).
+#[test]
+fn spawn_list_child_exits_with_the_status_of_its_own_list() {
+    for (script, want) in [
+        (b"builtin false && builtin true".as_slice(), 1),
+        (b"builtin true && builtin true".as_slice(), 0),
+    ] {
+        let cell = cell();
+        let text = st(script);
+        let bodies: Vec<Vec<u8>> = Vec::new();
+        spawn_list(&text, &bodies, &cell).unwrap();
+        let mut state = cell.borrow_mut().unwrap();
+        let pid = state.jobs.anon_pids()[0];
+        let arg = ShortCStr::from_vec(alloc::format!("{}", pid.as_raw()).into_bytes()).unwrap();
+        let status = crate::task::posix_wait(&[arg], &mut state).unwrap();
+        assert_eq!(status.exit_code(), want, "{script:?}");
+    }
+}

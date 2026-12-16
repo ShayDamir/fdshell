@@ -480,27 +480,42 @@ fn a_tail_behind_the_groups_ampersand_runs_in_the_parent() {
     );
 }
 
-/// The statement-level `&` behind a group **condition** (task **#188**): the
-/// condition's flag reaches the group arm, so the group is backgrounded. bash
-/// backgrounds the whole AND-list; fdshell backgrounds its **last part**, so the
-/// recorded job's `cmd` text is the part's (`{ … }`) where bash shows the list —
-/// a cosmetic divergence owner **#352** keeps. Measured against bash 5.3.20 on
-/// 2026-12-08: rc 0 and the body in the file either way.
+/// The statement-level `&` behind a group **condition** (task **#188**), at
+/// whole-list parity since task **#716** (owner #352, closed): bash backgrounds
+/// the whole AND-list and so does fdshell now — one job whose recorded `cmd`
+/// text is the list's, `$!` reports it, and the child runs every part. Measured
+/// against bash 5.3.20 on 2026-12-16: rc 0 and the body in the file either way.
 #[test]
 fn a_group_condition_with_a_trailing_ampersand_is_backgrounded() {
     let (c, _sc) = temp_path("bg_group_cond");
-    let (out, err, rc) = run(&format!("true && {{ builtin echo x >{c}; }} &\nwait"));
-    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
+    let (out, err, rc) = run(&format!(
+        "true && {{ builtin echo x >{c}; }} & builtin echo pid=$!; wait"
+    ));
+    assert_eq!((err.as_str(), rc), ("", 0), "{err}");
     assert_eq!(body(&c), "x\n");
-    // The short-circuited twin runs nothing and creates no file: the part never
-    // runs, so its flag is never consulted — exactly as every other backgrounded
-    // condition (owner #352). bash agrees (rc 0, no file).
+    assert!(
+        out.lines()
+            .filter_map(|l| l.strip_prefix("pid="))
+            .any(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())),
+        "stdout={out:?}"
+    );
+    // The short-circuited twin records a job too, and creates no file: the
+    // AND-list short-circuits **inside the child**, so the group's part never
+    // runs — bash agrees (rc 0, no file, one job).
     let (c, _sc) = temp_path("bg_group_cond_false");
-    let (out, err, rc) = run(&format!("false && {{ builtin echo x >{c}; }} &\nwait"));
-    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
+    let (out, err, rc) = run(&format!(
+        "false && {{ builtin echo x >{c}; }} & builtin echo pid=$!; wait"
+    ));
+    assert_eq!((err.as_str(), rc), ("", 0), "{err}");
     assert!(
         !std::path::Path::new(&c).exists(),
         "the short-circuited part never runs"
+    );
+    assert!(
+        out.lines()
+            .filter_map(|l| l.strip_prefix("pid="))
+            .any(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())),
+        "stdout={out:?}"
     );
 }
 
