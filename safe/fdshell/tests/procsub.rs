@@ -233,8 +233,11 @@ fn a_quoted_pair_is_ordinary_word_data() {
 /// `echo \<(echo hi)` — the escape pair breaks the adjacency, so bash rejects the
 /// line with a syntax error (rc 2). fdshell's tokenizer keeps the escape pair in
 /// the word and the `(` is ordinary content, so the word prints with its spaces
-/// (`<(echo hi )`, rc 0); bash's parse rule for `>>(`, `>&(`, `<&(`, `<>(` and the
-/// escape spelling is task #687.
+/// (`<(echo hi )`, rc 0); bash's rc 2 for the escape spelling comes from the
+/// stray `)` as a metacharacter (task #750's family), not from the operator
+/// rule — the glued `>>(`/`>&(`/`<&(`/`<>(` operators are parse errors in
+/// fdshell too (task #687), and an escaped `>` is no operator, so they do not
+/// reach this word.
 #[test]
 fn an_escaped_trigger_byte_does_not_open_a_region() {
     let (out, err, code) = run("echo \\<(echo hi)");

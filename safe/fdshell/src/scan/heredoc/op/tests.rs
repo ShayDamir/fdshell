@@ -253,6 +253,13 @@ fn invalid_delimiter_gates_operator_bytes_on_the_quote_mask() {
         (b"|", &[t], true, false),
         (b";", &[], true, true),
         (b"|", &[], true, true),
+        // The `(` arm (task #687): an unquoted `(cat)` operand is the missing
+        // operand for every spaced operator form and the bare here-doc
+        // delimiter; a quoted one is the word, the mask pads to unquoted.
+        (b"(cat)", &[f], false, true),
+        (b"(cat)", &[t], false, false),
+        (b"(cat)", &[f, t], false, true),
+        (b"(cat)", &[], false, true),
         (b"abc", &[f], false, false),
         (b"x&f", &[f], false, false),
         (b"--", &[f], false, false),

@@ -65,6 +65,17 @@ pub(crate) fn fd_var_operand(operand: &ShortCStr, mask: &[MaskBit], at: usize) -
     operand.starts_with(b"%") && !quoted_bytes(mask, at, at + 1)
 }
 
+/// The **unquoted** `(` operand rule (task #687): bash rejects a redirect
+/// operator whose operand starts with an unquoted `(` — `>>(cat)`, `&>(cat)`,
+/// `> (cat)` are syntax errors — while a quoted `(` is the ordinary file word.
+/// `mask` is the token's quote mask and `at` the index of the operand's first
+/// byte in it — the `fd_var_operand` shape; a missing bit pads to *unquoted*,
+/// the house idiom. The bare `<(`/`>(` pair never reaches an operator arm: the
+/// `attached` procsub gate answers word data before them (task #19).
+pub(crate) fn paren_operand(operand: &ShortCStr, mask: &[MaskBit], at: usize) -> bool {
+    operand.starts_with(b"(") && !quoted_bytes(mask, at, at + 1)
+}
+
 /// The ONE digit-run test behind the io-number rule (task #461): a non-empty run
 /// of ASCII digits, the quote mask not consulted. `has_io_number` and
 /// `token_fd`'s quote gate both read it, so the two answers cannot drift (LESSONS:

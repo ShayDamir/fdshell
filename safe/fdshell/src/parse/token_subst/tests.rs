@@ -67,8 +67,11 @@ fn a_quote_before_the_pair_leaves_the_region_data() {
 // A backslash shields the trigger byte, so `\>(` does not open a region: the
 // escape pair stays in the word text (POSIX #4.1) and the `(` is ordinary word
 // content, with the `)` a token of its own. Bash rejects the spelling outright
-// (task #687); the tokenizer's job is only to keep the pair intact for the byte
-// scanners and leave the region unopened.
+// — its rc 2 comes from the stray `)` as a metacharacter (task #750's family),
+// not from the operator rule: the escaped `>` is no operator, so the glued
+// `>>(`/`>&(`-family parse errors (task #687) never reach this word. The
+// tokenizer's job is only to keep the pair intact for the byte scanners and
+// leave the region unopened.
 #[test]
 fn an_escaped_trigger_byte_is_not_the_pair() {
     let w = words(b"echo \\>(x)");

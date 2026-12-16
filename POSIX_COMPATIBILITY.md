@@ -270,9 +270,11 @@ region, and the region is one ordinary word — the substitution pass renders it
 plus one word (bash prints `hi`), and `echo hi 2>(cat)` stays a word: the pair
 wins over the fd-number reading of `2>` (bash agrees). A quote or an escape inside
 the pair ends the operator the way every quoted byte does, so `> "(cat)"` writes
-the file `(cat)`. Bash rejects the *other* two-byte operators when `(` follows
-them — `>>(`, `>&(`, `<&(`, `<>(` are syntax errors there; fdshell reads them as
-operators today (task #687).
+the file `(cat)`. The *other* two-byte operators are syntax errors in bash when an
+unquoted `(` follows them — `>>(`, `>&(`, `<&(`, `<>(`, glued or spaced, with or
+without an io-number prefix (5.3.20: rc 2) — and fdshell rejects them as
+`invalid redirect` parse errors at rc 1 (the rc-1-vs-2 family, task #687); a
+quoted `(` after any of them stays the ordinary file word.
 
 The **subshell** `( list; )` is a real compound at the command position (task
 **#316**): a `(` at a word start opens it, its body runs in a forked child —

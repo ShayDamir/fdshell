@@ -495,6 +495,64 @@ fn clobber_forms_without_an_operand_are_parse_errors() {
     }
 }
 
+// Every two-character operator glued or spaced to an unquoted `(cat)` is a
+// parse error (fdshell rc 1 `invalid redirect syntax`; bash rc 2 syntax error,
+// 5.3.20 measured 2026-12-16 — the rc-1-vs-2 family), and the file `(cat)` is
+// never created. The io-number prefixes never reach the operand gate, so
+// `2>>(cat)` and friends join the family. The bare `<(`/`>(` pair and the
+// quoted `(` stay rc 0 (`tests/procsub.rs`), and `<< (cat)` is the bare
+// here-doc delimiter the shared operand guard rejects (task #687).
+#[test]
+fn paren_targets_of_the_two_char_operators_are_parse_errors() {
+    let (dir_path, _sp) = temp_path("paren_reject");
+    let dir = std::path::Path::new(&dir_path)
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let target = dir.join("(cat)");
+    let _ = std::fs::remove_file(&target);
+    let cd = format!("cd {};", dir.display());
+    for op in [
+        ">>(cat)",
+        ">> (cat)",
+        "<>(cat)",
+        ">|(cat)",
+        ">| (cat)",
+        ">&(cat)",
+        "<&(cat)",
+        ">& (cat)",
+        "<& (cat)",
+        "&>(cat)",
+        "&> (cat)",
+        "&>>(cat)",
+        "&>> (cat)",
+        "> (cat)",
+        "< (cat)",
+        "2>>(cat)",
+        "2>&(cat)",
+        "2<>(cat)",
+    ] {
+        let script = format!("{cd} echo hi {op}");
+        let (out, err, code) = run(&script);
+        assert_ne!(code, 0, "script={script:?} stdout={out:?}");
+        assert!(
+            err.contains("invalid redirect"),
+            "script={script:?} stderr={err:?}"
+        );
+        assert!(
+            !target.exists(),
+            "script={script:?} must not create the target"
+        );
+    }
+    // The bare here-doc delimiter: the shared operand guard rejects `(cat)`
+    // for `<<` exactly as for the path families.
+    let script = format!("{cd} cat << (cat)");
+    let (out, err, code) = run(&script);
+    assert_ne!(code, 0, "script={script:?} stdout={out:?}");
+    assert!(err.contains("invalid redirect"), "stderr={err:?}");
+    assert!(!target.exists(), "must not create the target");
+}
+
 // `cat >| <<EOF`: the bare `>|` has no operand, so the command is a parse
 // error. The byte-level `<<` scan and the token-level count agree on the line
 // (one operator), so the heredoc body is read as a body region and the failure

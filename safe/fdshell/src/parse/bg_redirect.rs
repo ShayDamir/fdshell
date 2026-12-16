@@ -71,6 +71,14 @@ pub fn parse_bg_redirect(
     // past the operator's last byte, the mask index of the operand's first
     // byte, and the offset `path_word::suffix` slices at (one owner, LESSONS).
     let path_offset = 2 + (rest_len - path.len());
+    // The paren gate (task #687): `&>(cat)` / `&>>(cat)` — an unquoted `(` glued
+    // to the operator is bash's syntax error, not a path word; a quoted `(`
+    // (`&>"(cat)"`) stays the path. The `path_offset` is the mask index of the
+    // operand's first byte (one owner, LESSONS).
+    ensure!(
+        !crate::parse::redirect::paren_operand(&path, mask, path_offset),
+        ParseError::InvalidRedirect
+    );
     let source = if crate::parse::redirect::fd_var_operand(&path, mask, path_offset) {
         RedirectSource::Var(path.get(1..).ok_or(ParseError::Never)?)
     } else {

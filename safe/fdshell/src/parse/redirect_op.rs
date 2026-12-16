@@ -1,6 +1,8 @@
+// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+
 use crate::error::parse::ParseError;
 use crate::mask::MaskBit;
-use crate::parse::redirect::{fd_var_operand, quoted_bytes};
+use crate::parse::redirect::{fd_var_operand, paren_operand, quoted_bytes};
 use crate::redirect::RedirectDirection;
 use error_stack::{Report, bail, ensure};
 use sys::ShortCStr;
@@ -11,7 +13,9 @@ use sys::ShortCStr;
 /// consumed. The continuation byte is an operator byte only while it is
 /// **unquoted** (`after_mask` is the tail's quote mask, the gate's own
 /// `quoted_bytes`): a quoted `|`/`>` ends the operator at `dir`, and the
-/// tail from that byte becomes the path (POSIX XCU 2.9.1, bash parity).
+/// tail from that byte becomes the path (POSIX XCU 2.9.1, bash parity). An
+/// operand starting with an unquoted `(` is the `paren_operand` rule: bash's
+/// syntax error, while a quoted `(` stays the path word (task #687).
 pub(super) fn redirect_op(
     dir: u8,
     after_op: ShortCStr,
@@ -23,6 +27,10 @@ pub(super) fn redirect_op(
         // the suffix `>|`), so it is rejected by `bare::parse_bare` and never
         // reaches here: `after_op` always has the target.
         let r = after_op.get(1..).ok_or(ParseError::InvalidRedirect)?;
+        ensure!(
+            !paren_operand(&r, after_mask, 1),
+            ParseError::InvalidRedirect
+        );
         Ok((r, RedirectDirection::Clobber))
     } else if !quoted_next && dir == b'>' && after_op.starts_with(b">") {
         let r = after_op.get(1..).ok_or(ParseError::InvalidRedirect)?;
@@ -34,14 +42,34 @@ pub(super) fn redirect_op(
         if r.is_empty() || fd_var_operand(&r, after_mask, 1) {
             bail!(ParseError::InvalidRedirect);
         }
+        ensure!(
+            !paren_operand(&r, after_mask, 1),
+            ParseError::InvalidRedirect
+        );
         Ok((r, RedirectDirection::Append))
     } else if !quoted_next && dir == b'<' && after_op.starts_with(b">") {
         let r = after_op.get(1..).ok_or(ParseError::InvalidRedirect)?;
         ensure!(!r.is_empty(), ParseError::InvalidRedirect);
+        ensure!(
+            !paren_operand(&r, after_mask, 1),
+            ParseError::InvalidRedirect
+        );
         Ok((r, RedirectDirection::Rw))
     } else if dir == b'<' {
+        // The bare arms take the whole tail: the same rule at index 0 (task
+        // #687). Via `attached` the pair `>(`/`<(` never reaches them (the
+        // procsub gate answers word data first), so the only observable change
+        // is `operand_offset`'s `None` for the pair — word data, not a redirect.
+        ensure!(
+            !paren_operand(&after_op, after_mask, 0),
+            ParseError::InvalidRedirect
+        );
         Ok((after_op, RedirectDirection::Read))
     } else {
+        ensure!(
+            !paren_operand(&after_op, after_mask, 0),
+            ParseError::InvalidRedirect
+        );
         Ok((after_op, RedirectDirection::Write))
     }
 }

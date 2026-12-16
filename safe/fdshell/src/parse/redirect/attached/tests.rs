@@ -319,3 +319,34 @@ fn a_quoted_paren_after_the_operator_byte_keeps_the_operator() {
     assert_path(b"cat >\"(cat)\"", 1);
     assert_path(b"cat >\"(cat)\" 2>&1", 1);
 }
+
+/// The dup word's paren gate (task #687): `>&(cat)` / `<&(cat)` — an unquoted
+/// `(` glued to the `&` operator — is bash's syntax error, not a dup word; the
+/// quoted `(` (`>&"(cat)"`) stays the word. The gate reads the mask bit at
+/// `op_pos + 2`, the word's own first byte, so the quoted spelling answers the
+/// dup word and the unquoted one the parse error.
+#[test]
+fn an_unquoted_paren_dup_word_is_a_parse_error() {
+    for line in [
+        b"cat >&(cat)".as_slice(),
+        b"cat <&(cat)",
+        b"cat 2>&(cat)",
+        b"cat 2<&(cat)",
+    ] {
+        let err = attached_err_of(line);
+        assert!(
+            matches!(err.current_context(), ParseError::InvalidRedirect),
+            "line={line:?}: got {:?}",
+            err.current_context()
+        );
+    }
+    for line in [b"cat >&\"(cat)\"".as_slice(), b"cat <&\"(cat)\""] {
+        let def = attached_of(line).unwrap_or_else(|| panic!("line={line:?} must parse"));
+        match &def.source {
+            RedirectSource::DupWord { word, .. } => {
+                assert_eq!(word.as_bytes().unwrap(), b"(cat)", "line={line:?}")
+            }
+            s => panic!("line={line:?} must be a dup word, got {s:?}"),
+        }
+    }
+}

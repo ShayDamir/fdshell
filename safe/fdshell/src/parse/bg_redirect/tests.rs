@@ -7,6 +7,7 @@
 
 #![allow(clippy::unwrap_used)]
 use super::{BgRedirectResult, parse_bg_redirect};
+use crate::error::parse::ParseError;
 use crate::mask::MaskBit;
 use crate::parse::token::tokenize_statement;
 use crate::redirect::{RedirectDirection, RedirectSource};
@@ -76,6 +77,40 @@ fn the_unquoted_var_and_pidvar_arms_are_unchanged() {
     assert!(bg.redirects.is_empty());
     assert_eq!(bg.pidvar.unwrap().as_bytes().unwrap(), b"p");
     assert!(bg.bg_force);
+}
+
+/// The attached `&>` family's paren gate (task #687): `&>(cat)` / `&>>(cat)` —
+/// an unquoted `(` glued to the operator — is bash's syntax error, not a path
+/// word; the quoted `(` (`&>"(cat)"`, `&>>"(cat)"`) stays the combined path.
+/// The gate reads the mask bit at `path_offset`, the operand's own first byte.
+#[test]
+fn an_unquoted_paren_target_of_the_bg_family_is_a_parse_error() {
+    for line in [b"cat &>(cat)".as_slice(), b"cat &>>(cat)"] {
+        let tokens = tokenize_statement(line).unwrap();
+        let err = match parse_bg_redirect(&tokens, 1) {
+            Ok(_) => panic!("line={line:?} must be the parse error"),
+            Err(e) => e,
+        };
+        assert!(
+            matches!(err.current_context(), ParseError::InvalidRedirect),
+            "line={line:?}: got {:?}",
+            err.current_context()
+        );
+    }
+    for (line, dir) in [
+        (b"cat &>\"(cat)\"".as_slice(), RedirectDirection::Write),
+        (b"cat &>>\"(cat)\"", RedirectDirection::Append),
+    ] {
+        let bg = bg_of(line).unwrap_or_else(|| panic!("line={line:?} must parse"));
+        let def = bg.redirects.first().unwrap();
+        assert_eq!(def.direction, dir, "line={line:?}");
+        match &def.source {
+            RedirectSource::Path { path, .. } => {
+                assert_eq!(path.as_bytes().unwrap(), b"(cat)", "line={line:?}")
+            }
+            s => panic!("line={line:?} must be a path, got {s:?}"),
+        }
+    }
 }
 
 /// A digit run glued to the operator is word data, so the gate never claims the

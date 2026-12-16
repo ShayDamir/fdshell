@@ -225,6 +225,11 @@ fn an_operandless_word_has_no_operand_offset() {
         ("cat >>", 1),
         ("echo x > ; echo {a,b}", 5),
         ("echo {a,b}", 1),
+        // The procsub pair is word data, not a redirect (task #687's bare-arm
+        // gate): the pair's `operand_offset` is `None`, the honest answer for a
+        // word that is not a redirect at all.
+        ("echo x >(cat)", 2),
+        ("echo x <(cat)", 2),
     ] {
         assert_eq!(region(line, i), None, "{line:?} token {i}");
     }

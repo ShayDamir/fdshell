@@ -55,6 +55,50 @@ fn append_rejects_the_fd_var_target_only_while_unquoted() {
     assert!(matches!(dir, RedirectDirection::Append));
 }
 
+/// The paren gate (task #687): an unquoted `(` operand is bash's syntax error
+/// in every arm — glued `>>(cat)` / `>|(cat)` / `<>(cat)` tails and the bare
+/// arms' whole tail — while a quoted `(` stays the ordinary path word.
+#[test]
+fn an_unquoted_paren_operand_is_a_parse_error() {
+    for (line, dir) in [
+        (b"cat >>(cat)".as_slice(), b'>'),
+        (b"cat >|(cat)", b'>'),
+        (b"cat <>(cat)", b'<'),
+    ] {
+        let (after, mask) = tail(line);
+        assert!(
+            redirect_op(dir, after, &mask).is_err(),
+            "line={line:?}: the glued two-char arm must reject the paren"
+        );
+    }
+    // The bare arms take the whole tail: the same rule at index 0.
+    for (line, dir) in [(b"cat >(cat)".as_slice(), b'>'), (b"cat <(cat)", b'<')] {
+        let (after, mask) = tail(line);
+        assert!(
+            redirect_op(dir, after, &mask).is_err(),
+            "line={line:?}: the bare arm must reject the paren"
+        );
+    }
+    // The quoted `(` is the ordinary path word, in both arm shapes.
+    for (line, dir, want) in [
+        (
+            b"cat >>\"(cat)\"".as_slice(),
+            b'>',
+            RedirectDirection::Append,
+        ),
+        (b"cat >|\"(cat)\"", b'>', RedirectDirection::Clobber),
+        (b"cat <>\"(cat)\"", b'<', RedirectDirection::Rw),
+        (b"cat >\"(cat)\"", b'>', RedirectDirection::Write),
+        (b"cat <\"(cat)\"", b'<', RedirectDirection::Read),
+    ] {
+        let (after, mask) = tail(line);
+        let (path, dir) = redirect_op(dir, after, &mask)
+            .unwrap_or_else(|e| panic!("line={line:?} must parse: {e:?}"));
+        assert_eq!(path.as_bytes().unwrap(), b"(cat)", "line={line:?}");
+        assert_eq!(dir, want, "line={line:?}");
+    }
+}
+
 /// The other arms are untouched by the #329 gate: `>|` carries its `%` tail
 /// through as text (the attached layer's mask gate decides var vs path), a
 /// quoted continuation byte ends the operator, and the `<>`/`<`/`>` bare

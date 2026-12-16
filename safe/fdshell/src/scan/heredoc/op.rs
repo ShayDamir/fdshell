@@ -124,7 +124,9 @@ pub(crate) fn attached(line: &[u8], start: usize, end: usize) -> bool {
 /// `<<"|EOF"`, each with its delimiter line — measure rc 0 and empty, bash-equal
 /// (task #347), and `> "|z"` is parity today for the same reason (the arm reads a
 /// whole-word text). Every bare-operand site calls this one function, so the
-/// families cannot drift apart.
+/// families cannot drift apart. The `(` arm (task #687) is the same mask rule:
+/// an unquoted `(cat)` operand is bash's syntax error for every spaced operator
+/// form and the bare here-doc delimiter; a quoted one is the word.
 pub(crate) fn invalid_delimiter(
     word: &ShortCStr,
     mask: &[MaskBit],
@@ -134,6 +136,7 @@ pub(crate) fn invalid_delimiter(
         || operator_word(word, mask)
         || (word.eq_bytes(b";") && !quoted_at(mask, 0))
         || (word.eq_bytes(b"|") && !quoted_at(mask, 0))
+        || (word.starts_with(b"(") && !quoted_at(mask, 0))
 }
 
 /// The operator-byte arm of the bare-operand rule, gated on the operand's own
@@ -160,7 +163,7 @@ pub(crate) fn operator_word(word: &ShortCStr, mask: &[MaskBit]) -> bool {
 /// path — so the operator rule does not reach it, the same exemption
 /// `parse/redirect/attached.rs` states for the attached form (task #19). Only
 /// the adjacent pair counts: bash refuses `>>(`, `>&(`, `<&(` and `<>(`, and
-/// fdshell keeps those as operators (task #687).
+/// fdshell now refuses them as parse errors (task #687).
 fn opens_proc_subst(word: &ShortCStr, mask: &[MaskBit]) -> bool {
     matches!(word.get_byte(0), Some(b'<') | Some(b'>'))
         && word.get_byte(1) == Some(b'(')

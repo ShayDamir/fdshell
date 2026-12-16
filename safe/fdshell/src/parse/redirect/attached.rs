@@ -11,7 +11,7 @@ use crate::parse::Token;
 use crate::parse::fd_dup::parse_fd_dup_redirect;
 use crate::parse::redirect::path_word;
 use crate::redirect::{RedirectDef, RedirectDirection};
-use error_stack::{Report, ResultExt};
+use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
 
 /// The attached form: the operator byte is followed by its target inside the
@@ -96,6 +96,13 @@ fn dup_word(
     };
     if word.is_empty() {
         return Ok(None);
+    }
+    // The paren gate (task #687): `>&(cat)` / `<&(cat)` — an unquoted `(` glued
+    // to the `&` operator is bash's syntax error, not a dup word; a quoted `(`
+    // (`>&"(cat)"`) stays the word. The word starts two bytes in, at
+    // `op_pos + 2` — the offset `dup_suffix` slices at, one owner (LESSONS).
+    if super::paren_operand(&word, mask, op_pos + 2) {
+        bail!(ParseError::InvalidRedirect);
     }
     // The io-number is already proven — `parse_fd_dup_redirect` returned `None`
     // only after `token_fd` answered `Some` — so this arm reads it twice: once
