@@ -942,6 +942,23 @@ The prompt itself is the shell's stdout, so a channel pin says which side each
 line is expected on, and a row that expects nothing on a stream says so with
 an empty read.
 
+A typed burst can straddle the raw/canonical seam **between** prompt sessions
+(task #720): the editor holds the pty in raw mode only while the shell sits at a
+prompt, so bytes `script` forwards while it dispatches, waits a foreground job
+or draws the next prompt land in the canonical window, and the kernel echoes them
+**on receipt** — ahead of anything the shell says asynchronously at its boundary.
+A row that orders the boundary's line against a typed token then races the echo,
+not the shell: `stream.find` matches the echo's position, and the row fails while
+the notification itself is already in place. The fix is the row's own event —
+wait the boundary's line before typing the token, so every later echo of that
+word lands after it; a bounded settle would need the job's whole life in
+wall-clock, which the event rule above refuses. Pins:
+`safe/fdshell/tests/job_control.rs::Step::Until` (the harness's event step),
+`safe/fdshell/tests/job_control.rs::run_tty_steps` and the two completion rows
+`safe/fdshell/tests/job_control.rs::a_completion_at_the_prompt_is_said_once_and_forgotten`,
+`safe/fdshell/tests/job_control.rs::a_named_jobs_completion_is_said_with_its_name_in_the_slot`
+— under coverage instrumentation the zero-settle shape failed about half the runs.
+
 ## The parent-side `setpgid` is the racy one, so a group read back from `/proc` is a probabilistic pin (task #18)
 
 The shape the plan chose —

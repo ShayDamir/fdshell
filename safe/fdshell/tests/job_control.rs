@@ -1110,19 +1110,47 @@ fn with_no_jobs_and_the_mode_on_both_answer_the_current_job_over_a_pipe() {
 // **there**, and a non-interactive bash with `-m` reports on **stdout** — and bash's word
 // for a completion is `Done` where fdshell has the one word `Terminated`.
 //
-// The rows drive the pty one typed line at a time, each step being the row's own bounded
-// settle (the LESSONS entry's) followed by the line it types — zero settles type it at
-// once, so a job's state change lands while the shell sits at its prompt. Every row ends
-// with `exit` — the child's exit is the event, no sleep and no kill past it.
+// The rows drive the pty one typed line at a time, each step waiting on the row's own
+// bounded event (the LESSONS entry's) before it types the line: a zero settle types at
+// once, so a job's state change lands while the shell sits at its prompt, and a row that
+// orders the boundary's line against a typed token waits that line first — between prompt
+// sessions the pty is canonical again, so bytes forwarded then carry the kernel's echo on
+// receipt, ahead of anything the shell says asynchronously. Every row ends with `exit` —
+// the child's exit is the event, no sleep and no kill past it.
+
+/// One step of a pty row: the row's own bounded **event**, then the line it types —
+/// `Settle` drains for `ms` (zero types at once), `Until` waits for the row's own token.
+#[derive(Clone, Copy)]
+enum Step<'a> {
+    Settle(u64, &'a str),
+    Until(&'a str, &'a str),
+}
+
+impl Step<'_> {
+    /// The step's event: the settle's drain, or the token `wait_for` waits for.
+    fn event(&self, child: &mut Child, observed: &mut Vec<u8>) {
+        match *self {
+            Step::Settle(ms, _) => settle(child, observed, ms),
+            Step::Until(token, _) => wait_for(child, observed, token, 1),
+        }
+    }
+
+    /// The line this step types after its event.
+    fn line(&self) -> &str {
+        match *self {
+            Step::Settle(_, line) | Step::Until(_, line) => line,
+        }
+    }
+}
 
 /// The pty run this section's rows share: `command` is what `script -qec` runs (the binary,
 /// or `BIN 2>file` for a row that pins a **channel** — the pty merges the two streams, so a
 /// split is the only shape that can tell them apart, LESSONS: "Test tty-gated behavior from
 /// safe-crate integration tests via `script`"). `steps` are the typed lines, each preceded
-/// by the row's own bounded settle; the last step is `exit`. Returns the pty stream (the
+/// by the row's own bounded event; the last step is `exit`. Returns the pty stream (the
 /// echo, the prompts, and everything the child wrote to the pty) and the stderr file's
 /// contents (`""` when the command does not split the channels).
-fn run_tty_steps(command: &str, steps: &[(u64, &str)], errfile: Option<&str>) -> (String, String) {
+fn run_tty_steps(command: &str, steps: &[Step], errfile: Option<&str>) -> (String, String) {
     let mut child = Command::new("script")
         .args(["-qec", command, "/dev/null"])
         .stdin(Stdio::piped())
@@ -1132,12 +1160,12 @@ fn run_tty_steps(command: &str, steps: &[(u64, &str)], errfile: Option<&str>) ->
         .unwrap();
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
-    for (settle_ms, line) in steps {
-        settle(&mut child, &mut observed, *settle_ms);
-        if line.is_empty() {
+    for step in steps {
+        step.event(&mut child, &mut observed);
+        if step.line().is_empty() {
             continue;
         }
-        type_into(&mut child, &format!("{line}\n"));
+        type_into(&mut child, &format!("{}\n", step.line()));
     }
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
@@ -1182,7 +1210,12 @@ fn assert_order(stream: &str, first: &str, second: &str) {
 fn the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running() {
     let (stream, _err) = run_tty_steps(
         BIN,
-        &[(0, "cat &"), (700, "echo MARK1"), (0, "jobs"), (0, "exit")],
+        &[
+            Step::Settle(0, "cat &"),
+            Step::Settle(700, "echo MARK1"),
+            Step::Settle(0, "jobs"),
+            Step::Settle(0, "exit"),
+        ],
         None,
     );
     assert_eq!(
@@ -1211,11 +1244,13 @@ fn a_completion_at_the_prompt_is_said_once_and_forgotten() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "sleep 0.3 &"),
-            (0, "sleep 1"),
-            (0, "jobs"),
-            (0, "wait $!"),
-            (0, "exit"),
+            Step::Settle(0, "sleep 0.3 &"),
+            Step::Settle(0, "sleep 1"),
+            // The boundary's line is the event: `jobs` is typed after it, so no echo of
+            // that word can land before it (the between-sessions canonical window).
+            Step::Until("] + Terminated sleep 0.3", "jobs"),
+            Step::Settle(0, "wait $!"),
+            Step::Settle(0, "exit"),
         ],
         None,
     );
@@ -1244,10 +1279,12 @@ fn a_named_jobs_completion_is_said_with_its_name_in_the_slot() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "sleep 0.3 &>&j"),
-            (0, "sleep 1"),
-            (0, "jobs"),
-            (0, "exit"),
+            Step::Settle(0, "sleep 0.3 &>&j"),
+            Step::Settle(0, "sleep 1"),
+            // The boundary's line is the event: `jobs` is typed after it, so no echo of
+            // that word can land before it (the between-sessions canonical window).
+            Step::Until("[j] + Terminated sleep 0.3 &>&j", "jobs"),
+            Step::Settle(0, "exit"),
         ],
         None,
     );
@@ -1272,11 +1309,11 @@ fn monitor_off_keeps_the_prompt_boundary_silent() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "set +m"),
-            (0, "sleep 0.3 &"),
-            (0, "sleep 1"),
-            (0, "jobs"),
-            (0, "exit"),
+            Step::Settle(0, "set +m"),
+            Step::Settle(0, "sleep 0.3 &"),
+            Step::Settle(0, "sleep 1"),
+            Step::Settle(0, "jobs"),
+            Step::Settle(0, "exit"),
         ],
         None,
     );
@@ -1301,7 +1338,7 @@ fn a_non_interactive_run_with_the_bit_says_nothing_on_stderr() {
     let file = errfile("679", "non-interactive");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} -c 'set -m; sleep 0.3 & sleep 1; jobs' 2>{file}"),
-        &[(0, "")],
+        &[Step::Settle(0, "")],
         Some(&file),
     );
     assert_eq!(err, "", "the gate is shut off a prompt loop: {stream:?}");
@@ -1320,7 +1357,12 @@ fn the_status_message_is_stderr_and_the_listing_is_stdout() {
     let file = errfile("679", "channel");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
-        &[(0, "cat &"), (700, "echo MARK1"), (0, "jobs"), (0, "exit")],
+        &[
+            Step::Settle(0, "cat &"),
+            Step::Settle(700, "echo MARK1"),
+            Step::Settle(0, "jobs"),
+            Step::Settle(0, "exit"),
+        ],
         Some(&file),
     );
     assert!(
@@ -1347,11 +1389,11 @@ fn nothing_is_said_before_a_continuation_prompt() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "sleep 0.3 &"),
-            (0, "if true; then"),
-            (700, "echo INBLOCK"),
-            (0, "fi"),
-            (0, "exit"),
+            Step::Settle(0, "sleep 0.3 &"),
+            Step::Settle(0, "if true; then"),
+            Step::Settle(700, "echo INBLOCK"),
+            Step::Settle(0, "fi"),
+            Step::Settle(0, "exit"),
         ],
         None,
     );
@@ -1395,11 +1437,11 @@ fn a_background_job_at_a_prompt_inherits_the_shells_own_actions() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "sleep 2 &"),
-            (500, "kill -INT $!"),
-            (0, "wait $!"),
-            (0, "echo rc=$?"),
-            (0, "exit"),
+            Step::Settle(0, "sleep 2 &"),
+            Step::Settle(500, "kill -INT $!"),
+            Step::Settle(0, "wait $!"),
+            Step::Settle(0, "echo rc=$?"),
+            Step::Settle(0, "exit"),
         ],
         None,
     );
@@ -1417,12 +1459,12 @@ fn turning_the_mode_off_at_a_prompt_applies_the_async_rule() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "set +m"),
-            (0, "sleep 2 &"),
-            (500, "kill -INT $!"),
-            (0, "wait $!"),
-            (0, "echo rc=$?"),
-            (0, "exit"),
+            Step::Settle(0, "set +m"),
+            Step::Settle(0, "sleep 2 &"),
+            Step::Settle(500, "kill -INT $!"),
+            Step::Settle(0, "wait $!"),
+            Step::Settle(0, "echo rc=$?"),
+            Step::Settle(0, "exit"),
         ],
         None,
     );
@@ -1530,12 +1572,12 @@ fn an_ambiguous_jobspec_at_a_prompt_is_one_line_and_the_shell_carries_on() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "sleep 2 &"),
-            (0, "sleep 2 &"),
-            (500, "fg %sleep"),
-            (0, "echo MARK1"),
-            (0, "wait"),
-            (0, "exit"),
+            Step::Settle(0, "sleep 2 &"),
+            Step::Settle(0, "sleep 2 &"),
+            Step::Settle(500, "fg %sleep"),
+            Step::Settle(0, "echo MARK1"),
+            Step::Settle(0, "wait"),
+            Step::Settle(0, "exit"),
         ],
         None,
     );
@@ -1560,11 +1602,11 @@ fn with_the_mode_off_at_a_prompt_both_commands_answer_the_error_and_carry_on() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "set +m"),
-            (200, "fg"),
-            (200, "bg"),
-            (0, "echo MARK1"),
-            (0, "exit"),
+            Step::Settle(0, "set +m"),
+            Step::Settle(200, "fg"),
+            Step::Settle(200, "bg"),
+            Step::Settle(0, "echo MARK1"),
+            Step::Settle(0, "exit"),
         ],
         None,
     );
@@ -1598,14 +1640,14 @@ fn the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            (0, "sleep 2 & a=$!"),
-            (0, "sleep 2 &"),
-            (300, "kill -STOP $a"),
-            (300, "bg"),
-            (0, "echo MARK1"),
-            (0, "kill -CONT $a"),
-            (0, "wait"),
-            (0, "exit"),
+            Step::Settle(0, "sleep 2 & a=$!"),
+            Step::Settle(0, "sleep 2 &"),
+            Step::Settle(300, "kill -STOP $a"),
+            Step::Settle(300, "bg"),
+            Step::Settle(0, "echo MARK1"),
+            Step::Settle(0, "kill -CONT $a"),
+            Step::Settle(0, "wait"),
+            Step::Settle(0, "exit"),
         ],
         None,
     );
@@ -1662,7 +1704,11 @@ fn a_background_launch_says_its_number_and_pid_on_stderr() {
     let file = errfile("695", "launch");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
-        &[(0, "sleep 0.3 &"), (0, "sleep 1"), (0, "exit")],
+        &[
+            Step::Settle(0, "sleep 0.3 &"),
+            Step::Settle(0, "sleep 1"),
+            Step::Settle(0, "exit"),
+        ],
         Some(&file),
     );
     assert!(
@@ -1685,10 +1731,10 @@ fn the_launch_number_counts_launches() {
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[
-            (0, "sleep 0.3 &"),
-            (0, "sleep 0.4 &"),
-            (0, "sleep 1"),
-            (0, "exit"),
+            Step::Settle(0, "sleep 0.3 &"),
+            Step::Settle(0, "sleep 0.4 &"),
+            Step::Settle(0, "sleep 1"),
+            Step::Settle(0, "exit"),
         ],
         Some(&file),
     );
@@ -1712,10 +1758,10 @@ fn set_plus_m_keeps_the_launch_line() {
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[
-            (0, "set +m"),
-            (0, "sleep 0.3 &"),
-            (0, "sleep 1"),
-            (0, "exit"),
+            Step::Settle(0, "set +m"),
+            Step::Settle(0, "sleep 0.3 &"),
+            Step::Settle(0, "sleep 1"),
+            Step::Settle(0, "exit"),
         ],
         Some(&file),
     );
@@ -1732,7 +1778,11 @@ fn a_named_jobs_launch_is_said_too() {
     let file = errfile("695", "named");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
-        &[(0, "sleep 0.3 &>&j"), (0, "sleep 1"), (0, "exit")],
+        &[
+            Step::Settle(0, "sleep 0.3 &>&j"),
+            Step::Settle(0, "sleep 1"),
+            Step::Settle(0, "exit"),
+        ],
         Some(&file),
     );
     assert!(
@@ -1749,7 +1799,10 @@ fn a_subshells_async_list_says_nothing() {
     let file = errfile("695", "subshell");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
-        &[(0, "echo $(sleep 1 & echo hi)"), (0, "exit")],
+        &[
+            Step::Settle(0, "echo $(sleep 1 & echo hi)"),
+            Step::Settle(0, "exit"),
+        ],
         Some(&file),
     );
     assert!(
