@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
-use sys::env::{getcwd, getenv};
+use sys::env::{cs_path, getcwd, getenv};
 
 static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -23,6 +23,21 @@ fn getenv_unset_returns_none() {
     unsafe { std::env::remove_var("FDSHELL_DEFINITELY_UNSET_VAR") };
     let v = getenv(c"FDSHELL_DEFINITELY_UNSET_VAR");
     assert!(v.is_none());
+}
+
+/// The system default path is a non-empty list of absolute directories: the
+/// `None` and empty-string stubs of `cs_path` fail this exact shape, and the
+/// string is a colon list (`/` in it) so a search can split it.
+#[test]
+fn cs_path_is_a_non_empty_directory_list() {
+    let path = cs_path().unwrap();
+    let bytes = path.as_bytes().unwrap();
+    assert!(!bytes.is_empty(), "cs_path is empty");
+    assert!(
+        bytes.contains(&b'/'),
+        "cs_path has no directory: {:?}",
+        bytes
+    );
 }
 
 /// At a shallow CWD the result is the exact current directory, byte for byte.

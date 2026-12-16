@@ -1,3 +1,5 @@
+// mutants: -C --test -C env -- -E 'binary(env)'
+
 //! Environment and process query wrappers — safe interfaces over libc.
 //!
 //! All functions use `libc` directly; no `std` dependency.
@@ -11,6 +13,10 @@ use crate::shortcstr::ShortCStr;
 mod getcwd;
 
 pub use getcwd::getcwd;
+
+/// The room `cs_path` gives the system's default path: a colon list of a few
+/// directories on every platform this shell runs on.
+const CS_PATH_BUF: usize = 1024;
 
 /// Return the current process ID.
 pub fn getpid() -> Pid {
@@ -31,6 +37,22 @@ pub fn getenv(name: &CStr) -> Option<ShortCStr> {
     // SAFETY: `ptr` points to a NUL-terminated C string (the environment).
     let cstr = unsafe { CStr::from_ptr(ptr) };
     ShortCStr::from_vec(cstr.to_bytes().to_vec()).ok()
+}
+
+/// The system's default path — POSIX `CS_PATH`, `confstr(_CS_PATH)` — the
+/// directory list a `command -p` search walks in place of `$PATH`. `None` when
+/// the platform reports no such string, or one longer than the buffer.
+pub fn cs_path() -> Option<ShortCStr> {
+    let mut buf = [0u8; CS_PATH_BUF];
+    // SAFETY: `buf` holds `CS_PATH_BUF` initialised bytes, which is the length
+    // argument the call is given, and `confstr` writes at most that many bytes,
+    // its NUL terminator included.
+    let written = unsafe { libc::confstr(libc::_CS_PATH, buf.as_mut_ptr().cast(), buf.len()) };
+    // `written` counts the terminator glibc writes, so the string is the prefix
+    // before it; a failed call (zero) and an over-long one fall out of the slice.
+    // SAFETY: `confstr` NUL-terminated what it wrote inside `buf`, so every byte
+    // before that terminator is data and the prefix is NUL-free.
+    ShortCStr::from_vec(buf.get(..written.checked_sub(1)?)?.to_vec()).ok()
 }
 
 /// Parse the C `environ` array into a `Vec` of `(key, value)` pairs.
