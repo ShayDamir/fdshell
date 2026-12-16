@@ -15638,3 +15638,40 @@ and the miss is bash's runtime line at 127
 (`safe/fdshell/src/child/command_cmd/stdpath.rs`); bash bypasses its hash table
 under this mode and fdshell consults none, but bash *inserts* what it finds where
 fdshell leaves the table alone — the standing divergence.
+
+## An arity guard is a word-consuming parser too: count the data words, not the tokens (task #708)
+
+`break > f`, `continue > f` and `return > f` were parse errors, because each
+keyword's "takes at most one argument" guard counted the operator word as an
+argument. The guard and the operand scan read the same statement, so the guard
+must read the same word list: `parse::statement_redirect`'s **data words**, with
+the redirect words left to the owners. Counting raw tokens makes every
+redirection an extra argument, and the arity check then fires on a statement that
+has none. The generalisation is the lesson: an arity guard is a word-consuming
+parser, and it inherits the same classifier as the operands it guards.
+
+The run side is the statement family's scope, behind one pre-match helper in
+`safe/fdshell/src/run_dispatch/loop_ctl.rs` so the three arms cannot forget it.
+Three facts the family settles, which this entry cites rather than repeats:
+
+- the `<<` arm stays out of the classifier — the detectors run before the
+  here-doc collector, so `break <<EOF` keeps its `LoopCountInvalid` at rc 1 where
+  bash feeds the body at rc 0. Rule:
+  LESSONS: "A statement of redirections **is** a command"
+- the `&>`-family **pidvar** answer carries no redirect list, so `break &>&job`
+  stays word data by design (bash's own answer for that spelling is a syntax
+  error), and a quoted operator word stays data through the owners' mask gate;
+- the open's failure scope is inherited from `run/failing.rs::SPECIAL`, not
+  re-decided at the arm: the top level aborts, which `bash --posix` agrees with,
+  and a function frame propagates a body's own report rather than converting it —
+  the opposite of what `run/failing.rs::run_special` gives `unset`/`umask`.
+
+Pins: `parse/detect_keyword/tests.rs`
+(`a_control_statement_carries_its_operand_and_its_redirect`,
+`every_redirect_arm_is_taken_by_the_control_statements`,
+`the_control_statements_keep_the_owners_mask_gate`),
+`parse/tests.rs` (`a_break_statement_carries_its_count_and_its_redirect`,
+`a_continue_statement_carries_its_count_and_its_redirect`,
+`a_return_statement_carries_its_status_and_its_redirect`) and
+`tests/redirect_scope.rs` (the scope and restore rows, the arm rows, the abort
+scope and the divergent rows).

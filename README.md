@@ -1198,16 +1198,31 @@ the first unquoted operator byte, and the walk reads the operators in source
 order, so the path family, the here-string and the `&>` family all answer here
 (`umask 022 <<< hi`, `unset x &> f`); the quoted-operator rows above stay data,
 so `umask 022 '>f'` is the second-operand error and `unset '>x'` a name to forget.
+The three in-process control statements — `break`, `continue` and `return` — join
+the same family (task #708): `break 1 > f`, `continue 1 > f`, `return 3 > f` and
+the bare `break > f` / `return > f` forms create `f` for the statement's duration
+and hand the descriptors back to the next statement (bash 5.3.20 measures every
+row at rc 0), the redirect word is no longer one of the statement's arguments, and
+every arm the owners answer applies here — `break &> f`, `break 2>&1`,
+`break <<< hi`, `break 1 > f 2> g`. The count and status grammar is untouched, so
+`break 1 2`, `break ">f"`, `break abc > f` and `break &>&job` keep their measured
+parse errors and none of those rows creates `f`. A failing open on `break` or
+`return` ends the run at rc 1 with nothing after it — `bash --posix` agrees, where
+bash's default mode reports and continues — and inside a function the report
+escapes the body rather than converting, so the run ends there too.
 A failing open on these statements follows the scope's rule quoted above: the
 report ends the run under `set -o posix` for `unset` and for `umask`, while the
 default mode reports and continues for both (bash 5.3.20 measures both at rc 0;
 `umask` is on the list as fdshell's UNIX extension, where bash continues in its
 posix mode too — accepted divergence, task #631). The assignment form is no
-special builtin, so it reports and continues exactly as bash does in both modes. A **here-document** operator on these two statements stays
+special builtin, so it reports and continues exactly as bash does in both modes. A **here-document** operator on these statements stays
 fdshell's parse error — `umask 022 <<EOF` reports the second operand, `umask <<EOF`
-the unknown operator `<`, both at rc 1 — where bash feeds the body to the builtin
+the unknown operator `<`, `break <<EOF` and `return <<EOF` the invalid count and
+status, all at rc 1 — where bash feeds the body to the builtin
 and answers at rc 0: the statement's own operand grammar sees the operator byte
-first, and no here-document collector runs on that path.
+first, and no here-document collector runs on that path. bash opens `f` before it
+validates the count, so `break abc > f` leaves `f` created at bash's rc 2 where
+fdshell's parse error leaves it untouched.
 
 ### Here-documents
 
