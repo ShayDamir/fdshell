@@ -142,6 +142,48 @@ fn bad_names_are_rejected() {
     assert!(state.local_names().is_empty());
 }
 
+/// Task #699: a name the identifier rule rejects prints bash's line (pinned at
+/// the integration layer), leaves nothing behind — no shadow, no store — and
+/// moves the call's status to 1 while the script keeps running.
+#[test]
+fn an_invalid_name_is_rejected_without_a_shadow_and_moves_the_status() {
+    let cell = make_cell();
+    assert!(run(&["x-y"], &cell).unwrap().is_some());
+    let state = cell.borrow().unwrap();
+    assert!(state.local_names().is_empty());
+    assert_eq!(state.last_status.exit_code(), 1);
+}
+
+/// bash applies every valid operand in order and answers 1 for the call, in
+/// both orders — the rejection does not stop the loop (`local v x-y` and
+/// `local x-y v` both declare `v`).
+#[test]
+fn the_rejection_and_the_valid_operand_hold_in_both_orders() {
+    for args in [vec!["v=1", "x-y"], vec!["x-y", "v=1"]] {
+        let cell = make_cell();
+        assert!(run(&args, &cell).unwrap().is_some());
+        assert_eq!(stored(&cell, &s(b"v")), Some(s(b"1")), "{args:?}");
+        assert_eq!(cell.borrow().unwrap().local_names().len(), 1, "{args:?}");
+        assert_eq!(
+            cell.borrow().unwrap().last_status.exit_code(),
+            1,
+            "{args:?}"
+        );
+    }
+}
+
+/// The assignment form is judged on its name part and named whole: `v-=1`
+/// splits to the name `v-`, which the rule rejects, so nothing is stored.
+#[test]
+fn the_assignment_form_is_judged_as_a_whole_word() {
+    let cell = make_cell();
+    assert!(run(&["v-=1"], &cell).unwrap().is_some());
+    let state = cell.borrow().unwrap();
+    assert!(state.local_names().is_empty());
+    assert_eq!(stored(&cell, &s(b"v")), None);
+    assert_eq!(state.last_status.exit_code(), 1);
+}
+
 #[test]
 fn value_is_expanded_without_splitting_or_glob() {
     let cell = make_cell();

@@ -319,12 +319,16 @@ fn pinned_as_measured() {
     // bash `1x 2` — `+=` on an **array** name appends to element 0, which is
     // `a[0]+=x`; both stay the ordinary name here.
     check(r#"a=(1 2); a+=x; echo "[${a[@]}]";"#, "[1 2]\n");
-    // bash `[9]` — the `local` intercept sees the raw words `a=(9`, `8`, `)`;
-    // the region is assembled by `parse/array_literal.rs`, which claims a
-    // statement of assignment words. That shape is #750's, not this task's.
-    check(
+    // bash `[9]`, silent — the `local` intercept sees the raw words `a=(9`,
+    // `8`, `)`; the region is assembled by `parse/array_literal.rs`, which
+    // claims a statement of assignment words. That shape is #750's, not this
+    // task's. `8` and `)` are rejected as names (task #699); `a=(9` stores
+    // `(9`, so the read is unchanged.
+    check_report(
         r#"a=(1 2); f(){ local a=(9 8); echo "[$a]"; }; f"#,
         "[(9]\n",
+        0,
+        "not a valid identifier",
     );
     // bash `[(1 2)y]`: bash's word is a scalar assignment, since its region
     // ends at `)`; here the trailing `y` gives the statement back to the
@@ -387,9 +391,16 @@ fn pinned_as_measured() {
     // negative subscript has no slot, so bash refuses it outright — unlike the
     // read above, which drops only the report at rc 0.
     check(r#"a=(1 2); : "${a[-3]:=z}"; echo "[${a[@]}]";"#, "[1 2]\n");
-    // bash `[x]` — `local`'s intercept shadows the **literal** name `a+`, so
-    // the trailing-`+` append never reaches the array name inside the call.
-    check(r#"a=(1 2); f(){ local a+=x; echo "[$a]"; }; f"#, "[1]\n");
+    // bash `[x]` rc 0 — the trailing-`+` append form (owner #776). fdshell
+    // judges `a+` by the identifier rule, as the export surface already does
+    // for `a+=x` (task #699): the operand is rejected, nothing is stored, and
+    // the array stays `(1 2)` — the trailing `echo` resets the status.
+    check_report(
+        r#"a=(1 2); f(){ local a+=x; echo "[$a]"; }; f"#,
+        "[1]\n",
+        0,
+        "not a valid identifier",
+    );
 }
 
 /// Scalar `+=` (task #532): a trailing `+` appends to the name's scalar, and an

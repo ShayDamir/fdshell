@@ -8,6 +8,13 @@
 //!
 //! The shadowed values are restored when the function call returns
 //! (`state/frames.rs`), which is why `local` is legal only inside a function.
+//!
+//! Each operand's name is judged by the identifier rule of `crate::ident`
+//! (task #699): a rejected name prints bash's line, leaves no shadow and no
+//! store behind, the call's other operands are still applied in order, and the
+//! status becomes 1 while the script keeps running. The empty / `%` /
+//! leading-`-` names keep the house report of `expand.rs::split_name`, and the
+//! `+=` append form is task #776's.
 
 mod expand;
 mod list;
@@ -18,6 +25,7 @@ use sys::fork_cell::ForkCell;
 use sys::{ImportedStr, ScriptText, ShortCStr};
 
 use crate::error::cmd::CmdError;
+use crate::ident;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 
@@ -40,27 +48,49 @@ pub(crate) fn run_local(
     let words = expand::expand_words(cmdline, text, cell)?;
     let consumed = consumed_words(&words);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    for (name, value) in words {
-        state.shadow(&name)?;
-        store(&mut state, &name, value);
+    let mut rejected = false;
+    for (name, value) in &words {
+        let bytes = name.as_bytes().unwrap_or(&[]);
+        if !ident::is_valid_identifier(bytes) {
+            // bash prints one line per rejected operand, skips its store and
+            // keeps going (measured): the word leaves nothing behind.
+            ident::print(&ident::diagnostic(
+                &state.program_name.value,
+                c"local",
+                &named(name, value.as_ref()),
+            ));
+            rejected = true;
+            continue;
+        }
+        state.shadow(name)?;
+        store(&mut state, name, value.clone());
     }
-    state.set_last_exit(0);
+    state.set_last_exit(if rejected { 1 } else { 0 });
     Ok(Some(consumed))
 }
 
 /// The words `local` consumed, rebuilt with the **expanded** values, because
 /// bash's `$_` is the last argument after expansion (`x=hello` for
 /// `local "x=$V"`). A word whose value did not expand rebuilds to the raw word,
-/// and a bare name is reported as-is, so the existing pins stay put.
+/// and a bare name is reported as-is, so the existing pins stay put. Rejected
+/// operands count as consumed too — bash measures `$_` as the rejected word.
 fn consumed_words(words: &[(ShortCStr, Option<ImportedStr>)]) -> Vec<ShortCStr> {
-    let eq: ShortCStr = c"=".into();
     words
         .iter()
-        .map(|(name, value)| match value {
-            Some(value) => ShortCStr::concat(&[name, &eq, &value.value]),
-            None => name.clone(),
-        })
+        .map(|(name, value)| named(name, value.as_ref()))
         .collect()
+}
+
+/// The whole word the diagnostic names: the name and the **expanded** value it
+/// would have stored (`local x-y=$v` with `v=q` names `x-y=q` — export's
+/// convention). A bare operand is the name alone. The export surface keeps its
+/// own copy — each surface keeps its own wording (task #692).
+fn named(name: &ShortCStr, value: Option<&ImportedStr>) -> ShortCStr {
+    let eq: ShortCStr = c"=".into();
+    match value {
+        Some(v) => ShortCStr::concat(&[name, &eq, &v.value]),
+        None => name.clone(),
+    }
 }
 
 /// Store one shadowed word: `Some` assigns and exports it (so children forked

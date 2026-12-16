@@ -173,6 +173,75 @@ fn an_option_word_is_rejected_as_a_name() {
     assert_eq!(code, 1);
 }
 
+/// Task #699, measured on bash 5.3.20 (2026-12-16): bash validates every
+/// `local` operand against the identifier rule — a rejected name prints bash's
+/// line (`$0` as given, no `line N:` field), is skipped, the call's status
+/// becomes 1 and the script keeps running. bash does **not** stop at the first
+/// rejection: every valid operand is still applied, in order, in both orders,
+/// and one line is printed per rejected operand. The assignment form is named
+/// whole, with its **expanded** value (`x-y=$v` → `x-y=q`) — export's
+/// convention. The empty / `%` / leading-`-` names keep the house report above.
+#[test]
+fn a_rejected_local_name_prints_bashs_line_and_moves_the_status() {
+    let (out, err, code) = run("f(){ local x-y; echo rc=$? after-in-f; }; f");
+    assert_eq!(err, "sh: local: `x-y': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1 after-in-f\n", 0), "bash: same");
+
+    let (out, err, code) = run("f(){ local \"v w\"; echo rc=$?; }; f");
+    assert_eq!(err, "sh: local: `v w': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "bash: same");
+
+    let (out, err, code) = run("f(){ local 1abc; echo rc=$?; }; f");
+    assert_eq!(err, "sh: local: `1abc': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "bash: same");
+
+    // The assignment form is judged on its name part and named whole.
+    let (out, err, code) = run("f(){ local v-=1; echo rc=$?; }; f");
+    assert_eq!(err, "sh: local: `v-=1': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "bash: same");
+
+    // Both orders: the valid operand is declared, the caller's value survives.
+    for script in [
+        "v=pre; f(){ local v x-y; echo \"in:${v:-unset}\"; }; f; echo \"out:$v\"",
+        "v=pre; f(){ local x-y v; echo \"in:${v:-unset}\"; }; f; echo \"out:$v\"",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            err, "sh: local: `x-y': not a valid identifier\n",
+            "{script}"
+        );
+        assert_eq!(out, "in:unset\nout:pre\n", "{script}");
+        assert_eq!(code, 0, "bash: same: {script}");
+    }
+
+    let (out, err, code) = run("f(){ local a=1 x-y b=2; echo \"a=$a b=$b rc=$?\"; }; f");
+    assert_eq!(err, "sh: local: `x-y': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("a=1 b=2 rc=1\n", 0), "bash: same");
+
+    // One line per rejected operand.
+    let (out, err, code) = run("f(){ local x-y 1abc; echo rc=$?; }; f");
+    assert_eq!(
+        err,
+        "sh: local: `x-y': not a valid identifier\n\
+         sh: local: `1abc': not a valid identifier\n"
+    );
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "bash: same");
+
+    // The assignment form is named with its expanded value.
+    let (out, err, code) = run("v=q; f(){ local x-y=$v; echo rc=$?; }; f");
+    assert_eq!(err, "sh: local: `x-y=q': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0), "bash: same");
+}
+
+/// Task #699: the consumed words include the rejected operands — bash's `$_`
+/// is the rejected word after a call that rejected one (measured).
+#[test]
+fn the_consumed_words_include_the_rejected_operand() {
+    let (out, err, code) = run("f(){ local v=1 x-y; echo \"$_\"; }; f");
+    assert_eq!(err, "sh: local: `x-y': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("x-y\n", 0), "bash: same");
+}
+
 #[test]
 fn restore_is_visible_in_the_set_listing() {
     let (out, err, code) = run("v=pre; f(){ local v=1; }; f; set");
