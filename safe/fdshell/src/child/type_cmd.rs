@@ -10,15 +10,16 @@
 //!
 //! The option words in front are read by the shared grammar ([`optparse`], task
 //! #694) on the **expanded** words — this surface's spelling layer, so
-//! `n=-t; type $n echo` answers the option here. The letters are bash's `afptP`:
-//! `-t` answers with bash's one word per class and says nothing for a miss, `-a`
-//! answers every arm of the set instead of the first match, and `-f`, `-p`, `-P`
-//! are recognized, their meanings pinned as divergences for task #704. The status
-//! rule is one rule for every shape: 0 when every name was found, 1 when any was
-//! not; a rejected letter is bash's pair of lines at status 2 and the script
-//! continues.
+//! `n=-t; type $n echo` answers the option here. The letters are bash's `afptP`
+//! and their meanings are [`mode`]'s (task #704): `-t` answers with bash's one
+//! word per class and says nothing for a miss, `-a` answers every arm of the set
+//! instead of the first match, `-f` skips the function arm, `-p` answers the
+//! path arm only, and `-P` forces the `PATH` lookup. The status rule is one rule
+//! for every shape: 0 when every name was found, 1 when any was not; a rejected
+//! letter is bash's pair of lines at status 2 and the script continues.
 
 pub(crate) mod lookup;
+mod mode;
 mod render;
 
 use crate::optparse::{self, Outcome, Spec};
@@ -31,7 +32,7 @@ use alloc::vec::Vec;
 use core::slice;
 
 use super::Ctx;
-use lookup::Arm;
+use mode::Mode;
 
 /// What this surface accepts: bash's optstring `afptP`, the name its message
 /// carries, and the usage line bash renders from that optstring — so the table and
@@ -41,16 +42,6 @@ static SPEC: Spec = Spec {
     name: b"type",
     usage: b"type [-afptP] name [name ...]",
 };
-
-/// `type`'s full arm set, in resolution order.
-const TYPE_ARMS: &[Arm] = &[
-    Arm::Alias,
-    Arm::Function,
-    Arm::Keyword,
-    Arm::Dispatch,
-    Arm::FdVariable,
-    Arm::Path,
-];
 
 pub(super) fn handle_type(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
     match optparse::scan(&expanded(ctx.refs), &SPEC) {
@@ -72,47 +63,41 @@ fn expanded<'a>(refs: &'a [&'a CStr]) -> Vec<&'a [u8]> {
     refs.iter().map(|word| word.to_bytes()).collect()
 }
 
-/// The letters mean the renderers: `-t` is bash's word per class, `-a` answers
-/// every arm of the set, and no letters is the plain first match. No name at all
+/// The letters are [`mode`]'s flag transitions, and the status is one rule for
+/// every shape: 0 when every name was found, 1 when any was not. No name at all
 /// and no letters is the house usage error (bash answers silence at rc 0).
 fn answer_names(
     names: &[&CStr],
     letters: &[u8],
     state: &ShellState,
 ) -> Result<i32, Report<BuiltinError>> {
-    let word = letters.contains(&b't');
-    let every = letters.contains(&b'a');
+    let mode = mode::mode_of(letters);
     if names.is_empty() && letters.is_empty() {
         bail!(BuiltinError::MissingArgument("name"));
     }
     let mut found = true;
     for name in names {
-        found = answer_one(name, word, every, state)? && found;
+        found = answer_one(name, &mode, state)? && found;
     }
     Ok((!found) as i32)
 }
 
-/// One name, over the arms of this surface's set — the same chain, once per arm,
-/// which is what `-a` measures. A miss is silent for the word renderer and
-/// reported in the house family otherwise (bash measures both).
-fn answer_one(
-    name: &CStr,
-    word: bool,
-    every: bool,
-    state: &ShellState,
-) -> Result<bool, Report<BuiltinError>> {
+/// One name over the arm set the letters select — the same chain, once per arm,
+/// which is what `-a` measures. A miss is silent for the word and path-only
+/// shapes and reported in the house family otherwise (bash measures both).
+fn answer_one(name: &CStr, mode: &Mode, state: &ShellState) -> Result<bool, Report<BuiltinError>> {
     let mut found = false;
-    for arm in TYPE_ARMS {
+    for arm in mode.arm_set() {
         let Some(answer) = lookup::what_runs(name, state, slice::from_ref(arm))? else {
             continue;
         };
         found = true;
-        render::line(name, &answer, word)?;
-        if !every {
+        render::line(name, &answer, mode)?;
+        if !mode.every {
             break;
         }
     }
-    if !found && !word {
+    if !found && !mode.silent() {
         render::not_found(name)?;
     }
     Ok(found)

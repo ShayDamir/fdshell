@@ -6,7 +6,12 @@ use std::str;
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
 fn run(script: &str) -> (String, String, i32) {
+    run_with_path(&std::env::var("PATH").unwrap_or_default(), script)
+}
+
+fn run_with_path(path: &str, script: &str) -> (String, String, i32) {
     let output = Command::new(BIN)
+        .env("PATH", path)
         .args(["-c", script])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -17,6 +22,26 @@ fn run(script: &str) -> (String, String, i32) {
         str::from_utf8(&output.stderr).unwrap().to_string(),
         output.status.code().unwrap_or(-1),
     )
+}
+
+/// The ambient `PATH` with `dir` in front, so a file row names a program only that
+/// directory holds.
+fn path_with(dir: &str) -> String {
+    format!("{dir}:{}", std::env::var("PATH").unwrap_or_default())
+}
+
+/// Write an executable `#!/bin/sh` script named `name` in a fresh temp dir, so a
+/// file row names something no builtin table holds.
+fn make_external(tag: &str, name: &str, body: &str) -> (std::path::PathBuf, testutil::Scratch) {
+    let guard = testutil::scratch(&format!("type-cmd-{tag}"));
+    let exe = guard.join(name);
+    std::fs::write(&exe, body).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    (exe, guard)
 }
 
 #[test]
@@ -193,31 +218,105 @@ fn an_invalid_option_is_bashs_pair_and_the_script_continues() {
     );
 }
 
+// ---- the letters beyond `-t` and `-a`: their meanings (task #704) ----
+//
+// The bash column is bash 5.3.20 on this host, measured 2026-12-15. `-f` skips
+// the function arm alone (bash's `CDESC_NOFUNCS`), `-p` answers the path arm only
+// and stays silent for a miss, `-P` forces the `$PATH` + hash lookup, and `t`/`p`/`P`
+// overwrite one another so the **last** exclusive letter of a cluster decides.
+// The file rows use an external name: fdshell answers `ls` as a builtin, so a
+// builtin name cannot tell `-f`'s arm set from the chain's order.
+
 #[test]
-fn the_letters_beyond_t_and_a_are_recognized() {
-    // `-f` is parity here by measurement. `-p` and `-P` are recognized and answered
-    // by the same chain, and their bash meanings (the PATH-only report, the
-    // no-alias/no-function rule) are task #704's — the divergence each row notes.
+fn the_f_letter_skips_the_function_arm_alone() {
+    // bash: the function's miss is its report at rc 1 — parity, with the house
+    // no-`line N:`-field rule on the report.
+    let (out, err, code) = run("f(){ :; }; type -f f");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        ("", "type: f: not found\n", 1)
+    );
+    // bash: the keyword and the builtin still answer — parity, `-f` drops the
+    // function arm and nothing else.
+    let (out, err, code) = run("type -f if");
+    assert_eq!(
+        (out.as_str(), code),
+        ("if is a shell keyword\n", 0),
+        "stderr={err}"
+    );
     let (out, err, code) = run("type -f echo");
     assert_eq!(
         (out.as_str(), code),
         ("echo is a shell builtin\n", 0),
         "stderr={err}"
     );
-    // bash: silence at rc 0 (its `-p` reports only the command-lookup result).
-    let (out, err, code) = run("type -p echo");
-    assert_eq!(
-        (out.as_str(), code),
-        ("echo is a shell builtin\n", 0),
-        "stderr={err}"
+    // bash: the alias answers too when `expand_aliases` is on — parity.
+    let (out, err, code) = run("shopt -s expand_aliases; alias al=ls; type -f al");
+    assert!(
+        out.contains("al is aliased to"),
+        "stdout={out:?} stderr={err}"
     );
-    // bash: the resolved path (its `-P` forces the path lookup).
-    let (out, err, code) = run("type -P echo");
+    assert_eq!(code, 0, "stderr={err}");
+}
+
+#[test]
+fn the_p_and_p_letters_answer_the_path_only() {
+    let (exe, _scratch) = make_external("pP", "type_ext_704", "#!/bin/sh\nexit 0\n");
+    let dir = exe.parent().unwrap().to_str().unwrap();
+    let path = format!("{}\n", exe.display());
+    // bash: the resolved path answers for both letters — parity.
+    let (out, err, code) = run_with_path(&path_with(dir), "type -p type_ext_704");
+    assert_eq!((out.as_str(), code), (path.as_str(), 0), "stderr={err}");
+    let (out, err, code) = run_with_path(&path_with(dir), "type -P type_ext_704");
+    assert_eq!((out.as_str(), code), (path.as_str(), 0), "stderr={err}");
+    // bash: silence for a function under `-p` (the table arms answer nothing) and
+    // for the same function under `-P` at rc 1 (the table arms are not answered).
+    let (out, err, code) = run("f(){ :; }; type -p f");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
+    let (out, err, code) = run("f(){ :; }; type -P f");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+    let (out, err, code) = run("type -p nosuch704");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+    let (out, err, code) = run("type -P nosuch704");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+    // bash: the same miss is reported for the plain shape and silent for both
+    // path shapes — the three shapes answer differently by design.
+    let (out, err, code) = run("type -f nosuch704");
     assert_eq!(
-        (out.as_str(), code),
-        ("echo is a shell builtin\n", 0),
-        "stderr={err}"
+        (out.as_str(), err.as_str(), code),
+        ("", "type: nosuch704: not found\n", 1)
     );
+    // bash: `-a` lists every `PATH` match; fdshell's `PATH` arm answers once, the
+    // standing divergence of the chain (the entry names it).
+    let (out, err, code) = run_with_path(&path_with(dir), "type -aP type_ext_704");
+    assert_eq!((out.lines().count(), code), (1, 0), "stderr={err}");
+}
+
+#[test]
+fn the_exclusive_letters_are_overwritten_by_the_last_one() {
+    let (exe, _scratch) = make_external("cluster", "type_ext_704", "#!/bin/sh\nexit 0\n");
+    let dir = exe.parent().unwrap().to_str().unwrap();
+    let resolved = format!("{}/type_ext_704\n", dir);
+    // bash: `P` last answers the path and `t` last answers the word — the
+    // cluster's last exclusive letter decides, on both spellings.
+    let (out, err, code) = run_with_path(&path_with(dir), "type -Pt type_ext_704");
+    assert_eq!((out.as_str(), code), ("file\n", 0), "stderr={err}");
+    let (out, err, code) = run_with_path(&path_with(dir), "type -tP type_ext_704");
+    assert_eq!((out.as_str(), code), (resolved.as_str(), 0), "stderr={err}");
+    // `f` is additive over the pair: `-fP` and `-Pf` both force the path lookup.
+    let (out, err, code) = run_with_path(&path_with(dir), "type -fP type_ext_704");
+    assert_eq!((out.as_str(), code), (resolved.as_str(), 0), "stderr={err}");
+    let (out, err, code) = run_with_path(&path_with(dir), "type -Pf type_ext_704");
+    assert_eq!((out.as_str(), code), (resolved.as_str(), 0), "stderr={err}");
+    // A lone letter with no name answers nothing at rc 0 (bash measures all three).
+    for letter in ["-f", "-p", "-P"] {
+        let (out, err, code) = run(&format!("type {letter}"));
+        assert_eq!((out.as_str(), code), ("", 0), "{letter}: stderr={err}");
+    }
+}
+
+#[test]
+fn a_lone_dash_is_data_and_the_options_need_a_name() {
     // A lone `-` is data, and a name with no answer is the house report at rc 1 —
     // parity with bash (the house line has no `line N:` field).
     let (out, err, code) = run("type -");

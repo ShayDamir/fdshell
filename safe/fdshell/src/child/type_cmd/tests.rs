@@ -143,6 +143,75 @@ fn an_unknown_letter_is_bashs_status_two() {
     assert_eq!(run(&["-p", "echo"], &state), 0);
 }
 
+/// The letters' meanings as this surface's statuses (task #704, bash 5.3.20
+/// measured 2026-12-15): `-f` skips the function arm alone — its miss is the
+/// house report at rc 1 while the keyword and the builtin still answer — and `-P`
+/// skips every table arm, so a function is a miss while a name the `PATH` search
+/// holds still answers. The status rule is one rule for every shape.
+#[test]
+fn the_f_and_p_letters_select_arms_and_keep_the_status_rule() {
+    let cell = ForkCell::new(ShellState::new());
+    {
+        cell.borrow_mut()
+            .unwrap()
+            .functions
+            .insert(ShortCStr::from(c"myfunc"), stored(c"true"));
+    }
+    let state = cell.borrow().unwrap();
+    assert_eq!(run(&["-f", "myfunc"], &state), 1);
+    assert_eq!(run(&["-f", "if"], &state), 0);
+    assert_eq!(run(&["-f", "echo"], &state), 0);
+    assert_eq!(run(&["-P", "myfunc"], &state), 1);
+    assert_eq!(run(&["-P", "echo"], &state), 0);
+    assert_eq!(run(&["-P", "sh"], &state), 0);
+    assert_eq!(run(&["-t", "myfunc"], &state), 0);
+    assert_eq!(run(&["-p", "myfunc"], &state), 0);
+    assert_eq!(run(&["-t", "nosuch704"], &state), 1);
+    assert_eq!(run(&["-p", "nosuch704"], &state), 1);
+}
+
+/// The miss shape (task #704): `-t` and `-p` answer silence and the plain shape
+/// answers the house report — the bytes land in the file stderr is redirected to,
+/// which is what makes the two shapes' silence observable (bash measures both).
+#[test]
+fn a_miss_is_silent_for_the_word_and_path_shapes() {
+    let cell = ForkCell::new(ShellState::new());
+    for (letters, expected) in [
+        ("-t", b"".as_slice()),
+        ("-p", b"".as_slice()),
+        ("", b"type: nosuch704: not found\n".as_slice()),
+    ] {
+        let dir = scratch("type-cmd-miss");
+        let path = dir.0.join("err");
+        let line = format!("type {letters} nosuch704 2>{}", path.display());
+        let text = ScriptText::new(s(line.as_bytes()), Position::new(1, 1), Origin::Shell);
+        crate::run::run_one(&text, &cell, false).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), expected, "{letters}");
+    }
+}
+
+/// The path-only shape (task #704): `-p` prints the resolved path and nothing for
+/// the table arms — the bytes land in the file stdout is redirected to, so the
+/// shape is pinned as one line ending in the name's own path.
+#[test]
+fn the_path_only_shape_prints_the_path_and_nothing_else() {
+    let dir = scratch("type-cmd-pathonly");
+    let path = dir.0.join("out");
+    let cell = ForkCell::new(ShellState::new());
+    {
+        cell.borrow_mut()
+            .unwrap()
+            .functions
+            .insert(ShortCStr::from(c"myfunc"), stored(c"true"));
+    }
+    let line = format!("type -p myfunc echo sh >{}", path.display());
+    let text = ScriptText::new(s(line.as_bytes()), Position::new(1, 1), Origin::Shell);
+    crate::run::run_one(&text, &cell, false).unwrap();
+    let bytes = std::fs::read(path).unwrap();
+    let lines = bytes.iter().filter(|&&b| b == b'\n').count();
+    assert_eq!((lines, bytes.ends_with(b"/sh\n")), (1, true), "{:?}", bytes);
+}
+
 /// The word renderer, one word per class, in the arm set's order — the classes
 /// bash measures (`function`, `keyword`, `builtin`, `file`) plus `alias`, the word
 /// bash documents for the class only fdshell answers. The bytes land in the file
