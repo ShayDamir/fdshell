@@ -13692,11 +13692,25 @@ bash's own startup seed and ships normally. fdshell's rule has no such
 asymmetry, so the `unset`-then-`cd` child row is a pinned divergence and every
 other row of the table is byte-identical.
 
+`OLDPWD` is the same mechanism at a third name (task #666): its value is the
+previous cwd's **printed** path, captured by `cd` **before** the move and written
+to both rows on every successful move (XCU `cd` requires the set once `PWD` is
+set). It has **no startup seed** — bash measures the name unset at a clean
+startup, and blanks an inherited row there (2026-12-16) — a failed move writes
+nothing, the `unset`-then-`cd` child row is the same asymmetry, and `cd -` keeps
+reading the `%OLDCWD` fd variable, never the name.
+
 Pins: `safe/fdshell/src/envvars/tests.rs`
 (`the_seed_writes_both_names_to_both_stores`,
+`refresh_oldpwd_writes_both_rows`, `a_missing_old_path_writes_nothing`,
+`the_seed_leaves_oldpwd_unset`,
 `unset_pwd_then_the_refresh_writes_both_rows_again`,
-`insert_cwd_seeds_both_names`) and `safe/fdshell/tests/envvars.rs`
+`unset_oldpwd_then_the_move_writes_both_rows_again`,
+`insert_cwd_seeds_both_names`), `safe/fdshell/src/cd/tests.rs`
+(`a_successful_move_writes_oldpwd_to_both_stores`) and
+`safe/fdshell/tests/envvars.rs`
 (`unset_pwd_leaves_nothing_and_a_cd_brings_it_back`,
+`oldpwd_is_the_previous_cwd_of_every_successful_move`,
 `export_pwd_of_a_name_with_no_row_ships_the_seeds_answer`,
 `a_provenance_only_move_writes_the_printed_path_too`,
 `an_inherited_logical_path_is_a_pinned_divergence`).

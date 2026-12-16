@@ -43,6 +43,11 @@ to names and expands them in words, arguments and redirection targets:
   `%v` at rc 0 (measured 2026-11-07), and the `%` arm sits in front of that
   rule too, so fdshell still answers its fd lookup (task #461).
 - `%CWD` and `%?` are special names of the same namespace.
+- `cd -` resolves against `%OLDCWD`, the descriptor the previous move left, not
+  against `$OLDPWD`. POSIX leaves the `-` behavior unspecified once an application
+  edits `OLDPWD`, so the fd variable is fdshell's rule and the name is only a
+  maintained, exported variable (README); the XCU requirement — `OLDPWD` set to the
+  old working directory on every `cd` — is satisfied by the name itself.
 
 A portable script is affected only while an fd variable is bound, but then a
 plain word such as `printf %s` is rewritten to a descriptor number if `%s`

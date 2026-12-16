@@ -1681,22 +1681,30 @@ it). Pinned in `tests/getopts.rs` (`the_startup_optind_is_visible_in_shell`,
 `a_function_shares_optind_with_the_calling_shell`, and
 `local_optind_is_restored_when_the_call_returns` for the `local` half).
 
-Two names are **maintained by the shell itself**, because a decorator's init script
-exports them: `PWD` and `SHLVL`. Both live in the stores that already own visible
-names — one row in the variable store, one in the export table — so an ordinary
+Three names are **maintained by the shell itself**, because a decorator's init script
+exports them: `PWD`, `OLDPWD` and `SHLVL`. All three live in the stores that already own
+visible names — one row in the variable store, one in the export table — so an ordinary
 assignment reaches them and `envfilter` decides per name what a child gets, exactly as
 the `COLUMNS`/`LINES` pair does. The seed runs **once at startup**, before the mode
-split, and `cd` refreshes the name after every move. `PWD`'s value is the printed
+split, and `cd` refreshes the names after every move. `PWD`'s value is the printed
 path — `getcwd`, the same source `pwd` uses — never the cwd's recorded provenance,
 which stays the prompt's `\w` source (task #619); the two agree on every path `cd` can
-reach, because `cd` never follows a symlink. `SHLVL`'s rule is the startup rule: the
+reach, because `cd` never follows a symlink. `OLDPWD`'s value is the **previous** cwd's
+printed path, captured before the move: every **successful** `cd` sets it in both rows
+(XCU `cd` requires the set once `PWD` is set), a failed one leaves it alone, and it has
+**no startup seed** — bash measures the name unset at a clean startup (2026-12-16), so
+only a move gives it a value. `SHLVL`'s rule is the startup rule: the
 shell parses the row it inherited as a strict base-10 decimal — bash's `010` is 11,
 measured — and takes `parsed + 1`, and nothing else ever moves it, so a `$( … )` child
 answers the same number and a nested shell process adds one. `unset NAME` takes both
 rows at once, so the name reads empty and the child row is gone; after a `cd`, `PWD`
 comes back into both stores here, where bash revalues the name without re-exporting it
-(measured, pinned divergence). Pinned in `tests/envvars.rs`
+(measured, pinned divergence — `OLDPWD` measures the same asymmetry). An inherited
+`OLDPWD` row is the other divergence: bash blanks the name at startup, fdshell keeps the
+row. Pinned in `tests/envvars.rs`
 (`the_startup_seed_answers_getcwd_and_one`, `a_cd_rewrites_the_printed_path_and_the_child_row`,
+`oldpwd_is_the_previous_cwd_of_every_successful_move`,
+`a_provenance_only_move_writes_the_printed_path_too`,
 `unset_pwd_leaves_nothing_and_a_cd_brings_it_back`,
 `export_pwd_of_a_name_with_no_row_ships_the_seeds_answer`,
 `a_nested_shell_adds_one_and_a_command_substitution_does_not`) and
@@ -2338,7 +2346,11 @@ expansion produces **no field at all** — `cd "$@"` with no positionals,
 `cd $unset`, `cd $(true)`, `shopt -s nullglob; cd zzz*` — is the bare `cd`:
 `$HOME`. The `-` form is read on the expanded field, so `D=-; cd "$D"` returns
 to the previous directory even where a directory named `-` exists; that
-directory is reached by any other path, `cd ./-`.
+directory is reached by any other path, `cd ./-`. The `-` form resolves
+against the shell's `%OLDCWD` **fd variable**, not against `$OLDPWD`: the name
+is a maintained, exported variable whose value every successful `cd` writes
+(above), and editing it does not redirect `-` — bash reads the variable there,
+POSIX leaves that unspecified once an application edits it.
 
 A `-` operand also prints: after a **successful** move, `cd -` writes the new
 directory to standard output, as POSIX XCU 4.57 requires (bash does the same).
