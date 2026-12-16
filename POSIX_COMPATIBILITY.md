@@ -967,14 +967,14 @@ Pinned in `safe/fdshell/tests/getopts.rs`: `silent_mode_answers_without_a_diagno
 and `intercept/getopts/diagnostic/tests.rs::the_usage_line_has_no_shell_prefix`
 and `::the_identifier_message_keeps_bashs_shape_without_the_line_field`.
 
-## `command` and `type` follow bash's option-word grammar (task #694)
+## `command` and `type` follow bash's option-word grammar (tasks #694, #704)
 
 POSIX XCU 2.9 gives `command` the options `-p`, `-v` and `-V` and treats a
 presentation error as a utility error — a diagnostic, a status above zero, the
 utility stopping there; XCU 2.95 gives `type` no options at all (the board tracks
 bash-extension surfaces per mechanism, cf. "`unset` validates no operand; its option
 surface is bash's" for `unset`). fdshell follows the
-measurement (bash 5.3.20 on this host, 2026-12-07) in three places:
+measurement (bash 5.3.20 on this host, 2026-12-07 and 2026-12-15) in four places:
 
 - **The grammar.** Options are the words in front, a cluster is read letter by
   letter (`-pv`, `-at`), `--` ends the options and is consumed, and a lone `-` is
@@ -987,9 +987,19 @@ measurement (bash 5.3.20 on this host, 2026-12-07) in three places:
   report carries `$0` as given and no `line N:` field. That is the treatment
   `getopts follows bash's argument-presentation rules` gives its own presentation
   rows, for the same reason.
-- **`-p` searches this shell's `PATH`.** POSIX wants the default path (`_CS_PATH`),
-  and the divergence is task **#704**'s: on this host both paths find `echo`, so the
-  row is parity by measurement and the mechanism is what differs.
+- **`-p` searches the default path.** XCU 2.9's `-p` is the `_CS_PATH` list, not
+  `$PATH`, and fdshell now measures the same: `confstr(_CS_PATH)` is the search
+  list (with `/bin:/usr/bin`, the POSIX minimum, standing in for a platform that
+  reports none), builtins still answer first, and a miss is `NAME: command not
+  found` at rc 127. bash inserts what its search finds into the hash table and
+  bypasses the table on the next `-p`; fdshell's search consults no entry and fills
+  none, so `hash -p /bin/sh x; command -p x` misses in both and the divergence is
+  that fdshell's table stays untouched (README's `command` paragraph).
+- **`type`'s letters are bash extensions.** XCU 2.95 gives `type` no options, so
+  `afptP` and their meanings are measured against bash: `-f` drops the function arm
+  alone, `-p` answers the path arm only, `-P` forces the `PATH` + hash lookup, and
+  `t`/`p`/`P` overwrite one another so a cluster's last exclusive letter decides
+  (README's `type` paragraph).
 
 The two-layer spelling rule applies to both surfaces: `command`'s option is judged
 at the parse layer on the word as written, `type`'s at the runtime layer on the

@@ -772,9 +772,16 @@ found where bash answers the alias in its interactive shell — the alias arm is
 the function answer is the single line, without bash's definition body. The rest
 of `command`'s option mechanism is the shared option-word grammar
 (`src/optparse.rs`): letters **cluster** (`-pv`, `-vp`, `-pVv`) and are read one
-by one, `--` ends the options and is consumed, and a lone `-` is a name. `-p` is
-recognized and leaves the search the shell's own `PATH` (bash searches its
-`_CS_PATH` default — task #704's). A letter outside `pVv` is bash's pair of lines
+by one, `--` ends the options and is consumed, and a lone `-` is a name. `-p` runs
+the operand through the **system default path** — `confstr(_CS_PATH)`, POSIX's
+`CS_PATH`, with `/bin:/usr/bin` standing in for a platform that reports none: the
+builtins table still answers first, a name no entry holds is
+`NAME: command not found` at rc 127, and a word carrying `/` is the program itself.
+Two divergences the mode keeps: bash bypasses its hash table under `_CS_PATH` and
+so does fdshell's search, but bash *inserts* what it finds and fdshell leaves the
+table alone (`hash -p /bin/sh x; command -p x` is a miss in both), and a failed
+exec answers rc 1 where bash answers 126. Strict bans the default path's absolute
+entries like every other program search (rc 1). A letter outside `pVv` is bash's pair of lines
 — `command: -x: invalid option`, then `command: usage: command [-pVv] command
 [arg ...]` — at rc 2; the message names the letter, not the cluster, and the
 script runs on. The option-less shape reached by `builtin command NAME` runs the
@@ -782,23 +789,28 @@ name through the builtin tables as the prefix has always done.
 
 `type` reads its option words through that same grammar, on the words as they
 arrive **after** expansion — the runtime layer of the house two-layer name rule —
-and accepts bash's `afptP`. `-t` answers bash's **one word per class** (`alias`,
-`function`, `keyword`, `builtin`, `file`) and says nothing for a name no arm
-answers; `-a` answers **every** arm that answers, so `type -a echo` is two lines.
-One status rule covers both answers: 0 when every name was found, 1 when any name
-was not — `type -t echo nosuch` and `type -a echo nosuch` are both rc 1 in bash.
-Clusters (`-at`, `-ta`), separate option words, `--` and the lone `-` behave as
-they do for `command`, and the options stop at the first operand. `-f`, `-p` and
-`-P` are recognized and answered by the ordinary chain, and that is where the
-divergences are: bash's `-p` reports only the command-lookup result (`type -p if`
-is silence at rc 0) and its `-P` forces the path lookup (`type -P echo` is its
-path), `-a` on a name the `PATH` arm answers lists **every** match bash finds
-(`type -a sh` prints two lines where fdshell prints the chain's one), the alias
-arm is answered where bash's non-interactive `type` is silent, and the function
-answer stays the single line. A letter outside `afptP` is bash's pair of lines at
-rc 2 with the script running on; the house usage error stays where there are no
-options and no name at all, and `type --` — options, no name — keeps it at rc 1
-where bash answers silence at rc 0.
+and accepts bash's `afptP` with each letter's own meaning: `-t` answers bash's
+**one word per class** (`alias`, `function`, `keyword`, `builtin`, `file`) and says
+nothing for a name no arm answers; `-a` answers **every** arm that answers, so
+`type -a echo` is two lines; `-f` skips the **function arm alone** (bash's
+`CDESC_NOFUNCS` — keyword, builtin and alias still answer, and `type -f f` is
+`type: f: not found` at rc 1); `-p` answers the **path arm only**, the table arms
+saying nothing and a miss silent at rc 1; and `-P` **forces** the `PATH` + hash
+lookup, every table arm skipped, so `type -P echo` is its path and `type -P f` is
+silence at rc 1. `t`, `p` and `P` overwrite one another, so the **last** exclusive
+letter of a cluster decides: `type -tP sh` is the path, `type -Pt sh` the word
+`file`, and `type -Pt echo` answers `file` for the `PATH` match, because `t` keeps
+`P`'s forced lookup. One status rule covers every shape: 0 when every name was
+found, 1 when any name was not — `type -t echo nosuch` and `type -a echo nosuch`
+are both rc 1 in bash. Clusters (`-at`, `-ta`), separate option words, `--` and the
+lone `-` behave as they do for `command`, and the options stop at the first
+operand. The standing divergences: `-a` on a name the `PATH` arm answers lists
+**every** match bash finds (`type -a sh` prints two lines where fdshell prints the
+chain's one), the alias arm is answered where bash's non-interactive `type` is
+silent, and the function answer stays the single line. A letter outside `afptP` is
+bash's pair of lines at rc 2 with the script running on; the house usage error
+stays where there are no options and no name at all, and `type --` — options, no
+name — keeps it at rc 1 where bash answers silence at rc 0.
 
 Numeric arguments follow bash's parsers, and each builtin names the one it
 uses (Rust's `FromStr` is a fourth grammar that belongs to no builtin):

@@ -15543,3 +15543,45 @@ bounded settle, `occurrences`/`contains` pins, the row named after itself. Pins:
 `safe/fdshell/tests/job_control.rs::a_background_launch_says_its_number_and_pid_on_stderr`,
 `::the_launch_number_counts_launches`, `::set_plus_m_keeps_the_launch_line`,
 `::a_named_jobs_launch_is_said_too` and `::a_subshells_async_list_says_nothing`.
+
+## The letters' meanings are the surfaces'; the exclusive pair is a flag machine and the arm set is data (task #704)
+
+The grammar decides which leading words are options and never what a letter
+means (`safe/fdshell/src/optparse.rs`) —
+
+LESSONS: "The option-word grammar is said once; the spec is data and each surface keeps its meanings, status and wording"
+
+— so the meanings live with the surfaces that own them, and a second parser for a
+second surface is what drifts. Two measurements fix the shape of those meanings.
+
+**The exclusive letters are a flag machine and the last letter wins.** `type`'s
+`t`, `p` and `P` overwrite one another while `a` and `f` add
+(`safe/fdshell/src/child/type_cmd/mode.rs`), which is why `type -tP ls` answers
+the path and `type -Pt ls` the word `file`, and why `type -Pt echo` answers
+`file` for the *`PATH`* match: `t` clears `PATH_ONLY`, not `FORCE_PATH`. Reading
+the letters as independent booleans (`letters.contains(&b't')`) answers both
+clusters alike, and only the cluster rows tell them apart. `-f` is **not** "the
+table arms": it drops the function arm alone (bash's `CDESC_NOFUNCS`), so the
+keyword, builtin and alias still answer and `type -f f` is `type: f: not found` at
+rc 1 — the general status rule, not an `-f` path. `-p` answers the path arm only
+and a miss is silence, and `-P` forces the lookup.
+
+**The arm set is data over the one chain.** `-P` selects `[Arm::Path]` alone and
+`-f` drops the function arm, both selections over the same `lookup.rs` chain, so
+no second scanner answers the second meaning —
+
+LESSONS: "The shared lookup chain takes its arm set as data; each surface keeps its own wording, status rule and divergences"
+
+The render shape belongs to the wording layer (`safe/fdshell/src/child/type_cmd/render.rs`):
+the word, the path alone, the line — and the miss is silent for the first two.
+
+**`command -p` searches `confstr(_CS_PATH)`, not `$PATH`.** bash's `CMD_STDPATH`
+is that `confstr` string (`unsafe/sys/src/env.rs::cs_path`), with `/bin:/usr/bin`
+the POSIX minimum standing in for a platform that reports none, and the search is
+the same strict machinery with the list as data
+(`safe/fdshell/src/exec/search/stdpath.rs` reusing
+`safe/fdshell/src/exec/search/path.rs`'s loop). The builtins table answers first
+and the miss is bash's runtime line at 127
+(`safe/fdshell/src/child/command_cmd/stdpath.rs`); bash bypasses its hash table
+under this mode and fdshell consults none, but bash *inserts* what it finds where
+fdshell leaves the table alone — the standing divergence.
