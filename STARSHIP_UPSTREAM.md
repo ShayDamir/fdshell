@@ -28,7 +28,7 @@ statement names the answer it assumes.
 | 2 | `src/init/starship.fdshell`, the embedded init script | `src/init/mod.rs` — the `init_stub` match (117, `_` arm 193), the `init_main` match (222), the `include_str!` block (262-280) | `safe/fdshell/init/starship.fdshell` (#635), plus the two deltas its header names |
 | 3 | the width-wrapping rule for fdshell in `wrap_colorseq_for_shell` | `src/utils/mod.rs:705` (delimiters 707-711, `_ => return ansi`), tests at `src/utils/mod.rs:1103-1132` | fdshell's own width math (§2.3): every CSI zero, per-codepoint tables, recorded `\[…\]` regions — `safe/fdshell/src/repl/prompt/width.rs` |
 | 4 | an fd-aware `--dirfd=N` option | `src/context/mod.rs:905` (`Properties`, the prompt's clap struct), `src/context/mod.rs:104`/`109-116` (`Context::new`'s chain), `src/context/mod.rs:169` (`dunce::canonicalize`) | epic **#200**'s hand-off contract as delivered in README:101-155; the argv form works today, the reference decorator already consumes it |
-| 5 | the continuation / right-prompt **shell lists**, and `--keymap` | `docs/advanced-config/README.md:296` (right), `:332-337` (continuation); `src/context/mod.rs:925-927` (`--keymap`, default `viins`) | continuation: yes (fdshell `PS2`, #197); right prompt: after the redraw (#642); `--keymap`: conditional, task **#673** |
+| 5 | the continuation / right-prompt **shell lists**, and `--keymap` | `docs/advanced-config/README.md:296` (right), `:332-337` (continuation); `src/context/mod.rs:925-927` (`--keymap`, default `viins`) | continuation: yes (fdshell `PS2`, #197); right prompt: after the redraw (#642); `--keymap`: fdshell supplies `$KEYMAP` (#673), upstream still parses it with no consumer on `main` |
 
 ## 2. The change list
 
@@ -244,18 +244,21 @@ fdshell's supplier status for each:
   init script installs no `RPROMPT` today, which is why the pty suite has no
   right-prompt row. `docs/advanced-config/README.md:296` gains `fdshell` only if
   that answer is yes.
-- **`--keymap` — conditional, twice over.** Starship parses it
+- **`--keymap` — delivered fdshell-side, still unconsumed upstream.** Starship parses it
   (`src/context/mod.rs:925-927`, default `viins`, clap doc "The keymap of
   fish/zsh/cmd"), but on `main` re-read today there is no `keymap` module file in
   `src/modules/`, no reference to it in `src/print.rs`, `src/context/mod.rs`,
   `src/main.rs` or `src/modules/mod.rs`, and no Keymap section in
   `docs/config/README.md` — consistent with #634's measurement (log item 9) that
-  `starship module keymap` answers "Unknown module" on 1.25.1 (prompt-only).
-  fdshell-side there is no supplier: its line editor **binds nothing yet**
-  (README:2532) and the init script omits `--keymap` for exactly that reason
-  (`safe/fdshell/init/starship.fdshell:11-12`). The fdshell-side gap is tracked as
-  task **#673**; when it lands, that row, this line, and #638's README table change
-  together — they point at each other rather than paraphrasing.
+  `starship module keymap` answers "Unknown module" on 1.25.1 (prompt-only). The
+  **fdshell-side gap closed with task #673** (2026-12-16): the line layer keeps the
+  editing mode, writes it at the prompt boundary as `$KEYMAP` (`viins`, the insert
+  default), and `safe/fdshell/init/starship.fdshell` passes `--keymap=$KEYMAP`. The
+  mechanism, the measured consumer behaviour and the honest scope live in
+  [README's "Keymap: `$KEYMAP`"](README.md#keymap-keymap), which this line points at
+  rather than restating — and no key changes the mode yet, the mode keys being task
+  **#775**. Upstream's half is unchanged: the flag is parsed with no consumer, and
+  every value draws the insert symbol until `Shell::Fdshell` lands (§2.1).
 
 ## 3. The argument the document carries
 
@@ -376,7 +379,7 @@ first four rows reproduce it, the rest correct it.
 | `starship module --list \| wc -l` | **106** today, **104** on 2026-11-20 (#634 log item 9) — the count moves; §3 quotes both |
 | **fact F5, corrected** | the leading `\x1b[J` on the fdshell path **does not reproduce**: on both the `v1.25.1` tag (`print.rs:108-109`) and `main` (`print.rs:165`) that clear-screen is guarded to **fish only**, and today's pty probe (`script -qec`, `cat -v`) shows `^[[J` for `fish` and none for `fdshell`, `bash`, `zsh`, or unset `STARSHIP_SHELL`. Under `TERM=DUMB` (case-sensitive miss) the prompt is full ANSI **without** a leading clear. F5 stands for the **class** it names — a non-SGR CSI reaching a shell's width math, which is what the pty probe and the #7435 row above demonstrate — not as an observation about fdshell's prompt. |
 | `docs/advanced-config/README.md` lists | right prompt 7 shells (elvish, fish, zsh, xonsh, cmd, nushell, bash) at :296 + the ble.sh/Flyline note at :298; continuation 4 at :332-337 — both longer than the investigation's version (#201's description says "documented as bash/zsh/PowerShell"); §2.5 cites them as they are |
-| `--keymap` consumers | parsed at `src/context/mod.rs:925-927`; on `main` no `keymap` module file, no consumer in the files re-read, no Keymap section in `docs/config/README.md` — consistent with log item 9's "Unknown module"; the row is conditional (§2.5) |
+| `--keymap` consumers | parsed at `src/context/mod.rs:925-927`; on `main` no `keymap` module file, no consumer in the files re-read, no Keymap section in `docs/config/README.md` — consistent with log item 9's "Unknown module". Unchanged upstream; the **fdshell-side** gap closed with #673 on 2026-12-16 (§2.5) |
 | the `Shell::Unknown` assignment | `src/print.rs:142` is inside `prompt_with_claude_code`; the ordinary path reaches `Unknown` through `get_shell` (§2.1) |
 
 fdshell-side citations in this file were checked against `master` at this commit:

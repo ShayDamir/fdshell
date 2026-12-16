@@ -15453,3 +15453,39 @@ Pins: `safe/fdshell/tests/history.rs` (`history_lists_the_list_in_the_numbers_th
 `push_leaves_the_boundary_alone_so_the_append_set_is_the_sessions`,
 `append_advances_the_boundary_so_a_repeat_appends_nothing_twice`),
 `safe/fdshell/src/intercept/fc_cmd/tests.rs::an_out_of_range_specification_clamps`.
+
+## A decorator's input is a store row written at the prompt boundary, and the pin is the argument, not the render (task #673)
+
+A value a decorator consumes through a flag — `$CMD_DURATION`, `$KEYMAP` — is
+written **once, at the prompt boundary**, before `PS1` expands and before
+`PROMPT_COMMAND` runs. That ordering is the whole mechanism: it is what makes the
+value readable *by* the hook, and it is why the write site is the REPL's read loop
+and not the prompt pipeline, which stays a pure render. The write is the **store
+row only** (the `PIPESTATUS` precedent): the consumer is the prompt layer's
+expansion and an init script hands the value over as an argument, so `export -p`
+lists nothing and no child inherits a row; a user assignment wins until the next
+boundary and is then repopulated, and `unset` is repopulated the same way.
+
+The line editor is **not** that state's home. A prompt session builds a new editor
+per prompt, so anything that must outlive one prompt belongs to `ShellState` and
+the editor only transitions it. The keymap's default is reported honestly today
+because no key selects another mode; when the mode keys land (#775) the mode's
+home moves to `ShellState`, while the write site and the reported vocabulary stay
+where they are.
+
+The second half is a pinning rule. A value the decorator renders **identically for
+every input** has no render difference to assert: starship collapses
+`STARSHIP_SHELL=fdshell` to `Shell::Unknown` and its `character` module answers
+Insert for any keymap value (measured 1.28.0, 2026-12-16 — `STARSHIP_SHELL=zsh`
+with `--keymap=vicmd` does draw the normal symbol, so the vocabulary is real and
+only unreachable through fdshell). Pinning a render would therefore pin nothing:
+the delivery is pinned as the **argument** reaching the decorator, through the
+argv-echoing stub.
+
+Pins: `safe/fdshell/src/repl/line/keymap/tests.rs`
+(`the_reported_values_are_the_keymap_spellings`,
+`the_write_lands_in_the_store_not_the_export`,
+`a_user_assignment_is_repopulated_by_the_next_boundary`,
+`unset_then_a_boundary_restores_the_row`),
+`safe/fdshell/tests/starship_init.rs::the_prompt_holds_the_decorator_call`,
+`safe/fdshell/tests/starship_pty.rs::the_keymap_reaches_the_decorator_as_an_argument`.

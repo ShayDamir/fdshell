@@ -4315,6 +4315,43 @@ Pins: `src/cmd_duration/tests.rs` (`both_stamps_or_nothing`, `the_span_is_end_mi
 `nounset_reports_the_unset_name_and_the_prompt_keeps_drawing`). The init script that
 consumes the number is a separate story; this section is the mechanism.
 
+### Keymap: `$KEYMAP`
+
+The editing mode the decorator's `--keymap` flag reports (task #673) is the line layer's
+state, written at the prompt boundary as the store row `$KEYMAP` and handed to
+`starship prompt` as `--keymap=$KEYMAP` (`safe/fdshell/init/starship.fdshell:50`). The
+mechanism is the [`$CMD_DURATION`](#command-duration-cmd_duration) one exactly — a
+per-boundary write that is complete before `PS1` expands and before `PROMPT_COMMAND`
+runs, the store row only (no `export -p` row, no child row), a user assignment winning
+until the next boundary and `unset` repopulated the same way — and unlike
+`$CMD_DURATION` there is **no first-prompt gap**: the write precedes the first
+expansion, so `set -u` never sees the name unset. Non-interactive runs (`-c`, script
+files) never enter the read loop and never write it.
+
+The vocabulary is bash's and zsh's `$KEYMAP` spelling — `viins` for the insert mode,
+`vicmd` for the normal one — because that is the pair starship's `character` module
+matches. **The value is invisible in today's render**, measured on this host 2026-12-16
+against starship 1.28.0: upstream collapses `STARSHIP_SHELL=fdshell` to `Shell::Unknown`,
+so every keymap value draws the insert symbol, and only `STARSHIP_SHELL=zsh` with
+`--keymap=vicmd` draws the normal one. The supplier is therefore honest and becomes
+render-visible only when upstream adds `Shell::Fdshell`
+([STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.1); the proof of delivery is the
+**argument** reaching the decorator, not a difference on the wire.
+
+The scope is honest too: **no key changes the mode**, so every prompt reports the default
+`viins` — the editor's documented default and starship's own clap default, so passing it
+explicitly changes no render. The mode keys, the transitions and the mode's cross-prompt
+home are task #775; when they land the mode persists across prompts (bash's `set -o vi`
+rule), so its home moves to the shell state and the editor transitions it, while the
+write site and the reported vocabulary stay where they are.
+
+Pins: `src/repl/line/keymap/tests.rs` (`the_reported_values_are_the_keymap_spellings`,
+`the_write_lands_in_the_store_not_the_export`,
+`a_user_assignment_is_repopulated_by_the_next_boundary`,
+`unset_then_a_boundary_restores_the_row`), `tests/starship_init.rs`
+(`the_prompt_holds_the_decorator_call`) and `tests/starship_pty.rs`
+(`the_keymap_reaches_the_decorator_as_an_argument`).
+
 ## Starship integration
 
 Path 1, as delivered: a hand-written init script in fdshell syntax,
@@ -4426,7 +4463,7 @@ its owner rather than re-arguing.
 | `add_newline` | works (pure config) | — |
 | right prompt | **partial / not targeted today** — the flag works standalone, the redraw exists (#642), the init script installs no `RPROMPT`; the documented shell list is a sign-off item | [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.5, task #634's decision item 3 |
 | continuation prompt | **works** — `PS2` from `starship prompt --continuation` | `tests/starship_pty.rs::the_continuation_prompt_renders_for_a_wrapped_line`, #197, #635 |
-| `--keymap` | **no supplier** — the line editor binds nothing, #673 open; upstream parses the flag with no consumer on `main` | #673, [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.5 |
+| `--keymap` | works — fdshell reports its editing mode as `$KEYMAP` (`viins`, the insert default) and the script passes `--keymap=$KEYMAP`; the value is invisible in today's render (upstream collapses the shell name to `Shell::Unknown`) and no key changes the mode yet (#775) | [Keymap: `$KEYMAP`](#keymap-keymap) (#673), [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.5 |
 
 The module breadth behind the table — the ~104-106 callable modules, both
 counts, that [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §3 quotes — is the
