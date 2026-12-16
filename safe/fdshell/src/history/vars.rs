@@ -36,7 +36,7 @@ pub(crate) fn histfile(state: &ShellState) -> Option<ExportedCStr> {
 /// is the shared grammar.
 pub(crate) fn histsize(state: &ShellState) -> Bound {
     bound(
-        state.var_value(&ShortCStr::from(c"HISTSIZE")),
+        state.var_value(&ShortCStr::from(c"HISTSIZE")).as_ref(),
         Bound::Keep(DEFAULT_HISTSIZE),
         Bound::RecordsNone,
     )
@@ -48,14 +48,14 @@ pub(crate) fn histfilesize(state: &ShellState) -> Bound {
     let value = state.var_value(&ShortCStr::from(c"HISTFILESIZE"));
     match value {
         None => Bound::All,
-        Some(_) => bound(value, Bound::All, Bound::Keep(0)),
+        Some(_) => bound(value.as_ref(), Bound::All, Bound::Keep(0)),
     }
 }
 
 /// The `HISTCONTROL` table, read live (measured: an assignment mid-session moves the
 /// policy for the commands that follow it).
 pub(crate) fn control_of(state: &ShellState) -> Control {
-    control(state.var_value(&ShortCStr::from(c"HISTCONTROL")))
+    control(state.var_value(&ShortCStr::from(c"HISTCONTROL")).as_ref())
 }
 
 /// The number of entries a bound keeps, which is what the file's append boundary

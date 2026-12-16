@@ -13,6 +13,7 @@ pub(in crate::state) mod seeds;
 
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
+use core::cell::RefCell;
 use hashbrown::HashMap;
 
 use sys::ImportedStr;
@@ -74,6 +75,7 @@ pub(crate) fn build() -> ShellState {
         winsize: sys::Winsize::default(),
         random_seed: crate::random::startup_seed().into(),
         random_registered: true.into(),
+        random_value: RefCell::new(ShortCStr::new()),
         capture_limit: crate::cmd_subst::MAX_CAPTURED,
         hash_table: HashMap::new(),
         aliases: HashMap::new(),

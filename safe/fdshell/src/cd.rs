@@ -62,7 +62,7 @@ fn cd_home(state: &ShellState) -> Result<(LocalFd, Origin), Report<CdError>> {
     let home = state
         .var_value(&ShortCStr::from(c"HOME"))
         .ok_or(CdError::HomeNotSet)?;
-    let fd = open_dir(home)?;
+    let fd = open_dir(&home)?;
     Ok((fd, Origin::EnvVar(ShortCStr::from(c"HOME"))))
 }
 

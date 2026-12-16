@@ -43,8 +43,8 @@ pub(crate) fn length(
         }
         // The parameter layer (task #259): a positional and the special
         // parameters answer the parameter, not the store. `None` keeps every
-        // other name — plain variables, `RANDOM`, the invalid names — on the
-        // store path below.
+        // other name here — `RANDOM` included, which `var_value` below answers
+        // from the parameter layer (task #659) — and the invalid names.
         if let Some(len) = state.param_length(&name, state.option_on(crate::options::NOUNSET))? {
             core::write!(out, "{len}").change_context(ResolveError::Never)?;
             return Ok(());

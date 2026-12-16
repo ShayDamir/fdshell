@@ -33,12 +33,12 @@
 //! * Every fork that keeps running shell code reseeds its child (`$( … )`, a
 //!   pipeline stage, a `&` job, a `wait` arm) — bash reseeds each of these, measured;
 //!   the parent's sequence continues unaffected.
-//! * The store-reading arms (arithmetic's bare name, the indirect arm, the
-//!   `set`/`export` value rows, and `${#RANDOM}`) answer the **stored** value, not
-//!   the draw — they read the store, not this gate (LESSONS: "Special parameters
-//!   render values, so the shared lookup returns owned `ShortCStr`s"). Task #259 gave
-//!   the `${#…}` arm the parameter layer for **positional and special** names only, so
-//!   `RANDOM` — a dynamic variable, not a special parameter — keeps its store row.
+//! * Every reference **records** its draw ([`ShellState::random_value`]), and the
+//!   readers that reach the store show that record: the `set` listing lists the
+//!   drawn value and never draws (measured), and `export NAME` is itself a
+//!   reference, so it draws and exports the draw (measured). `${#RANDOM}` and
+//!   `$((RANDOM))` reach the parameter layer through `resolve.rs::var_value` and
+//!   answer the draw too (task #659) — bash agrees on all four rows.
 
 use core::fmt::Write;
 
@@ -70,12 +70,24 @@ pub(crate) fn startup_seed() -> u64 {
 }
 
 /// One reference's answer: the next draw, rendered decimal (the render itself has no
-/// leading zeros). The gate in `resolve/param_name.rs` has claimed the name before
-/// this runs, so a draw here is always a number.
+/// leading zeros), and **recorded** in the state so the store-reading readers can
+/// show it (task #659). The gate in `resolve/param_name.rs` has claimed the name
+/// before this runs, so a draw here is always a number.
 pub(crate) fn reference(state: &ShellState) -> Result<ShortCStr, Report<ResolveError>> {
     let mut out = ShortCStr::new();
     core::write!(out, "{}", draw(state)).change_context(ResolveError::Never)?;
+    *state.random_value.borrow_mut() = out.clone();
     Ok(out)
+}
+
+/// The value the store-reading readers show for a claimed name — the **recorded**
+/// draw, or `None` when nothing has been drawn yet (bash's `set` lists the assigned
+/// bytes before the first read and the drawn number after it, measured; the listing
+/// itself never draws). A forked child inherits the record, which is what bash's
+/// subshell row measures.
+pub(crate) fn recorded(state: &ShellState) -> Option<ShortCStr> {
+    let drawn = state.random_value.borrow();
+    (!drawn.is_empty()).then(|| drawn.clone())
 }
 
 /// The setter's seed hook (bash's assign hook): the value's numeric value becomes the

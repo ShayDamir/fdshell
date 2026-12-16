@@ -13,15 +13,26 @@ mod param_name;
 mod param_value;
 
 impl ShellState {
-    /// Value of `name` in the shell's strings, then the inherited environment.
-    /// `crate::arith` resolves arithmetic variables through the same lookup.
-    /// A name the array store holds at index 0 answers with that element
-    /// (task #422: `a=(1 2); echo "$a"` → `1`) — the one place every plain-name
-    /// read (arithmetic, tilde, `cd`/`HOME`, the bare-`$` path, the indirect
-    /// arms) meets the array store, so none of them can drift.
-    pub(crate) fn var_value(&self, name: &ShortCStr) -> Option<&ShortCStr> {
+    /// Value of `name`: a name the parameter gate claims — a digit run, a special,
+    /// `RANDOM` while registered — answers the parameter layer (task #659, bash's
+    /// `${#RANDOM}`/`$((RANDOM))` rows), and every other name is the shell's
+    /// strings, then the inherited environment, then the array store's element 0
+    /// (task #422: `a=(1 2); echo "$a"` → `1`). This is the one place arithmetic,
+    /// the length arm, the indirect arm, tilde/`cd`/`HOME`, the prompt readers and
+    /// `history` meet, so none of them can drift.
+    ///
+    /// **Owned**, and nounset-exempt: the braced families keep their own `Result`
+    /// path and their own `set -u` policy, and every caller here either is exempt
+    /// or carries its own check. A drawn value has no home to borrow from, which
+    /// is why the answer is owned (STYLE §6.3: `clone` is cheap). The `TooLarge`
+    /// of an overflowing digit run answers `None`, the same as the store did.
+    pub(crate) fn var_value(&self, name: &ShortCStr) -> Option<ShortCStr> {
+        if self.is_param_name(name) {
+            return self.param_name_value(name, false).ok().flatten();
+        }
         self.str_element(name, 0)
             .or_else(|| self.scalar_value(name))
+            .cloned()
     }
 
     /// The plain-name read as an **owned** value, for the paths that already own
@@ -31,14 +42,13 @@ impl ShellState {
     /// — and a rendered element has no home to borrow from, which is why this entry
     /// exists next to [`ShellState::var_value`] rather than inside it (LESSONS:
     /// "Special parameters render values, so the shared lookup returns owned
-    /// `ShortCStr`s"). Every other name is [`ShellState::var_value`]'s, cloned
-    /// (STYLE §6.3: `clone` is documented as very cheap).
+    /// `ShortCStr`s"). Every other name is [`ShellState::var_value`]'s, which is
+    /// owned since task #659.
     pub(crate) fn plain_name_value(&self, name: &ShortCStr) -> Option<ShortCStr> {
         if pipestatus::claims(name) {
-            let elements = self.elements_of(name);
-            return elements.first().cloned();
+            return self.elements_of(name).first().cloned();
         }
-        self.var_value(name).cloned()
+        self.var_value(name)
     }
 
     /// The scalar lookup the array bridge reads through: the string store, then

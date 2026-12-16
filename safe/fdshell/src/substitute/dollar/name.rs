@@ -56,7 +56,7 @@ pub(super) fn variable(
         // nounset-checked (accepted divergence: bash never reports `_`
         // unbound in `-c` mode, because `set -u` itself binds it).
         if let Some(val) = state.var_value(&name_scs) {
-            out.push(val);
+            out.push(&val);
         }
     } else {
         state.resolve_var_name(&name_scs, out)?;

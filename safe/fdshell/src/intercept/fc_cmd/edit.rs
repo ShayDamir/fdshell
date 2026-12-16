@@ -56,7 +56,6 @@ pub(crate) fn name(cell: &ForkCell<ShellState>) -> ShortCStr {
     let dir = state
         .var_value(&ShortCStr::from(c"TMPDIR"))
         .filter(|value| !value.is_empty())
-        .cloned()
         .unwrap_or_else(|| ShortCStr::from(c"/tmp"));
     let tail = ShortCStr::from_vec(
         alloc::format!("/fdshell-fc-{}-{}", state.shell_pid, state.command_number).into_bytes(),

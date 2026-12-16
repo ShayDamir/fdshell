@@ -45,7 +45,6 @@ fn timeformat(cell: &ForkCell<ShellState>) -> Option<ShortCStr> {
     cell.borrow()
         .ok()?
         .var_value(&ShortCStr::from(c"TIMEFORMAT"))
-        .cloned()
 }
 
 #[cfg(test)]

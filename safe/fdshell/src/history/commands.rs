@@ -32,7 +32,7 @@ pub(crate) fn histfile_name(cell: &ForkCell<ShellState>) -> Option<ShortCStr> {
         return None;
     };
     let name = state.var_value(&ShortCStr::from(c"HISTFILE"))?;
-    (!name.is_empty()).then(|| name.clone())
+    (!name.is_empty()).then_some(name)
 }
 
 /// `history -c`: the list goes and the boundary resets, so the next append carries only

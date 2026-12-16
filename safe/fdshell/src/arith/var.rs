@@ -26,7 +26,7 @@ pub(super) fn eval_var(
     let (value, nounset) = {
         let state = crate::substitute::borrow_state(cell)?;
         (
-            state.var_value(name).cloned(),
+            state.var_value(name),
             state.option_on(crate::options::NOUNSET),
         )
     };

@@ -38,30 +38,29 @@ pub(crate) fn answer(state: &ShellState, esc: ValueEscape) -> Option<Vec<u8>> {
     let var = state.fd_var(&c"CWD".into())?;
     let home = state.var_value(&c"HOME".into());
     let path = origin_path(&var.trace.origin, state)?;
-    let (root, components) = split(path.as_bytes().ok()?, home);
+    let (root, components) = split(path.as_bytes().ok()?, home.as_ref());
     if esc == ValueEscape::ShortWorkingDir {
         return Some(basename(&root, &components));
     }
-    Some(
-        match state
-            .var_value(&c"PROMPT_DIRTRIM".into())
-            .and_then(parsed_dirtrim)
-        {
-            Some(n) if components.len() > threshold(&root, n) => {
-                trimmed(&root, n as usize, &components)
-            }
-            _ => full(&root, &components),
-        },
-    )
+    let trim = state
+        .var_value(&c"PROMPT_DIRTRIM".into())
+        .as_ref()
+        .and_then(parsed_dirtrim);
+    Some(match trim {
+        Some(n) if components.len() > threshold(&root, n) => {
+            trimmed(&root, n as usize, &components)
+        }
+        _ => full(&root, &components),
+    })
 }
 
 /// The path an origin names (D-619-1): a `File` path as recorded (relative
 /// stays relative, D-619-3) and `EnvVar(HOME)` through the shell's `HOME`
 /// lookup (so `cd ~/x` draws `~/x`, bash-identical). Every other origin names
 /// no path and the escape answers `None` (D-619-2).
-fn origin_path<'s>(origin: &'s Origin, state: &'s ShellState) -> Option<&'s ShortCStr> {
+fn origin_path(origin: &Origin, state: &ShellState) -> Option<ShortCStr> {
     match origin {
-        Origin::File(path) => Some(path),
+        Origin::File(path) => Some(path.clone()),
         Origin::EnvVar(name) if name.eq_bytes(b"HOME") => state.var_value(name),
         _ => None,
     }

@@ -2,7 +2,7 @@
 
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use hashbrown::HashMap;
 
 use sys::ImportedStr;
@@ -147,6 +147,11 @@ pub struct ShellState {
     /// (measured, task #651). The gate in `substitute/resolve/param_name.rs`
     /// claims the name through this flag, so the flag is data, not a latch.
     pub(crate) random_registered: Cell<bool>,
+    /// `$RANDOM`'s **last draw**, recorded by every reference (task #659): the
+    /// store-reading readers (`set`'s listing, `export NAME`) show that value, and
+    /// bash's `set` never draws here (measured). Empty = never drawn. `RefCell`,
+    /// because the draw runs under a shared borrow of the state.
+    pub(crate) random_value: RefCell<ShortCStr>,
     pub(crate) capture_limit: usize,
     pub(crate) hash_table: HashMap<ShortCStr, ShortCStr>,
     pub(crate) aliases: HashMap<ShortCStr, ShortCStr>,

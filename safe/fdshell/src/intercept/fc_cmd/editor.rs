@@ -27,7 +27,7 @@ pub(crate) fn name(cfg: &Fc, cell: &ForkCell<ShellState>) -> Result<ShortCStr, R
             .var_value(&ShortCStr::from(name))
             .filter(|value| !value.is_empty())
         {
-            return Ok(value.clone());
+            return Ok(value);
         }
     }
     Ok(ShortCStr::from(c"vi"))
