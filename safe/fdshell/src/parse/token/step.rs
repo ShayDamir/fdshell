@@ -1,6 +1,7 @@
 // mutants: -C --lib -C --test -C loops -C --test -C backslash -C --test -C cond_blocks -C --test -C procsub -- -E 'test(/^parse::/) | binary(loops) | binary(backslash) | binary(cond_blocks) | binary(procsub)'
 
 mod keyword;
+mod region;
 mod sep;
 
 use alloc::vec::Vec;
@@ -20,7 +21,14 @@ impl State {
         bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
     ) -> Result<(), Report<ParseError>> {
         match b {
+            // An unquoted `${ … }` region is one word: the separator bytes it
+            // would split at are word bytes until its `}` closes the level
+            // (`region.rs`, task #707). The `|`, `&`, `<`, `>` and `(` arms stay
+            // as they are — those shapes are split one layer earlier by the byte
+            // scanners, which stay blind to the region.
+            b' ' | b'\t' | b';' | b'\n' | b')' if self.brace_depth > 0 => self.region_byte(b)?,
             b' ' | b'\t' | b';' | b'\n' | b')' => self.separator(b),
+            b'}' => self.close_brace()?,
             b'|' => {
                 if self.pipe_token()? {
                     self.word_reset();
@@ -44,6 +52,9 @@ impl State {
             // span and contributes no byte, the `'` opens it on the next
             // iteration. `$"…"` keeps the POSIX-sh reading (the README family).
             b'$' if bytes.peek() == Some(&SQUOTE) => self.arm_ansi_c(),
+            // `${` opens a braced region level: the two bytes are word bytes and
+            // the depth makes the separator arm defer to the region.
+            b'$' if bytes.peek() == Some(&b'{') => self.open_brace()?,
             b'$' if bytes.peek() == Some(&b'(') => {
                 self.word_start();
                 self.read_dollar_paren(bytes, line, false)?;
@@ -111,6 +122,7 @@ impl State {
         self.fq = false;
         self.word_quoted = false;
         self.word_started = false;
+        self.brace_depth = 0;
         self.spans = Vec::new();
     }
 

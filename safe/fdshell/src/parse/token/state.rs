@@ -60,6 +60,12 @@ pub(in crate::parse) struct State {
     /// even when it accumulated no bytes (e.g. `""`).
     pub(in crate::parse) word_quoted: bool,
     pub(in crate::parse) word_started: bool,
+    /// Open **unquoted** `${ … }` levels: a braced region is one word, so the
+    /// separator arm defers to this depth ([`super::step::region`]) and the
+    /// depth is cleared with the word flags at every boundary. The rule is the
+    /// body scanner's sibling rule (`substitute/brace/scan.rs`): `${` opens a
+    /// level, `}` closes one, and a plain `{`/`(` opens nothing.
+    pub(in crate::parse) brace_depth: usize,
     pub(in crate::parse) start: usize,
     pub(in crate::parse) pos: usize,
 }
@@ -83,6 +89,7 @@ impl State {
             fq: false,
             word_quoted: false,
             word_started: false,
+            brace_depth: 0,
             start: 0,
             pos: 0,
         }
