@@ -1528,8 +1528,7 @@ already makes:
   globbing — on the name and on the value, because `NAME=value` is one word
   whose halves are not fields.
 
-Two rows stay as they were: `export`'s `$_` reports the word as written
-(#712 owns it), and an intercept's `xtrace` line prints the raw words. Pinned
+One row stays as it was: an intercept's `xtrace` line prints the raw words. Pinned
 per family in `safe/fdshell/tests/` (`read.rs::a_name_word_expands_to_the_name_it_names`,
 `shopt.rs::the_option_word_is_expanded_before_the_grammar_runs`,
 `envvars.rs::the_name_word_expands_like_the_value`,
@@ -2428,7 +2427,7 @@ leaves `$_` at `sub`, and the quoted twin `cd '$V'` leaves it at the literal
 to nothing counts as an (empty) field, and the command word is the `$_` only when
 there were no operand words at all. Bash sets `$_` the same way for every command
 it runs, and every surface that reports it — the intercepts that expand their
-words (`hash`, `cd`, `eval`, `source`, `local`, `let`, `wait`) through the frame,
+words (`hash`, `cd`, `eval`, `source`, `local`, `export`, `let`, `wait`) through the frame,
 `set --` over its whole consumed list (the `--` word itself included, so a bare
 `set --` leaves `--`), `unset` over its operand names, the forked-command report,
 and a function call — runs through that one rule (`src/last_arg.rs`), each

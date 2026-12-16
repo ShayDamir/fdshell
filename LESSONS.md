@@ -10826,18 +10826,22 @@ The field list travels as the dispatch tuple (`intercept/dispatch.rs` →
 `intercept.rs::try_intercept` → `intercept/last_arg_frame.rs`): the handlers
 whose words go through the pipeline report their list, and a handler that does
 not report `None` and keeps the raw-word rule. Task #632 moved nearly every
-intercept to the expanded rule; four keep the raw one and each for a reason —
+intercept to the expanded rule; three keep the raw one and each for a reason —
 `become`/`exec` replace the process image (their words expand inside
-`replacer::execute`), `times` consumes no operand word, and `export` reports the
-word as written until #712 lands.
+`replacer::execute`) and `times` consumes no operand word. Task #712 moved
+`export` to the expanded rule too: it reports the **consumed** word — name, `=`,
+expanded value — because that is the word it processed, and a rejected operand
+counts as consumed, named with its expanded value.
 **Why the handler reports and the frame does not expand:** the pipeline
 already ran, and a frame that expanded on its own would re-run command
 substitutions and forks. Two adapters (`handled_fields` for an optional list,
 `handled_words` for a handler's own) and one rule site (`last_arg::last_word`)
 keep the sentence in one place.
-`cd`'s `%name` path reports `None`, because its pipeline never ran; `local`
-reports the **consumed** word — name, `=`, expanded value — because that is
-the word it processed.
+`cd`'s `%name` path reports `None`, because its pipeline never ran; `local` and
+`export` report the **consumed** word — name, `=`, expanded value — because that
+is the word they processed, and each surface rebuilds it with its own copy of the
+builder (task #692): `export`'s copy is `exports.rs::named`, the same builder the
+name rule's diagnostic names.
 
 `eval`/`source` land their value *after* their run returns, which is exactly
 bash's timing: the `with_eval_frame` rule suppresses inner updates, so the
@@ -10852,6 +10856,7 @@ argument, its command word when it consumed none, on every exit path including
 
 Pins: `tests/last_arg.rs` (`eval_reports_its_expanded_word`,
 `let_reports_the_expanded_expression`, `local_reports_the_consumed_word`,
+`export_reports_the_expanded_word`,
 `wait_reports_the_expanded_pid`, `source_reports_its_expanded_path`,
 `eval_reports_the_quoted_word_that_expanded_to_nothing`,
 `zero_field_expansion_falls_back_to_command_name`,
@@ -10862,7 +10867,8 @@ Pins: `tests/last_arg.rs` (`eval_reports_its_expanded_word`,
 `function_call_stamps_after_the_body_returns`,
 `pipeline_function_call_keeps_the_parents_value`), the flipped
 `tests/cd_expand.rs::cd_last_arg_is_the_expanded_field` and its `'…'` twin,
-`tests/hash.rs::last_arg_is_the_expanded_field`, and the unit pins that go
+`tests/hash.rs::last_arg_is_the_expanded_field`,
+`tests/envvars.rs::the_export_last_arg_is_the_expanded_word`, and the unit pins that go
 through `try_intercept` — `intercept/cd/tests.rs`,
 `intercept/hash_cmd/tests.rs`, `intercept/source/tests.rs`,
 `intercept/local/tests.rs`, `intercept/tests.rs` — each with real per-word
