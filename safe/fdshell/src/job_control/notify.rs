@@ -6,6 +6,11 @@
 //! on the same boundary. The prompt reader asks for the scan, one call at the top of its
 //! loop, before the **primary** prompt is drawn.
 //!
+//! The module also owns the `[n] pid` line of a background **launch** (POSIX 2.9.3.1, the
+//! text Austin Group #1254's resolution added; task #695): a different moment (the launch
+//! itself) and a different gate (interactivity plus the pid half, not the mode), but the
+//! same stderr channel and the same report-write error.
+//!
 //! The rows come from the listing's own snapshot and the decision is the table below, so
 //! this module holds no state of its own: the list-time probes **consume** the change they
 //! report (the kernel reports each change once), so "the probe says `Stopped` now" is
@@ -64,6 +69,16 @@ fn speaks(state: &ShellState, self_pid: &sys::Pid) -> bool {
     state.interactive && state.job_control(self_pid)
 }
 
+/// The launch line's gate is interactivity plus the pid half, and **not** the monitor bit:
+/// POSIX 2.9.3.1's `[%d] %d` requirement keys on interactivity alone (Kre's note on #1254's
+/// text: the mode is "immaterial … whether job control is enabled or not"), and bash
+/// measures the same — the line is printed under `set +m` too (2026-12-15). The pid half is
+/// what keeps a forked `$(…)` subshell and a nested child silent (measured), and it is the
+/// half [`speaks`] already carries; the mode is this family's own extra condition.
+fn speaks_launch(state: &ShellState, self_pid: &sys::Pid) -> bool {
+    state.interactive && self_pid == &state.shell_pid
+}
+
 /// The scan, asked for at the top of the prompt reader's loop. Every row the table says
 /// something about is written to **stderr** — the channel POSIX and bash give these messages,
 /// while the `jobs` listing itself stays on stdout. A report that cannot be written is the
@@ -94,6 +109,26 @@ fn say(row: &JobRow, marker: &str) -> Result<(), Report<AppError>> {
     let line = format::render(row, marker, false).change_context(AppError::Never)?;
     sys::ERR
         .write_all(&line)
+        .change_context(AppError::ReportWriteFailed)?;
+    Ok(())
+}
+
+/// The `[n] pid` line of a background launch, said **at the launch** on **stderr** — the
+/// moment and the channel bash measures (the line lands while a same-line foreground
+/// command still runs; the boundary's completion report is a separate, later line).
+/// `launch_seq` is the stamp [`crate::state::jobs::Jobs`] gave the job at insert, so the
+/// printed number is the one `%n` reads and `fg %n` answers. The write's failure is the
+/// family's report-write error, which the call site carries into its own frame.
+pub(crate) fn launch(
+    state: &ShellState,
+    launch_seq: u64,
+    pid: sys::Pid,
+) -> Result<(), Report<AppError>> {
+    if !speaks_launch(state, &sys::env::getpid()) {
+        return Ok(());
+    }
+    sys::ERR
+        .write_all(&format::launch_line(launch_seq, pid))
         .change_context(AppError::ReportWriteFailed)?;
     Ok(())
 }

@@ -36,20 +36,23 @@ impl Jobs {
         }
     }
 
-    /// Insert (replacing) a named pidvar job under `name`, stamping its launch
-    /// number (a re-insert is a new launch, so it gets a new number).
-    pub(crate) fn insert_named(&mut self, name: ShortCStr, mut task: Task) {
+    /// Insert (replacing) a named pidvar job under `name`, stamping its launch number
+    /// (a re-insert is a new launch, so it gets a new number) and handing that number
+    /// back: the launch line prints it (task #695).
+    pub(crate) fn insert_named(&mut self, name: ShortCStr, mut task: Task) -> u64 {
         task.launch_seq = self.next_launch_seq;
         self.next_launch_seq += 1;
         self.named.insert(name, task);
+        self.next_launch_seq - 1
     }
 
-    /// Record a plain-`&` job at the tail of the nameless deque, stamping its
-    /// launch number.
-    pub(crate) fn push_anon(&mut self, mut task: Task) {
+    /// Record a plain-`&` job at the tail of the nameless deque, stamping its launch
+    /// number and handing that number back (task #695's launch line).
+    pub(crate) fn push_anon(&mut self, mut task: Task) -> u64 {
         task.launch_seq = self.next_launch_seq;
         self.next_launch_seq += 1;
         self.anon.push_back(task);
+        self.next_launch_seq - 1
     }
 
     /// Remove a named job by name (`unset`, `waitpid &name`).

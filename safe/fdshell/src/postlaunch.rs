@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -C --test -C test -- -E 'test(/^postlaunch::/) | binary(pipeline) | binary(pipestatus) | binary(test)'
+// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -C --test -C test -C --test -C job_control -- -E 'test(/^postlaunch::/) | binary(pipeline) | binary(pipestatus) | binary(test) | binary(job_control)'
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
@@ -12,6 +12,7 @@ use sys::getrusage::CpuTimes;
 use sys::siginfo::WaitStatus;
 
 mod job_control;
+mod pidvar;
 
 /// What a finished foreground wait hands to `finish_cmd`: the status, the child's CPU
 /// times, its capture channel, its pid, and the captures to apply. `job_control` builds
@@ -41,22 +42,7 @@ pub fn finish_cmd(
     state: &mut ShellState,
 ) -> Result<WaitStatus, Report<CmdError>> {
     match cmdline.pidvar {
-        Some(name) => {
-            state.last_bg_pid = Some(outcome.child_pid);
-            state.jobs.insert_named(
-                name,
-                crate::task::Task {
-                    pidfd: outcome.pidfd,
-                    capture_fd: outcome.capture_fd,
-                    child_pid: outcome.child_pid,
-                    captures: cmdline.captures,
-                    cmd: text.data.clone(),
-                    // The launch number is stamped by `Jobs` at insert.
-                    launch_seq: 0,
-                },
-            );
-            Ok(WaitStatus::Exited(0))
-        }
+        Some(name) => pidvar::run(name, cmdline.captures, outcome, text, state),
         None => {
             let (status, times, capture_fd, child_pid, captures) =
                 job_control::finish_the_wait(cmdline, text, outcome, state)

@@ -276,3 +276,25 @@ fn a_row_reads_its_own_pidfd_from_its_slot_data() {
     reap(jobs.drain_anon());
     reap(jobs.drain_named());
 }
+
+/// The inserters hand back the stamp they gave at insert (task #695's launch line prints
+/// it): one sequence across both tables, so the returned number is the job's number and
+/// never a re-read of the counter.
+#[test]
+fn the_inserters_return_the_stamp_they_gave() {
+    let mut jobs = Jobs::new();
+    let name = ShortCStr::from(c"job");
+    assert_eq!(jobs.push_anon(child_task()), 0);
+    assert_eq!(jobs.insert_named(name.clone(), child_task()), 1);
+    assert_eq!(jobs.push_anon(child_task()), 2);
+    assert_eq!(jobs.get_named(&name).unwrap().launch_seq, 1);
+    let anon: Vec<Task> = jobs.drain_anon().into_iter().collect();
+    assert_eq!(
+        anon.iter().map(|task| task.launch_seq).collect::<Vec<_>>(),
+        vec![0, 2],
+        "the stored stamp and the returned one agree"
+    );
+    reap(anon);
+    let named = jobs.drain_named();
+    reap(named);
+}

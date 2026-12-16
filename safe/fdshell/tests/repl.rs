@@ -1529,15 +1529,16 @@ fn the_command_counter_counts_commands_and_no_blank_line() {
 /// `\j`: the count of the shell's task map. `[0]` before the background line and
 /// `[1]` for the two reads after it — the job stays in the map until `wait` reaps
 /// it and nothing reaps spontaneously, so both prompts say `[1]` (bash 5.3.9
-/// measured 2026-11-18 agrees on a running job: `[0]`, `[1]`, `[1]` — plus its own
-/// `[1] <pid>` job line, which fdshell has none of yet). The sleep is one second,
-/// so no orphan outlives the row's event.
+/// measured 2026-11-18 agrees on a running job: `[0]`, `[1]`, `[1]`). The third `[1]`
+/// is the launch line itself: fdshell prints `[1] <pid>` on stderr at the background
+/// launch since task #695, the shape bash prints, and the pty carries both streams.
+/// The sleep is one second, so no orphan outlives the row's event.
 #[test]
 fn the_job_escape_counts_the_task_map() {
     let (tty, code) = run_tty_ps1(r"[\j]", "sleep 1 &\ntrue\nexit\n");
     assert_eq!(code, Some(0), "pty: {tty:?}");
     assert_eq!(tty.matches("[0]").count(), 1, "pty: {tty:?}");
-    assert_eq!(tty.matches("[1]").count(), 2, "pty: {tty:?}");
+    assert_eq!(tty.matches("[1]").count(), 3, "pty: {tty:?}");
 }
 
 /// The row's hand-rolled shape predicates (no regex dev-dep): the exact byte

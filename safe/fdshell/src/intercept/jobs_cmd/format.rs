@@ -49,7 +49,7 @@ pub(crate) fn render(
     let word = word(&row.state);
     let mut out = head(row, marker)?;
     if pgid_column {
-        out.extend_from_slice(&pid_bytes(row));
+        out.extend_from_slice(&pid_bytes(row.pid));
         out.push(b' ');
     }
     out.extend_from_slice(word);
@@ -65,7 +65,7 @@ pub(crate) fn render(
 pub(crate) fn head(row: &JobRow, marker: &str) -> Result<Vec<u8>, Report<CmdError>> {
     let slot: Vec<u8> = match &row.name {
         Some(name) => name.as_bytes().change_context(CmdError::Never)?.to_vec(),
-        None => pid_bytes(row),
+        None => pid_bytes(row.pid),
     };
     let mut out: Vec<u8> = Vec::new();
     out.push(b'[');
@@ -85,15 +85,31 @@ pub(crate) fn cmd_bytes(row: &JobRow) -> Result<&[u8], Report<CmdError>> {
 /// The whole line of the `-p` shape. The pid is numeric, so these bytes are all
 /// there is to it.
 pub(crate) fn pid_line(row: &JobRow) -> Vec<u8> {
-    let mut out = pid_bytes(row);
+    let mut out = pid_bytes(row.pid);
     out.push(b'\n');
     out
 }
 
-/// The pid as bytes: the slot of a nameless job, the `-l` column, and the `-p`
-/// line all print it.
-fn pid_bytes(row: &JobRow) -> Vec<u8> {
-    alloc::format!("{}", row.pid).into_bytes()
+/// The `[<job-number>] <pid>\n` line an interactive shell writes to **stderr** when an
+/// asynchronous list becomes a background job (POSIX 2.9.3.1, the text Austin Group
+/// #1254's resolution added; task #695). The bracketed token is the **job number** the
+/// launch stamp answers — `fg %1` names that job — not the listing's slot, which stays
+/// [`head`]'s rule; a named job carries a number too, and bash has no named job to
+/// compare against, so the uniform shape is fdshell's own.
+pub(crate) fn launch_line(launch_seq: u64, pid: sys::Pid) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(b'[');
+    out.extend_from_slice(&alloc::format!("{}", launch_seq + 1).into_bytes());
+    out.extend_from_slice(b"] ");
+    out.extend_from_slice(&pid_bytes(pid));
+    out.push(b'\n');
+    out
+}
+
+/// The pid as bytes: the slot of a nameless job, the `-l` column, the `-p` line and
+/// the launch line all print it.
+fn pid_bytes(pid: sys::Pid) -> Vec<u8> {
+    alloc::format!("{}", pid).into_bytes()
 }
 
 #[cfg(test)]

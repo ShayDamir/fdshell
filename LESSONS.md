@@ -15503,3 +15503,33 @@ a trim, walk every divergence's pin comment and restore the README row when the
 pin still cites it. The walk is what task #685 performed: six rows restored, one
 superseded by a newer row, one stale claim (`((x)) &` as a parse error) left out
 because it is parity today.
+
+## The launch line is the interactivity gate's, not the mode's (task #695)
+
+POSIX 2.9.3.1's `[%d] %d` requirement — the text Austin Group #1254's accepted
+resolution added — keys on **interactivity alone**: Kre's note on #1254 says the
+mode is "immaterial for this whether job control is enabled or not", and bash
+5.3.20 measures the same on this host (2026-12-15), printing `[1] <pid>` on
+stderr under `set +m`. So the launch line's gate is interactivity plus the
+**pid half** — `state.interactive && getpid() == shell_pid` — and the pid half is
+what keeps a forked `$( … )` subshell and a nested child silent (measured: the
+substitution's async list prints nothing). It is deliberately **not** the
+boundary's gate: LESSONS: "A status change said at the prompt boundary is said
+once, by whoever's probe consumes it (task #679)" adds the monitor bit, because
+that family is the `set -m` notification family and this is not.
+
+The moment is the **launch**, not the boundary: measured, the line lands while a
+same-line foreground command still runs, and the boundary's completion report is
+a separate later line — so the emission sits at the two launch sites
+(`run/async_job.rs`'s plain `&`, `postlaunch/pidvar.rs`'s named form), not in the
+prompt reader. The number is the launch stamp `%n` reads
+(`state/jobs/spec/matching.rs::numbered` answers `launch_seq + 1`), so both
+inserters hand the stamp back and the line is actionable.
+
+The pty rows are the split-stream shape of LESSONS: "Test tty-gated behavior from
+safe-crate integration tests via `script`" — `BIN 2>errfile`, the row's own
+bounded settle, `occurrences`/`contains` pins, the row named after itself. Pins:
+`safe/fdshell/src/job_control/notify/tests.rs` for the gate's three shapes, and
+`safe/fdshell/tests/job_control.rs::a_background_launch_says_its_number_and_pid_on_stderr`,
+`::the_launch_number_counts_launches`, `::set_plus_m_keeps_the_launch_line`,
+`::a_named_jobs_launch_is_said_too` and `::a_subshells_async_list_says_nothing`.

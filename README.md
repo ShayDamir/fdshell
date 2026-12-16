@@ -615,11 +615,18 @@ bash's leaves a non-interactive shell's group alone (both measured).
   spin forever. Pins: `safe/fdshell/src/repl/line/reader/policy/tests.rs`, and
   `safe/fdshell/tests/repl.rs::a_repoint_of_stdin_to_a_directory_is_the_read_errors_own_report`
   for the errno that must stay a report.
-- **fdshell is silent where bash reports aloud.** It prints nothing when it puts a job in the
-  background (no `[1] 12345` line), and it never reports **between** lines: a report waits for the
-  prompt boundary above, where bash prints the moment it notices. What the boundary does say — a
-  stop, a termination — it says, and the user still learns the rest by asking — through `jobs`,
-  `fg` or `bg`. The launch line is the documented divergence, pinned by the rows named above.
+- **fdshell is silent where bash reports aloud — between lines.** It prints the `[1] 12345`
+  launch line at the background launch itself, on **stderr**, the shape and moment bash measures
+  (POSIX 2.9.3.1, the text Austin Group #1254's resolution added; task #695), and its gate is
+  interactivity plus the shell's own pid — the monitor bit is **not** part of it, so `set +m`
+  keeps the line, as bash does. What it never does is report **between** lines: every other report
+  waits for the prompt boundary above, where bash prints the moment it notices. What the boundary
+  says — a stop, a termination — it says, and the user still learns the rest by asking — through
+  `jobs`, `fg` or `bg`. Pins:
+  `safe/fdshell/tests/job_control.rs::a_background_launch_says_its_number_and_pid_on_stderr`,
+  `::the_launch_number_counts_launches`, `::set_plus_m_keeps_the_launch_line`,
+  `::a_named_jobs_launch_is_said_too`, `::a_subshells_async_list_says_nothing`, and
+  `safe/fdshell/src/job_control/notify/tests.rs` for the gate's three shapes.
 
 `fg` and `bg` are the two commands of this story, and they belong to the shell that has job
 control: off job control bash answers `no job control` at rc 1 (measured) and fdshell answers

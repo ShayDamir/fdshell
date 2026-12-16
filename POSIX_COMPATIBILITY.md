@@ -130,11 +130,19 @@ reports and `wait` / `wait <pid>` reap, and continues with status 0.
   Where bash differs, both measured on this host (2026-12-02): bash reports the moment it
   notices, so a change that lands while it sits at a `PS2` continuation prompt is said *there*;
   and a **non-interactive** bash reports on **stdout**, where fdshell's gate keeps the run
-  silent on stderr and leaves only its `jobs` listing on stdout. The `[1] 12345` pid line bash
-  prints at a background launch is task **#695**'s; fdshell prints nothing there. Pins:
+  silent on stderr and leaves only its `jobs` listing on stdout. Pins:
   `safe/fdshell/tests/job_control.rs::nothing_is_said_before_a_continuation_prompt`,
   `::the_status_message_is_stderr_and_the_listing_is_stdout` and
   `::a_non_interactive_run_with_the_bit_says_nothing_on_stderr`.
+- The **launch line** (POSIX 2.9.3.1, the text Austin Group #1254's resolution added) is
+  implemented since task **#695**: an interactive shell writes `"[%d] %d\n"` — the job number
+  and the pid — to **stderr** when an asynchronous list becomes a background job, at the launch
+  itself and not at the boundary, with the number being the launch stamp `%n` reads. Its gate is
+  interactivity plus the shell's own pid, and **not** the monitor bit: bash prints the line under
+  `set +m` too (measured 2026-12-15), and a substitution's subshell says nothing. Pins:
+  `safe/fdshell/tests/job_control.rs::a_background_launch_says_its_number_and_pid_on_stderr`,
+  `::the_launch_number_counts_launches`, `::set_plus_m_keeps_the_launch_line`,
+  `::a_named_jobs_launch_is_said_too` and `::a_subshells_async_list_says_nothing`.
 - A plain `&` written **inside a block's text** is a separator inside the span
   (`for i in 1; do echo hi & done`, `{ echo hi & }`, `f(){ echo hi & }`,
   `case x in x) echo a & ;; esac`, `if true & then echo x; fi`): the block stays

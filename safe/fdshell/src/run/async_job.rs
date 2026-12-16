@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C async -- -E 'test(/^run::async_job::/) | binary(async)'
+// mutants: -C --lib -C --test -C async -C --test -C job_control -- -E 'test(/^run::async_job::/) | binary(async) | binary(job_control)'
 //! The plain `&` async job (task #326): fork the whole shell so the child
 //! runs the statement through the **identical foreground path** (word-0
 //! expansion, function lookup, parent-side intercepts, pipeline launch with
@@ -38,7 +38,7 @@ pub(crate) fn spawn(
     };
     crate::job_control::give_the_group(cell, &child_pid, &child_pid);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    state.jobs.push_anon(crate::task::Task {
+    let launch_seq = state.jobs.push_anon(crate::task::Task {
         pidfd,
         capture_fd: None,
         child_pid,
@@ -48,6 +48,10 @@ pub(crate) fn spawn(
         launch_seq: 0,
     });
     state.last_bg_pid = Some(child_pid);
+    // The `[n] pid` line POSIX 2.9.3.1 asks an interactive shell for, at the launch
+    // itself and on stderr (task #695); the write's failure is the report family's.
+    crate::job_control::notify::launch(&state, launch_seq, child_pid)
+        .change_context(CmdError::JobControlWriteFailed)?;
     state.record_status(sys::siginfo::WaitStatus::Exited(0));
     Ok(None)
 }

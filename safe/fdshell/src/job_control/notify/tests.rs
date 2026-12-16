@@ -75,3 +75,32 @@ fn the_gate_shuts_for_a_forked_pid() {
     let subshell = sys::Pid::from_raw(self_pid().as_raw() + 1);
     assert!(!speaks(&shell(true, true), &subshell));
 }
+
+/// The launch line's gate is interactivity plus the pid half, and **not** the monitor bit:
+/// POSIX 2.9.3.1's `[%d] %d` requirement keys on interactivity alone, and bash measures the
+/// same — the line is printed under `set +m` too (2026-12-15). This is the row that
+/// separates the launch gate from [`speaks`], which adds the mode.
+#[test]
+fn the_launch_gate_is_the_mode_bit_and_not_its_condition() {
+    assert!(speaks_launch(&shell(true, false), &self_pid()));
+    assert!(
+        !speaks(&shell(true, false), &self_pid()),
+        "the boundary's gate does shut here, so the two gates differ"
+    );
+}
+
+/// A non-interactive shell keeps the launch line shut too: `bash -c 'sleep 100 &'` prints
+/// nothing (measured), and the `-c` rows of `tests/async.rs` and friends depend on it.
+#[test]
+fn the_launch_gate_shuts_for_a_non_interactive_shell() {
+    assert!(!speaks_launch(&shell(false, true), &self_pid()));
+}
+
+/// The pid half is the same one the boundary's gate carries: a forked `$(…)` subshell says
+/// nothing (measured: `echo $(sleep 1 & echo hi)` prints no launch line), and so does a
+/// nested child's own background list.
+#[test]
+fn the_launch_gate_shuts_for_a_forked_pid() {
+    let subshell = sys::Pid::from_raw(self_pid().as_raw() + 1);
+    assert!(!speaks_launch(&shell(true, true), &subshell));
+}

@@ -19,8 +19,9 @@
 //! Each shape was measured against bash 5.3.9 in this same pty shape before pinning, in the
 //! same order the rows run. Where the models part — a command substitution, which bash
 //! leaves in the shell's group because fdshell runs a substitution's command through its
-//! ordinary launch path, and bash's startup chatter and its async ` [1] 12345` report — the
-//! row pins fdshell's answer and README's job-control section records the divergence.
+//! ordinary launch path — the row pins fdshell's answer and README's job-control section
+//! records the divergence. bash's startup chatter has no counterpart here; its async
+//! ` [1] 12345` report does (task #695's rows, measured against bash 5.3.20).
 //!
 //! Task #683 adds the `^Z` → `bg` → `fg` round trip (one stop, one report per turn, the
 //! terminal handed and taken back twice), the prompt's answers to an ambiguous jobspec and to
@@ -269,8 +270,8 @@ fn pipeline_stages_share_the_first_stages_group() {
 
 /// A backgrounded job owns its group too — the async subshell the shell forks for it is the
 /// job's first process, and the command inherits that group (bash reaches the same rule
-/// through its own shape, and adds its ` [1] 12345` report, which fdshell does not print at
-/// the prompt).
+/// through its own shape; its ` [1] 12345` launch line is fdshell's too since task #695,
+/// and the rows below pin it).
 #[test]
 fn a_background_job_owns_its_group() {
     let out = run_tty_group(
@@ -1147,10 +1148,11 @@ fn run_tty_steps(command: &str, steps: &[(u64, &str)], errfile: Option<&str>) ->
     (lossy(&observed), err)
 }
 
-/// The row's own stderr file, named after the row so the rows stay parallel-safe.
-fn errfile(named: &str) -> String {
+/// The row's own stderr file, named after its task and the row so the rows stay
+/// parallel-safe.
+fn errfile(task: &str, named: &str) -> String {
     std::env::temp_dir()
-        .join(format!("job-control-679-{named}.err"))
+        .join(format!("job-control-{task}-{named}.err"))
         .to_str()
         .unwrap()
         .to_string()
@@ -1263,7 +1265,8 @@ fn a_named_jobs_completion_is_said_with_its_name_in_the_slot() {
 
 /// With the bit off, an interactive shell is **silent**: the same completion is not said at
 /// the prompt, so the only line is the listing's — the first look, and the first to say it.
-/// bash measures the same silence with `set +m` (its pid line is another task's).
+/// bash measures the same silence with `set +m`; its launch line survives the bit (task
+/// #695), and so does fdshell's — the two gates differ by exactly the mode.
 #[test]
 fn monitor_off_keeps_the_prompt_boundary_silent() {
     let (stream, _err) = run_tty_steps(
@@ -1290,10 +1293,12 @@ fn monitor_off_keeps_the_prompt_boundary_silent() {
 /// short flag is `set`'s and `$-`'s, not the command line's). fdshell's only line is the
 /// `jobs` listing on stdout; bash, measured in this same shape, prints its own `Done`
 /// report there and its `jobs` is then silent (the same once-only report, its own channel
-/// and word) — recorded in `POSIX_COMPATIBILITY.md`.
+/// and word) — recorded in `POSIX_COMPATIBILITY.md`. The empty stderr file pins both
+/// gates' interactivity half at once: the boundary's **and** the launch line's (task
+/// #695), which a non-interactive shell never says either.
 #[test]
 fn a_non_interactive_run_with_the_bit_says_nothing_on_stderr() {
-    let file = errfile("non-interactive");
+    let file = errfile("679", "non-interactive");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} -c 'set -m; sleep 0.3 & sleep 1; jobs' 2>{file}"),
         &[(0, "")],
@@ -1312,7 +1317,7 @@ fn a_non_interactive_run_with_the_bit_says_nothing_on_stderr() {
 /// listing stays on stdout.
 #[test]
 fn the_status_message_is_stderr_and_the_listing_is_stdout() {
-    let file = errfile("channel");
+    let file = errfile("679", "channel");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[(0, "cat &"), (700, "echo MARK1"), (0, "jobs"), (0, "exit")],
@@ -1619,5 +1624,140 @@ fn the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_
     assert!(
         stream.lines().any(|line| line.trim_end() == "MARK1"),
         "the shell served the line after the answer: {stream:?}"
+    );
+}
+
+// --- The `[n] pid` launch line (task #695) ---
+//
+// POSIX 2.9.3.1 (the text Austin Group #1254's resolution added) requires an interactive
+// shell to write `"[%d] %d\n"` — the job number and the pid — to **stderr** when an
+// asynchronous list becomes a background job. Measured against bash 5.3.20 on this host
+// (2026-12-15), in the split-stream shape below: the line lands **at the launch**, not at
+// the prompt boundary (a same-line foreground command outlives it), one line per launch,
+// and it is printed under `set +m` too — the gate is interactivity plus the shell-itself
+// pid, **not** the monitor bit — while a substitution's subshell says nothing. fdshell
+// measures the same on every one of those, so the rows pin the shape, the moment, the
+// count and both halves of the gate.
+//
+// A named job carries a number too and gets the same line: bash has no named job to
+// compare against, so that row is fdshell's own shape of the rule.
+
+/// Whether the stream carries a launch line for job `number`: `[<number>] <pid>`, the
+/// bracketed token the job number and digits for the pid. The boundary's own lines start
+/// `[<pid>] `, which never matches a one-digit number's `] `, so the two shapes stay apart.
+fn has_launch_line(stream: &str, number: usize) -> bool {
+    stream.lines().any(|line| {
+        line.trim_end()
+            .strip_prefix(&format!("[{number}] "))
+            .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+    })
+}
+
+/// The line itself, on **stderr**, at the launch: it lands before the boundary's
+/// completion report for the same job, which is what pins the moment (bash measures the
+/// same order — the launch line while `sleep 1` still runs), and the pty stream does not
+/// carry it, because the prompt is stdout's.
+#[test]
+fn a_background_launch_says_its_number_and_pid_on_stderr() {
+    let file = errfile("695", "launch");
+    let (stream, err) = run_tty_steps(
+        &format!("{BIN} 2>{file}"),
+        &[(0, "sleep 0.3 &"), (0, "sleep 1"), (0, "exit")],
+        Some(&file),
+    );
+    assert!(
+        has_launch_line(&err, 1),
+        "the launch line is `[1] <pid>` on stderr: {err:?} ({stream:?})"
+    );
+    assert_order(&err, "[1] ", "] + Terminated sleep 0.3");
+    assert!(
+        !has_launch_line(&stream, 1),
+        "the pty carries the prompt, which is stdout's: {stream:?}"
+    );
+}
+
+/// The number **counts launches**: two background jobs are `[1]` and `[2]`, both at their
+/// own launch (bash measures `[2] <pid>` for the second), so the number is the launch
+/// stamp and never a per-session constant.
+#[test]
+fn the_launch_number_counts_launches() {
+    let file = errfile("695", "counts");
+    let (stream, err) = run_tty_steps(
+        &format!("{BIN} 2>{file}"),
+        &[
+            (0, "sleep 0.3 &"),
+            (0, "sleep 0.4 &"),
+            (0, "sleep 1"),
+            (0, "exit"),
+        ],
+        Some(&file),
+    );
+    assert!(
+        has_launch_line(&err, 1),
+        "the first launch is job 1: {err:?} ({stream:?})"
+    );
+    assert!(
+        has_launch_line(&err, 2),
+        "the second launch is job 2: {err:?}"
+    );
+    assert_order(&err, "[1] ", "[2] ");
+}
+
+/// The gate is interactivity, **not** the mode: `set +m` keeps the line (bash measures the
+/// same — Kre's note on #1254's text calls the mode immaterial here). This is the row that
+/// separates the launch line's gate from the boundary's, which the mode does close.
+#[test]
+fn set_plus_m_keeps_the_launch_line() {
+    let file = errfile("695", "set-plus-m");
+    let (stream, err) = run_tty_steps(
+        &format!("{BIN} 2>{file}"),
+        &[
+            (0, "set +m"),
+            (0, "sleep 0.3 &"),
+            (0, "sleep 1"),
+            (0, "exit"),
+        ],
+        Some(&file),
+    );
+    assert!(
+        has_launch_line(&err, 1),
+        "the mode off does not shut the launch line: {err:?} ({stream:?})"
+    );
+}
+
+/// A named job's launch is said too, in the same shape — its number counts like any other
+/// launch's. bash has no named job to compare against, so this is fdshell's own shape.
+#[test]
+fn a_named_jobs_launch_is_said_too() {
+    let file = errfile("695", "named");
+    let (stream, err) = run_tty_steps(
+        &format!("{BIN} 2>{file}"),
+        &[(0, "sleep 0.3 &>&j"), (0, "sleep 1"), (0, "exit")],
+        Some(&file),
+    );
+    assert!(
+        has_launch_line(&err, 1),
+        "the named job's launch is `[1] <pid>`: {err:?} ({stream:?})"
+    );
+}
+
+/// A substitution's async list says **nothing**: the pid half of the gate shuts a forked
+/// `$( … )` subshell, which is not the shell (bash measures the same silence). The `hi`
+/// still comes back, so the row's own command ran.
+#[test]
+fn a_subshells_async_list_says_nothing() {
+    let file = errfile("695", "subshell");
+    let (stream, err) = run_tty_steps(
+        &format!("{BIN} 2>{file}"),
+        &[(0, "echo $(sleep 1 & echo hi)"), (0, "exit")],
+        Some(&file),
+    );
+    assert!(
+        !has_launch_line(&err, 1),
+        "the subshell is not the shell, so it says nothing: {err:?} ({stream:?})"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "hi"),
+        "the substitution's own output came back: {stream:?}"
     );
 }

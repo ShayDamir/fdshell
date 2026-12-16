@@ -121,3 +121,19 @@ fn the_pieces_every_line_is_built_from() {
     assert_eq!(word(&JobState::Running), b"Running");
     assert_eq!(word(&JobState::Terminated), b"Terminated");
 }
+
+/// The launch line's shape (task #695): `[<job-number>] <pid>\n`, where the bracketed token
+/// is the **job number** the launch stamp answers (`launch_seq + 1`, the number `%n` reads)
+/// and never the listing's slot — the two shapes are different lines of one family.
+#[test]
+fn the_launch_line_names_the_job_number_and_the_pid() {
+    assert_eq!(
+        launch_line(0, sys::Pid::from_raw(4242)),
+        b"[1] 4242\n".to_vec()
+    );
+    assert_eq!(
+        launch_line(4, sys::Pid::from_raw(7)),
+        b"[5] 7\n".to_vec(),
+        "the number counts launches, so the fourth stamp is job 5"
+    );
+}
