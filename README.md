@@ -1878,10 +1878,13 @@ a quoted reference, so `"${u:?~}"` reports `$HOME` and `"${u:?a\ b}"` reports
 `a b`, and its message space-joins whatever the `IFS` is. A word written as an
 empty quote pair is a word that is present and empty, so the unquoted `${u:?""}`
 reports the empty message. The body scanner (task #174) keeps nested `${…}`,
-`$( … )` and backtick spans, escape pairs and mask-quoted bytes whole, so only
-the two gaps stay: unquoted literal whitespace in the word still splits it,
-because the tokenizer does not keep an unquoted `${…}` region whole (task #707),
-and the **quoted** `"${u:?""}"` keeps the default message, because the parser
+`$( … )` and backtick spans, escape pairs and mask-quoted bytes whole, and the
+tokenizer keeps an unquoted `${ … }` region whole too (task #707), so an
+unquoted space inside the braces is word content and `${v:1 :2}` slices. Two gaps
+stay: the **byte scanner** is still blind to the region, so a `;`, `&` or newline
+written inside it splits the statement one layer before the tokenizer runs
+(task #777), and an unterminated region prints verbatim at rc 0 where bash bails
+at rc 2. The **quoted** `"${u:?""}"` keeps the default message, because the parser
 strips the empty pair without recording the span (task #571) that would tell it
 apart from `${u:?}`; the same loss affects a quoted message written `~""`, while
 every other spelling matches bash. An operator byte at **index 0** opens
@@ -2073,8 +2076,9 @@ it; backticks do not splice into arithmetic here; the name's slice is the
 lookup's answer, and that lookup ignores the array store (element slices are
 bash-only) and reaches positionals only by plain name; a marker with nothing
 behind it (`${v:}`) and an operator at index 0 (`${:1}`) read as names, where
-bash rejects both (`bad substitution`, rc 1); unquoted whitespace inside the
-braces is task #707's tokenizer split. Pinned in `tests/substring.rs` and at
+bash rejects both (`bad substitution`, rc 1). Unquoted whitespace inside the
+braces is word content (task #707), so `${v:1 :2}` slices as `[bc]`. Pinned in
+`tests/substring.rs` and at
 helper level in `src/substitute/param_op/substring/tests.rs`; LESSONS: "The
 first `:` of a braced body is the marker; the next `:` is the offset/length
 separator (task #175)".

@@ -14648,7 +14648,58 @@ each killed from a direct call
 the plain-paren and plain-brace rows are the controls that kill a
 "count every brace" shortcut, exactly as task #520's `<VT>` control.
 End-to-end shapes live in `safe/fdshell/src/substitute/array_fields/tests.rs`,
-`tests/pattern.rs`, `tests/quotes.rs` and `tests/unset_expand.rs`.
+`tests/pattern.rs`, `tests/quotes.rs` and `tests/unset_expand.rs`. The rule's
+**other** half is the tokenizer's unquoted `${ … }` region — one word, the same
+rule, a different layer
+(LESSONS: "An unquoted `${ … }` region is one word in the tokenizer: the depth the separator arm defers to (task #707)").
+
+## An unquoted `${ … }` region is one word in the tokenizer: the depth the separator arm defers to (task #707)
+
+An **unquoted** `${ … }` region is one word, so the bytes that end a word outside
+it are word bytes inside it: `sp="a b"; printf "[%s]" ${sp#* }` is one word whose
+strip yields `b`, where the tokenizer's word-boundary rule used to split at the
+space and leave `}` as a command path. The rule is expressed as one `usize`
+counter (`parse/token/state.rs::brace_depth`): `${` raises a level, the `}` arm
+lowers one (`saturating_sub`, so a plain `}` outside any region stays the word byte
+it is today — no guard, no comparison mutant), and the tokenizer's five separator
+bytes defer to it (`parse/token/step/region.rs`). A **counter, not a flag**: a
+nested `${` opens a second level, so `${${a} b}` is one word — a boolean would
+close at the inner `}` and split. A **plain** `{`/`(` opens nothing, which is
+bash's rule and the body scanner's sibling rule
+(`substitute/brace/scan.rs`), *not* `region_scan/brace.rs`'s — counting a plain
+brace would collapse `${v#a{b} x}` from two words to one.
+
+The depth is the third half of the word-boundary contract: a boundary moves
+`start` **and** the word flags, so `word_reset` clears it with the flags
+(LESSONS: "Token spans are the contract of the pre-parse rewrites"). Every byte keeps the mask
+bit and the raw offset it gets on the unquoted path today — the region is still
+tokenized byte by byte and only the **boundary** decision moves
+(LESSONS: "`pos` counts raw bytes, `cur`/`mask` count token bytes"), so the
+substitute layer's mask-driven body scanner sees exactly what it saw before.
+
+**Two layers, one rule, and only one half landed.** The tokenizer's quoted path
+and `scan::advance` already make a region a unit
+(LESSONS: "A quoted region is a unit for *every* byte scanner, not just the
+tokenizer"), and `advance_dollar` consumes `$(` and `$'` but **not** `${` — so the
+byte scanners stay blind to an unquoted region and a `;`, `&` or newline inside it
+is still split one layer earlier (`${v#;}` is a stray-`}` parse error,
+`${v#*|x}` splits a pipeline stage), which is task #777's gap. A fix in one layer
+leaves the other blind, in both directions. The `|`, `&`, `<`, `>` and `(` arms
+deliberately keep their own reading: reaching them with the depth would be a *new*
+divergence class against the segment layer's own reading of the same bytes.
+
+The unterminated region is a measured divergence, not a new error class: bash bails
+at rc 2 (`unexpected EOF while looking for matching '}'`), fdshell keeps the region
+whole and prints it verbatim at rc 0 — and the verbatim text is expansion output,
+so its unquoted space field-splits like any unquoted expansion
+(`printf "[%s]" ${v#a b` → `[${v#a][b]`).
+
+Pins: `safe/fdshell/src/parse/token/tests.rs` — one row per clause (the space,
+the `)` inside and outside the region, the nested level, the one-level close, the
+plain-brace control, the mask/span invariant, the `#` word start, and the quoted
+and `$( … )` controls); `safe/fdshell/tests/pattern.rs`,
+`safe/fdshell/tests/unset_expand.rs` and `safe/fdshell/tests/substring.rs` carry
+the end-to-end parity rows and the unterminated-region divergence.
 
 ## The first `:` of a braced body is the marker; the next `:` is the offset/length separator (task #175)
 
