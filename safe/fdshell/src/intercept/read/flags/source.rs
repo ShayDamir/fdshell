@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(read) | binary(trap)'
+
 use sys::{Origin, ShortCStr};
 
 #[derive(Debug)]
