@@ -2,6 +2,7 @@
 mod environ;
 mod search;
 
+pub(crate) use search::resolve_std_path;
 pub use search::{resolve_path, resolve_path_str};
 
 use alloc::vec::Vec;

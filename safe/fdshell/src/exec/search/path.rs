@@ -42,28 +42,28 @@ fn search_entry(
     Ok(pathname)
 }
 
-/// Search `PATH` for `bin`: the first entry that yields an openable pathname.
-/// Strict bans an absolute `bin` outright and bans an absolute entry the
-/// moment the loop reaches it — a root-escaping `PATH` fails loudly instead of
+/// Search a directory list for `bin`: the first entry that yields an openable
+/// pathname. Strict bans an absolute `bin` outright and bans an absolute entry the
+/// moment the loop reaches it — a root-escaping list fails loudly instead of
 /// half-working. The strict-symlink ban **escapes the loop** too: a symlinked
 /// program is reported, not silently degraded to `NotFound` (LESSONS: "a ban
 /// inside a search loop must escape the loop"); every other open error keeps
 /// falling through to the next entry, as today.
-pub(super) fn search_path_str(
+pub(super) fn search_path_in(
     bin: &ShortCStr,
+    list: &ShortCStr,
     strict: bool,
     cwd: Option<&LocalFd>,
 ) -> Result<ShortCStr, Report<ChildProcessError>> {
     // An empty name resolves to no file: `dir/` is openable, so without this
-    // the PATH search would "find" a directory and fail later in execveat.
+    // the search would "find" a directory and fail later in execveat.
     if bin.is_empty() {
         bail!(ChildProcessError::NotFound(bin.clone()));
     }
     if strict && bin.starts_with(b"/") {
         bail!(ChildProcessError::StrictPath(bin.clone()));
     }
-    let path_str = sys::env::getenv(c"PATH").unwrap_or(c"/usr/local/bin:/usr/bin:/bin".into());
-    for dir in path_str.split(b':').map(entry) {
+    for dir in list.split(b':').map(entry) {
         if strict && dir.starts_with(b"/") {
             bail!(ChildProcessError::StrictPath(dir));
         }
@@ -81,4 +81,15 @@ pub(super) fn search_path_str(
         }
     }
     bail!(ChildProcessError::NotFound(bin.clone()))
+}
+
+/// The `PATH` search: the shell's own list, the ambient `$PATH` with the
+/// built-in fallback its absence takes.
+pub(super) fn search_path_str(
+    bin: &ShortCStr,
+    strict: bool,
+    cwd: Option<&LocalFd>,
+) -> Result<ShortCStr, Report<ChildProcessError>> {
+    let path_str = sys::env::getenv(c"PATH").unwrap_or(c"/usr/local/bin:/usr/bin:/bin".into());
+    search_path_in(bin, &path_str, strict, cwd)
 }

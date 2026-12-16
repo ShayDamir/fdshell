@@ -14,7 +14,7 @@ use sys::fcntl::O_PATH;
 use crate::error::child_process::ChildProcessError;
 use crate::exec::search::path::entry;
 use crate::exec::search::{open_checked, search_path_str};
-use crate::exec::{resolve_path, resolve_path_str};
+use crate::exec::{resolve_path, resolve_path_str, resolve_std_path};
 use testutil::Scratch;
 
 /// A scratch dir holding an executable `mybin`. The PATH *loop* itself (its
@@ -275,6 +275,53 @@ fn base_fd_opens_the_target_through_openat2() {
         &sys::openat2::OpenHow::new(O_PATH as u64, 0),
     );
     assert!(fd.is_ok());
+}
+
+/// The default-path search (task #704): a bare name is looked up in
+/// `confstr(_CS_PATH)` — the host's default path holds `sh`, and a name no entry
+/// holds is `NotFound`, not a `PATH` answer.
+#[test]
+fn std_path_searches_the_default_path() {
+    assert!(resolve_std_path(&word("sh"), false, None).is_ok());
+    let err = resolve_std_path(&word("fdshell-absent-task704"), false, None)
+        .err()
+        .unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::NotFound(_)
+    ));
+    // An empty name is no file in any list.
+    let err = resolve_std_path(&ShortCStr::new(), false, None)
+        .err()
+        .unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::NotFound(_)
+    ));
+}
+
+/// A word carrying `/` **is** the program: it opens through the same checked
+/// open, and strict bans it as an absolute program word.
+#[test]
+fn std_path_slash_name_is_the_program_itself() {
+    let abs = word(&manifest_file());
+    assert!(resolve_std_path(&abs, false, None).is_ok());
+    let err = resolve_std_path(&abs, true, None).err().unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::StrictPath(_)
+    ));
+}
+
+/// Strict bans the default path's absolute entries the moment the loop reaches
+/// them, exactly as it bans an absolute `PATH` entry.
+#[test]
+fn std_path_strict_bans_absolute_entries() {
+    let err = resolve_std_path(&word("sh"), true, None).err().unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::StrictPath(_)
+    ));
 }
 
 /// A `:`-separated empty `PATH` entry is `.` in both modes — POSIX's

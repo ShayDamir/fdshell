@@ -1,6 +1,7 @@
 // mutants: -C --lib -C --test -C strict -- -E 'test(/^exec::search::/) | binary(strict)'
 
 mod path;
+mod stdpath;
 
 use error_stack::{Report, bail};
 use hashbrown::HashMap;
@@ -11,6 +12,8 @@ use sys::{AtFd, LocalFd, ShortCStr};
 use crate::error::child_process::ChildProcessError;
 
 use path::search_path_str;
+
+pub(crate) use stdpath::resolve_std_path;
 
 /// Resolve `path` (O_PATH), banning an absolute pathname while strict is on.
 /// Under strict the open carries `RESOLVE_NO_SYMLINKS`, so an `ELOOP` can only
