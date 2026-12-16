@@ -742,3 +742,132 @@ fn gated_and_unreserved_words_stay_whole() {
     assert_eq!(text(b"foo((i=0"), vec![ShortCStr::from(c"foo((i=0")]);
     assert_eq!(text(b"wait((i=0"), vec![ShortCStr::from(c"wait((i=0")]);
 }
+
+// --- The unquoted `${ … }` region (task #707). Every expectation below is the
+// bash word shape measured on 5.3.20: the region is one word, so the bytes that
+// end a word outside it are word bytes inside it, and only its `}` ends it.
+
+// An unquoted space inside the region is word content: one token, every byte
+// unquoted (the mask keeps the bit it gets on the unquoted path today).
+#[test]
+fn unquoted_space_inside_a_braced_region_is_one_word() {
+    assert_eq!(
+        text(b"echo ${a b}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${a b}")]
+    );
+    let w = full(b"echo ${a b}");
+    assert_eq!(
+        w[1].mask,
+        vec![Unquoted; 6],
+        "every region byte keeps its unquoted bit"
+    );
+}
+
+// `)` inside the region is a word byte; outside it the separator token it emits
+// today is unchanged.
+#[test]
+fn a_paren_inside_a_braced_region_is_a_word_byte() {
+    assert_eq!(
+        text(b"echo ${a)b}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${a)b}")]
+    );
+    assert_eq!(
+        text(b"echo a)b"),
+        vec![
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"a"),
+            ShortCStr::from(c")"),
+            ShortCStr::from(c"b"),
+        ],
+        "the control keeps its separator token"
+    );
+}
+
+// The depth is a counter, not a flag: a nested `${` opens a second level, so the
+// inner `}` closes only that one and the region's space stays word content.
+#[test]
+fn a_nested_brace_opens_a_second_level() {
+    assert_eq!(
+        text(b"echo ${${a} b}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${${a} b}")]
+    );
+}
+
+// The closing `}` lowers the level by one and the word ends there: a `}` after
+// it is an ordinary word byte of the next word, and the space after it splits.
+// A `wrapping_sub` mutant would leave the depth non-zero and glue `c` on.
+#[test]
+fn a_brace_closes_exactly_one_level() {
+    assert_eq!(
+        text(b"echo ${a b}} c"),
+        vec![
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"${a b}}"),
+            ShortCStr::from(c"c"),
+        ]
+    );
+}
+
+// The control that kills a "count every brace" shortcut: a **plain** `{` opens
+// no level, so the region ends at its own `}` and the space after it splits —
+// the rule `substitute/brace/scan.rs` documents for the body.
+#[test]
+fn a_plain_brace_opens_no_level() {
+    assert_eq!(
+        text(b"echo ${a{b} c}"),
+        vec![
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"${a{b}"),
+            ShortCStr::from(c"c}"),
+        ]
+    );
+}
+
+// The mask and the raw span move with the word: one bit per byte and the span is
+// the region's raw range (LESSONS: "`pos` counts raw bytes, `cur`/`mask` count
+// token bytes").
+#[test]
+fn a_braced_region_keeps_the_mask_and_span_invariant() {
+    let w = full(b"echo ${a b}");
+    assert_eq!(w[1].mask.len(), w[1].word.len());
+    assert_eq!(
+        (w[1].start, w[1].end),
+        (5, 11),
+        "the region is the token's span"
+    );
+    assert!(!w[1].fully_quoted, "the region is unquoted");
+}
+
+// The `#` comment arm cannot fire inside a region: `${` already started the
+// word, so the `#` is a word byte and the region stays whole.
+#[test]
+fn a_hash_inside_a_braced_region_is_a_word_byte() {
+    assert_eq!(
+        text(b"echo ${#a b}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${#a b}")]
+    );
+}
+
+// The controls: a quoted `${ … }` and a `$( … )` inside an unquoted word keep
+// the tokens they get today — the region rule only touches the unquoted path.
+#[test]
+fn quoted_and_command_regions_keep_their_tokens() {
+    assert_eq!(
+        text(b"echo \"${a b}\""),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${a b}")],
+        "the quoted region keeps its text; the expansion runs later"
+    );
+    assert_eq!(
+        text(b"echo ${v#$(printf x)}"),
+        vec![
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"${v#$(printf x)}"),
+        ],
+        "the `$( … )` region is already one unit"
+    );
+    assert_eq!(
+        text(b"echo ${v#\"a}b\"}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${v#a}b}")],
+        "the quote bytes are stripped and the region stays one word"
+    );
+}

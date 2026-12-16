@@ -557,23 +557,56 @@ fn assignment_value_keeps_its_quote_mask() {
 }
 
 #[test]
-fn unquoted_space_inside_the_braces_splits_the_word() {
-    // Accepted divergence (README): fdshell splits words at an unquoted space,
-    // so a pattern word must quote its spaces and a pattern containing a space
-    // is unreachable; a fully quoted word keeps the pattern literal. bash keeps
-    // the space inside `${…}` and strips, so `[b]` is bash's value.
+fn unquoted_space_inside_the_braces_is_one_word() {
+    // Task #707: the tokenizer keeps an unquoted `${ … }` region whole, so the
+    // space is word content and the strip runs — both unquoted spellings are
+    // bash parity now (`[b]`, re-measured). The unquoted form used to end the
+    // word at the space and read the trailing `}` as a command path.
+    let (out, err, code) = run("sp=\"a b\"; r=${sp#* }; printf \"[%s]\" \"$r\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[b]");
+    let (out, err, code) = run("sp=\"a b\"; printf \"[%s]\" ${sp#* }");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[b]");
+    // The field-splitting consequence of one word: the strip's result is one
+    // field, so `$#` is 1 where the split spelling made it 2 (bash 1,
+    // re-measured).
+    let (out, err, code) = run("sp=\"a b\"; set -- ${sp#* }; printf \"%s\\n\" \"$#\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "1\n");
+    // A fully quoted word keeps the pattern literal, so its space stays content
+    // and nothing strips — `[a b]` inside the `[%s]` wrapper (both shells).
     let (out, err, code) = run("sp=\"a b\"; printf \"[%s]\" \"[${sp#* }]\"");
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "[[a b]]");
-    // The unquoted form ends the word at the space, so the trailing `}` is read
-    // as a command path (bash runs the strip and prints `[b]`).
-    let (out, err, code) = run("sp=\"a b\"; r=${sp#* }; printf \"[%s]\" \"$r\"");
+}
+
+#[test]
+fn a_braced_region_keeps_a_paren_and_a_plain_brace() {
+    // Task #707: the region's rule is the body scanner's sibling rule — `${`
+    // opens a level and its `}` closes one, and a **plain** `{`/`(` opens
+    // nothing (`substitute/brace/scan.rs`). A `)` inside the region is a word
+    // byte, so it cannot end the word or emit a separator token; a plain `{`
+    // opens no level, so the region still ends at its own `}`. Both rows are
+    // bash parity, measured on 5.3.20.
+    let (out, err, code) = run("v=abcabc; printf \"[%s]\" \"${v#)}\" ${v#)}");
     assert_eq!(code, 0, "stderr={err}");
-    assert!(
-        err.contains("failed to resolve command path: \"}\""),
-        "stderr={err}"
-    );
-    assert_eq!(out, "[]");
+    assert_eq!(out, "[abcabc][abcabc]");
+    let (out, err, code) = run("v=\"a{b}c\"; printf \"[%s]\" ${v#a{b} x}");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[}c][x}]");
+}
+
+#[test]
+fn an_unterminated_region_stays_one_verbatim_word() {
+    // The measured divergence of task #707: bash bails at rc 2 (`unexpected EOF
+    // while looking for matching '}'`), fdshell keeps the region whole and
+    // prints it verbatim at rc 0 — and the verbatim text is expansion output, so
+    // its unquoted space field-splits like any unquoted expansion (`[${v#a][b]`,
+    // the format reused for the second field). No new error class here.
+    let (out, err, code) = run("v=abcabc; printf \"[%s]\" ${v#a b");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[${v#a][b]");
 }
 
 #[test]

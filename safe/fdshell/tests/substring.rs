@@ -80,9 +80,10 @@ fn offset_and_length_match_bash() {
 
 #[test]
 fn negative_offsets_and_lengths_match_bash() {
-    // `${v: -1}` and `${v: -2:-1}` are quoted-word spellings (unquoted, the
-    // tokenizer split is task #707's); `${v::-2}` reaches parity through the
-    // double colon: the first `:` is the marker, the next `:` is the
+    // `${v: -1}` and `${v: -2:-1}` are quoted-word spellings; unquoted, the
+    // region is one word since task #707 (the space is word content — pinned by
+    // `unquoted_space_inside_the_braces_is_one_word`). `${v::-2}` reaches parity
+    // through the double colon: the first `:` is the marker, the next `:` is the
     // offset/length separator — empty offset, length `-2`.
     let defs = "v=abcabc";
     //                 ${v: -1} ${v::-2} ${v:0:-2} ${v:1:-1} ${v: -2:-1}
@@ -222,18 +223,20 @@ fn arith_splices_dollar_forms_only() {
 }
 
 #[test]
-fn unquoted_space_inside_the_braces_is_task_707s() {
+fn unquoted_space_inside_the_braces_is_one_word() {
+    // Task #707: the tokenizer keeps an unquoted `${ … }` region whole, so the
+    // space is word content and the row slices (bash `[bc]`, re-measured). The
+    // split spelling left `${v:1` (an unclosed brace, kept literal) and `:2}`.
+    let (out, err, code) = run("v=abcabc; printf \"[%s]\" ${v:1 :2}");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[bc]");
     // bash 5.3.20 bails here (`' '1` is arithmetic syntax; the plan table's
     // `abcabc` predates this machine's bash) — fdshell's tokenizer strips the
-    // quote bytes, the operand text is `1`, and the row slices.
+    // quote bytes, the operand text is `1`, and the row slices. The divergence
+    // is the quote-byte/arith rule, not the tokenizer's.
     let (out, err, code) = run("v=abcabc; printf \"[%s]\" ${v:' '1}");
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "[bcabc]");
-    // bash `[bc]` — the tokenizer split leaves `${v:1` (an unclosed brace,
-    // kept literal) and `:2}` as the two words, so nothing is sliced.
-    let (out, err, code) = run("v=abcabc; printf \"[%s]\" ${v:1 :2}");
-    assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[${v:1][:2}]");
 }
 
 #[test]

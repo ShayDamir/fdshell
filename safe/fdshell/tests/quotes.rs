@@ -889,8 +889,9 @@ fn span_backslash_keeps_the_byte_level_scanners_in_step() {
 /// Task #174: a quote written inside a `${ … }` body keeps its bytes quoted —
 /// the mask makes the scanner treat them as data — so every row here is bash
 /// parity (`a b` for the plain spellings, the surviving `\}` pair for the last
-/// row). What the old divergence list owned — the unquoted-whitespace clause —
-/// is the tokenizer's gap of task #707, pinned in `tests/pattern.rs` and
+/// row). The unquoted-whitespace clause the old divergence list owned is closed
+/// by task #707: the tokenizer keeps an unquoted `${ … }` region whole, so those
+/// spellings are parity too, pinned in `tests/pattern.rs` and
 /// `tests/unset_expand.rs`.
 #[test]
 fn region_body_drops_the_span_quote_bytes() {

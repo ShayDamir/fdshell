@@ -1177,15 +1177,21 @@ fn colon_word_truncated_nested_substitution_is_expanded() {
     assert_eq!((out.as_str(), code), ("<}>", 0), "stderr={err}");
 }
 
-/// The unquoted-word row is the tokenizer's gap, not the substitution's:
-/// `parse/token/step.rs` does not treat an unquoted `${…}` as one unit, so this
-/// word is two tokens and each keeps its own literal (task #707 owns that
-/// tokenizer clause; bash has one word `a b`). The space-free spelling below is
-/// parity.
+/// Task #707: the tokenizer keeps an unquoted `${ … }` region whole, so the
+/// word is one token and its expansion runs — both rows are bash parity,
+/// re-measured on 5.3.20. The unquoted region used to be two tokens, each
+/// keeping its own literal (`<${u:=a><b}>`).
 #[test]
-fn colon_word_unquoted_space_row_is_still_the_tokenizer_gap() {
+fn colon_word_unquoted_space_is_one_word_whose_output_splits() {
+    // The region is one word; its **output** field-splits, because the reference
+    // is unquoted (bash `<a><b>`, not `<a b>`).
     let (out, err, code) = run(r#"u=; printf "<%s>" ${u:=a b}"#);
-    assert_eq!((out.as_str(), code), ("<${u:=a><b}>", 0), "stderr={err}");
+    assert_eq!((out.as_str(), code), ("<a><b>", 0), "stderr={err}");
+    // The arity row that matters for scripts: `set -- ${u:=a b}` yields two
+    // fields, the same as bash — the split spelling of the region made three.
+    let (out, err, code) = run(r#"u=; set -- ${u:=a b}; printf "%s\n" "$#""#);
+    assert_eq!((out.as_str(), code), ("2\n", 0), "stderr={err}");
+    // The space-free spelling was already parity and stays.
     let (out, err, code) = run(r#"HOME=/h; u=; printf "<%s>" ${u:=~/x}"#);
     assert_eq!((out.as_str(), code), ("</h/x>", 0), "stderr={err}");
 }
