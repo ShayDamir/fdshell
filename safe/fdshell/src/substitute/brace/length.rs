@@ -9,6 +9,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use crate::error::resolve::ResolveError;
+use crate::ident;
 use crate::mask::MaskBit;
 use crate::state::ShellState;
 
@@ -49,6 +50,13 @@ pub(crate) fn length(
             core::write!(out, "{len}").change_context(ResolveError::Never)?;
             return Ok(());
         }
+    }
+    // bash rejects a closed name that is neither a parameter nor an identifier
+    // (`bad substitution`, rc 1); the store keeps answering identifiers and
+    // `RANDOM` only (LESSONS: "Every name the parameter gate claims inherits the
+    // store-reading arms"), so this is the rule's rejection face (task #706).
+    if closed && !ident::is_valid_identifier(name.as_bytes().unwrap_or(&[])) {
+        bail!(ResolveError::InvalidVariableName { var: name });
     }
     match (closed, state.var_value(&name).map(|v| v.len())) {
         (true, Some(len)) => {

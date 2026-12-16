@@ -1800,29 +1800,37 @@ fn brace_hash_in_text() {
     assert_eq!(res.as_bytes().unwrap(), b"len=5 end");
 }
 
-// --- accepted divergences: the `${#…}` arm's names (task #173) ---
+// --- the `${#…}` arm's names: the guard and the parameter layer (#706) ---
 
 #[test]
-fn the_length_arm_answers_a_name_the_program_would_reject() {
-    // The arm reads the body up to `}` as a plain name and consults the store,
-    // never the identifier predicate: bash rejects each of these names (`bad
-    // substitution`, rc 1) while the store answers them here. The unbound rows
-    // answer `0` at rc 0 (an environment cell keeps them
-    // environment-independent); task #706 owns the rejection, so this pin
-    // freezes today's answer, not the intended one.
+fn the_length_arm_rejects_a_name_that_is_not_an_identifier() {
+    // The arm reads the body up to `}` as one plain name and never consults the
+    // identifier predicate for the store row: task #706 makes a name that is
+    // neither a parameter name nor an identifier bail the family's
+    // `{name}: invalid variable name` (bash's rc 1, its own `bad substitution`
+    // wording — README's divergence bullet). Task #173 froze these rows as `0`.
     let cell = env_cell();
-    for arg in [c"${# }", c"${#x:-y}", c"${#a b}"] {
-        assert_eq!(expand(&cell, arg, &[]), b"0", "{arg:?}");
+    let rows: [(&'static core::ffi::CStr, &[u8]); 3] = [
+        (c"${# }", b" "),
+        (c"${#x:-y}", b"x:-y"),
+        (c"${#a b}", b"a b"),
+    ];
+    for (arg, want) in rows {
+        let e = substitute_arg(&ShortCStr::from(arg), &[], &[], &mut HashMap::new(), &cell)
+            .unwrap_err();
+        assert!(
+            matches!(
+                e.current_context(),
+                ResolveError::InvalidVariableName { var } if var.as_bytes().unwrap() == want
+            ),
+            "{arg:?}"
+        );
     }
     // CATCHING_MUTANTS rule 19: a helper-level call may feed the arm a name the
-    // program cannot produce. Binding each odd name proves the arm reads the
-    // store by exact bytes rather than special-casing the shape of a name.
-    bind(&cell, c" ", c"xy");
-    bind(&cell, c"x:-y", c"abcd");
-    bind(&cell, c"a b", c"xyz");
-    assert_eq!(expand(&cell, c"${# }", &[]), b"2");
-    assert_eq!(expand(&cell, c"${#x:-y}", &[]), b"4");
-    assert_eq!(expand(&cell, c"${#a b}", &[]), b"3");
+    // program cannot produce, so the store's own reach must be pinned by bytes —
+    // an identifier the arm accepts is measured through the store.
+    bind(&cell, c"zz", c"abcd");
+    assert_eq!(expand(&cell, c"${#zz}", &[]), b"4");
 }
 
 #[test]
