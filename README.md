@@ -1805,9 +1805,9 @@ families stay on the parameter lookup, which does not consult the store, so
 (`the_assign_arm_writes_the_shapes_slot`, `pinned_as_measured`).
 
 The **`${#name}`** arm resolves a **positional** and the **special parameters**
-through the parameter layer (task #259, bash parity) and answers every other
-name through the store, so it still consults neither the identifier predicate
-nor bash's name rejection:
+through the parameter layer (task #259, bash parity) and an **array shape**
+through the element list (task #532); every other name reaches the store only if
+it is an **identifier** (task #706):
 
 - `${#1}`, `${#01}`, `${#2}` are the length of the positional's **value**, while
   `${#*}`, `${#@}` and `${#}` are the positional **count** (`$#`) — bash measures
@@ -1819,13 +1819,16 @@ nor bash's name rejection:
   so an inherited environment variable named `1` cannot leak in (LESSONS: "A
   positional parameter is a parameter, not a variable name"). `${#$}` measures a
   pid, so its pin is a property: the number is the byte length of `${$}`.
-- `${# }`, `${#a b}` and `${#x:-y}` print `0` at rc 0 here, where bash rejects
-  each of them (`bad substitution`, rc 1) — an **accepted divergence**, task
-  #706 owns the rejection, so the pins freeze today's answer. Under `set -u`
-  both shells bail at rc 1, and the message names the swallowed body
-  (`x:-y: unbound variable`, `a b: unbound variable`) except for the space name,
-  whose message names nothing (` : unbound variable` — the one exception here,
-  kept as measured).
+- A closed name that is **neither a parameter name nor an identifier** bails
+  `{name}: invalid variable name` at rc 1 (task #706): `${# }`, `${#a b}`,
+  `${#x:-y}`, `${#v#a}` and `${#v$(printf x)}` are bodies the scanner reads whole,
+  and bash rejects each of them at rc 1 (`bad substitution`) — the rc matches, the
+  wording is the remaining divergence. Under `set -u` the same rows bail at rc 1
+  with the same message: the guard outranks the nounset bail, so every row names
+  its bytes and the nameless ` : unbound variable` exception is gone. One edge
+  stays open: an **array shape** over an invalid base name (`${#a b[@]}`,
+  `${#a b[*]}`) answers `0` at rc 0 because the array arm runs before the guard,
+  where bash bails at rc 1.
 - `${#RANDOM}` measures the **drawn** number (task #659): a name the parameter
   gate claims answers the parameter layer on every arm, and the length of a draw
   is a number of its own digits.
@@ -1844,7 +1847,7 @@ appears (STYLE §4.7); with no positionals that count is `0`.
 
 Pinned in `tests/unset_expand.rs`
 (`special_parameter_lengths_answer_the_parameter`,
-`an_invalid_length_name_is_zero_where_bash_rejects_it`,
+`an_invalid_length_name_bails_where_bash_rejects_it`,
 `an_invalid_length_name_bails_under_nounset`,
 `empty_length_name_is_zero_under_nounset`) and in `tests/positional.rs`
 (`braced_positional_nounset_bails_and_specials_stay_bound`), with `tests/random.rs`
@@ -1855,7 +1858,7 @@ level in `src/substitute/tests.rs`
 `the_length_arm_bails_on_an_out_of_range_positional_under_nounset`,
 `the_length_arm_keeps_random_on_the_store`,
 `the_length_arm_overflow_index_keeps_the_too_large_bail`,
-`the_length_arm_answers_a_name_the_program_would_reject`).
+`the_length_arm_rejects_a_name_that_is_not_an_identifier`).
 
 The eight word-carrying forms — the four colon forms and their bare spellings
 `-` `+` `=` `?` — are one set of arms, and the spelling decides a single thing:

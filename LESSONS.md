@@ -13383,15 +13383,17 @@ LESSONS: "Special parameters render values, so the shared lookup returns owned `
 and
 LESSONS: "The nounset rule is operator-family-dependent, the indirect rule is not".
 
-The length arm is the one arm that answers without
-consulting the identifier predicate, so a name the program would reject
-(`${# }`, `${#a b}`, `${#x:-y}`) reaches the store as a plain name — and every
-row of that family is documented once (README *Parameter expansion*) and
-pinned twice, in integration bytes and at helper level (task #173). Task #706
-owns that rejection and task #259 gave the arm the parameter layer for the
-positional and special names, so the store row is now the rule for **plain
-names** only; `RANDOM` answers the draw through `var_value` (task #659). Update
-the pins consciously, do not "fix" them.
+The length arm was the one arm that answered without consulting the identifier
+predicate, so a name the program would reject (`${# }`, `${#a b}`, `${#x:-y}`)
+reached the store as a plain name; task #706 closed that: the arm now runs the
+identifier predicate before the store, so a name that is neither a parameter name
+nor an identifier bails `{name}: invalid variable name` at rc 1 (bash's rc, its
+own wording) and the store row is **plain identifiers** plus `RANDOM` (which
+answers the draw through `var_value`, task #659). An **array shape** still answers
+before the guard (`${#a b[@]}` is `0` rc 0 where bash bails), and the wording
+divergence is documented in the README's bullet. Every row of that family is
+documented once (README *Parameter expansion*) and pinned twice, in integration
+bytes and at helper level.
 
 Pins:
 `src/substitute/resolve/param_name/tests.rs::dollar_and_braced_reference_answer_the_seeded_draw`,
@@ -13400,10 +13402,10 @@ Pins:
 `tests/random.rs::the_indirect_arm_answers_the_draw`,
 `tests/random.rs::the_set_listing_answers_the_recorded_draw`,
 `tests/random.rs::an_explicit_export_exports_the_draw`,
-`tests/unset_expand.rs::an_invalid_length_name_is_zero_where_bash_rejects_it`,
+`tests/unset_expand.rs::an_invalid_length_name_bails_where_bash_rejects_it`,
 `tests/unset_expand.rs::an_invalid_length_name_bails_under_nounset`,
 `tests/unset_expand.rs::special_parameter_lengths_answer_the_parameter`,
-`src/substitute/tests.rs::the_length_arm_answers_a_name_the_program_would_reject`,
+`src/substitute/tests.rs::the_length_arm_rejects_a_name_that_is_not_an_identifier`,
 `src/substitute/tests.rs::the_length_arm_answers_the_drawn_length`.
 
 ## A rendered value has no borrowable home, so the record is the observable (task #659)
