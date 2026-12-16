@@ -123,10 +123,8 @@ fn the_hash_table_is_bypassed_by_the_default_path_run() {
     let cell = ForkCell::new(ShellState::new());
     {
         let mut st = cell.borrow_mut().unwrap();
-        st.hash_table.insert(
-            s(b"fdshell_absent_704"),
-            s(b"/run/current-system/sw/bin/sh"),
-        );
+        st.hash_table
+            .insert(s(b"fdshell_absent_704"), s(b"/bin/sh"));
     }
     let state = cell.borrow().unwrap();
     assert_eq!(run(&["-p", "fdshell_absent_704"], &state), 127);
