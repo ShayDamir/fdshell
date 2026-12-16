@@ -936,3 +936,188 @@ fn a_special_statement_open_converts_or_aborts_on_the_posix_bit() {
         assert!(err.contains("redirection failed"), "stderr={err:?}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Task #708: `break`, `continue` and `return` are simple commands too, so
+// POSIX #2.4 gives their redirections to the statement's scope. Rows measured
+// against bash 5.3.20 (default mode) and the new binary.
+// ---------------------------------------------------------------------------
+
+/// `break 1 > a` and `break "1" > a` (quote removal leaves the count as data):
+/// the file is the redirect's, the loop exits, and the shell's stdout is back.
+#[test]
+fn a_break_statement_applies_its_redirect() {
+    for script in [
+        "for i in 1; do break 1 > {a}; done; echo after",
+        "for i in 1; do break \"1\" > {a}; done; echo after",
+    ] {
+        let (a, _sa) = temp_path("break_stmt");
+        let script = script.replace("{a}", &a);
+        let (out, err, code) = run(&script);
+        assert_eq!(
+            (out.as_str(), code),
+            ("after\n", 0),
+            "{script}: stderr={err:?}"
+        );
+        assert_eq!(body(&a), "", "{script}");
+    }
+}
+
+/// `continue > a` inside a loop: the redirect belongs to the statement, so the
+/// loop's own output still reaches the shell's stdout.
+#[test]
+fn a_continue_statement_does_not_swallow_the_loop_output() {
+    let (a, _sa) = temp_path("continue_stmt");
+    let (out, err, code) = run(&format!(
+        "for i in 1 2; do echo body; continue > {a}; done; echo rc=$?"
+    ));
+    assert_eq!(
+        (out.as_str(), code),
+        ("body\nbody\nrc=0\n", 0),
+        "stderr={err:?}"
+    );
+    assert_eq!(body(&a), "");
+}
+
+/// `return 3 > a` keeps its status (the function's own exit status is state, not
+/// an fd), and the bare `return > a` form works the same way.
+#[test]
+fn a_return_statement_applies_its_redirect() {
+    let (a, _sa) = temp_path("return_status");
+    let (out, err, code) = run(&format!("f(){{ return 3 > {a}; }}; f; echo $?"));
+    assert_eq!((out.as_str(), code), ("3\n", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "");
+
+    let (a, _sa) = temp_path("return_bare");
+    let (out, err, code) = run(&format!("f(){{ return > {a}; }}; f; echo after"));
+    assert_eq!((out.as_str(), code), ("after\n", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "");
+}
+
+/// The scope closes at the statement's end (the description's row): the next
+/// statement's redirect writes to its own file.
+#[test]
+fn the_control_statement_scope_restores_before_the_next_statement() {
+    let (a, _sa) = temp_path("ctl_a");
+    let (b, _sb) = temp_path("ctl_b");
+    let (out, err, code) = run(&format!(
+        "for i in 1; do break > {a}; done; echo hi > {b}; cat {b}"
+    ));
+    assert_eq!((out.as_str(), code), ("hi\n", 0), "stderr={err:?}");
+    assert_eq!(body(&a), "");
+    assert_eq!(body(&b), "hi\n");
+}
+
+/// Every redirect arm the owners answer is taken at a control statement: the
+/// `&>` family creates one file for both streams, `2>&1` and `<<<` create none,
+/// and `> a 2> b` creates both (the source-order rule).
+#[test]
+fn the_fd_prefixed_and_combined_arms_apply_to_a_break() {
+    for (script, a_created, b_created) in [
+        ("for i in 1; do break &> {a}; done; echo after", true, false),
+        ("for i in 1; do break 2>&1; done; echo after", false, false),
+        ("for i in 1; do break <<< x; done; echo after", false, false),
+        (
+            "for i in 1; do break 1 > {a} 2> {b}; done; echo after",
+            true,
+            true,
+        ),
+    ] {
+        let (a, _sa) = temp_path("ctl_arm_a");
+        let (b, _sb) = temp_path("ctl_arm_b");
+        let script = script.replace("{a}", &a).replace("{b}", &b);
+        let (out, err, code) = run(&script);
+        assert_eq!(
+            (out.as_str(), code),
+            ("after\n", 0),
+            "{script}: stderr={err:?}"
+        );
+        assert_eq!(std::path::Path::new(&a).exists(), a_created, "{script}");
+        assert_eq!(std::path::Path::new(&b).exists(), b_created, "{script}");
+    }
+}
+
+/// A failing open keeps the **abort** scope: the report ends the run at rc 1 and
+/// nothing after runs — `bash --posix`'s measured answer for both rows.
+#[test]
+fn a_failing_open_on_a_control_statement_keeps_the_abort_scope() {
+    for script in [
+        "cd {dir} 2>/dev/null; for i in 1; do break > nodir-x/y; done; echo after",
+        "cd {dir} 2>/dev/null; for i in 1; do continue > nodir-x/y; done; echo after",
+    ] {
+        let (_s, scratch) = temp_path("failing_ctl");
+        let (out, err, code) = run(&script.replace("{dir}", &scratch.display().to_string()));
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+        assert!(
+            err.contains("redirection failed"),
+            "{script}: stderr={err:?}"
+        );
+    }
+}
+
+/// The same failing open inside a function is **not** converted by the
+/// function-call frame: the report escapes the body and ends the run (measured —
+/// `run/parent.rs` propagates a body's own report; the conversion lives in
+/// `failing::run_special`/`pass`, which these arms do not take). The `unset`,
+/// `umask` and assignment arms convert here (rc 0, `after` runs).
+#[test]
+fn a_failing_open_on_a_control_statement_is_not_converted_in_a_function() {
+    for script in [
+        "f(){ return > nodir-x/y; }; f; echo after",
+        "f(){ break > nodir-x/y; }; f; echo after",
+    ] {
+        let (_s, scratch) = temp_path("failing_ctl_fn");
+        let (out, err, code) = run(&script.replace("{dir}", &scratch.display().to_string()));
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+        assert!(
+            err.contains("redirection failed"),
+            "{script}: stderr={err:?}"
+        );
+    }
+}
+
+/// The rows that stay divergent, pinned **as measured** so they cannot drift:
+/// the operand-count grammar and the `<<` arm are untouched by task #708, so a
+/// quoted operator word and the pidvar spelling stay word data and the count
+/// grammar rejects them. None of these creates a file.
+#[test]
+fn the_control_statements_keep_their_divergent_rows() {
+    for (script, message) in [
+        (
+            "for i in 1; do break 1 2; done",
+            "takes at most one argument",
+        ),
+        ("f(){ return 1 2; }; f", "return takes at most one argument"),
+        (
+            "for i in 1; do break > {a} b; done",
+            "count must be a positive integer",
+        ),
+        (
+            "for i in 1; do break \">a\"; done",
+            "count must be a positive integer",
+        ),
+        (
+            "for i in 1; do break abc > {a}; done",
+            "count must be a positive integer",
+        ),
+        (
+            "for i in 1; do break <<EOF; done",
+            "count must be a positive integer",
+        ),
+        ("f(){ return <<EOF; }; f", "status must be an integer"),
+        (
+            "for i in 1; do break &>&job; done",
+            "count must be a positive integer",
+        ),
+    ] {
+        let (a, _sa) = temp_path("ctl_divergent");
+        let script = script.replace("{a}", &a);
+        let (out, err, code) = run(&script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+        assert!(err.contains(message), "{script}: stderr={err:?}");
+        assert!(
+            !std::path::Path::new(&a).exists(),
+            "{script}: a parse error creates no file"
+        );
+    }
+}

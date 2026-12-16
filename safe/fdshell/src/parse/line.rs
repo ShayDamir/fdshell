@@ -98,11 +98,25 @@ pub enum ParsedLine {
     /// `[-p] <statement>`: report the statement's real/user/sys times on
     /// stderr, with the statement's exit status.
     Time(TimeBlock),
-    /// `break n`: exit `n` enclosing loops, `n >= 1`.
-    Break(u32),
-    /// `continue n`: advance `n` enclosing loops, `n >= 1`.
-    Continue(u32),
-    Return(Option<i32>),
+    /// `break n`: exit `n` enclosing loops, `n >= 1`, plus the redirections
+    /// written among them — POSIX #2.4 applies a simple command's redirections to
+    /// it (task #708), as the `Unset`/`Umask` variants state.
+    Break {
+        count: u32,
+        redirects: Vec<RedirectDef>,
+    },
+    /// `continue n`: advance `n` enclosing loops, `n >= 1`, plus the redirections
+    /// written among them (task #708).
+    Continue {
+        count: u32,
+        redirects: Vec<RedirectDef>,
+    },
+    /// `return n`: the optional status, plus the redirections written among the
+    /// statement's words (task #708).
+    Return {
+        code: Option<i32>,
+        redirects: Vec<RedirectDef>,
+    },
 }
 
 /// One `unset` operand (task #290). The `%` prefix selects fdshell's fd

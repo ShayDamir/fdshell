@@ -2078,6 +2078,36 @@ fn an_umask_statement_carries_its_operand_and_its_redirect() {
     assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
 }
 
+/// POSIX #2.4 at the control statements (task #708): `break`, `continue` and
+/// `return` are simple commands, so each carries its operand and its redirect —
+/// the twin of `an_unset_statement_carries_its_words_and_its_redirect`.
+#[test]
+fn a_break_statement_carries_its_count_and_its_redirect() {
+    let ParsedLine::Break { count, redirects } = parse(b"break 1 > a").unwrap() else {
+        panic!("expected Break")
+    };
+    assert_eq!(count, 1);
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+}
+
+#[test]
+fn a_continue_statement_carries_its_count_and_its_redirect() {
+    let ParsedLine::Continue { count, redirects } = parse(b"continue 2 > a").unwrap() else {
+        panic!("expected Continue")
+    };
+    assert_eq!(count, 2);
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+}
+
+#[test]
+fn a_return_statement_carries_its_status_and_its_redirect() {
+    let ParsedLine::Return { code, redirects } = parse(b"return 3 > a").unwrap() else {
+        panic!("expected Return")
+    };
+    assert_eq!(code, Some(3));
+    assert_eq!(redirects, vec![path_def(1, RedirectDirection::Write, "a")]);
+}
+
 #[test]
 fn test_execveat2_builtin() {
     let ParsedLine::Cmd(cmd) = parse(b"builtin execveat2 %MYBIN myprog arg1").unwrap() else {

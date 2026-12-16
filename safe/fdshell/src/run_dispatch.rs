@@ -39,6 +39,9 @@ pub(crate) fn run_simple(
     {
         return Ok(None);
     }
+    if let Some(control) = loop_ctl::raise_statement(parsed, cell)? {
+        return Ok(Some(control));
+    }
     match parsed {
         crate::parse::ParsedLine::AssignFd { var, value } => {
             let Some(()) = failing::pass(state::assign_fd(var, value, text, cell), cell)? else {
@@ -85,15 +88,6 @@ pub(crate) fn run_simple(
             failing::run_special(b"umask", scope, cell)?;
         }
         crate::parse::ParsedLine::Function(def) => state::function_def(def, cell)?,
-        crate::parse::ParsedLine::Break(n) => return loop_ctl::raise_break(n, cell),
-        crate::parse::ParsedLine::Continue(n) => return loop_ctl::raise_continue(n, cell),
-        crate::parse::ParsedLine::Return(code) => {
-            if let Some(n) = code {
-                let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-                state.set_last_exit(*n);
-            }
-            return Ok(Some(LoopControl::Return));
-        }
         _ => {}
     }
     Ok(None)

@@ -1,17 +1,22 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
+use crate::mask::MaskBit::Unquoted;
 use crate::parse::detect::detect;
 use crate::parse::line::UnsetTarget;
 use crate::parse::token::tokenize_statement;
+use crate::redirect::RedirectDef;
+use crate::redirect::RedirectDirection;
+use crate::redirect::RedirectSource;
+use alloc::vec;
 
 /// Tokenize a whole statement and run the control-keyword detector on it.
 fn control(line: &[u8]) -> Result<Option<ParsedLine>, Report<ParseError>> {
     let tokens = tokenize_statement(line).unwrap();
-    detect_control(&tokens)
+    detect_control(&tokens, line)
 }
 
-/// `parse::detect` on a whole statement: the driver of the two statement
-/// detectors and the classifier they both ask (task #181).
+/// `parse::detect` on a whole statement: the driver of the statement
+/// detectors and the classifier they all ask (task #181).
 fn detect_line(line: &[u8]) -> Result<Option<ParsedLine>, Report<ParseError>> {
     let tokens = tokenize_statement(line).unwrap();
     detect(&tokens, line)
@@ -25,9 +30,24 @@ fn detect_fails_with(line: &[u8], pred: impl Fn(&ParseError) -> bool) -> bool {
     }
 }
 
+/// A `Path` redirect def with the unquoted mask — the twin of
+/// `parse/tests.rs::path_def`, the shape the parser produces for an unquoted
+/// path word.
+fn path_def(export_to: i32, path: &str) -> RedirectDef {
+    RedirectDef {
+        export_to,
+        extra_to: None,
+        direction: RedirectDirection::Write,
+        source: RedirectSource::path(
+            ShortCStr::from_vec(path.as_bytes().to_vec()).unwrap(),
+            vec![Unquoted; path.len()],
+        ),
+    }
+}
+
 fn count_of(line: &[u8]) -> u32 {
     match control(line).unwrap() {
-        Some(ParsedLine::Break(n)) | Some(ParsedLine::Continue(n)) => n,
+        Some(ParsedLine::Break { count, .. }) | Some(ParsedLine::Continue { count, .. }) => count,
         _ => panic!("expected break/continue"),
     }
 }
@@ -41,26 +61,28 @@ fn fails_with(line: &[u8], pred: impl Fn(&ParseError) -> bool) -> bool {
 
 #[test]
 fn bare_break_and_continue_default_to_count_one() {
-    assert!(matches!(
-        control(b"break").unwrap(),
-        Some(ParsedLine::Break(1))
-    ));
-    assert!(matches!(
-        control(b"continue").unwrap(),
-        Some(ParsedLine::Continue(1))
-    ));
+    for line in [&b"break"[..], b"continue"] {
+        assert_eq!(count_of(line), 1);
+        let parsed = control(line).unwrap();
+        assert!(parsed.is_some_and(|line| no_redirect(&line)));
+    }
+}
+
+/// The statement carries no redirection: its redirect list is empty.
+fn no_redirect(parsed: &ParsedLine) -> bool {
+    match parsed {
+        ParsedLine::Break { redirects, .. }
+        | ParsedLine::Continue { redirects, .. }
+        | ParsedLine::Return { redirects, .. } => redirects.is_empty(),
+        _ => false,
+    }
 }
 
 #[test]
 fn explicit_counts_are_parsed() {
-    assert!(matches!(
-        control(b"break 2").unwrap(),
-        Some(ParsedLine::Break(2))
-    ));
-    assert!(matches!(
-        control(b"continue 3").unwrap(),
-        Some(ParsedLine::Continue(3))
-    ));
+    assert_eq!(count_of(b"break 2"), 2);
+    assert_eq!(count_of(b"continue 3"), 3);
+    assert!(no_redirect(&control(b"break 2").unwrap().unwrap()));
 }
 
 #[test]
@@ -107,11 +129,23 @@ fn a_glued_count_is_a_command_word_not_the_builtin() {
 #[test]
 fn count_stays_a_separate_token_in_a_loop_body() {
     let inner = tokenize_statement(b"break 2").unwrap();
-    assert!(matches!(
-        detect_control(&inner).unwrap(),
-        Some(ParsedLine::Break(2))
-    ));
+    let parsed = detect_control(&inner, b"break 2").unwrap();
+    assert!(parsed.is_some_and(|line| no_redirect(&line) && count_of_line(&line) == 2));
     assert_eq!(inner.len(), 2, "break 2 must tokenize as 2 tokens");
+}
+
+fn count_of_line(parsed: &ParsedLine) -> u32 {
+    match parsed {
+        ParsedLine::Break { count, .. } | ParsedLine::Continue { count, .. } => *count,
+        _ => 0,
+    }
+}
+
+fn status_of(parsed: &ParsedLine) -> Option<i32> {
+    match parsed {
+        ParsedLine::Return { code, .. } => *code,
+        _ => None,
+    }
 }
 
 /// The quote bytes of a control keyword are **not** gated here (task #335): the
@@ -130,10 +164,8 @@ fn the_quote_bytes_of_a_control_keyword_are_transparent() {
     assert_eq!(count_of(b"''break 2"), 2);
     assert_eq!(count_of(b"'continue' 2"), 2);
     let quoted_return = tokenize_statement(b"'return' 3").unwrap();
-    assert!(matches!(
-        detect_return(&quoted_return).unwrap(),
-        Some(ParsedLine::Return(Some(3)))
-    ));
+    let parsed = detect_return(&quoted_return, b"'return' 3").unwrap();
+    assert!(parsed.is_some_and(|line| no_redirect(&line) && status_of(&line) == Some(3)));
     // The text is the keyword, and the count is a separate word as ever: a
     // spelling whose text is not the name reaches no keyword at all.
     assert!(control(b"br\"ek\" 2").unwrap().is_none());
@@ -178,4 +210,77 @@ fn the_owners_mask_gate_answers_for_both_statements() {
     assert_eq!(*name, c"x".into());
     assert_eq!(*pidvar_word, c"&>&job".into());
     assert!(redirects.is_empty());
+}
+
+/// POSIX #2.4 (task #708): the three control statements are simple commands, so
+/// a redirect word is a redirection and not one of their arguments — the count
+/// and the status are read from the **data words** only. Each row carries both
+/// its operand and its redirect, in the order written.
+#[test]
+fn a_control_statement_carries_its_operand_and_its_redirect() {
+    let Some(ParsedLine::Break { count, redirects }) = control(b"break > a").unwrap() else {
+        panic!("expected Break")
+    };
+    assert_eq!(count, 1);
+    assert_eq!(redirects, vec![path_def(1, "a")]);
+
+    let Some(ParsedLine::Break { count, redirects }) = control(b"break 1 > a").unwrap() else {
+        panic!("expected Break")
+    };
+    assert_eq!(count, 1);
+    assert_eq!(redirects, vec![path_def(1, "a")]);
+
+    let Some(ParsedLine::Continue { count, redirects }) = control(b"continue 2 > a").unwrap()
+    else {
+        panic!("expected Continue")
+    };
+    assert_eq!(count, 2);
+    assert_eq!(redirects, vec![path_def(1, "a")]);
+
+    let Some(ParsedLine::Return { code, redirects }) = control(b"return 3 > a").unwrap() else {
+        panic!("expected Return")
+    };
+    assert_eq!(code, Some(3));
+    assert_eq!(redirects, vec![path_def(1, "a")]);
+}
+
+/// Every redirect arm the owners answer is taken at these statements, and the
+/// word behind it is no longer the operand: the count falls back to its default
+/// of 1 (bash measures rc 0 for all four rows).
+#[test]
+fn every_redirect_arm_is_taken_by_the_control_statements() {
+    for line in [
+        &b"break 2>&1"[..],
+        b"break &> a",
+        b"break <<< x",
+        b"break 1 > a 2> b",
+    ] {
+        let want = if line == &b"break 1 > a 2> b"[..] {
+            2
+        } else {
+            1
+        };
+        let Some(ParsedLine::Break { count, redirects }) = control(line).unwrap() else {
+            panic!("expected Break for {line:?}")
+        };
+        assert_eq!(count, 1, "{line:?}: the redirect word is not the operand");
+        assert_eq!(redirects.len(), want, "{line:?}");
+    }
+}
+
+/// The owners' mask gate answers here too: a **quoted** operator word and the
+/// pidvar spelling stay word data, so the count grammar rejects them
+/// (`LoopCountInvalid`) exactly as it rejects `break abc` — a def would have
+/// left the word list empty and the count at its default.
+#[test]
+fn the_control_statements_keep_the_owners_mask_gate() {
+    for line in [&b"break '>a'"[..], b"break &>&job", b"continue '>a'"] {
+        assert!(
+            fails_with(line, |e| matches!(e, ParseError::LoopCountInvalid)),
+            "line: {line:?}"
+        );
+    }
+    assert!(detect_fails_with(b"return '>a'", |e| {
+        matches!(e, ParseError::InvalidInt)
+    }));
 }

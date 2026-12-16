@@ -41,7 +41,7 @@ pub(crate) fn detect(
         return detect_keyword::umask::detect(tokens, line);
     }
 
-    detect_keyword::detect_control(tokens)
+    detect_keyword::detect_control(tokens, line)
 }
 
 /// A statement of `NAME=value` words: one word is a persistent `AssignStr`,

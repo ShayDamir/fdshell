@@ -1,35 +1,53 @@
 // mutants: -C --lib -C --test -C umask -- -E 'test(/^parse::detect_keyword::/) | binary(umask)'
 
+//! The in-process control statements (task #708): `break`, `continue` and
+//! `return` are simple commands, so POSIX #2.4 gives their redirections to the
+//! statement — the count/status is read from the **data words** only, and a word
+//! the redirect owners classify is a redirection, not an argument
+//! (`parse::statement_redirect`, the #181 family).
+
 use super::Token;
 use crate::error::parse::ParseError;
 use crate::parse::line::ParsedLine;
-use error_stack::{Report, ResultExt, bail, ensure};
+use crate::parse::statement_redirect;
+use error_stack::{Report, ResultExt, ensure};
 use sys::ShortCStr;
 
-pub(crate) fn detect_control(tokens: &[Token]) -> Result<Option<ParsedLine>, Report<ParseError>> {
+pub(crate) fn detect_control(
+    tokens: &[Token],
+    line: &[u8],
+) -> Result<Option<ParsedLine>, Report<ParseError>> {
     let first = match tokens.first() {
         Some(Token { word: t, .. }) => t,
         None => return Ok(None),
     };
 
     if first.eq_bytes(b"break") {
+        let (words, redirects) = statement_redirect::collect_data_words(tokens, line)?;
         ensure!(
-            tokens.get(2).is_none(),
+            words.len() <= 1,
             ParseError::BreakContinueTakesAtMostOneArgument
         );
-        return Ok(Some(ParsedLine::Break(loop_count(tokens)?)));
+        return Ok(Some(ParsedLine::Break {
+            count: loop_count(&words)?,
+            redirects,
+        }));
     }
 
     if first.eq_bytes(b"continue") {
+        let (words, redirects) = statement_redirect::collect_data_words(tokens, line)?;
         ensure!(
-            tokens.get(2).is_none(),
+            words.len() <= 1,
             ParseError::BreakContinueTakesAtMostOneArgument
         );
-        return Ok(Some(ParsedLine::Continue(loop_count(tokens)?)));
+        return Ok(Some(ParsedLine::Continue {
+            count: loop_count(&words)?,
+            redirects,
+        }));
     }
 
     if first.eq_bytes(b"return") {
-        return detect_return(tokens);
+        return detect_return(tokens, line);
     }
 
     Ok(None)
@@ -38,12 +56,13 @@ pub(crate) fn detect_control(tokens: &[Token]) -> Result<Option<ParsedLine>, Rep
 /// The optional `break`/`continue` count: 1 when absent. `u32::from_str` accepts
 /// a leading `+` and leading zeros (bash's `atoi` agrees) and rejects `-1`,
 /// `1.5`, `0x2` and overflow; `0` is rejected here (POSIX `break 0` means "exit
-/// the shell execution environment", which this shell cannot express).
-fn loop_count(tokens: &[Token]) -> Result<u32, Report<ParseError>> {
-    match tokens.get(1) {
+/// the shell execution environment", which this shell cannot express). The word
+/// list is the statement's **data words**, so a redirect word never reaches it.
+fn loop_count(words: &[ShortCStr]) -> Result<u32, Report<ParseError>> {
+    match words.first() {
         None => Ok(1),
-        Some(Token { word: t, .. }) => {
-            let n = t
+        Some(word) => {
+            let n = word
                 .parse::<u32>()
                 .change_context(ParseError::LoopCountInvalid)?;
             ensure!(n > 0, ParseError::LoopCountInvalid);
@@ -52,16 +71,19 @@ fn loop_count(tokens: &[Token]) -> Result<u32, Report<ParseError>> {
     }
 }
 
-/// `return` with an optional integer status.
-pub(crate) fn detect_return(tokens: &[Token]) -> Result<Option<ParsedLine>, Report<ParseError>> {
-    if tokens.get(2).is_some() {
-        bail!(ParseError::ReturnTakesAtMostOneArgument);
-    }
-    let code = match tokens.get(1) {
+/// `return` with an optional integer status, and the redirections written among
+/// the statement's words (task #708).
+pub(crate) fn detect_return(
+    tokens: &[Token],
+    line: &[u8],
+) -> Result<Option<ParsedLine>, Report<ParseError>> {
+    let (words, redirects) = statement_redirect::collect_data_words(tokens, line)?;
+    ensure!(words.len() <= 1, ParseError::ReturnTakesAtMostOneArgument);
+    let code = match words.first() {
         None => None,
-        Some(Token { word: t, .. }) => Some(parse_status(t)?),
+        Some(word) => Some(parse_status(word)?),
     };
-    Ok(Some(ParsedLine::Return(code)))
+    Ok(Some(ParsedLine::Return { code, redirects }))
 }
 
 fn parse_status(t: &ShortCStr) -> Result<i32, Report<ParseError>> {
