@@ -180,6 +180,11 @@ const CONTROL_NAMES: [&str; 7] = [
     "STARSHIP_CONFIG",
 ];
 
+/// The stub the delivery row answers with — the exact shape `tests/starship_init.rs`
+/// established (`session` answers a key, every other call echoes its argv as words), so
+/// one stub shape serves both files.
+const ARGV_STUB: &str = "#!/bin/sh\nif [ \"$1\" = session ]; then echo \"stubkey0000000001\"; exit 0; fi\nprintf 'ARGS:'\nfor a in \"$@\"; do printf ' [%s]' \"$a\"; done\nprintf '\\n'\n";
+
 /// The row's starship config, at `<scratch>/.config/starship.toml`. Both channels are named
 /// by the row — `HOME` discovery and `STARSHIP_CONFIG` — since the shell ships both names to
 /// the decorator and an ambient one would decide the render.
@@ -501,6 +506,31 @@ fn the_printed_path_reaches_the_child() {
         out.matches(&rendered(dir.to_str().unwrap())).count(),
         1,
         "the name the shell maintains reaches the child: {out:?}"
+    );
+}
+
+/// The `--keymap` delivery, end to end: the mode row the shell writes at its own prompt
+/// boundary reaches the decorator as an argument. The value is **invisible in a real
+/// render** today — upstream collapses `STARSHIP_SHELL=fdshell` to `Shell::Unknown`, and
+/// every keymap value draws the insert symbol (measured 2026-12-16 on starship 1.28.0) —
+/// so there is no render difference to pin; the proof is the argument itself, which is
+/// what the argv-echoing stub puts on the wire. The stored text is
+/// `tests/starship_init.rs::the_prompt_holds_the_decorator_call`'s and the write's own
+/// rows are `src/repl/line/keymap/tests.rs`.
+#[test]
+fn the_keymap_reaches_the_decorator_as_an_argument() {
+    let dir = scratch("starship-pty-keymap");
+    write_exec(&dir, "starship", ARGV_STUB);
+    let env = control(&[
+        ("PATH", Some(dir.to_str().unwrap())),
+        ("SHELL", Some("/bin/sh")),
+    ]);
+    let (out, code) = run_tty(BIN, &typed(&[&source_line(), "exit"]), None, &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    assert_eq!(
+        out.matches("--keymap=viins").count(),
+        1,
+        "the mode the editor reports, once, on the prompt before `exit`: {out:?}"
     );
 }
 

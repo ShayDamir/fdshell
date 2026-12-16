@@ -52,8 +52,9 @@ const STUB_KEY: &str = "stubkey0000000001";
 const STUB: &str = "#!/bin/sh\nif [ \"$1\" = session ]; then echo \"stubkey0000000001\"; exit 0; fi\nprintf 'ARGS:'\nfor a in \"$@\"; do printf ' [%s]' \"$a\"; done\nprintf '\\n'\n";
 
 /// The prompt-time call as the script stores it: the flag list, the duration flag
-/// reached through a plain name the hook prepares, and no delimiter wrapping.
-const WANTED_PS1: &str = "$(timeout 2 starship prompt --terminal-width=$COLUMNS --status=$STARSHIP_CMD_STATUS --pipestatus=\"$STARSHIP_PIPE_STATUS\" --shlvl=$SHLVL $STARSHIP_CD)";
+/// reached through a plain name the hook prepares, the keymap flag through the name
+/// the shell's own prompt boundary writes, and no delimiter wrapping.
+const WANTED_PS1: &str = "$(timeout 2 starship prompt --terminal-width=$COLUMNS --status=$STARSHIP_CMD_STATUS --pipestatus=\"$STARSHIP_PIPE_STATUS\" --shlvl=$SHLVL --keymap=$KEYMAP $STARSHIP_CD)";
 const WANTED_PS2: &str = "$(timeout 2 starship prompt --continuation)";
 
 /// `with_stub` writes the `starship` stub (mode 0o755); without it the dir is empty,
@@ -252,10 +253,10 @@ fn sourcing_twice_installs_the_hook_once() {
     );
 }
 
-/// The stored prompt text: the flag list, the duration flag reached through the plain
-/// name the hook prepares (the region itself runs the bare names), and no
-/// `\[…\]`/`%{…%}` wrapping anywhere — the prompt is raw ANSI and the width rule
-/// belongs to fdshell's own computation.
+/// The stored prompt text: the flag list — the duration flag through the plain name
+/// the hook prepares, the keymap flag through the name the shell writes at its own
+/// prompt boundary — and no `\[…\]`/`%{…%}` wrapping anywhere, because the prompt is
+/// raw ANSI and the width rule belongs to fdshell's own computation.
 #[test]
 fn the_prompt_holds_the_decorator_call() {
     let dir = scratch("prompt", true);
@@ -285,13 +286,14 @@ fn the_prompt_holds_the_decorator_call() {
         "--status=$STARSHIP_CMD_STATUS",
         "--pipestatus=\"$STARSHIP_PIPE_STATUS\"",
         "--shlvl=$SHLVL",
+        "--keymap=$KEYMAP",
         "$STARSHIP_CD",
     ] {
         assert!(WANTED_PS1.contains(flag), "the region must pass {flag}");
     }
     assert!(
-        !WANTED_PS1.contains("--jobs") && !WANTED_PS1.contains("--keymap"),
-        "no supplier for either; the defaults render nothing"
+        !WANTED_PS1.contains("--jobs"),
+        "still no supplier for the job count; the default renders nothing: {WANTED_PS1}"
     );
     assert!(err.is_empty(), "stderr={err:?}");
 }
