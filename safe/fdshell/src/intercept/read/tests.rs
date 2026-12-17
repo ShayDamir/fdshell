@@ -3093,3 +3093,31 @@ fn run_read_no_targets_nul_byte_error() {
     let report = result.unwrap_err();
     assert!(matches!(report.current_context(), CmdError::Read));
 }
+
+/// `read -a`'s array write goes through the **readonly gate** (task #732's): a
+/// marked name is refused, reported and answers 1, and the array keeps what it
+/// had — bash's row, pinned at the unit level so the write door is covered.
+#[test]
+fn run_read_a_refuses_a_readonly_array() {
+    let (read_end, write_end) = sys::pipe::pipe2(0).unwrap();
+    write_end.write(b"x y\n").unwrap();
+    drop(write_end);
+
+    let exported = read_end.export().unwrap();
+    let fd = exported.as_raw();
+    let args = vec![c"-a".into(), c"arr".into()];
+    let line = make_read_u_line(&args, fd);
+    let cmdline = make_read_u_cmdline(&args, fd);
+    let cell = make_read_cell();
+    let name: ShortCStr = c"arr".into();
+    cell.borrow_mut().unwrap().mark_readonly(&name);
+
+    assert!(run_read(&line, &cmdline, &text(&line), &cell).is_ok());
+
+    let state = cell.borrow().unwrap();
+    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    assert!(
+        !state.str_arrays.contains_key(&name),
+        "the refused write leaves the array alone"
+    );
+}
