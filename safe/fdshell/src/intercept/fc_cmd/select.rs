@@ -16,6 +16,7 @@
 //!   from the current position; a reversed pair walks newest first.
 
 use alloc::vec::Vec;
+use core::cmp::Ordering;
 
 use error_stack::Report;
 
@@ -39,7 +40,10 @@ pub(crate) fn select(list: &[ShortCStr], cfg: &parse::Fc) -> Result<Vec<usize>, 
         }
     };
     let (low, high) = (first.min(last), first.max(last));
-    if cfg.reverse || first > last {
+    // The walk direction is a cmp predicate, not a comparison: the two spellings differ
+    // only at `first == last`, a one-element range whose `.rev()` is the range (rule 16,
+    // rule 30 — `matches!` generates no mutants).
+    if cfg.reverse || matches!(first.cmp(&last), Ordering::Greater) {
         return Ok((low..=high).rev().collect());
     }
     Ok((low..=high).collect())
