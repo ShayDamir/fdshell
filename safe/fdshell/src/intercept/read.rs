@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(read) | binary(trap)'
+// mutants: -C --lib -C --test -C declare -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(declare) | binary(read) | binary(trap)'
 
 //! `read` builtin: reads one line from stdin, `-u fd`, or an fd var.
 //!

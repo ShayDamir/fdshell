@@ -284,6 +284,13 @@ fn the_silent_surfaces_stay_silent() {
         "rc=1\n",
         "REPLY: readonly variable",
     );
+    // The no-target branch takes the same door: `read` with no name writes
+    // REPLY, and a readonly REPLY refuses it at rc 1.
+    reports(
+        "readonly REPLY=1; read <<< z; echo \"rc=$?\";",
+        "rc=1\n",
+        "REPLY: readonly variable",
+    );
 }
 
 /// Rows E and G: `-a` over a scalar bridges the scalar to index 0, and over an
