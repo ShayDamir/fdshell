@@ -8587,6 +8587,17 @@ that state in the child itself, never rely on the harness (the precedent for
 the inherited-fd class is
 "`/proc` fd-table assertions must exclude the harness's own pipe targets").
 
+Generalization (task #740): the single `exec 3>&-` above suffices only for a row
+asserting that *one* named fd's state. A row that pins fdshell's **own** low-fd
+allocation (the procsub clobber row: a same-command `5>z` must land on the fd-5
+report channel) is shifted by *any* leaked fd, not just fd N — cargo-mutants'
+jobserver pipe and its fd 5-8 output files both move the socketpair, and the
+clobber misses. The harness-safe wrapper is the unbounded loop:
+`sh -c 'for f in /proc/self/fd/*; do n=${f##*/}; [ "$n" -gt 2 ] && eval "exec
+$n>&-"; done; exec "$0" -c "$1"'` closes every inherited fd above 2 whatever the
+harness held, restoring the allocation to fd 3 under any harness shape (verified:
+green under held fds 5-8, unchanged in the clean case).
+
 ## A `case` pattern is a word: fold it, expand it, and match it with its own mask (tasks #280, #334)
 
 `case_exec` matched the clause patterns with `envfilter::glob::glob_match`,
