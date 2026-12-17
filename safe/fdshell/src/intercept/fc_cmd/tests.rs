@@ -174,6 +174,28 @@ fn the_edit_file_is_named_under_tmpdir() {
     let _ = std::fs::remove_file(core::str::from_utf8(name.as_bytes().unwrap()).unwrap());
 }
 
+/// The edit file is created **exclusively**: a second `open` on the same unique name is
+/// the create's `EEXIST`, not a reuse of the stale file. That is the `O_EXCL` bit of
+/// `FLAGS`, and the row kills the `+`→`-` mutant that drops it (rules 2 and 4 — the bit
+/// is observed where it is observed).
+#[test]
+fn the_edit_file_is_created_exclusively() {
+    let guard = testutil::scratch("fc-exclusive");
+    let cell = ForkCell::new(ShellState::new());
+    named(&cell, guard.to_str().unwrap());
+    let temp = super::edit::open(b"", &cell).unwrap();
+    let again = super::edit::open(b"stale", &cell);
+    let err = again.unwrap_err();
+    assert!(
+        matches!(
+            err.current_context(),
+            crate::error::cmd::fc::FcError::TempCreate
+        ),
+        "an existing edit file is the create's error: {err:?}"
+    );
+    let _ = std::fs::remove_file(core::str::from_utf8(temp.as_bytes().unwrap()).unwrap());
+}
+
 /// The editor's resolution, each precedence one measured row: `-e NAME` is ahead of both
 /// names, `FCEDIT` ahead of `EDITOR`, and an empty name is the next one's turn — `vi` last.
 #[test]
