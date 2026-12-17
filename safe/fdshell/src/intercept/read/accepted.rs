@@ -67,16 +67,17 @@ pub(crate) fn run(
     let nothing_read = data.is_empty();
     let leaves_untouched =
         matches!(end, LineEnd::Timeout) || (flags.array.is_none() && !targets.is_empty());
+    // bash's assign-time lookup checks the `-a` operand after the read, and only
+    // once the first name passed — its early check precedes the lookup. The check
+    // runs in **both** branches: a timeout that reads nothing keeps bash's line too.
+    let mut bad = array_rejected(flags.array.as_ref(), rejected_at.is_none(), cell)?;
     let exit = if failed && nothing_read && leaves_untouched {
         report_rejected(judged, cell)?;
         1
     } else {
         let origin = flags.source.origin();
-        // bash's assign-time lookup checks the `-a` operand after the read, and
-        // only once the first name passed — its early check precedes the lookup.
-        let array_bad = array_rejected(flags.array.as_ref(), rejected_at.is_none(), cell)?;
-        if !array_bad {
-            assign_line(
+        if !bad {
+            bad |= assign_line(
                 &targets,
                 flags.array.as_ref(),
                 &data,
@@ -87,7 +88,7 @@ pub(crate) fn run(
             )?;
         }
         report_rejected(judged, cell)?;
-        i32::from(failed || rejected_at.is_some() || array_bad)
+        i32::from(failed || rejected_at.is_some() || bad)
     };
 
     let mut state = cell.borrow_mut().change_context(CmdError::Read)?;

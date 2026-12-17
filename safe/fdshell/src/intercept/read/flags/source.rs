@@ -2,18 +2,14 @@
 
 use sys::{Origin, ShortCStr};
 
-#[derive(Debug)]
+/// The source `read` reads from: stdin, a raw fd, or an fd variable. The default
+/// is stdin — `read` with no `-u`.
+#[derive(Debug, Default)]
 pub(crate) enum SourceFd {
+    #[default]
     Stdin,
     RawFd(ShortCStr),
     FdVar(ShortCStr),
-}
-
-/// The default source: `read` with no `-u` reads stdin.
-impl Default for SourceFd {
-    fn default() -> Self {
-        SourceFd::Stdin
-    }
 }
 
 impl SourceFd {

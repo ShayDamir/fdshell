@@ -1528,11 +1528,72 @@ fn the_a_option_operand_is_identifier_checked() {
             "rc=1 [UNSET]\n",
             "sh: read: `1abc': not a valid identifier\n",
         ),
+        // The gate's other side: bash's early check precedes the lookup, so the
+        // *name* is judged first — a bad name is reported even when the operand is
+        // bad too, and the operand's own check never runs (measured, both shells).
+        (
+            r#"printf 'x\n' > in; exec < in; read -a a-b v-w; echo "rc=$? [${v-UNSET}]""#,
+            "rc=1 [UNSET]\n",
+            "sh: read: `v-w': not a valid identifier\n",
+        ),
+        (
+            r#"printf 'x\n' > in; exec < in; read -a a-b v; echo "rc=$? [${v-UNSET}]""#,
+            "rc=1 [UNSET]\n",
+            "sh: read: `a-b': not a valid identifier\n",
+        ),
     ];
     for (script, want, err) in cases {
         let out = run(&dir, script);
         assert_eq!(stdout(&out), want, "script={script}");
         assert_eq!(stderr(&out), err, "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// The `-a` operand check reaches the **timeout** path too: bash's early check
+/// precedes the read, so a read that times out with nothing in it still answers
+/// the message at rc 1 (measured: `sleep 3 | read -a a-b -t 0.2` and this fifo
+/// row agree in both shells — the fifo is this suite's deterministic timeout).
+#[test]
+fn the_a_option_operand_is_checked_on_the_timeout_path() {
+    let dir = scratch("read");
+    let script = "builtin mkfifoat --mode 0600 ch %>%ch; \
+                  builtin openat2 --flags O_RDWR ch %>%p; \
+                  read -u %p -a a-b -t 0 L; echo \"rc=$?\"";
+    let out = run(&dir, script);
+    assert_eq!(stdout(&out), "rc=1\n", "script={script}");
+    assert_eq!(
+        stderr(&out),
+        "sh: read: `a-b': not a valid identifier\n",
+        "script={script}"
+    );
+    assert_eq!(out.status.code(), Some(0), "script={script}");
+}
+
+/// `read -a`'s array write goes through the **readonly gate** (task #732's):
+/// bash refuses the marked name and answers 1, leaving the array alone —
+/// `read -a` must not write silently (measured, both rows).
+#[test]
+fn the_a_option_refuses_a_readonly_array() {
+    let dir = scratch("read");
+    let cases = [
+        (
+            r#"printf 'x y\n' > in; exec < in; arr=(p); declare -r arr; read -a arr; printf "[%s] n=%s rc=%s\n" "${arr[*]}" "${#arr[@]}" "$?""#,
+            "[p] n=1 rc=1\n",
+        ),
+        (
+            r#"printf 'x y\n' > in; exec < in; declare -r arr; read -a arr; printf "n=%s rc=%s\n" "${#arr[@]}" "$?""#,
+            "n=0 rc=1\n",
+        ),
+    ];
+    for (script, want) in cases {
+        let out = run(&dir, script);
+        assert_eq!(stdout(&out), want, "script={script}");
+        assert_eq!(
+            stderr(&out),
+            "sh: arr: readonly variable\n",
+            "script={script}"
+        );
         assert_eq!(out.status.code(), Some(0), "script={script}");
     }
 }

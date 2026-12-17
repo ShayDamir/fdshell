@@ -850,8 +850,13 @@ and says nothing, while `read -a arr v-w` reports
 stop the assignment, so the array still takes the line's fields where bash leaves
 it untouched. An empty line clears the array at rc 0 and so does EOF
 (`arr=()` exists at rc 1); a timeout leaves it untouched, so the name rule's
-empty-line bail does not apply to `-a`. `-a` rides the #422 scalar/array bridge,
-so `a=5; read -a a <<< "x"` answers `x` for both `${a[@]}` and `$a`.
+empty-line bail does not apply to `-a`. The operand goes through the **same
+`$name` rule as the names**, so `read -a '$x'` is accepted like `read '$x'` (the
+builtin's own older rule, below). The array write goes through the **readonly
+gate**: `declare -r arr; read -a arr` answers `` `arr: readonly variable `` at rc
+1 and leaves the array alone, like every other write door. `-a` rides the #422
+scalar/array bridge, so `a=5; read -a a <<< "x"` answers `x` for both `${a[@]}`
+and `$a`.
 
 Accepted divergences, each measured: the `-p` operand's **glued** value is raw —
 `read -p$v` draws the literal `$v` where bash draws the expanded first field
@@ -869,6 +874,8 @@ Pinned in `safe/fdshell/tests/read.rs`
 `a_missing_operand_is_bashs_pair_and_the_script_runs_on`,
 `the_a_option_fills_an_array_and_ignores_the_names`,
 `the_a_option_operand_is_identifier_checked`,
+`the_a_option_operand_is_checked_on_the_timeout_path`,
+`the_a_option_refuses_a_readonly_array`,
 `the_a_option_clears_the_array_at_eof_and_on_an_empty_line`,
 `the_a_option_honours_a_cap_and_leaves_the_name_alone`,
 `the_readline_letters_are_accepted_no_ops`,

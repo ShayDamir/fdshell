@@ -56,6 +56,12 @@ pub(crate) fn assign_line(
     Ok(refused)
 }
 
+/// The trace origin every `read` write carries: the source's origin at the
+/// script text's start (task #604's rule).
+fn imported(value: ShortCStr, text: &ScriptText, origin: &Origin) -> ImportedStr {
+    ImportedStr::new(value, Trace::at(text.start, origin.clone()))
+}
+
 /// One target's write, and bash's bare violation line when a readonly name
 /// refuses it (task #732) — the answer is whether it was refused, and `read`
 /// answers 1 for the call (measured).
@@ -91,7 +97,10 @@ fn import_fields(
         .into_iter()
         .map(|field| {
             let value = ShortCStr::from_vec(field).change_context(CmdError::Read)?;
-            Ok(ImportedStr::new(value, Trace::at(text.start, origin.clone())))
+            Ok(ImportedStr::new(
+                value,
+                Trace::at(text.start, origin.clone()),
+            ))
         })
         .collect()
 }
