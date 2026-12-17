@@ -18,6 +18,9 @@ use crate::error::launch::LaunchError;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
+mod special;
+use special::is_special;
+
 /// Classification: the report's chain carries a **redirect-layer** frame.
 /// Producers `change_context` it, so the frame is the current context at every
 /// conversion site (`error_stack::Report` is not `Clone`, so the predicate
@@ -36,33 +39,6 @@ pub(crate) fn classifies(report: &Report<CmdError>) -> bool {
 /// runs before the simple-command path re-contexts it.
 pub(crate) fn classifies_launch(report: &Report<LaunchError>) -> bool {
     matches!(report.current_context(), LaunchError::Redirect)
-}
-
-/// The POSIX #2.14 special builtins plus `umask` as the UNIX extension; the
-/// intercepted names among them are cross-checked against the
-/// `intercept/commands.rs` table. A redirect failure on one of these keeps the
-/// abort scope **only under `set -o posix`** (task #631): bash's default mode
-/// converts it like any other command, and posix mode restores the POSIX rule.
-const SPECIAL: &[&[u8]] = &[
-    b":",
-    b".",
-    b"eval",
-    b"exec",
-    b"export",
-    b"readonly",
-    b"set",
-    b"shift",
-    b"times",
-    b"trap",
-    b"unset",
-    b"break",
-    b"continue",
-    b"return",
-    b"umask",
-];
-
-pub(crate) fn is_special(name: &[u8]) -> bool {
-    SPECIAL.contains(&name)
 }
 
 /// A special builtin keeps the abort scope **only in posix mode** (task #631):
@@ -113,7 +89,7 @@ pub(crate) fn convert(
 }
 
 /// The `run_dispatch.rs` assignment-arm wrapper: a bare assignment is not on
-/// [`SPECIAL`], so a classifying report converts (`Ok(None)`) and the caller
+/// `SPECIAL`, so a classifying report converts (`Ok(None)`) and the caller
 /// continues in both modes; anything else propagates unchanged.
 pub(crate) fn pass<T>(
     result: Result<T, Report<CmdError>>,
@@ -130,7 +106,7 @@ pub(crate) fn pass<T>(
 }
 
 /// The `run_dispatch.rs` `unset`/`umask` arm wrapper (task #631): both are on
-/// [`SPECIAL`], so their scope open converts in the default mode and propagates
+/// `SPECIAL`, so their scope open converts in the default mode and propagates
 /// under `set -o posix`. The scoped result itself is the handler's own status,
 /// which the arm discards.
 pub(crate) fn run_special<T>(
