@@ -465,6 +465,23 @@ needs `-- --no-fail-fast`. Corollary for test authors: an e2e row that asserts
 a **process state** (an fd's openness, a pipe count, a wall-clock budget) must
 be harness-safe, because the sweep is the only place its determinism gets
 tested at scale.
+3. **Raw entry point (task #747).** A plain `cargo mutants` run is legitimate
+beside the gate, and its shape differs: cargo-mutants holds its output files on
+fd 5-9 (measured: `lock.json`, `missed.txt`, `caught.txt`, `unviable.txt`,
+`timeout.txt`) and leaks the jobserver pipe into every test process, so *any*
+inherited fd shifts fdshell's own low-fd allocation, not just the named one
+(LESSONS: "A pin that asserts "the parent's fd N is closed" must close it in
+the child's start state (task #276)" — the #740 generalization: close every
+inherited fd above 2). The raw baseline runs the **full suite regardless of
+`-E`** and aborted on two fd-premise rows — the procsub clobber row
+(`safe/fdshell/tests/procsub.rs`, fd 5) and the redirect_scope floor row
+(`safe/fdshell/tests/redirect_scope.rs`, fd 12) — both harness-safe now (#740,
+#786 route them through the all-above-2 fd-closing wrapper), so the fd class is
+closed; the remaining red is #793's environment-dependent rows (the harness's
+`_`), owned there until it lands — until then raw runs keep `--baseline skip`
+(the mitigation the gate passes). Rule: the gate is the fast path, not the only
+entry point; when a new harness-sensitive row appears, make the row
+harness-safe rather than rely on `--baseline skip`.
 
 ## A block-keyword scan seed must measure the keyword, not the prefix
 **The premise is "the length measures the keyword".** Score `kw_len` on the

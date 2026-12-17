@@ -22,6 +22,14 @@ Deny: `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `undocumented_un
 changed-file mutation gate (`--no-suite-baseline` is safe after a clean full
 nextest run). Accepted equivalents live in `tools/mutants_allowlist.toml`.
 The gate is not part of `nix flake check`; it runs in the task pipeline.
+A raw `cargo mutants` run is a legitimate entry point beside the gate: it
+holds its output files on fd 5-9 and leaks the jobserver pipe into every test
+process, and its baseline runs the full suite regardless of `-E` (needs
+`-- --no-fail-fast`). The fd-premise rows are harness-safe (#740, #786 — a new
+harness-sensitive row closes every inherited fd above 2 in its spawn wrapper),
+so the fd class is closed; the baseline's remaining red is #793's
+environment-dependent rows, so raw runs keep `--baseline skip` until #793
+lands (LESSONS: "`cargo mutants` gates here").
 
 Environment quirks:
 
@@ -48,10 +56,6 @@ implementation"), and drop the row when the owner reaches `Done`:
   install nixpkgs#rustup && rustup toolchain install 1.95.0`, with the proxies
   ahead of the profile cargo in PATH; the documented alternative is a
   `devShells.default` from `pkgs.rust-bin.fromRustupToolchainFile`.
-- `cargo mutants` holds fd 5-8, so the procsub low-range clobber row (fdshell's
-  own report channel is fd 5) aborts a **raw** baseline; the changed-file gate
-  avoids it with `--baseline skip`. Owners: **#740** (harness-safe row),
-  **#747** (raw baseline).
 - A pty row whose event is the `ignoreeof` hint can lose the pty's end of input
   entirely under CPU oversubscription — 1 leg in 3 at 40 spinners (loadavg
   35-39): the shell sits at a fresh prompt and the hint never prints, so no
