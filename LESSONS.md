@@ -15955,7 +15955,8 @@ Pins: `safe/fdshell/tests/declare.rs` (the enforcement battery, the wording
 matrix, the `PIPESTATUS` ordering, the array writers and the `set`-listing
 rows), the two flipped pins in
 `safe/fdshell/tests/arrays.rs::pinned_as_measured` (`declare -a a` → `2`,
-`declare -p a` → the array line) and `safe/fdshell/tests/help.rs` for the three
+`declare -p a` → the array line), `safe/fdshell/tests/read.rs::the_a_option_refuses_a_readonly_array`
+for `read -a`'s array door, and `safe/fdshell/tests/help.rs` for the three
 names in the shell-command list.
 
 ## A policy threaded per-walk is lost by any helper that builds its own `OpenHow` (task #737)
