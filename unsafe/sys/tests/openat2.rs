@@ -53,6 +53,28 @@ fn open_create_carries_the_umask_masked_mode() {
     sys::umask::set(old);
 }
 
+/// The non-create side of the mode decision: this kernel (7.3.8, measured by
+/// task #723) answers `EINVAL` for a nonzero `mode` on an open without
+/// `O_CREAT`, so the wrapper's `0` is load-bearing — the `&`→`|`/`^` mutants
+/// at the decision (which hand every open `0o666`) fail this row (rules 2/4:
+/// the bit is observed where it is observed, at the kernel's own validation).
+#[test]
+fn open_without_create_carries_no_mode() {
+    sys::umask::init();
+    let old = sys::umask::set(0o022);
+    let (path, _scratch) = test_path();
+    let cpath = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
+    let fd = sys::openat2::open(&cpath, sys::fcntl::O_WRONLY | sys::fcntl::O_CREAT).unwrap();
+    drop(fd);
+    let rd = sys::openat2::open(&cpath, sys::fcntl::O_RDONLY);
+    assert!(
+        rd.is_ok(),
+        "a non-create open carries mode 0, got {:?}",
+        rd.as_ref().err().map(|e| e.errno())
+    );
+    sys::umask::set(old);
+}
+
 /// A scratch dir with the resolve fixtures: `f`, `sub/g`, a relative symlink
 /// `link_rel` → `f`, an absolute symlink `link_abs` → `f`, a directory
 /// symlink `s_dir` → `sub`, a dangling `link_dangle`, and an escaping
