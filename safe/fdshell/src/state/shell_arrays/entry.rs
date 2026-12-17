@@ -1,12 +1,10 @@
 // mutants: -C --lib -C --test -C arrays -C --test -C unset -- -E 'test(/^state::/) | binary(arrays) | binary(unset)'
 //! The **one-element** arms of the shell string array store (task #532 split, to
-//! keep [`super`] under the 90-LoC cap): `name[idx]=value`, `unset name[idx]`,
-//! the single-element read, the element count and the index list. Everything
-//! that reaches for one subscript of one name lives here, so the writers and the
-//! readers of an element cannot drift; the whole-list arms stay in [`super`].
-
-use alloc::vec;
-use alloc::vec::Vec;
+//! keep [`super`] under the 90-LoC cap): `name[idx]=value`, `unset name[idx]`
+//! and the scalar bridge that retires a scalar-named name. Everything that
+//! reaches for one subscript of one name lives here or in [`read`], so the
+//! writers and the readers of an element cannot drift; the whole-list arms stay
+//! in [`super`].
 
 use sys::ImportedStr;
 use sys::ShortCStr;
@@ -14,6 +12,8 @@ use sys::ShortCStr;
 use super::ShellState;
 use super::pipestatus;
 use crate::parse::array_ref::Subscript;
+
+mod read;
 
 impl ShellState {
     /// `name[idx]=value`: one element write; `parse/array_ref.rs::split_index_ref`
@@ -61,15 +61,6 @@ impl ShellState {
             .insert(0, scalar);
     }
 
-    /// One element **of the store**, no bridge: `None` is the caller's
-    /// out-of-range reading, decided against `set -u` in `substitute`.
-    pub(crate) fn str_element(&self, name: &ShortCStr, index: usize) -> Option<&ShortCStr> {
-        self.str_arrays
-            .get(name)
-            .and_then(|store| store.get(&index))
-            .map(|element| &element.value)
-    }
-
     /// `unset name[idx]` (task #532): one element out, the array left in place —
     /// `a=(1 2); unset "a[1]"` answers `[1] 1`. A negative subscript counts the
     /// store's elements, and a name with no store entry has none to count — there
@@ -89,39 +80,6 @@ impl ShellState {
         if let Some(store) = self.str_arrays.get_mut(name) {
             store.remove(&index);
         }
-    }
-
-    /// The store's element count, `None` when it holds no entry for `name` — the
-    /// count a negative subscript runs against (a scalar has no elements).
-    pub(crate) fn str_element_count(&self, name: &ShortCStr) -> Option<usize> {
-        self.str_arrays.get(name).map(|store| store.len())
-    }
-
-    /// The indices [`ShellState::elements_of`] answers `name` with, in the same
-    /// order: the store's keys, plus `0` for the scalar bridge. That is what
-    /// `${!name[@]}` prints (task #532).
-    pub(crate) fn indices_of(&self, name: &ShortCStr) -> Vec<usize> {
-        if pipestatus::claims(name) {
-            return (0..self.elements_of(name).len()).collect();
-        }
-        let mut out = Vec::new();
-        let Some(store) = self.str_arrays.get(name) else {
-            return self.scalar_value(name).map(|_| vec![0]).unwrap_or_default();
-        };
-        if !store.contains_key(&0) && self.scalar_value(name).is_some() {
-            out.push(0);
-        }
-        out.extend(store.keys().copied());
-        out
-    }
-
-    /// The indices [`ShellState::indices_of`] answers, rendered the way bash
-    /// renders them — what `${!name[@]}` prints (task #532).
-    pub(crate) fn index_values_of(&self, name: &ShortCStr) -> Vec<ShortCStr> {
-        self.indices_of(name)
-            .iter()
-            .map(|i| sys::format!("{i}").unwrap_or_default())
-            .collect()
     }
 }
 
