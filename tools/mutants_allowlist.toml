@@ -37,26 +37,26 @@
 # `peek.consumed()` into a local (CATCHING_MUTANTS rules 22/24/27), so no `+`
 # operator is left at either site. The rule sentence lives at the site.
 
-[[allow]]
-file = "unsafe/sys/src/openat2.rs"
-line = 38
-column = 25
-mutant = "replace & with | in open"
-reason = "Equivalent by construction (task #229): the mode is consumed by the kernel only when O_CREAT is in the flags, and then `flags & O_CREAT != 0` and `flags | O_CREAT != 0` are both true — the mode is 0o666 either way; for flags without O_CREAT the kernel ignores the mode, so the two answers differ only where nothing reads it. `open_create_carries_the_umask_masked_mode` pins both sides (O_CREAT alone and O_WRONLY|O_CREAT) at the exact umask-masked mode; the `&`->`^` and `!=`->`==` neighbours at the same site are killed by that test."
-
-[[allow]]
-file = "safe/fdshell/src/redirect/open/strict/openat.rs"
-line = 28
-column = 32
-mutant = "replace & with | in open_how"
-reason = "Equivalent by construction (task #229): the mode is consumed by the kernel only when O_CREAT is in the flags. Every strict redirect direction except Read sets O_CREAT together with other bits (O_WRONLY or O_RDWR), so `flags & O_CREAT != 0` and `flags | O_CREAT != 0` are both true and the mode is 0o666 either way; Read (O_RDONLY) carries no O_CREAT, so its mode (0 vs 0o666) is ignored by the kernel. `strict_redirect_create_mode_is_the_umask_masked_mode` pins the O_CREAT side at the exact umask-masked mode."
-
-[[allow]]
-file = "safe/fdshell/src/redirect/open/strict/openat.rs"
-line = 28
-column = 32
-mutant = "replace & with ^ in open_how"
-reason = "Equivalent by construction (task #229): same mechanism as the `&`->`|` entry above. For the O_CREAT directions `flags ^ O_CREAT` retains O_WRONLY/O_RDWR (nonzero), so the condition is true and the mode is 0o666 either way; for Read the mode is ignored (no O_CREAT). `strict_redirect_create_mode_is_the_umask_masked_mode` pins the O_CREAT side."
+# Task #723 resolved eight of the nine records. Four sites were rewritten to
+# operator-free shapes: rule 24 for `for_run.rs`'s fold (every word binds one
+# name, so the last answer *is* the loop's — an assignment), rules 16/11 for
+# `act.rs::resolve` (the sign is a predicate because the equality case is the
+# no-op, and the duplicate arm folds into the negative one), and rules 16/30
+# for `select.rs`'s direction (a cmp predicate; `matches!` generates no
+# mutants). One was killed by a probe (rules 2/4: the edit file's exclusive
+# create — a second `open` on the same unique name is the create's `EEXIST`,
+# `fc_cmd/tests.rs::the_edit_file_is_created_exclusively`). Three records
+# (`openat2.rs:38`, `strict/openat.rs:28` x2) were retired by measurement,
+# not rewrite: the records' premise "the kernel ignores the mode without
+# `O_CREAT`" is stale on this host's kernel (7.3.8) — it answers `EINVAL` for
+# a nonzero mode on a non-create open, so the `&`->`|`/`^` mutants are no
+# longer equivalent: they die on the new non-create probe
+# `openat2.rs::open_without_create_carries_no_mode` and on
+# `tests/strict.rs::strict_relative_read_and_absolute_ban` (the strict read
+# open), while `!=`->`==` and `*` mutants die on the umask-masked mode rows.
+# The pins are named in the sources' doc comments and in git. The `dispatch.rs`
+# record stays: its arm is dead (rule 6) and
+# retiring it would trade a named adapter for three duplicated tuples.
 
 [[allow]]
 file = "safe/fdshell/src/intercept/dispatch.rs"
@@ -64,38 +64,3 @@ line = 18
 column = 5
 mutant = "replace handled -> Option<Handled> with Some(Default::default())"
 reason = "Unreachable arm (task #249, re-measured for task #712): the mutant replaces `handled`'s whole body with `Some((None, None))`, and every handler the dispatch table still maps through it answers `Ok(true)` — after task #632 those were `become`, `exec`, `times` and `export`, and task #712 moved `export` to `handled_fields`, leaving `become`, `exec` and `times` — a repo-wide scan of the `Result<bool, Report<CmdError>>` handlers under `safe/fdshell/src/intercept/` finds no `Ok(false)` left, the last fall-through being `set`'s, which task #249 intercepted. So `handled`'s `else { None }` arm never runs and the replacement answers identically on every call; the gate measured it green over the 1351-test filter. Same class as LESSONS: \"A slice-range `get` is `Some(empty)` at the length, so write the length guard as a filter\" — an unreachable arm is an equivalent mutant to record, not to test around."
-
-[[allow]]
-file = "safe/fdshell/src/intercept/fc_cmd/edit.rs"
-line = 33
-column = 29
-mutant = "replace + with -"
-reason = "Equivalent by construction (task #649): `FLAGS` sums three disjoint bits (`O_WRONLY + O_CREAT + O_EXCL`), and the mutant drops `O_WRONLY` (1 - 64 + 128 = 65), leaving a file opened read-write — the payload's `write_all` succeeds on it exactly as on the write-only descriptor, and the mode and the path do not change. The sibling `+`->`*` and the second `+`'s mutants change the value into a flag set the open answers differently (`the_edit_file_is_named_under_tmpdir` and the `fc` pty rows kill them), so only this one is unreachable. Same class as LESSONS: \"`|` on disjoint bit flags produces equivalent mutants\" — the sum's shape is measured, and the bit that carries no rule for this path is the one the mutant removes."
-
-[[allow]]
-file = "safe/fdshell/src/intercept/history_cmd/act.rs"
-line = 50
-column = 27
-mutant = "replace > with >= in resolve"
-reason = "Equivalent by construction (task #649): the mutant sends `offset == 0` down the positive branch, whose answer is `-1` — outside `usize` — so the bounds guard rejects it, and the real code sends the same `0` to the tail branch, whose answer is `len`, which the same guard rejects. Both spellings answer `history position out of range` for every input, and `0` is measured out of range on bash, so no valid index distinguishes them. `the_handler_walks_the_delete_and_rejects_a_capture` pins the `-d 0` row and the other two arms are killed there."
-
-[[allow]]
-file = "safe/fdshell/src/intercept/history_cmd/act.rs"
-line = 52
-column = 22
-mutant = "replace < with <= in resolve"
-reason = "Equivalent by construction (task #649): the two spellings differ only at `offset == 0`, and both answers are rejected by the bounds guard — the mutant computes `len + 0 = len` and the real code's tail branch computes `len`, and neither is `< len`. Negative offsets take the same branch either way, so `the_handler_walks_the_delete_and_rejects_a_capture`'s `-d -1` and `-d 0` rows cannot separate them."
-
-[[allow]]
-file = "safe/fdshell/src/intercept/fc_cmd/select.rs"
-line = 42
-column = 29
-mutant = "replace > with >= in select"
-reason = "Equivalent by construction (task #649): the condition decides the walk **direction**, and the two spellings differ only when `first == last`, which is a one-element range — ascending and descending walk the same single index, so the returned vector is identical. `a_reversed_pair_walks_from_the_newest_end` pins both a reversed operand pair and the `-r` flag, which the mutant keeps."
-
-[[allow]]
-file = "safe/fdshell/src/run/for_run.rs"
-line = 69
-column = 17
-mutant = "replace |= with &= in run_for_body"
-reason = "Equivalent by construction (task #732): every word of a `for` list binds the **same** name (`forblock.var`), so the string arm's `!stored` answer is identical for every word — all refused or all accepted — and `|=`, `&=` and a single read all leave `refused` the same. The `%`-for-var arm answers `false` for every word too. A one-word loop (`readonly x=1; for x in a; do :; done`, rc 1) and a three-word loop (`for x in a b c`, pinned in `tests/declare.rs::pinned_as_measured`) both answer the same under either operator, so no list separates them."
