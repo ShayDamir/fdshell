@@ -6,7 +6,9 @@
 //! parameters are resolved here too, so `${1}` is the positional and `${5}` is
 //! unbound in every arm (task #177), and the `!` rules resolve **both** the name
 //! and the target through this layer (task #260): `${!#}` is the argc
-//! indirection and `v=1; ${!v}` is positional 1. A parameter name is answered by
+//! indirection and `v=1; ${!v}` is positional 1. The **empty** indirect target
+//! is the name `!` itself — the parameter `$!`, answered by the parameter layer,
+//! not an indirection into nothing (task #742). A parameter name is answered by
 //! the parameter lookup alone: it never falls through to a variable literally
 //! named `4`. Values are owned `ShortCStr`s: the specials render theirs, and
 //! `clone` is documented as very cheap (STYLE §6.3).
@@ -21,7 +23,10 @@ use crate::state::ShellState;
 
 impl ShellState {
     /// The `!` dispatch, `nounset_check` saying whether this family consults
-    /// `set -u` at all: the pattern family does, the colon family does not.
+    /// `set -u` at all: the pattern family does, the colon family does not. An
+    /// empty target is the name `!` itself: it is the parameter `$!`, so it goes
+    /// to the parameter layer, where the gate claims it as a special (task #742)
+    /// — never an indirection into nothing.
     pub(super) fn lookup(
         &self,
         name: &ShortCStr,
@@ -29,8 +34,10 @@ impl ShellState {
     ) -> Result<Option<ShortCStr>, Report<ResolveError>> {
         let nounset = nounset_check && self.option_on(crate::options::NOUNSET);
         match name.strip_prefix(b"!") {
-            Some(target_name) => self.indirect_value(name, &target_name, nounset),
-            None => self.direct_value(name, nounset),
+            Some(target_name) if !target_name.is_empty() => {
+                self.indirect_value(name, &target_name, nounset)
+            }
+            _ => self.direct_value(name, nounset),
         }
     }
 

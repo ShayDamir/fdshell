@@ -1876,7 +1876,9 @@ it is an **identifier** (task #706):
   `${#*}`, `${#@}` and `${#}` are the positional **count** (`$#`) — bash measures
   the star forms as `$#`, never as the join length. `${#0}`, `${#-}`, `${#?}`,
   `${#$}` and `${##}` are the length of the rendered special value: the program
-  name, the option flags, the last status, the pid and the count. Under `set -u`
+  name, the option flags, the last status, the pid and the count. `${#!}`
+  measures the last background pid and answers `0` with no job — under `set -u`
+  too (task #742, the length arm is nounset-exempt for `!`). Under `set -u`
   a bound parameter answers at rc 0 and an **out-of-range** index bails naming
   the index, as bash does. A parameter name is answered by the parameter alone,
   so an inherited environment variable named `1` cannot leak in (LESSONS: "A
@@ -2013,13 +2015,24 @@ value names, so `set -- a b c; ${!#}` is the argc indirection (`[c]`), `${!?}` i
   keeps its literal, and neither rc moves (LESSONS: "A new bail must not steal
   an accepted literal divergence"). Pinned in `tests/unset_expand.rs`
   (`empty_indirect_name_is_the_last_bg_pid`).
+- The degenerate name `!` with an operator is the **parameter `$!`** itself
+  (task #742, bash parity): with a background job `${!:-z}`, `${!-q}`,
+  `${!=z}` and `${!:=z}` answer the pid (the value wins, no write),
+  `${!+z}`/`${!:+z}` answer their word and `${#!}` measures the pid; without
+  one `!` is unset — `${!:-z}` takes the word, `${!+z}` prints nothing, and
+  the assign spellings bail bash's `$!: cannot assign in this way` at rc 1
+  instead of storing a variable named `!`. The pattern and case families bail
+  `!: unbound variable` under `set -u` (bash's wording; the rc-1-vs-127 `-c`
+  class is the established #172 family). Pinned in `tests/unset_expand.rs`
+  (`degenerate_name_is_the_parameter_with_a_background_job`) and
+  `src/substitute/tests.rs` (`degenerate_name_is_the_parameter_itself`).
 - A `#`, `%` or `?` at index 1 **behind a leading `!`** is the indirect name's
   own byte, not an operator (task #260): bash reads `${!#}` as the argc
   indirection, `${!?}` as `$?`'s target and `${!##a}` as `${!#}` plus the **short**
   `#` arm (`set -- p q; ${!##a}` → `[q]`, `set -- ax ay` → `[y]`, and with no
   positional the target is `$0`). The word-carrying bytes (`:` `-` `+` `=`) at
-  index 1 keep opening with the degenerate name `!`, so `${!:-z}` and `${!=z}`
-  read as they did.
+  index 1 keep opening with the name `!`, which resolves as the parameter `$!`
+  (task #742) — the scan is unchanged, only the name's resolution moved.
 - **Accepted divergence, kept as measured** (bash 5.3.20, 2026-12-11): the
   empty indirect name with a pattern operator. `${!%a}`, `${!%%a}` and `${!#a}`
   bail at rc 1 with a message naming the swallowed body (`%a: …`, `%: …`,

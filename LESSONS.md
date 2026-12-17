@@ -4447,10 +4447,11 @@ reference is rc 1 in every family (`${!undef:-z}` →
 **write target** through the same rule, so `${!v:=q}` assigns the parameter
 `v` points at (`x` when `v=x`), never a variable literally named `!v`, and
 bails before writing when the reference is unresolvable; and the degenerate
-empty indirect name is *unset* for the colon family (bash `${!:-z}` → `z` rc
-0) while the pattern family keeps master's rc-1 bail — the
-`target_name.is_empty()` guard is colon-local, because a new bail must not
-steal an accepted literal divergence. Task #256 measured the pattern side
+empty indirect name is the parameter `$!` itself (task #742, bash 5.3.20):
+unset only with no job (`${!:-z}` → `z` rc 0, `${!+z}` → nothing), the pid
+through every operator with one, and `:=`/`=` retires its rc-0 store to bash's
+`cannot assign` rc 1 — the rc and the pin move together to bash's, per
+LESSONS: "A new bail must not steal an accepted literal divergence". Task #256 measured the pattern side
 (bash 5.3.20, 2026-12-11) and **kept** it; task #260 (bash 5.3.20,
 2026-12-11) moved the **scan**, which is what made the `##` rows reachable: a
 `#`, `%` or `?` at index 1 behind a leading `!` is the indirect name's own byte,

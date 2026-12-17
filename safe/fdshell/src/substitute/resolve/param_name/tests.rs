@@ -12,6 +12,7 @@ use hashbrown::HashMap;
 
 use sys::ExportedFd;
 use sys::ImportedStr;
+use sys::Pid;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -200,4 +201,24 @@ fn the_colon_and_pattern_families_see_the_draw() {
     // The second reference of one word is the second draw of the seed.
     let cell = seeded(c"5");
     assert_eq!(expand(&cell, c"${RANDOM:?m} ${RANDOM:+x}", &[]), b"14187 x");
+}
+
+/// The gate claims the degenerate name `!` as the parameter `$!` (task #742):
+/// the length arm measures the seeded pid, answers `0` with no job, and `set -u`
+/// never bails the job-less `${#!}` (bash measures it `0` under `set -u` too).
+/// The value arm's rows (pid through `:-`, the word through `:+`) live in
+/// `src/substitute/tests.rs` and `tests/unset_expand.rs`.
+#[test]
+fn the_gate_claims_the_bang_as_the_last_background_pid() {
+    let cell = seeded(c"5");
+    assert!(
+        cell.borrow().unwrap().is_param_name(&ShortCStr::from(c"!")),
+        "the gate claims the degenerate name"
+    );
+    cell.borrow_mut().unwrap().last_bg_pid = Some(Pid::from_raw(4242));
+    assert_eq!(expand(&cell, c"${#!}", &[]), b"4");
+    cell.borrow_mut().unwrap().last_bg_pid = None;
+    assert_eq!(expand(&cell, c"${#!}", &[]), b"0");
+    let cell = nounset(seeded(c"5"));
+    assert_eq!(expand(&cell, c"${#!}", &[]), b"0");
 }

@@ -639,10 +639,16 @@ fn indirect_target_that_is_not_a_name_on_the_write_face() {
     }
 }
 
+// The degenerate name `!` is the parameter `$!` itself (task #742, bash 5.3.20
+// measured 2026-12-17): with no job `!` is unset — `:-` takes the word, `:+`
+// prints nothing, with and without `set -u` — and `:=`/`=` bails bash's
+// `$!: cannot assign in this way` at rc 1 instead of storing a variable named
+// `!`. The `?` at index 1 behind the `!` is the indirect name's own byte (task
+// #260): the scan opens no operator, so `${!?m}` reads as the reference `!?m`
+// whose name is unbound — bash rejects the whole form (`bad substitution`, rc
+// 1) and fdshell keeps the rc with its own message.
 #[test]
 fn degenerate_empty_indirect_name_with_colon_operators() {
-    // The scan name is exactly `!`: bash treats it as unset (`:-` takes the
-    // word, `:+` prints nothing), with and without `set -u`.
     for script in [
         r#"printf "[%s][%s]" "${!:-z}" "${!:+z}""#,
         r#"set -u; printf "[%s][%s]" "${!:-z}" "${!:+z}""#,
@@ -652,11 +658,6 @@ fn degenerate_empty_indirect_name_with_colon_operators() {
         assert_eq!(&out, "[z][]", "{script:?}");
         assert_eq!(err, "", "{script:?} must report nothing");
     }
-    // The `?` at index 1 behind the `!` is the indirect name's own byte (task
-    // #260): the scan opens no operator, so `${!?m}` reads as the reference
-    // `!?m` whose name is unbound — bash rejects the whole form (`bad
-    // substitution`, rc 1) and fdshell keeps the rc with its own message. The
-    // `:=` face keeps assigning the degenerate name at rc 0, as before.
     let (out, err, code) = run(r#"printf "[%s]" "${!?m}""#);
     assert_eq!(code, 1, "stderr={err}");
     assert_eq!(out, "");
@@ -664,9 +665,44 @@ fn degenerate_empty_indirect_name_with_colon_operators() {
         err.contains("?m: invalid indirect expansion"),
         "stderr={err}"
     );
+    // The `:=` face retires the rc-0 store: bash's `cannot assign` at rc 1,
+    // and the failed assignment leaves `r` unset.
     let (out, err, code) = run(r#"r=${!:=z}; printf "[%s]" "$r""#);
-    assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[z]");
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "");
+    assert!(err.contains("!: cannot assign in this way"), "stderr={err}");
+    let (out, err, code) = run(r#"r=${!=z}; printf "[%s]" "$r""#);
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "");
+    assert!(err.contains("!: cannot assign in this way"), "stderr={err}");
+}
+
+// The with-job rows of the degenerate name (task #742, bash 5.3.20 measured
+// 2026-12-17): a background job makes `!` the pid through every operator —
+// `:-`/`-`/`=`/`:=` answer it, `+`/`:+` answer their word — and `:=`/`=` write
+// nothing (the value wins), so `r=${!=z}` leaves `r` the pid like bash's. The
+// length arm measures the pid, and the pattern family's nounset bail names `!`
+// as bash's `!: unbound variable` does (the rc-1-vs-127 `-c` class is the
+// established #172 family).
+#[test]
+fn degenerate_name_is_the_parameter_with_a_background_job() {
+    for script in [
+        r#"builtin true & test "${!:-z}" = "$!" && echo same"#,
+        r#"builtin true & test "${!-q}" = "$!" && echo same"#,
+        r#"builtin true & test "${!=z}" = "$!" && echo same"#,
+        r#"builtin true & test "${!+z}" = "z" && echo same"#,
+        r#"builtin true & test "${!:+z}" = "z" && echo same"#,
+        r#"builtin true & r=${!=z}; test "$r" = "$!" && echo same"#,
+        r#"builtin true & x=$!; test "${#!}" = "${#x}" && echo same"#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} stderr={err}");
+        assert_eq!(&out, "same\n", "{script:?}");
+    }
+    let (out, err, code) = run(r#"set -u; printf "[%s]" "${!^^}""#);
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "");
+    assert!(err.contains("!: unbound variable"), "stderr={err}");
 }
 
 // The pattern family's counterpart of the row above (task #260, measured bash

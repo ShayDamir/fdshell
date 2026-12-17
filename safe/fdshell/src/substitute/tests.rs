@@ -1048,18 +1048,35 @@ fn colon_arms_bail_on_an_unresolvable_indirect_reference() {
 }
 
 #[test]
-fn colon_arms_treat_the_empty_indirect_name_as_unset() {
-    // The scan name is exactly `!` (`${!:-z}`): the degenerate guard runs ahead
-    // of the `!` dispatch, so the reference never reaches the `InvalidIndirect`
-    // bail — bash gives `z` for `:-` and nothing for `:+`, rc 0 with `set -u`
-    // too (the `?` and `=` forms are integration pins).
+fn degenerate_name_is_the_parameter_itself() {
+    // The scan name is exactly `!` (task #742): it is the parameter `$!`.
+    // With a job the colon family answers the pid through `:-` and its word
+    // through `:+` (the value is set and non-empty), nounset-exempt; the
+    // assign arms take the value and write nothing. Without a job `!` is
+    // unset — `:-` takes the word, `:+` prints nothing — and both assign
+    // spellings bail `CannotAssign`, bash's rc-1 form (the `${!}` guard and
+    // the `?` form are integration pins).
     let cell = env_cell();
     let m = &[Unquoted; 8];
-    assert_eq!(expand(&cell, c"${!:-z}", m), b"z");
-    assert_eq!(expand(&cell, c"${!:+z}", m), b"");
+    assert_eq!(expand(&cell, c"${!:-z}", m), b"12345");
+    assert_eq!(expand(&cell, c"${!:+z}", m), b"z");
     cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert_eq!(expand(&cell, c"${!:-z}", m), b"12345");
+    assert_eq!(expand(&cell, c"${!:+z}", m), b"z");
+    assert_eq!(expand(&cell, c"${!=z}", m), b"12345");
+    assert_eq!(expand(&cell, c"${!:=z}", m), b"12345");
+    let cell = dummy_cell();
+    cell.borrow_mut().unwrap().last_bg_pid = None;
     assert_eq!(expand(&cell, c"${!:-z}", m), b"z");
     assert_eq!(expand(&cell, c"${!:+z}", m), b"");
+    for arg in [c"${!=z}", c"${!:=z}"] {
+        let e =
+            substitute_arg(&ShortCStr::from(arg), m, &[], &mut HashMap::new(), &cell).unwrap_err();
+        assert!(
+            matches!(e.current_context(), ResolveError::CannotAssign { .. }),
+            "{arg:?} must bail the parameter form"
+        );
+    }
 }
 
 #[test]
@@ -3460,8 +3477,9 @@ fn scan_reads_both_spellings_of_the_four_arms() {
 /// A `#`, `%` or `?` at index 1 **behind a leading `!`** is the indirect name's
 /// own byte, not an operator (task #260): bash reads `${!#}` as the argc
 /// indirection, `${!?}` as `$?`'s target and `${!##a}` as `${!#}` plus the short
-/// `#` arm. The word-carrying bytes at index 1 keep opening with the degenerate
-/// name `!`, as they do today.
+/// `#` arm. The word-carrying bytes at index 1 keep opening with the name `!`,
+/// which is the parameter `$!` itself (task #742) — the scan is unchanged, only
+/// the name's resolution moved to the parameter layer.
 #[test]
 fn scan_keeps_the_indirect_name_bytes_behind_a_bang() {
     use ParamOp::{Default, ShortestPrefix, ShortestSuffix};
@@ -3478,8 +3496,9 @@ fn scan_keeps_the_indirect_name_bytes_behind_a_bang() {
     // suffix arm — the asymmetry the guard leaves behind.
     assert_eq!(scan(c"!##a"), Some((b(c"!#"), ShortestPrefix, b(c"a"))));
     assert_eq!(scan(c"!%%a"), Some((b(c"!%"), ShortestSuffix, b(c"a"))));
-    // The word-carrying bytes are untouched: the degenerate name `!` still opens
-    // them, so `${!:-z}` and `${!-q}` keep reading as today.
+    // The word-carrying bytes are untouched: the name `!` still opens them —
+    // and the name itself resolves as the parameter `$!` (task #742), the value
+    // rows live in `degenerate_name_is_the_parameter_itself`.
     assert_eq!(scan(c"!:-z"), Some((b(c"!"), Default(Colon), b(c"z"))));
     assert_eq!(scan(c"!-q"), Some((b(c"!"), Default(Bare), b(c"q"))));
 }
