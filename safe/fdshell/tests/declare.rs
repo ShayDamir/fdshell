@@ -304,6 +304,16 @@ fn the_array_option_bridges_the_scalar_and_keeps_the_store() {
     check("a=(1 2); declare -a a; echo \"${#a[@]}\";", "2\n");
     check("declare -a a=1; echo \"${a[0]}\";", "1\n");
     check("declare -a; echo done;", "done\n");
+    // `-a` over a readonly name is the one bare form that reports (measured:
+    // `declare x`, `declare -x x` and `declare -r x` all answer rc 0).
+    reports(
+        "readonly a; declare -a a; echo \"rc=$?\";",
+        "rc=1\n",
+        "declare: a: readonly",
+    );
+    // A bare `-x` name marks the export attribute with no value; the child sees
+    // an empty row, exactly as `export NAME` does.
+    check("declare -x y; bash -c 'echo \"[$y]\"';", "[]\n");
 }
 
 /// Rows F and I: the renderings, byte for byte.
