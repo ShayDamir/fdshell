@@ -239,6 +239,19 @@ fn quoted_dollar_at_in_a_here_string_space_joins() {
     assert_eq!(out, "pa b c\n");
 }
 
+/// Task #743: the here-string word reaches the `Join::Text` arm through the
+/// braced `${@}`/`${*}` spellings too, so a non-default `IFS` no longer changes
+/// the join (bash 5.3.20: `IFS=:; cat <<<"${@}"` → `a b`).
+#[test]
+fn braced_dollar_at_in_a_here_string_matches_bash() {
+    let (out, err, code) = run(r#"IFS=:; set -- a b; cat <<<"${@}""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "a b\n");
+    let (out, err, code) = run(r#"IFS=:; set -- a b; cat <<<"${*}""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "a:b\n");
+}
+
 // --- the io-number form `[N]<<<word` (task #312) ----------------------------
 //
 // Every row below is measured against bash 5.3.9 (`bash -c`) and this tree's

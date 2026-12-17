@@ -2484,6 +2484,19 @@ fn quoted_dollar_at_in_a_heredoc_body_space_joins() {
     assert_eq!(out, "$@\n");
 }
 
+/// Task #743: a here-doc body reaches the `Join::Text` arm through the braced
+/// `${@}`/`${*}` spellings too, so a non-default `IFS` no longer changes the
+/// join (bash 5.3.20: `IFS=:; cat <<EOF` / `${@}` / `EOF` → `a b`).
+#[test]
+fn braced_dollar_at_in_a_heredoc_body_matches_bash() {
+    let (out, err, code) = run("IFS=:; set -- a b; cat <<EOF\n${@}\nEOF");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "a b\n");
+    let (out, err, code) = run("IFS=:; set -- a b; cat <<EOF\n${*}\nEOF");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "a:b\n");
+}
+
 /// Task #232: a here-doc in the body of a **mid-run** block (a block that
 /// opens after `&&` / `||`) claims its body region through the multi-line
 /// run: `cat` prints the body, the loop continues, and a `&&` written in

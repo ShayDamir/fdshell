@@ -391,6 +391,45 @@ fn quoted_dollar_at_in_an_assignment_value_space_joins() {
     }
 }
 
+/// Task #743: the braced `${@}`/`${*}` spellings of an assignment value reach
+/// the same `Join::Text` arm the unbraced ones use, so a non-default `IFS` no
+/// longer changes the join (bash 5.3.20: `IFS=:; v="${@}"` → `[a b]`,
+/// `IFS=:; v="${*}"` → `[a:b]`, `IFS=; v="${*}"` → `[ab]`). The D1 IFS join
+/// stays on the word/argument surface (`tests/positional.rs`).
+#[test]
+fn braced_dollar_at_in_an_assignment_value_matches_bash() {
+    let cases: &[(&str, &str)] = &[
+        (
+            r#"IFS=:; set -- a b; v="${@}"; printf "[%s]" "$v""#,
+            "[a b]",
+        ),
+        (
+            r#"IFS=:; set -- a b; v="${*}"; printf "[%s]" "$v""#,
+            "[a:b]",
+        ),
+        (r#"IFS=; set -- a b; v="${*}"; printf "[%s]" "$v""#, "[ab]"),
+        (r#"IFS=; set -- a b; v="${@}"; printf "[%s]" "$v""#, "[a b]"),
+        // `export` and the scoped prefix run the same pass.
+        (
+            r#"IFS=:; set -- a b; export v="${@}"; printf "[%s]" "$v""#,
+            "[a b]",
+        ),
+        (r#"IFS=:; set -- a b; v="${@}" env | grep "^v=""#, "v=a b\n"),
+        // Guard: one positional joins separator-free, and `set -u` never
+        // bails `@`/`*` on either path.
+        (r#"IFS=:; set -- a; v="${@}"; printf "[%s]" "$v""#, "[a]"),
+        (
+            r#"set --; set -u; v="${@}"; echo "rc=$? [$v]""#,
+            "rc=0 []\n",
+        ),
+    ];
+    for (script, want) in cases {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
+        assert_eq!(&out, want, "{script:?}");
+    }
+}
+
 /// Task #281: an assignment value carries its own quote mask into substitution,
 /// so a quoted character in its tilde-prefix suppresses tilde expansion (POSIX
 /// #2.6.1) — bash's `x=~"/*"` stores `~/*`, never `$HOME/*`.

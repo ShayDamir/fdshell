@@ -688,6 +688,32 @@ fn quoted_dollar_at_in_a_case_word_space_joins() {
     assert_eq!(out, "spaced\n");
 }
 
+/// Task #743: the `case` **word** reaches the `Join::Text` arm through the
+/// braced `${@}`/`${*}` spellings too, so a non-default `IFS` no longer changes
+/// the join (bash 5.3.20: `IFS=:; case "${@}" in "a b")` matches). The pattern
+/// side keeps task #452's matrix, pinned below.
+#[test]
+fn braced_dollar_at_in_a_case_word_matches_bash() {
+    for (script, want) in [
+        (
+            r#"IFS=:; set -- a b; case "${@}" in "a b") echo w;; *) echo o;; esac"#,
+            "w\n",
+        ),
+        (
+            r#"IFS=:; set -- a b; case "${*}" in "a:b") echo w;; *) echo o;; esac"#,
+            "w\n",
+        ),
+        (
+            r#"IFS=:; set -- a b; case "p${@}q" in "pa bq") echo w;; *) echo o;; esac"#,
+            "w\n",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
+        assert_eq!(out, want, "{script:?}");
+    }
+}
+
 /// A `case` pattern is **one word**: bash expands it and keeps only its first
 /// expanded word (`execute_case_command`, `es->word->word`), so a quoted `$@`
 /// in a pattern is the **first positional** — not one pattern per positional

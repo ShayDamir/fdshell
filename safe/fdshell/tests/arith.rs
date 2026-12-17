@@ -919,7 +919,8 @@ fn paren_depth_keeps_substitution_intact() {
 /// (`substitute/words.rs::substitute_text_word`), so `let "x = $@"` over `3 4`
 /// evaluates `x = 3`, then `4`: bash's `x` is 3 at rc 0 (measured bash
 /// 5.3.20 — the literal one-text reading `x = 3 4` is a syntax error in bash
-/// too). The braced/numbered spellings are unaffected.
+/// too). The braced `${@}`/`${*}` spellings reach the same arm since task
+/// #743 and cut the same way; the numbered spellings are ordinary expansions.
 #[test]
 fn quoted_dollar_at_in_let_keeps_the_word_list() {
     let out = run(r#"set -- 3 4; let "x = $@"; echo "rc=$? x=$x""#);
@@ -938,6 +939,39 @@ fn quoted_dollar_at_in_let_keeps_the_word_list() {
     let guard = run(r#"set -- 3 4; let "x = $1 + $2"; echo "$x|$_""#);
     assert!(guard.status.success());
     assert_eq!(str::from_utf8(&guard.stdout).unwrap().trim(), "7|x = 3 + 4");
+}
+
+/// Task #743: the braced `${@}`/`${*}` spellings reach the `Join::Text` arm on
+/// the arithmetic surfaces too (bash 5.3.20). `let "x = ${@}"` over `a b` is
+/// bash's word list at rc 1, `x=0`, and the `$(( ${…} ))` splice follows the
+/// text join: `$*` with `IFS=:` is `3:4` — a syntax error — while an empty
+/// `IFS` concatenates to `34`; `${@}` space-joins and is a syntax error in both.
+#[test]
+fn braced_dollar_at_on_the_arithmetic_surfaces_matches_bash() {
+    let out = run(r#"IFS=:; set -- a b; let "x = ${@}"; echo "rc=$? x=$x""#);
+    assert!(out.status.success());
+    assert_eq!(
+        str::from_utf8(&out.stdout).unwrap().trim(),
+        "rc=1 x=0",
+        "the word-list cut, as `let \"x = $@\"` above"
+    );
+    // `$*` with an empty `IFS` concatenates into the splice: `34`, not the
+    // D1 space join's `3 4` syntax error.
+    let glued = run(r#"IFS=; set -- 3 4; echo $(( ${*} ))"#);
+    assert!(glued.status.success());
+    assert_eq!(str::from_utf8(&glued.stdout).unwrap().trim(), "34");
+    // A non-empty `IFS` makes the `${*}` text `3:4`, which the evaluator
+    // rejects — and `${@}`'s space join `3 4` is rejected the same way.
+    for script in [
+        r#"IFS=:; set -- 3 4; echo $(( ${*} ))"#,
+        r#"IFS=:; set -- 3 4; echo $(( ${@} ))"#,
+        r#"IFS=; set -- 3 4; echo $(( ${@} ))"#,
+    ] {
+        let out = run(script);
+        assert_eq!(out.status.code(), Some(1), "{script:?}");
+        let err = str::from_utf8(&out.stderr).unwrap();
+        assert!(err.contains("syntax error"), "{script:?} stderr={err}");
+    }
 }
 
 /// Deep **data** reaching the evaluator is capped by the shared guard

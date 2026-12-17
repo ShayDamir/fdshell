@@ -371,6 +371,31 @@ fn quoted_dollar_at_in_a_local_value_space_joins() {
     assert_eq!(out, "[a b c]");
 }
 
+/// Task #743: `local` runs the text pass, so the braced `${@}`/`${*}` spellings
+/// reach the `Join::Text` arm too and a non-default `IFS` no longer changes
+/// their join (bash 5.3.20: `IFS=:; local v="${@}"` → `[a b]`).
+#[test]
+fn braced_dollar_at_in_a_local_value_matches_bash() {
+    for (script, want) in [
+        (
+            r#"IFS=:; f(){ local v="${@}"; printf "[%s]" "$v"; }; f a b"#,
+            "[a b]",
+        ),
+        (
+            r#"IFS=:; f(){ local v="${*}"; printf "[%s]" "$v"; }; f a b"#,
+            "[a:b]",
+        ),
+        (
+            r#"IFS=:; f(){ local v="${@}"; printf "[%s]" "$v"; }; f "a b" c"#,
+            "[a b c]",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
+        assert_eq!(out, want, "{script:?}");
+    }
+}
+
 /// Task #281: a `local` value carries its own quote mask, so a quoted character
 /// in its tilde-prefix suppresses tilde expansion (POSIX #2.6.1) — bash's
 /// `local w=~"/*"` stores `~/*`, never `$HOME/*`.

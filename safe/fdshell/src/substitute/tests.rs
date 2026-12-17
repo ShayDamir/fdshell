@@ -3796,7 +3796,8 @@ fn braced_special_parameters_render() {
     let m = &[Unquoted; 8];
     assert_eq!(expand(&cell, c"${?}", m), b"7");
     assert_eq!(expand(&cell, c"${$}", m), pid.as_bytes());
-    // `${@}` and `${*}` join the positionals with the first IFS byte (D1).
+    // `${@}` and `${*}` reach the `Join::Text` arm (task #743): the default
+    // `IFS` is a space, so both spellings join identically to the D1 reading.
     assert_eq!(expand(&cell, c"${@}", m), b"arg1 arg2 arg3");
     assert_eq!(expand(&cell, c"${*}", m), b"arg1 arg2 arg3");
     cell.borrow_mut().unwrap().ifs = ShortCStr::from(c",");
@@ -4570,6 +4571,41 @@ fn text_arm_keeps_an_empty_trailing_positional_and_is_empty_without_any() {
     let none = text_cell(c" ".into(), &[]);
     let (res, _mask, _origin) = expand_text(&none, &ShortCStr::from(c"$@"), &[Quoted, Quoted]);
     assert_eq!(res.as_bytes().unwrap(), b"");
+}
+
+#[test]
+fn text_arm_braced_spellings_reach_the_same_arm_as_the_unbraced_ones() {
+    // bash 5.3.20 (task #743): `IFS=:; v="${@}"` → `[a b]`, `IFS=:; v="${*}"`
+    // → `[a:b]`, `IFS=; v="${*}"` → `[ab]`. The braced spellings route here
+    // through `substitute/brace.rs` → `at_star::braced_arm`, so each equals the
+    // unbraced one byte for byte — one arm, no drift.
+    let cell = text_cell(c":".into(), &[c"a", c"b"]);
+    let braced_at = expand_text(&cell, &ShortCStr::from(c"${@}"), &[Quoted; 4]);
+    assert_eq!(braced_at.0.as_bytes().unwrap(), b"a b");
+    let bare_at = expand_text(&cell, &ShortCStr::from(c"$@"), &[Quoted; 2]);
+    assert_eq!(
+        braced_at.0.as_bytes().unwrap(),
+        bare_at.0.as_bytes().unwrap()
+    );
+    let braced_star = expand_text(&cell, &ShortCStr::from(c"${*}"), &[Quoted; 4]);
+    assert_eq!(braced_star.0.as_bytes().unwrap(), b"a:b");
+    let bare_star = expand_text(&cell, &ShortCStr::from(c"$*"), &[Quoted; 2]);
+    assert_eq!(
+        braced_star.0.as_bytes().unwrap(),
+        bare_star.0.as_bytes().unwrap()
+    );
+    // The empty `IFS` concatenates for `$*` and space-joins for `$@`, braced
+    // exactly as bare.
+    let empty = text_cell(ShortCStr::new(), &[c"a", c"b"]);
+    let glued = expand_text(&empty, &ShortCStr::from(c"${*}"), &[Quoted; 4]);
+    assert_eq!(glued.0.as_bytes().unwrap(), b"ab");
+    let spaced = expand_text(&empty, &ShortCStr::from(c"${@}"), &[Quoted; 4]);
+    assert_eq!(spaced.0.as_bytes().unwrap(), b"a b");
+    // The boundary `let` cuts sits after the join space of the braced spelling
+    // too, at the positional's start.
+    let (res, _mask, origin) = expand_text(&cell, &ShortCStr::from(c"x = ${@}"), &[Quoted; 7]);
+    assert_eq!(res.as_bytes().unwrap(), b"x = a b");
+    assert_eq!(origin.boundaries_at(6), [(6, true)]);
 }
 
 #[test]
