@@ -17,7 +17,7 @@ use CaseKind::{Lower, Toggle, Upper};
 
 /// `split_operator` on a braced body, as bytes (the scan is positional).
 fn scan(body: &'static CStr) -> Option<(Vec<u8>, CaseKind, Vec<u8>)> {
-    let (name, op, word) = split_operator(&ShortCStr::from(body))?;
+    let (name, op, word) = split_operator(&ShortCStr::from(body), &[], 0)?;
     let kind = match op {
         ParamOp::Case(kind) => kind,
         _ => panic!("expected a case operator for {body:?}, got {op:?}"),

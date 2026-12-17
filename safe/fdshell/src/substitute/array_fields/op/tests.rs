@@ -13,6 +13,7 @@ use sys::fork_cell::ForkCell;
 use crate::state::ShellState;
 use crate::substitute::Join;
 use crate::substitute::origin::Origin;
+use crate::substitute::param_op::Anchor;
 use crate::substitute::param_op::CaseKind;
 use crate::substitute::param_op::ParamOp;
 use crate::substitute::param_op::word::Word;
@@ -91,7 +92,8 @@ fn the_residual_families_go_back_to_the_ordinary_arms() {
         ParamOp::ShortestPrefix,
         ParamOp::LongestSuffix,
         ParamOp::Case(CaseKind::Upper(false)),
-        ParamOp::Subst(false),
+        ParamOp::Subst(false, None),
+        ParamOp::Subst(false, Some(Anchor::Prefix)),
     ] {
         let mut out = ShortCStr::new();
         assert!(

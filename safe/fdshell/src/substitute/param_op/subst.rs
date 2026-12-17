@@ -30,6 +30,12 @@
 //! and `set -u` bails exactly as the pattern family's does; an unset name
 //! pushes nothing at rc 0. Pinned in `tests/pattern_subst.rs` and
 //! `subst/tests.rs`.
+//!
+//! The anchored spellings `${name/#pat/rep}` and `${name/%pat/rep}` (bash 5.2+,
+//! task #746) carry an anchor behind the operator instead of a match rule: the
+//! anchor joins the operator's width, and [`anchor`] replaces the match at the
+//! value's start (`#`) or end (`%`), inserting on an empty pattern. `//` never
+//! anchors, so the anchored walk never takes `global`.
 
 // mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
 
@@ -45,16 +51,22 @@ use crate::substitute::surface::{EscapeArm, PercentArm, TildeArm};
 
 use super::pattern;
 use super::word::{Word, with_mask};
+use anchor::Anchor;
 
+pub(in crate::substitute) mod anchor;
 mod replace;
 mod scan;
 
 /// Applies the substitution operator: `global` is the doubled spelling's
-/// every-match rule, `body_start` the word index of the first braced-content
-/// byte. An unset name pushes nothing; `set -u` bails inside `param_value`.
+/// every-match rule, `at` bash's `#`/`%` anchor behind the operator (task #746,
+/// which the doubled spelling never carries), `body_start` the word index of the
+/// first braced-content byte. An unset name pushes nothing; `set -u` bails inside
+/// `param_value`.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply(
     name: &ShortCStr,
     global: bool,
+    at: Option<Anchor>,
     word: &Word,
     body_start: usize,
     cell: &ForkCell<ShellState>,
@@ -70,21 +82,20 @@ pub(super) fn apply(
     );
     let (pat, rep) = split(body, sep);
     let (pat_text, pat_mask) = pattern::pattern_word(&side(word, &pat, word.start, true))?;
-    let at = word.start + sep.map_or(body.len(), |i| i + 1);
+    let rep_at = word.start + sep.map_or(body.len(), |i| i + 1);
     let rep_mask = scan::effective(word.mask, body_start);
-    let rep = with_mask(side(word, &rep, at, false), &rep_mask).expand()?;
+    let rep = with_mask(side(word, &rep, rep_at, false), &rep_mask).expand()?;
     let state = borrow_state(cell)?;
     let Some(value) = state.param_value(name)? else {
         return Ok(());
     };
-    let result = replace::substitute(
-        value.as_bytes().change_context(ResolveError::Never)?,
-        pat_text.as_bytes().change_context(ResolveError::Never)?,
-        &pat_mask,
-        rep.text.as_bytes().change_context(ResolveError::Never)?,
-        &rep.mask,
-        global,
-    )?;
+    let value = value.as_bytes().change_context(ResolveError::Never)?;
+    let pat = pat_text.as_bytes().change_context(ResolveError::Never)?;
+    let rep_text = rep.text.as_bytes().change_context(ResolveError::Never)?;
+    let result = match at {
+        Some(anchor) => anchor::apply(value, pat, &pat_mask, rep_text, &rep.mask, anchor)?,
+        None => replace::substitute(value, pat, &pat_mask, rep_text, &rep.mask, global)?,
+    };
     let before = out.len();
     out.push(&result);
     origin.append_boundaries(&rep.origin, before);

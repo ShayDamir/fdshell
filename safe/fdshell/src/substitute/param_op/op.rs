@@ -12,7 +12,7 @@
 
 use core::ffi::CStr;
 
-use super::transform::TransformKind;
+use super::{Anchor, transform::TransformKind};
 
 /// One arm's two spellings. It carries exactly two facts, measured on bash 5.3.9:
 /// the operator's byte width, and whether a null value counts as unset for the
@@ -113,8 +113,10 @@ pub(in crate::substitute) enum ParamOp {
     /// `/` / `//` — the substitution family (XCU 2.6.2): replace the first
     /// (`/`) or every (`//`) match of the pattern in the value with the
     /// replacement. The body behind the operator is `pat/rep`, split by
-    /// `subst/scan.rs`; the flag is the doubled spelling's width.
-    Subst(bool),
+    /// `subst/scan.rs`; the flag is the doubled spelling's width, and the anchor
+    /// is bash's `#`/`%` spelling byte behind a single `/` (task #746) — it joins
+    /// the operator's width, so the word starts behind it.
+    Subst(bool, Option<Anchor>),
     /// `@Q` `@K` `@k` `@E` `@a` `@A` — the transform family (bash 5.3): the
     /// value is rewritten in place (quoted, escaped, or as an attribute form);
     /// no word follows, the operator's width is `@` + one byte.
@@ -133,8 +135,9 @@ impl ParamOp {
             Self::Substring => 1,
             // The case arm's width is its spelling's, read from the kind.
             Self::Case(kind) => kind.word_offset(),
-            // The substitution arm's width is its own spelling's: `/` or `//`.
-            Self::Subst(double) => 1 + usize::from(double),
+            // The substitution arm's width is its own spelling's: `/` or `//`,
+            // plus the anchor byte behind it (task #746).
+            Self::Subst(double, anchor) => 1 + usize::from(double) + usize::from(anchor.is_some()),
             _ => 2,
         }
     }

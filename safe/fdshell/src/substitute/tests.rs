@@ -3321,11 +3321,12 @@ fn a_quoted_percent_with_bound_fd_stays_literal() {
 
 // --- the `#`/`##`/`%`/`%%` pattern operators (task #106) ---
 
-use super::param_op::{ParamOp, Spelling, split_operator};
+use super::param_op::{Anchor, ParamOp, Spelling, split_operator};
 
-/// `split_operator` on a braced body, as bytes (the scan is positional).
+/// `split_operator` on a braced body, as bytes (the scan is positional). The
+/// empty mask reads every byte unquoted, which is what a bare body is.
 fn scan(body: &'static core::ffi::CStr) -> Option<(Vec<u8>, ParamOp, Vec<u8>)> {
-    let (name, op, word) = split_operator(&ShortCStr::from(body))?;
+    let (name, op, word) = split_operator(&ShortCStr::from(body), &[], 0)?;
     Some((
         name.as_bytes().unwrap().to_vec(),
         op,
@@ -3411,27 +3412,72 @@ fn pattern_operator_scan_is_positional() {
 fn subst_operators_split_the_body_both_spellings() {
     use ParamOp::{ShortestPrefix, Subst};
     let b = |s: &'static core::ffi::CStr| ShortCStr::from(s).as_bytes().unwrap().to_vec();
-    assert_eq!(scan(c"v/a/X"), Some((b(c"v"), Subst(false), b(c"a/X"))));
-    assert_eq!(scan(c"v//a/X"), Some((b(c"v"), Subst(true), b(c"a/X"))));
+    assert_eq!(
+        scan(c"v/a/X"),
+        Some((b(c"v"), Subst(false, None), b(c"a/X")))
+    );
+    assert_eq!(
+        scan(c"v//a/X"),
+        Some((b(c"v"), Subst(true, None), b(c"a/X")))
+    );
     // The operator byte at the body end is an operator with the empty word.
-    assert_eq!(scan(c"v/"), Some((b(c"v"), Subst(false), b(c""))));
-    assert_eq!(scan(c"v//"), Some((b(c"v"), Subst(true), b(c""))));
+    assert_eq!(scan(c"v/"), Some((b(c"v"), Subst(false, None), b(c""))));
+    assert_eq!(scan(c"v//"), Some((b(c"v"), Subst(true, None), b(c""))));
     // A body with no separator is all pattern, so the replacement is empty and
     // the match is deleted (bash `v=abc; ${v/a}` → `bc`).
-    assert_eq!(scan(c"v/a"), Some((b(c"v"), Subst(false), b(c"a"))));
+    assert_eq!(scan(c"v/a"), Some((b(c"v"), Subst(false, None), b(c"a"))));
     // The precedence is positional: `#` first wins, so `${v#a/b}` is the strip
     // form with the pattern `a/b` (bash agrees).
     assert_eq!(scan(c"v#a/b"), Some((b(c"v"), ShortestPrefix, b(c"a/b"))));
     // A `/` at index 0 opens nothing, but the scan moves on and one byte later
     // the next `/` opens with the degenerate name `/a` — bash rejects `${/a/b}`
     // (`bad substitution`, rc 1), fdshell keeps the degenerate-name reading.
-    assert_eq!(scan(c"/a/b"), Some((b(c"/a"), Subst(false), b(c"b"))));
+    assert_eq!(scan(c"/a/b"), Some((b(c"/a"), Subst(false, None), b(c"b"))));
     // A subscript's bytes belong to the name, so the operator fires on the byte
     // after the matching `]`.
     assert_eq!(
         scan(c"a[0]/x/Y"),
-        Some((b(c"a[0]"), Subst(false), b(c"x/Y")))
+        Some((b(c"a[0]"), Subst(false, None), b(c"x/Y")))
     );
+}
+
+/// The anchored spellings `${v/#pat/rep}` and `${v/%pat/rep}` (bash 5.2+, task
+/// #746): the anchor byte sits **behind** the operator slash, so it joins the
+/// operator's width and the word starts behind it. `//` never anchors — `%c` is
+/// the pattern there — and a second `#` is pattern content, because the anchor
+/// is one byte.
+#[test]
+fn the_anchored_forms_take_their_anchor_from_the_operator() {
+    use Anchor::{Prefix, Suffix};
+    use ParamOp::{ShortestPrefix, Subst};
+    let b = |s: &'static core::ffi::CStr| ShortCStr::from(s).as_bytes().unwrap().to_vec();
+    assert_eq!(
+        scan(c"v/#a/X"),
+        Some((b(c"v"), Subst(false, Some(Prefix)), b(c"a/X")))
+    );
+    assert_eq!(
+        scan(c"v/%c/X"),
+        Some((b(c"v"), Subst(false, Some(Suffix)), b(c"c/X")))
+    );
+    // The empty pattern behind the anchor: the body `/X` splits at its own
+    // separator, so the pattern is empty and the replacement inserts.
+    assert_eq!(
+        scan(c"v/#/X"),
+        Some((b(c"v"), Subst(false, Some(Prefix)), b(c"/X")))
+    );
+    // No anchor behind `//`: `%c` is the every-match spelling's pattern.
+    assert_eq!(
+        scan(c"v//%c/X"),
+        Some((b(c"v"), Subst(true, None), b(c"%c/X")))
+    );
+    // The anchor is one byte, so a second `#` is pattern content (`#a`).
+    assert_eq!(
+        scan(c"v/##a/X"),
+        Some((b(c"v"), Subst(false, Some(Prefix)), b(c"#a/X")))
+    );
+    // The strip family keeps its positional precedence: the `#` **before** the
+    // slash wins, so `a/X` is the pattern (bash agrees: `abc`).
+    assert_eq!(scan(c"v#a/X"), Some((b(c"v"), ShortestPrefix, b(c"a/X"))));
 }
 
 #[test]

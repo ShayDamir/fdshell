@@ -1,10 +1,12 @@
 #![allow(clippy::unwrap_used)]
 
 //! The `${name/pat/rep}` and `${name//pat/rep}` substitution family (XCU 2.6.2,
-//! task #289). One row per line; every bash value is the bash 5.3.20 output
-//! measured on this machine (2026-12-12). Divergence rows pin fdshell's
-//! measured answer with the bash value in the comment (the
-//! `tests/arrays.rs::pinned_as_measured` convention).
+//! task #289) and its anchored spellings `${name/#pat/rep}` /
+//! `${name/%pat/rep}` (bash 5.2+, task #746). One row per line; every bash value
+//! is the bash 5.3.20 output measured on this machine (2026-12-12 for the family,
+//! 2026-12-17 for the anchored forms — both re-measured on this host before
+//! pinning). Divergence rows pin fdshell's measured answer with the bash value in
+//! the comment (the `tests/arrays.rs::pinned_as_measured` convention).
 
 use std::process::{Command, Stdio};
 use std::str;
@@ -214,13 +216,71 @@ fn the_replacement_bytes_are_expansion_bytes() {
     assert_eq!(out, "[xa,by]");
 }
 
+// --- the anchored forms `${name/#pat/rep}` / `${name/%pat/rep}` (task #746) ---
+
+#[test]
+fn the_anchored_forms_replace_at_the_anchor() {
+    //                 ${v/#a/X}  ${v/%c/X}
+    assert_eq!(subst("v=abc", &["${v/#a/X}", "${v/%c/X}"]), "[Xbc][abX]");
+    // An empty pattern **inserts** at the anchor, and `&` splices as the empty
+    // match — the rule the unanchored family does not have (`${v//}` leaves the
+    // value whole).
+    assert_eq!(subst("v=abc", &["${v/#/X}", "${v/%/X}"]), "[Xabc][abcX]");
+    assert_eq!(
+        subst("v=abc", &["${v/#/X&Y}", "${v/%/X&Y}"]),
+        "[XYabc][abcXY]"
+    );
+    // The insertion fires on an empty value and on an expanded-empty pattern.
+    assert_eq!(subst("v=", &["${v/#/X}"]), "[X]");
+    assert_eq!(subst("v=abc; x=", &["${v/#$x/X}"]), "[Xabc]");
+    // An empty replacement deletes the anchored match.
+    assert_eq!(subst("v=abc", &["${v/#a/}", "${v/%c/}"]), "[bc][ab]");
+    // A pattern that does not match at the anchor keeps the value whole — no
+    // insertion.
+    assert_eq!(subst("v=abc", &["${v/#z/X}", "${v/%z/X}"]), "[abc][abc]");
+    // `#` takes the longest match at the start.
+    assert_eq!(subst("v=abc", &["${v/#a*/X}"]), "[X]");
+    // `%` takes the earliest start whose **whole** tail matches.
+    assert_eq!(subst("v=abcb", &["${v/%b*/X}"]), "[aX]");
+    assert_eq!(subst("v=abc", &["${v/%a/X}"]), "[abc]");
+    // `&` is the anchored match.
+    assert_eq!(
+        subst("v=abc", &["${v/#a/X&Y}", "${v/%c/X&Y}"]),
+        "[XaYbc][abXcY]"
+    );
+    // The enclosing quote does not inhibit.
+    let (out, err, code) = run(r#"v=abc; printf "[%s]" "${v/#a/X}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[Xbc]");
+}
+
+#[test]
+fn the_anchor_is_recognized_behind_one_slash_only() {
+    // `//` never anchors, so `%c` is the every-match spelling's pattern.
+    assert_eq!(subst("v=abc", &["${v//%c/X}"]), "[abc]");
+    // The anchor is one byte, so a second `#` is pattern content (`#a` matches
+    // nothing).
+    assert_eq!(subst("v=abc", &["${v/##a/X}"]), "[abc]");
+    // A quoted or escaped anchor byte is word data, not syntax.
+    assert_eq!(
+        subst(
+            "v=abc",
+            &[r"${v/'#a'/X}", r"${v/\#a/X}", r##"${v/"#a"/X}"##]
+        ),
+        "[abc][abc][abc]"
+    );
+    // The anchor is syntax recognised **before** the pattern word expands, so an
+    // unquoted variable holding the byte still anchors and replaces `a`.
+    assert_eq!(subst("v=abc; x=a", &["${v/#$x/X}"]), "[Xbc]");
+    // The strip family keeps its positional precedence: the `#` in front of the
+    // slash wins, so `a/X` is the pattern and the value stays.
+    assert_eq!(subst("v=abc", &["${v#a/X}", "${v%c/X}"]), "[abc][abc]");
+}
+
 // --- accepted divergences (pinned as measured, the bash value in the comment) ---
 
 #[test]
 fn pinned_as_measured() {
-    // The anchored forms are a bash extension; fdshell keeps the `#`/`%` strip
-    // reading (bash `Xbc` / `abX`).
-    assert_eq!(subst("v=abc", &["${v/#a/X}", "${v/%c/X}"]), "[abc][abc]");
     // `${/a/b}` has no name: bash rejects it (`bad substitution`, rc 1), fdshell
     // keeps the degenerate-name reading — empty at rc 0.
     let (out, err, code) = run(r#"printf "[%s]" ${/a/b}"#);

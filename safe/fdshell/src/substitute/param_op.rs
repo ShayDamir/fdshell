@@ -19,6 +19,7 @@ pub(in crate::substitute) mod word;
 pub(in crate::substitute) use op::{CaseKind, ParamOp, Spelling};
 use policy::{join_of, pattern_family};
 pub(super) use scan::split_operator;
+pub(in crate::substitute) use subst::anchor::Anchor;
 use word::Word;
 
 pub(super) mod case;
@@ -91,7 +92,9 @@ pub(super) fn apply_param_op(
         | ParamOp::LongestSuffix => pattern::apply(name, op, &w, cell, out),
         ParamOp::Case(kind) => case::apply(name, kind, &w, cell, out),
         ParamOp::Transform(kind) => transform::apply(name, kind, cell, out),
-        ParamOp::Subst(double) => subst::apply(name, double, &w, content_start, cell, out, origin),
+        ParamOp::Subst(double, anchor) => {
+            subst::apply(name, double, anchor, &w, content_start, cell, out, origin)
+        }
         ParamOp::Substring => substring::apply(name, source, cell, out),
     }
 }

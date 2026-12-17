@@ -71,7 +71,7 @@ pub(crate) fn handle_brace(
         }
         return Ok(());
     }
-    match super::param_op::split_operator(&content) {
+    match super::param_op::split_operator(&content, mask, body_start) {
         // `start` is the word index of the `{` byte, so the braced content
         // begins at `start + 1` and each operator arm can slice the mask, the
         // spans and `origin` under its own bytes.

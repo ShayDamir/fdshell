@@ -5,7 +5,7 @@
 
 // mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -C --test -C pattern_subst -C --test -C transform -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(arith) | binary(quotes) | binary(substring) | binary(pattern_subst) | binary(transform)'
 
-use crate::substitute::param_op::{CaseKind, ParamOp, Spelling, transform};
+use crate::substitute::param_op::{CaseKind, ParamOp, Spelling, subst::anchor, transform};
 
 /// The word-carrying operator at the scan position: a `:` followed by one of the
 /// four bytes is the colon spelling, the bare byte on its own is the other. The
@@ -23,7 +23,7 @@ pub(super) fn word_op(op: u8, next: Option<u8>) -> Option<ParamOp> {
 }
 
 /// The four arms, each spelled twice (`:-`/`-`, `:=`/`=`, `:+`/`+`, `:?`/`?`).
-pub(super) fn arm_op(op: u8, spelling: Spelling) -> Option<ParamOp> {
+fn arm_op(op: u8, spelling: Spelling) -> Option<ParamOp> {
     match op {
         b'-' => Some(ParamOp::Default(spelling)),
         b'=' => Some(ParamOp::Assign(spelling)),
@@ -36,16 +36,21 @@ pub(super) fn arm_op(op: u8, spelling: Spelling) -> Option<ParamOp> {
 /// The doubled-byte operator family at the scan position: one byte, or the same
 /// byte doubled. `^` upper, `,` lower, `~` toggle (the case family, the doubled
 /// byte the every-byte form) and `/` the substitution family (the doubled byte
-/// the every-match form). Like the word-carrying arms this family needs a name
-/// in front, so it is only read at `i > 0`; the subscript keeps its bytes for
-/// the name (`${a[0]^}` is the name `a[0]` with the case arm).
-pub(super) fn doubled_op(op: u8, next: Option<u8>) -> Option<ParamOp> {
+/// the every-match form, and — behind a **single** `/` — bash's `#`/`%` anchor
+/// byte, task #746: `${v/#a/X}` anchors at the value's start, `//` never
+/// anchors). `quoted` is the byte behind the operator's region rule: an anchor
+/// byte in a quote region that opened inside the braces is pattern data
+/// (`${v/'#a'/X}`), an enclosing `"${…}"` region reads unquoted. Like the
+/// word-carrying arms this family needs a name in front, so it is only read at
+/// `i > 0`; the subscript keeps its bytes for the name (`${a[0]^}` is the name
+/// `a[0]` with the case arm).
+pub(super) fn doubled_op(op: u8, next: Option<u8>, quoted: bool) -> Option<ParamOp> {
     let double = next == Some(op);
     match op {
         b'^' => Some(ParamOp::Case(CaseKind::Upper(double))),
         b',' => Some(ParamOp::Case(CaseKind::Lower(double))),
         b'~' => Some(ParamOp::Case(CaseKind::Toggle(double))),
-        b'/' => Some(ParamOp::Subst(double)),
+        b'/' => Some(ParamOp::Subst(double, anchor::recognize(next, quoted))),
         _ => None,
     }
 }

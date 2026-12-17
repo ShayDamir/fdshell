@@ -38,7 +38,7 @@ fn the_transform_family_opens_on_one_table_byte() {
     use crate::substitute::param_op::transform::TransformKind;
     use crate::substitute::param_op::{CaseKind, ParamOp, Spelling};
     use sys::ShortCStr;
-    let scan = |body: &'static core::ffi::CStr| split_operator(&ShortCStr::from(body));
+    let scan = |body: &'static core::ffi::CStr| split_operator(&ShortCStr::from(body), &[], 0);
     let s = |lit: &'static core::ffi::CStr| ShortCStr::from(lit);
     assert_eq!(
         scan(c"x@Q"),

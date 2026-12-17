@@ -13,7 +13,10 @@
 //! never re-scanned. The single spelling stops after the first hit and emits
 //! the tail. `k > 0` is load-bearing twice over: an empty pattern matches
 //! nothing (`${v//}` leaves the value whole), and it is what keeps the walk
-//! advancing. The `&`'s own bit of the replacement's output mask decides
+//! advancing. The anchored family (`anchor.rs`) is the exception that inserts on
+//! an empty pattern; it reuses `match_len` and `splice` here.
+//!
+//! The `&`'s own bit of the replacement's output mask decides
 //! (task #745): the escape fold protects the folded byte and a quoted source
 //! byte stays quoted, so `\&` and `'&'` are literal; an expansion's `&`
 //! inherits its trigger's bit.
@@ -79,8 +82,10 @@ pub(super) fn match_len(
 /// The output mask is parallel to the text by construction, so the bit's index
 /// is the byte's own: a quoted bit (an escape fold or a quoted source byte)
 /// emits the literal `&`, an unquoted one the matched text; `quoted_at` pads
-/// past the end unquoted, the defensive read the rule relies on.
-fn splice(out: &mut Vec<u8>, rep: &[u8], rep_mask: &[MaskBit], matched: &[u8]) {
+/// past the end unquoted, the defensive read the rule relies on. The anchored
+/// family's walk shares it (`anchor.rs`), which splices the **empty** match for
+/// its insertion rule.
+pub(super) fn splice(out: &mut Vec<u8>, rep: &[u8], rep_mask: &[MaskBit], matched: &[u8]) {
     for (i, &b) in rep.iter().enumerate() {
         if b == b'&' && !quoted_at(rep_mask, i) {
             out.extend_from_slice(matched);

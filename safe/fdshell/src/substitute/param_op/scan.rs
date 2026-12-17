@@ -9,6 +9,9 @@
 
 use sys::ShortCStr;
 
+use crate::mask::MaskBit;
+use crate::substitute::brace::scan::span::Quoter;
+
 use super::ParamOp;
 
 mod ops;
@@ -25,10 +28,19 @@ use ops::{doubled_op, pattern_op, transform_op, word_op};
 /// index 1 **behind a leading `!`** is the indirect name's own byte, not an
 /// operator: bash reads `${!#}` as the argc indirection, `${!?}` as `$?`'s
 /// target and `${!##a}` as `${!#}` plus the short `#` arm (task #260).
+///
+/// `mask` and `body_start` are the braced body's quoting context, read through
+/// [`Quoter`] — the same region rule the body scanner and the separator scan use
+/// (clause 1) — because the anchor byte behind a `/` is syntax only where it is
+/// **unquoted**: the tokenizer strips the quote markers, so `'`/`"` never reach
+/// this scan and the mask is the only trace of `${v/'#a'/X}`'s quote (task #746).
 pub(in crate::substitute) fn split_operator(
     content: &ShortCStr,
+    mask: &[MaskBit],
+    body_start: usize,
 ) -> Option<(ShortCStr, ParamOp, ShortCStr)> {
     let bytes = content.as_bytes().ok()?;
+    let q = Quoter::new(mask, body_start);
     let mut i = 0usize;
     loop {
         let b0 = bytes.get(i).copied()?;
@@ -42,7 +54,7 @@ pub(in crate::substitute) fn split_operator(
                 let skip = op.word_offset();
                 return Some((content.get(0..i)?, op, content.get(i + skip..)?));
             }
-            if let Some(op) = doubled_op(b0, b1) {
+            if let Some(op) = doubled_op(b0, b1, q.quoted(body_start + i + 1)) {
                 let skip = op.word_offset();
                 return Some((content.get(0..i)?, op, content.get(i + skip..)?));
             }
