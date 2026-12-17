@@ -258,13 +258,18 @@ fn braced_dollar_at_expands_like_dollar_star() {
     assert_eq!(out, "[a,b,c][a,b,c]");
 }
 
-/// Task #743: the **text** surfaces — an assignment value and `let`'s word
-/// list — join the braced `${@}`/`${*}` in `Join::Text`, the arm the unbraced
-/// spelling uses, so a non-default `IFS` no longer changes the join
+/// Task #743: the **text** surfaces — an assignment value, a `case` word, a
+/// here-doc body — join the braced `${@}`/`${*}` in `Join::Text`, the arm the
+/// unbraced spelling uses, so a non-default `IFS` no longer changes the join
 /// (bash 5.3.20: `IFS=:; v="${@}"` → `[a b]`, `IFS=:; v="${*}"` → `[a:b]`,
-/// `IFS=; v="${*}"` → `[ab]`, and `let "x = ${@}"` over `a b` is bash's word
-/// list at rc 1, `x=0`). Neither path nounset-checks `@`/`*`, and a single
+/// `IFS=; v="${*}"` → `[ab]`). Neither path nounset-checks `@`/`*`, and a single
 /// positional joins separator-free, so both guards are unchanged.
+///
+/// Task #744: `let` left this surface — its arguments are ordinary words — so
+/// its braced `${@}` takes the word surface's accepted D1 join (the test above):
+/// `IFS=:; let "x = ${@}"` over `a b` is the one word `x = a:b`, a syntax error
+/// at rc 1, where bash's word list reaches `x=0` (the partial-assignment shape
+/// task #785 owns). The rc is bash's.
 #[test]
 fn braced_dollar_at_on_text_surfaces_joins_like_the_unbraced_spelling() {
     for (script, want) in [
@@ -278,10 +283,6 @@ fn braced_dollar_at_on_text_surfaces_joins_like_the_unbraced_spelling() {
         ),
         (r#"IFS=; set -- a b; v="${*}"; printf "[%s]" "$v""#, "[ab]"),
         (r#"IFS=; set -- a b; v="${@}"; printf "[%s]" "$v""#, "[a b]"),
-        (
-            r#"IFS=:; set -- a b; let "x = ${@}"; echo "rc=$? x=$x""#,
-            "rc=1 x=0\n",
-        ),
         (r#"IFS=:; set -- a; v="${@}"; printf "[%s]" "$v""#, "[a]"),
         (
             r#"set --; set -u; v="${@}"; echo "rc=$? [$v]""#,
@@ -292,6 +293,10 @@ fn braced_dollar_at_on_text_surfaces_joins_like_the_unbraced_spelling() {
         assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
         assert_eq!(out, want, "{script:?}");
     }
+    let (out, err, code) = run(r#"IFS=:; set -- a b; let "x = ${@}"; echo "rc=$? x=$x""#);
+    assert_eq!(code, 1, "stderr={err}");
+    assert!(err.contains("syntax error"), "stderr={err}");
+    assert_eq!(out, "", "the one word never reaches an echo");
 }
 
 /// Task #223: the digit run of a positional parameter ends at the closing

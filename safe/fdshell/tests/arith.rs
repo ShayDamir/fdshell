@@ -14,6 +14,18 @@ fn run(script: &str) -> std::process::Output {
         .unwrap()
 }
 
+/// Run a script with the child's cwd set, so a relative glob pattern hits a
+/// scratch dir (the harness itself runs from the repo root).
+fn run_in(cwd: &str, script: &str) -> std::process::Output {
+    Command::new(BIN)
+        .current_dir(cwd)
+        .args(["-c", script])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap()
+}
+
 /// `$((…))` is evaluated in-process and replaced with its decimal result;
 /// operators keep C precedence (`*` before `+`).
 #[test]
@@ -914,13 +926,13 @@ fn paren_depth_keeps_substitution_intact() {
     );
 }
 
-/// Task #288: a quoted `"$@"` in a `let` argument keeps its **word list** —
-/// the `Join::Text` boundaries cut the argument into one piece per positional
-/// (`substitute/words.rs::substitute_text_word`), so `let "x = $@"` over `3 4`
-/// evaluates `x = 3`, then `4`: bash's `x` is 3 at rc 0 (measured bash
-/// 5.3.20 — the literal one-text reading `x = 3 4` is a syntax error in bash
-/// too). The braced `${@}`/`${*}` spellings reach the same arm since task
-/// #743 and cut the same way; the numbered spellings are ordinary expansions.
+/// Tasks #288 and #744: a quoted `"$@"` in a `let` argument keeps its **word
+/// list**. `let`'s arguments are ordinary words, so the argument pipeline's
+/// `Join::Args` boundaries are cut by `substitute/split.rs::split_word` — one
+/// piece per positional — and `let "x = $@"` over `3 4` evaluates `x = 3`, then
+/// `4`: bash's `x` is 3 at rc 0 (measured bash 5.3.20 — the literal one-text
+/// reading `x = 3 4` is a syntax error in bash too). The numbered spellings are
+/// ordinary expansions.
 #[test]
 fn quoted_dollar_at_in_let_keeps_the_word_list() {
     let out = run(r#"set -- 3 4; let "x = $@"; echo "rc=$? x=$x""#);
@@ -941,20 +953,79 @@ fn quoted_dollar_at_in_let_keeps_the_word_list() {
     assert_eq!(str::from_utf8(&guard.stdout).unwrap().trim(), "7|x = 3 + 4");
 }
 
-/// Task #743: the braced `${@}`/`${*}` spellings reach the `Join::Text` arm on
-/// the arithmetic surfaces too (bash 5.3.20). `let "x = ${@}"` over `a b` is
-/// bash's word list at rc 1, `x=0`, and the `$(( ${…} ))` splice follows the
-/// text join: `$*` with `IFS=:` is `3:4` — a syntax error — while an empty
-/// `IFS` concatenates to `34`; `${@}` space-joins and is a syntax error in both.
+/// Task #744: `let`'s arguments are **ordinary words** — field splitting and
+/// pathname expansion included, as on every other command (measured bash
+/// 5.3.20). An unquoted `$@`/`$v` splits each positional, so `set -- "1 2"; let
+/// $@` and `v="1 2"; let $v` both reach the word list `1`, `2` at rc 0 with `x`
+/// unset, and a `let` argument with wildcard bytes globs like any word. A
+/// **quoted** argument stays one word, so its inner space is a syntax error in
+/// both shells. An expansion that yields no words at all — an empty `"$@"`, a
+/// `nullglob` no-match, a bare `let` — is bash's `let: expression expected`.
+#[test]
+fn let_arguments_are_ordinary_words() {
+    for script in [
+        r#"set -- 3 4; let $@; echo "rc=$? x=[$x]""#,
+        r#"set -- "1 2"; let $@; echo "rc=$? x=[$x]""#,
+        r#"v="1 2"; let $v; echo "rc=$? x=[$x]""#,
+    ] {
+        let out = run(script);
+        let err = str::from_utf8(&out.stderr).unwrap();
+        assert!(out.status.success(), "{script:?} stderr={err}");
+        assert_eq!(
+            str::from_utf8(&out.stdout).unwrap().trim(),
+            "rc=0 x=[]",
+            "{script:?}"
+        );
+    }
+    // The quoted argument is one word `1 2`: both shells reject it.
+    let quoted = run(r#"v="1 2"; let "$v"; echo "rc=$?""#);
+    assert_eq!(quoted.status.code(), Some(1));
+    let err = str::from_utf8(&quoted.stderr).unwrap();
+    assert!(err.contains("syntax error"), "stderr={err}");
+    // bash: `expression expected` — an empty expansion and a `nullglob`
+    // no-match answer the same usage error, and so does a bare `let`.
+    for script in [
+        r#"set --; let "$@"; echo "rc=$?""#,
+        r#"shopt -s nullglob; let nope*; echo "rc=$?""#,
+        r#"let; echo "rc=$?""#,
+    ] {
+        let out = run(script);
+        assert_eq!(out.status.code(), Some(1), "{script:?}");
+        let err = str::from_utf8(&out.stderr).unwrap();
+        assert!(
+            err.contains("expression expected"),
+            "{script:?} stderr={err}"
+        );
+    }
+    // `let *` globs like any command word: the files `1` and `2` are the words
+    // `1` and `2`, both non-zero, so rc 0 and `x` unset — bash's row.
+    let scratch = testutil::scratch("arith-let-glob");
+    for name in ["1", "2"] {
+        std::fs::write(scratch.join(name), name.as_bytes()).unwrap();
+    }
+    let out = run_in(scratch.to_str().unwrap(), r#"let *; echo "rc=$? x=[$x]""#);
+    let err = str::from_utf8(&out.stderr).unwrap();
+    assert!(out.status.success(), "stderr={err}");
+    assert_eq!(
+        str::from_utf8(&out.stdout).unwrap().trim(),
+        "rc=0 x=[]",
+        "the globbed words are `1` and `2`"
+    );
+}
+
+/// Task #743, updated by task #744: the braced `${@}`/`${*}` spellings still
+/// reach the `Join::Text` arm on the **arithmetic-expansion** surfaces (bash
+/// 5.3.20). `let` left that surface — its arguments are ordinary words now — so
+/// the braced `${@}` there takes the word surface's accepted D1 join (task
+/// #177, `tests/positional.rs::braced_dollar_at_expands_like_dollar_star`):
+/// `IFS=:; let "x = ${@}"` over `a b` is the one word `x = a:b`, a syntax error
+/// at rc 1 — bash's rc, without its partial assignment (task #785's shape).
 #[test]
 fn braced_dollar_at_on_the_arithmetic_surfaces_matches_bash() {
     let out = run(r#"IFS=:; set -- a b; let "x = ${@}"; echo "rc=$? x=$x""#);
-    assert!(out.status.success());
-    assert_eq!(
-        str::from_utf8(&out.stdout).unwrap().trim(),
-        "rc=1 x=0",
-        "the word-list cut, as `let \"x = $@\"` above"
-    );
+    assert_eq!(out.status.code(), Some(1));
+    let err = str::from_utf8(&out.stderr).unwrap().to_string();
+    assert!(err.contains("syntax error"), "stderr={err}");
     // `$*` with an empty `IFS` concatenates into the splice: `34`, not the
     // D1 space join's `3 4` syntax error.
     let glued = run(r#"IFS=; set -- 3 4; echo $(( ${*} ))"#);
