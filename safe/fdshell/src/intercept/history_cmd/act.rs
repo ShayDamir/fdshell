@@ -45,14 +45,15 @@ pub(crate) fn delete(
 }
 
 /// One `-d` position as a list index: `N` is the displayed number, `-N` counts back from
-/// the end, and `0` or anything past the end is the out-of-range message (measured).
+/// the end, and `0` or anything past the end is the out-of-range message (measured). `0`
+/// folds into the negative arm (`len + 0`) and lands on the bounds guard; the sign is a
+/// predicate because the equality case is the no-op — no test can split a `>` mutant
+/// (rule 16, the `history/expand/event.rs` shape).
 fn resolve(offset: i64, len: usize) -> Result<usize, Report<HistoryError>> {
-    let index = if offset > 0 {
+    let index = if offset.is_positive() {
         offset - 1
-    } else if offset < 0 {
-        i64::try_from(len).unwrap_or(0) + offset
     } else {
-        i64::try_from(len).unwrap_or(0)
+        i64::try_from(len).unwrap_or(0) + offset
     };
     usize::try_from(index)
         .ok()
