@@ -841,13 +841,17 @@ that abort channel is #771's, not this one's.
 `-a array` fills the array with **all** the line's fields — IFS-split, replacing
 the store from index 0, so there is no pad and no head-and-tail — and the names
 are **never assigned**, because bash's array branch returns before its name loop.
-Only the **first** name is therefore judged: `read -a arr v x-y` answers the array
-at rc 0 and says nothing, while `read -a arr v-w` reports
-`` `v-w': not a valid identifier `` and assigns nothing. An empty line clears the
-array at rc 0 and so does EOF (`arr=()` exists at rc 1); a timeout leaves it
-untouched, so the name rule's empty-line bail does not apply to `-a`. `-a` rides
-the #422 scalar/array bridge, so `a=5; read -a a <<< "x"` answers `x` for both
-`${a[@]}` and `$a`.
+The `-a` operand itself is identifier-checked at the assign position — bash's
+`assign_vars` lookup — so `read -a a-b` answers
+`` `a-b': not a valid identifier `` at rc 1 and nothing is assigned. Only the
+**first** name is therefore judged: `read -a arr v x-y` answers the array at rc 0
+and says nothing, while `read -a arr v-w` reports
+`` `v-w': not a valid identifier `` at rc 1 — and the invalid first name does not
+stop the assignment, so the array still takes the line's fields where bash leaves
+it untouched. An empty line clears the array at rc 0 and so does EOF
+(`arr=()` exists at rc 1); a timeout leaves it untouched, so the name rule's
+empty-line bail does not apply to `-a`. `-a` rides the #422 scalar/array bridge,
+so `a=5; read -a a <<< "x"` answers `x` for both `${a[@]}` and `$a`.
 
 Accepted divergences, each measured: the `-p` operand's **glued** value is raw —
 `read -p$v` draws the literal `$v` where bash draws the expanded first field
@@ -856,20 +860,22 @@ Accepted divergences, each measured: the `-p` operand's **glued** value is raw �
 invalid-option pair where bash prints its long documentation (#779), `read -a arr
 -t 0` with data ready assigns the array where bash's readiness probe assigns
 nothing, and under `-a` an invalid first name is reported after the line is
-consumed where bash's early check precedes the read.
+consumed where bash's early check precedes the read — and the array is written
+there where bash leaves it untouched.
 
 Pinned in `safe/fdshell/tests/read.rs`
 (`glued_short_options_are_parsed`, `clusters_split_into_their_letters`,
 `an_unknown_option_letter_is_bashs_pair_and_the_script_runs_on`,
 `a_missing_operand_is_bashs_pair_and_the_script_runs_on`,
 `the_a_option_fills_an_array_and_ignores_the_names`,
+`the_a_option_operand_is_identifier_checked`,
 `the_a_option_clears_the_array_at_eof_and_on_an_empty_line`,
 `the_a_option_honours_a_cap_and_leaves_the_name_alone`,
 `the_readline_letters_are_accepted_no_ops`,
 `the_word_boundary_rows_end_in_the_name_rule`,
 `the_a_option_reaches_a_scalar_named_variable_through_the_bridge`) and in
-`safe/fdshell/src/intercept/read/tests.rs`, `safe/fdshell/src/optparse/tests.rs`
-and `safe/fdshell/src/intercept/read/flags/parse.rs`'s own pins.
+`safe/fdshell/src/intercept/read/tests.rs` and
+`safe/fdshell/src/optparse/tests.rs`.
 
 Numeric arguments follow bash's parsers, and each builtin names the one it
 uses (Rust's `FromStr` is a fourth grammar that belongs to no builtin):

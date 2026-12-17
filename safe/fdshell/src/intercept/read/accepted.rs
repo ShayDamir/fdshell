@@ -15,7 +15,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use super::assign::assign_line;
-use super::collect::{collect_targets, first_rejected, report_rejected};
+use super::collect::{array_rejected, collect_targets, first_rejected, report_rejected};
 use super::flags::ReadFlags;
 use super::flags::SourceFd;
 use super::flags::source_is_tty;
@@ -72,17 +72,22 @@ pub(crate) fn run(
         1
     } else {
         let origin = flags.source.origin();
-        assign_line(
-            &targets,
-            flags.array.as_ref(),
-            &data,
-            text,
-            &origin,
-            cell,
-            assignable,
-        )?;
+        // bash's assign-time lookup checks the `-a` operand after the read, and
+        // only once the first name passed — its early check precedes the lookup.
+        let array_bad = array_rejected(flags.array.as_ref(), rejected_at.is_none(), cell)?;
+        if !array_bad {
+            assign_line(
+                &targets,
+                flags.array.as_ref(),
+                &data,
+                text,
+                &origin,
+                cell,
+                assignable,
+            )?;
+        }
         report_rejected(judged, cell)?;
-        i32::from(failed || rejected_at.is_some())
+        i32::from(failed || rejected_at.is_some() || array_bad)
     };
 
     let mut state = cell.borrow_mut().change_context(CmdError::Read)?;

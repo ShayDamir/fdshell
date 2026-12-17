@@ -2,6 +2,7 @@
 
 use alloc::vec::Vec;
 use builtins::error::Suggestion;
+use core::slice;
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
@@ -66,4 +67,23 @@ pub(crate) fn report_rejected(
     let state = cell.borrow().change_context(CmdError::Read)?;
     ident::print(&ident::diagnostic(&state.program_name.value, c"read", name));
     Ok(())
+}
+
+/// The `-a` operand's assign-time identifier check (bash's `assign_vars` lookup),
+/// gated on the first name having passed — bash's early check precedes the lookup.
+/// An invalid name reports through the name rule's shape; the caller skips the
+/// assignment so nothing is written (task #719 verdict F1). True when rejected.
+pub(crate) fn array_rejected(
+    array: Option<&ShortCStr>,
+    first_name_passed: bool,
+    cell: &ForkCell<ShellState>,
+) -> Result<bool, Report<CmdError>> {
+    if !first_name_passed {
+        return Ok(false);
+    }
+    let Some(name) = array.filter(|name| !is_valid_target(name)) else {
+        return Ok(false);
+    };
+    report_rejected(slice::from_ref(name), cell)?;
+    Ok(true)
 }

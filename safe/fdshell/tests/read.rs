@@ -1485,10 +1485,48 @@ fn the_a_option_fills_an_array_and_ignores_the_names() {
             "[x:y] n=2 rc=0\n",
             "",
         ),
+        // The invalid first name does not stop the assignment under `-a`: the
+        // array still takes the field, where bash leaves it untouched (F2).
         (
-            r#"printf 'x\n' > in; exec < in; read -a arr v-w; echo "rc=$?""#,
-            "rc=1\n",
+            r#"printf 'x\n' > in; exec < in; read -a arr v-w; echo "rc=$? [${arr+x}] n=[${#arr[@]}]""#,
+            "rc=1 [x] n=[1]\n",
             "sh: read: `v-w': not a valid identifier\n",
+        ),
+    ];
+    for (script, want, err) in cases {
+        let out = run(&dir, script);
+        assert_eq!(stdout(&out), want, "script={script}");
+        assert_eq!(stderr(&out), err, "script={script}");
+        assert_eq!(out.status.code(), Some(0), "script={script}");
+    }
+}
+
+/// `-a`'s operand is identifier-checked at the assign position (bash measured):
+/// an invalid one answers the name rule's message at rc 1 and nothing is assigned.
+#[test]
+fn the_a_option_operand_is_identifier_checked() {
+    let dir = scratch("read");
+    let cases = [
+        (
+            r#"printf 'x\n' > in; exec < in; read -a a-b; echo "rc=$?""#,
+            "rc=1\n",
+            "sh: read: `a-b': not a valid identifier\n",
+        ),
+        (
+            r#"printf 'x\n' > in; exec < in; read -a ""; echo "rc=$?""#,
+            "rc=1\n",
+            "sh: read: `': not a valid identifier\n",
+        ),
+        (
+            r#"printf 'x\n' > in; exec < in; read -a "%x"; echo "rc=$?""#,
+            "rc=1\n",
+            "sh: read: `%x': not a valid identifier\n",
+        ),
+        // `1abc` is probeable: nothing is assigned, so the name stays unset.
+        (
+            r#"printf 'x\n' > in; exec < in; read -a 1abc; echo "rc=$? [${1abc-UNSET}]""#,
+            "rc=1 [UNSET]\n",
+            "sh: read: `1abc': not a valid identifier\n",
         ),
     ];
     for (script, want, err) in cases {
