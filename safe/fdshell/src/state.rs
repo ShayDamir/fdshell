@@ -180,20 +180,9 @@ pub struct ShellState {
     /// store, and every nested context keeps its transient write.
     /// [`crate::state::report`] owns the channel and its rules.
     pub(crate) report: Option<Vec<(ShortCStr, ShortCStr)>>,
-}
-
-impl ShellState {
-    /// The fresh shell. Every field's seed is spelled out once, in
-    /// [`ctor::build`].
-    pub fn new() -> Self {
-        ctor::build()
-    }
-}
-
-impl Default for ShellState {
-    fn default() -> Self {
-        Self::new()
-    }
+    /// The names carrying the **readonly** attribute (`-r`), global and never
+    /// frame-scoped: [`readonly`] owns the accessors and the violation lines.
+    pub(crate) readonly: HashMap<ShortCStr, ()>,
 }
 
 mod arrays;
@@ -206,6 +195,8 @@ pub(crate) mod jobs;
 mod options;
 pub(crate) mod procsub;
 pub(crate) mod read_pending;
+pub(crate) mod readonly;
+pub(crate) mod render;
 pub(crate) mod report;
 mod setters;
 pub(crate) mod shell_arrays;

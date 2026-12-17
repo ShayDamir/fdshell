@@ -1,0 +1,43 @@
+// mutants: -C --lib -C --test -C unset -C --test -C last_arg -- -E 'test(/^run_dispatch::unset::/) | binary(unset) | binary(last_arg)'
+
+//! The letters' meaning and the status the statement leaves (task #732 split, to
+//! keep [`super`] under the 90-LoC cap).
+
+use crate::optparse::{self, Outcome};
+use crate::parse::UnsetTarget;
+use crate::parse::detect_keyword::unset::SPEC;
+use crate::state::ShellState;
+use crate::state::functions::UnsetNamespace;
+
+use super::unset_one;
+
+/// bash's conflict line, which is not the shared grammar's (it renders only the
+/// invalid-option pair), so the literal lives here.
+const CONFLICT: &[u8] = b"unset: cannot simultaneously unset a function and a variable\n";
+
+/// The letters' meaning, and the status the statement leaves: a rejected letter
+/// and the `-f`+`-v` conflict each report and remove nothing, and an accepted
+/// scan reaches the namespace its letters select.
+pub(super) fn apply(options: &Outcome, targets: &[UnsetTarget], state: &mut ShellState) -> i32 {
+    match options {
+        Outcome::Rejected { letter } => {
+            sys::ERR
+                .write_all(&optparse::rejected_message(&SPEC, *letter))
+                .ok();
+            2
+        }
+        Outcome::Accepted { letters, .. } => {
+            if letters.contains(&b'f') && letters.contains(&b'v') {
+                sys::ERR.write_all(CONFLICT).ok();
+                return 1;
+            }
+            let namespace = UnsetNamespace::of(letters);
+            let mut refused = false;
+            for target in targets {
+                refused |= unset_one(state, target, namespace);
+            }
+            i32::from(refused)
+        }
+    }
+}
+
