@@ -14,6 +14,9 @@ use core::ffi::CStr;
 
 use super::{Anchor, transform::TransformKind};
 
+mod kind;
+pub(in crate::substitute) use kind::CaseKind;
+
 /// One arm's two spellings. It carries exactly two facts, measured on bash 5.3.9:
 /// the operator's byte width, and whether a null value counts as unset for the
 /// arm's rule. Everything else about the arm is spelling-independent.
@@ -50,37 +53,6 @@ impl Spelling {
             c"parameter null or not set"
         } else {
             c"parameter not set"
-        }
-    }
-}
-
-/// One case arm's two facts, measured on bash 5.3.20: which byte flips which
-/// case, and whether the spelling acts on one byte (single) or every byte
-/// (doubled). The optional pattern argument is data on the word, not here. The
-/// arms are written once and the spelling is data on them — the same shape as
-/// [`Spelling`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::substitute) enum CaseKind {
-    /// `^` / `^^` — flip to upper case.
-    Upper(bool),
-    /// `,` / `,,` — flip to lower case.
-    Lower(bool),
-    /// `~` / `~~` — toggle each byte's case.
-    Toggle(bool),
-}
-
-impl CaseKind {
-    /// The operator's byte count: one for the single spellings, two for the
-    /// doubled ones. The arm's [`ParamOp::word_offset`] reads this, never the
-    /// `_ => 2` fallback.
-    pub(in crate::substitute) fn word_offset(self) -> usize {
-        usize::from(self.double()) + 1
-    }
-
-    /// Whether the spelling is the doubled form, which acts on every byte.
-    pub(in crate::substitute) fn double(self) -> bool {
-        match self {
-            Self::Upper(d) | Self::Lower(d) | Self::Toggle(d) => d,
         }
     }
 }
