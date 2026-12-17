@@ -581,3 +581,43 @@ fn an_escaped_keyword_glued_to_a_metacharacter_stays_a_command_word() {
         "bash rc 2; nothing runs, {err:?}"
     );
 }
+
+/// Task #731 (bash 5.3.20 measured on this branch): bash folds `\$` to a
+/// literal `$` and *still* rejects `echo x\$((1+1))` at rc 2, because `(` is a
+/// metacharacter in argument position there — `x((1+1))`, `a(b)`, `a) b` and
+/// `x\$(echo hi)` error the same way, so the fold is incidental
+/// (LESSONS: "The \$+(( syntax error is the argument-position metacharacter
+/// rule"). The accepted reading is POSIX_COMPATIBILITY.md "Operators are
+/// recognized at word starts"; the syntax-error half is #750's operator-token
+/// migration, and the fold side is already at parity in the two rows below.
+#[test]
+fn the_escaped_dollar_before_a_double_paren_stays_word_data() {
+    // The folded `$` is not an arith trigger: the paren bytes stay word data,
+    // and echo joins them (`)` is a separator, so the empty words print).
+    let (out, err, code) = run("echo x\\$((1+1))");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "x$((1+1 ) )\n", "bash rejects the line at rc 2");
+    let (out, err, code) = run("echo \\$((1+1))");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "$((1+1 ) )\n", "the argument is the literal `$((1+1`");
+    // The redirect target is a substitution surface, so the pair folds there
+    // too (task #278): the file is named `x$((1+1`, not `x\$((1+1`.
+    let dir = scratch(&[]);
+    let (out, err, code) = run_in(&dir, "echo hi > x\\$((1+1))");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "");
+    assert_eq!(names_in(&dir), vec!["x$((1+1".to_string()]);
+    // Word 0 folds the same way, and the folded `$` never opens an arith: the
+    // folded name is looked up and not found (bash reports rc 2 instead).
+    let (_out, err, code) = run("\\$((1+1))");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(err.contains("$((1+1"), "stderr={err:?}");
+    // The fold's own rows, at parity in both shells: every paren escaped, and
+    // the quoted span (no unquoted `((` region to read).
+    let (out, err, code) = run("echo x\\$\\(\\(1+1\\)\\)");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "x$((1+1))\n");
+    let (out, err, code) = run("echo \"x\\$((1+1))\"");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "x$((1+1))\n");
+}
