@@ -1,15 +1,17 @@
 #![allow(clippy::unwrap_used)]
 
-//! Helper-level pins for the separator scan: each row feeds `separator` the
-//! text and mask the program hands it and asserts the helper's **own** answer
-//! (the bash value is in the row comment; the program-level rows live in
-//! `tests/pattern_subst.rs`). The mask is aligned with the given bytes — byte
-//! `i` of the text reads bit `i + start` of the mask, and `body_start` places
-//! the region rule of clause 1.
+//! Helper-level pins for the separator scan and the effective mask: each row
+//! feeds the helper the text and mask the program hands it and asserts the
+//! helper's **own** answer (the bash value is in the row comment; the
+//! program-level rows live in `tests/pattern_subst.rs`). The mask is aligned
+//! with the given bytes — byte `i` of the text reads bit `i + start` of the
+//! mask, and `body_start` places the region rule of clause 1.
+
+use alloc::vec;
 
 use crate::mask::MaskBit;
 
-use super::separator;
+use super::{effective, separator};
 
 const U: MaskBit = MaskBit::Unquoted;
 const Q: MaskBit = MaskBit::Quoted;
@@ -59,6 +61,17 @@ fn a_region_opened_here_shields_a_slash() {
 fn a_region_opened_before_the_braces_does_not_shield() {
     assert_eq!(separator(b"ab/cd", &[QS, Q, Q, U, U], 1, 0), Some(2));
     assert_eq!(separator(b"ab/cd", &[QS, Q, Q, Q, Q], 1, 0), Some(2));
+}
+
+/// The effective mask is the region-start rule as a mask — the two halves above
+/// on the replacement side: a region opened inside the braces protects its
+/// bytes (bash `${v/a/X'&'Y}` → `X&Ybc`), one opened before the braces reads
+/// unquoted (bash `"${v/a/X&Y}"` → `XaYbc`). `from_quoted` collapses the
+/// `QuotedStart` — the derived mask never claims a boundary.
+#[test]
+fn the_effective_mask_is_the_region_start_rule() {
+    assert_eq!(effective(&[U, QS, Q, Q, U], 0), vec![U, Q, Q, Q, U]);
+    assert_eq!(effective(&[QS, Q, Q, Q, Q], 1), vec![U, U, U, U, U]);
 }
 
 /// Clauses 3–5: a `$(`…`)`, a backtick span and a nested `${`…`}` are skipped

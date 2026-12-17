@@ -18,15 +18,18 @@
 //! recursive call that re-borrows").
 //!
 //! `&` in the **expanded** replacement is the matched text (bash's
-//! `patsub_replacement`), and the check runs after expansion, so a `&` that
-//! came from a variable counts too. fdshell folds `\&` to `&` before the arm
-//! sees it and the derived mask carries no `QuotedStart`, so the escape is
-//! unrecoverable downstream: every `&` byte is the matched text
-//! (LESSONS: "A pass that reads an escape must run before the surface that
-//! folds it"). The name goes through the shared nounset-checked lookup, so
-//! positionals and `!name` work and `set -u` bails exactly as the pattern
-//! family's does; an unset name pushes nothing at rc 0. Pinned in
-//! `tests/pattern_subst.rs` and `subst/tests.rs`.
+//! `patsub_replacement`) — gated per byte on the replacement's output mask: a
+//! `&` whose source byte was quoted or escaped is the literal `&`, and an
+//! expansion's `&` inherits its trigger's bit (task #745). The replacement
+//! side carries the **effective** mask ([`scan::effective`]) — the region-start
+//! rule applied to the raw mask — so the enclosing `"${…}"` region reads
+//! unquoted while an inner `'&'` region protects its bytes, and the escape
+//! fold's `Quoted` bit survives into the output mask (LESSONS: "A pass that
+//! reads an escape must run before the surface that folds it"). The name goes
+//! through the shared nounset-checked lookup, so positionals and `!name` work
+//! and `set -u` bails exactly as the pattern family's does; an unset name
+//! pushes nothing at rc 0. Pinned in `tests/pattern_subst.rs` and
+//! `subst/tests.rs`.
 
 // mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
 
@@ -41,7 +44,7 @@ use crate::substitute::origin::Origin;
 use crate::substitute::surface::{EscapeArm, PercentArm, TildeArm};
 
 use super::pattern;
-use super::word::Word;
+use super::word::{Word, with_mask};
 
 mod replace;
 mod scan;
@@ -68,7 +71,8 @@ pub(super) fn apply(
     let (pat, rep) = split(body, sep);
     let (pat_text, pat_mask) = pattern::pattern_word(&side(word, &pat, word.start, true))?;
     let at = word.start + sep.map_or(body.len(), |i| i + 1);
-    let rep = side(word, &rep, at, false).expand()?;
+    let rep_mask = scan::effective(word.mask, body_start);
+    let rep = with_mask(side(word, &rep, at, false), &rep_mask).expand()?;
     let state = borrow_state(cell)?;
     let Some(value) = state.param_value(name)? else {
         return Ok(());
@@ -78,6 +82,7 @@ pub(super) fn apply(
         pat_text.as_bytes().change_context(ResolveError::Never)?,
         &pat_mask,
         rep.text.as_bytes().change_context(ResolveError::Never)?,
+        &rep.mask,
         global,
     )?;
     let before = out.len();
@@ -101,7 +106,8 @@ fn split(body: &ShortCStr, sep: Option<usize>) -> (ShortCStr, ShortCStr) {
 /// One side of the body as a `Word` of its own: the outer word's mask, spans,
 /// state and join travel with it, `start` moves to the side's first byte, and
 /// the arm policy is the family's — the pattern side the pattern surface, the
-/// replacement side the value surface.
+/// replacement side the value surface. The caller swaps the replacement side's
+/// mask for the effective one (task #745).
 fn side<'a>(word: &Word<'a>, literal: &'a ShortCStr, start: usize, pattern: bool) -> Word<'a> {
     Word {
         literal,

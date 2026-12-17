@@ -7,12 +7,16 @@
 //! iterative, never recursive (LESSONS: "Recursive glob_match caused stack
 //! overflow on long inputs").
 //!
-//! On a hit the replacement is emitted with every `&` byte replaced by the
-//! matched text, and the walk resumes **after** the match in the original —
-//! `${v//aa/b}` on `aaa` is `ba`, not `bb` — so a replacement is never
-//! re-scanned. The single spelling stops after the first hit and emits the
-//! tail. `k > 0` is load-bearing twice over: an empty pattern matches nothing
-//! (`${v//}` leaves the value whole), and it is what keeps the walk advancing.
+//! On a hit the replacement is emitted with every **unquoted** `&` byte
+//! replaced by the matched text, and the walk resumes **after** the match in
+//! the original — `${v//aa/b}` on `aaa` is `ba`, not `bb` — so a replacement is
+//! never re-scanned. The single spelling stops after the first hit and emits
+//! the tail. `k > 0` is load-bearing twice over: an empty pattern matches
+//! nothing (`${v//}` leaves the value whole), and it is what keeps the walk
+//! advancing. The `&`'s own bit of the replacement's output mask decides
+//! (task #745): the escape fold protects the folded byte and a quoted source
+//! byte stays quoted, so `\&` and `'&'` are literal; an expansion's `&`
+//! inherits its trigger's bit.
 
 // mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
 use alloc::vec::Vec;
@@ -22,6 +26,7 @@ use sys::ShortCStr;
 use crate::error::resolve::ResolveError;
 use crate::glob::match_component;
 use crate::mask::MaskBit;
+use crate::mask::quoted_at;
 
 /// The substituted value: every match of `pat` in `value` replaced by `rep`,
 /// every match for `global`, the first only otherwise.
@@ -30,6 +35,7 @@ pub(super) fn substitute(
     pat: &[u8],
     pat_mask: &[MaskBit],
     rep: &[u8],
+    rep_mask: &[MaskBit],
     global: bool,
 ) -> Result<ShortCStr, Report<ResolveError>> {
     let mut out: Vec<u8> = Vec::with_capacity(value.len());
@@ -41,7 +47,7 @@ pub(super) fn substitute(
             continue;
         };
         let matched = value.get(start..start + k).ok_or(ResolveError::Never)?;
-        splice(&mut out, rep, matched);
+        splice(&mut out, rep, rep_mask, matched);
         start += k;
         if !global {
             break;
@@ -69,12 +75,14 @@ pub(super) fn match_len(
     })
 }
 
-/// The replacement with every `&` byte replaced by the matched text. The mask
-/// is not consulted: the check runs on the **expanded** replacement, so a `&`
-/// that came from a variable counts too, and `\&` has already been folded.
-fn splice(out: &mut Vec<u8>, rep: &[u8], matched: &[u8]) {
-    for &b in rep {
-        if b == b'&' {
+/// The replacement with every unquoted `&` byte replaced by the matched text.
+/// The output mask is parallel to the text by construction, so the bit's index
+/// is the byte's own: a quoted bit (an escape fold or a quoted source byte)
+/// emits the literal `&`, an unquoted one the matched text; `quoted_at` pads
+/// past the end unquoted, the defensive read the rule relies on.
+fn splice(out: &mut Vec<u8>, rep: &[u8], rep_mask: &[MaskBit], matched: &[u8]) {
+    for (i, &b) in rep.iter().enumerate() {
+        if b == b'&' && !quoted_at(rep_mask, i) {
             out.extend_from_slice(matched);
         } else {
             out.push(b);

@@ -15213,20 +15213,25 @@ end-to-end capture success stays pinned by
 
 ## A pass that reads an escape must run before the surface that folds it
 
-Task #289's `${name/pat/rep}` replacement carries bash's `&` rule: every `&`
-byte of the replacement is the matched text, and bash checks the **expanded**
-STRING for it (`patsub_replacement`), so a `&` that arrived through a variable
-counts too. fdshell cannot honour the escape half of that rule, and the reason
-is layering, not a missing feature: the word pipeline folds `\&` to `&`
+Task #289's `${name/pat/rep}` replacement carries bash's `&` rule: every
+unquoted `&` byte of the replacement is the matched text, and bash checks the
+**expanded** STRING for it (`patsub_replacement`), so a `&` that arrived
+through an unquoted variable counts too. The word pipeline folds `\&` to `&`
 (LESSONS: "POSIX #4.1 escapes: the pair must be skipped by every byte-level
 scanner, and folded at every word surface") **before** the arm sees the text,
 and the mask the expansion derives carries no `QuotedStart`
-(`safe/fdshell/src/mask.rs`), so neither the backslash nor an inner quote is
-recoverable downstream. A rule that reads escape information therefore has to
-run on a surface that has not folded it yet, or it degrades to the bare rule —
-which is what `safe/fdshell/src/substitute/param_op/subst/replace.rs` does:
-every `&` byte is the matched text, and `\&` / `'&'` are an **accepted
-divergence** (task #745 owns the input-side quote/escape information).
+(`safe/fdshell/src/mask.rs`) — a rule that reads escape information therefore
+has to run on a surface that has not folded it yet, or it degrades to the bare
+rule. Task #289 shipped the bare rule (`\&` / `'&'` were accepted divergences);
+task #745 honours both halves by carrying the quote truth into the
+replacement's output mask: the fold's protection bit
+(`safe/fdshell/src/substitute/arg/escape.rs`) survives into it, and the
+**effective** mask — the region-start rule applied to the raw mask at the side's
+entry (`safe/fdshell/src/substitute/param_op/subst/scan.rs::effective`) —
+separates an enclosing `"${…}"` region, which reads unquoted, from an inner
+`'&'` region, which protects;
+`safe/fdshell/src/substitute/param_op/subst/replace.rs`'s splice gates every
+`&` on its own bit.
 
 The same layering decides the two sides of the body, which are deliberately
 not the same word: the **separator** scan reads the raw mask through
@@ -15240,13 +15245,16 @@ be read as an oversight.
 
 Pins: `safe/fdshell/tests/pattern_subst.rs::the_ampersand_is_the_matched_text`
 (bare `&`, `&` from a variable, the whole expansion quoted — all at bash's
-value) and `::pinned_as_measured` (the `\&` divergence, the anchored
-`/#pat/rep` / `/%pat/rep` forms, the nameless `${/a/b}`, the quoted pattern
-metacharacter);
-`safe/fdshell/src/substitute/param_op/subst/tests.rs` and
-`safe/fdshell/src/substitute/param_op/subst/scan/tests.rs` (the helper rows,
-including the region-start rule's two halves);
-`safe/fdshell/src/substitute/tests.rs::subst_operators_split_the_body_both_spellings`.
+value) and `::a_quoted_or_escaped_ampersand_is_literal` (`\&`, `'&'`, `"&"`,
+the quoted `$r`, the global spelling, the enclosed escape — all at bash's
+value); `::pinned_as_measured` keeps the anchored `/#pat/rep` / `/%pat/rep`
+forms, the nameless `${/a/b}` and the quoted pattern metacharacter. The helper
+rows: `safe/fdshell/src/substitute/param_op/subst/scan/tests.rs` (the effective
+mask's two halves),
+`safe/fdshell/src/substitute/param_op/subst/replace/tests.rs` (the `&` bit's
+two answers),
+`safe/fdshell/src/substitute/param_op/subst/tests.rs` (the two sides' surface
+policies).
 ## A subshell's `(`/`)` pair is counted by the token walk; the byte readers keep the run rule until the operator-token migration
 
 Task **#316** landed `( … )` as a real compound following `{ …; }` shape for shape,

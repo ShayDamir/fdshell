@@ -145,6 +145,37 @@ fn the_ampersand_is_the_matched_text() {
     assert_eq!(out, "[XaYbc]");
 }
 
+// --- the escaped and quoted `&` are literal (task #745) ---
+
+#[test]
+fn a_quoted_or_escaped_ampersand_is_literal() {
+    // `\&` removes the backslash and emits a literal `&` (bash `X&Ybc`).
+    assert_eq!(subst("v=abc", &[r"${v/a/X\&Y}"]), "[X&Ybc]");
+    // A quoted `&` inside the braces inhibits the replacement, in both quote
+    // spellings (bash `X&Ybc`, `&bc`).
+    assert_eq!(
+        subst("v=abc", &[r"${v/a/X'&'Y}", r#"${v/a/X"&"Y}"#]),
+        "[X&Ybc][X&Ybc]"
+    );
+    assert_eq!(
+        subst("v=abc", &[r#"${v/a/"&"}"#, r"${v/a/'&'}"]),
+        "[&bc][&bc]"
+    );
+    // A `&` from a variable inside an inner quote region inherits the region's
+    // bit and is inhibited (bash `X&Ybc`).
+    assert_eq!(subst("v=abc; r='&'", &[r#"${v/a/X"$r"Y}"#]), "[X&Ybc]");
+    // The global spelling gates every match's `&` on its own bit.
+    assert_eq!(subst("v=abc", &[r"${v//a/X'&'Y}"]), "[X&Ybc]");
+    // An escape inside a quoted region keeps the backslash and inhibits the
+    // `&` (bash `X\&Ybc`).
+    assert_eq!(subst("v=abc", &[r#"${v/a/X"\&"Y}"#]), r"[X\&Ybc]");
+    // The enclosing quote does not inhibit: its region opened before the
+    // braces, so the replacement reads unquoted (bash `X&Ybc`).
+    let (out, err, code) = run(r#"v=abc; printf "[%s]" "${v/a/X\&Y}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[X&Ybc]");
+}
+
 // --- the name, nounset and positionals ---
 
 #[test]
@@ -187,11 +218,6 @@ fn the_replacement_bytes_are_expansion_bytes() {
 
 #[test]
 fn pinned_as_measured() {
-    // `&` has no escape: fdshell's word pipeline folds `\&` to `&` before the
-    // arm sees it, so every `&` byte is the matched text (bash `X&Ybc`).
-    let (out, err, code) = run(r#"v=abc; printf "[%s]" ${v/a/X\&Y}"#);
-    assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[XaYbc]");
     // The anchored forms are a bash extension; fdshell keeps the `#`/`%` strip
     // reading (bash `Xbc` / `abX`).
     assert_eq!(subst("v=abc", &["${v/#a/X}", "${v/%c/X}"]), "[abc][abc]");

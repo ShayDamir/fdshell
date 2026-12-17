@@ -2155,10 +2155,13 @@ while `${v/~hbc/X}` keeps the value. The separator between them is found by the
 body scanner's region rules — a `/` inside a `$(`…`)`, a backtick span, a nested
 `${`…`}` or an escape pair is data — while the pattern bytes keep the byte-level
 quote rule, so an enclosing quote makes a metacharacter literal (the pattern
-family's pinned divergence). In the **expanded** replacement every `&` byte is
-the matched text (bash's `patsub_replacement`), and a `&` that came from a
-variable counts too; `\&` has no escape here, because the word pipeline folds it
-before the arm sees it (an **accepted divergence**, task #745). The replacement's
+family's pinned divergence). In the **expanded** replacement every unquoted
+`&` byte is the matched text (bash's `patsub_replacement`), and a `&` that came
+from an unquoted variable counts too; an escaped `\&` or a quote region opened
+inside the braces makes its `&` literal — the replacement side carries the
+**effective** mask (the region-start rule applied to the raw mask), so an
+enclosing quote does not inhibit while an inner `'&'`/`"&"` region does
+(task #745). The replacement's
 own bytes carry the expansion's provenance, so `IFS=,; printf "[%s]" x${v//q/a,b}y`
 answers `[xa][by]` and the quoted reference `[xa,by]`. The anchored `/#pat/rep`
 and `/%pat/rep` forms are a bash extension fdshell does not implement — the `#`

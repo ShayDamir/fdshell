@@ -9,11 +9,13 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::mask::MaskBit;
+
 use super::{match_len, splice, substitute};
 
-/// The substituted value as text.
+/// The substituted value as text, every replacement byte unquoted.
 fn sub(value: &[u8], pat: &[u8], rep: &[u8], global: bool) -> String {
-    let out = substitute(value, pat, &[], rep, global).unwrap();
+    let out = substitute(value, pat, &[], rep, &[], global).unwrap();
     String::from_utf8(out.as_bytes().unwrap().to_vec()).unwrap()
 }
 
@@ -65,17 +67,37 @@ fn the_ampersand_is_the_matched_text() {
     assert_eq!(sub(b"abc", b"a", b"&", false), "abc");
 }
 
-/// `splice` writes the replacement with every `&` replaced by the matched text
-/// and every other byte copied.
+/// `splice` writes the replacement with every unquoted `&` replaced by the
+/// matched text and every other byte copied; an empty mask reads unquoted past
+/// the end, the defensive padding rule.
 #[test]
 fn splice_copies_and_substitutes() {
     let mut out: Vec<u8> = Vec::new();
-    splice(&mut out, b"X&Y", b"a");
+    splice(&mut out, b"X&Y", &[], b"a");
     assert_eq!(out, b"XaY");
     out.clear();
-    splice(&mut out, b"", b"a");
+    splice(&mut out, b"", &[], b"a");
     assert!(out.is_empty());
     out.clear();
-    splice(&mut out, b"&&", b"ab");
+    splice(&mut out, b"&&", &[], b"ab");
     assert_eq!(out, vec![b'a', b'b', b'a', b'b']);
+}
+
+/// The `&`'s own bit decides: a quoted bit emits the literal `&`, an unquoted
+/// one the matched text (bash `${v/a/X'&'Y}` → `X&Ybc`, `${v/a/X&Y}` →
+/// `XaYbc`); the bits are read at the byte's own index, and a mask shorter
+/// than the text pads unquoted.
+#[test]
+fn the_ampersand_bit_gates_the_splice() {
+    // The mask is parallel to the replacement: index 1 is unquoted, index 3
+    // quoted.
+    let mask = [
+        MaskBit::Unquoted,
+        MaskBit::Unquoted,
+        MaskBit::Unquoted,
+        MaskBit::Quoted,
+    ];
+    let mut out: Vec<u8> = Vec::new();
+    splice(&mut out, b"X&Y&Z", &mask, b"a");
+    assert_eq!(out, b"XaY&Z");
 }

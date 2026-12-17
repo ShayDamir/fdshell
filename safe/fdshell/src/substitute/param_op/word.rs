@@ -9,7 +9,7 @@
 //! only the boundaries travel out.
 //! LESSONS: "An operator word is a word"
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(pattern_subst)'
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
@@ -123,6 +123,13 @@ pub(in crate::substitute) fn push(expanded: &Expanded, out: &mut ShortCStr, orig
     let before = out.len();
     out.push(&expanded.text);
     origin.append_boundaries(&expanded.origin, before);
+}
+
+/// The word with the replacement side's own mask: the effective mask (task
+/// #745) travels with the side's own `start` and spans, so the pipeline's output
+/// mask is the per-byte protection flag the `&` arm reads.
+pub(in crate::substitute) fn with_mask<'a>(word: Word<'a>, mask: &'a [MaskBit]) -> Word<'a> {
+    Word { mask, ..word }
 }
 
 /// The outer word's spans that belong to this word, in the word's own

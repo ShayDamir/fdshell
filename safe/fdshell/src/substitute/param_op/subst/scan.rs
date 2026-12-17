@@ -18,11 +18,13 @@
 //! pattern side keeps `pattern_word`'s byte-level rule, where an enclosing
 //! quote makes a pattern metacharacter literal
 //! (`tests/pattern.rs::enclosing_quotes_make_pattern_bytes_literal`). One rule
-//! per layer; neither reading is an oversight.
+//! per layer; neither reading is an oversight. [`effective`] is the same rule
+//! as a mask: the replacement side's quote truth, which its `&` arm reads.
 
 // mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
 use crate::mask::MaskBit;
 use crate::substitute::brace::scan::span::Quoter;
+use alloc::vec::Vec;
 
 /// The byte offset of the body's separator `/` within `bytes`, `None` when the
 /// body carries none — then the whole body is the pattern and the replacement
@@ -54,6 +56,18 @@ pub(super) fn separator(
         }
     }
     None
+}
+
+/// The replacement side's **effective** mask: one bit per word byte, the
+/// region-start rule ([`Quoter::quoted`]) applied to the raw mask — a byte is
+/// quoted **iff** its region's `QuotedStart` lies inside the braces. The
+/// enclosing `"${…}"` region reads unquoted, an inner `'&'`/`"&"` region
+/// protects its bytes (task #745, `tests/pattern_subst.rs`).
+pub(super) fn effective(mask: &[MaskBit], body_start: usize) -> Vec<MaskBit> {
+    let q = Quoter::new(mask, body_start);
+    (0..mask.len())
+        .map(|i| MaskBit::from_quoted(q.quoted(i)))
+        .collect()
 }
 
 /// The index just past the span opened by `open` at `open_at`: the closer that
