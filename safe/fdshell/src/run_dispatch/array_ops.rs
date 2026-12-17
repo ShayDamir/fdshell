@@ -17,7 +17,7 @@ use sys::{ScriptText, ShortCStr, Trace};
 /// statement's end — the statement-detector shape, because the `%` forms have no
 /// measured row forcing the array-assignment arm's apply-first order. The open's
 /// failure converts at the dispatch arm through `failing::pass`: a bare
-/// assignment is not on `run/failing.rs::SPECIAL`.
+/// assignment is not on `run/failing/special.rs::SPECIAL`.
 pub(super) fn run(
     parsed: &ParsedLine,
     text: &ScriptText,

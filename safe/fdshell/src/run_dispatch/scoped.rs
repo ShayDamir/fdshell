@@ -7,7 +7,7 @@
 //! `run_group`, `run_if` and `run_case` already use.
 //!
 //! The open's failure is decided by the caller's gate, not here: `unset` and
-//! `umask` are in `run/failing.rs::SPECIAL`, so `run_dispatch.rs` feeds the result
+//! `umask` are in `run/failing/special.rs::SPECIAL`, so `run_dispatch.rs` feeds the result
 //! through `failing::run_special` — it converts in the default mode and keeps the
 //! abort scope under `set -o posix` (task #631). The status bookkeeping stays in
 //! each handler, where every other builtin sets its status.

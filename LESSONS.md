@@ -15809,7 +15809,7 @@ Three facts the family settles, which this entry cites rather than repeats:
 - the `&>`-family **pidvar** answer carries no redirect list, so `break &>&job`
   stays word data by design (bash's own answer for that spelling is a syntax
   error), and a quoted operator word stays data through the owners' mask gate;
-- the open's failure scope is inherited from `run/failing.rs::SPECIAL`, not
+- the open's failure scope is inherited from `run/failing/special.rs::SPECIAL`, not
   re-decided at the arm: the top level aborts, which `bash --posix` agrees with,
   and a function frame propagates a body's own report rather than converting it —
   the opposite of what `run/failing.rs::run_special` gives `unset`/`umask`.
