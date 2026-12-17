@@ -1419,3 +1419,21 @@ implicit-CWD resolution for the `*at` builtins, redirect targets and program
 words, requiring every operation to be pinned to an explicit descriptor. A
 portable script that relies on absolute paths must not enable it. Without
 `strict`, path handling follows POSIX.
+
+## The `PATH` search reads the shell's variable table (task #738)
+
+POSIX leaves where a shell's `PATH` search takes its list to the implementation, and
+fdshell takes bash's answer: the **shell variable**, not the process environment. The
+read is the one `ShellState::var_value` lookup `$PATH` expands through, so an in-script
+assignment, the append form (`PATH="$PATH:<dir>"`), the scoped-prefix form
+(`PATH=<dir> prog`) and `export PATH=<dir>` all reach the search, and the child
+environment agrees with it — one fact, one lookup, the `HOME` rule of task #282. A
+startup `PATH` keeps working through the inherited-environment fallback the lookup
+already has.
+
+An **empty** `PATH` value is one `.` entry: POSIX leaves it implementation-defined,
+bash searches the working directory, and fdshell measures the same in both modes —
+`PATH=; prog` runs a `prog` beside the shell, and under `strict` the relative `.`
+entry resolves against the pinned base. The unset-name fallback
+(`/usr/local/bin:/usr/bin:/bin`) is unchanged. Pinned in
+`safe/fdshell/tests/path_search.rs` and `safe/fdshell/src/exec/search/tests.rs`.

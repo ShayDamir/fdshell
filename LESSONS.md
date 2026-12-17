@@ -6972,7 +6972,14 @@ agreement; and `unset HOME` **cannot probe the fallback** here, fdshell's
 fallback row is pinned by an inherited-only `HOME` (and by clearing
 `state.environ` in the unit rows), never by an unassignment. The
 `Origin::EnvVar(HOME)` provenance of the moved CWD stays as-is, so the explain
-wording carries that same known gap.
+wording carries that same known gap. The same rule governs `PATH` (task #738):
+the search reads `ShellState::var_value` (`exec/search/path.rs::search_path_str`),
+not `sys::env::getenv`, so an in-script `PATH=x` reaches the lookup — every
+resolve call site passes the state it already holds, the empty-`PATH` edge is
+settled with it (an empty value searches the working directory, bash's reading)
+and `safe/fdshell/tests/path_search.rs` pins the assignment, append, prefix and
+`export` forms. A second `PATH` source is the same drift: the search and the
+child environment must agree.
 - **A joined word needs its mask joined by the same loop.** `case WORD in`
 joins several token words with an inserted space, so the mask join must insert
 a `false` bit in the *same* loop (`semi::try_join_masked`, whose `.0` **is**
