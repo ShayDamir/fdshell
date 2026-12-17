@@ -5,6 +5,8 @@ use sys::ShortCStr;
 
 #[test]
 fn centis_truncates_to_hundredths() {
+    // fdshell keeps `times` on its own truncating conversion (task #727):
+    // bash's `times` rounds through `print_timeval`, a different renderer.
     assert_eq!(centis(0), "0.00");
     assert_eq!(centis(9_999), "0.99");
     assert_eq!(centis(10_000), "1.00");
@@ -16,18 +18,28 @@ fn seconds_is_the_posix_unit() {
     // `time -p` prints seconds, not centiseconds: a tenth of a second is 0.10.
     assert_eq!(seconds(0), "0.00");
     assert_eq!(seconds(100_000), "0.10");
-    assert_eq!(seconds(999_999), "0.99");
     assert_eq!(seconds(1_000_000), "1.00");
     assert_eq!(seconds(30_051_000), "30.05");
+    // bash rounds half-up through mkfmt (task #727): 0.105 → 0.11.
+    assert_eq!(seconds(105_000), "0.11");
+    // The rounded second does not carry — bash's quirk (bug #68745), measured
+    // on bash 5.3.20: the digit slot holds 10, and `'0' + 10` is `:`.
+    assert_eq!(seconds(999_999), "0.:0");
 }
 
 #[test]
 fn clock_is_bashs_minutes_layout() {
     assert_eq!(clock(0), "0m0.000s");
     assert_eq!(clock(1_000_000), "0m1.000s");
-    assert_eq!(clock(104_000), "0m0.104s");
     assert_eq!(clock(60_000_000), "1m0.000s");
-    assert_eq!(clock(61_234_567), "1m1.234s");
+    // Exact at prec 3, unchanged: 104_000 µs.
+    assert_eq!(clock(104_000), "0m0.104s");
+    // Half-up rounding (task #727): 104_500 µs rounds up where fdshell used
+    // to truncate, and 61_234_567 µs rounds 1.234 → 1.235.
+    assert_eq!(clock(104_500), "0m0.105s");
+    assert_eq!(clock(61_234_567), "1m1.235s");
+    // The no-carry edge, measured on bash 5.3.20 (`real 0m0.:00s`).
+    assert_eq!(clock(999_999), "0m0.:00s");
 }
 
 #[test]

@@ -3,6 +3,9 @@
 //! The `time` report's **text**: the two layouts, the `TIMEFORMAT` dispatch,
 //! and the three unit formatters. Extracted from `time_exec/report.rs` for
 //! the line budget (task #456); the clock/rusage snapshots stay in the parent.
+//! Both fixed layouts render through the shared `mkfmt` port (`timespec`):
+//! bash 5.3 rounds half-up and does not carry the rounded second (bug
+//! #68745) — the port reproduces the quirk.
 
 mod timeformat;
 mod timespec;
@@ -57,26 +60,32 @@ pub(in crate::time_exec::report) fn report(
     )
 }
 
-/// Microseconds as bash's `N.NN` centiseconds (the unit the `times` builtin
-/// prints, which pins the same conversion).
+/// Microseconds as the `times` builtin's `N.NN` centiseconds, truncating.
+/// fdshell keeps `times` on this own conversion (task #727): bash's `times`
+/// rounds through `print_timeval` (lib/sh/timeval.c) — a different renderer,
+/// rounded with carry — and its layout parity is task #780.
 pub(crate) fn centis(us: u64) -> String {
     format!("{}.{:02}", us / 10_000, (us / 100) % 100)
 }
 
-/// Microseconds as the POSIX `time -p` unit: whole seconds plus two fractional
-/// digits (`real 0.10` for a tenth of a second).
+/// Microseconds as the POSIX `time -p` unit: bash's `%2R` through the shared
+/// mkfmt renderer — half-up rounding, the rounded second does not carry.
 fn seconds(us: u64) -> String {
-    format!("{}.{:02}", us / 1_000_000, (us / 10_000) % 100)
+    rendered(us, 2, false)
 }
 
-/// Microseconds as bash's default-layout `N m N.NNN s` (integer math).
+/// Microseconds as bash's default-layout `N m N.NNN s`: bash's `%3lR` through
+/// the shared mkfmt renderer.
 fn clock(us: u64) -> String {
-    format!(
-        "{}m{}.{:03}s",
-        us / 60_000_000,
-        (us / 1_000_000) % 60,
-        (us / 1_000) % 1_000
-    )
+    rendered(us, 3, true)
+}
+
+/// One value through the shared mkfmt renderer as text; the output is ASCII by
+/// construction (digits, `.`, `m`, `s`, and `:` at the no-carry edge).
+fn rendered(us: u64, prec: u8, lng: bool) -> String {
+    let mut out = Vec::new();
+    timespec::value(us, prec, lng, &mut out);
+    String::from_utf8(out).unwrap_or_default()
 }
 
 #[cfg(test)]

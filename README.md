@@ -3384,9 +3384,15 @@ The `time` report honors `TIMEFORMAT` (bash's variable): the value is
 rendered with bash's specifier set — `%%` (a literal `%`), `%[p][l]R/U/S`
 (real/user/sys at an optional one-digit precision, default 3, clamped at 6;
 `l` is the minutes form `MMmSS.FFs`), `%E` as real, and `%P` (the CPU
-percent, whose fraction always renders `00`). `-p` wins over `TIMEFORMAT`
+ percent, whose fraction always renders `00`). `-p` wins over `TIMEFORMAT`
 (bash's order), an unset value keeps the default layout, an empty value
-prints nothing, and a trailing newline is always appended. An invalid format
+prints nothing, and a trailing newline is always appended. The default and
+`-p` layouts round half-up like bash's `mkfmt` (task #727), including the
+no-carry edge `0m0.:00s` (bash 5.3 bug #68745, fixed only in bash devel;
+pinned in `format/tests.rs` and `format/timespec/tests.rs`). The `times`
+builtin keeps its own truncating centisecond conversion: bash's `times` is a
+different renderer (`print_timeval`, rounded with carry), and its layout
+parity is #780. An invalid format
 character prints a `time: TIMEFORMAT: …: invalid format character` diagnostic
 and **no report at all** (bash's `internal_error` + `return`), rc unchanged.
 The specifier set is exactly bash's: bash has no `%p` (processor) and no
