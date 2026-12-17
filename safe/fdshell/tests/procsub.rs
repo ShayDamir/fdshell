@@ -441,6 +441,31 @@ fn a_mid_word_region_in_a_redirect_target_is_the_expanded_name() {
     assert!(err.contains("redirection"), "stderr={err} code={code}");
 }
 
+/// Run `script` in the scratch dir `dir` with **every inherited fd above 2 closed**
+/// before the spawn, so fdshell's own allocation starts at 3 whatever the harness
+/// leaked (LESSONS: "A pin that asserts "the parent's fd N is closed" must close it
+/// in the child's start state (task #276)").
+fn run_clobber_scratch(dir: &std::path::Path, script: &str) -> (String, String, i32) {
+    let output = Command::new("sh")
+        .args([
+            "-c",
+            "for f in /proc/self/fd/*; do n=${f##*/}; [ \"$n\" -gt 2 ] && eval \"exec $n>&-\"; done; exec \"$0\" -c \"$1\"",
+            BIN,
+            script,
+        ])
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    (
+        str::from_utf8(&output.stdout).unwrap().to_string(),
+        str::from_utf8(&output.stderr).unwrap().to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
 /// The fd number the path names is in the **low, script-nameable range** (bash's
 /// substitution fds start at 63), so a redirection of the *same* command can name
 /// the same number. fdshell's own bookkeeping owns **fd 5** — the last-argument
@@ -456,19 +481,16 @@ fn a_same_command_redirection_of_the_low_range_can_clobber_fdshells_own_fd() {
     // input (task #722). Scratch-root the run like
     // `a_quoted_paren_after_an_operator_writes_a_file` so the artifact dies in the
     // temp dir; the script stays byte-identical and the clobber is CWD-independent.
+    //
+    // The row pins fdshell's *own* low-fd allocation, so it runs through
+    // [`run_clobber_scratch`] (LESSONS: "A pin that asserts "the parent's fd N is
+    // closed" must close it in the child's start state (task #276)"): any leaked
+    // harness fd shifts every subsequent allocation, so the wrapper closes all of
+    // them before the spawn and the clobber lands on the report channel whatever
+    // the harness holds (task #740).
     let dir = std::env::temp_dir().join(format!("fdshell-procsub-clobber-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let output = Command::new(BIN)
-        .current_dir(&dir)
-        .args(["-c", "cat <(echo hi) 5>z"])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .output()
-        .unwrap();
-    let out = str::from_utf8(&output.stdout).unwrap();
-    let err = str::from_utf8(&output.stderr).unwrap();
-    let code = output.status.code().unwrap_or(-1);
+    let (out, err, code) = run_clobber_scratch(&dir, "cat <(echo hi) 5>z");
     assert_ne!(out, "hi\n", "bash answers hi");
     assert!(err.contains("last argument"), "stderr={err} code={code}");
     assert_ne!(code, 0);
