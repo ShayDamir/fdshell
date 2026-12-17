@@ -46,6 +46,32 @@ fn run_fds_closed(fds: &[u32], script: &str) -> (String, String, i32) {
     )
 }
 
+/// Run with **every inherited fd above 2 closed** before the spawn, so fdshell's own
+/// allocation is deterministic whatever the harness leaked — the unbounded form of
+/// [`run_fds_closed`], which closes a fixed list and so only pins the state of the fds
+/// it names. Mirrors `tests/procsub.rs::run_clobber_scratch` (task #740).
+///
+/// LESSONS: "A pin that asserts "the parent's fd N is closed" must close it in the child's start state (task #276)"
+fn run_fds_above_two_closed(script: &str) -> (String, String, i32) {
+    let output = Command::new("sh")
+        .args([
+            "-c",
+            "for f in /proc/self/fd/*; do n=${f##*/}; [ \"$n\" -gt 2 ] && eval \"exec $n>&-\"; done; exec \"$0\" -c \"$1\"",
+            BIN,
+            script,
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    (
+        str::from_utf8(&output.stdout).unwrap().to_string(),
+        str::from_utf8(&output.stderr).unwrap().to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
 /// A pid + counter scratch dir `fdshell-scope-<tag>-<pid>-<counter>`;
 /// returns the path of a `.txt` file in it plus the guard — bind both.
 fn temp_path(tag: &str) -> (String, Scratch) {
@@ -407,9 +433,9 @@ fn a_close_of_an_opened_fd_lands_and_the_next_command_reports() {
     );
 }
 
-/// The floor seen from a script: with fds 3-9 closed in the child's start state,
-/// `f > a` spends fd 10 on the target's fresh open, fd 11 on the resolved source
-/// clone and fd **12** on the saved copy of stdout (strace: `fcntl(4,
+/// The floor seen from a script: with every inherited fd above 2 closed in the child's
+/// start state, `f > a` spends fd 10 on the target's fresh open, fd 11 on the resolved
+/// source clone and fd **12** on the saved copy of stdout (strace: `fcntl(4,
 /// F_DUPFD_CLOEXEC, 10) = 10`, `fcntl(10, F_DUPFD_CLOEXEC, 10) = 11`, `fcntl(1,
 /// F_DUPFD_CLOEXEC, 10) = 12`). Closing fd 6 — below the floor — cannot reach any of
 /// them (`a_body_that_closes_a_never_opened_fd_is_silent`); closing fd 12 closes the
@@ -418,13 +444,18 @@ fn a_close_of_an_opened_fd_lands_and_the_next_command_reports() {
 /// middle frame) and the run ends at rc 1. bash 5.3.9 keeps its own bookkeeping
 /// above the script-visible range too: rc 0, no message, and the `echo`'s `rc=0`
 /// lands on stdout.
+///
+/// The row pins fdshell's **own** allocation, so the floor must be deterministic
+/// whatever the harness held: any inherited fd ≥ 10 occupies it and shifts every
+/// allocation above, and `12>&-` then misses the saved copy — the restore succeeds and
+/// the run ends rc 0. Hence [`run_fds_above_two_closed`] rather than the fixed
+/// `3-9` list: cargo-mutants' jobserver pipe lands at ≥ 10 and broke that list
+/// (task #786).
 #[test]
 fn body_that_closes_the_saved_copy_above_the_floor_fails_the_restore() {
     let (a, _sa) = temp_path("floor_save_a");
-    let (out, err, code) = run_fds_closed(
-        &[3, 4, 5, 6, 7, 8, 9],
-        &format!("f(){{ exec 12>&-; }}; f > {a}; echo rc=$?"),
-    );
+    let (out, err, code) =
+        run_fds_above_two_closed(&format!("f(){{ exec 12>&-; }}; f > {a}; echo rc=$?"));
     assert_eq!(code, 1, "the restore failure ends the run: stderr={err:?}");
     assert_eq!(out, "", "the `echo` never ran");
     assert_eq!(body(&a), "", "the body wrote nothing under the redirection");
