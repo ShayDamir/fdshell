@@ -52,6 +52,8 @@ pub(crate) enum Join {
     /// `[xa b]`, `IFS=; v="$@"` → `[a b]`), each positional after the first
     /// keeping a boundary after its join space for `let`'s word-list cut; `$*`
     /// joins with the first `IFS` byte and **concatenates** on an empty one
-    /// (`IFS=; v="$*"` → `[ab]`).
+    /// (`IFS=; v="$*"` → `[ab]`). The braced `${@}`/`${*}` spellings route to
+    /// this arm on these surfaces (task #743): bash's braced spelling equals the
+    /// unbraced one, so the two share one arm.
     Text,
 }

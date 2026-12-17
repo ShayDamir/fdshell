@@ -7336,9 +7336,15 @@ first `IFS` byte and concatenates on an empty one, because
 `substitute/brace.rs` routes the exact `@`/`*` contents to the *same* arm —
 one arm, no drift
 (`tests/case.rs::braced_dollar_at_in_a_case_pattern_takes_the_unbraced_matrix`).
-Task #177's D1 join survives only on the braced `${@}`/`${*}` spellings of
-the text surfaces (`substitute/brace.rs` routes them to the resolve path off
-`Join::Pattern`; task #743 owns that join), pinned in `tests/positional.rs`.
+**Task #177's D1 join survives only on the word/argument surface:** the braced
+`${@}`/`${*}` spellings of the *text* surfaces join in `Join::Text` too —
+`substitute/brace.rs` hands the exact `@`/`*` contents to
+`dollar/at_star.rs::braced_arm`, which answers the pattern matrix on
+`Join::Pattern` (#452) and the text join on `Join::Text` (#743), one arm per
+spelling, so braced and bare cannot drift
+(`tests/positional.rs`, `tests/env_assign.rs`). The D1 IFS join stays where
+task #177 pinned it — the word/argument surface — and the `[`/`[[` operand is
+the D1 family's word-list residual, not a third rule.
 Record spans for the splitter,
 never guess from `expanded`; measure every shape in bash before pinning — the
 earlier "bash cuts here" pins for literal `IFS` bytes after an expansion

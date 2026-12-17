@@ -37,13 +37,15 @@ pub(super) fn args_arm(
 /// text — `$@` space-joins whatever the `IFS` is and however the trigger byte
 /// is quoted (`IFS=:; v=x$@` → `[xa b]`, `IFS=; v="$@"` → `[a b]`), `$*`
 /// joins with the first `IFS` byte and concatenates on an empty one
-/// (`IFS=; v="$*"` → `[ab]`). Each positional after the first gets its join
-/// space **as text** (the stored value needs it) and a boundary **after** the
-/// space, at the positional's start: the space is what no splitter consumes,
-/// the boundary is the word list `let` cuts (`substitute/words.rs`). The
-/// after-space placement keeps an empty trailing positional (`set -- a ""` →
-/// text `a `, the boundary sits at the word's end carrying the quote bit, so
-/// the empty piece survives the cut).
+/// (`IFS=; v="$*"` → `[ab]`). The braced `${@}`/`${*}` spellings reach this arm
+/// too (`at_star::braced_arm`, task #743): bash's braced spelling equals the
+/// unbraced one here, so one arm serves both and they cannot drift. Each
+/// positional after the first gets its join space **as text** (the stored value
+/// needs it) and a boundary **after** the space, at the positional's start: the
+/// space is what no splitter consumes, the boundary is the word list `let` cuts
+/// (`substitute/words.rs`). The after-space placement keeps an empty trailing
+/// positional (`set -- a ""` → text `a `, the boundary sits at the word's end
+/// carrying the quote bit, so the empty piece survives the cut).
 pub(super) fn text_arm(
     is_star: bool,
     state: &ShellState,

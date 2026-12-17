@@ -11,15 +11,15 @@ use crate::error::resolve::ResolveError;
 use crate::mask::MaskBit;
 use crate::state::ShellState;
 use crate::substitute::Join;
-use crate::substitute::dollar::at_star::pattern_arm;
+use crate::substitute::dollar::at_star::braced_arm;
 
 mod length;
 pub(in crate::substitute) mod scan;
 
-// The `join` mode lets the braced `${@}`/`${*}` reach the shared pattern arm;
-// threading it through `substitute/resolve.rs` instead would put the argument on
-// every braced surface, arithmetic and nounset included (task #452). `spans` is
-// the word's zero-byte quote-span list, and an operator word needs it (task
+// The `join` mode lets the braced `${@}`/`${*}` reach their surface's shared arm
+// (task #452/#743); threading it through `substitute/resolve.rs` instead would put
+// the argument on every braced surface, arithmetic and nounset included. `spans`
+// is the word's zero-byte quote-span list, and an operator word needs it (task
 // #561) — the arg pass owns it and hands it down here.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn handle_brace(
@@ -101,16 +101,14 @@ pub(crate) fn handle_brace(
         // in `substitute/fields.rs` (LESSONS "`$@` has two join rules").
         return Ok(());
     }
-    // The braced spellings `${@}` / `${*}` of the `$@`/`$*` arm: on the `case`
-    // **pattern** surface bash's braced spelling equals the unbraced one (task
-    // #452), so these two exact contents go to the shared arm. Every other
-    // content, and every other surface, keeps the resolve path — the word and
-    // argument surfaces stay on task #177's D1 join (`tests/positional.rs`).
-    if join == Join::Pattern {
-        let is_star = content.eq_bytes(b"*");
-        if is_star || content.eq_bytes(b"@") {
-            return pattern_arm(is_star, quoted, &state, out, origin);
-        }
+    // The braced spellings `${@}` / `${*}` of the `$@`/`$*` arm: bash's braced
+    // spelling equals the unbraced one on every surface, so these two exact
+    // contents go to the shared arms (`at_star::braced_arm` routes the pattern
+    // matrix, task #452, and the text join, task #743). Every other content,
+    // and every other surface, keeps the resolve path — the word and argument
+    // surfaces stay on task #177's D1 join (`tests/positional.rs`).
+    if let Some(arm) = braced_arm(&content, quoted, join, &state, out, origin) {
+        return arm;
     }
     state.resolve_var_name(&content, out)
 }

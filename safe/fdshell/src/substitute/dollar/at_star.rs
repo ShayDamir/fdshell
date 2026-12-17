@@ -25,9 +25,10 @@
 //! (`execute_case_command`, `es->word->word`), never a list of patterns, and
 //! splits nothing. Every row of it is measured in bash 5.3.9 and pinned in
 //! `substitute/pattern.rs`, `substitute/pattern/tests.rs` and `tests/case.rs`.
-//! The braced `${@}`/`${*}` spellings route here too (`substitute/brace.rs`,
-//! task #452): on this surface bash's braced spelling equals the unbraced one,
-//! so one arm serves both spellings and the two cannot drift.
+//! The braced `${@}`/`${*}` spellings route here too (`substitute/brace.rs`):
+//! bash's braced spelling equals the unbraced one, so each reaches the same arm
+//! as its bare spelling — the pattern matrix (task #452) and the text join
+//! (task #743) both go through [`braced_arm`], and the two cannot drift.
 //!
 //! The **non-splitting text surfaces** (`Join::Text`, task #288) are a third
 //! matrix: the stored text keeps bash's join — `$@` space-joins whatever the
@@ -37,17 +38,11 @@
 //! LESSONS: "`$@` has two join rules".
 
 use error_stack::Report;
-use sys::ImportedStr;
-use sys::ShortCStr;
-use sys::fork_cell::ForkCell;
+use sys::{ImportedStr, ShortCStr, fork_cell::ForkCell};
 
 use crate::error::resolve::ResolveError;
 use crate::state::ShellState;
-use crate::substitute::Join;
-use crate::substitute::borrow_state;
-use crate::substitute::mask::Counting;
-use crate::substitute::origin::Origin;
-use crate::substitute::positional::join;
+use crate::substitute::{Join, borrow_state, mask::Counting, origin::Origin, positional::join};
 mod modes;
 
 pub(super) fn expand(
@@ -79,6 +74,31 @@ pub(super) fn expand(
         // The text surfaces store one joined text: the quote bit is irrelevant
         // (measured `IFS=:; v=x$@` → `[xa b]`, `IFS=; v="$@"` → `[a b]`).
         Join::Text => modes::text_arm(is_star, &state, out, origin),
+    }
+}
+
+/// The braced `${@}`/`${*}` routing of `substitute/brace.rs`: the exact
+/// `@`/`*` content reaches the surface's own arm — the pattern matrix
+/// (task #452) on `Join::Pattern`, the text join (task #743) on `Join::Text` —
+/// while every other content, and every other surface, keeps the resolve path
+/// (task #177's D1). The variants are enumerated so a future `Join` addition
+/// cannot drift silently.
+pub(crate) fn braced_arm(
+    content: &ShortCStr,
+    quoted: bool,
+    join: Join,
+    state: &ShellState,
+    out: &mut ShortCStr,
+    origin: &mut Origin,
+) -> Option<Result<(), Report<ResolveError>>> {
+    let is_star = content.eq_bytes(b"*");
+    if !is_star && !content.eq_bytes(b"@") {
+        return None;
+    }
+    match join {
+        Join::Pattern => Some(pattern_arm(is_star, quoted, state, out, origin)),
+        Join::Text => Some(modes::text_arm(is_star, state, out, origin)),
+        Join::Args | Join::Assign | Join::Message => None,
     }
 }
 
