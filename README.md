@@ -837,6 +837,19 @@ immediately (measured) — where fdshell's saturation blocks it, pinned at
 | `unlinkat [--dirfd N] [--flags AT_REMOVEDIR] path` | Remove a file, or a directory with `AT_REMOVEDIR`, via `unlinkat`. Returns no fd. |
 | `symlinkat [--dirfd N] target linkpath` | Create a symbolic link via `symlinkat`. Returns no fd. |
 | `utimensat [--dirfd N] [--atime SPEC] [--mtime SPEC] [--flags AT_SYMLINK_NOFOLLOW] path` | Set a file's atime/mtime via `utimensat`. Returns no fd. |
+| `eventfd [INIT] [--flags FLAGS]` | Create an eventfd counter via `eventfd`. Returns one fd. |
+| `timerfd SECONDS [NANOS] [--periodic] [--flags FLAGS]` | Create a `CLOCK_MONOTONIC` timerfd via `timerfd_create` + `timerfd_settime`. Returns one fd. |
+| `memfd [--name NAME] [--size BYTES] [--seal FLAG]…` | Create an in-memory memfd via `memfd_create`. Returns one fd. |
+| `copy_file_range %in %out [COUNT]` | Zero-copy copy via `copy_file_range`. Prints the bytes copied; returns no fd. |
+| `fchmod MODE fd…` | Change file mode via `fchmod`. Returns no fd. |
+| `fallocate %fd OFFSET LEN` | Reserve disk space via `fallocate`. Returns no fd. |
+| `ftruncate %fd [LENGTH]` | Truncate a file via `ftruncate`. Returns no fd. |
+| `fsync %fd` | Flush an fd to storage via `fsync`. Returns no fd. |
+| `lseek %fd OFFSET [WHENCE]` | Move the offset of an fd via `lseek`. Prints the new offset; returns no fd. |
+| `verity %fd [--digest HEX] [--enable [--algo sha256\|sha512]] [--dump TYPE [--offset N] [--length N]]` | Query, check, enable or dump fs-verity via `FS_VERITY_*` ioctls. Returns no fd. |
+| `flock %var [--shared] [--wait] [--nowait] [--unlock]` | Advisory lock via `flock`. Returns no fd. |
+| `exec_at %var pathname args…` | Exec a program resolved relative to the fd's directory via `execveat`. Returns no fd. |
+| `exec_fd %var args…` | Exec the program the fd names via `execveat` `AT_EMPTY_PATH`. Returns no fd. |
 
 Flags are named constants (`O_CREAT`, `O_NONBLOCK`, `RENAME_NOREPLACE`, etc.)
 or `0x`-prefixed hex values; repeat `--flags` to combine several.
@@ -913,6 +926,73 @@ wait
     readable %s) echo got ;;
 done
 ```
+
+`eventfd`, `timerfd` and `memfd` are rows of the table above, and each returns
+one fd bound to `%var` like every other fd source
+([File descriptor variables](#file-descriptor-variables)): a tagged capture
+names the builtin's own tag (`%eventfd>%var`, `%timerfd>%var`, `%memfd>%var`),
+an untagged `%>%var` accepts any of them. The fd is close-on-exec
+([STYLE.md §5](STYLE.md#5-file-descriptor-types)) so it never crosses an
+`exec()`; rebinding replaces the old fd and `unset %var` closes it.
+Consumption is the event-case `wait`
+([Event-case `wait`](#event-case-wait)).
+
+`eventfd [INIT] [--flags FLAGS]` creates an eventfd counter — the fd becomes
+readable when the counter is non-zero. `INIT` is the initial counter (decimal,
+default 0), and the counter is incremented by an **8-byte write**: a zero
+counter arms on `printf "\x01\x00\x00\x00\x00\x00\x00\x00" >%ev`, and a short
+text write (`echo hi >%ev`) fails with EINVAL. Flags follow the flags rule
+above: `EFD_NONBLOCK`, `EFD_SEMAPHORE` or hex; `EFD_CLOEXEC` is always set by
+the wrapper and is not accepted as a flag value.
+
+`timerfd SECONDS [NANOS] [--periodic] [--flags FLAGS]` creates a
+`CLOCK_MONOTONIC` timerfd — readable when the timer expires. `SECONDS`/`NANOS`
+arm the initial expiry; `--periodic` repeats at the same period. Flags:
+`TFD_NONBLOCK` or hex; `TFD_CLOEXEC` is always set and not accepted.
+
+`memfd [--name NAME] [--size BYTES] [--seal FLAG]…` creates an anonymous
+in-memory file: no filesystem entry, no path to re-resolve, gone when its last
+fd closes — the temp-file-less pattern. `MFD_CLOEXEC` and `MFD_ALLOW_SEALING`
+are always set; `--size` grows the file with `ftruncate` **before** sealing,
+and `--seal` (repeatable) applies `F_SEAL_*` masks — `SHRINK`, `GROW`, `WRITE`,
+`SEAL`, `FUTURE_WRITE`, `EXEC` — so a sealed file cannot grow. The seal names
+are `--seal` operands, not `--flags` values: memfd has no `--flags` argument.
+
+```shell
+builtin eventfd 1 %>%ev            # counter starts non-zero: readable at once
+builtin timerfd 0 100000000 %>%tf  # fires after 100 ms
+wait
+    readable %ev) echo armed ;;
+done
+wait
+    readable %tf) echo fired ;;
+done
+```
+
+The ten remaining rows take a bound `%var` as their first operand: an unbound
+one reports `no fd variable with that name is set` at rc 1, and a syscall
+failure exits with the errno. `lseek`'s WHENCE is numeric (`0`/`1`/`2` —
+SEEK_SET/CUR/END, default 0; names are rejected) and it prints the new
+offset; `ftruncate` without LENGTH truncates at the current offset;
+`fallocate` requires OFFSET ≥ 0 and LEN > 0; `copy_file_range` without COUNT
+copies to EOF (the input must be seekable), and with COUNT it wants exactly
+that many bytes — a short source fails with `%out` restored. `fchmod` has two
+forms, positional `fchmod MODE fd…` and `--fd N --mode MODE` (repeatable), and
+its fd operands are fd **numbers**: a bound `%var` arrives as the dup number
+the shell substituted for the child, an unbound one stays literal and is
+rejected. `flock` defaults to exclusive blocking; `--shared`/`--nowait`/
+`--unlock` select the operation, and the lock lives on the open file
+description — it outlives the builtin's child and is held by the shell until
+`--unlock` or the var closes. `verity` (Linux ≥ 6.13) queries (`enabled=yes
+algo=… digest=…` or `enabled=no`), checks (`--digest HEX`: rc 0 iff the digest
+matches, case-insensitive, else 1 — fail-closed), enables (`--enable [--algo
+sha256|sha512]`: permanent for the file's life, needs an `O_RDONLY` fd of an
+inode the caller can write) and dumps (`--dump descriptor|tree|signature
+[--offset N] [--length N]`); `--enable` and `--digest` are mutually exclusive,
+and `--dump` excludes both. `exec_fd`/`exec_at` exec the program an fd names /
+a dirfd-relative pathname (the dirfd's CLOEXEC is stripped for the `*at`
+call); the args are the program's argv, the exec runs in the builtin's child
+and the shell continues with the next statement.
 
 ## Redirection
 
