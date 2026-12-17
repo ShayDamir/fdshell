@@ -113,8 +113,13 @@ fn alias_value_with_quote_round_trips() {
 
 #[test]
 fn alias_expands_after_pipe() {
+    // `g` never reads the pipe, so this is the same broken-pipe race. Empty
+    // stderr holds at every interleaving: SIGPIPE is SIG_DFL at both hand-offs
+    // (task #128, LESSONS: "Rust std ignores SIGPIPE"), so a losing stage dies
+    // silently — no report path to re-introduce.
     let (out, err, code) = run(r#"alias g="echo got"; echo hi | g"#);
     assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.is_empty(), "stderr={err:?}");
     assert_eq!(out, "got\n");
 }
 
@@ -161,8 +166,13 @@ fn alias_chains_after_pipe() {
 
 #[test]
 fn alias_ignores_pipe_inside_quotes() {
+    // The quoted `|` is not a separator, so the shape is the same single-pipe
+    // race: `g` never reads the pipe. Empty stderr holds at every interleaving:
+    // SIGPIPE is SIG_DFL at both hand-offs (task #128, LESSONS: "Rust std
+    // ignores SIGPIPE"), so a losing stage dies silently.
     let (out, err, code) = run(r#"alias g="echo got"; echo "a|b" | g"#);
     assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.is_empty(), "stderr={err:?}");
     assert_eq!(out, "got\n");
 }
 
