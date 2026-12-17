@@ -62,7 +62,16 @@ pub(super) fn walk(
         };
         let last = idx + 1 == parts.comps.len();
         if comp.literal {
-            descend::literal_component(&dirfd, idx, &parts, last, &prefix, &mut out, &mut stack);
+            descend::literal_component(
+                &dirfd,
+                idx,
+                &parts,
+                last,
+                &prefix,
+                dir.resolve,
+                &mut out,
+                &mut stack,
+            );
             continue;
         }
         for name in list::list(&dirfd) {

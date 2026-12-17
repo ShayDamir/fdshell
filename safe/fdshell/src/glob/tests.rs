@@ -328,6 +328,42 @@ fn base_rooted_walk_rejects_a_symlinked_component() {
     assert_eq!(names, vec![b"slink/alpha".to_vec()]);
 }
 
+/// The strict flag reaches the **literal** component walk too: `slink/a*` has
+/// no pattern byte in `slink`, so the walk resolves it with its own
+/// `openat2` — which must carry the base's `RESOLVE_NO_SYMLINKS` (task #737).
+/// A helper that built its own flag-free `OpenHow` would follow the link and
+/// answer `slink/alpha`; the strict arm must be empty, and the CWD arm must
+/// keep answering the match (the two arms answer differently).
+#[test]
+fn base_rooted_walk_rejects_a_symlinked_literal_component() {
+    let cell = ForkCell::new(ShellState::new());
+    let (dir, _scratch) = scratch();
+    std::os::unix::fs::symlink("sub", format!("{dir}/slink")).unwrap();
+    let base = sys::openat2::open(
+        CString::new(dir.as_str()).unwrap().as_c_str(),
+        sys::fcntl::O_DIRECTORY,
+    )
+    .unwrap();
+    // Base-rooted: the symlinked literal component drops its branch — no match.
+    let names = matches(&word("slink/a*"), &[], &cell, Some(&base))
+        .unwrap()
+        .iter()
+        .map(|s| s.as_bytes().unwrap().to_vec())
+        .collect::<Vec<_>>();
+    assert!(
+        names.is_empty(),
+        "the symlinked literal branch must drop: {names:?}"
+    );
+    // CWD-rooted at the same scratch: the walk follows the link and matches.
+    std::env::set_current_dir(&dir).unwrap();
+    let names = matches(&word("slink/a*"), &[], &cell, None)
+        .unwrap()
+        .iter()
+        .map(|s| s.as_bytes().unwrap().to_vec())
+        .collect::<Vec<_>>();
+    assert_eq!(names, vec![b"slink/alpha".to_vec()]);
+}
+
 /// The leak this file had (task #255): a scratch dir named `fdshell-glob-{pid}-{counter}`
 /// outlives its process, and a later suite run with a recycled pid inherits it with
 /// another test's files in it. The guard removes the dir on drop, so the naming is

@@ -767,6 +767,30 @@ fn strict_glob_drops_a_symlinked_component() {
     );
 }
 
+/// The same drop for a **literal** middle component: `slink` carries no
+/// pattern byte, so the walk resolves it with its own open, which must carry
+/// the base's `RESOLVE_NO_SYMLINKS` (task #737). The branch drops, the no-match
+/// policy keeps the word verbatim, and the strict open then ELOOPs over
+/// `slink` — the same report as its patterned sibling, nothing written through
+/// the link.
+#[test]
+fn strict_glob_drops_a_symlinked_literal_component() {
+    let dir = scratch();
+    std::fs::create_dir(dir.join("sub")).unwrap();
+    std::fs::write(dir.join("sub").join("g"), b"x").unwrap();
+    std::os::unix::fs::symlink("sub", dir.join("slink")).unwrap();
+    let out = run_path(&dir, ".", "shopt -s strict; builtin echo hi > slink/g*");
+    assert!(!out.status.success(), "stdout={:?}", stdout(&out));
+    let err = stderr(&out);
+    assert!(err.contains("strict"), "stderr={err:?}");
+    assert!(err.contains("symlink"), "stderr={err:?}");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("sub").join("g")).unwrap(),
+        "x",
+        "the dropped branch must not have written through the symlink"
+    );
+}
+
 /// The accepted residual: `..` is CWD semantics — `RESOLVE_BENEATH` is
 /// deliberately not applied, so `> ../f` still opens and `cd ..` remains the
 /// documented escape hatch.

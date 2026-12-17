@@ -15876,3 +15876,27 @@ rows), the two flipped pins in
 `safe/fdshell/tests/arrays.rs::pinned_as_measured` (`declare -a a` → `2`,
 `declare -p a` → the array line) and `safe/fdshell/tests/help.rs` for the three
 names in the shell-command list.
+
+## A policy threaded per-walk is lost by any helper that builds its own `OpenHow` (task #737)
+
+Strict mode's `RESOLVE_NO_SYMLINKS` reached the glob walk through
+`walk.rs`'s own `OpenHow`, but `walk/descend.rs::literal_component` built
+`OpenHow::new(O_DIRECTORY, 0)` itself — a second open site, so a *literal*
+middle component that is a symlink was still followed while the patterned
+siblings dropped. The threading looked complete because the flag was set once,
+at the walk's entry, and each open site owns its own `OpenHow`: the policy has
+to reach **every** open, not just the first. The rule: when a policy is a field
+of the open descriptor, every construction site is a policy site — grep for
+`OpenHow::new`, not for the flag's name.
+
+The shape is measurable: `descend.rs`'s resolver is flag-free, so the base-rooted
+arm answers `slink/alpha` and the CWD arm answers the same — two arms that must
+differ are the detector (the divergence shape the strict pins use). With the flag
+threaded the base-rooted arm is empty; pre-fix the pin is red on the literal arm
+only, because the strict *redirect* open already rejects the link — the
+end-to-end integration row passes either way, so the unit arm is the regression
+pin and the integration row is the behaviour guard.
+
+Pins: `safe/fdshell/src/glob/tests.rs::base_rooted_walk_rejects_a_symlinked_literal_component`
+(the two arms), `safe/fdshell/tests/strict.rs::strict_glob_drops_a_symlinked_literal_component`;
+the patterned sibling is `base_rooted_walk_rejects_a_symlinked_component`.
