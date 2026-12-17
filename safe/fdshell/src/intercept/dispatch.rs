@@ -47,6 +47,9 @@ pub(crate) fn dispatch(
         b":" => super::colon::run_colon(line, cmdline, cell).map(handled_fields),
         b"exit" | b"quit" => super::exit::run_exit(line, cmdline, cell).map(handled_words),
         b"become" => super::become_cmd::run_become(line, cmdline, cell).map(handled),
+        b"declare" | b"readonly" | b"typeset" => {
+            super::declare::run(line, cmdline, text, cell).map(handled_fields)
+        }
         b"exec" => super::become_cmd::run_exec(line, cmdline, cell).map(handled),
         b"export_fd" => super::export_fd::run_export_fd(line, cmdline, cell).map(handled_words),
         b"waitpid" => super::waitpid::run_waitpid(line, cmdline, cell).map(handled_words),

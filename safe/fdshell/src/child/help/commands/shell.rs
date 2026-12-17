@@ -8,6 +8,7 @@ pub(crate) const SHELL_CMDS: &[(&[u8], &[u8])] = &[
     (b"become", b"Replace shell with command"),
     (b"bg", b"Resume a stopped job in the background"),
     (b"cd", b"Change directory"),
+    (b"declare", b"Declare variables and give them attributes"),
     (b"envfilter", b"Filter env vars for child processes"),
     (b"eval", b"Run arguments as a script"),
     (b"exec", b"Replace shell with command (alias for become)"),
@@ -23,6 +24,7 @@ pub(crate) const SHELL_CMDS: &[(&[u8], &[u8])] = &[
     (b"let", b"Evaluate arithmetic expressions"),
     (b"local", b"Declare function-scoped variables"),
     (b"read", b"Read a line into a variable or REPLY"),
+    (b"readonly", b"Mark variables read-only"),
     (
         b"recvmsg",
         b"Receive a payload and fd vars from an AF_UNIX socket",
@@ -39,6 +41,7 @@ pub(crate) const SHELL_CMDS: &[(&[u8], &[u8])] = &[
     (b"source", b"Run a script file (alias: .)"),
     (b"times", b"Show shell and children CPU times"),
     (b"timeout", b"Run a command with a deadline"),
+    (b"typeset", b"Synonym for declare"),
     (b"trap", b"Set or list signal/EXIT actions"),
     (b"ulimit", b"Get or set resource limits"),
     (b"umask", b"Set or show file mode mask"),

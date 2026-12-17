@@ -65,6 +65,7 @@ mod bg_cmd;
 mod cd;
 mod colon;
 pub(crate) mod commands;
+mod declare;
 mod dispatch;
 mod envfilter;
 mod envfilter_display;

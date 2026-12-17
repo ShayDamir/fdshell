@@ -46,7 +46,10 @@ pub(crate) fn expand_from(
         )?;
         let mask = value_mask(word_mask, name.len());
         let spans = value_spans(word_spans, name.len());
-        words.push((expanded, expand_value(raw, &mask, &spans, text, &mut cache, cell)?));
+        words.push((
+            expanded,
+            expand_value(raw, &mask, &spans, text, &mut cache, cell)?,
+        ));
     }
     Ok(words)
 }

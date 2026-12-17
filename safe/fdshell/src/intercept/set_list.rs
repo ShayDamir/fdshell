@@ -16,7 +16,7 @@ use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-pub(super) fn sort_by_bytes(names: &mut Vec<&ShortCStr>) {
+pub(crate) fn sort_by_bytes(names: &mut Vec<&ShortCStr>) {
     names.sort_by(|a, b| a.as_bytes().unwrap_or(&[]).cmp(b.as_bytes().unwrap_or(&[])));
 }
 

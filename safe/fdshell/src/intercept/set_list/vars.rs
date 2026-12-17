@@ -1,20 +1,26 @@
 // mutants: -C --test -C set_cmd -- -E 'binary(set_cmd)'
 
 //! Bare `set`: `$1..` (raw values) followed by `NAME=value` lines for all
-//! string variables and exports, sorted by name. bash (measured 5.3.9) lists
-//! only variables and functions, and no positional parameters at all —
-//! fdshell's leading `$1..` is an accepted divergence (README).
+//! string variables, exports and **array** names, sorted by name. bash (measured
+//! 5.3.9) lists only variables and functions, and no positional parameters at all
+//! — fdshell's leading `$1..` is an accepted divergence (README).
+//!
+//! An array name renders `NAME=([0]="1" [1]="2")` with **no** `declare` prefix —
+//! bash's two listings differ there (task #732): `declare -p` carries the prefix
+//! and `set` does not, and both print the same element shape. A name the array
+//! store holds renders once, in that form, because the scalar **is** index 0.
 
 use alloc::vec::Vec;
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
+use crate::state::render;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-/// `$1..` (raw values) followed by `NAME=value` lines for all string variables
-/// and exports, sorted by name.
+/// `$1..` (raw values) followed by `NAME=value` lines for all string variables,
+/// exports and array names, sorted by name.
 pub fn list_vars(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let mut out = Vec::new();
@@ -23,7 +29,7 @@ pub fn list_vars(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
         out.push(b'\n');
     }
     let mut names: Vec<&ShortCStr> = state.strings.keys().collect();
-    for name in state.exports.keys() {
+    for name in state.exports.keys().chain(state.str_arrays.keys()) {
         let bytes = name.as_bytes().change_context(CmdError::Resolve)?;
         if !names.iter().any(|n| n.eq_bytes(bytes)) {
             names.push(name);
@@ -49,6 +55,9 @@ pub fn list_vars(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
 /// value after a read and never draws here (measured, task #659) — and every
 /// other name is the store row (the assigned bytes before the first read).
 fn listed_value(state: &ShellState, name: &ShortCStr) -> Result<ShortCStr, CmdError> {
+    if let Some(array) = render::array(state, name) {
+        return Ok(array);
+    }
     if state.is_param_name(name)
         && let Some(drawn) = crate::random::recorded(state)
     {
