@@ -91,6 +91,18 @@ fn write_def(path: &str) -> RedirectDef {
     }
 }
 
+fn read_def(path: &str) -> RedirectDef {
+    RedirectDef {
+        export_to: 0,
+        extra_to: None,
+        direction: RedirectDirection::Read,
+        source: RedirectSource::path(
+            ShortCStr::from_vec(path.as_bytes().to_vec()).unwrap(),
+            Vec::new(),
+        ),
+    }
+}
+
 /// The `&>` family's def: fd 1 (`export_to`) and fd 2 (`extra_to`) share the
 /// def's single open (task #251).
 fn combined_def(path: &str) -> RedirectDef {
@@ -219,6 +231,19 @@ fn strict_redirect_create_mode_is_the_umask_masked_mode() {
         0o644,
         "the create mode is 0o666 masked by the umask"
     );
+}
+
+/// The Read direction carries no `O_CREAT`, and this kernel answers `EINVAL`
+/// for a nonzero `mode` on a non-create open (measured on 7.3.8, task #723),
+/// so the strict read open's mode must stay 0: the `&`→`|`/`^` mutants at the
+/// mode condition hand it `0o666` and the open answers the error (rules 2/4 —
+/// the bit is observed at the open's own answer).
+#[test]
+fn strict_read_open_carries_no_create_mode() {
+    let (dir, _scratch) = scratch();
+    let cell = cell_with(&dir, STRICT);
+    let fds = open_redirect_files(&[read_def("a1")], &cell).unwrap();
+    assert_eq!(fds.len(), 1, "the read open answers, not EINVAL");
 }
 
 /// The strict open carries `RESOLVE_NO_SYMLINKS`: a symlink target is the
