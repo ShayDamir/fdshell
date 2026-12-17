@@ -74,12 +74,7 @@ pub(crate) fn what_runs(
                 }
             }
             Arm::Path => {
-                if let Ok(path) = resolve_path_str(
-                    &key,
-                    &state.hash_table,
-                    state.strict(),
-                    state.strict_base_fd(),
-                ) {
+                if let Ok(path) = resolve_path_str(&key, state) {
                     return Ok(Some(Answer::Path(path)));
                 }
             }

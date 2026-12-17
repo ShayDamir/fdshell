@@ -5,7 +5,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use std::os::unix::fs::PermissionsExt;
 
-use hashbrown::HashMap;
+use sys::ImportedStr;
 use sys::LocalFd;
 use sys::ShortCStr;
 use sys::fcntl::O_DIRECTORY;
@@ -15,13 +15,14 @@ use crate::error::child_process::ChildProcessError;
 use crate::exec::search::path::entry;
 use crate::exec::search::{open_checked, search_path_str};
 use crate::exec::{resolve_path, resolve_path_str, resolve_std_path};
+use crate::state::ShellState;
 use testutil::Scratch;
 
-/// A scratch dir holding an executable `mybin`. The PATH *loop* itself (its
-/// entries, their order) is read from the process environment and is pinned by
-/// the integration tests in `tests/strict.rs`; these unit tests take the search
-/// base fd directly, so they need no environment manipulation (the safe crates
-/// forbid the `unsafe` `std::env::set_var`).
+/// A scratch dir holding an executable `mybin`. The search's directory list is
+/// read from the shell's variable table (task #738), so the unit rows that care
+/// set `PATH` on the state ([`state`]) and the rest take the built-in default;
+/// the safe crates forbid the `unsafe` `std::env::set_var`, so the integration
+/// rows in `tests/strict.rs` set the startup environment instead.
 fn scratch() -> Scratch {
     let guard = testutil::scratch("search");
     let helper = guard.join("mybin");
@@ -47,14 +48,26 @@ fn word(s: &str) -> ShortCStr {
     ShortCStr::from_vec(s.as_bytes().to_vec()).unwrap()
 }
 
-fn table(key: &str, pinned: &str) -> HashMap<ShortCStr, ShortCStr> {
-    [(word(key), word(pinned))].into_iter().collect()
+/// A fresh shell state with the inherited environment cleared: the search reads
+/// `PATH` through the variable table, so a test that does not set it gets the
+/// built-in default list instead of the harness's own `PATH`.
+fn state() -> ShellState {
+    let mut state = ShellState::new();
+    state.environ.clear();
+    state
+}
+
+/// The same, with `strict` on.
+fn strict_state() -> ShellState {
+    let mut state = state();
+    state.options |= crate::options::STRICT;
+    state
 }
 
 /// Strict bans an absolute program word containing `/`.
 #[test]
 fn strict_bans_absolute_program_word() {
-    let err = resolve_path_str(&word("/bin/sh"), &HashMap::new(), true, None)
+    let err = resolve_path_str(&word("/bin/sh"), &strict_state())
         .err()
         .unwrap();
     assert!(matches!(
@@ -62,7 +75,7 @@ fn strict_bans_absolute_program_word() {
         ChildProcessError::StrictPath(_)
     ));
     // The same word resolves untouched when strict is off.
-    let name = resolve_path_str(&word("/bin/sh"), &HashMap::new(), false, None).unwrap();
+    let name = resolve_path_str(&word("/bin/sh"), &state()).unwrap();
     assert_eq!(name.as_bytes().unwrap(), b"/bin/sh");
 }
 
@@ -70,10 +83,9 @@ fn strict_bans_absolute_program_word() {
 /// run never resolves a pinned program from the filesystem root.
 #[test]
 fn strict_bans_absolute_pin() {
-    let t = table("prog", "/bin/sh");
-    let err = resolve_path_str(&word("prog"), &t, true, None)
-        .err()
-        .unwrap();
+    let mut state = strict_state();
+    state.hash_table.insert(word("prog"), word("/bin/sh"));
+    let err = resolve_path_str(&word("prog"), &state).err().unwrap();
     assert!(matches!(
         err.current_context(),
         ChildProcessError::StrictPath(_)
@@ -84,7 +96,7 @@ fn strict_bans_absolute_pin() {
 /// naming the entry); the entry name is what the error carries.
 #[test]
 fn strict_bans_absolute_path_entry() {
-    let err = search_path_str(&word("/usr/bin/ls"), true, None)
+    let err = search_path_str(&word("/usr/bin/ls"), &strict_state())
         .err()
         .unwrap();
     assert!(matches!(
@@ -99,14 +111,17 @@ fn strict_bans_absolute_path_entry() {
 #[test]
 fn strict_relative_join_needs_no_dot_prefix() {
     let dir = scratch();
-    let base = dir_fd(&dir);
-    let t = table("prog", "mybin");
-    let name = resolve_path_str(&word("prog"), &t, true, Some(&base)).unwrap();
+    let mut state = strict_state();
+    state.insert_cwd(dir_fd(&dir));
+    state.hash_table.insert(word("prog"), word("mybin"));
+    let name = resolve_path_str(&word("prog"), &state).unwrap();
     assert_eq!(name.as_bytes().unwrap(), b"mybin");
-    let t = table("prog", "sub/mybin");
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     std::fs::copy(dir.join("mybin"), dir.join("sub").join("mybin")).unwrap();
-    let name = resolve_path_str(&word("prog"), &t, true, Some(&base)).unwrap();
+    let mut state = strict_state();
+    state.insert_cwd(dir_fd(&dir));
+    state.hash_table.insert(word("prog"), word("sub/mybin"));
+    let name = resolve_path_str(&word("prog"), &state).unwrap();
     assert_eq!(name.as_bytes().unwrap(), b"sub/mybin");
 }
 
@@ -158,11 +173,9 @@ fn open_checked_bans_absolute_only_under_strict() {
 #[test]
 fn non_strict_resolve_path_opens_absolute() {
     let abs = word(&manifest_file());
-    let fd = resolve_path(&abs, &HashMap::new(), false, None);
+    let fd = resolve_path(&abs, &state());
     assert!(fd.is_ok());
-    let err = resolve_path(&abs, &HashMap::new(), true, None)
-        .err()
-        .unwrap();
+    let err = resolve_path(&abs, &strict_state()).err().unwrap();
     assert!(matches!(
         err.current_context(),
         ChildProcessError::StrictPath(_)
@@ -173,8 +186,12 @@ fn non_strict_resolve_path_opens_absolute() {
 /// reports `NotFound` for a name the search cannot resolve.
 #[test]
 fn stale_pin_falls_back_to_path_search() {
-    let t = table("fdshell-absent-task136", "/nonexistent-fdshell-task136/x");
-    let err = resolve_path_str(&word("fdshell-absent-task136"), &t, false, None)
+    let mut state = state();
+    state.hash_table.insert(
+        word("fdshell-absent-task136"),
+        word("/nonexistent-fdshell-task136/x"),
+    );
+    let err = resolve_path_str(&word("fdshell-absent-task136"), &state)
         .err()
         .unwrap();
     assert!(matches!(
@@ -186,14 +203,12 @@ fn stale_pin_falls_back_to_path_search() {
 /// An empty name is never "found" through a directory entry (`dir/` opens).
 #[test]
 fn empty_name_is_not_found() {
-    let err = search_path_str(&ShortCStr::new(), false, None)
-        .err()
-        .unwrap();
+    let err = search_path_str(&ShortCStr::new(), &state()).err().unwrap();
     assert!(matches!(
         err.current_context(),
         ChildProcessError::NotFound(_)
     ));
-    let err = search_path_str(&ShortCStr::new(), true, None)
+    let err = search_path_str(&ShortCStr::new(), &strict_state())
         .err()
         .unwrap();
     assert!(matches!(
@@ -221,13 +236,13 @@ fn relative_program_path_follows_the_process_cwd() {
                     .unwrap();
                 let rel = word("./mybin");
                 assert_eq!(
-                    resolve_path_str(&rel, &HashMap::new(), false, None)
+                    resolve_path_str(&rel, &state())
                         .unwrap()
                         .as_bytes()
                         .unwrap(),
                     b"./mybin"
                 );
-                assert!(resolve_path(&rel, &HashMap::new(), false, None).is_ok());
+                assert!(resolve_path(&rel, &state()).is_ok());
                 // The same relative form opens through a base fd when strict.
                 let base = dir_fd(std::path::Path::new(&dir));
                 assert!(open_checked(&rel, true, Some(&base)).is_ok());
@@ -333,4 +348,73 @@ fn empty_path_entry_is_the_working_dir() {
     assert_eq!(dot, b".".to_vec());
     let bin = entry(word("bin")).as_bytes().unwrap().to_vec();
     assert_eq!(bin, b"bin".to_vec());
+}
+
+/// An in-script `PATH` assignment reaches the search: the value lands in the
+/// variable table and the lookup reads it there, so the entry is the one the
+/// script set (task #738 — bash runs the program, `getenv` did not).
+#[test]
+fn assigned_path_value_reaches_the_search() {
+    let dir = scratch();
+    let dir = dir.to_string_lossy().to_string();
+    let mut state = state();
+    state.set_var(c"PATH".into(), ImportedStr::shell(word(&dir)));
+    let name = resolve_path_str(&word("mybin"), &state).unwrap();
+    assert_eq!(name.as_bytes().unwrap(), format!("{dir}/mybin").as_bytes());
+}
+
+/// An **empty** `PATH` value searches the working directory only — POSIX leaves
+/// the empty list implementation-defined, bash searches `.` (task #738). The
+/// forked child moves the process CWD, so the `.` entry is the scratch dir.
+#[test]
+fn empty_path_value_searches_the_working_dir() {
+    let dir = scratch();
+    let dir = dir.to_string_lossy().to_string();
+    let (_, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => {
+            let check = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                sys::openat2::open(cstr(&dir), O_DIRECTORY)
+                    .unwrap()
+                    .fchdir()
+                    .unwrap();
+                let mut state = state();
+                state.set_var(c"PATH".into(), ImportedStr::shell(ShortCStr::new()));
+                assert_eq!(
+                    search_path_str(&word("mybin"), &state)
+                        .unwrap()
+                        .as_bytes()
+                        .unwrap(),
+                    b"mybin"
+                );
+            }));
+            sys::exit(i32::from(check.is_err()));
+        }
+        Some(pidfd) => {
+            let status = pidfd.wait_pidfd().unwrap();
+            assert_eq!(
+                status.exit_code(),
+                0,
+                "child failed, exit={}",
+                status.exit_code()
+            );
+        }
+    }
+}
+
+/// An absent `PATH` takes the built-in default list, not an empty one: a name
+/// the default holds is found (`sh`, in `/bin`), a name it does not hold is
+/// `NotFound` (task #738 — the unset fallback is unchanged).
+#[test]
+fn unset_path_falls_back_to_the_default_list() {
+    let mut state = state();
+    state.unset_var(&c"PATH".into());
+    assert!(resolve_path_str(&word("sh"), &state).is_ok());
+    let err = resolve_path_str(&word("fdshell-absent-task738"), &state)
+        .err()
+        .unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::NotFound(_)
+    ));
 }

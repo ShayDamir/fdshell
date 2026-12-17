@@ -69,13 +69,7 @@ pub(super) fn rehash_each(
 /// The PATH-searched path for `name`, honoring the table — the same lookup
 /// the exec path runs.
 fn resolve(name: &ShortCStr, state: &ShellState) -> Option<ShortCStr> {
-    crate::exec::resolve_path_str(
-        name,
-        &state.hash_table,
-        state.strict(),
-        state.strict_base_fd(),
-    )
-    .ok()
+    crate::exec::resolve_path_str(name, state).ok()
 }
 
 /// bash's `hash: NAME: not found` report — the one owner of the message, read

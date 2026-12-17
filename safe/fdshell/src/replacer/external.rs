@@ -70,13 +70,7 @@ pub(super) fn run(
         let state = cell
             .borrow()
             .change_context(ChildProcessError::ExecFailed)?;
-        exec::resolve_path(
-            &binary,
-            &state.hash_table,
-            state.strict(),
-            state.strict_base_fd(),
-        )
-        .change_context(ChildProcessError::ExecFailed)?
+        exec::resolve_path(&binary, &state).change_context(ChildProcessError::ExecFailed)?
     };
     let binary_exported = binary.export();
     let mut argv: Vec<&CStr> = alloc::vec![binary_exported.as_ref()];

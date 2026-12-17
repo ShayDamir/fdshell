@@ -6,6 +6,7 @@ use error_stack::{Report, bail};
 use sys::{LocalFd, ShortCStr};
 
 use crate::error::child_process::ChildProcessError;
+use crate::state::ShellState;
 
 use super::open_checked;
 
@@ -83,13 +84,21 @@ pub(super) fn search_path_in(
     bail!(ChildProcessError::NotFound(bin.clone()))
 }
 
-/// The `PATH` search: the shell's own list, the ambient `$PATH` with the
-/// built-in fallback its absence takes.
+/// The `PATH` search: the shell's own list — the variable table, so an in-script
+/// assignment, the scoped-prefix form and `export` all reach it (task #738;
+/// LESSONS: "The tilde gate is mask-driven; the `HOME` lookup is state-driven" —
+/// one fact, one lookup, the same `var_value` read `$PATH` expands through). An
+/// **empty** value is one `.` entry: POSIX leaves it implementation-defined,
+/// bash searches the working directory, so `PATH=` finds the program beside it in
+/// both modes. The built-in fallback stands in for the absent name.
 pub(super) fn search_path_str(
     bin: &ShortCStr,
-    strict: bool,
-    cwd: Option<&LocalFd>,
+    state: &ShellState,
 ) -> Result<ShortCStr, Report<ChildProcessError>> {
-    let path_str = sys::env::getenv(c"PATH").unwrap_or(c"/usr/local/bin:/usr/bin:/bin".into());
-    search_path_in(bin, &path_str, strict, cwd)
+    let name: ShortCStr = c"PATH".into();
+    let path = state
+        .var_value(&name)
+        .unwrap_or_else(|| c"/usr/local/bin:/usr/bin:/bin".into());
+    let list = if path.is_empty() { c".".into() } else { path };
+    search_path_in(bin, &list, state.strict(), state.strict_base_fd())
 }

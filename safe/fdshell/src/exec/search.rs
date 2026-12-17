@@ -4,12 +4,12 @@ mod path;
 mod stdpath;
 
 use error_stack::{Report, bail};
-use hashbrown::HashMap;
 use sys::fcntl::O_PATH;
 use sys::openat2::OpenHow;
 use sys::{AtFd, LocalFd, ShortCStr};
 
 use crate::error::child_process::ChildProcessError;
+use crate::state::ShellState;
 
 use path::search_path_str;
 
@@ -56,19 +56,17 @@ fn base(strict: bool, cwd: Option<&LocalFd>) -> AtFd<'_> {
 /// (self-heal).
 fn pinned_path(
     bin: &ShortCStr,
-    table: &HashMap<ShortCStr, ShortCStr>,
-    strict: bool,
-    cwd: Option<&LocalFd>,
+    state: &ShellState,
 ) -> Result<Option<ShortCStr>, Report<ChildProcessError>> {
-    let Some(pinned) = table.get(bin).cloned() else {
+    let strict = state.strict();
+    let Some(pinned) = state.hash_table.get(bin).cloned() else {
         return Ok(None);
     };
     if strict && pinned.starts_with(b"/") {
         bail!(ChildProcessError::StrictPath(pinned));
     }
-    Ok(open_checked(&pinned, strict, cwd)
-        .is_ok()
-        .then(|| pinned.clone()))
+    let opens = open_checked(&pinned, strict, state.strict_base_fd()).is_ok();
+    Ok(opens.then(|| pinned.clone()))
 }
 
 /// The path `bin` would exec, honoring the hash table: a bare name with a
@@ -78,27 +76,28 @@ fn pinned_path(
 /// absolute PATH entry; relative lookups resolve against the `cwd` base fd.
 pub fn resolve_path_str(
     bin: &ShortCStr,
-    table: &HashMap<ShortCStr, ShortCStr>,
-    strict: bool,
-    cwd: Option<&LocalFd>,
+    state: &ShellState,
 ) -> Result<ShortCStr, Report<ChildProcessError>> {
+    let strict = state.strict();
     if bin.contains(b'/') {
-        open_checked(bin, strict, cwd)?;
+        open_checked(bin, strict, state.strict_base_fd())?;
         return Ok(bin.clone());
     }
-    if let Some(pinned) = pinned_path(bin, table, strict, cwd)? {
+    if let Some(pinned) = pinned_path(bin, state)? {
         return Ok(pinned);
     }
-    search_path_str(bin, strict, cwd)
+    search_path_str(bin, state)
 }
 
 pub fn resolve_path(
     bin: &ShortCStr,
-    table: &HashMap<ShortCStr, ShortCStr>,
-    strict: bool,
-    cwd: Option<&LocalFd>,
+    state: &ShellState,
 ) -> Result<LocalFd, Report<ChildProcessError>> {
-    open_checked(&resolve_path_str(bin, table, strict, cwd)?, strict, cwd)
+    open_checked(
+        &resolve_path_str(bin, state)?,
+        state.strict(),
+        state.strict_base_fd(),
+    )
 }
 
 #[cfg(test)]
