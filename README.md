@@ -931,11 +931,9 @@ done
 one fd bound to `%var` like every other fd source
 ([File descriptor variables](#file-descriptor-variables)): a tagged capture
 names the builtin's own tag (`%eventfd>%var`, `%timerfd>%var`, `%memfd>%var`),
-an untagged `%>%var` accepts any of them. The fd is close-on-exec
-([STYLE.md §5](STYLE.md#5-file-descriptor-types)) so it never crosses an
-`exec()`; rebinding replaces the old fd and `unset %var` closes it.
-Consumption is the event-case `wait`
-([Event-case `wait`](#event-case-wait)).
+an untagged `%>%var` accepts any of them, with the CLOEXEC and unbind rules of
+every other source ([STYLE.md §5](STYLE.md#5-file-descriptor-types)).
+Consumption is the event-case `wait` ([Event-case `wait`](#event-case-wait)).
 
 `eventfd [INIT] [--flags FLAGS]` creates an eventfd counter — the fd becomes
 readable when the counter is non-zero. `INIT` is the initial counter (decimal,
@@ -954,9 +952,14 @@ arm the initial expiry; `--periodic` repeats at the same period. Flags:
 in-memory file: no filesystem entry, no path to re-resolve, gone when its last
 fd closes — the temp-file-less pattern. `MFD_CLOEXEC` and `MFD_ALLOW_SEALING`
 are always set; `--size` grows the file with `ftruncate` **before** sealing,
-and `--seal` (repeatable) applies `F_SEAL_*` masks — `SHRINK`, `GROW`, `WRITE`,
-`SEAL`, `FUTURE_WRITE`, `EXEC` — so a sealed file cannot grow. The seal names
-are `--seal` operands, not `--flags` values: memfd has no `--flags` argument.
+and `--seal` (repeatable) applies one `F_SEAL_*` mask per occurrence:
+`SHRINK` blocks shrinking, `GROW` blocks growth (a `ftruncate` past the size
+and a write past EOF both fail with EPERM), `WRITE` and `FUTURE_WRITE` block
+writes — `FUTURE_WRITE` keeps the writes of mappings made before the seal —
+`SEAL` blocks further seals, and `EXEC` locks the exec bits and, because the
+memfd is executable, also implies `SHRINK`/`GROW`/`WRITE`/`FUTURE_WRITE`, so
+writes and size changes fail with EPERM. The seal names are `--seal` operands,
+not `--flags` values: memfd has no `--flags` argument.
 
 ```shell
 builtin eventfd 1 %>%ev            # counter starts non-zero: readable at once
@@ -969,11 +972,14 @@ wait
 done
 ```
 
-The ten remaining rows take a bound `%var` as their first operand: an unbound
-one reports `no fd variable with that name is set` at rc 1, and a syscall
-failure exits with the errno. `lseek`'s WHENCE is numeric (`0`/`1`/`2` —
-SEEK_SET/CUR/END, default 0; names are rejected) and it prints the new
-offset; `ftruncate` without LENGTH truncates at the current offset;
+Seven of the ten rows (`copy_file_range`, `fallocate`, `ftruncate`, `fsync`,
+`lseek`, `verity`, `flock`) take a bound `%var` as their first operand: an
+unbound one reports `no fd variable with that name is set` at rc 1, and a
+syscall failure exits with the errno. `exec_fd`/`exec_at` report `invalid
+argument var` for an unbound one, and `fchmod`'s first operand is the MODE,
+not an fd. `lseek`'s WHENCE is numeric (`0`/`1`/`2` — SEEK_SET/CUR/END,
+default 0; names are rejected) and it prints the new offset; `ftruncate`
+without LENGTH truncates at the current offset;
 `fallocate` requires OFFSET ≥ 0 and LEN > 0; `copy_file_range` without COUNT
 copies to EOF (the input must be seekable), and with COUNT it wants exactly
 that many bytes — a short source fails with `%out` restored. `fchmod` has two
