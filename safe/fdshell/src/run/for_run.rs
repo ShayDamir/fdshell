@@ -38,6 +38,9 @@ pub(crate) fn run_for(
 /// The loop's own status: 0 at its start, each iteration's body status while it
 /// runs, and 1 at its end when a word the loop tried to bind was refused by a
 /// readonly name (task #732 — bash measures rc 1 for `readonly x=1; for x in a`).
+/// Every word binds the **same** name, so every word's answer is identical and
+/// the last word's refusal *is* the loop's — an assignment, not a fold (rule 24:
+/// no operator left at the site).
 fn run_for_body(
     forblock: &ForBlock,
     text: &ScriptText,
@@ -66,7 +69,7 @@ fn run_for_body(
     let mut refused = false;
     for word in &words {
         let (control, refused_word) = word::run_for_word(forblock, word, cell)?;
-        refused |= refused_word;
+        refused = refused_word;
         // End-of-iteration boundary: pending traps run here, and one raised
         // inside an action wins over the body's own (the plan's merge rule).
         let control = crate::trap_exec::run_pending(cell)?.or(control);
