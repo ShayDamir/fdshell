@@ -302,6 +302,21 @@ rc 1). A stray `)` behind a word (`echo a )`) is word data too, and the empty
 body `( )` and the missing closer are parse errors at rc 1 (`subshell is empty`,
 `'(' is missing its closing ')'`) where bash is rc 2 — the rc-1-vs-2 family.
 
+The **`$` escaped in front of a `(( … ))`** is a consequence of that word model,
+not of the escape pair (task **#731**): bash folds `\$` to a literal `$` and
+still rejects `echo x\$((1+1))` at rc 2, because `(` is a metacharacter in
+argument position there — `echo x((1+1))`, `echo a(b)`, `echo a) b`,
+`echo x\$(echo hi)` and `echo ((1+1))` all error too, so the fold is incidental
+and every escaped spelling of the pair is already at parity. fdshell folds the
+pair (`bytes/fold.rs`) and keeps the paren bytes as word data, so the line runs:
+`echo x\$((1+1))` prints `x$((1+1 ) )` at rc 0, `echo \$((1+1))` prints
+`$((1+1 ) )`, `\$((1+1))` at word 0 is a command-not-found at rc 1 naming
+`"$((1+1"` (the folded `$` is not an arith trigger), and `echo hi > x\$((1+1))`
+creates the file `x$((1+1` (the target is a substitution surface, task #278, so
+the pair folds there like it folds everywhere). The argument-position
+metacharacter half is #750's operator-token migration; the fold side stays as it
+is.
+
 A **keyword block's closing keyword** is the one place the glue is read the way
 bash reads it: a closer glued to a redirection operator is recognized as the
 closer, and the operator redirects the whole block — `while :; do :; done>f`,

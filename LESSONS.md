@@ -15814,3 +15814,28 @@ parameter names are bound and attribute-less, `!name` resolves its target first.
 Pins: `tests/transform.rs` (parity rows, nounset rows, divergence rows),
 `src/substitute/param_op/transform/tests.rs`,
 `src/substitute/param_op/scan/tests.rs`.
+
+## The \$+(( syntax error is the argument-position metacharacter rule, not the fold (task #731)
+
+`echo x\$((1+1))` looked like a gap in the escape fold, and it is not: bash
+5.3.20 folds `\$` to a literal `$` and *still* rejects the line at rc 2
+(`syntax error near unexpected token '('`), because `(` and `)` are
+metacharacters in argument position there — `echo x((1+1))`, `echo a(b)`,
+`echo a) b`, `echo x\$(echo hi)` and `echo ((1+1))` all error identically. The
+fold half is already at parity (`bytes/fold.rs::fold_mask`, the surfaces task
+#555 landed): `echo x\$\(\(1+1\)\)` and `echo "x\$((1+1))"` print `x$((1+1))`
+in both shells. Chasing bash's rc 2 inside the fold would fix nothing — the
+rc-2 source is one layer up, the word model.
+
+fdshell's tokenizer keeps `(` a **word byte** (`parse/token/step.rs`; the
+operator-token migration is task **#750**), so the paren bytes are word data
+and the line runs on literal words: `echo x\$((1+1))` prints `x$((1+1 ) )` at
+rc 0, `echo \$((1+1))` prints `$((1+1 ) )`, a word-0 `\$((1+1))` is a
+command-not-found at rc 1 naming the folded `"$((1+1"` (the folded `$` is not
+an arith trigger — that is the fold-side rule), and `echo hi > x\$((1+1))`
+creates the file `x$((1+1`, because the redirect target is a substitution
+surface (task #278) where the pair folds like everywhere else. The accepted
+reading is recorded in POSIX_COMPATIBILITY.md "Operators are recognized at
+word starts"; the argument-position half belongs to #750, and the fold stays
+as it is. Pin:
+`tests/backslash.rs::the_escaped_dollar_before_a_double_paren_stays_word_data`.
