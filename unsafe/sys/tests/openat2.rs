@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::io::AsRawFd;
 use std::path::PathBuf;
 use testutil::Scratch;
 
@@ -54,7 +55,8 @@ fn open_create_carries_the_umask_masked_mode() {
 
 /// A scratch dir with the resolve fixtures: `f`, `sub/g`, a relative symlink
 /// `link_rel` → `f`, an absolute symlink `link_abs` → `f`, a directory
-/// symlink `s_dir` → `sub`, and a dangling `link_dangle`.
+/// symlink `s_dir` → `sub`, a dangling `link_dangle`, and an escaping
+/// relative symlink `esc_rel` → `..`.
 fn resolve_dir() -> (PathBuf, Scratch) {
     let guard = testutil::scratch("openat2-test");
     std::fs::create_dir_all(guard.join("sub")).unwrap();
@@ -64,6 +66,7 @@ fn resolve_dir() -> (PathBuf, Scratch) {
     std::os::unix::fs::symlink(guard.join("f"), guard.join("link_abs")).unwrap();
     std::os::unix::fs::symlink("sub", guard.join("s_dir")).unwrap();
     std::os::unix::fs::symlink("nonexistent", guard.join("link_dangle")).unwrap();
+    std::os::unix::fs::symlink("..", guard.join("esc_rel")).unwrap();
     (guard.0.clone(), guard)
 }
 
@@ -71,7 +74,6 @@ fn resolve_dir() -> (PathBuf, Scratch) {
 /// otherwise. The dir fd is the probe's base, exactly like the shell's strict
 /// opens.
 fn probe(dir: &std::path::Path, name: &str, resolve: u64) -> Result<(), i32> {
-    use std::os::unix::io::AsRawFd;
     let dfd = std::fs::File::open(dir).unwrap();
     // SAFETY: `dfd` outlives the probe call; `from_raw` takes the live fd.
     let at = unsafe { sys::AtFd::from_raw(dfd.as_raw_fd()) };
@@ -143,4 +145,59 @@ fn resolve_no_xdev_rejects_absolute_symlink_targets() {
     assert!(probe(&dir, "..", no_xdev).is_ok());
     assert!(probe(&dir, "link_rel", no_xdev).is_ok());
     assert_eq!(probe(&dir, "link_abs", no_xdev), Err(libc::EXDEV));
+}
+
+/// `RESOLVE_BENEATH` rejects a resolution that leaves the starting directory —
+/// `..`, an escaping symlink (`esc_rel` → `..`) and an absolute name — with
+/// `EXDEV`, while names that stay inside (including `sub/..`, which returns to
+/// the root) pass. `RESOLVE_IN_ROOT` has no errno of its own here (`..` → ok)
+/// and `BENEATH|IN_ROOT` is `EINVAL` for every path, so neither is pinned
+/// behaviourally; the parsed values (16, 32) carry them (task #735).
+#[test]
+fn resolve_beneath_rejects_an_escaping_resolution() {
+    let (dir, _scratch) = resolve_dir();
+    let beneath = sys::openat2::RESOLVE_BENEATH;
+    assert!(probe(&dir, "f", beneath).is_ok());
+    assert!(probe(&dir, "sub/g", beneath).is_ok());
+    assert!(probe(&dir, "sub/..", beneath).is_ok());
+    assert_eq!(probe(&dir, "..", beneath), Err(libc::EXDEV));
+    assert_eq!(probe(&dir, "esc_rel", beneath), Err(libc::EXDEV));
+    assert_eq!(probe(&dir, "/proc/self/cmdline", beneath), Err(libc::EXDEV));
+}
+
+/// `RESOLVE_NO_XDEV` rejects a path that *crosses a mount point* with `EXDEV`.
+/// The crossing is measured against `/proc`: it is always a separate mount, so
+/// the row needs no setup (`unshare -m` is refused for this uid, and `/dev` →
+/// `/dev/shm` is the same fact but needs a write). The `resolve = 0` control on
+/// the same name makes a missing `/proc` fail as a control mismatch, never as a
+/// silent pass (task #735).
+#[test]
+fn resolve_no_xdev_rejects_a_mount_crossing() {
+    let (dir, _scratch) = resolve_dir();
+    assert!(probe(&dir, "/proc/self/cmdline", 0).is_ok());
+    assert!(probe(&dir, "f", sys::openat2::RESOLVE_NO_XDEV).is_ok());
+    assert_eq!(
+        probe(&dir, "/proc/self/cmdline", sys::openat2::RESOLVE_NO_XDEV),
+        Err(libc::EXDEV)
+    );
+}
+
+/// `RESOLVE_NO_MAGICLINKS` rejects a procfs magiclink (`/proc/self/fd/N`) with
+/// `ELOOP`, while the same name opens with `resolve = 0`. The control is what
+/// makes a missing `/proc` fail loudly (task #735).
+#[test]
+fn resolve_no_magiclinks_rejects_a_proc_magiclink() {
+    let (dir, _scratch) = resolve_dir();
+    let keep = std::fs::File::open(&dir).unwrap();
+    let magiclink = keep.as_raw_fd().to_string();
+    let fd_dir = "/proc/self/fd";
+    assert!(probe(std::path::Path::new(fd_dir), &magiclink, 0).is_ok());
+    assert_eq!(
+        probe(
+            std::path::Path::new(fd_dir),
+            &magiclink,
+            sys::openat2::RESOLVE_NO_MAGICLINKS
+        ),
+        Err(libc::ELOOP)
+    );
 }

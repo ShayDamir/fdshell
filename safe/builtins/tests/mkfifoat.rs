@@ -370,6 +370,60 @@ fn mkfifoat_exec_masks_special_bits() {
     drop(fd);
 }
 
+// --- `--resolve` on the reopen ------------------------------------------------
+
+/// The errno of `mkfifoat_exec`'s failure — the shape `tests/unlinkat.rs`
+/// carries, duplicated locally (moving it into `testutil` would be a source
+/// change with its own mutants map for no gain).
+fn exec_errno(args: &[&str]) -> i32 {
+    let owned: Vec<CString> = args.iter().map(|s| CString::new(*s).unwrap()).collect();
+    let refs: Vec<&CStr> = owned.iter().map(|cs| cs.as_c_str()).collect();
+    let cfg = builtins::mkfifoat::parse::mkfifoat_parse(&refs, false).unwrap();
+
+    let (shell_a, shell_b) = sys::net::socketpair().unwrap();
+    shell_a.verify().unwrap();
+    shell_b.verify().unwrap();
+    sys::shellfd::set_capture_active(true);
+    shell_a.export().unwrap();
+    let shell_sock = shell_a.try_clone().unwrap();
+    drop(shell_a);
+
+    match builtins::mkfifoat::mkfifoat_exec(&cfg, &shell_sock) {
+        Err(e) => e
+            .downcast_ref::<sys::SyscallError>()
+            .unwrap_or_else(|| panic!("no SyscallError in chain: {e}"))
+            .errno(),
+        Ok(()) => {
+            let mut tag = [0u8; TAG_MAX];
+            match shell_b.recv_fd(&mut tag, sys::Pid::from_raw(std::process::id() as i32)) {
+                Ok(_) => panic!("expected Err, the builtin succeeded"),
+                Err(e) => panic!("expected Err, the builtin succeeded: {e}"),
+            }
+        }
+    }
+}
+
+/// `--resolve` reaches the *reopen* of a created FIFO: `s_dir` → `sub` is a
+/// directory symlink, so `mkfifoat --resolve RESOLVE_NO_SYMLINKS s_dir/p`
+/// creates `sub/p` (mkfifoat itself resolves symlinks) and its `O_RDWR` reopen
+/// walks the symlink and fails `ELOOP` — the wiring `mkfifoat.rs`'s
+/// `resolve: cfg.resolve` carries. The control (`plain`, no symlink component)
+/// reopens fine (task #735).
+#[test]
+fn resolve_no_symlinks_applies_to_the_reopen_of_a_created_fifo() {
+    let dir = scratch("mkfifoat");
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    std::os::unix::fs::symlink("sub", dir.join("s_dir")).unwrap();
+
+    let path = dir.join("s_dir").join("p");
+    let args = ["--resolve", "RESOLVE_NO_SYMLINKS", path.to_str().unwrap()];
+    assert_eq!(exec_errno(&args), sys::errno::ELOOP);
+
+    let plain = CString::new(dir.join("plainfifo").to_str().unwrap()).unwrap();
+    let fd = run_exec(&[plain.as_c_str()], b"fifo");
+    drop(fd);
+}
+
 // --- strict (capability) mode ------------------------------------------------
 
 fn with_dirfd<R, F: FnOnce(&str) -> R>(f: F) -> R {

@@ -2,6 +2,7 @@
 
 use builtins::error::BuiltinError;
 use core::ffi::CStr;
+use error_stack::Report;
 use std::ffi::CString;
 use sys::fcntl::O_RDONLY;
 use sys::shellfd::TAG_MAX;
@@ -287,4 +288,105 @@ fn strict_allows_non_creat_without_mode() {
             assert_eq!(cfg.how.mode, 0);
         });
     });
+}
+
+// --- `--resolve` errno pins --------------------------------------------------
+
+/// The `SyscallError`'s errno, wherever it sits in the report's chain — the
+/// shape `tests/unlinkat.rs` carries. Duplicated locally: moving it into
+/// `testutil` would be a source change with its own mutants map for no gain.
+fn errno_of(e: &Report<BuiltinError>) -> i32 {
+    let se = e
+        .downcast_ref::<sys::SyscallError>()
+        .unwrap_or_else(|| panic!("no SyscallError in chain: {e}"));
+    se.errno()
+}
+
+/// Linux `EXDEV`: `sys::errno` carries `ELOOP` but no `EXDEV`, and `libc` is not
+/// a `builtins` dependency, so the value stays local (as `unlinkat.rs` does).
+const EXDEV: i32 = 18;
+
+/// Runs `openat2` on `args` and returns the errno of its failure; panics if the
+/// builtin succeeds — every row here is a failure, and the ok/control rows live
+/// at the syscall layer (`unsafe/sys/tests/openat2.rs`), which keeps the builtin
+/// rows to one assertion each.
+fn exec_errno(args: &[&str]) -> i32 {
+    let owned: Vec<CString> = args.iter().map(|s| CString::new(*s).unwrap()).collect();
+    let refs: Vec<&CStr> = owned.iter().map(|cs| cs.as_c_str()).collect();
+    let cfg = builtins::openat2::parse::openat2_parse(&refs, false).unwrap();
+
+    let (shell_a, shell_b) = sys::net::socketpair().unwrap();
+    shell_a.verify().unwrap();
+    shell_b.verify().unwrap();
+    sys::shellfd::set_capture_active(true);
+    shell_a.export().unwrap();
+    let shell_sock = shell_a.try_clone().unwrap();
+    drop(shell_a);
+
+    match builtins::openat2::openat2_exec(&cfg, &shell_sock) {
+        Err(e) => errno_of(&e),
+        Ok(()) => {
+            let mut tag = [0u8; TAG_MAX];
+            match shell_b.recv_fd(&mut tag, sys::Pid::from_raw(std::process::id() as i32)) {
+                Ok(_) => panic!("expected Err, the builtin succeeded"),
+                Err(e) => panic!("expected Err, the builtin succeeded: {e}"),
+            }
+        }
+    }
+}
+
+/// `--resolve RESOLVE_NO_SYMLINKS` reaches the kernel as bit 2 (the uapi value)
+/// and rejects a symlink component with `ELOOP`. This pins the name's
+/// *behaviour* end to end — the name table and the builtin's `resolve` wiring —
+/// not only the parsed value (task #735).
+#[test]
+fn resolve_no_symlinks_at_the_builtin_is_eloop() {
+    let dir = scratch("openat2-resolve-symlinks");
+    std::fs::write(dir.join("f"), b"").unwrap();
+    std::os::unix::fs::symlink("f", dir.join("link_rel")).unwrap();
+    let link = dir.join("link_rel");
+    let args = ["--resolve", "RESOLVE_NO_SYMLINKS", link.to_str().unwrap()];
+    assert_eq!(exec_errno(&args), sys::errno::ELOOP);
+}
+
+/// `--resolve RESOLVE_NO_XDEV` reaches the kernel as bit 0 and rejects a path
+/// that crosses a mount point with `EXDEV`. The crossing is `/proc` (always a
+/// separate mount, no setup needed); `RESOLVE_NO_SYMLINKS` on the same name
+/// would be `ELOOP`, so the two names cannot be swapped unnoticed (task #735).
+#[test]
+fn resolve_no_xdev_at_the_builtin_is_exdev() {
+    let args = ["--resolve", "RESOLVE_NO_XDEV", "/proc/self/cmdline"];
+    assert_eq!(exec_errno(&args), EXDEV);
+}
+
+/// `--resolve RESOLVE_BENEATH` reaches the kernel as bit 8 and rejects a `..`
+/// that leaves the starting directory with `EXDEV` (task #735).
+#[test]
+fn resolve_beneath_at_the_builtin_is_exdev() {
+    let args = ["--resolve", "RESOLVE_BENEATH", ".."];
+    assert_eq!(exec_errno(&args), EXDEV);
+}
+
+/// `--resolve RESOLVE_NO_MAGICLINKS` reaches the kernel as bit 1 and rejects a
+/// procfs magiclink (`/proc/self/fd/N`) with `ELOOP` (task #735). The control
+/// (the same name with no flag) opens fine at the syscall layer, so a missing
+/// `/proc` cannot pass this row silently.
+#[test]
+fn resolve_no_magiclinks_at_the_builtin_is_eloop() {
+    let dir = scratch("openat2-resolve-magiclinks");
+    std::fs::write(dir.join("f"), b"").unwrap();
+    let cfile = CString::new(dir.join("f").to_str().unwrap()).unwrap();
+    let keep = sys::openat2::open(&cfile, O_RDONLY).unwrap();
+    let cdir = CString::new("/proc/self/fd").unwrap();
+    let fd_dir = sys::openat2::open(&cdir, sys::fcntl::O_DIRECTORY).unwrap();
+    let dirfd_num = fd_dir.export().unwrap().as_raw().to_string();
+    let magiclink = keep.as_raw().to_string();
+    let args = [
+        "--dirfd",
+        &dirfd_num,
+        "--resolve",
+        "RESOLVE_NO_MAGICLINKS",
+        &magiclink,
+    ];
+    assert_eq!(exec_errno(&args), sys::errno::ELOOP);
 }
