@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C unset -C --test -C last_arg -- -E 'test(/^run_dispatch::unset::/) | binary(unset) | binary(last_arg)'
+// mutants: -C --lib -C --test -C declare -C --test -C unset -C --test -C last_arg -- -E 'test(/^run_dispatch::unset::/) | binary(declare) | binary(unset) | binary(last_arg)'
 
 //! The letters' meaning and the status the statement leaves (task #732 split, to
 //! keep [`super`] under the 90-LoC cap).

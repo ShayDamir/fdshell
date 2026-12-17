@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arith -C --test -C set_opts -- -E 'test(/^arith::/) | binary(arith) | binary(set_opts)'
+// mutants: -C --lib -C --test -C declare -C --test -C arith -C --test -C set_opts -- -E 'test(/^arith::/) | binary(arith) | binary(declare) | binary(set_opts)'
 //! Variable resolution and write-back for arithmetic evaluation: unset values
 //! are 0 — unless `set -u` bails the read — and empty values are 0; non-empty
 //! values are re-evaluated as expressions (bash).

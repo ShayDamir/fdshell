@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C unset -C --test -C last_arg -- -E 'test(/^run_dispatch::unset::/) | binary(unset) | binary(last_arg)'
+// mutants: -C --lib -C --test -C declare -C --test -C unset -C --test -C last_arg -- -E 'test(/^run_dispatch::unset::/) | binary(declare) | binary(unset) | binary(last_arg)'
 
 //! `unset`'s run half (tasks #290, #510): the option letters choose the
 //! namespace, every operand is applied in the order it was written, and the two

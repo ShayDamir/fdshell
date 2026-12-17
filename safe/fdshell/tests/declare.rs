@@ -219,6 +219,12 @@ fn unset_refuses_a_readonly_name_and_keeps_it() {
         "cannot unset: readonly variable",
     );
     check("x=1; unset x; echo \"$?\";", "0\n");
+    // Two operands: the refused one reports and the valid one is still unset.
+    reports(
+        "readonly x=1; y=1; unset x y; echo \"rc=$?\"; echo \"$x$y\";",
+        "rc=1\n1\n",
+        "unset: x: cannot unset: readonly variable",
+    );
 }
 
 /// Row L: the getopts epic's row is reachable now. The name write answers bash's
@@ -364,6 +370,13 @@ fn the_no_operand_form_lists_every_variable() {
     check(
         "x=1; typeset -p | grep '^declare -- x';",
         "declare -- x=\"1\"\n",
+    );
+    // The listing is sorted by name — the `sed` pair pins the order, which a
+    // `grep` cannot see.
+    check("a=2; z=1; declare | sed -n '/^a=/p;/^z=/p';", "a=2\nz=1\n");
+    check(
+        "a=2; z=1; declare -p | sed -n '/^declare -- a=/p;/^declare -- z=/p';",
+        "declare -- a=\"2\"\ndeclare -- z=\"1\"\n",
     );
 }
 
@@ -519,5 +532,21 @@ fn pinned_as_measured() {
         "readonly -r x=1; echo \"rc=$?\";",
         "rc=2\n",
         "readonly: -r: invalid option",
+    );
+    // bash answers rc 2 for a refused name in a two-target `read`; fdshell
+    // answers 1, the status its own rejected-name rule carries. The second
+    // target is still assigned, which is the row that matters.
+    reports(
+        "readonly x=1; read x y <<< \"1 2\"; echo \"rc=$?\"; echo \"$y\";",
+        "rc=1\n2\n",
+        "x: readonly variable",
+    );
+    // bash reports one line for a `for` list of any length; fdshell reports one
+    // per refused word — the binding is attempted per iteration.
+    check_report(
+        "readonly x=1; for x in a b c; do :; done",
+        "",
+        1,
+        "x: readonly variable",
     );
 }

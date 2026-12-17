@@ -92,3 +92,10 @@ line = 42
 column = 29
 mutant = "replace > with >= in select"
 reason = "Equivalent by construction (task #649): the condition decides the walk **direction**, and the two spellings differ only when `first == last`, which is a one-element range — ascending and descending walk the same single index, so the returned vector is identical. `a_reversed_pair_walks_from_the_newest_end` pins both a reversed operand pair and the `-r` flag, which the mutant keeps."
+
+[[allow]]
+file = "safe/fdshell/src/run/for_run.rs"
+line = 69
+column = 17
+mutant = "replace |= with &= in run_for_body"
+reason = "Equivalent by construction (task #732): every word of a `for` list binds the **same** name (`forblock.var`), so the string arm's `!stored` answer is identical for every word — all refused or all accepted — and `|=`, `&=` and a single read all leave `refused` the same. The `%`-for-var arm answers `false` for every word too. A one-word loop (`readonly x=1; for x in a; do :; done`, rc 1) and a three-word loop (`for x in a b c`, pinned in `tests/declare.rs::pinned_as_measured`) both answer the same under either operator, so no list separates them."
