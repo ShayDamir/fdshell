@@ -4,8 +4,6 @@
 
 use alloc::vec::Vec;
 use error_stack::Report;
-use hashbrown::HashMap;
-use sys::ExportedFd;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -13,7 +11,7 @@ use crate::error::resolve::ResolveError;
 use crate::mask::MaskBit;
 use crate::state::ShellState;
 
-use super::surface::{EscapeArm, PercentArm, TildeArm};
+use super::surface::PercentArm;
 
 /// The argument pipeline's entry with the `%` arm **firing** (task #371): every
 /// surface but the redirect target and the fd-variable families
@@ -49,40 +47,4 @@ pub fn substitute_args_percent(
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<ResolveError>> {
     super::pipeline::run(args, args_mask, args_span, args_quoted, percent, cell)
-}
-
-/// One argument of a non-splitting **word-list** consumer (`let`, task
-/// #288): the `Join::Text` text, then the **boundary-only cut** — the empty
-/// `IFS` splits no byte, so only the `$@` arm's recorded boundaries close a
-/// field (the `substitute/pattern.rs` precedent, minus the take-first). No
-/// globbing: `let` does not glob. An expansion that cuts to nothing yields
-/// the empty text as its one piece, so `let "$@"` with no positionals reaches
-/// the evaluator as bash's `expression expected` does.
-pub(crate) fn substitute_text_word(
-    arg: &ShortCStr,
-    mask: &[MaskBit],
-    spans: &[usize],
-    cache: &mut HashMap<ShortCStr, ExportedFd>,
-    cell: &ForkCell<ShellState>,
-) -> Result<Vec<ShortCStr>, Report<ResolveError>> {
-    let (text, text_mask, origin) = super::arg::substitute_arg_marked(
-        arg,
-        mask,
-        spans,
-        super::Join::Text,
-        PercentArm::Fires,
-        TildeArm::Fires,
-        EscapeArm::Folds,
-        cache,
-        cell,
-    )?;
-    let mut pieces: Vec<ShortCStr> =
-        super::split::split_word(&text, &text_mask, &ShortCStr::new(), &origin)?
-            .into_iter()
-            .map(|(piece, _)| piece)
-            .collect();
-    if pieces.is_empty() {
-        pieces.push(text);
-    }
-    Ok(pieces)
 }

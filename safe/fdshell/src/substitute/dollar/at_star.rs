@@ -33,8 +33,9 @@
 //! The **non-splitting text surfaces** (`Join::Text`, task #288) are a third
 //! matrix: the stored text keeps bash's join — `$@` space-joins whatever the
 //! `IFS` is and however the trigger byte is quoted, `$*` joins with the first
-//! `IFS` byte and concatenates on an empty one — with a boundary after each
-//! join space for `let`'s word-list cut (`substitute/words.rs`).
+//! `IFS` byte and concatenates on an empty one. No boundary is recorded: no
+//! splitter consumes the text (task #744 — `let` runs the splitting pipeline,
+//! whose `Join::Args` boundaries are its word list).
 //! LESSONS: "`$@` has two join rules".
 
 use error_stack::Report;

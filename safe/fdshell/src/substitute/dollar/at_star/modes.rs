@@ -40,12 +40,11 @@ pub(super) fn args_arm(
 /// (`IFS=; v="$*"` → `[ab]`). The braced `${@}`/`${*}` spellings reach this arm
 /// too (`at_star::braced_arm`, task #743): bash's braced spelling equals the
 /// unbraced one here, so one arm serves both and they cannot drift. Each
-/// positional after the first gets its join space **as text** (the stored value
-/// needs it) and a boundary **after** the space, at the positional's start: the
-/// space is what no splitter consumes, the boundary is the word list `let` cuts
-/// (`substitute/words.rs`). The after-space placement keeps an empty trailing
-/// positional (`set -- a ""` → text `a `, the boundary sits at the word's end
-/// carrying the quote bit, so the empty piece survives the cut).
+/// positional after the first gets its join space **as text** — the stored value
+/// needs it, and no splitter consumes the text, so no boundary is recorded
+/// (task #744: `let` left this surface for the splitting pipeline, whose
+/// `Join::Args` boundaries are the word list). The after-space placement keeps
+/// an empty trailing positional as the space that follows it.
 pub(super) fn text_arm(
     is_star: bool,
     state: &ShellState,
@@ -58,7 +57,6 @@ pub(super) fn text_arm(
     for (j, p) in state.positional.iter().enumerate() {
         if j > 0 {
             out.push_byte(b' ').change_context(ResolveError::NulByte)?;
-            origin.boundary(out.len(), true);
         }
         let before = out.len();
         out.push(p);

@@ -24,7 +24,6 @@ pub(crate) mod surface;
 mod tilde;
 mod words;
 
-pub(crate) use words::substitute_text_word;
 pub use words::{substitute_args, substitute_args_percent};
 
 pub(crate) use fields::word_fields;
@@ -51,7 +50,7 @@ use crate::state::ShellState;
 
 /// Substitute one word, discarding the byte provenance: the wrapper for
 /// every caller that does not split the result (assignments, heredocs,
-/// `local`/`let`, `case` — the value is stored whole, LESSONS), so the
+/// `local`, `case` — the value is stored whole, LESSONS), so the
 /// `$@`/`$*` arm runs in [`Join::Text`]: bash's space join for the stored
 /// text (task #288). `spans` is the word's zero-byte quote-span list,
 /// parallel to the mask (task #321). Every surface behind this wrapper is a

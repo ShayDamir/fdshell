@@ -7303,14 +7303,17 @@ is what makes the *splitting* path bash-accurate — re-adding a separator there
 breaks `x"$@"y` → `[xa b][cy]`. **Join only where no splitter consumes the
 text (task #288, enforced by `Join::Text`)**: the non-splitting surfaces —
 `substitute_arg`'s wrapper (assignment/`local`/`export` values, the `case`
-word, here-doc/herestring bodies, the arithmetic `${…}` splice) and `let`'s
-arguments — run the arm in `Join::Text`, which space-joins `$@` whatever the
-`IFS` is and however the trigger byte is quoted (bash's non-word join), and
-joins `$*` with the first `IFS` byte, concatenating on an empty one. The
-boundaries the Text arm records after each join space have exactly one
-consumer: `let`'s word list (`substitute/words.rs::substitute_text_word`, the
-boundary-only cut that makes `set -- 3 4; let "x = $@"` evaluate `x = 3`,
-then `4`).
+word, here-doc/herestring bodies, the arithmetic `${…}` splice) — run the arm
+in `Join::Text`, which space-joins `$@` whatever the `IFS` is and however the
+trigger byte is quoted (bash's non-word join), and joins `$*` with the first
+`IFS` byte, concatenating on an empty one. That arm records **no** boundary:
+no splitter consumes its text, so a boundary there is inert provenance (task
+#744 removed its one consumer). `let`'s arguments are **ordinary words** —
+`substitute/words.rs::substitute_args` splits and globs them like any command's
+— and a quoted `"$@"` keeps its word list through the `Join::Args` boundaries
+`substitute/split.rs::split_word` cuts (`set -- 3 4; let "x = $@"` evaluates
+`x = 3`, then `4`); the braced `${@}` on such an argument takes that surface's
+accepted D1 join instead, one word `x = a:b`.
 **A `case` pattern adds a third shape, and it is a *word* rule (task #319).**
 bash expands a pattern word and keeps only its **first expanded word**
 (`execute_case_command`, `es->word->word`), never one pattern per positional —

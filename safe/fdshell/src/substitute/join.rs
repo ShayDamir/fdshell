@@ -11,7 +11,7 @@
 //! (task #561): `Join::Assign` joins the list into the one scalar text the
 //! operator stores, `Join::Message` joins it into the one text `:?` reports.
 //! The non-splitting text surfaces add `Join::Text` (task #288): `substitute_arg`'s
-//! wrapper and its `let` word list store one text and never split it, and bash
+//! wrapper stores one text and never splits it, and bash
 //! joins `$@` into that text with a space whatever the `IFS` is.
 //! LESSONS: "`$@` has two join rules".
 
@@ -45,15 +45,14 @@ pub(crate) enum Join {
     /// is (`"${u:?$@}"` and `IFS=,; "${u:?$*}"` both report `u: a b`).
     Message,
     /// A non-splitting text surface (task #288, all rows measured in bash
-    /// 5.3.20): the assignment/`local`/`export` value, the `let` argument, the
-    /// `case` word, the here-doc/herestring body and the arithmetic `${…}`
-    /// splice store one text and never split it. `$@` **space-joins** whatever
-    /// the `IFS` is and however the trigger byte is quoted (`IFS=:; v=x$@` →
-    /// `[xa b]`, `IFS=; v="$@"` → `[a b]`), each positional after the first
-    /// keeping a boundary after its join space for `let`'s word-list cut; `$*`
-    /// joins with the first `IFS` byte and **concatenates** on an empty one
-    /// (`IFS=; v="$*"` → `[ab]`). The braced `${@}`/`${*}` spellings route to
-    /// this arm on these surfaces (task #743): bash's braced spelling equals the
-    /// unbraced one, so the two share one arm.
+    /// 5.3.20): the assignment/`local`/`export` value, the `case` word, the
+    /// here-doc/herestring body and the arithmetic `${…}` splice store one text
+    /// and never split it. `$@` **space-joins** whatever the `IFS` is and
+    /// however the trigger byte is quoted (`IFS=:; v=x$@` → `[xa b]`, `IFS=;
+    /// v="$@"` → `[a b]`), and `$*` joins with the first `IFS` byte and
+    /// **concatenates** on an empty one (`IFS=; v="$*"` → `[ab]`). The braced
+    /// `${@}`/`${*}` spellings route to this arm on these surfaces (task #743):
+    /// bash's braced spelling equals the unbraced one, so the two share one arm.
+    /// No boundary is recorded — no splitter consumes the text (task #744).
     Text,
 }

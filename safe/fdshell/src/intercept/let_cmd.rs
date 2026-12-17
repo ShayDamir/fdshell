@@ -3,22 +3,19 @@
 //! `let expr [expr …]` — evaluate each argument as an arithmetic expression
 //! and set the exit status from the last one (bash `let` semantics).
 //!
-//! Arguments are substituted without IFS splitting or globbing (like bash's
-//! `let`), which is why `substitute_text_word` is used per argument rather
-//! than `substitute_args`: the `Join::Text` text cut on the `$@` boundaries
-//! alone, so a quoted `"$@"` keeps its **word list** (`set -- 3 4; let "x =
-//! $@"` evaluates `x = 3`, then `4` — bash parity) and an ordinary argument
-//! stays one piece. A cut piece carries the join space preceding the next
-//! positional (`x = 3 ` where bash's word list has `x = 3`); arithmetic
-//! ignores whitespace, so no observable row differs.
+//! The arguments are **ordinary words** (measured bash 5.3.20, task #744): the
+//! argument pipeline substitutes, IFS-splits and pathname-expands them like any
+//! command's words, so `set -- 3 4; let $@` and `set -- "1 2"; let $@` reach
+//! bash's word list, `let *` globs, and a quoted `"$@"` keeps its **word list**
+//! through the boundaries the splitter cuts (`let "x = $@"` over `3 4`
+//! evaluates `x = 3`, then `4`). An expansion that yields no words at all — an
+//! empty `"$@"`, a `nullglob` no-match — is bash's `expression expected`.
 
 use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
-use hashbrown::HashMap;
-use sys::ExportedFd;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -31,26 +28,33 @@ pub(crate) fn run_let(
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
     super::validation::validate_intercept_no_builtin(line, "let", cmdline)?;
     // `CommandLine.args` excludes the command word, so every entry is an
-    // expression; `args` and `args_mask` are parallel at the same offset.
+    // expression; bare `let` has none and bash answers `expression expected`.
     if cmdline.args.is_empty() {
         bail!(CmdError::LetExpressionExpected);
     }
-    let mut cache: HashMap<ShortCStr, ExportedFd> = HashMap::new();
-    let mut expanded_args: Vec<ShortCStr> = Vec::new();
+    // The expansion re-borrows the `ForkCell` (IFS, `%fd`, the glob options), so
+    // it runs **before** the state borrow — never across it (LESSONS: "Never hold
+    // a ForkCell borrow across a recursive call that re-borrows").
+    let words = crate::substitute::substitute_args(
+        &cmdline.args,
+        &cmdline.args_mask,
+        &cmdline.args_span,
+        &cmdline.args_quoted,
+        cell,
+    )
+    .change_context(CmdError::Resolve)?;
+    // bash's `expression expected` (measured `set --; let "$@"`): nothing to
+    // evaluate is a usage error, not an empty expression.
+    if words.is_empty() {
+        bail!(CmdError::LetExpressionExpected);
+    }
     let mut status = 0;
-    for (i, arg) in cmdline.args.iter().enumerate() {
-        let mask = cmdline.args_mask.get(i).cloned().unwrap_or_default();
-        let spans = cmdline.args_span.get(i).cloned().unwrap_or_default();
-        let pieces = crate::substitute::substitute_text_word(arg, &mask, &spans, &mut cache, cell)
-            .change_context(CmdError::Resolve)?;
-        for piece in pieces {
-            expanded_args.push(piece.clone());
-            let bytes = piece.as_bytes().change_context(CmdError::Resolve)?;
-            let value = crate::arith::eval(bytes, cell).change_context(CmdError::Resolve)?;
-            status = i32::from(value == 0);
-        }
+    for word in &words {
+        let bytes = word.as_bytes().change_context(CmdError::Resolve)?;
+        let value = crate::arith::eval(bytes, cell).change_context(CmdError::Resolve)?;
+        status = i32::from(value == 0);
     }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_last_exit(status);
-    Ok(Some(expanded_args))
+    Ok(Some(words))
 }
