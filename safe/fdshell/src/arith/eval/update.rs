@@ -23,8 +23,15 @@ pub(super) fn update(
 ) -> E {
     let old = super::eval_ast(operand, cell, depth)?;
     let new = old.wrapping_add(delta);
+    let mut stored = true;
     if let Ast::Var(name) = operand {
-        var::set_var(name, new, cell)?;
+        stored = var::set_var(name, new, cell)?;
     }
-    Ok(if pre { new } else { old })
+    Ok(if stored && pre {
+        new
+    } else if stored {
+        old
+    } else {
+        0
+    })
 }

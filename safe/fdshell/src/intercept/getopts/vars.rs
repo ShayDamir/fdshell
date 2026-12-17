@@ -24,7 +24,7 @@ use sys::ShortCStr;
 
 use crate::error::cmd::CmdError;
 use crate::ident;
-use crate::state::ShellState;
+use crate::state::{ShellState, readonly};
 
 use super::diagnostic;
 
@@ -33,9 +33,13 @@ use super::diagnostic;
 pub(crate) const REPORT_STATUS: i32 = 0;
 
 /// The end of options, and the processing error reachable here: a name operand that is
-/// not an identifier. (bash's readonly row — `declare -r ro; getopts a ro` — needs a
-/// `readonly` builtin fdshell does not have, plan §4.3.)
+/// not an identifier.
 pub(crate) const FAILURE_STATUS: i32 = 1;
+
+/// The status of a name operand that carries the readonly attribute (task #732):
+/// bash measures 2 for `declare -r ro=1; set -- -a; getopts a ro`, which prints
+/// the bare violation line and writes nothing.
+pub(crate) const READONLY_STATUS: i32 = 2;
 
 /// The usage line's status: POSIX says "> 1", bash 5.3.9 measures 2.
 pub(crate) const USAGE_STATUS: i32 = 2;
@@ -73,6 +77,11 @@ pub(crate) fn report_name(
         state.set_last_exit(FAILURE_STATUS);
         return Ok(());
     }
+    if state.is_readonly(name) {
+        readonly::report(state, name);
+        state.set_last_exit(READONLY_STATUS);
+        return Ok(());
+    }
     write_name(state, name, ch)?;
     state.set_last_exit(status);
     Ok(())
@@ -103,9 +112,10 @@ impl ShellState {
     /// bash's unbound, not empty (plan §2).
     pub(crate) fn write_optarg(&mut self, value: Option<ShortCStr>) {
         let name: ShortCStr = c"OPTARG".into();
-        match value {
-            Some(value) => self.set_var(name.clone(), ImportedStr::shell(value)),
-            None => self.unset_var(&name),
+        if let Some(value) = value {
+            self.set_var(name.clone(), ImportedStr::shell(value));
+        } else {
+            self.unset_var(&name);
         }
     }
 

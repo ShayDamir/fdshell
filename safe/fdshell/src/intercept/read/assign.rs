@@ -3,7 +3,7 @@
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
-use crate::state::ShellState;
+use crate::state::{ShellState, readonly};
 use sys::fork_cell::ForkCell;
 use sys::{ImportedStr, Origin, ScriptText, ShortCStr, Trace};
 
@@ -27,12 +27,15 @@ pub(crate) fn assign_line(
     origin: &Origin,
     cell: &ForkCell<ShellState>,
     assignable: usize,
-) -> Result<(), Report<CmdError>> {
+) -> Result<bool, Report<CmdError>> {
     let mut state = cell.borrow_mut().change_context(CmdError::Read)?;
+    let mut refused = false;
     if targets.is_empty() {
         let value = ShortCStr::from_vec(data.to_vec()).change_context(CmdError::Read)?;
-        state.set_var(
-            c"REPLY".into(),
+        let reply: ShortCStr = c"REPLY".into();
+        refused |= store(
+            &mut state,
+            reply,
             ImportedStr::new(value, Trace::at(text.start, origin.clone())),
         );
     } else {
@@ -42,12 +45,24 @@ pub(crate) fn assign_line(
             let field = fields.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
             let var_name = name.strip_prefix(b"$").unwrap_or_else(|| name.clone());
             let s = ShortCStr::from_vec(field.to_vec()).change_context(CmdError::Read)?;
-            state.set_var(
+            refused |= store(
+                &mut state,
                 var_name,
                 ImportedStr::new(s, Trace::at(text.start, origin.clone())),
             );
         }
     }
 
-    Ok(())
+    Ok(refused)
+}
+
+/// One target's write, and bash's bare violation line when a readonly name
+/// refuses it (task #732) — the answer is whether it was refused, and `read`
+/// answers 1 for the call (measured).
+fn store(state: &mut ShellState, name: ShortCStr, value: ImportedStr) -> bool {
+    if state.set_var(name.clone(), value) {
+        return false;
+    }
+    readonly::report(state, &name);
+    true
 }

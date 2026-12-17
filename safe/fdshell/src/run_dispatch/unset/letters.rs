@@ -40,4 +40,3 @@ pub(super) fn apply(options: &Outcome, targets: &[UnsetTarget], state: &mut Shel
         }
     }
 }
-

@@ -50,18 +50,20 @@ pub(crate) fn run_simple(
             };
         }
         crate::parse::ParsedLine::AssignStr(assign) => {
-            let Some(()) = failing::pass(assign_str::set(assign, text, cell), cell)? else {
+            let Some(refused) = failing::pass(assign_str::set(assign, text, cell), cell)? else {
                 return Ok(None);
             };
-            state::finish_assignment(cell)?;
+            state::finish_assignment(cell, refused)?;
         }
         crate::parse::ParsedLine::AssignStrs(assigns) => {
+            let mut refused = false;
             for assign in assigns {
-                let Some(()) = failing::pass(assign_str::set(assign, text, cell), cell)? else {
+                let Some(no) = failing::pass(assign_str::set(assign, text, cell), cell)? else {
                     return Ok(None);
                 };
+                refused |= no;
             }
-            state::finish_assignment(cell)?;
+            state::finish_assignment(cell, refused)?;
         }
         crate::parse::ParsedLine::AssignArray { assigns, redirects } => {
             let Some(()) = failing::pass(assign_array::run(assigns, redirects, text, cell), cell)?

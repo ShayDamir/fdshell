@@ -13,12 +13,13 @@
 //! whole footprint is one [`ShellState::unset_in`] call, because the state owns
 //! the stores the name can reach.
 
+mod letters;
+
 use crate::error::cmd::CmdError;
-use crate::optparse::{self, Outcome};
+use crate::optparse::Outcome;
 use crate::parse::UnsetTarget;
-use crate::parse::detect_keyword::unset::SPEC;
-use crate::state::ShellState;
 use crate::state::functions::UnsetNamespace;
+use crate::state::{ShellState, readonly};
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
@@ -37,53 +38,11 @@ pub(super) fn run(
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let status = apply(options, targets, &mut state);
+    let status = letters::apply(options, targets, &mut state);
     let last = crate::last_arg::last_word_by(targets, &stored_name, &ShortCStr::from(c"unset"));
     state.set_last_arg(last);
     state.set_last_exit(status);
     Ok(())
-}
-
-/// The letters' meaning, and the status the statement leaves: a rejected letter
-/// and the `-f`+`-v` conflict each report and remove nothing, and an accepted
-/// scan reaches the namespace its letters select.
-fn apply(options: &Outcome, targets: &[UnsetTarget], state: &mut ShellState) -> i32 {
-    match options {
-        Outcome::Rejected { letter } => {
-            sys::ERR
-                .write_all(&optparse::rejected_message(&SPEC, *letter))
-                .ok();
-            2
-        }
-        Outcome::Accepted { letters, .. } => {
-            if letters.contains(&b'f') && letters.contains(&b'v') {
-                sys::ERR.write_all(CONFLICT).ok();
-                return 1;
-            }
-            let namespace = namespace(letters);
-            for target in targets {
-                unset_one(state, target, namespace);
-            }
-            0
-        }
-    }
-}
-
-/// bash's measured precedence `-f` > `-n` > `-v`: `-f` names the function store,
-/// `-n` a nameref store fdshell does not have — so it removes nothing, `None`
-/// here — `-v` the variable stores, and no letter at all is #386's
-/// variable-first-then-function rule.
-fn namespace(letters: &[u8]) -> Option<UnsetNamespace> {
-    if letters.contains(&b'f') {
-        return Some(UnsetNamespace::Function);
-    }
-    if letters.contains(&b'n') {
-        return None;
-    }
-    if letters.contains(&b'v') {
-        return Some(UnsetNamespace::Variable);
-    }
-    Some(UnsetNamespace::Auto)
 }
 
 /// One operand, inside the namespace the letters select. `%name` closes the
@@ -91,14 +50,22 @@ fn namespace(letters: &[u8]) -> Option<UnsetNamespace> {
 /// a plain-`&` job is unnamed and stays `wait`'s to reap (task #326). Those `%`
 /// arms are unchanged by tasks #386 and #510: the letters never reach them. A
 /// plain name is never an fd — the `%` = fd namespace rule (STYLE §5).
-fn unset_one(state: &mut ShellState, target: &UnsetTarget, namespace: Option<UnsetNamespace>) {
+fn unset_one(
+    state: &mut ShellState,
+    target: &UnsetTarget,
+    namespace: Option<UnsetNamespace>,
+) -> bool {
     match target {
         UnsetTarget::Fd(name) => {
             state.fds.remove(name);
             state.arrays.remove(name);
             state.jobs.remove_named(name);
+            false
         }
-        UnsetTarget::FdArrayEntry { var, source } => state.remove_array_entry(var, source),
+        UnsetTarget::FdArrayEntry { var, source } => {
+            state.remove_array_entry(var, source);
+            false
+        }
         // An array entry is a **variable** (task #532): `-v` and no letter reach
         // it, `-f` (the function store) and `-n` (a nameref store fdshell does not
         // have) do not — bash measures `[1 2]` left alone under both.
@@ -107,15 +74,29 @@ fn unset_one(state: &mut ShellState, target: &UnsetTarget, namespace: Option<Uns
                 namespace,
                 Some(UnsetNamespace::Variable) | Some(UnsetNamespace::Auto)
             ) {
+                if refuse(state, name) {
+                    return true;
+                }
                 state.remove_str_element(name, *subscript);
             }
+            false
         }
         UnsetTarget::Var(name) => {
             if let Some(namespace) = namespace {
+                if refuse(state, name) {
+                    return true;
+                }
                 state.unset_in(name, namespace);
             }
+            false
         }
     }
+}
+
+/// A readonly name is refused with `unset`'s own line and **kept** (task #732);
+/// the answer is whether it was refused, which is the statement's status.
+fn refuse(state: &mut ShellState, name: &ShortCStr) -> bool {
+    readonly::refuses(state, name)
 }
 
 /// The name `unset` leaves in `$_` for one operand: an array entry reports the

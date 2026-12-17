@@ -34,7 +34,9 @@ pub fn restore(save: Option<EnvSave>, cell: &ForkCell<ShellState>) -> Result<(),
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     for (name, old_strings, old_exports) in save.entries {
         match old_strings {
-            Some(value) => state.set_var(name.clone(), value),
+            Some(value) => {
+                state.set_var(name.clone(), value);
+            }
             None => {
                 let _ = state.strings.remove(&name);
             }

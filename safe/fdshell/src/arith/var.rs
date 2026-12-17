@@ -8,7 +8,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use crate::error::resolve::ResolveError;
-use crate::state::ShellState;
+use crate::state::{ShellState, readonly};
 
 /// A variable-reference chain longer than this is treated as circular.
 const MAX_DEPTH: u32 = 100;
@@ -56,16 +56,22 @@ pub(super) fn eval_var(
     }
 }
 
+/// One arithmetic write-back, and whether it landed: a readonly name is refused
+/// with bash's bare violation line (task #732), and the caller answers the
+/// expression **0** so `let x=0` and `((x=0))` report rc 1 like bash measures.
 pub(super) fn set_var(
     name: &ShortCStr,
     value: i64,
     cell: &ForkCell<ShellState>,
-) -> Result<(), Report<ResolveError>> {
+) -> Result<bool, Report<ResolveError>> {
     let mut state = cell
         .borrow_mut()
         .change_context(ResolveError::RefNotFound)?;
     let text = super::render(value)?;
     let imported = sys::ImportedStr::new(text, sys::Trace::boundary(sys::Origin::Shell));
-    state.set_var(name.clone(), imported);
-    Ok(())
+    let stored = state.set_var(name.clone(), imported);
+    if !stored {
+        readonly::report(&state, name);
+    }
+    Ok(stored)
 }

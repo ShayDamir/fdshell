@@ -51,7 +51,9 @@ pub(super) fn arm(
         .borrow_mut()
         .change_context(ResolveError::RefNotFound)?;
     match shaped {
-        Shape::All { name, .. } => state.set_str_array(name, vec![stored(text)]),
+        Shape::All { name, .. } => {
+            state.set_str_array(name, vec![stored(text)]);
+        }
         Shape::Element { name, subscript } => {
             let Some(index) = subscript.resolve(list(name, &state).len()) else {
                 return Ok(());

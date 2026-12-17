@@ -82,8 +82,8 @@ fn eval_node(node: &Ast, cell: &ForkCell<ShellState>, depth: u32) -> E {
             };
             let rhs_v = eval_ast(rhs, cell, depth + 1)?;
             let value = binop::apply(*ass, cur, rhs_v)?;
-            var::set_var(name, value, cell)?;
-            Ok(value)
+            let stored = var::set_var(name, value, cell)?;
+            Ok(if stored { value } else { 0 })
         }
     }
 }

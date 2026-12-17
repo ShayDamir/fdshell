@@ -31,6 +31,25 @@ pub(crate) enum UnsetNamespace {
     Variable,
 }
 
+impl UnsetNamespace {
+    /// bash's measured precedence `-f` > `-n` > `-v`: `-f` names the function
+    /// store, `-n` a nameref store fdshell does not have — so it removes nothing,
+    /// `None` here — `-v` the variable stores, and no letter at all is #386's
+    /// variable-first-then-function rule.
+    pub(crate) fn of(letters: &[u8]) -> Option<UnsetNamespace> {
+        if letters.contains(&b'f') {
+            return Some(UnsetNamespace::Function);
+        }
+        if letters.contains(&b'n') {
+            return None;
+        }
+        if letters.contains(&b'v') {
+            return Some(UnsetNamespace::Variable);
+        }
+        Some(UnsetNamespace::Auto)
+    }
+}
+
 impl ShellState {
     /// The option-letter door onto the same stores [`ShellState::unset_name`]
     /// owns: `Auto` **is** that rule, and each named namespace reaches its own

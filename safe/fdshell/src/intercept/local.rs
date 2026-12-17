@@ -27,7 +27,7 @@ use sys::{ImportedStr, ScriptText, ShortCStr};
 use crate::error::cmd::CmdError;
 use crate::ident;
 use crate::parse::CommandLine;
-use crate::state::ShellState;
+use crate::state::{ShellState, readonly};
 
 pub(crate) fn run_local(
     line: &[u8],
@@ -50,6 +50,14 @@ pub(crate) fn run_local(
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let mut rejected = false;
     for (name, value) in &words {
+        // The readonly check runs **before** `shadow` and before the name rule:
+        // a refused `local` takes no shadow, so the outer value stays visible
+        // inside the call (measured `local: x: readonly variable`, `[1]`).
+        if state.is_readonly(name) {
+            readonly::report_labelled(&state, c"local", name);
+            rejected = true;
+            continue;
+        }
         let bytes = name.as_bytes().unwrap_or(&[]);
         if !ident::is_valid_identifier(bytes) {
             // bash prints one line per rejected operand, skips its store and

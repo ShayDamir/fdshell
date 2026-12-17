@@ -21,7 +21,7 @@ use sys::{ImportedStr, ScriptText, Trace};
 use crate::error::cmd::CmdError;
 use crate::parse::{ArrayAssign, ArrayWord};
 use crate::redirect::RedirectDef;
-use crate::state::ShellState;
+use crate::state::{ShellState, readonly};
 
 /// Run the whole statement, then leave the state a bare assignment leaves it
 /// (`$_` cleared, exit status zeroed — [`super::state::finish_assignment`]), then
@@ -33,16 +33,21 @@ pub(crate) fn run(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
+    let mut refused = false;
     for assign in assigns {
         let elements = expand(assign, text, cell)?;
         let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-        if assign.append {
-            state.append_str_array(&assign.name, elements);
+        let stored = if assign.append {
+            state.append_str_array(&assign.name, elements)
         } else {
-            state.set_str_array(&assign.name, elements);
+            state.set_str_array(&assign.name, elements)
+        };
+        if !stored {
+            readonly::report(&state, &assign.name);
+            refused = true;
         }
     }
-    super::state::finish_assignment(cell)?;
+    super::state::finish_assignment(cell, refused)?;
     super::scoped::run(redirects, cell, || Ok(()))
 }
 

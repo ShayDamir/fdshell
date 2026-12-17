@@ -104,9 +104,9 @@ pub(crate) fn run_read(
         1
     } else {
         let origin = flags.source.origin();
-        assign_line(&targets, &data, text, &origin, cell, assignable)?;
+        let refused = assign_line(&targets, &data, text, &origin, cell, assignable)?;
         report_rejected(&targets, cell)?;
-        i32::from(failed || rejected_at.is_some())
+        i32::from(failed || rejected_at.is_some() || refused)
     };
 
     let mut state = cell.borrow_mut().change_context(CmdError::Read)?;

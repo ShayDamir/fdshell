@@ -18,16 +18,26 @@ use crate::parse::array_ref::Subscript;
 impl ShellState {
     /// `name[idx]=value`: one element write; `parse/array_ref.rs::split_index_ref`
     /// owns the index syntax. The first write to a scalar-named name materializes
-    /// it first.
-    pub(crate) fn set_str_element(&mut self, name: &ShortCStr, index: usize, value: ImportedStr) {
+    /// it first. The return is whether the write landed — a readonly name is
+    /// refused on every spelling (task #732), and the caller reports.
+    pub(crate) fn set_str_element(
+        &mut self,
+        name: &ShortCStr,
+        index: usize,
+        value: ImportedStr,
+    ) -> bool {
+        if self.readonly.contains_key(name) {
+            return false;
+        }
         if pipestatus::claims(name) {
-            return;
+            return true;
         }
         self.materialize_scalar(name);
         self.str_arrays
             .entry(name.clone())
             .or_default()
             .insert(index, value);
+        true
     }
 
     /// Rule 1 (task #532): a scalar **is** index 0 of the name, so an element

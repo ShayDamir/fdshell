@@ -7,17 +7,20 @@
 use crate::error::cmd::CmdError;
 use crate::loop_control::LoopControl;
 use crate::parse::for_block::ForBlock;
-use crate::state::ShellState;
+use crate::state::{ShellState, readonly};
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 
 /// One word of the for list: for an fd for-var, an array reference in the
 /// word list expands each entry as a dup; any other word binds as a string.
+/// One word of the list, and the body under it. The answer is whether the loop's
+/// binding of this word was refused by a readonly name (task #732), which is the
+/// loop's own status.
 pub(super) fn run_for_word(
     forblock: &ForBlock,
     word: &sys::ImportedStr,
     cell: &ForkCell<ShellState>,
-) -> Result<Option<LoopControl>, Report<CmdError>> {
+) -> Result<(Option<LoopControl>, bool), Report<CmdError>> {
     let dups = if forblock.var.starts_with(b"%") {
         super::array_word::dup_array_word(word, cell)?
     } else {
@@ -34,16 +37,23 @@ pub(super) fn run_for_word(
                     .change_context(CmdError::Never)?
                     .set_fd_var(name.clone(), fdvar);
                 if let Some(control) = run_body(forblock, cell)? {
-                    return Ok(Some(control));
+                    return Ok((Some(control), false));
                 }
             }
-            Ok(None)
+            Ok((None, false))
         }
         None => {
-            cell.borrow_mut()
-                .change_context(CmdError::Never)?
-                .set_var(forblock.var.clone(), word.clone());
-            run_body(forblock, cell)
+            // The borrow ends here: the body re-borrows the cell.
+            let stored = {
+                let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+                let stored = state.set_var(forblock.var.clone(), word.clone());
+                if !stored {
+                    readonly::report(&state, &forblock.var);
+                }
+                stored
+            };
+            let control = run_body(forblock, cell)?;
+            Ok((control, !stored))
         }
     }
 }

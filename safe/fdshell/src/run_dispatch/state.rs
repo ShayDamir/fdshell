@@ -53,14 +53,22 @@ pub(super) fn function_def(
 
 /// The state a bare assignment statement leaves behind: `$_` cleared (as
 /// bash does) and the exit status set to the last substitution the statement
-/// performed — 0 when it performed none (POSIX #2.9.1, task #533). The `$_`
-/// half is unchanged.
-pub(super) fn finish_assignment(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
+/// performed — 0 when it performed none (POSIX #2.9.1, task #533) — or to 1 when
+/// one of its writes was refused by a readonly name (task #732), which is the
+/// status bash answers. The `$_` half is unchanged.
+pub(super) fn finish_assignment(
+    cell: &ForkCell<ShellState>,
+    refused: bool,
+) -> Result<(), Report<CmdError>> {
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let code = state
-        .last_substitution
-        .as_ref()
-        .map_or(0, |s| s.exit_code());
+    let code = if refused {
+        1
+    } else {
+        state
+            .last_substitution
+            .as_ref()
+            .map_or(0, |s| s.exit_code())
+    };
     state.clear_last_arg();
     state.set_last_exit(code);
     Ok(())

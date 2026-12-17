@@ -8,8 +8,8 @@ mod store;
 
 use crate::error::exports::ExportError;
 use crate::ident;
-use crate::state::ShellState;
 use crate::state::shell_arrays::pipestatus;
+use crate::state::{ShellState, readonly};
 use error_stack::Report;
 
 use sys::{ImportedStr, ShortCStr};
@@ -57,7 +57,16 @@ fn apply_operand(name: &ShortCStr, value: Option<&ImportedStr>, state: &mut Shel
         return true;
     }
     match value {
-        Some(v) => state.set_export(name.clone(), v.clone()),
+        Some(v) => {
+            if !state.set_export(name.clone(), v.clone()) {
+                // The attribute still lands, with the value the name already
+                // carries: bash measures `readonly x=1; export x=2` handing the
+                // child `1` (task #732), which is exactly [`mark_exported`].
+                state.mark_exported(name);
+                readonly::report(state, name);
+                return true;
+            }
+        }
         None => state.mark_exported(name),
     }
     false

@@ -30,12 +30,24 @@ impl ShellState {
     ///
     /// A name that **carries** the export attribute also has its carried row synced
     /// ([`ShellState::sync_exported_row`], task #594).
-    pub fn set_var(&mut self, name: ShortCStr, value: ImportedStr) {
+    ///
+    /// The return is whether the write landed. A name carrying the **readonly**
+    /// attribute is refused **first** — before the `PIPESTATUS` anti-sync, so
+    /// `readonly PIPESTATUS` makes a write report (the promise
+    /// [`pipestatus`] already makes) — and before every sync, so a refused write
+    /// syncs nothing. The reporting surfaces print their own line and keep bash's
+    /// status; the internal writers (cmd_duration, winsize, the envvars seed, `_`,
+    /// the report channel) ignore it, because bash's own internal writes are
+    /// silent (measured `readonly CMD_DURATION=1`, task #732).
+    pub fn set_var(&mut self, name: ShortCStr, value: ImportedStr) -> bool {
+        if self.readonly.contains_key(&name) {
+            return false;
+        }
         // A write to `PIPESTATUS` lands nowhere, silently, at rc 0 (measured, task
         // #652) — including `local`, which bash lets shadow the name (a pinned
         // divergence). The array is rebuilt after every command anyway.
         if pipestatus::claims(&name) {
-            return;
+            return true;
         }
         if name.eq_bytes(b"IFS") {
             self.ifs = value.value.clone();
@@ -53,6 +65,7 @@ impl ShellState {
         if history {
             crate::history::sync_bound(self);
         }
+        true
     }
 
     /// Sync the **carried** row of an assignment: a name that already carries the

@@ -54,29 +54,41 @@ impl ShellState {
 
     /// `name=(w1 w2 …)`: the store takes the name, one element per expanded
     /// word, indices sequential from 0 (bash measures them in that order).
-    pub(crate) fn set_str_array(&mut self, name: &ShortCStr, elements: Vec<ImportedStr>) {
+    pub(crate) fn set_str_array(&mut self, name: &ShortCStr, elements: Vec<ImportedStr>) -> bool {
+        if self.readonly.contains_key(name) {
+            return false;
+        }
         if pipestatus::claims(name) {
-            return;
+            return true;
         }
         let store = self.str_arrays.entry(name.clone()).or_default();
         store.clear();
         for (index, element) in elements.into_iter().enumerate() {
             store.insert(index, element);
         }
+        true
     }
 
     /// `name+=(…)`: the append starts at the next free index, so an append to a
     /// scalar-named variable lands at 1 and leaves the bridge's index 0 to the
     /// scalar (bash's `a=hello; a+=(x)` → `hello x`).
-    pub(crate) fn append_str_array(&mut self, name: &ShortCStr, elements: Vec<ImportedStr>) {
+    pub(crate) fn append_str_array(
+        &mut self,
+        name: &ShortCStr,
+        elements: Vec<ImportedStr>,
+    ) -> bool {
+        if self.readonly.contains_key(name) {
+            return false;
+        }
         if pipestatus::claims(name) {
-            return;
+            return true;
         }
         let next = self.next_str_index(name);
         let store = self.str_arrays.entry(name.clone()).or_default();
         for (offset, element) in elements.into_iter().enumerate() {
             store.insert(next.saturating_add(offset), element);
         }
+        true
     }
 
     /// The index an append starts at: one past the store's highest element,

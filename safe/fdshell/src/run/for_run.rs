@@ -35,6 +35,9 @@ pub(crate) fn run_for(
     scope.run(|| in_loop(cell, || run_for_body(forblock, text, cell)))
 }
 
+/// The loop's own status: 0 at its start, each iteration's body status while it
+/// runs, and 1 at its end when a word the loop tried to bind was refused by a
+/// readonly name (task #732 — bash measures rc 1 for `readonly x=1; for x in a`).
 fn run_for_body(
     forblock: &ForBlock,
     text: &ScriptText,
@@ -60,8 +63,10 @@ fn run_for_body(
         )
         .change_context(CmdError::Resolve)?
     };
+    let mut refused = false;
     for word in &words {
-        let control = word::run_for_word(forblock, word, cell)?;
+        let (control, refused_word) = word::run_for_word(forblock, word, cell)?;
+        refused |= refused_word;
         // End-of-iteration boundary: pending traps run here, and one raised
         // inside an action wins over the body's own (the plan's merge rule).
         let control = crate::trap_exec::run_pending(cell)?.or(control);
@@ -73,6 +78,11 @@ fn run_for_body(
                 AtLevel::Outer(rest) => return Ok(Some(rest)),
             }
         }
+    }
+    if refused {
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(1);
     }
     Ok(None)
 }

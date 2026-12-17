@@ -23,9 +23,12 @@ impl ShellState {
     /// Store one accepted `NAME=value` operand: the traced value the intercept's
     /// substitution pass built (task #667), written whole to the export table and
     /// to the shell's strings. Infallible — both writes are table inserts.
-    pub(super) fn set_export(&mut self, name: ShortCStr, value: ImportedStr) {
-        self.exports.insert(name.clone(), value.clone());
-        self.set_var(name, value);
+    pub(crate) fn set_export(&mut self, name: ShortCStr, value: ImportedStr) -> bool {
+        if !self.set_var(name.clone(), value.clone()) {
+            return false;
+        }
+        self.exports.insert(name, value);
+        true
     }
 
     /// Mark a bare `export NAME`: a name the gate claims is a **reference**, so it
@@ -33,7 +36,7 @@ impl ShellState {
     /// measured, task #659). Every other name keeps its existing traced value if
     /// it is already set (shell string first, then inherited environment);
     /// otherwise it exports an empty shell value.
-    pub(super) fn mark_exported(&mut self, arg: &ShortCStr) {
+    pub(crate) fn mark_exported(&mut self, arg: &ShortCStr) {
         if self.is_param_name(arg) {
             // The render is a number, so `Never` is the only failure it can carry.
             let drawn = crate::random::reference(self).unwrap_or_default();
