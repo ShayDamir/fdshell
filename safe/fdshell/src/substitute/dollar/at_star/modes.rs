@@ -1,7 +1,8 @@
 //! The argument/word surface's arm of `at_star.rs` (task #222), split out for
 //! the line budget; the pattern matrix stays with the arm that answers it.
 //! The two must keep agreeing on the join rules (LESSONS: "`$@` has two join
-//! rules"), so the shared helpers (`adjacent`, `joined`) stay in `at_star.rs`.
+//! rules"), so the shared helpers (`emit::adjacent`, `emit::joined`) stay shared
+//! with the arms that answer the other surfaces.
 
 // mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
 
