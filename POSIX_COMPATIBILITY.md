@@ -1294,8 +1294,9 @@ Retained divergences, each with its own owner:
   operand, every valid operand applied in order, status 1, the script continues, and the
   assignment form is named whole with its expanded value. Its empty / `%` / leading-`-` names
   keep the house report (`LocalBadName`, rc 1, the run aborts), and the `+=` append form is an
-  open gap (task #776). `declare`/`typeset`/`readonly`/`printf -v`/`select` have no fdshell
-  builtin to fix.
+  open gap (task #776). `declare`/`typeset`/`readonly` land as intercepts on task #732 (one
+  handler, three surfaces, this rule's operand shape); `printf -v` and `select` still have no
+  fdshell builtin to fix.
 - `read $name` keeps fdshell's acceptance — bash rejects `read '$MYVAR'` (measured), pinned in
   `intercept/read/tests.rs` — and `read %x`, `export %x` and the `for %x` fd-array spelling keep
   the `%` namespace's rules ("`%` is a file descriptor namespace" above). `export`'s option words

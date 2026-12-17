@@ -13849,8 +13849,8 @@ not. The call's status is the builtin's, never the substitution's: the
 substitution runs and records its status, then `run_export` overwrites it, so
 `export x=$(false); echo rc=$?` is `rc=0` in both shells — which is also why
 the old rc pin could not see the bug, since an unexecuted substitution leaves
-`rc 0` too. `declare`/`readonly` are still not intercepts at all and fall
-through to `$PATH`.
+`rc 0` too. `declare`, `readonly` and `typeset` land as intercepts on this same
+pass (task #732), so the three names no longer fall through to `$PATH`.
 
 Pins:
 `safe/fdshell/tests/envvars.rs::an_export_declaration_expands_its_value_like_an_assignment`
@@ -15839,3 +15839,40 @@ reading is recorded in POSIX_COMPATIBILITY.md "Operators are recognized at
 word starts"; the argument-position half belongs to #750, and the fold stays
 as it is. Pin:
 `tests/backslash.rs::the_escaped_dollar_before_a_double_paren_stays_word_data`.
+
+## An attribute is a store and the write doors are the gate; each reporting surface keeps its own wording and status (task #732)
+
+`declare`/`readonly`/`typeset` land as intercepts on the `export` surface's
+word pass, and the `-r` attribute is **one store** (`ShellState.readonly`,
+`state/readonly.rs`) consulted by **every write door**: `set_var`, the three
+array writers (`set_str_array`, `append_str_array`, `set_str_element`) and
+`unset`'s operand path. Each door answers `false` and the surface that owns the
+call prints bash's line and keeps bash's status. That split is the reusable
+half — an attribute is not a rule inside one builtin, and a door that reports
+nothing silently swallows the violation.
+
+Two orderings are load-bearing. The gate runs **first**, before the
+`PIPESTATUS` anti-sync, because `state/shell_arrays/pipestatus.rs` promises that
+a marked `PIPESTATUS` makes a write report; a gate placed after that arm drops
+it. And inside a declaration the **value write precedes the mark**, or
+`declare -r x=1` refuses its own mark.
+
+The wording is per surface, measured and **not normalised**: a plain assignment,
+`export`, `let`, `(( … ))`, `for`, `read`, a prefix assignment and `getopts`'
+name write answer the bare `<prog>: <name>: readonly variable`, `local`,
+`declare` and `typeset` carry their own label, `unset` carries a different tail
+(`cannot unset: readonly variable`), `getopts` answers status **2**, and
+`${x:=z}` is silent. The internal writers (`CMD_DURATION`, `winsize`, the
+envvars seed, `_`, the report channel) ignore the bool, because bash's own
+internal writes are silent.
+
+The attribute is **global, never frame-scoped**: `readonly` inside a function
+outlives the call and `local x=2` over a readonly name fails leaving the outer
+value visible, so `state/frames.rs` carries no readonly entry.
+
+Pins: `safe/fdshell/tests/declare.rs` (the enforcement battery, the wording
+matrix, the `PIPESTATUS` ordering, the array writers and the `set`-listing
+rows), the two flipped pins in
+`safe/fdshell/tests/arrays.rs::pinned_as_measured` (`declare -a a` → `2`,
+`declare -p a` → the array line) and `safe/fdshell/tests/help.rs` for the three
+names in the shell-command list.

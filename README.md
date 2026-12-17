@@ -1570,10 +1570,45 @@ it. Pinned in `tests/envvars.rs`
 "`export` expands the declaration's value through the assignment substitution
 pass".
 
+`declare`, `readonly` and `typeset` are three names for one builtin (task
+#732): they declare variables and give them attributes, and each operand's
+**value** expands exactly like an `export` operand above. `-r` marks a name
+readonly, `-x` exports it, `-a` marks the name an array (the store keeps its
+elements), `-p` displays; the other letters of bash's optstring are recognized
+and carry **no** semantics (no integer, associative or nameref store). The
+readonly attribute is the
+semantic core: a later write and `unset` fail with bash's line and the name
+keeps its value —
+
+```shell
+readonly x=1        # declares x, read-only
+x=2                 # sh: x: readonly variable   (rc 1, x keeps 1)
+unset x             # sh: unset: x: cannot unset: readonly variable
+declare -r ro=1     # the same mark under `declare`
+declare -x y=1      # exported to the child environment
+declare -a a; a=(1 2); declare -p a    # declare -a a=([0]="1" [1]="2")
+```
+
+With no operands the call lists: `declare` prints `NAME=value` for every
+variable, `declare -p` (and `readonly`, which is prefixed whatever it is given)
+prints `declare <attrs> NAME="value"`, and the option letters filter the list
+(`-a` the arrays, `-x` the exports, `-r` the readonly names). `set`'s listing
+prints the array shape **without** the prefix — bash's two surfaces differ and
+both are mirrored. A call with a rejected operand answers 1, an invalid option
+answers 2 with bash's usage pair, and the script keeps running. Pinned in
+`tests/declare.rs`.
+
+Divergences, each measured and pinned: the letters `-i`, `-l`, `-u`, `-A`, `-n`,
+`-g`, `-t` and `-F` carry no semantics (`declare -i xi=abc` stores `abc` where
+bash answers `0`); `declare +r x=2` is a rejected name where bash answers the
+readonly line; `declare -a a=(1 2)` is the glued array region behind the builtin
+word (the tokenizer's fix is #750); `local -a` keeps `local`'s own rejection;
+and a value's `$'…'` rendering is fdshell's verbatim `"` form.
+
 The **name** a variable write takes is `[A-Za-z_][A-Za-z0-9_]*` — ASCII letters, digits
 and underscore, never a leading digit, never empty — the set bash measures, and one rule in
-`src/ident.rs` states it for `export`, `read`, `local`, the `for` variable and the `getopts`
-variable names. A rejected name prints bash's line (sh: export: `'x-y'`: not a valid identifier,
+`src/ident.rs` states it for `export`, `read`, `local`, `declare`, `readonly`,
+`typeset`, the `for` variable and the `getopts` variable names. A rejected name prints bash's line (sh: export: `'x-y'`: not a valid identifier,
 `$0` as given, no `line N:` field) and moves the status to 1, and every valid operand of the same
 call is still written: `export` and `local` print one line per rejected operand and apply every
 valid one — `local` names the assignment form whole, with its expanded value (task #699) — while
@@ -1707,8 +1742,7 @@ name is one namespace: a plain write to a name the store holds replaces element
 0, a scalar answers index 0 (`a=hello; echo "${a[0]}"` is `hello`) and the
 **first element write materializes it** there (`a=hello; a[1]=x` is `hello x`), so
 the two writers cannot drift. `local name` scopes the store with the string and
-the call's return puts the caller's array back; **`declare` is no builtin here**
-(#732), so `declare -a` / `declare -p` stay unreachable. A scalar's
+the call's return puts the caller's array back. A scalar's
 `name+=value` appends (`a=hello; a+=x` is `hellox`) while `a+=(words)` appends
 elements. The `%` namespace stays fdshell's fd form (`echo "[%a]"` prints `%a`,
 never the array). Pinned in `tests/arrays.rs`.
@@ -2090,8 +2124,9 @@ answers `'abc'`) where bash rejects the spelling; the array subscript shapes
 (`${a[idx]@T}`, `${a[@]@T}`, `${a[*]@T}`) answer empty where bash transforms
 element 0, the joined list (`AB CD`) and enumerates (`0 "ab" 1 "cd"`, `a a`) —
 the pattern and case family's residual; `SECONDS` is an integer variable in bash
-(`i` / `declare -i SECONDS='0'`) where fdshell has no `SECONDS`, and `readonly`/
-`declare -i` for plain names is #732's seam, which reopens the `r` and `i` flags.
+(`i` / `declare -i SECONDS='0'`) where fdshell has no `SECONDS`; `declare -i`
+for plain names is #732's documented seam — the letter is recognized and carries
+no semantics.
 
 The two **substitution forms** `${name/pat/rep}` / `${name//pat/rep}` (XCU 2.6.2,
 task #289) replace the first — or, for the doubled spelling, every — match of a
