@@ -344,15 +344,14 @@ fn pinned_as_measured() {
         1,
         "a[0]: invalid indirect expansion",
     );
-    // bash `2`; `declare` is no builtin here, and the store is untouched.
-    check_report(
-        r#"a=(1 2); declare -a a; echo "${#a[@]}";"#,
-        "2\n",
-        0,
-        "not found",
-    );
+    // bash `2` — the `declare -a` intercept takes the name and leaves the
+    // store's elements alone (task #732 lands the row #532 pinned).
+    check(r#"a=(1 2); declare -a a; echo "${#a[@]}";"#, "2\n");
     // bash `declare -a a=([0]="1" [1]="2")`.
-    check_report("a=(1 2); declare -p a", "", 1, "not found");
+    check(
+        "a=(1 2); declare -p a",
+        "declare -a a=([0]=\"1\" [1]=\"2\")\n",
+    );
     // bash rc 2 `unexpected EOF while looking for matching ')'`; a newline
     // splitter cuts here, so this task reports its own message at rc 1.
     check_report("a=(1", "", 1, "array assignment is missing its closing ')'");
