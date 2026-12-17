@@ -959,6 +959,18 @@ wall-clock, which the event rule above refuses. Pins:
 `safe/fdshell/tests/job_control.rs::a_named_jobs_completion_is_said_with_its_name_in_the_slot`
 — under coverage instrumentation the zero-settle shape failed about half the runs.
 
+The other half of the same family is a job's **state change**, not its echo (task #729):
+`kill -STOP` only queues the signal, the prompt boundary's scan runs before the stop lands, and
+a `kill -CONT` typed a settle later cancels it before any scan sees it — so the row's report
+never happens at all, which no budget absorbs. The wait is the kernel's own task state
+(`/proc/<pid>/stat` field 3 `T`, bounded by `WAIT_STOPPED_TRIES`) and it must run **before** the
+line that asks the shell about the job, because the list-time probe consumes the stop it
+reports. Measured on this host (32 cores): 7/20 failures at loadavg 66-80 and 4/20 at loadavg
+44 before the wait, 0/20 quiet and 0/20 at loadavg 87 after it —
+`safe/fdshell/tests/job_control.rs::the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_the_stopped_job`.
+The fragment is the `-c` rows' `until_stopped` typed at a prompt like any other line, and the
+same probe serves the kernel's SIGTTIN stop of a `cat &` (measured: it breaks on try 0).
+
 ## The parent-side `setpgid` is the racy one, so a group read back from `/proc` is a probabilistic pin (task #18)
 
 The shape the plan chose —

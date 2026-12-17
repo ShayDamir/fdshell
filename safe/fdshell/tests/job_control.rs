@@ -1635,6 +1635,14 @@ fn with_the_mode_off_at_a_prompt_both_commands_answer_the_error_and_carry_on() {
 /// fdshell in its own report line — that agreement is pinned at the count. The job stays
 /// suspended in fdshell after the answer, so the row `kill -CONT`s it to reap it; bash's `bg`
 /// had already resumed the job, and a bare `wait` finished on its own in the measurement.
+///
+/// The row waits the **kernel's** stop, not a clock: `kill -STOP` only queues the signal, the
+/// boundary scan that follows it runs before the stop lands, and a `kill -CONT` typed a settle
+/// later cancels it before any scan sees it — so under load the row's stop report never happens
+/// (measured: 7/20 failures at loadavg 66-80, 4/20 at 44, 0/20 quiet; the stream carries no
+/// stop line at all). The fragment is the event that makes the report inevitable: once the
+/// task state is `T`, the *next* prompt's scan says the stop, and `bg`'s list-time probe then
+/// reads the consumed state — the divergence the row pins, unchanged.
 #[test]
 fn the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_the_stopped_job() {
     let (stream, _err) = run_tty_steps(
@@ -1642,8 +1650,9 @@ fn the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_
         &[
             Step::Settle(0, "sleep 2 & a=$!"),
             Step::Settle(0, "sleep 2 &"),
-            Step::Settle(300, "kill -STOP $a"),
-            Step::Settle(300, "bg"),
+            Step::Settle(0, "kill -STOP $a"),
+            Step::Settle(0, &until_stopped("a")),
+            Step::Settle(0, "bg"),
             Step::Settle(0, "echo MARK1"),
             Step::Settle(0, "kill -CONT $a"),
             Step::Settle(0, "wait"),
