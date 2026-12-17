@@ -15247,14 +15247,25 @@ Pins: `safe/fdshell/tests/pattern_subst.rs::the_ampersand_is_the_matched_text`
 (bare `&`, `&` from a variable, the whole expansion quoted — all at bash's
 value) and `::a_quoted_or_escaped_ampersand_is_literal` (`\&`, `'&'`, `"&"`,
 the quoted `$r`, the global spelling, the enclosed escape — all at bash's
-value); `::pinned_as_measured` keeps the anchored `/#pat/rep` / `/%pat/rep`
-forms, the nameless `${/a/b}` and the quoted pattern metacharacter. The helper
+value); `::the_anchored_forms_replace_at_the_anchor` carries the anchored
+`/#pat/rep` / `/%pat/rep` rows at bash's value, `::pinned_as_measured` keeps the
+nameless `${/a/b}` and the quoted pattern metacharacter. The helper
 rows: `safe/fdshell/src/substitute/param_op/subst/scan/tests.rs` (the effective
 mask's two halves),
 `safe/fdshell/src/substitute/param_op/subst/replace/tests.rs` (the `&` bit's
 two answers),
 `safe/fdshell/src/substitute/param_op/subst/tests.rs` (the two sides' surface
 policies).
+## The anchored `${name/#pat/rep}` forms: the anchor byte is syntax behind one `/`, and only where it is unquoted
+
+Task #746 lands bash 5.2+'s anchored spellings, and three measured rules decide
+where the anchor is recognised — `safe/fdshell/src/substitute/param_op/subst/anchor.rs::recognize`, reached from the operator table of `safe/fdshell/src/substitute/param_op/scan.rs`:
+
+1. The byte behind a **single** `/` is the anchor: `v=abc; ${v/#a/X}` replaces at the value's start (`Xbc`), `${v/%c/X}` at its end (`abX`). `//` never anchors — `${v//%c/X}` keeps `%c` as pattern bytes — and the anchor is one byte, so `${v/##a/X}` has pattern `#a` (both `abc`). The `#`/`%` **strip** family keeps its positional precedence: the `#` in front of the slash wins, so `${v#a/X}` is the strip form with pattern `a/X`.
+2. The anchor is syntax only where the byte is **unquoted**: `${v/'#a'/X}` and `${v/\#a/X}` are word data (bash `abc`). The tokenizer strips the quote markers from the word text, so the scan never sees `'`/`"` — the mask is the only trace, and the rule that reads it is the region rule the body scanner already uses (`safe/fdshell/src/substitute/brace/scan/span.rs::Quoter::quoted`, clause 1): a region that opened inside the braces protects its bytes, while an enclosing `"${…}"` region reads unquoted, so `"${v/#a/X}"` still anchors (measured).
+3. An **empty** pattern inserts at the anchor (`${v/#/X}` → `Xabc`, `${v/%/X}` → `abcX`, `&` splicing as the empty match, `${v/#/X&Y}` → `XYabc`) — the unanchored family has no such rule, where the `k > 0` floor of `safe/fdshell/src/substitute/param_op/subst/replace.rs::match_len` is what keeps its walk alive; the anchored walk is a separate module for that reason, and reuses the matcher and the splice.
+
+Pins: `safe/fdshell/tests/pattern_subst.rs::the_anchored_forms_replace_at_the_anchor` (every measured row: both anchors, both insertions, the empty-value and expanded-empty insertion, the empty replacement, the non-matching pattern, the longest match at each anchor, `&`, the enclosing quote) and `::the_anchor_is_recognized_behind_one_slash_only` (the three recognition rules and the strip family's precedence); the helper rows are `safe/fdshell/src/substitute/param_op/subst/anchor/tests.rs` (`recognize`'s inputs, the anchored hit/miss/insert rows) and `safe/fdshell/src/substitute/tests.rs::the_anchored_forms_take_their_anchor_from_the_operator` (the operator split).
 ## A subshell's `(`/`)` pair is counted by the token walk; the byte readers keep the run rule until the operator-token migration
 
 Task **#316** landed `( … )` as a real compound following `{ …; }` shape for shape,

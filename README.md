@@ -1823,6 +1823,8 @@ precedent `tests/winsize.rs::a_denied_name_stays_out_of_the_child_env`.
 | `${name%pat}` / `${name%%pat}` | remove the shortest/longest matching suffix |
 | `${name/pat/rep}` | replace the first match of `pat` in the value with `rep` |
 | `${name//pat/rep}` | replace every match |
+| `${name/#pat/rep}` | replace the first match **anchored at the value's start** (bash 5.2+) |
+| `${name/%pat/rep}` | replace the first match **anchored at the value's end**; an empty pattern inserts |
 | `${name^}` / `${name^^}` | upper-case the first byte's / every byte's ASCII case |
 | `${name,}` / `${name,,}` | lower-case the first byte's / every byte's ASCII case |
 | `${name~}` / `${name~~}` | toggle the first byte's / every byte's ASCII case |
@@ -2163,13 +2165,21 @@ inside the braces makes its `&` literal — the replacement side carries the
 enclosing quote does not inhibit while an inner `'&'`/`"&"` region does
 (task #745). The replacement's
 own bytes carry the expansion's provenance, so `IFS=,; printf "[%s]" x${v//q/a,b}y`
-answers `[xa][by]` and the quoted reference `[xa,by]`. The anchored `/#pat/rep`
-and `/%pat/rep` forms are a bash extension fdshell does not implement — the `#`
-behind the `/` keeps the **strip** reading — and `${@/p/P}` reaches the arm as one
-joined scalar; both are pinned as measured divergences. Pinned in
-`tests/pattern_subst.rs` and at helper level in
-`src/substitute/param_op/subst/tests.rs`; LESSONS: "A pass that reads an escape
-must run before the surface that folds it".
+answers `[xa][by]` and the quoted reference `[xa,by]`. The anchored forms
+`/#pat/rep` and `/%pat/rep` (bash 5.2+, task #746) replace the first match
+**anchored at the value's start** (`#`) or **end** (`%`) — `v=abc; ${v/#a/X}`
+answers `Xbc` and `${v/%c/X}` answers `abX` — and an **empty** pattern inserts at
+the anchor (`${v/#/X}` → `Xabc`, `${v/%/X}` → `abcX`, with `&` splicing as the
+empty match), a rule the unanchored family does not have. The anchor byte is
+syntax behind a **single** `/` and only where it is unquoted: `//` never anchors
+(`${v//%c/X}` keeps `%c` as pattern bytes), the anchor is one byte
+(`${v/##a/X}` has pattern `#a`), and a quote region that opened inside the braces
+keeps it word data (`${v/'#a'/X}`, `${v/\#a/X}` → `abc`) while an enclosing
+`"${…}"` reads unquoted. `${@/p/P}` still reaches the arm as one joined scalar,
+a pinned divergence. Pinned in `tests/pattern_subst.rs` and at helper level in
+`src/substitute/param_op/subst/tests.rs` and
+`src/substitute/param_op/subst/anchor/tests.rs`; LESSONS: "A pass that reads an
+escape must run before the surface that folds it".
 
 The **substring forms** `${name:offset}` / `${name:offset:length}` (POSIX XCU
 2.6.2, task #175) slice the value's **bytes**, and each operand is an arithmetic
