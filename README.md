@@ -2297,8 +2297,9 @@ with the caret, rc 1.
 
 The region expands in every word position the shell expands: a command name
 (word 0) — see [The command word (word 0)](#the-command-word-word-0) — an
-argument, an assignment value, a `for` list, a here-string word, a
-**redirection target** (`echo hi > $(echo f)` writes the file `f`, see
+argument, an assignment value, a `for` list (see [For-list
+words](#for-list-words)), a here-string word, a **redirection target**
+(`echo hi > $(echo f)` writes the file `f`, see
 [Redirection](#redirection)), and `cd`'s operand (`d=sub; cd $d` moves the
 base, see [Word splitting and pathname
 expansion](#word-splitting-and-pathname-expansion)). The here-document
@@ -2560,6 +2561,31 @@ invalid option in both shells. A failed `cd` still sets bash's `$_` to its last
 word (`cd -x`), which fdshell cannot show end to end because its report aborts
 the run. The `%name` gate stays a **word 0** rule, so in `cd -L %dir` the `%`
 word goes through the pipeline like any other argument.
+
+### For-list words
+
+Every word of a `for … in` list is an argument word: it runs through the
+argument substitution pipeline — tilde, parameter, command substitution in
+both spellings, `$(( … ))` **wherever it sits in the word**, `%fd` and `$@`
+— then splits on `IFS` under the word's own quote mask, and every field is
+pathname-expanded. Each resulting field is one iteration.
+
+```shell
+x="a b"; for w in $x          # [a] [b] — IFS-split, each field globbed
+for w in 1$((1+2))            # 13 — arithmetic expands mid-word
+for w in $(echo a*)           # the files matching `a*`
+for w in ~                    # $HOME
+```
+
+A word's provenance is kept for `explain NAME`: a leading `~` reports the
+environment variable `HOME`, a word carrying a substitution reports command
+output, a literal word reports the shell default (LESSONS: "A word list
+that must keep per-word provenance expands"). The list is not a fold surface
+of its own — its words fold inside the pipeline (LESSONS: "POSIX #4.1
+escapes"). Pins: the `for_list_*` family in
+`safe/fdshell/tests/loops.rs`,
+`safe/fdshell/tests/arith.rs::for_list_mid_word_arith_expands` and the
+`word_origin_*` family in `safe/fdshell/src/expand/tests.rs`.
 
 ### Command lookup table (`hash`)
 
