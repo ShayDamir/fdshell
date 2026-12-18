@@ -293,12 +293,13 @@ The **subshell** `( list; )` is a real compound at the command position (task
 **#316**): a `(` at a word start opens it, its body runs in a forked child —
 assignments and `cd` stay in the child, `( exit 3 )` ends the child at rc 3 —
 and a bare `&` behind the `)` makes it one background job. The tokenizer keeps
-`(` a **word byte** (the operator-token migration is task **#750**), so three
+`(` a **word byte** (the operator-token migration is task **#750**), so two
 spellings stay words where bash reads the compound: the glued `(echo hi)` is the
-command word `(echo` (not found, rc 1), the glued closer `( echo a)` is the
-missing-closer report (rc 1, bash prints `a`), and the pipeline stage
-`( … ) | cat` is the deferred stage shape (task **#749**, `unexpected pipe`,
-rc 1). A stray `)` behind a word (`echo a )`) is word data too, and the empty
+command word `(echo` (not found, rc 1), and the glued closer `( echo a)` is the
+missing-closer report (rc 1, bash prints `a`). The pipeline stage `( … ) | cat`
+is the compound (task **#749**): the `(` opens a block stage whose forked child
+re-enters the interpreter on the subshell's text, as the `{ …; }` group's stage
+does. A stray `)` behind a word (`echo a )`) is word data too, and the empty
 body `( )` and the missing closer are parse errors at rc 1 (`subshell is empty`,
 `'(' is missing its closing ')'`) where bash is rc 2 — the rc-1-vs-2 family.
 

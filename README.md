@@ -3603,11 +3603,14 @@ the script (`( exit 3 )` ends the child at rc 3 while the script continues). The
 closer needs **no** terminator in front of it: `( echo a )` is the accepted
 spelling, and a redirection written behind the `)` is the subshell's own. A
 **bare `&`** behind the closer is the same background carrier every block rides
-(task #705): `( echo g; ) & echo y` runs both, as bash does. The empty body
+(task #705): `( echo g; ) & echo y` runs both, as bash does. The subshell is also
+a **pipeline stage** (task #749): `( echo a ) | cat` runs the body in the
+stage's fork, as the `{ …; }` group's stage fold does — a pipe *inside* the
+parens is the stage's own, and a redirection behind the `)` is claimed before the
+pipe splits. The empty body
 `( )` and the missing closer are parse errors at rc 1 (`subshell is empty`,
 `'(' is missing its closing ')'`), where bash is rc 2 — the rc-1-vs-2 family.
-Three spellings are not the compound yet: the pipeline stage `( … ) | cat` is
-the deferred stage shape (task #749, `unexpected pipe`), and the glued
+Two spellings are not the compound yet: the glued
 `(echo hi)` and `( echo a)` are the word model's gap (task #750) — `(` stays a
 word byte, so both stay words where bash closes them; a stray `)` behind a word
 is word data too.
