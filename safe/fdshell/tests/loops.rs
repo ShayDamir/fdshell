@@ -1,10 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
 use std::process::{Command, Stdio};
 use std::str;
-use std::time::{Duration, Instant};
-use sys::Pid;
-use sys::signal::{SIGKILL, kill};
 use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
@@ -23,71 +22,15 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
-/// A loop-control regression runs forever, so the child is bounded: 5 s is
-/// strictly under nextest's 10 s `slow-timeout` (`.config/nextest.toml`), which
-/// makes the diagnostic panic below — not a bare timeout — report the regression.
-const BOUND: Duration = Duration::from_secs(5);
-
-/// All pids whose parent is `parent` (the same helper as `tests/pipeline.rs`:
-/// every integration-test file is its own binary, so the helper is local).
-fn children_of(parent: u32) -> Vec<u32> {
-    let mut pids = Vec::new();
-    for entry in std::fs::read_dir("/proc").unwrap() {
-        let name = entry.unwrap().file_name();
-        let Ok(pid) = name.to_string_lossy().parse::<u32>() else {
-            continue;
-        };
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-            continue;
-        };
-        // "pid (comm) state ppid …" — comm may contain spaces and parens.
-        let fields = stat.rsplit(')').next().unwrap_or("");
-        let ppid = fields
-            .split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse().ok());
-        if ppid == Some(parent) {
-            pids.push(pid);
-        }
-    }
-    pids
-}
-
-/// Run `script`, killing it and every child it forked at [`BOUND`]. Every
-/// condition-control shape below hangs when the fix regresses (a dropped signal
-/// makes the loop re-test its condition forever), so none of them may use the
-/// unbounded [`run`].
+/// Every condition-control shape below hangs when the fix regresses (a dropped
+/// signal makes the loop re-test its condition forever), so none of them may use the
+/// unbounded [`run`]. The bound, the tree kill and the diagnostic shape are
+/// [`common::run_bounded`]'s; the wording below is this file's own.
 fn run_bounded(script: &str) -> (String, String, i32) {
-    let mut child = Command::new(BIN)
-        .args(["-c", script])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + BOUND;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {}
-            Err(e) => panic!("try_wait failed: {e}"),
-        }
-        if Instant::now() >= deadline {
-            for pid in children_of(child.id()) {
-                let _ = kill(Pid::from_raw(pid as i32), SIGKILL);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!(
-                "`{script}` did not finish in {BOUND:?} — a loop-control signal raised in a condition was dropped, so the loop re-tests its condition forever"
-            );
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let out = child.wait_with_output().unwrap();
-    (
-        str::from_utf8(&out.stdout).unwrap().to_string(),
-        str::from_utf8(&out.stderr).unwrap().to_string(),
-        out.status.code().unwrap_or(-1),
+    common::run_bounded(
+        script,
+        "a loop-control signal raised in a condition was dropped, so the loop re-tests \
+         its condition forever",
     )
 }
 

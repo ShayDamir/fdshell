@@ -49,14 +49,12 @@
 //! right prompt after #198's redraw and keeps it on the user-sign-off list, and the init
 //! script installs no `RPROMPT`, so there is nothing new to pin.
 
-use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::io::AsRawFd;
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+mod common;
 
-use sys::poll::{POLLIN, PollFd, poll};
+use common::{Event, SETTLE, run_pty};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
@@ -65,16 +63,6 @@ const INIT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/init/starship.fdshell")
 /// The prompt the REPL draws on a terminal — the bash default `PS1` string, pinned
 /// byte-for-byte by `tests/repl.rs`, so a version bump cannot move the rows below.
 const PROMPT: &str = concat!("fdshell-", env!("CARGO_PKG_VERSION"), "$ ");
-
-/// The event loop's bound — the repo's documented one (`tests/repl.rs`,
-/// `tests/winsize.rs`): strictly under nextest's 10 s slow-timeout.
-const SETTLE: Duration = Duration::from_secs(5);
-
-/// The `poll` cadence, i.e. how often the loop checks for the event.
-const POLL_STEP_MS: i32 = 50;
-
-/// Bytes one poll-guarded read takes; pty lines are far shorter.
-const CHUNK: usize = 1024;
 
 /// One `env_var` module, so the drawn prompt is starship's own default module render of the
 /// value the row states through a name the shell ships to the decorator.
@@ -249,44 +237,12 @@ fn have_starship() -> bool {
     answered
 }
 
-/// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a poll-guarded read
-/// yields: readiness means data or EOF is available, so the read cannot block, and nothing is
-/// read after the event. The fd is std's own pipe, borrowed for one `poll`, so no fd-type
-/// rule is bent (STYLE §5.1).
-fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
-    let Some(pipe) = child.stdout.as_mut() else {
-        return;
-    };
-    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
-    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
-        return;
-    }
-    let mut buf = vec![0u8; CHUNK];
-    let read = pipe.read(&mut buf).unwrap();
-    buf.truncate(read);
-    observed.append(&mut buf);
-}
-
-/// The pace before the input lands: wait for the child's first output — the first prompt,
-/// drawn after the session has entered raw mode — so the bytes the rows write land under the
-/// mode the rows are about. The wait is the event, never a sleep, and what it reads belongs
-/// to the observed stream.
-fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
-    let deadline = Instant::now() + SETTLE;
-    while observed.is_empty() && Instant::now() < deadline {
-        poll_into(child, observed);
-    }
-}
-
-/// The pty run every row shares: `script` — resolved from the inherited `PATH`, because two
-/// rows name their own — runs `command`; the input goes in once the first prompt has landed;
-/// the pty's stdin is closed; and the row's event is the child's own `exit`, whose exit
-/// closes the pipes, so the drain itself is the event. No stdout read loop, and the window
-/// is bounded by [`SETTLE`].
-///
-/// `cwd` and `env` are stated per row; a `None` env value removes the name. The returned
-/// stream is the pty's bytes: the pty echoes the input and inserts `\r\n`, so assert
-/// `contains` and count matches, never exact equality.
+/// The pty run every row shares, over the harness's pacing and event loop
+/// ([`common::run_pty`]): `script` — resolved from the inherited `PATH`, because two rows
+/// name their own — runs `command`; the row's event is its own `exit`, whose exit closes
+/// the pipes, so the drain itself is the event. `cwd` and `env` are stated per row; a
+/// `None` env value removes the name. The returned stream is the pty's bytes: it echoes
+/// the input and inserts `\r\n`, so assert `contains` and counts, never exact equality.
 fn run_tty(
     command: &str,
     input: &str,
@@ -295,61 +251,17 @@ fn run_tty(
 ) -> (String, Option<i32>) {
     let script = tool("script").unwrap_or_else(|| PathBuf::from("script"));
     let mut cmd = Command::new(script);
-    cmd.args(["-qec", command, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.args(["-qec", command, "/dev/null"]);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
-    for (key, value) in env {
-        match value {
-            Some(value) => {
-                cmd.env(key, value);
-            }
-            None => {
-                cmd.env_remove(key);
-            }
-        }
-    }
-    let mut child = cmd.spawn().unwrap();
-    let mut observed: Vec<u8> = Vec::new();
-    pace_first_output(&mut child, &mut observed);
-    write_and_close(&mut child, input);
-    let deadline = Instant::now() + SETTLE;
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            break;
-        }
-        poll_into(&mut child, &mut observed);
-    }
-    let alive = child.try_wait().unwrap().is_none();
-    if alive {
-        let _ = child.kill();
-    }
-    let output = child.wait_with_output().unwrap();
-    let mut bytes = observed;
-    bytes.extend_from_slice(&output.stdout);
-    (
-        String::from_utf8_lossy(&bytes).to_string(),
-        output.status.code(),
-    )
-}
-
-/// Write `input`, then close the pty's stdin: the close is what delivers the pty's end of
-/// input, and on a prompt session it arrives as the Ctrl+`D` byte, since raw mode took the
-/// kernel's EOF away.
-fn write_and_close(child: &mut Child, input: &str) {
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    drop(child.stdin.take().unwrap());
+    let owned: Vec<(&str, Option<&str>)> = env
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_deref()))
+        .collect();
+    common::apply_env(&mut cmd, &owned);
+    let (bytes, code, _) = run_pty(cmd, input, Event::Exit, SETTLE);
+    (String::from_utf8_lossy(&bytes).to_string(), code)
 }
 
 /// The input, one line per line, as the pty sees it.

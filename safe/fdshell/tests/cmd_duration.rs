@@ -19,25 +19,15 @@
 //! in-process half — the decision, the render, the store-not-export rule — is
 //! `safe/fdshell/src/cmd_duration/tests.rs`.
 
-use std::io::{Read, Write};
-use std::os::unix::io::AsRawFd;
-use std::process::{Child, Command, Stdio};
-use std::str;
-use std::time::{Duration, Instant};
+mod common;
 
-use sys::poll::{POLLIN, PollFd, poll};
+use common::{pace_first_output, run_tty_exit, write_and_close};
+use std::io::Write;
+use std::process::{Command, Stdio};
+use std::str;
+use std::time::Duration;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-/// The event loop's bound: strictly under nextest's 10 s slow-timeout, like the
-/// other bounded rows (`tests/repl.rs`, `tests/ignoreeof.rs`).
-const SETTLE: Duration = Duration::from_secs(5);
-
-/// The `poll` cadence, i.e. how often the loop checks for the event.
-const POLL_STEP_MS: i32 = 50;
-
-/// Bytes one poll-guarded read takes; pty lines are far shorter.
-const CHUNK: usize = 1024;
 
 /// The prompt the rows below set via `env` — the name drawn through the existing
 /// expansion pipeline (`promptvars` is on by default), so no new seam is involved.
@@ -48,73 +38,6 @@ const PS1: &str = "[$CMD_DURATION]$ ";
 /// delay rides inside it, never through it (LESSONS: "A test that measures wall-clock
 /// under load cannot pin the number (task #484)").
 const WINDOW: &str = "$CMD_DURATION >= 100 && $CMD_DURATION < 2000";
-
-/// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a poll-guarded read
-/// yields: readiness means data or EOF is available, so the read cannot block. Reads
-/// happen only while waiting for the event, and the event is the child exiting — no
-/// stdout read loop after it.
-fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
-    let Some(pipe) = child.stdout.as_mut() else {
-        return;
-    };
-    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
-    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
-        return;
-    }
-    let mut buf = vec![0u8; CHUNK];
-    let read = pipe.read(&mut buf).unwrap();
-    buf.truncate(read);
-    observed.append(&mut buf);
-}
-
-/// The pace before the input lands: wait for the child's first output — the first
-/// prompt, which the session draws after it has entered raw mode (task #643) — so the
-/// bytes the rows write arrive under the mode the rows are about, and are echoed once
-/// (by the editor) instead of twice. The wait is an event, never a sleep, and what it
-/// reads is kept as part of the observed output.
-fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
-    let deadline = Instant::now() + SETTLE;
-    while observed.is_empty() && Instant::now() < deadline {
-        poll_into(child, observed);
-    }
-}
-
-/// Write, then close the pty's stdin. Closing is what delivers the pty's end of input;
-/// on a prompt session it arrives as the Ctrl+`D` byte (task #643).
-fn write_and_close(child: &mut Child, input: &str) {
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    drop(child.stdin.take().unwrap());
-}
-
-/// The pty run the rows share: `command` is what `script -qec` runs (the binary, or
-/// `env PS1=… <bin>` / `env PS1=… PROMPT_COMMAND=… <bin>` for a row whose prompt-time
-/// values have to be in place before its first prompt). Pace the first prompt, write
-/// `input`, close stdin; every row ends with `exit`, so the child's exit is the event
-/// — the drain itself, no sleep, no kill. The stream is the pty's bytes (paced ones
-/// first), echoed input included, so assert `contains`, never exact equality.
-fn run_tty(command: &str, input: &str) -> (String, Option<i32>) {
-    let mut child = Command::new("script")
-        .args(["-qec", command, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut observed: Vec<u8> = Vec::new();
-    pace_first_output(&mut child, &mut observed);
-    write_and_close(&mut child, input);
-    let output = child.wait_with_output().unwrap();
-    observed.extend_from_slice(&output.stdout);
-    (
-        String::from_utf8_lossy(&observed).to_string(),
-        output.status.code(),
-    )
-}
 
 /// The settle-then-signal shape of `tests/trap.rs`, on the pty: pace the first prompt,
 /// write `first`, pace again with a bounded [`SETTLE`] so the shell really is inside its
@@ -183,7 +106,7 @@ fn run_pipe(args: &[&str], input: &str) -> (String, Option<i32>) {
 /// pays for nothing.
 #[test]
 fn the_first_prompt_of_a_session_has_no_number() {
-    let (out, code) = run_tty(&format!("env PS1='{PS1}' {BIN}"), "exit\n");
+    let (out, code) = run_tty_exit(&format!("env PS1='{PS1}' {BIN}"), "exit\n");
     assert_eq!(code, Some(0), "the row ends with `exit`: {out:?}");
     assert!(
         out.contains("[]"),
@@ -198,7 +121,7 @@ fn the_first_prompt_of_a_session_has_no_number() {
 #[test]
 fn the_prompt_draws_the_number_the_last_command_left() {
     let input = "sleep 0.2\necho [$((${#CMD_DURATION} > 0))]\nexit\n";
-    let (out, code) = run_tty(&format!("env PS1='{PS1}' {BIN}"), input);
+    let (out, code) = run_tty_exit(&format!("env PS1='{PS1}' {BIN}"), input);
     assert_eq!(code, Some(0), "the row ends with `exit`: {out:?}");
     assert!(
         out.contains("[1]"),
@@ -212,7 +135,7 @@ fn the_prompt_draws_the_number_the_last_command_left() {
 #[test]
 fn a_blocked_syscall_lands_in_the_window() {
     let input = format!("sleep 0.2\necho [$(({WINDOW}))]\nexit\n");
-    let (out, code) = run_tty(BIN, &input);
+    let (out, code) = run_tty_exit(BIN, &input);
     assert_eq!(code, Some(0), "the row ends with `exit`: {out:?}");
     assert!(
         out.contains("[1]"),
@@ -227,7 +150,7 @@ fn a_blocked_syscall_lands_in_the_window() {
 fn a_multi_command_line_is_one_span() {
     let input =
         "sleep 0.1; sleep 0.1\necho [$(($CMD_DURATION >= 150 && $CMD_DURATION < 2000))]\nexit\n";
-    let (out, code) = run_tty(BIN, input);
+    let (out, code) = run_tty_exit(BIN, input);
     assert_eq!(code, Some(0), "the row ends with `exit`: {out:?}");
     assert!(out.contains("[1]"), "the whole line is one span: {out:?}");
 }
@@ -239,7 +162,7 @@ fn a_multi_command_line_is_one_span() {
 #[test]
 fn a_blank_line_writes_nothing() {
     let input = format!("sleep 0.2\n\necho [$(({WINDOW}))]\nexit\n");
-    let (out, code) = run_tty(BIN, &input);
+    let (out, code) = run_tty_exit(BIN, &input);
     assert_eq!(code, Some(0), "the row ends with `exit`: {out:?}");
     assert!(
         out.contains("[1]"),
@@ -257,7 +180,7 @@ fn a_blank_line_writes_nothing() {
 fn the_hook_reads_the_span_of_the_command_before_it() {
     let hook = "echo \"[hook=$(($CMD_DURATION >= 100))]\"";
     let command = format!("env PS1='p> ' PROMPT_COMMAND='{hook}' {BIN}");
-    let (out, code) = run_tty(&command, "sleep 0.2\nexit\n");
+    let (out, code) = run_tty_exit(&command, "sleep 0.2\nexit\n");
     assert_eq!(code, Some(0), "the row ends with `exit`: {out:?}");
     assert_eq!(
         out.matches("[hook=0]").count(),
@@ -301,7 +224,7 @@ fn a_signal_death_is_the_span_the_shell_waited() {
 #[test]
 fn a_backgrounded_command_is_the_time_the_shell_waited() {
     let input = "sleep 0.3 &\necho [$(($CMD_DURATION < 100))]\nexit\n";
-    let (out, code) = run_tty(BIN, input);
+    let (out, code) = run_tty_exit(BIN, input);
     assert_eq!(code, Some(0), "the row ends with `exit`: {out:?}");
     assert!(
         out.contains("[1]"),
@@ -342,7 +265,7 @@ fn a_piped_repl_run_writes_and_a_c_run_never_does() {
 #[test]
 fn nounset_reports_the_unset_name_and_the_prompt_keeps_drawing() {
     let input = "set -u\nunset CMD_DURATION; echo [ref$((${#CMD_DURATION}))]\nexit\n";
-    let (out, code) = run_tty(BIN, input);
+    let (out, code) = run_tty_exit(BIN, input);
     assert!(
         out.contains("CMD_DURATION: unbound variable"),
         "the report names the new name: {out:?}"

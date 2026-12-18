@@ -68,15 +68,14 @@
 //! a failed move                                               unset | unset ✓ (rc 1)
 //! ```
 
-use std::io::{Read, Write};
-use std::os::unix::fs::MetadataExt;
-use std::os::unix::io::AsRawFd;
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::str;
-use std::time::{Duration, Instant};
+mod common;
 
-use sys::poll::{POLLIN, PollFd, poll};
+use common::{Event, SETTLE, run_script_env};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::str;
+
 use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
@@ -905,86 +904,15 @@ fn envfilter_listing_write_failure_is_reported() {
     );
 }
 
-// The nested-shell row, under the pty — the repo's own shape (a copy per test file:
-// `tests/history.rs`, `tests/repl.rs`, `tests/ignoreeof.rs`).
+// The nested-shell row, under the pty — the repo's own shape, and its pacing,
+// event loop and end-of-input delivery are [`common`]'s.
 
-/// The event loop's bound: strictly under nextest's 10 s slow-timeout, like the other
-/// bounded rows.
-const SETTLE: Duration = Duration::from_secs(5);
-
-/// The `poll` cadence, i.e. how often the loop checks for the event.
-const POLL_STEP_MS: i32 = 50;
-
-/// Bytes one poll-guarded read takes; pty lines are far shorter.
-const CHUNK: usize = 1024;
-
-fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
-    let Some(pipe) = child.stdout.as_mut() else {
-        return;
-    };
-    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
-    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
-        return;
-    }
-    let mut buf = vec![0u8; CHUNK];
-    let read = pipe.read(&mut buf).unwrap();
-    buf.truncate(read);
-    observed.append(&mut buf);
-}
-
-/// The pace before the input lands: wait for the child's first output — the first
-/// prompt — so the bytes the row writes arrive under the mode the row is about. The
-/// wait is the event, never a sleep, and what it reads is kept.
-fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
-    let deadline = Instant::now() + SETTLE;
-    while observed.is_empty() && Instant::now() < deadline {
-        poll_into(child, observed);
-    }
-}
-
-/// The REPL under a pty with `SHLVL` set by the row itself (the `tests/winsize.rs`
-/// shape): write `input`, close the pty's stdin, wait for the child to exit (bounded
-/// by [`SETTLE`]), `kill` it if it is still alive, then drain.
+/// The REPL under a pty with `SHLVL` set by the row itself: the harness paces the
+/// first prompt, writes the input, and waits for the child to exit under [`SETTLE`].
 fn run_tty(shlvl: &str, input: &str) -> (String, Option<i32>, bool) {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .env("SHLVL", shlvl)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut observed: Vec<u8> = Vec::new();
-    pace_first_output(&mut child, &mut observed);
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    drop(child.stdin.take().unwrap());
-    let deadline = Instant::now() + SETTLE;
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            break;
-        }
-        poll_into(&mut child, &mut observed);
-    }
-    let alive = child.try_wait().unwrap().is_none();
-    if alive {
-        let _ = child.kill();
-    }
-    let output = child.wait_with_output().unwrap();
-    let mut bytes = observed;
-    bytes.extend_from_slice(&output.stdout);
-    (
-        str::from_utf8(&bytes).unwrap().to_string(),
-        output.status.code(),
-        alive,
-    )
+    let (bytes, code, alive) =
+        run_script_env(BIN, &[("SHLVL", Some(shlvl))], input, Event::Exit, SETTLE);
+    (String::from_utf8_lossy(&bytes).to_string(), code, alive)
 }
 
 /// The nested-shell row, and the pty is what makes it a nested **shell**: the session's

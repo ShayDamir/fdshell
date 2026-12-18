@@ -16,25 +16,12 @@
 //! anything is pinned; the editor's repaint-on-width-change is pinned in-process, at the
 //! editor.
 
-use std::io::{Read, Write};
-use std::os::unix::io::AsRawFd;
-use std::process::{Child, Command, Stdio};
-use std::str;
-use std::time::{Duration, Instant};
+mod common;
 
-use sys::poll::{POLLIN, PollFd, poll};
+use common::{Event, SETTLE, run_script};
+use std::str;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-/// The event loop's bound: strictly under nextest's 10 s slow-timeout, like the other
-/// bounded rows (`tests/loops.rs`, `tests/ignoreeof.rs`).
-const SETTLE: Duration = Duration::from_secs(5);
-
-/// The `poll` cadence, i.e. how often the loop checks for the event.
-const POLL_STEP_MS: i32 = 50;
-
-/// Bytes one poll-guarded read takes; pty lines are far shorter.
-const CHUNK: usize = 1024;
 
 /// The row's own size, set by the row itself before anything is pinned.
 const ROW_SIZE: &str = "stty rows 40 cols 132";
@@ -56,86 +43,14 @@ const PROMPT: &str = concat!("fdshell-", env!("CARGO_PKG_VERSION"), "$ ");
 /// one, and the erase walk is one row longer than the line looks.
 const WRAP_SIZE: &str = "stty rows 10 cols 20";
 
-/// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a poll-guarded read
-/// yields: readiness means data or EOF is available, so the read cannot block. Reads
-/// happen only while waiting for the event, and the event is the child exiting — no
-/// stdout read loop after it.
-fn poll_into(child: &mut std::process::Child, observed: &mut Vec<u8>) {
-    let Some(pipe) = child.stdout.as_mut() else {
-        return;
-    };
-    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
-    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
-        return;
-    }
-    let mut buf = vec![0u8; CHUNK];
-    let read = pipe.read(&mut buf).unwrap();
-    buf.truncate(read);
-    observed.append(&mut buf);
-}
-
-/// The pace before the input lands: wait for the child's first output — the first prompt,
-/// which the session draws after it has entered raw mode (task #643) — so the bytes the
-/// rows write arrive under the mode the rows are about, and are echoed once (by the
-/// editor) instead of twice (by the kernel, then by the editor). The wait is the event,
-/// never a sleep (the epic's D2), and what it reads is kept as part of the observed
-/// output.
-fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
-    let deadline = Instant::now() + SETTLE;
-    while observed.is_empty() && Instant::now() < deadline {
-        poll_into(child, observed);
-    }
-}
-
-/// The REPL under a pty: write `input`, close the pty's stdin, wait for the child to
-/// exit (bounded by [`SETTLE`]), `kill` it if it is still alive, then drain. Reports the
-/// stdout seen, the exit code (`None` when the row timed out and the child was killed)
-/// and whether it was.
+/// The REPL under a pty, over [`common::run_script`]'s pacing and bounded exit wait:
+/// reports the pty's stdout, the exit code (`None` when the row timed out and the child
+/// was killed) and whether it was.
 fn run_tty(input: &str) -> (String, Option<i32>, bool) {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut observed: Vec<u8> = Vec::new();
-    pace_first_output(&mut child, &mut observed);
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    drop(child.stdin.take().unwrap());
-    let deadline = Instant::now() + SETTLE;
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            break;
-        }
-        poll_into(&mut child, &mut observed);
-    }
-    let alive = child.try_wait().unwrap().is_none();
-    if alive {
-        let _ = child.kill();
-    }
-    let output = child.wait_with_output().unwrap();
-    let mut bytes = observed;
-    bytes.extend_from_slice(&output.stdout);
-    (
-        str::from_utf8(&bytes).unwrap().to_string(),
-        output.status.code(),
-        alive,
-    )
+    let (bytes, code, alive) = run_script(BIN, input, Event::ExitBounded, SETTLE);
+    (String::from_utf8_lossy(&bytes).to_string(), code, alive)
 }
 
-/// The seed, on a fresh pty: bash 5.3.9 on this box (measured 2026-11-24) answers
-/// `COLUMNS=80`, `LINES=24` for an interactive shell — the layout default, which is
-/// what the editor already pins at 80 columns. Non-interactive bash leaves both unset
-/// (`tests/redirect.rs`'s `env` rows are the child-env control).
 #[test]
 fn a_fresh_pty_seed_is_the_measured_default() {
     let (out, code, alive) = run_tty("echo [${COLUMNS}-${LINES}]\nexit\n");

@@ -9,6 +9,9 @@
 //! report for a job already in the background, the no-jobs answer — is pinned in
 //! `tests/job_control.rs`, where the pty gives the shell job control.
 
+mod common;
+use common::until_stopped;
+
 use std::process::Command;
 use std::str;
 
@@ -28,37 +31,6 @@ fn stderr(out: &std::process::Output) -> String {
 
 fn stdout(out: &std::process::Output) -> String {
     str::from_utf8(&out.stdout).unwrap().to_string()
-}
-
-/// The bound of [`until_stopped`]: tries × step, measured at ~27 ms per try on a
-/// 32-core host (a `cut` and a `sleep` fork per try), so 100 tries bound a stalled
-/// leg at ~2.7 s — ~100x the 24 ms stop-landing latency measured under a 40-spinner
-/// load, and inside every consuming row's kill (the single-script rows at the 10 s
-/// period, the 7-script matrix inside its 40 s).
-const WAIT_STOPPED_TRIES: u32 = 100;
-
-/// The script fragment that waits until the kernel has really stopped the job `pid`
-/// names. `kill -STOP` only queues the signal, and fdshell's job state is a
-/// `waitid(WUNTRACED|WNOHANG)` probe that **consumes** the pending stop
-/// (`unsafe/sys/src/localfd/wait_pidfd.rs::poll_stop_or_exit`,
-/// `safe/fdshell/src/state/jobs/list.rs::stopped`), so the row's `bg`/`fg`/`jobs`
-/// must be the first to see it *and* the stop must already have landed when they
-/// look. A fixed sleep is the wall-clock assumption that fails on a loaded host
-/// (measured: 3/20 and 5/20 misses of the jobspec matrix at 40 spinners, a 24 ms
-/// landing against a ~0 gap); this reads the kernel's own task state instead, and
-/// stays bounded so a row whose job died first still fails at its assertion.
-///
-/// `pid` is the script's variable name without its `$`; the fragment expands it.
-/// Field 3 of `/proc/<pid>/stat` is the state only while `comm` holds no space —
-/// true for `sleep` and `sh`, the commands these rows launch.
-/// LESSONS: "The parent-side `setpgid` is the racy one, so a group read back from
-/// `/proc` is a probabilistic pin (task #18)"
-fn until_stopped(pid: &str) -> String {
-    format!(
-        "for ((i=0;i<{WAIT_STOPPED_TRIES};i++)); do \
-         [ \"$(cut -d' ' -f3 /proc/${pid}/stat 2>/dev/null)\" = T ] && break; \
-         sleep 0.02; done;"
-    )
 }
 
 /// No operand, no job control: bash's answer, and fdshell's at bash's rc.

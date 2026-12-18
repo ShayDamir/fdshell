@@ -1,35 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
-use std::io::{Read, Write};
-use std::os::unix::io::AsRawFd;
-use std::process::{Child, Command, Stdio};
+mod common;
+
+use common::{Event, HINT, run_tty};
+use std::io::Write;
+use std::process::{Command, Stdio};
 use std::str;
-use std::time::{Duration, Instant};
-use sys::poll::{POLLIN, PollFd, poll};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-/// The `ignoreeof` hint: the only observable proving the option took effect.
-const HINT: &str = "use `exit' to leave";
-
-/// The bounded event each pty row decides on: the child exiting, or the hint
-/// landing on stdout. A wall-clock budget instead of one of these is what made
-/// the rows load-flaky (LESSONS: "A mutant "caught" by a flaky test is a false
-/// kill — re-run the gate honestly after fixing the test").
-enum Event {
-    Exit,
-    Hint,
-}
-
-/// The event loop's bound — the repo's documented one (`tests/loops.rs`):
-/// strictly under nextest's 10 s `slow-timeout`.
-const SETTLE: Duration = Duration::from_secs(5);
-
-/// The `poll` timeout, i.e. the event loop's cadence.
-const POLL_STEP_MS: i32 = 50;
-
-/// Bytes one poll-guarded read takes; pty lines are far shorter.
-const CHUNK: usize = 1024;
 
 fn run(script: &str) -> (String, String, i32) {
     let output = Command::new(BIN)
@@ -65,103 +43,6 @@ fn run_pipe(input: &str) -> (String, String, i32) {
         str::from_utf8(&output.stdout).unwrap().to_string(),
         str::from_utf8(&output.stderr).unwrap().to_string(),
         output.status.code().unwrap_or(-1),
-    )
-}
-
-/// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a
-/// poll-guarded read yields: readiness means data or EOF is available, so the
-/// read cannot block, and nothing is read after the event. The fd is std's own
-/// pipe, borrowed for one `poll`, so no fd-type rule is bent (STYLE §5.1).
-fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
-    let Some(pipe) = child.stdout.as_mut() else {
-        return;
-    };
-    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
-    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
-        return;
-    }
-    let mut buf = vec![0u8; CHUNK];
-    let read = pipe.read(&mut buf).unwrap();
-    buf.truncate(read);
-    observed.append(&mut buf);
-}
-
-/// The pace before the input lands: wait for the child's first output — the first prompt,
-/// which the session draws after it has entered raw mode (task #643) — so the bytes the
-/// row writes arrive under the mode the row is about, not under the startup one. The wait
-/// is the event, never a sleep (the epic's D2), and what it reads is kept as part of the
-/// observed output.
-fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
-    let deadline = Instant::now() + SETTLE;
-    while observed.is_empty() && Instant::now() < deadline {
-        poll_into(child, observed);
-    }
-}
-
-/// The REPL under a pty (`script -qec <bin>`, so `isatty(0)` is true): write
-/// `input`, close the pty's stdin (a driver EOF, for as long as the pty is
-/// canonical — a session held in raw mode is not woken by it), wait for
-/// `event` — the child exiting or the hint landing on stdout, bounded by
-/// [`SETTLE`] — then `kill` a live child, then drain. Reports stdout, the exit
-/// code (`None` while the shell is alive) and whether it was.
-///
-/// The wait is the event, never a fixed sleep: on a loaded host a wall-clock
-/// budget is missed and the verdict becomes load-dependent. `try_wait` is
-/// checked first on every iteration, so an exit always decides the verdict and
-/// the row never reads "no event by deadline" as "alive".
-///
-/// No stdout read loop: after the hint a pty with closed stdin delivers
-/// nothing, so a blocking `read` hangs until nextest's 10 s slow-timeout.
-/// Reads happen only on poll readiness and stop once `event` is seen;
-/// everything read here is part of the returned stdout. The pty echoes the
-/// input and inserts `\r\n`, so assertions `contains` and count matches, never
-/// exact stdout equality.
-fn run_tty(input: &str, event: Event) -> (String, Option<i32>, bool) {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut observed: Vec<u8> = Vec::new();
-    if !input.is_empty() {
-        pace_first_output(&mut child, &mut observed);
-        child
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-    }
-    drop(child.stdin.take().unwrap());
-    let deadline = Instant::now() + SETTLE;
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            break;
-        }
-        poll_into(&mut child, &mut observed);
-        // The in-loop "hint seen" test only; the needle is ASCII, so a split
-        // read can delay the event by one iteration at most.
-        let seen = String::from_utf8_lossy(&observed).contains(HINT);
-        if matches!(event, Event::Hint) && seen {
-            break;
-        }
-    }
-    let alive = child.try_wait().unwrap().is_none();
-    if alive {
-        let _ = child.kill();
-    }
-    let output = child.wait_with_output().unwrap();
-    let mut bytes = observed;
-    bytes.extend_from_slice(&output.stdout);
-    (
-        str::from_utf8(&bytes).unwrap().to_string(),
-        output.status.code(),
-        alive,
     )
 }
 
@@ -215,7 +96,7 @@ fn short_i_flag_turns_ignoreeof_on() {
 /// and the shell still alive at the bound (the tty default is `ignoreeof`).
 #[test]
 fn eof_on_terminal_keeps_shell_alive() {
-    let (out, code, alive) = run_tty("\x04", Event::Hint);
+    let (out, code, alive) = run_tty("\x04", Event::Seen(HINT));
     assert!(alive, "shell exited at tty EOF with code {code:?}: {out:?}");
     assert!(
         out.matches(HINT).count() >= 1,

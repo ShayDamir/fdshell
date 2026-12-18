@@ -45,12 +45,13 @@
 //! run carries is the parent's best-effort `setpgid`, which the kernel refuses once the child
 //! has exec'd.
 
-use std::io::{Read, Write};
-use std::os::unix::io::AsRawFd;
+mod common;
+
+use common::{pace_first_output, poll_into};
+use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::str;
 use std::time::{Duration, Instant};
-use sys::poll::{POLLIN, PollFd, poll};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -65,61 +66,14 @@ const CHUNK: usize = 1024;
 /// 10 s `slow-timeout`).
 const SETTLE: &str = "sleep 0.5";
 
-/// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a poll-guarded read
-/// yields: readiness means data or EOF is available, so the read cannot block. The fd is
-/// std's own pipe, borrowed for one `poll`, so no fd-type rule is bent (STYLE §5.1).
-fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
-    let Some(pipe) = child.stdout.as_mut() else {
-        return;
-    };
-    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
-    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
-        return;
-    }
-    let mut buf = vec![0u8; CHUNK];
-    let read = pipe.read(&mut buf).unwrap();
-    buf.truncate(read);
-    observed.append(&mut buf);
-}
-
-/// Block until the child has produced **something** — the first prompt landing — or has
-/// exited, so the input written after this lands while the prompt session owns the terminal
-/// and the echo has exactly one producer (`tests/repl.rs`). Bytes read here are the row's
-/// stream, so the caller keeps them in front of the rest.
-fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
-    loop {
-        poll_into(child, observed);
-        if !observed.is_empty() || child.try_wait().unwrap().is_some() {
-            return;
-        }
-    }
-}
-
 /// Run `input` (one command per line) through the shell under a pty and report the whole
 /// stream: the pty's echo of the input, the prompts, and the commands' output. The row ends
 /// with `exit`, so the child's exit closes the pipes and the drain is the event — no sleep,
-/// no kill (`tests/repl.rs::run_script`'s `Event::Exit` shape).
+/// no kill ([`common::run_script`]'s `Event::Exit` shape).
 fn run_tty(input: &str) -> String {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut observed: Vec<u8> = Vec::new();
-    pace_first_output(&mut child, &mut observed);
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    drop(child.stdin.take().unwrap());
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
-    observed.extend_from_slice(&output.stdout);
-    String::from_utf8_lossy(&observed).to_string()
+    let (bytes, code, _) = common::run_script(BIN, input, common::Event::Exit, common::SETTLE);
+    assert_eq!(code, Some(0), "the shell's exit code");
+    String::from_utf8_lossy(&bytes).to_string()
 }
 
 /// `(pid, ppid, pgid)` of every `/proc/self/stat` line the commands printed — `/proc`'s

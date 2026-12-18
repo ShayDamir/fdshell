@@ -1,14 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
-use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::io::AsRawFd;
-use std::os::unix::process::ExitStatusExt;
-use std::process::{Child, Command, Stdio};
-use std::str;
-use std::time::{Duration, Instant};
+mod common;
 
+use common::{Event, SETTLE, run_script};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::process::ExitStatusExt;
+use std::process::{Command, Stdio};
+use std::str;
 use sys::Pid;
-use sys::poll::{POLLIN, PollFd, poll};
 use sys::signalfd::{SIGINT, SIGTERM, SIGUSR1};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
@@ -387,78 +386,13 @@ fn run_repl(input: &str) -> (String, String, i32) {
     )
 }
 
-/// The event loop's bound and cadence, and the read size — the `tests/repl.rs`
-/// and `tests/ignoreeof.rs` numbers, so the pace behaves the same in all three.
-const SETTLE: Duration = Duration::from_secs(5);
-const POLL_STEP_MS: i32 = 50;
-const CHUNK: usize = 1024;
-
-/// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a poll-guarded
-/// read yields (the shared `tests/repl.rs` helper: readiness means data or EOF, so
-/// the read cannot block, and the fd is std's own pipe — STYLE §5.1).
-fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
-    let Some(pipe) = child.stdout.as_mut() else {
-        return;
-    };
-    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
-    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
-        return;
-    }
-    let mut buf = vec![0u8; CHUNK];
-    let read = pipe.read(&mut buf).unwrap();
-    buf.truncate(read);
-    observed.append(&mut buf);
-}
-
-/// Block until the child has produced **something** — the first prompt landing — or
-/// has exited, so the row's input is written only after the prompt session owns the
-/// terminal and the echo has exactly one producer, the editor (LESSONS: "Test
-/// tty-gated behavior from safe-crate integration tests via `script`"). Bytes read
-/// here belong to the row's stream.
-fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
-    loop {
-        poll_into(child, observed);
-        if !observed.is_empty() || child.try_wait().unwrap().is_some() {
-            return;
-        }
-    }
-}
-
-/// Spawn the REPL under a pty (`script -qec <bin>`, so `isatty(0)` is true), wait for
-/// its first output, write `input`, close the pty's stdin (that does deliver a pty EOF),
-/// wait for the child to exit (bounded by [`SETTLE`], the repo's event shape — the sleep
-/// this harness used to read is what made a row about a **key** load-flaky: the input landed
-/// in the startup mode and a killed `script` loses what its child had written), then `kill` a
-/// live child and drain. Reports stdout — the paced bytes first — and whether the shell was
-/// still alive. The pty echoes the input, so assertions `contains`, never exact equality.
+/// Spawn the REPL under a pty (`script -qec <bin>`, so `isatty(0)` is true) and run the
+/// row's `input` through [`common::run_script`]'s pacing and bounded exit wait: the
+/// shell blocks on the key the row is about, so the child is still alive at the bound and
+/// the row reports that. Reports the pty's stdout and whether the shell was alive.
 fn run_tty(input: &str) -> (String, bool) {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut observed: Vec<u8> = Vec::new();
-    pace_first_output(&mut child, &mut observed);
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    drop(child.stdin.take().unwrap());
-    let deadline = Instant::now() + SETTLE;
-    while Instant::now() < deadline && child.try_wait().unwrap().is_none() {
-        poll_into(&mut child, &mut observed);
-    }
-    let alive = child.try_wait().unwrap().is_none();
-    if alive {
-        let _ = child.kill();
-    }
-    let output = child.wait_with_output().unwrap();
-    observed.extend_from_slice(&output.stdout);
-    (str::from_utf8(&observed).unwrap().to_string(), alive)
+    let (bytes, _code, alive) = run_script(BIN, input, Event::ExitBounded, SETTLE);
+    (String::from_utf8_lossy(&bytes).to_string(), alive)
 }
 
 /// The `deliver` shape extended to report what the shell printed (the plan's

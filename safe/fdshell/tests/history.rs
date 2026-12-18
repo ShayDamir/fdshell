@@ -10,26 +10,16 @@
 //! the child exiting, so the event is the exit; assertions are `contains`/count matches,
 //! never echo tallies. `HISTFILE` is **set by the row**, never inherited.
 
-use std::io::{Read, Write};
+mod common;
+
+use common::{Event, SETTLE, run_pty_after_pace};
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::io::AsRawFd;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::str;
-use std::time::{Duration, Instant};
-use sys::poll::{POLLIN, PollFd, poll};
 use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-/// The event loop's bound — the repo's documented one: strictly under nextest's
-/// 10 s `slow-timeout`.
-const SETTLE: Duration = Duration::from_secs(5);
-
-/// The `poll` timeout, i.e. the event loop's cadence.
-const POLL_STEP_MS: i32 = 50;
-
-/// Bytes one poll-guarded read takes; pty lines are far shorter.
-const CHUNK: usize = 1024;
 
 /// The up arrow, as the decoder names it: `ESC [ A` (task #641).
 const UP: &str = "\x1b[A";
@@ -89,37 +79,18 @@ fn mode_of(path: &str) -> u32 {
     mode & 0o777
 }
 
-fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
-    let Some(pipe) = child.stdout.as_mut() else {
-        return;
-    };
-    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
-    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
-        return;
-    }
-    let mut buf = vec![0u8; CHUNK];
-    let read = pipe.read(&mut buf).unwrap();
-    buf.truncate(read);
-    observed.append(&mut buf);
+/// The `script -qec <bin> /dev/null` command with the row's environment applied.
+fn pty_command(envs: &[(&str, Option<&str>)]) -> std::process::Command {
+    let mut cmd = Command::new("script");
+    cmd.args(["-qec", BIN, "/dev/null"]);
+    common::apply_env(&mut cmd, envs);
+    cmd
 }
 
-/// The pace before the input lands: wait for the child's first output — the first prompt,
-/// which the session draws after it has entered raw mode (task #643) — so the bytes land
-/// under the mode the row is about. The wait is the event, never a sleep (the epic's D2).
-fn pace_first_output(child: &mut Child) {
-    let deadline = Instant::now() + SETTLE;
-    let mut drained = Vec::new();
-    while drained.is_empty() && Instant::now() < deadline {
-        poll_into(child, &mut drained);
-    }
-    drop(drained);
-}
-
-/// The REPL under a pty (`script -qec <bin>`, so `isatty(0)` is true), with `histfile` in the
-/// child's environment (set by the row, never inherited). The input is written after the
-/// first prompt; the row's last keys make the child exit, which is the event the loop waits
-/// for. Returns everything read from the pty, so a prompt is assertable — the pty echoes the
-/// input, so only `contains`/counts are meaningful.
+/// The REPL under a pty with the row's environment: the harness paces the child's first
+/// output, writes the input and waits for the child's exit under [`SETTLE`]. Returns
+/// everything read from the pty, so a prompt is assertable — the pty echoes the input, so
+/// only `contains`/counts are meaningful.
 fn run_tty(input: &str, histfile: Option<&str>) -> String {
     run_tty_with(input, histfile, None, None)
 }
@@ -133,55 +104,16 @@ fn run_tty_with(
     editor: Option<&str>,
     tmpdir: Option<&str>,
 ) -> String {
-    let mut command = Command::new("script");
-    command
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if let Some(path) = histfile {
-        command.env("HISTFILE", path);
-    }
-    match editor {
-        Some(path) => {
-            command.env("FCEDIT", path);
-        }
-        None => {
-            command.env_remove("FCEDIT").env_remove("EDITOR");
-        }
+    let mut envs = vec![("HISTFILE", histfile), ("FCEDIT", editor)];
+    if editor.is_none() {
+        envs.push(("EDITOR", None));
     }
     if let Some(dir) = tmpdir {
-        command.env("TMPDIR", dir);
+        envs.push(("TMPDIR", Some(dir)));
     }
-    let mut child = command.spawn().unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    if !input.is_empty() {
-        pace_first_output(&mut child);
-        stdin.write_all(input.as_bytes()).unwrap();
-        stdin.flush().unwrap();
-    }
-    let mut observed: Vec<u8> = Vec::new();
-    let deadline = Instant::now() + SETTLE;
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            break;
-        }
-        if Instant::now() >= deadline {
-            break;
-        }
-        poll_into(&mut child, &mut observed);
-    }
-    // The pty's input is closed only once the child is done: the row's keystrokes reach the
-    // shell before `script` leaves, and a child that outlived its own row is the harness's
-    // to kill. Reads happen only on poll readiness (a blocking read would hang to the
-    // slow-timeout).
-    drop(stdin);
-    if child.try_wait().unwrap().is_none() {
-        let _ = child.kill();
-    }
-    let output = child.wait_with_output().unwrap();
-    observed.extend_from_slice(&output.stdout);
-    str::from_utf8(&observed).unwrap().to_string()
+    let (bytes, code, _) = run_pty_after_pace(pty_command(&envs), input, Event::Exit, SETTLE);
+    assert_eq!(code, Some(0), "the shell's exit code");
+    String::from_utf8_lossy(&bytes).to_string()
 }
 
 /// The REPL on piped stdin — the shell bash measures as **non-interactive**, which records

@@ -1,5 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
+use common::{children_of, kill_tree};
+
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -8,7 +12,6 @@ use std::str;
 use std::time::{Duration, Instant};
 use sys::fcntl::{LOCK_EX, LOCK_UN, O_CLOEXEC, O_RDWR};
 use sys::openat2::open;
-use sys::signal::{SIGKILL, kill};
 use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
@@ -25,30 +28,6 @@ fn run(dir: &Path, script: &str) -> Output {
         .args(["-c", script])
         .output()
         .unwrap()
-}
-
-/// All pids whose parent is `parent`.
-fn children_of(parent: u32) -> Vec<u32> {
-    let mut pids = Vec::new();
-    for entry in std::fs::read_dir("/proc").unwrap() {
-        let name = entry.unwrap().file_name();
-        let Ok(pid) = name.to_string_lossy().parse::<u32>() else {
-            continue;
-        };
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-            continue;
-        };
-        // "pid (comm) state ppid …" — comm may contain spaces and parens.
-        let fields = stat.rsplit(')').next().unwrap_or("");
-        let ppid = fields
-            .split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse().ok());
-        if ppid == Some(parent) {
-            pids.push(pid);
-        }
-    }
-    pids
 }
 
 /// A child that still runs the fdshell binary — a forked stage that has not
@@ -421,11 +400,7 @@ fn run_bounded(script: &str, stdin: &str, limit: Duration) -> Output {
             Err(e) => panic!("try_wait failed: {e}"),
         }
         if Instant::now() >= deadline {
-            for pid in children_of(child.id()) {
-                let _ = kill(sys::Pid::from_raw(pid as i32), SIGKILL);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_tree(&mut child);
             panic!("`{script}` did not finish in {limit:?} — a pipeline stage's stdin is miswired");
         }
         std::thread::sleep(Duration::from_millis(20));

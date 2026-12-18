@@ -9,6 +9,8 @@
 //! profile difference is the source-location frames of a debug error report),
 //! so there is no profile to dodge and no skip path.
 
+mod common;
+
 use std::process::Command;
 use std::str;
 
@@ -27,10 +29,7 @@ fn run_bounded(script: &str) -> (String, String, i32) {
     let started = std::time::Instant::now();
     while child.try_wait().expect("try_wait").is_none() {
         if started.elapsed() > std::time::Duration::from_secs(5) {
-            let _ = Command::new("kill")
-                .args(["-KILL", &child.id().to_string()])
-                .status();
-            let _ = child.wait();
+            common::kill_tree(&mut child);
             return (String::new(), String::new(), 124);
         }
         std::thread::sleep(std::time::Duration::from_millis(20));

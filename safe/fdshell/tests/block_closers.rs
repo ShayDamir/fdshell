@@ -17,11 +17,10 @@
 //! a block whose closer is mis-paired can run the loop forever, and a
 //! regression must panic with the script, not stall the suite.
 
+mod common;
+
 use std::process::{Command, Stdio};
 use std::str;
-use std::time::{Duration, Instant};
-use sys::Pid;
-use sys::signal::{SIGKILL, kill};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -39,65 +38,10 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
-/// 5 s, strictly under nextest's 10 s `slow-timeout` (`.config/nextest.toml`).
-const BOUND: Duration = Duration::from_secs(5);
-
-/// All pids whose parent is `parent` (the same helper as `tests/loops.rs`).
-fn children_of(parent: u32) -> Vec<u32> {
-    let mut pids = Vec::new();
-    for entry in std::fs::read_dir("/proc").unwrap() {
-        let name = entry.unwrap().file_name();
-        let Ok(pid) = name.to_string_lossy().parse::<u32>() else {
-            continue;
-        };
-        let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
-            continue;
-        };
-        let fields = stat.rsplit(')').next().unwrap_or("");
-        let ppid = fields
-            .split_whitespace()
-            .nth(1)
-            .and_then(|s| s.parse().ok());
-        if ppid == Some(parent) {
-            pids.push(pid);
-        }
-    }
-    pids
-}
-
-/// Run `script`, killing it and every child it forked at [`BOUND`].
+/// Run `script` under the harness's bounded child: the bound, the tree kill and
+/// the panic shape are [`common::run_bounded`]'s; the wording is this file's own.
 fn run_bounded(script: &str) -> (String, String, i32) {
-    let mut child = Command::new(BIN)
-        .args(["-c", script])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + BOUND;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {}
-            Err(e) => panic!("try_wait failed: {e}"),
-        }
-        if Instant::now() >= deadline {
-            for pid in children_of(child.id()) {
-                let _ = kill(Pid::from_raw(pid as i32), SIGKILL);
-            }
-            let _ = child.kill();
-            let _ = child.wait();
-            panic!(
-                "`{script}` did not finish in {BOUND:?} — its block's closer was mis-paired again"
-            );
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let out = child.wait_with_output().unwrap();
-    (
-        str::from_utf8(&out.stdout).unwrap().to_string(),
-        str::from_utf8(&out.stderr).unwrap().to_string(),
-        out.status.code().unwrap_or(-1),
-    )
+    common::run_bounded(script, "its block's closer was mis-paired again")
 }
 
 /// rc 0 with this stdout.

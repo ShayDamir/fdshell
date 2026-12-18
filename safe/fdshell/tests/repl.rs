@@ -1,12 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
-use std::io::{Read, Write};
-use std::os::unix::io::AsRawFd;
-use std::process::{Child, Command, Stdio};
+mod common;
+
+use common::{Event, HINT, SETTLE, run_tty, run_tty_bounded};
+use std::io::Write;
+use std::process::{Command, Stdio};
 use std::str;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use sys::getpwuid::getpwuid;
-use sys::poll::{POLLIN, PollFd, poll};
 use sys::unistd::{geteuid, gethostname};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
@@ -25,24 +26,6 @@ const PROMPT: &str = concat!("fdshell-", env!("CARGO_PKG_VERSION"), "$ ");
 /// pty rows count. It is fdshell's own since before epic #197, byte-identical.
 const CONT: &str = "> ";
 
-/// The `ignoreeof` hint printed at an ignored EOF (task #291).
-const HINT: &str = "use `exit' to leave";
-
-/// The bounded event a pty row decides on: the row's shell exiting (rows that
-/// end with `exit`), or `needle` landing on stdout while the shell is still
-/// alive (EOF rows, where the tty-default `ignoreeof` keeps the loop reading).
-/// A wall-clock budget instead of one of these is what makes a row load-flaky
-/// (LESSONS: "A mutant \"caught\" by a flaky test is a false kill — re-run the
-/// gate honestly after fixing the test").
-enum Event {
-    Exit,
-    Seen(&'static str),
-}
-
-/// The event loop's bound — the repo's documented one (`tests/ignoreeof.rs`):
-/// strictly under nextest's 10 s `slow-timeout`.
-const SETTLE: Duration = Duration::from_secs(5);
-
 /// The **per-row** bound of [`a_brace_at_the_end_of_input_buffers_in_command_position`],
 /// which spends [`SETTLE`] ten times over and so cannot simply inherit it: the row's
 /// pty legs are the shape whose event is the `ignoreeof` hint, and on an
@@ -54,28 +37,23 @@ const SETTLE: Duration = Duration::from_secs(5);
 /// absorbs three stalled legs; a fourth is a kill, which is a failure either way.
 const BRACE_BUDGET: Duration = Duration::from_secs(10);
 
-/// The `poll` timeout, i.e. the event loop's cadence.
-const POLL_STEP_MS: i32 = 50;
+/// This file's three shapes over [`common::run_script`]: the shared budget, and the
+/// row's own. The event loop, the pacing and the end-of-input re-send are the
+/// harness's; the stream is the pty's bytes plus its echo and `\r\n`, so assert
+/// `contains` and counts, never exact equality.
+fn run_script(command: &str, input: &str, event: Event) -> (Vec<u8>, Option<i32>, bool) {
+    common::run_script(command, input, event, SETTLE)
+}
 
-/// Bytes one poll-guarded read takes; prompt lines are far shorter.
-const CHUNK: usize = 1024;
-
-/// Poll std's own stdout pipe for [`POLL_STEP_MS`] and append what a
-/// poll-guarded read yields: readiness means data or EOF is available, so the
-/// read cannot block, and nothing is read after the event. The fd is std's own
-/// pipe, borrowed for one `poll`, so no fd-type rule is bent (STYLE §5.1).
-fn poll_into(child: &mut Child, observed: &mut Vec<u8>) {
-    let Some(pipe) = child.stdout.as_mut() else {
-        return;
-    };
-    let mut pfd = [PollFd::new(pipe.as_raw_fd(), POLLIN)];
-    if poll(&mut pfd, POLL_STEP_MS).unwrap() == 0 {
-        return;
-    }
-    let mut buf = vec![0u8; CHUNK];
-    let read = pipe.read(&mut buf).unwrap();
-    buf.truncate(read);
-    observed.append(&mut buf);
+/// [`run_script`] with the row's own event budget, for a row that spends the shared
+/// [`SETTLE`] many times over and cannot inherit it ([`BRACE_BUDGET`]).
+fn run_script_bounded(
+    command: &str,
+    input: &str,
+    event: Event,
+    budget: Duration,
+) -> (Vec<u8>, Option<i32>, bool) {
+    common::run_script(command, input, event, budget)
 }
 
 /// The prompt tally of pty output: `(primary, continuation)` counts. Typed
@@ -107,116 +85,6 @@ fn assert_answered_at_once(out: &str) {
     assert!(out.contains(PROMPT), "primary prompt missing: {out:?}");
     assert_eq!(out.matches(CONT).count(), 0, "continuation prompt: {out:?}");
     assert_eq!(out.matches(HINT).count(), 1, "hint count: {out:?}");
-}
-
-/// Block until the child has produced **something** — the first prompt landing — or has
-/// exited. Both are events; neither is a sleep (LESSONS: "Test tty-gated behavior from
-/// safe-crate integration tests via `script`"). A row's input is written only after this
-/// returns, so the input lands while the prompt session owns the terminal and the echo has
-/// exactly one producer, the editor: the tallies the rows pin are the paced ones, measured
-/// on bash 5.3.9 in this same shape (2 per needle — the write-at-once shape measures 3,
-/// and which line lands in which mode is then startup timing; task #643). Bytes read here
-/// belong to the row's stream, so the caller assembles them in front of the rest.
-fn pace_first_output(child: &mut Child, observed: &mut Vec<u8>) {
-    loop {
-        poll_into(child, observed);
-        if !observed.is_empty() || child.try_wait().unwrap().is_some() {
-            return;
-        }
-    }
-}
-
-/// Write `input`, then close the pty's stdin. Closing is what delivers the pty's end of
-/// input, and on a prompt session it arrives as the Ctrl+`D` **byte** — not as a read of
-/// 0 — because raw mode took the kernel's EOF away (task #643).
-fn write_and_close(child: &mut Child, input: &str) {
-    child
-        .stdin
-        .as_mut()
-        .unwrap()
-        .write_all(input.as_bytes())
-        .unwrap();
-    drop(child.stdin.take().unwrap());
-}
-
-/// The paced pty run the three shapes below share: `command` is what `script -qec` runs
-/// (the binary, or `env PS1=… <bin>` for a row whose `PS1` has to be in place before its
-/// first prompt). Wait for the first prompt, write `input`, close the pty's stdin, wait for
-/// `event`, then `kill` a live child, then drain. Reports the pty's bytes — the paced ones
-/// first — the exit code (`None` while the shell is alive) and whether it was.
-///
-/// The child's stdout **and** stderr both go to the pty, so the returned stream
-/// is the two of them as the pty saw them, plus the echo of the input and the
-/// pty's `\r\n`; stderr-only assertions read this stream. Assert `contains` and
-/// count matches, never exact equality. The wait is the event, never a fixed
-/// sleep (LESSONS: "Test tty-gated behavior from safe-crate integration tests
-/// via `script`"); `tests/ignoreeof.rs::run_tty` is the same shape.
-fn run_script(command: &str, input: &str, event: Event) -> (Vec<u8>, Option<i32>, bool) {
-    run_script_bounded(command, input, event, SETTLE)
-}
-
-/// [`run_script`] with the row's own event budget, for a row that spends the shared
-/// [`SETTLE`] many times over and cannot inherit it ([`BRACE_BUDGET`]).
-fn run_script_bounded(
-    command: &str,
-    input: &str,
-    event: Event,
-    budget: Duration,
-) -> (Vec<u8>, Option<i32>, bool) {
-    let mut child = Command::new("script")
-        .args(["-qec", command, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut observed: Vec<u8> = Vec::new();
-    pace_first_output(&mut child, &mut observed);
-    write_and_close(&mut child, input);
-    if matches!(event, Event::Exit) {
-        // The row ends with `exit` (or the row's line replaces the shell): the child's
-        // exit closes the pty's pipes, so the drain itself is the event — no sleep, no
-        // kill.
-        let output = child.wait_with_output().unwrap();
-        observed.extend_from_slice(&output.stdout);
-        return (observed, output.status.code(), false);
-    }
-    if let Event::Seen(needle) = &event {
-        let deadline = Instant::now() + budget;
-        loop {
-            if child.try_wait().unwrap().is_some() {
-                break;
-            }
-            poll_into(&mut child, &mut observed);
-            if String::from_utf8_lossy(&observed).contains(needle) {
-                break;
-            }
-            if Instant::now() >= deadline {
-                break;
-            }
-        }
-    }
-    let alive = child.try_wait().unwrap().is_none();
-    if alive {
-        let _ = child.kill();
-    }
-    let output = child.wait_with_output().unwrap();
-    observed.extend_from_slice(&output.stdout);
-    (observed, output.status.code(), alive)
-}
-
-/// The REPL under a pty, decoded (lossily: the stream is assembled from paced reads, and
-/// every needle the rows use is ASCII). `tests/ignoreeof.rs::run_tty` is the same shape.
-fn run_tty(input: &str, event: Event) -> (String, Option<i32>, bool) {
-    let (bytes, code, alive) = run_script(BIN, input, event);
-    (String::from_utf8_lossy(&bytes).to_string(), code, alive)
-}
-
-/// [`run_tty`] with the row's own event budget ([`BRACE_BUDGET`]), for the one row whose
-/// pty legs multiply past what the shared bound can carry.
-fn run_tty_bounded(input: &str, event: Event, budget: Duration) -> (String, Option<i32>, bool) {
-    let (bytes, code, alive) = run_script_bounded(BIN, input, event, budget);
-    (String::from_utf8_lossy(&bytes).to_string(), code, alive)
 }
 
 /// The pty shape of a row whose `PS1` has to be in place **before** its first
