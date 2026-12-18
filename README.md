@@ -884,6 +884,29 @@ Pinned in `safe/fdshell/tests/read.rs`
 `safe/fdshell/src/intercept/read/tests.rs` and
 `safe/fdshell/src/optparse/tests.rs`.
 
+`printf` reads its option words getopt-style (task #721), on bash's one
+option `-v var`: the operand is the **expanded** next field, and the rendered
+bytes are assigned to the variable **raw** — the format's trailing newline stays
+in the value — truncated at the first NUL, because a shell variable value is a
+C string. The option's cluster takes the rest of its word (`-vx` is `-v x`,
+`-vv` consumes its word), `--` ends the options, and the last `-v` wins. The
+write goes through the door a plain assignment uses — element 0 of an array
+name (`a=(p q); printf -v a x` → `${a[@]}` = `x q`), the scalar store otherwise
+— and a readonly name is refused with bash's line at rc 1, the value kept. The
+command runs in a forked child, so the write rides the `:=` report channel
+(task #153) to the parent; a stage or a substitution keeps its write in the
+subshell, as bash does. The complaints are run-time reports at status 2 with
+the script running on: an unknown letter or a value letter with no operand is
+bash's pair of lines, a missing format is the usage line alone, and a name that
+is not a valid identifier is bash's line at rc 2. The `%`-namespace rules are
+unchanged: an unbound `%s` stays the literal operand (invalid identifier), and
+a bound `%s` expands to its descriptor number, which is no identifier either.
+One divergence: a malformed format specifier (`%z`) stops with the error report
+where bash assigns the partial bytes at rc 1. Pinned in `safe/fdshell/tests/printf.rs`
+(`printf_v_assigns_and_overwrites`, `printf_v_complaints_carry_bash_statuses`,
+`printf_v_refuses_a_readonly_target`, `printf_v_writes_element_zero_of_an_array_name`)
+and `safe/fdshell/src/child/printf/tests.rs`.
+
 Numeric arguments follow bash's parsers, and each builtin names the one it
 uses (Rust's `FromStr` is a fourth grammar that belongs to no builtin):
 `shift`, `read -n` and `exit` use bash's `legal_number` — surrounding

@@ -15982,3 +15982,35 @@ pin and the integration row is the behaviour guard.
 Pins: `safe/fdshell/src/glob/tests.rs::base_rooted_walk_rejects_a_symlinked_literal_component`
 (the two arms), `safe/fdshell/tests/strict.rs::strict_glob_drops_a_symlinked_literal_component`;
 the patterned sibling is `base_rooted_walk_rejects_a_symlinked_component`.
+
+## A dispatch-layer builtin's state write dies with the fork unless it rides the report channel (task #721)
+
+`printf -v` is the first state-writing builtin in the **dispatch layer** — every
+other one (`read`, `declare`, `export`, `getopts`, …) is an intercept, and an
+intercept runs in the parent, so its write lands straight in the store. A
+dispatch-layer command is launched as a forked child: its `set_var` lands in the
+child's copy of the state and dies there at exit, so the assignment is invisible
+to the next command. The fix is task #153's shape, widened to the command itself:
+the handler writes through the door (the readonly gate is the child's answer) and
+**records** the write on the `:=` channel (`state/report.rs`), `child/run.rs`
+re-arms the recorder after the expansion's flush and flushes again once the
+command returns, and the parent commits each report through the door a plain
+assignment uses — element 0 of an array name, the scalar store otherwise. The
+recorder arms for a **plain launch only**, so a stage or a substitution keeps its
+write in the subshell, which is bash's rule; an unarmed `record_report` is the
+no-op that makes that free.
+
+The door choice is the parity half: the parent's commit goes through
+`holds_str_array` → `set_str_element(_, 0, _)`, because bash measures
+`a=(p q); printf -v a x` → `${a[@]}` = `x q` — a scalar-only commit leaves the
+array's element 0 untouched and the write invisible (`var_value` reads the array
+first). The value is the rendered bytes raw, truncated at the first NUL: a shell
+variable value is a C string, and bash measures `printf -v v '%c'` → `${#v}` = 0.
+
+Pins: `safe/fdshell/tests/printf.rs` (`printf_v_assigns_and_overwrites`,
+`printf_v_writes_element_zero_of_an_array_name`,
+`printf_v_value_stops_at_the_first_nul`,
+`printf_v_refuses_a_readonly_target`),
+`safe/fdshell/src/child/printf/tests.rs`
+(`the_write_door_takes_element_zero_of_an_array_name`,
+`the_value_is_raw_and_stops_at_the_first_nul`).

@@ -1295,8 +1295,10 @@ Retained divergences, each with its own owner:
   assignment form is named whole with its expanded value. Its empty / `%` / leading-`-` names
   keep the house report (`LocalBadName`, rc 1, the run aborts), and the `+=` append form is an
   open gap (task #776). `declare`/`typeset`/`readonly` land as intercepts on task #732 (one
-  handler, three surfaces, this rule's operand shape); `printf -v` and `select` still have no
-  fdshell builtin to fix.
+  handler, three surfaces, this rule's operand shape); `printf -v` lands on task #721 with the
+  same operand shape — the runtime layer judges the **expanded** operand, the rejection is
+  bash's line at rc 2 and the script continues — and `select` alone still has no fdshell
+  builtin to fix.
 - `read $name` keeps fdshell's acceptance — bash rejects `read '$MYVAR'` (measured), pinned in
   `intercept/read/tests.rs` — and `read %x`, `export %x` and the `for %x` fd-array spelling keep
   the `%` namespace's rules ("`%` is a file descriptor namespace" above). `export`'s option words
