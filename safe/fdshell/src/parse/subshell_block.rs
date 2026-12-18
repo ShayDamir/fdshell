@@ -10,6 +10,7 @@
 //! against `)` words (the glued `(cat` stays a word, task #750's migration).
 
 use super::Token;
+use super::cond_bodies::all_regions;
 use super::cond_bodies::claimed_regions;
 use super::part_text::part_text;
 use super::semi::block_body;
@@ -58,10 +59,10 @@ pub(crate) fn tokens_to_subshell(
         .first()
         .is_some_and(|&(start, _)| !(start..token_range(body_tokens).1).is_empty());
     let body = part_text(text, if extension { body_tokens } else { trimmed })?;
-    // The tail cut is the group builder's (task #187's append mode): an
-    // appended region's heredoc structure is not something the subshell's own
-    // text wrote after `)`.
-    let tail_regions = claimed_regions(text, tokens);
+    // The tail cut is the group builder's (task #187's append mode, keyed on
+    // the line's regions by task #710): an appended region's heredoc structure
+    // is not something the subshell's own text wrote after `)`.
+    let tail_regions = all_regions(text, tokens);
     let tail_tokens = command_tail(
         tokens.get(close + 1..).unwrap_or(&[]),
         &tail_regions,

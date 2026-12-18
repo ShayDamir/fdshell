@@ -43,6 +43,21 @@ pub(crate) fn claimed_regions(text: &ScriptText, tokens: &[Token]) -> Vec<(usize
     claimed(text, tokens).0
 }
 
+/// Every region of `tokens`' physical line — the line's own layout, the
+/// operators written **before** the slice included.
+pub(crate) fn all_regions(text: &ScriptText, tokens: &[Token]) -> Vec<(usize, usize)> {
+    let Ok(line) = text.as_bytes() else {
+        return Vec::new();
+    };
+    let (start, _) = token_range(tokens);
+    let line_end = line_end_after(line, start);
+    let all = all_operators(line, line_end, start);
+    if all.is_empty() {
+        return Vec::new();
+    }
+    body_regions_full(line, line_end, &all).regions
+}
+
 /// The body **bytes** of the same regions: a region whose delimiter line never
 /// arrived carries that line synthesized, so the command line rebuilt from
 /// these bytes parses as a complete heredoc (task #275).

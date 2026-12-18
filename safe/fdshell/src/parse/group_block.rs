@@ -1,6 +1,7 @@
 // mutants: -C --lib -C --test -C group -- -E 'test(/^parse::group_block::/) | binary(group)'
 
 use super::Token;
+use super::cond_bodies::all_regions;
 use super::cond_bodies::claimed_regions;
 use super::part_text::part_text;
 use super::semi::block_body;
@@ -76,10 +77,11 @@ pub(crate) fn tokens_to_group(
     // terminator line's words are not, so an appended region leaves heredoc
     // **structure** in the tail; `tail::command_tail` cuts it off, and the tail
     // analysis sees only what the group's own text wrote after `}`. The cut reads
-    // the regions of the **whole** text, not the body slice's: the run layer hands
-    // this builder the reconstructed text, so the regions a *tail* operator claimed
-    // (task #187) sit behind `}` too, and their lines are that same structure.
-    let tail_regions = claimed_regions(text, tokens);
+    // the **line's** regions, not the slice's claim: the run layer hands this
+    // builder the reconstructed text, so a *tail* operator's regions (task #187)
+    // sit behind `}` too, and a stage's head heredoc is written before the slice
+    // yet its structure lands behind `}` as well (task #710).
+    let tail_regions = all_regions(text, tokens);
     let tail_tokens = tail::command_tail(&split_close(tokens, close), &tail_regions, !extension);
     let (redirects, background) = tail::redirects(&tail_tokens, text)?;
     Ok(GroupBlock {
