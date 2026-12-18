@@ -11112,10 +11112,14 @@ word. Keying the rule on "not a redirection" would report that delimiter word
 — the closer-position heredoc's own delimiter word since #408, and the
 word-behind-a-heredoc report with it; the group's tail solves the same shape
 by *cutting* the appended region (`group_block::tail::command_tail`), which it
-can key on its body-token range and its append/extension pair. A keyword
-builder has no body-token range at the tail, so the keyword side reads the
-delimiter's own span (`scan/heredoc/regions.rs::terminator_spans`) — one rule
-per granularity, never a second list
+can key on its body-token range and its append/extension pair. The cut's
+region list is the **line's** layout (`cond_bodies::all_regions`, task #710):
+a pipeline stage's operator may be written before the stage's own slice — a
+head heredoc before a stage group — and its structure still lands behind the
+closer. A keyword builder has no body-token range at the tail, so the keyword
+side reads the delimiter's own span
+(`scan/heredoc/regions.rs::terminator_spans`) — one rule per granularity,
+never a second list
 (LESSONS: "A `|` preceded by `>` is the `>|` operator byte").
 
 The shapes that reach the report are the bare word, a quoted one, a `$( … )`
@@ -11177,7 +11181,9 @@ against the async-`&` and stray-`;;` arms; bash rc 2 on every row),
 `tests/group.rs::the_combined_redirect_family_on_the_group_closer` (task #409,
 measured against bash 5.3.9; the `%var`, pidvar and rc-1-vs-2 rows name their
 owners), and the group twin `parse/group_block/tail.rs` with
-`GroupTrailingWord`.
+`GroupTrailingWord`, and task #710's parity rows
+`tests/group.rs::a_head_heredoc_before_a_stage_group_reaches_bash_parity`
+(measured against bash 5.3.20).
 
 ## The closer position splits the `&>` family: its redirect arms land, its pidvar arm reports
 
