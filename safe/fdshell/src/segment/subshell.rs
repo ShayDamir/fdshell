@@ -11,6 +11,7 @@ use crate::brace::scan_paren_block;
 use crate::scan::ScanState;
 use crate::scan::heredoc;
 use crate::segment::book::Book;
+use crate::segment::group::stage_at_run;
 use block::subshell_block;
 use core::cmp::Ordering;
 
@@ -37,14 +38,16 @@ pub(crate) fn opens_at(line: &[u8], i: usize) -> bool {
 /// What the `(` at `paren` is, seen from the run that starts at `start`:
 /// `Some(true)` starts a new statement (the run before it is empty), so the
 /// subshell is a block; `Some(false)` starts a cond part mid-run (the run ends
-/// with `&&` / `||`), so the subshell's text is opaque data inside the
-/// statement; `None` is command word data — a `(` in an argument position
-/// (`echo (`, `m=(1`) or behind a pipeline `|` (the stage arm is task #749's).
+/// with `&&` / `||`) **or a pipeline stage** (the run ends with the tokenizer's
+/// lone `|`, task #749 — the group's stage fold, `segment/group/stage.rs`), so
+/// the subshell's text is opaque data inside the statement and its span is
+/// skipped whole; `None` is command word data — a `(` in an argument position
+/// (`echo (`, `m=(1`).
 pub(crate) fn at_run(line: &[u8], start: usize, paren: usize) -> Option<bool> {
     let body = line.get(start..paren).unwrap_or(b"").trim_ascii();
     if body.is_empty() {
         Some(true)
-    } else if body.ends_with(b"&&") || body.ends_with(b"||") {
+    } else if body.ends_with(b"&&") || body.ends_with(b"||") || stage_at_run(line, start, paren) {
         Some(false)
     } else {
         None

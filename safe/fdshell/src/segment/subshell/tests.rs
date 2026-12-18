@@ -26,17 +26,19 @@ fn opener_gate_reads_the_boundary_byte() {
 }
 
 /// The run-position rule: an empty run is a block, a run behind `&&`/`||` is a
-/// cond part, every other run — an argument position, a pipeline stage — is
-/// word data (the stage arm is task #749's).
+/// cond part, a run behind the tokenizer's lone `|` is a **pipeline stage**
+/// (task #749 — `Some(false)`, the span skipped whole), and every other run —
+/// an argument position — is word data.
 #[test]
 fn run_rule_reads_command_position() {
     for (line, start, paren, want) in [
         (b"( echo a )".as_slice(), 0, 0, Some(true)),
         (b"true && ( echo a )", 0, 8, Some(false)),
         (b"false || ( echo a )", 0, 9, Some(false)),
+        (b"echo a | ( cat )", 0, 9, Some(false)),
+        (b"echo a || ( cat )", 0, 10, Some(false)),
         (b"echo (a)", 0, 5, None),
         (b"m=(1)", 0, 2, None),
-        (b"echo a | ( cat )", 0, 9, None),
         (b"x=1 ( echo a )", 0, 4, None),
     ] {
         assert_eq!(at_run(line, start, paren), want, "{line:?}");
@@ -152,6 +154,22 @@ fn midrun_subshell_stays_inside_its_run() {
     match segments.first() {
         Some(Segment::Statement { cmd, .. }) => {
             assert_eq!(*cmd, b"true && ( echo a; echo b )");
+        }
+        _ => panic!("the run must stay one statement"),
+    }
+}
+
+/// The stage fold's scanner twin (task #749): a subshell at a pipeline stage is
+/// skipped whole, so a body `;` never splits the run — `echo b | ( echo a; echo
+/// c )` is one Statement segment keeping the whole text, mirroring
+/// `midrun_subshell_stays_inside_its_run`.
+#[test]
+fn stage_subshell_stays_inside_its_run() {
+    let segments = scan_segments(b"echo b | ( echo a; echo c )", false);
+    assert_eq!(segments.len(), 1);
+    match segments.first() {
+        Some(Segment::Statement { cmd, .. }) => {
+            assert_eq!(*cmd, b"echo b | ( echo a; echo c )");
         }
         _ => panic!("the run must stay one statement"),
     }
