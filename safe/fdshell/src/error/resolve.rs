@@ -60,10 +60,15 @@ pub(crate) enum ResolveError {
     // or a span already cleared at the ingestion point — `substitute/mask.rs` is
     // where the shell's own bytes answer `NulByte` and a child's captured output
     // answers `SubstNul`; `arith/binop.rs`'s arm is dispatch completeness and
-    // `param_op/pattern.rs`/`glob.rs` are bounds/bookkeeping. Pinned by
+    // `param_op/pattern.rs`/`glob.rs` are bounds/bookkeeping. The `from_vec` arms of
+    // the #745/#746 operators (`param_op/subst/anchor.rs`, `param_op/subst/replace.rs`,
+    // `param_op/transform/attrs.rs`, `param_op/transform/escape.rs`,
+    // `param_op/transform/quote.rs`) rebuild bytes of a value those same ingestion
+    // points already cleared, and every `i64::try_from` is a `usize` length behind the
+    // allocation bound (`param_op/substring.rs`, `array_fields/op/slice.rs`). Pinned by
     // `arith/tests.rs::arith_binop_rejects_non_binary_ops`.
     // LESSONS: "A NUL byte is reachable only at the entry points that ingest outside bytes"
-    // Chore #565: excluded from later respawns.
+    // Chore #565, re-verified #579: excluded from later respawns.
     Never,
 }
 

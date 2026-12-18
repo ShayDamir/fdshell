@@ -25,7 +25,11 @@ pub(crate) enum LaunchError {
     // Truly never: `last_arg.rs`'s tag check only ever sees the child's own `$_`
     // message — it is the first message on the socket, a builtin sending captures
     // runs only after the exec — and its `get(..n)` bound is a read count bounded by
-    // the buffer (§4.11). Chore #516: excluded from later respawns.
+    // the buffer (§4.11), reached through `fd_read.rs`'s `on_never` arm. The one
+    // producer added since is the same bookkeeping class: `postlaunch/job_control.rs`'s
+    // re-context of `intercept/jobs_cmd/format.rs`'s `render`, whose name and command
+    // columns go through `as_bytes()` and fail only with `BadState`.
+    // Chore #516, re-verified #579: excluded from later respawns.
     Never,
 }
 

@@ -41,13 +41,19 @@ pub(crate) enum OpenRedirectError {
     /// failed to close redirection target fd {n}
     CloseFd { n: i32 },
     /// internal invariant violated
-    // Truly never: the sites are ForkCell borrows, `as_bytes()` bookkeeping (only
-    // `BadState`), `one_name`'s `first()` guarded by its own `len() == 1` arm,
-    // `target.rs`'s `RedirectSource::Path` arm that callers route Path sources into,
-    // and `resolve/arms.rs`'s `(None, None)` invariant — the open pass leaves an fd
-    // for every ordinary def; only a magic entry has none.
+    // Truly never: every site sits in a proven class. ForkCell borrows (`open.rs`'s
+    // strict/noclobber option reads, `open/strict.rs`, `open/target/glob.rs`,
+    // `resolve/arms.rs`) — a clash needs a borrow held across a nested borrow of the
+    // same cell. `as_bytes()`/`fold_word` bookkeeping (`heredoc.rs`, `herestring.rs`,
+    // `open/target.rs`) fails only with `BadState`. `one_name`'s `first()` is guarded by
+    // its own `len() == 1` arm. `open/file.rs`'s `_` arm is caller-proven: the open pass
+    // routes only an `is_word()` source (`Path`, `DupWord`) into it. `resolve/arms.rs`'s
+    // `OpenedTarget::File` destructure is completeness padding — only a `DupWord` is
+    // classified `Dup`/`Close`, and this arm takes a `Path` source — and its
+    // `(None, None)` is the invariant the comment beside it names: the open pass leaves
+    // an fd for every ordinary def; only a magic entry has none.
     // LESSONS: "Never hold a ForkCell borrow across a recursive call that re-borrows"
-    // Chore #565: excluded from later respawns.
+    // Chore #565, re-verified #579: excluded from later respawns.
     Never,
 }
 

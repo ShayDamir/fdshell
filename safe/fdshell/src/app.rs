@@ -37,9 +37,18 @@ pub enum AppError {
     // Truly never: `cli.rs`'s `as_bytes()` is ShortCStr bookkeeping (only BadState) on
     // argv words, and `repl/line/reader.rs` keeps `pos <= len` by its own invariant, so
     // `get(pos..len)` and the `get(..i)` fed by `position()` on that same slice stay in
-    // range — `chunk()`'s `get(..len)` is the same read, and `repl/line/session/canonical.rs`
-    // slices a chunk it just read, so the bounds are the reader's answer. Chore #516:
-    // excluded from later respawns.
+    // range — `chunk()`'s `get(..len)` is the same read, `repl/line/reader/shared.rs`'s
+    // and `repl/line/reader/read_into.rs`'s `get` read a `\n` position the same slice
+    // just answered, and `repl/line/session/canonical.rs` slices a chunk it just read.
+    // The producers added since are the same classes. `interrupt.rs`'s
+    // `kill(getpid(), SIGINT)` admits neither EPERM nor EINVAL against self, and its
+    // `run_pending` re-context is a §4.17 `Never`→`Never` relabel.
+    // `job_control/notify.rs`'s `jobs.list()` is the poll/waitid errno class
+    // (`state/jobs/list.rs`: EINTR retried in place, a pidfd the table holds pins the
+    // task); its `render` and `repl/prompt/sized.rs`'s `as_bytes()` are bookkeeping;
+    // and its removal `ok_or` is the same-borrow invariant — the row came from
+    // `list()` in the borrow above it, and nothing reaps in between.
+    // Chore #516, re-verified #579: excluded from later respawns.
     Never,
 }
 

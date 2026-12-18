@@ -22,10 +22,15 @@ pub(crate) enum WaitError {
     /// reaping a background task failed
     Reap,
     /// impossible error state (should never occur)
-    // Truly never: all eight sites are ForkCell borrows, and a clash needs a borrow
-    // held across a nested borrow of the same cell — the tree keeps that rule, and the
-    // fork child cannot inherit a stale count (`reset_after_fork`).
-    // Chore #516: excluded from later respawns.
+    // Truly never: ten sites, two classes. Nine are ForkCell borrows (`wait/arm/reap.rs`
+    // six, `wait/arm.rs` two, `wait/round.rs` one), and a clash needs a borrow held
+    // across a nested borrow of the same cell — the tree keeps that rule, and the fork
+    // child cannot inherit a stale count (`reset_after_fork`). The tenth is an invariant
+    // `ok_or`: `wait/arm.rs`'s `remove_by_pid` miss, which the code documents as
+    // unreachable (nothing reaps between `build` and `dispatch` — single-threaded); the
+    // named-job miss beside it is the domain answer, measured — a `wait` block's
+    // `%&nosuch` prints "nosuch is not a background task" (`TaskNotFound`).
+    // Chore #516, re-verified #579: excluded from later respawns.
     // LESSONS: "Never hold a ForkCell borrow across a recursive call"
     Never,
 }

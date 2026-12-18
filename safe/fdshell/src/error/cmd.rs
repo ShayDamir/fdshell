@@ -76,12 +76,19 @@ pub enum CmdError {
     // Truly never: every producer sits in a proven class — a ForkCell borrow (a clash
     // needs a borrow held across a nested borrow of the same cell), ShortCStr
     // bookkeeping like `as_bytes()` (only `BadState`), a §4.11 bounds guard on read
-    // counts and parser-computed offsets, or a dispatch-completeness arm. The
+    // counts and parser-computed offsets (`brace_expand.rs`'s token span,
+    // `bracket/eval.rs`'s parser-proven operand), a dispatch-completeness arm
+    // (`getopts/diagnostic.rs`'s `Scan` shape, `bracket/eval.rs`'s absent operator), a
+    // syscall errno with a proven set (`state/jobs/list.rs`'s `poll_stop_or_exit` and
+    // its zero-timeout `poll`: EINTR is retried in place and a pidfd the job table holds
+    // pins the task), a range proven by the guard above it (`exit.rs`'s `i32::try_from`
+    // behind its `0..=255` `ensure!`), or the always-`Ok` mirror of a call that cannot
+    // fail (`trap_exec.rs`'s `take_pending`, an atomic `swap`). The
     // alias-drift `get()` pair in `alias_expand/expand_at.rs` stays in range because
     // its drift counter is signed.
     // LESSONS: "Never hold a ForkCell borrow across a recursive call that re-borrows"
     // LESSONS: "A text-replacement drift counter must be signed when replacements can shrink"
-    // Chore #565: excluded from later respawns.
+    // Chore #565, re-verified #579: excluded from later respawns.
     Never,
     /// invalid {arg}
     InvalidArgument { arg: &'static str },

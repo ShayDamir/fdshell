@@ -35,11 +35,14 @@ pub(crate) enum FcError {
     /// resolution error
     Resolve,
     /// impossible error state (should never occur)
-    // Truly never: the sites sit in proven classes — the validator fallback maps
-    // exactly the two variants carried above, `fc_cmd.rs`'s `borrow_mut()` clash
-    // needs a borrow held across a nested borrow of the same cell, and every
-    // `as_bytes()` on a local word fails only with `ShortCStrError::BadState`.
+    // Truly never: the six sites sit in proven classes — the validator fallback in
+    // `fc_cmd.rs` maps exactly the two variants carried above, the two ForkCell reads
+    // (`fc_cmd/edit.rs`'s `borrow_mut()` after the editor's launch and
+    // `fc_cmd/editor.rs`'s `borrow()` for `${FCEDIT:-$EDITOR}`) run with no borrow held
+    // — the tree's rule forbids a clash — and every `as_bytes()` on a local word
+    // (`fc_cmd/list.rs`, and `fc_cmd/parse.rs` twice) fails only with `BadState`.
     // LESSONS: "Never hold a ForkCell borrow across a recursive call that re-borrows"
+    // Chore #579: excluded from later respawns.
     Never,
 }
 

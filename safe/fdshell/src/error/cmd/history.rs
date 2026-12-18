@@ -38,12 +38,14 @@ pub(crate) enum HistoryError {
     /// {command}: captures are not supported
     CapturesNotSupported { command: &'static str },
     /// impossible error state (should never occur)
-    // Truly never: the three sites sit in proven classes — `history_cmd.rs`'s
+    // Truly never: the six sites sit in three proven classes — `history_cmd.rs`'s
     // validator fallback maps exactly the two variants carried above, its
-    // `borrow_mut()` clash needs a borrow held across a nested borrow of the same
-    // cell (the tree's rule forbids it), and `parse.rs`'s `as_bytes()` on a local
-    // word fails only with `ShortCStrError::BadState`, the type's own invariant.
+    // `borrow_mut()` after `apply` runs with no borrow held (the tree's rule forbids a
+    // clash), and the four `as_bytes()` on a local word
+    // (`history_cmd/spec.rs` twice, `history_cmd/display.rs`, `history_cmd/parse.rs`)
+    // fail only with `BadState`, the type's own invariant.
     // LESSONS: "Never hold a ForkCell borrow across a recursive call that re-borrows"
+    // Chore #579: excluded from later respawns.
     Never,
 }
 
