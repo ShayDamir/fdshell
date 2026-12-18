@@ -303,7 +303,13 @@ fn the_array_option_bridges_the_scalar_and_keeps_the_store() {
     );
     check("a=(1 2); declare -a a; echo \"${#a[@]}\";", "2\n");
     check("declare -a a=1; echo \"${a[0]}\";", "1\n");
-    check("declare -a; echo done;", "done\n");
+    // The no-operand `-a` form lists every array name, and the shell now carries
+    // one (task #772): bash lists `BASH_VERSINFO` in the same place with the same
+    // `-ar` prefix (measured, bash 5.3.20), so the row is the shape's own.
+    check(
+        "declare -a; echo done;",
+        "declare -ar BASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")\ndone\n",
+    );
     // `-a` over a readonly name is the one bare form that reports (measured:
     // `declare x`, `declare -x x` and `declare -r x` all answer rc 0).
     reports(

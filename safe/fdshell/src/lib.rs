@@ -68,6 +68,7 @@ mod scan;
 mod script;
 pub mod script_loader;
 mod segment;
+mod shellnames;
 mod state;
 mod substitute;
 mod task;

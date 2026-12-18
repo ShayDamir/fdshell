@@ -85,17 +85,22 @@ fn set_lists_variables_in_sorted_order() {
     // IFS's default value is " \t\n", so its line is followed by a blank one.
     // The other startup seed, `OPTIND=1`, is listed too (task #589), and so are
     // the two names the shell maintains (task #656) — bash lists both as well,
-    // in these same sorted places.
+    // in these same sorted places — and the three shell-state names of task #772,
+    // which bash lists too (`set` shows `SHELLOPTS`, `BASHOPTS` and
+    // `BASH_VERSINFO` in the same sorted places).
     let (pwd, shlvl) = seed_rows();
     assert_eq!(
         out.lines().collect::<Vec<_>>(),
         [
             "ALPHA=2",
+            "BASHOPTS=expand_aliases:promptvars:checkwinsize",
+            "BASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")",
             "IFS= \t",
             "",
             "MID=9",
             "OPTIND=1",
             pwd.as_str(),
+            "SHELLOPTS=expand_aliases:promptvars:checkwinsize",
             shlvl.as_str(),
             "ZED=1",
             "_=MID=9"
@@ -110,26 +115,47 @@ fn set_lists_ifs_exactly_once() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         out.lines().collect::<Vec<_>>(),
-        ["IFS= \t", "", "OPTIND=1", pwd.as_str(), shlvl.as_str()]
+        [
+            "BASHOPTS=expand_aliases:promptvars:checkwinsize",
+            "BASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")",
+            "IFS= \t",
+            "",
+            "OPTIND=1",
+            pwd.as_str(),
+            "SHELLOPTS=expand_aliases:promptvars:checkwinsize",
+            shlvl.as_str()
+        ]
     );
     // IFS already assigned: still listed exactly once.
     let (out, err, code) = run("IFS=z; set");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         out.lines().collect::<Vec<_>>(),
-        ["IFS=z", "OPTIND=1", pwd.as_str(), shlvl.as_str(), "_="]
+        [
+            "BASHOPTS=expand_aliases:promptvars:checkwinsize",
+            "BASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")",
+            "IFS=z",
+            "OPTIND=1",
+            pwd.as_str(),
+            "SHELLOPTS=expand_aliases:promptvars:checkwinsize",
+            shlvl.as_str(),
+            "_="
+        ]
     );
     // Unbound: listed **zero** times. The startup seed made the general store
     // path the whole listing, so the unbound state lists nothing (task #511) —
     // bash 5.3.9 measures the same (measured 2026-11-12 on this branch:
     // `env -u IFS bash -c 'unset IFS; set'` prints no `IFS=` row and the `_`
     // row `_=IFS`, the tracker left by the `unset` command). What is left to
-    // list is the `OPTIND` seed, the two maintained names, then the tracker row.
+    // list is the `OPTIND` seed, the three shell-state names (task #772), the two
+    // maintained names, then the tracker row.
     let (out, err, code) = run("unset IFS; set");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         out,
-        format!("OPTIND=1\n{pwd}\n{shlvl}\n_=IFS\n"),
+        format!(
+            "BASHOPTS=expand_aliases:promptvars:checkwinsize\nBASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")\nOPTIND=1\n{pwd}\nSHELLOPTS=expand_aliases:promptvars:checkwinsize\n{shlvl}\n_=IFS\n"
+        ),
         "bash measures the same"
     );
     assert!(

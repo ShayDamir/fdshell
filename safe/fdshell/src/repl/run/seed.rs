@@ -55,9 +55,9 @@ pub(crate) fn seed_state(cell: &ForkCell<ShellState>) -> Result<(), Report<AppEr
     // interactive shell starts **in** monitor mode — and `set +m` there turns job control back
     // off; `set -m` brings the same bit to a non-interactive shell.
     if interactive {
-        state.options |= IGNOREEOF;
-        state.options |= HISTEXPAND;
-        state.options |= MONITOR;
+        state.set_option(IGNOREEOF, true);
+        state.set_option(HISTEXPAND, true);
+        state.set_option(MONITOR, true);
     }
     // `COLUMNS`/`LINES`: the session's one `TIOCGWINSZ`, cached in the state so
     // every later read is data. `winsize` owns the rule and its invalidation.

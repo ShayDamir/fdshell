@@ -82,7 +82,7 @@ pub(super) fn apply_bit(
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    state.options = crate::options::set(state.options, bit, enable);
+    state.set_option(bit, enable);
     state.set_last_exit(0);
     Ok(())
 }

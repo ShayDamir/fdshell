@@ -67,7 +67,7 @@ pub(crate) fn run_shopt(
             let enable = flag.eq_bytes(b"-s");
             for name in args.get(1..).unwrap_or(&[]) {
                 let bit = lookup_error(name, "shopt")?;
-                state.options = crate::options::set(state.options, bit, enable);
+                state.set_option(bit, enable);
             }
             state.set_last_exit(0);
         }

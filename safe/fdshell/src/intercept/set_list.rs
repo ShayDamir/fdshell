@@ -49,7 +49,7 @@ pub(super) fn run_set_named(
     let bit =
         crate::options::lookup(name).ok_or(CmdError::ShellOptionUnknown("set", name.clone()))?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    state.options = crate::options::set(state.options, bit, enable);
+    state.set_option(bit, enable);
     state.set_last_exit(0);
     Ok(())
 }
