@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C fdcontract -C --test -C pipeline -- -E 'test(/^child::/) | binary(fdcontract) | binary(pipeline)'
+
 use builtins::error::BuiltinError;
 use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
@@ -7,7 +9,7 @@ use super::explain::{origin_phrase, write_unset};
 
 /// `fdexplain %NAME` — print the provenance of an fd variable.
 /// Read-only; unset names report `unset` with exit 0.
-pub(super) fn handle_fdexplain(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_fdexplain(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     if ctx.args.len() > 1 {
         bail!(BuiltinError::InvalidArgument("name"));
     }

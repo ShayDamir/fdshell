@@ -23,7 +23,7 @@ use sys::ShortCStr;
 
 use super::Ctx;
 
-pub(super) fn handle_test(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_test(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let (expr, orig) = if ctx.name.eq_bytes(b"[") {
         match ctx.refs.split_last() {
             Some((closer, body)) if closer.to_bytes() == b"]" => {

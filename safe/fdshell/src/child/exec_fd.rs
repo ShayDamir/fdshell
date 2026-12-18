@@ -13,7 +13,7 @@ fn lookup_var(args: &[ShortCStr]) -> Result<ShortCStr, Report<builtins::error::B
         .ok_or(builtins::error::BuiltinError::InvalidArgument("var"))?)
 }
 
-pub(super) fn handle_exec_fd(ctx: &Ctx) -> Result<i32, Report<builtins::error::BuiltinError>> {
+pub(super) fn handle_exec_fd(ctx: &mut Ctx) -> Result<i32, Report<builtins::error::BuiltinError>> {
     let _sealed: Vec<ExportedCStr> = ctx.args.iter().map(|a| a.export()).collect();
     let words: Vec<&CStr> = _sealed.iter().map(|s| s.as_ref()).collect();
     builtins::execfd::parse::execfd_parse(&words)?;
@@ -42,7 +42,7 @@ pub(super) fn handle_exec_fd(ctx: &Ctx) -> Result<i32, Report<builtins::error::B
     }
 }
 
-pub(super) fn handle_exec_at(ctx: &Ctx) -> Result<i32, Report<builtins::error::BuiltinError>> {
+pub(super) fn handle_exec_at(ctx: &mut Ctx) -> Result<i32, Report<builtins::error::BuiltinError>> {
     let _sealed: Vec<ExportedCStr> = ctx.args.iter().map(|a| a.export()).collect();
     let words: Vec<&CStr> = _sealed.iter().map(|s| s.as_ref()).collect();
     let cfg = builtins::execat::parse::execat_parse(&words)?;

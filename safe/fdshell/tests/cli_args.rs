@@ -262,3 +262,59 @@ fn c_mode_positional_traces_the_full_argv_index() {
     );
     assert!(output.status.success());
 }
+
+/// `explain`'s index and arity rows (task #721's mutation gate): `0` is the
+/// program name and `2` the second positional — the index parse answers with
+/// the operand's own digit, not a constant — no operand is the missing-argument
+/// report, and two operands the invalid-argument one (the arity check's arms).
+#[test]
+fn explain_index_and_arity_rows() {
+    let out = Command::new(BIN)
+        .args(["-c", "explain 0"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(
+        str::from_utf8(&out.stdout).unwrap(),
+        "$0=\"sh\" (from shell default)\n"
+    );
+    let out = Command::new(BIN)
+        .args(["-c", "set -- a b; explain 2"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(
+        str::from_utf8(&out.stdout).unwrap(),
+        "$2=\"b\" (set on line 1, column 1, from argv[2])\n"
+    );
+    let out = Command::new(BIN)
+        .args(["-c", "explain"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        str::from_utf8(&out.stderr)
+            .unwrap()
+            .contains("missing argument"),
+        "stderr={:?}",
+        str::from_utf8(&out.stderr).unwrap()
+    );
+    let out = Command::new(BIN)
+        .args(["-c", "explain 1 2"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        str::from_utf8(&out.stderr)
+            .unwrap()
+            .contains("invalid argument"),
+        "stderr={:?}",
+        str::from_utf8(&out.stderr).unwrap()
+    );
+}

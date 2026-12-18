@@ -22,41 +22,46 @@ fn s(b: &[u8]) -> ShortCStr {
 /// parallel, both holding the whole arg list.
 fn handle(
     args: &[&str],
-    state: &ShellState,
+    state: &mut ShellState,
 ) -> Result<i32, error_stack::Report<builtins::error::BuiltinError>> {
     let cs: Vec<CString> = args.iter().map(|a| CString::new(*a).unwrap()).collect();
     let refs: Vec<&core::ffi::CStr> = cs.iter().map(|cstr| cstr.as_c_str()).collect();
     let words: Vec<ShortCStr> = args.iter().map(|a| s(a.as_bytes())).collect();
-    handle_command(&Ctx::new(ShortCStr::from(c"command"), &refs, &words, state))
+    handle_command(&mut Ctx::new(
+        ShortCStr::from(c"command"),
+        &refs,
+        &words,
+        state,
+    ))
 }
 
-fn run(args: &[&str], state: &ShellState) -> i32 {
+fn run(args: &[&str], state: &mut ShellState) -> i32 {
     handle(args, state).unwrap_or(1)
 }
 
 #[test]
 fn the_option_words_answer_the_name_lookups() {
-    let state = ShellState::new();
-    assert_eq!(run(&["-v", "echo"], &state), 0);
-    assert_eq!(run(&["-V", "echo"], &state), 0);
+    let mut state = ShellState::new();
+    assert_eq!(run(&["-v", "echo"], &mut state), 0);
+    assert_eq!(run(&["-V", "echo"], &mut state), 0);
 }
 
 #[test]
 fn the_status_rule_is_any_found_zero_none_one() {
-    let state = ShellState::new();
-    assert_eq!(run(&["-v", "echo", "definitely_not_xyz"], &state), 0);
-    assert_eq!(run(&["-V", "echo", "definitely_not_xyz"], &state), 0);
-    assert_eq!(run(&["-v", "definitely_not_xyz"], &state), 1);
-    assert_eq!(run(&["-V", "definitely_not_xyz"], &state), 1);
-    assert_eq!(run(&["-v"], &state), 0);
-    assert_eq!(run(&[], &state), 0);
+    let mut state = ShellState::new();
+    assert_eq!(run(&["-v", "echo", "definitely_not_xyz"], &mut state), 0);
+    assert_eq!(run(&["-V", "echo", "definitely_not_xyz"], &mut state), 0);
+    assert_eq!(run(&["-v", "definitely_not_xyz"], &mut state), 1);
+    assert_eq!(run(&["-V", "definitely_not_xyz"], &mut state), 1);
+    assert_eq!(run(&["-v"], &mut state), 0);
+    assert_eq!(run(&[], &mut state), 0);
 }
 
 #[test]
 fn the_no_option_form_runs_the_name_through_the_table() {
-    let state = ShellState::new();
-    assert_eq!(run(&["echo", "hi"], &state), 0);
-    let err = match handle(&["definitely_not_xyz"], &state) {
+    let mut state = ShellState::new();
+    assert_eq!(run(&["echo", "hi"], &mut state), 0);
+    let err = match handle(&["definitely_not_xyz"], &mut state) {
         Ok(_) => panic!("expected the not-a-builtin report path"),
         Err(report) => report,
     };
@@ -86,15 +91,15 @@ fn an_option_in_any_later_position_is_a_name() {
 /// through the binary).
 #[test]
 fn the_grammar_reads_clusters_the_terminator_and_the_unknown_letter() {
-    let state = ShellState::new();
-    assert_eq!(run(&["-pv", "echo"], &state), 0);
-    assert_eq!(run(&["-vp", "echo"], &state), 0);
-    assert_eq!(run(&["-p", "echo", "hi"], &state), 0);
-    assert_eq!(run(&["--", "echo"], &state), 0);
-    assert_eq!(run(&["-p"], &state), 0);
-    assert_eq!(run(&["-x", "echo"], &state), 2);
-    assert_eq!(run(&["-px", "echo"], &state), 2);
-    assert_eq!(run(&["echo", "-v"], &state), 0);
+    let mut state = ShellState::new();
+    assert_eq!(run(&["-pv", "echo"], &mut state), 0);
+    assert_eq!(run(&["-vp", "echo"], &mut state), 0);
+    assert_eq!(run(&["-p", "echo", "hi"], &mut state), 0);
+    assert_eq!(run(&["--", "echo"], &mut state), 0);
+    assert_eq!(run(&["-p"], &mut state), 0);
+    assert_eq!(run(&["-x", "echo"], &mut state), 2);
+    assert_eq!(run(&["-px", "echo"], &mut state), 2);
+    assert_eq!(run(&["echo", "-v"], &mut state), 0);
 }
 
 /// The `-p` arm's miss (task #704): a name no table holds is searched in the
@@ -126,9 +131,9 @@ fn the_hash_table_is_bypassed_by_the_default_path_run() {
         st.hash_table
             .insert(s(b"fdshell_absent_704"), s(b"/bin/sh"));
     }
-    let state = cell.borrow().unwrap();
-    assert_eq!(run(&["-p", "fdshell_absent_704"], &state), 127);
-    assert_eq!(run(&["-v", "fdshell_absent_704"], &state), 0);
+    let mut state = cell.borrow_mut().unwrap();
+    assert_eq!(run(&["-p", "fdshell_absent_704"], &mut state), 127);
+    assert_eq!(run(&["-v", "fdshell_absent_704"], &mut state), 0);
 }
 
 /// The pair of lines byte-exact in the file stderr is redirected to (the

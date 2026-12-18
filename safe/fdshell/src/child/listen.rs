@@ -14,7 +14,7 @@ use super::Ctx;
 use super::bind::{bind_socket, create_socket, shell_sock};
 use super::netaddr;
 
-pub(super) fn handle_listen(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_listen(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let cfg = netaddr::parse_net_args(ctx.refs, true)?; // listen(2) consumes the backlog
     let sock = shell_sock(ctx)?;
     let fd = create_socket(cfg.ty, &cfg.addr)?;

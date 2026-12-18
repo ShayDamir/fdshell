@@ -32,10 +32,15 @@ fn empty_state() -> ShellState {
 
 #[test]
 fn handle_missing_args_propagates_missing_argument() {
-    let state = empty_state();
+    let mut state = empty_state();
     with_refs(&[], |refs, origs| {
-        let e = handle_copy_file_range(&Ctx::new(c"copy_file_range".into(), refs, origs, &state))
-            .unwrap_err();
+        let e = handle_copy_file_range(&mut Ctx::new(
+            c"copy_file_range".into(),
+            refs,
+            origs,
+            &mut state,
+        ))
+        .unwrap_err();
         assert!(matches!(
             e.current_context(),
             BuiltinError::MissingArgument("in fd var")
@@ -45,10 +50,15 @@ fn handle_missing_args_propagates_missing_argument() {
 
 #[test]
 fn handle_unset_var_is_fdvar_not_found() {
-    let state = empty_state();
+    let mut state = empty_state();
     with_refs(&["%in", "%out"], |refs, origs| {
-        let e = handle_copy_file_range(&Ctx::new(c"copy_file_range".into(), refs, origs, &state))
-            .unwrap_err();
+        let e = handle_copy_file_range(&mut Ctx::new(
+            c"copy_file_range".into(),
+            refs,
+            origs,
+            &mut state,
+        ))
+        .unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }

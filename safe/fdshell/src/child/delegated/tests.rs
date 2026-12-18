@@ -32,14 +32,24 @@ fn fchmod_success_returns_zero() {
     let exported = local.export().unwrap();
     let fd_c = CString::new(exported.as_raw().to_string()).unwrap();
     let refs: [&CStr; 2] = [c"644", fd_c.as_c_str()];
-    let result = handle_fchmod(&Ctx::new(c"fchmod".into(), &refs, &[], &ShellState::new()));
+    let result = handle_fchmod(&mut Ctx::new(
+        c"fchmod".into(),
+        &refs,
+        &[],
+        &mut ShellState::new(),
+    ));
     assert_eq!(result.unwrap(), 0);
     drop(local);
 }
 
 #[test]
 fn fchmod_no_args_is_error() {
-    let result = handle_fchmod(&Ctx::new(c"fchmod".into(), &[], &[], &ShellState::new()));
+    let result = handle_fchmod(&mut Ctx::new(
+        c"fchmod".into(),
+        &[],
+        &[],
+        &mut ShellState::new(),
+    ));
     assert!(result.is_err());
 }
 
@@ -48,11 +58,11 @@ fn unlinkat_success_returns_zero() {
     let (local, path, _scratch) = temp_file();
     let path_c = CString::new(path.to_str().unwrap()).unwrap();
     let refs: [&CStr; 1] = [path_c.as_c_str()];
-    let result = handle_unlinkat(&Ctx::new(
+    let result = handle_unlinkat(&mut Ctx::new(
         c"unlinkat".into(),
         &refs,
         &[],
-        &ShellState::new(),
+        &mut ShellState::new(),
     ));
     assert_eq!(result.unwrap(), 0);
     drop(local);
@@ -61,7 +71,12 @@ fn unlinkat_success_returns_zero() {
 
 #[test]
 fn unlinkat_no_args_is_error() {
-    let result = handle_unlinkat(&Ctx::new(c"unlinkat".into(), &[], &[], &ShellState::new()));
+    let result = handle_unlinkat(&mut Ctx::new(
+        c"unlinkat".into(),
+        &[],
+        &[],
+        &mut ShellState::new(),
+    ));
     assert!(result.is_err());
 }
 
@@ -71,11 +86,11 @@ fn symlinkat_success_returns_zero() {
     let link = _scratch.join("link");
     let link_c = CString::new(link.to_str().unwrap()).unwrap();
     let refs: [&CStr; 2] = [c"target", link_c.as_c_str()];
-    let result = handle_symlinkat(&Ctx::new(
+    let result = handle_symlinkat(&mut Ctx::new(
         c"symlinkat".into(),
         &refs,
         &[],
-        &ShellState::new(),
+        &mut ShellState::new(),
     ));
     assert_eq!(result.unwrap(), 0);
     assert!(
@@ -86,7 +101,12 @@ fn symlinkat_success_returns_zero() {
 
 #[test]
 fn symlinkat_no_args_is_error() {
-    let result = handle_symlinkat(&Ctx::new(c"symlinkat".into(), &[], &[], &ShellState::new()));
+    let result = handle_symlinkat(&mut Ctx::new(
+        c"symlinkat".into(),
+        &[],
+        &[],
+        &mut ShellState::new(),
+    ));
     assert!(result.is_err());
 }
 
@@ -95,11 +115,11 @@ fn utimensat_success_returns_zero() {
     let (local, path, _scratch) = temp_file();
     let path_c = CString::new(path.to_str().unwrap()).unwrap();
     let refs: [&CStr; 3] = [c"--mtime", c"1234567890", path_c.as_c_str()];
-    let result = handle_utimensat(&Ctx::new(
+    let result = handle_utimensat(&mut Ctx::new(
         c"utimensat".into(),
         &refs,
         &[],
-        &ShellState::new(),
+        &mut ShellState::new(),
     ));
     assert_eq!(result.unwrap(), 0);
     drop(local);
@@ -107,19 +127,34 @@ fn utimensat_success_returns_zero() {
 
 #[test]
 fn utimensat_no_args_is_error() {
-    let result = handle_utimensat(&Ctx::new(c"utimensat".into(), &[], &[], &ShellState::new()));
+    let result = handle_utimensat(&mut Ctx::new(
+        c"utimensat".into(),
+        &[],
+        &[],
+        &mut ShellState::new(),
+    ));
     assert!(result.is_err());
 }
 
 #[test]
 fn timerfd_no_args_is_error() {
-    let result = handle_timerfd(&Ctx::new(c"timerfd".into(), &[], &[], &ShellState::new()));
+    let result = handle_timerfd(&mut Ctx::new(
+        c"timerfd".into(),
+        &[],
+        &[],
+        &mut ShellState::new(),
+    ));
     assert!(result.is_err());
 }
 
 #[test]
 fn eventfd_no_args_is_error() {
-    let result = handle_eventfd(&Ctx::new(c"eventfd".into(), &[], &[], &ShellState::new()));
+    let result = handle_eventfd(&mut Ctx::new(
+        c"eventfd".into(),
+        &[],
+        &[],
+        &mut ShellState::new(),
+    ));
     assert!(result.is_err());
 }
 
@@ -135,7 +170,7 @@ fn timerfd_success_sends_fd() {
 
     // A one-shot timer armed ~10ms out.
     let refs: [&CStr; 2] = [c"0", c"10000000"];
-    let result = handle_timerfd(&Ctx::new(c"timerfd".into(), &refs, &[], &state));
+    let result = handle_timerfd(&mut Ctx::new(c"timerfd".into(), &refs, &[], &mut state));
     assert_eq!(result.unwrap(), 0);
 
     let mut buf = [0u8; sys::shellfd::TAG_MAX];
@@ -163,7 +198,7 @@ fn eventfd_success_sends_fd() {
     state.set_shell_sock(shell_sock);
 
     let refs: [&CStr; 1] = [c"1"];
-    let result = handle_eventfd(&Ctx::new(c"eventfd".into(), &refs, &[], &state));
+    let result = handle_eventfd(&mut Ctx::new(c"eventfd".into(), &refs, &[], &mut state));
     assert_eq!(result.unwrap(), 0);
 
     let mut buf = [0u8; sys::shellfd::TAG_MAX];

@@ -29,7 +29,7 @@ use super::Ctx;
 use render_loop::render;
 pub(super) use sink::Sink;
 
-pub(super) fn handle_printf(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_printf(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let mut sink = Sink::new();
     match ctx.refs.split_first() {
         Some((fmt, args)) => render(fmt.to_bytes(), args, &mut sink)?,

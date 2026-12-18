@@ -69,10 +69,10 @@ fn connect_handler_sends_connected_abstract_socket() {
     let listener = sys::net::socket(sys::net::AF_UNIX, sys::net::SOCK_STREAM).unwrap();
     listener.bind_uds_abstract(cstr(&n)).unwrap();
     listener.listen(1).unwrap();
-    let (state, receiver) = capture_state();
+    let (mut state, receiver) = capture_state();
     with_refs(&[&format!("@{n}")], |refs| {
         assert_eq!(
-            handle_connect(&Ctx::new(c"connect".into(), refs, &[], &state)).unwrap(),
+            handle_connect(&mut Ctx::new(c"connect".into(), refs, &[], &mut state)).unwrap(),
             0
         );
     });
@@ -92,10 +92,10 @@ fn connect_handler_dgram_sends_connected_socket() {
     // A bound dgram socket is the peer (no `listen` for datagrams).
     let listener = sys::net::socket(sys::net::AF_UNIX, sys::net::SOCK_DGRAM).unwrap();
     listener.bind_uds_abstract(cstr(&n)).unwrap();
-    let (state, receiver) = capture_state();
+    let (mut state, receiver) = capture_state();
     with_refs(&["--type", "dgram", &format!("@{n}")], |refs| {
         assert_eq!(
-            handle_connect(&Ctx::new(c"connect".into(), refs, &[], &state)).unwrap(),
+            handle_connect(&mut Ctx::new(c"connect".into(), refs, &[], &mut state)).unwrap(),
             0
         );
     });
@@ -116,11 +116,11 @@ fn connect_handler_path_sends_connected_socket() {
     // never creates a filesystem object.
     let path = _scratch.join("sock");
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-    let (state, receiver) = capture_state();
+    let (mut state, receiver) = capture_state();
     let path_c = path.to_string_lossy().into_owned();
     with_refs(&[&path_c], |refs| {
         assert_eq!(
-            handle_connect(&Ctx::new(c"connect".into(), refs, &[], &state)).unwrap(),
+            handle_connect(&mut Ctx::new(c"connect".into(), refs, &[], &mut state)).unwrap(),
             0
         );
     });
@@ -141,12 +141,12 @@ fn connect_handler_path_sends_connected_socket() {
 fn connect_handler_inet_sends_connected_socket() {
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (state, receiver) = capture_state();
+    let (mut state, receiver) = capture_state();
     with_refs(
         &["--bind", "127.0.0.1", "--port", &format!("{port}")],
         |refs| {
             assert_eq!(
-                handle_connect(&Ctx::new(c"connect".into(), refs, &[], &state)).unwrap(),
+                handle_connect(&mut Ctx::new(c"connect".into(), refs, &[], &mut state)).unwrap(),
                 0
             );
         },
@@ -167,10 +167,11 @@ fn connect_handler_inet_sends_connected_socket() {
 
 #[test]
 fn connect_handler_connect_refused_is_syscall_error() {
-    let (state, _receiver) = capture_state();
+    let (mut state, _receiver) = capture_state();
     let n = name("refused");
     with_refs(&[&format!("@{n}")], |refs| {
-        let e = handle_connect(&Ctx::new(c"connect".into(), refs, &[], &state)).unwrap_err();
+        let e =
+            handle_connect(&mut Ctx::new(c"connect".into(), refs, &[], &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::Syscall));
     });
 }
@@ -178,8 +179,13 @@ fn connect_handler_connect_refused_is_syscall_error() {
 #[test]
 fn connect_handler_without_capture_socket_fails() {
     with_refs(&["@whatever"], |refs| {
-        let e = handle_connect(&Ctx::new(c"connect".into(), refs, &[], &ShellState::new()))
-            .unwrap_err();
+        let e = handle_connect(&mut Ctx::new(
+            c"connect".into(),
+            refs,
+            &[],
+            &mut ShellState::new(),
+        ))
+        .unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::SendFdFailed));
     });
 }
@@ -187,8 +193,13 @@ fn connect_handler_without_capture_socket_fails() {
 #[test]
 fn connect_handler_missing_address_is_missing_argument() {
     with_refs(&[], |refs| {
-        let e = handle_connect(&Ctx::new(c"connect".into(), refs, &[], &ShellState::new()))
-            .unwrap_err();
+        let e = handle_connect(&mut Ctx::new(
+            c"connect".into(),
+            refs,
+            &[],
+            &mut ShellState::new(),
+        ))
+        .unwrap_err();
         assert!(matches!(
             e.current_context(),
             BuiltinError::MissingArgument("address")
@@ -200,8 +211,13 @@ fn connect_handler_missing_address_is_missing_argument() {
 fn connect_handler_backlog_is_invalid_argument() {
     // `connect` never calls `listen(2)`: a flag it ignores is a usage error.
     with_refs(&["--backlog", "1", "x"], |refs| {
-        let e = handle_connect(&Ctx::new(c"connect".into(), refs, &[], &ShellState::new()))
-            .unwrap_err();
+        let e = handle_connect(&mut Ctx::new(
+            c"connect".into(),
+            refs,
+            &[],
+            &mut ShellState::new(),
+        ))
+        .unwrap_err();
         assert!(matches!(
             e.current_context(),
             BuiltinError::InvalidArgument("backlog")
@@ -214,12 +230,12 @@ fn connect_handler_addr_alias_sends_connected_socket() {
     // `--addr` is the peer-shaped spelling of the AF_INET endpoint.
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (state, receiver) = capture_state();
+    let (mut state, receiver) = capture_state();
     with_refs(
         &["--addr", "127.0.0.1", "--port", &format!("{port}")],
         |refs| {
             assert_eq!(
-                handle_connect(&Ctx::new(c"connect".into(), refs, &[], &state)).unwrap(),
+                handle_connect(&mut Ctx::new(c"connect".into(), refs, &[], &mut state)).unwrap(),
                 0
             );
         },

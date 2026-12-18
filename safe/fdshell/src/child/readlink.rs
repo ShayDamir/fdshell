@@ -20,7 +20,7 @@ use super::Ctx;
 /// A symlink target fits in 4 KiB: the kernel caps targets below 4096 bytes.
 const BUF: usize = 4096;
 
-pub(super) fn handle_readlink(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_readlink(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let (dirfd, path) = match parse::readlink_parse(ctx.refs, ctx.args)? {
         parse::Target::Path { path, dir } => (dirfd(dir.as_ref(), ctx.state)?, path),
         parse::Target::Fd { var } => {

@@ -157,10 +157,10 @@ fn help() {
 
 #[test]
 fn handler_fd_form_lists_the_dir() {
-    let (state, _scratch) = state_with_dir();
+    let (mut state, _scratch) = state_with_dir();
     with_refs(&["%d"], |refs, origs| {
         assert_eq!(
-            handle_ls(&Ctx::new(c"ls".into(), refs, origs, &state)).unwrap(),
+            handle_ls(&mut Ctx::new(c"ls".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -171,7 +171,13 @@ fn handler_path_form_lists_the_dir() {
     let _scratch = scratch("ls-pathform");
     with_refs(&[_scratch.to_str().unwrap()], |refs, origs| {
         assert_eq!(
-            handle_ls(&Ctx::new(c"ls".into(), refs, origs, &ShellState::new())).unwrap(),
+            handle_ls(&mut Ctx::new(
+                c"ls".into(),
+                refs,
+                origs,
+                &mut ShellState::new()
+            ))
+            .unwrap(),
             0
         );
     });
@@ -180,7 +186,13 @@ fn handler_path_form_lists_the_dir() {
 #[test]
 fn handler_unset_fd_var() {
     with_refs(&["%missing"], |refs, origs| {
-        let e = handle_ls(&Ctx::new(c"ls".into(), refs, origs, &ShellState::new())).unwrap_err();
+        let e = handle_ls(&mut Ctx::new(
+            c"ls".into(),
+            refs,
+            origs,
+            &mut ShellState::new(),
+        ))
+        .unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }
@@ -197,7 +209,7 @@ fn handler_non_directory_is_syscall_error() {
         },
     );
     with_refs(&["%f"], |refs, origs| {
-        let e = handle_ls(&Ctx::new(c"ls".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_ls(&mut Ctx::new(c"ls".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::Syscall));
     });
 }
@@ -205,7 +217,13 @@ fn handler_non_directory_is_syscall_error() {
 #[test]
 fn handler_missing_path_is_syscall_error() {
     with_refs(&["no-such-dir-xyz"], |refs, origs| {
-        let e = handle_ls(&Ctx::new(c"ls".into(), refs, origs, &ShellState::new())).unwrap_err();
+        let e = handle_ls(&mut Ctx::new(
+            c"ls".into(),
+            refs,
+            origs,
+            &mut ShellState::new(),
+        ))
+        .unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::Syscall));
     });
 }

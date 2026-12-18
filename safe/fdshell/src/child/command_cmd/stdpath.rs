@@ -16,7 +16,7 @@ use super::render;
 /// The name goes to the builtins table as the option-less shape does; a name no
 /// table holds falls through to the default-path search, whose miss is bash's
 /// runtime line at its status 127. A builtin's own error propagates unchanged.
-pub(super) fn run(ctx: &Ctx, from: usize) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn run(ctx: &mut Ctx, from: usize) -> Result<i32, Report<BuiltinError>> {
     let Some(first) = ctx.refs.get(from) else {
         return Ok(0);
     };
@@ -38,8 +38,8 @@ pub(super) fn run(ctx: &Ctx, from: usize) -> Result<i32, Report<BuiltinError>> {
 
 /// The search and the exec: the resolved file replaces this process exactly as
 /// the external arm does, and the miss answers the report above.
-fn exec(ctx: &Ctx, from: usize, name: &ShortCStr) -> Result<i32, Report<BuiltinError>> {
-    let state = ctx.state;
+fn exec(ctx: &mut Ctx, from: usize, name: &ShortCStr) -> Result<i32, Report<BuiltinError>> {
+    let state = &*ctx.state;
     match crate::exec::resolve_std_path(name, state.strict(), state.strict_base_fd()) {
         Ok(fd) => {
             let argv = ctx.refs.get(from..).unwrap_or(&[]);

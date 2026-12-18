@@ -5,7 +5,7 @@ use sys::ShortCStr;
 
 use super::Ctx;
 
-pub(super) fn handle_resolve(ctx: &Ctx) -> Result<i32, Report<builtins::error::BuiltinError>> {
+pub(super) fn handle_resolve(ctx: &mut Ctx) -> Result<i32, Report<builtins::error::BuiltinError>> {
     let sock = ctx
         .state
         .shell_sock

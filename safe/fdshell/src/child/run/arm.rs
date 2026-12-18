@@ -63,10 +63,10 @@ pub(super) fn run(
     }
 
     if builtin {
-        let state = cell
-            .borrow()
+        let mut state = cell
+            .borrow_mut()
             .change_context(ChildProcessError::BorrowFailed)?;
-        child::dispatch::run_builtin(cmd.name.clone(), &refs, args, &state)
+        child::dispatch::run_builtin(cmd.name.clone(), &refs, args, &mut state)
     } else if let Some(body) = fn_body
         && let Some(text) = stage_text
     {

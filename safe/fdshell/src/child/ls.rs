@@ -17,7 +17,7 @@ use sys::{AtFd, LocalFd, OUT, ShortCStr};
 
 use super::Ctx;
 
-pub(super) fn handle_ls(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_ls(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     match parse::ls_parse(ctx.refs, ctx.args)? {
         parse::Target::Fd { var } => {
             let fd = ctx.state.fd_var(&var).ok_or(BuiltinError::FdVarNotFound)?;

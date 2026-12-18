@@ -18,7 +18,7 @@ use sys::{AtFd, ShortCStr};
 
 use super::Ctx;
 
-pub(super) fn handle_statx(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_statx(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let target = parse::statx_parse(ctx.refs, ctx.args)?;
     let st = match target {
         parse::Target::Path {

@@ -120,22 +120,22 @@ fn flock_help() {
 
 #[test]
 fn flock_handler_locks_and_unlocks_memfd() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%f"], |refs, origs| {
         assert_eq!(
-            handle_flock(&Ctx::new(c"flock".into(), refs, origs, &state)).unwrap(),
+            handle_flock(&mut Ctx::new(c"flock".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
     with_refs(&["%f", "--shared"], |refs, origs| {
         assert_eq!(
-            handle_flock(&Ctx::new(c"flock".into(), refs, origs, &state)).unwrap(),
+            handle_flock(&mut Ctx::new(c"flock".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
     with_refs(&["%f", "--unlock"], |refs, origs| {
         assert_eq!(
-            handle_flock(&Ctx::new(c"flock".into(), refs, origs, &state)).unwrap(),
+            handle_flock(&mut Ctx::new(c"flock".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -144,10 +144,10 @@ fn flock_handler_locks_and_unlocks_memfd() {
 #[test]
 fn flock_handler_nowait_on_own_lock_succeeds() {
     // A dup shares the open file description, so no self-conflict.
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%f", "--nowait"], |refs, origs| {
         assert_eq!(
-            handle_flock(&Ctx::new(c"flock".into(), refs, origs, &state)).unwrap(),
+            handle_flock(&mut Ctx::new(c"flock".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -155,9 +155,9 @@ fn flock_handler_nowait_on_own_lock_succeeds() {
 
 #[test]
 fn flock_handler_unset_var_is_fdvar_not_found() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%missing"], |refs, origs| {
-        let e = handle_flock(&Ctx::new(c"flock".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_flock(&mut Ctx::new(c"flock".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }

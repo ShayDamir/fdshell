@@ -27,31 +27,30 @@ fn s(b: &[u8]) -> ShortCStr {
     ShortCStr::from_vec(b.to_vec()).unwrap()
 }
 
-fn with_refs<R, F>(args: &[&str], state: &ShellState, f: F) -> R
+fn with_refs<R, F>(args: &[&str], state: &mut ShellState, f: F) -> R
 where
-    F: FnOnce(&[&core::ffi::CStr], &ShellState) -> R,
+    F: FnOnce(&[&core::ffi::CStr], &mut ShellState) -> R,
 {
     let cs: Vec<CString> = args.iter().map(|a| CString::new(*a).unwrap()).collect();
     let refs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
     f(&refs, state)
 }
 
-fn run(args: &[&str], state: &ShellState) -> i32 {
+fn run(args: &[&str], state: &mut ShellState) -> i32 {
     with_refs(args, state, |refs, st| {
-        handle_type(&Ctx::new(ShortCStr::from(c"type"), refs, &[], st)).unwrap_or(1)
+        handle_type(&mut Ctx::new(ShortCStr::from(c"type"), refs, &[], st)).unwrap_or(1)
     })
 }
 
 #[test]
 fn builtin_name_is_reported() {
-    let state = ShellState::new();
-    assert_eq!(run(&["echo"], &state), 0);
+    let mut state = ShellState::new();
+    assert_eq!(run(&["echo"], &mut state), 0);
 }
 
 #[test]
 fn function_and_alias_are_reported() {
-    let state = ShellState::new();
-    let cell = ForkCell::new(state);
+    let cell = ForkCell::new(ShellState::new());
     {
         let mut st = cell.borrow_mut().unwrap();
         st.functions
@@ -59,15 +58,15 @@ fn function_and_alias_are_reported() {
         st.aliases
             .insert(ShortCStr::from(c"ll"), ShortCStr::from(c"ls -l"));
     }
-    let state = cell.borrow().unwrap();
-    assert_eq!(run(&["myfunc"], &state), 0);
-    assert_eq!(run(&["ll"], &state), 0);
+    let mut state = cell.borrow_mut().unwrap();
+    assert_eq!(run(&["myfunc"], &mut state), 0);
+    assert_eq!(run(&["ll"], &mut state), 0);
 }
 
 #[test]
 fn keyword_is_reported() {
-    let state = ShellState::new();
-    assert_eq!(run(&["if"], &state), 0);
+    let mut state = ShellState::new();
+    assert_eq!(run(&["if"], &mut state), 0);
 }
 
 #[test]
@@ -83,25 +82,24 @@ fn fd_variable_is_reported() {
             },
         );
     }
-    assert_eq!(run(&["myfd"], &cell.borrow().unwrap()), 0);
+    assert_eq!(run(&["myfd"], &mut cell.borrow_mut().unwrap()), 0);
 }
 
 #[test]
 fn not_found_returns_1_and_others_still_print() {
-    let state = ShellState::new();
-    let cell = ForkCell::new(state);
+    let cell = ForkCell::new(ShellState::new());
     let code = run(
         &["definitely_not_a_cmd_xyz", "echo"],
-        &cell.borrow().unwrap(),
+        &mut cell.borrow_mut().unwrap(),
     );
     assert_eq!(code, 1);
 }
 
 #[test]
 fn no_argument_is_usage_error() {
-    let state = ShellState::new();
-    let res = with_refs(&[], &state, |refs, st| {
-        handle_type(&Ctx::new(ShortCStr::from(c"type"), refs, &[], st))
+    let mut state = ShellState::new();
+    let res = with_refs(&[], &mut state, |refs, st| {
+        handle_type(&mut Ctx::new(ShortCStr::from(c"type"), refs, &[], st))
     });
     let err = match res {
         Ok(_) => panic!("expected usage error"),
@@ -119,16 +117,16 @@ fn no_argument_is_usage_error() {
 /// stays a name. bash measures the same statuses on every row here.
 #[test]
 fn the_grammar_decides_the_status_on_both_answers() {
-    let state = ShellState::new();
-    assert_eq!(run(&["-t", "echo"], &state), 0);
-    assert_eq!(run(&["-a", "echo"], &state), 0);
-    assert_eq!(run(&["-at", "echo"], &state), 0);
-    assert_eq!(run(&["-ta", "echo"], &state), 0);
-    assert_eq!(run(&["-t", "--", "echo"], &state), 0);
-    assert_eq!(run(&["--", "-t", "echo"], &state), 1);
-    assert_eq!(run(&["-t", "-", "echo"], &state), 1);
-    assert_eq!(run(&["echo", "-t"], &state), 1);
-    assert_eq!(run(&["-t", "definitely_not_xyz"], &state), 1);
+    let mut state = ShellState::new();
+    assert_eq!(run(&["-t", "echo"], &mut state), 0);
+    assert_eq!(run(&["-a", "echo"], &mut state), 0);
+    assert_eq!(run(&["-at", "echo"], &mut state), 0);
+    assert_eq!(run(&["-ta", "echo"], &mut state), 0);
+    assert_eq!(run(&["-t", "--", "echo"], &mut state), 0);
+    assert_eq!(run(&["--", "-t", "echo"], &mut state), 1);
+    assert_eq!(run(&["-t", "-", "echo"], &mut state), 1);
+    assert_eq!(run(&["echo", "-t"], &mut state), 1);
+    assert_eq!(run(&["-t", "definitely_not_xyz"], &mut state), 1);
 }
 
 /// The invalid option is bash's status 2 — a letter outside `afptP`, wherever it
@@ -136,11 +134,11 @@ fn the_grammar_decides_the_status_on_both_answers() {
 /// binary, and the accepted set is the other answer of the same decision.
 #[test]
 fn an_unknown_letter_is_bashs_status_two() {
-    let state = ShellState::new();
-    assert_eq!(run(&["-x", "echo"], &state), 2);
-    assert_eq!(run(&["-tx", "echo"], &state), 2);
-    assert_eq!(run(&["-xt", "echo"], &state), 2);
-    assert_eq!(run(&["-p", "echo"], &state), 0);
+    let mut state = ShellState::new();
+    assert_eq!(run(&["-x", "echo"], &mut state), 2);
+    assert_eq!(run(&["-tx", "echo"], &mut state), 2);
+    assert_eq!(run(&["-xt", "echo"], &mut state), 2);
+    assert_eq!(run(&["-p", "echo"], &mut state), 0);
 }
 
 /// The letters' meanings as this surface's statuses (task #704, bash 5.3.20
@@ -157,17 +155,17 @@ fn the_f_and_p_letters_select_arms_and_keep_the_status_rule() {
             .functions
             .insert(ShortCStr::from(c"myfunc"), stored(c"true"));
     }
-    let state = cell.borrow().unwrap();
-    assert_eq!(run(&["-f", "myfunc"], &state), 1);
-    assert_eq!(run(&["-f", "if"], &state), 0);
-    assert_eq!(run(&["-f", "echo"], &state), 0);
-    assert_eq!(run(&["-P", "myfunc"], &state), 1);
-    assert_eq!(run(&["-P", "echo"], &state), 0);
-    assert_eq!(run(&["-P", "sh"], &state), 0);
-    assert_eq!(run(&["-t", "myfunc"], &state), 0);
-    assert_eq!(run(&["-p", "myfunc"], &state), 0);
-    assert_eq!(run(&["-t", "nosuch704"], &state), 1);
-    assert_eq!(run(&["-p", "nosuch704"], &state), 1);
+    let mut state = cell.borrow_mut().unwrap();
+    assert_eq!(run(&["-f", "myfunc"], &mut state), 1);
+    assert_eq!(run(&["-f", "if"], &mut state), 0);
+    assert_eq!(run(&["-f", "echo"], &mut state), 0);
+    assert_eq!(run(&["-P", "myfunc"], &mut state), 1);
+    assert_eq!(run(&["-P", "echo"], &mut state), 0);
+    assert_eq!(run(&["-P", "sh"], &mut state), 0);
+    assert_eq!(run(&["-t", "myfunc"], &mut state), 0);
+    assert_eq!(run(&["-p", "myfunc"], &mut state), 0);
+    assert_eq!(run(&["-t", "nosuch704"], &mut state), 1);
+    assert_eq!(run(&["-p", "nosuch704"], &mut state), 1);
 }
 
 /// The miss shape (task #704): `-t` and `-p` answer silence and the plain shape

@@ -17,7 +17,7 @@ use sys::LocalFd;
 use super::Ctx;
 use super::netaddr::{self, Address, SocketType};
 
-pub(super) fn handle_bind(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_bind(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let cfg = netaddr::parse_net_args(ctx.refs, false)?; // bind never calls listen(2)
     let sock = shell_sock(ctx)?;
     let fd = create_socket(cfg.ty, &cfg.addr)?;

@@ -16,7 +16,7 @@ use error_stack::{Report, ResultExt};
 
 use super::Ctx;
 
-pub(super) fn handle_lseek(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_lseek(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let cfg = parse::lseek_parse(ctx.refs, ctx.args)?;
     let fd = ctx
         .state
@@ -31,7 +31,7 @@ pub(super) fn handle_lseek(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
     Ok(0)
 }
 
-pub(super) fn handle_ftruncate(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_ftruncate(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let cfg = parse::ftruncate_parse(ctx.refs, ctx.args)?;
     let fd = ctx
         .state
@@ -50,7 +50,7 @@ pub(super) fn handle_ftruncate(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
     Ok(0)
 }
 
-pub(super) fn handle_fsync(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_fsync(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let cfg = parse::fsync_parse(ctx.refs, ctx.args)?;
     let fd = ctx
         .state
@@ -60,7 +60,7 @@ pub(super) fn handle_fsync(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
     Ok(0)
 }
 
-pub(super) fn handle_fallocate(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_fallocate(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let cfg = parse::fallocate_parse(ctx.refs, ctx.args)?;
     let fd = ctx
         .state

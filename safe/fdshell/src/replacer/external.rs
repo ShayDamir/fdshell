@@ -59,10 +59,10 @@ pub(super) fn run(
         // for a `$( … )`, so no borrow may be held across it (LESSONS) — and the
         // line still comes before the run it announces.
         crate::xtrace::trace(binary.as_bytes().unwrap_or(&[]), &words, cell);
-        let state = cell
-            .borrow()
+        let mut state = cell
+            .borrow_mut()
             .change_context(ChildProcessError::ExecFailed)?;
-        return child::dispatch::run_builtin(binary.clone(), &refs, rest, &state);
+        return child::dispatch::run_builtin(binary.clone(), &refs, rest, &mut state);
     }
     // No caching here: `become`/`exec` exit the shell right after, so the
     // table would never survive — the lookup still honors existing pins.

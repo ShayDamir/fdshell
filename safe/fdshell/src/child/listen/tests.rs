@@ -50,10 +50,10 @@ fn connect_abstract(name: &str) -> std::os::unix::net::UnixStream {
 /// suite runs cannot collide (LESSONS task #239, closed in-process by task
 /// #254). One helper for both spellings keeps `--addr` and `--bind` from
 /// drifting apart.
-fn listen_inet_zero(state: &ShellState, receiver: &sys::LocalFd, flag: &str) -> sys::LocalFd {
+fn listen_inet_zero(state: &mut ShellState, receiver: &sys::LocalFd, flag: &str) -> sys::LocalFd {
     with_refs(&[flag, "127.0.0.1", "--port", "0"], |refs| {
         assert_eq!(
-            handle_listen(&Ctx::new(c"listen".into(), refs, &[], state)).unwrap(),
+            handle_listen(&mut Ctx::new(c"listen".into(), refs, &[], state)).unwrap(),
             0
         );
     });
@@ -78,11 +78,11 @@ fn inet_port(fd: &sys::LocalFd) -> u16 {
 
 #[test]
 fn listen_handler_sends_listening_socket() {
-    let (state, receiver) = capture_state();
+    let (mut state, receiver) = capture_state();
     let n = name("stream");
     with_refs(&[&format!("@{n}")], |refs| {
         assert_eq!(
-            handle_listen(&Ctx::new(c"listen".into(), refs, &[], &state)).unwrap(),
+            handle_listen(&mut Ctx::new(c"listen".into(), refs, &[], &mut state)).unwrap(),
             0
         );
     });
@@ -104,8 +104,8 @@ fn listen_handler_sends_listening_socket() {
 
 #[test]
 fn listen_handler_inet_sends_listening_socket() {
-    let (state, receiver) = capture_state();
-    let fd = listen_inet_zero(&state, &receiver, "--bind");
+    let (mut state, receiver) = capture_state();
+    let fd = listen_inet_zero(&mut state, &receiver, "--bind");
     let port = inet_port(&fd);
     let client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut pfd = [sys::poll::PollFd::new(fd.as_raw(), sys::poll::POLLIN)];
@@ -120,8 +120,8 @@ fn listen_handler_inet_sends_listening_socket() {
 #[test]
 fn listen_handler_addr_alias_sends_listening_socket() {
     // `--addr` is the address-shaped spelling of the AF_INET endpoint.
-    let (state, receiver) = capture_state();
-    let fd = listen_inet_zero(&state, &receiver, "--addr");
+    let (mut state, receiver) = capture_state();
+    let fd = listen_inet_zero(&mut state, &receiver, "--addr");
     let port = inet_port(&fd);
     let client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     let mut pfd = [sys::poll::PollFd::new(fd.as_raw(), sys::poll::POLLIN)];
@@ -136,21 +136,21 @@ fn listen_handler_addr_alias_sends_listening_socket() {
 #[test]
 fn listen_handler_dgram_socket_is_syscall_error() {
     // `listen` on a dgram socket is EOPNOTSUPP (verified on this kernel).
-    let (state, _receiver) = capture_state();
+    let (mut state, _receiver) = capture_state();
     let n = name("dgram");
     with_refs(&["--type", "dgram", &format!("@{n}")], |refs| {
-        let e = handle_listen(&Ctx::new(c"listen".into(), refs, &[], &state)).unwrap_err();
+        let e = handle_listen(&mut Ctx::new(c"listen".into(), refs, &[], &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::Syscall));
     });
 }
 
 #[test]
 fn listen_handler_default_backlog_accepts_one_client() {
-    let (state, receiver) = capture_state();
+    let (mut state, receiver) = capture_state();
     let n = name("cap");
     with_refs(&[&format!("@{n}")], |refs| {
         assert_eq!(
-            handle_listen(&Ctx::new(c"listen".into(), refs, &[], &state)).unwrap(),
+            handle_listen(&mut Ctx::new(c"listen".into(), refs, &[], &mut state)).unwrap(),
             0
         );
     });
@@ -171,8 +171,13 @@ fn listen_handler_default_backlog_accepts_one_client() {
 #[test]
 fn listen_handler_missing_address_is_missing_argument() {
     with_refs(&[], |refs| {
-        let e =
-            handle_listen(&Ctx::new(c"listen".into(), refs, &[], &ShellState::new())).unwrap_err();
+        let e = handle_listen(&mut Ctx::new(
+            c"listen".into(),
+            refs,
+            &[],
+            &mut ShellState::new(),
+        ))
+        .unwrap_err();
         assert!(matches!(
             e.current_context(),
             BuiltinError::MissingArgument("address")
@@ -183,8 +188,13 @@ fn listen_handler_missing_address_is_missing_argument() {
 #[test]
 fn listen_handler_bad_backlog_is_invalid_argument() {
     with_refs(&["--backlog", "2147483648", "x"], |refs| {
-        let e =
-            handle_listen(&Ctx::new(c"listen".into(), refs, &[], &ShellState::new())).unwrap_err();
+        let e = handle_listen(&mut Ctx::new(
+            c"listen".into(),
+            refs,
+            &[],
+            &mut ShellState::new(),
+        ))
+        .unwrap_err();
         assert!(matches!(
             e.current_context(),
             BuiltinError::InvalidArgument("backlog")

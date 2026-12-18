@@ -62,11 +62,11 @@ fn listening_state() -> (ShellState, sys::LocalFd, String) {
 
 #[test]
 fn accept_handler_sends_accepted_connection() {
-    let (state, receiver, n) = listening_state();
+    let (mut state, receiver, n) = listening_state();
     let client = connect_abstract(&n);
     with_refs(&["%l"], |refs, origs| {
         assert_eq!(
-            handle_accept(&Ctx::new(c"accept".into(), refs, origs, &state)).unwrap(),
+            handle_accept(&mut Ctx::new(c"accept".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -81,18 +81,20 @@ fn accept_handler_sends_accepted_connection() {
 
 #[test]
 fn accept_handler_unknown_var_is_fdvar_not_found() {
-    let (state, _receiver, _n) = listening_state();
+    let (mut state, _receiver, _n) = listening_state();
     with_refs(&["%nope"], |refs, origs| {
-        let e = handle_accept(&Ctx::new(c"accept".into(), refs, origs, &state)).unwrap_err();
+        let e =
+            handle_accept(&mut Ctx::new(c"accept".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }
 
 #[test]
 fn accept_handler_missing_arg_is_missing_argument() {
-    let (state, _receiver, _n) = listening_state();
+    let (mut state, _receiver, _n) = listening_state();
     with_refs(&[], |refs, origs| {
-        let e = handle_accept(&Ctx::new(c"accept".into(), refs, origs, &state)).unwrap_err();
+        let e =
+            handle_accept(&mut Ctx::new(c"accept".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(
             e.current_context(),
             BuiltinError::MissingArgument("fd var")
@@ -102,9 +104,10 @@ fn accept_handler_missing_arg_is_missing_argument() {
 
 #[test]
 fn accept_handler_bare_number_is_invalid_argument() {
-    let (state, _receiver, _n) = listening_state();
+    let (mut state, _receiver, _n) = listening_state();
     with_refs(&["3"], |refs, origs| {
-        let e = handle_accept(&Ctx::new(c"accept".into(), refs, origs, &state)).unwrap_err();
+        let e =
+            handle_accept(&mut Ctx::new(c"accept".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(
             e.current_context(),
             BuiltinError::InvalidArgument("fd var")
@@ -114,18 +117,20 @@ fn accept_handler_bare_number_is_invalid_argument() {
 
 #[test]
 fn accept_handler_help_bails_help() {
-    let (state, _receiver, _n) = listening_state();
+    let (mut state, _receiver, _n) = listening_state();
     with_refs(&["--help"], |refs, origs| {
-        let e = handle_accept(&Ctx::new(c"accept".into(), refs, origs, &state)).unwrap_err();
+        let e =
+            handle_accept(&mut Ctx::new(c"accept".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::Help));
     });
 }
 
 #[test]
 fn accept_handler_extra_arg_is_invalid_argument() {
-    let (state, _receiver, _n) = listening_state();
+    let (mut state, _receiver, _n) = listening_state();
     with_refs(&["%l", "junk"], |refs, origs| {
-        let e = handle_accept(&Ctx::new(c"accept".into(), refs, origs, &state)).unwrap_err();
+        let e =
+            handle_accept(&mut Ctx::new(c"accept".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(
             e.current_context(),
             BuiltinError::InvalidArgument("arg")
@@ -154,7 +159,8 @@ fn accept_handler_on_non_listening_socket_is_syscall_error() {
         },
     );
     with_refs(&["%l"], |refs, origs| {
-        let e = handle_accept(&Ctx::new(c"accept".into(), refs, origs, &state)).unwrap_err();
+        let e =
+            handle_accept(&mut Ctx::new(c"accept".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::Syscall));
     });
 }

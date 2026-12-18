@@ -420,9 +420,9 @@ fn state_with_memfd() -> ShellState {
     state
 }
 
-fn run_handler(state: &ShellState, args: &[&str]) -> Result<i32, Report<BuiltinError>> {
+fn run_handler(state: &mut ShellState, args: &[&str]) -> Result<i32, Report<BuiltinError>> {
     with_refs(args, |refs, origs| {
-        handle_verity(&Ctx::new(c"verity".into(), refs, origs, state))
+        handle_verity(&mut Ctx::new(c"verity".into(), refs, origs, state))
     })
 }
 
@@ -431,8 +431,8 @@ fn run_handler(state: &ShellState, args: &[&str]) -> Result<i32, Report<BuiltinE
 /// (A verity-capable fs returns `ENODATA` → `enabled=no`; covered by e2e.)
 #[test]
 fn handler_unsupported_fs_is_syscall_error() {
-    let state = state_with_memfd();
-    let e = run_handler(&state, &["%f"]).unwrap_err();
+    let mut state = state_with_memfd();
+    let e = run_handler(&mut state, &["%f"]).unwrap_err();
     assert!(matches!(e.current_context(), BuiltinError::Syscall));
     let errno = e
         .downcast_ref::<sys::SyscallError>()
@@ -447,14 +447,14 @@ fn handler_unsupported_fs_is_syscall_error() {
 
 #[test]
 fn handler_missing_var() {
-    let state = ShellState::new();
-    let e = run_handler(&state, &["%nope"]).unwrap_err();
+    let mut state = ShellState::new();
+    let e = run_handler(&mut state, &["%nope"]).unwrap_err();
     assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
 }
 
 #[test]
 fn handler_help() {
-    let state = ShellState::new();
-    let e = run_handler(&state, &["--help"]).unwrap_err();
+    let mut state = ShellState::new();
+    let e = run_handler(&mut state, &["--help"]).unwrap_err();
     assert!(matches!(e.current_context(), BuiltinError::Help));
 }

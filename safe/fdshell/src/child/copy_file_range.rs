@@ -9,7 +9,7 @@ use error_stack::{Report, ResultExt};
 
 use super::Ctx;
 
-pub(super) fn handle_copy_file_range(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_copy_file_range(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let cfg = copy_file_range_parse(ctx.refs, ctx.args)?;
     let in_fd = ctx
         .state

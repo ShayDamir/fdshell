@@ -866,3 +866,24 @@ fn a_received_descriptor_arrives_close_on_exec() {
         "the two shapes render different numbers, as measured"
     );
 }
+
+/// `fdexplain`'s no-operand report (task #721's mutation gate): the
+/// missing-argument line — the arity check's own arm, not the invalid-argument
+/// one.
+#[test]
+fn fdexplain_without_an_operand_reports_the_missing_argument() {
+    let out = Command::new(BIN)
+        .args(["-c", "fdexplain"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        str::from_utf8(&out.stderr)
+            .unwrap()
+            .contains("missing argument"),
+        "stderr={:?}",
+        str::from_utf8(&out.stderr).unwrap()
+    );
+}

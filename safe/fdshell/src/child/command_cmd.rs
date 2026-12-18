@@ -39,7 +39,7 @@ static SPEC: Spec = Spec {
     usage: b"command [-pVv] command [arg ...]",
 };
 
-pub(super) fn handle_command(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_command(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     match optparse::scan(&written(ctx.args), &SPEC) {
         Outcome::Rejected { letter } => reject(letter),
         Outcome::Accepted {
@@ -60,7 +60,7 @@ fn written(args: &[ShortCStr]) -> Vec<&[u8]> {
 
 /// What the letters mean here: `-v` and `-V` are the report, `-p` is the
 /// default-path run, and no option word at all is the option-less run.
-fn answer(ctx: &Ctx, letters: &[u8], from: usize) -> Result<i32, Report<BuiltinError>> {
+fn answer(ctx: &mut Ctx, letters: &[u8], from: usize) -> Result<i32, Report<BuiltinError>> {
     let names = ctx.refs.get(from..).unwrap_or(&[]);
     if letters.contains(&b'v') {
         return render::report(names, false, ctx.state);
@@ -86,7 +86,7 @@ fn reject(letter: u8) -> Result<i32, Report<BuiltinError>> {
 /// The name goes to the builtins table: the first operand is the name and the
 /// rest are its arguments, in both spellings as the prefix mechanism has always
 /// taken them.
-fn run(ctx: &Ctx, from: usize) -> Result<i32, Report<BuiltinError>> {
+fn run(ctx: &mut Ctx, from: usize) -> Result<i32, Report<BuiltinError>> {
     let Some(first) = ctx.refs.get(from) else {
         return Ok(0);
     };

@@ -47,12 +47,15 @@ pub struct Command {
 }
 
 /// Everything a builtin handler may need: the command name, the substituted
-/// argument references, the raw args, and the shell state.
+/// argument references, the raw args, and the shell state. The state is a
+/// **mutable** borrow (task #721): a write door like `printf -v`'s assignment
+/// needs `&mut ShellState`, and a `&mut` inside a shared `Ctx` is writable
+/// through it, so no handler signature moves.
 pub struct Ctx<'a> {
     pub(crate) name: ShortCStr,
     pub(crate) refs: &'a [&'a CStr],
     pub(crate) args: &'a [ShortCStr],
-    pub(crate) state: &'a ShellState,
+    pub(crate) state: &'a mut ShellState,
 }
 
 impl<'a> Ctx<'a> {
@@ -60,7 +63,7 @@ impl<'a> Ctx<'a> {
         name: ShortCStr,
         refs: &'a [&'a CStr],
         args: &'a [ShortCStr],
-        state: &'a ShellState,
+        state: &'a mut ShellState,
     ) -> Self {
         Self {
             name,

@@ -150,9 +150,9 @@ fn double_percent_var_rejected() {
 #[test]
 fn bare_percent_resolves_to_unset_var() {
     // An empty var name parses; it simply resolves to nothing.
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%"], |refs, origs| {
-        let e = handle_statx(&Ctx::new(c"statx".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_statx(&mut Ctx::new(c"statx".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }
@@ -262,17 +262,17 @@ fn dirfd_default_is_cwd() {
 fn dirfd_resolves_fd_var() {
     let state = state_with_memfd();
     let var = c"f".into();
-    let at = dirfd(Some(&var), &state).unwrap();
     let raw = state.fds.get(&var).unwrap().fd.as_raw();
+    let at = dirfd(Some(&var), &state).unwrap();
     assert_eq!(at.as_raw(), raw);
 }
 
 #[test]
 fn handler_fd_form_succeeds() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%f"], |refs, origs| {
         assert_eq!(
-            handle_statx(&Ctx::new(c"statx".into(), refs, origs, &state)).unwrap(),
+            handle_statx(&mut Ctx::new(c"statx".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -280,27 +280,27 @@ fn handler_fd_form_succeeds() {
 
 #[test]
 fn handler_unset_fd_var() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%missing"], |refs, origs| {
-        let e = handle_statx(&Ctx::new(c"statx".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_statx(&mut Ctx::new(c"statx".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }
 
 #[test]
 fn handler_unset_dir_var() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["a.txt", "--dir", "%missing"], |refs, origs| {
-        let e = handle_statx(&Ctx::new(c"statx".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_statx(&mut Ctx::new(c"statx".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }
 
 #[test]
 fn handler_missing_path_errors() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&[], |refs, origs| {
-        let e = handle_statx(&Ctx::new(c"statx".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_statx(&mut Ctx::new(c"statx".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(
             e.current_context(),
             BuiltinError::MissingArgument("path")
@@ -310,9 +310,9 @@ fn handler_missing_path_errors() {
 
 #[test]
 fn handler_missing_file_is_syscall_error() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["no-such-file-xyz"], |refs, origs| {
-        let e = handle_statx(&Ctx::new(c"statx".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_statx(&mut Ctx::new(c"statx".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::Syscall));
     });
 }

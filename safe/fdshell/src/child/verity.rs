@@ -28,7 +28,7 @@ use super::Ctx;
 /// Merkle-tree block size for `--enable` (matches the pinned e2e digests).
 const DEFAULT_BLOCK_SIZE: u32 = 4096;
 
-pub(super) fn handle_verity(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_verity(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let cfg = parse::verity_parse(ctx.refs, ctx.args)?;
     let var = ctx
         .state

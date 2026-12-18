@@ -504,7 +504,7 @@ fn modified_since_read_on_paths_and_fd_vars() {
         // the command name, so the leading `[` is not among them).
         assert_eq!(
             with_refs(&["-N", path, "]"], |r, o| {
-                handle_test(&Ctx::new(c"[".into(), r, o, &state))
+                handle_test(&mut Ctx::new(c"[".into(), r, o, &mut state))
             })
             .unwrap(),
             want,
@@ -959,14 +959,14 @@ fn fdsize_bracket_form() {
     // `ctx.name` is the `[` command; `refs` holds only the arguments.
     assert_eq!(
         with_refs(&["-fdsize+5", "%f", "]"], |r, o| {
-            handle_test(&Ctx::new(c"[".into(), r, o, &state))
+            handle_test(&mut Ctx::new(c"[".into(), r, o, &mut state))
         })
         .unwrap(),
         0
     );
     assert_eq!(
         with_refs(&["-fdsize+6", "%f", "]"], |r, o| {
-            handle_test(&Ctx::new(c"[".into(), r, o, &state))
+            handle_test(&mut Ctx::new(c"[".into(), r, o, &mut state))
         })
         .unwrap(),
         1

@@ -28,7 +28,7 @@ use crate::child::test;
 use crate::child::type_cmd;
 use crate::child::verity;
 
-pub(crate) type Handler = fn(&Ctx) -> Result<i32, Report<BuiltinError>>;
+pub(crate) type Handler = fn(&mut Ctx) -> Result<i32, Report<BuiltinError>>;
 
 pub(crate) const DISPATCH: &[(&[u8], Handler)] = &[
     (b"true", simple::handle_true),

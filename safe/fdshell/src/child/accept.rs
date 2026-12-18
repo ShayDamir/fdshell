@@ -15,7 +15,7 @@ use super::Ctx;
 use super::bind::shell_sock;
 use super::fdops::args::{no_extra, var_arg};
 
-pub(super) fn handle_accept(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_accept(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     if builtins::argparse::wants_help(ctx.refs) {
         bail!(BuiltinError::Help);
     }

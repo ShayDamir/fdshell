@@ -170,25 +170,25 @@ fn extra_arguments_error() {
 
 #[test]
 fn unset_fd_var_is_fdvar_not_found() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%missing"], |refs, origs| {
-        let e = handle_fsync(&Ctx::new(c"fsync".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_fsync(&mut Ctx::new(c"fsync".into(), refs, origs, &mut state)).unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }
 
 #[test]
 fn handlers_succeed_on_real_fd_var() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%f", "3"], |refs, origs| {
         assert_eq!(
-            handle_ftruncate(&Ctx::new(c"ftruncate".into(), refs, origs, &state)).unwrap(),
+            handle_ftruncate(&mut Ctx::new(c"ftruncate".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
     with_refs(&["%f"], |refs, origs| {
         assert_eq!(
-            handle_fsync(&Ctx::new(c"fsync".into(), refs, origs, &state)).unwrap(),
+            handle_fsync(&mut Ctx::new(c"fsync".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -253,10 +253,10 @@ fn fallocate_help() {
 
 #[test]
 fn fallocate_handler_succeeds_on_memfd() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%f", "0", "4096"], |refs, origs| {
         assert_eq!(
-            handle_fallocate(&Ctx::new(c"fallocate".into(), refs, origs, &state)).unwrap(),
+            handle_fallocate(&mut Ctx::new(c"fallocate".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -264,9 +264,10 @@ fn fallocate_handler_succeeds_on_memfd() {
 
 #[test]
 fn fallocate_handler_unset_var_is_fdvar_not_found() {
-    let state = state_with_memfd();
+    let mut state = state_with_memfd();
     with_refs(&["%missing", "0", "4096"], |refs, origs| {
-        let e = handle_fallocate(&Ctx::new(c"fallocate".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_fallocate(&mut Ctx::new(c"fallocate".into(), refs, origs, &mut state))
+            .unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }

@@ -15,7 +15,7 @@ use error_stack::{Report, ResultExt};
 
 use super::Ctx;
 
-pub(super) fn handle_flock(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_flock(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     let cfg = parse::flock_parse(ctx.refs, ctx.args)?;
     let fd = ctx
         .state

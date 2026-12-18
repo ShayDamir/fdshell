@@ -59,25 +59,25 @@ fn render_err(fmt: &str, args: &[&str]) -> error_stack::Report<builtins::error::
 fn handle_printf_writes_and_returns_zero() {
     let cs = refs(&["%s=%d", "hi", "42"]);
     let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
-    let state = ShellState::new();
-    let ctx = Ctx::new(ShortCStr::new(), &strs, &[], &state);
-    assert_eq!(handle_printf(&ctx).unwrap(), 0);
+    let mut state = ShellState::new();
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 0);
 }
 
 #[test]
 fn handle_printf_numeric_error_sets_status_and_stderr() {
     let cs = refs(&["%d", "abc"]);
     let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
-    let state = ShellState::new();
-    let ctx = Ctx::new(ShortCStr::new(), &strs, &[], &state);
-    assert_eq!(handle_printf(&ctx).unwrap(), 1);
+    let mut state = ShellState::new();
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 1);
 }
 
 #[test]
 fn handle_printf_no_args_prints_default_newline() {
-    let state = ShellState::new();
-    let ctx = Ctx::new(ShortCStr::new(), &[], &[], &state);
-    assert_eq!(handle_printf(&ctx).unwrap(), 0);
+    let mut state = ShellState::new();
+    let mut ctx = Ctx::new(ShortCStr::new(), &[], &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 0);
 }
 
 #[test]

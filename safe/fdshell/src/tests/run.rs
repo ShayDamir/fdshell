@@ -1496,9 +1496,9 @@ fn export_output(setup: &[u8]) -> Vec<u8> {
 
 fn builtin_output(name: &[u8]) -> Vec<u8> {
     capture_stdout(|| {
-        let state = ShellState::new();
+        let mut state = ShellState::new();
         let cmd = sys::ShortCStr::from_vec(name.to_vec()).unwrap();
-        let code = crate::child::dispatch::dispatch_builtin(cmd, &[], &[], &state).unwrap();
+        let code = crate::child::dispatch::dispatch_builtin(cmd, &[], &[], &mut state).unwrap();
         sys::exit(code);
     })
 }

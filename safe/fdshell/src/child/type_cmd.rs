@@ -43,7 +43,7 @@ static SPEC: Spec = Spec {
     usage: b"type [-afptP] name [name ...]",
 };
 
-pub(super) fn handle_type(ctx: &Ctx) -> Result<i32, Report<BuiltinError>> {
+pub(super) fn handle_type(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     match optparse::scan(&expanded(ctx.refs), &SPEC) {
         Outcome::Rejected { letter } => render::reject(&SPEC, letter),
         Outcome::Accepted {

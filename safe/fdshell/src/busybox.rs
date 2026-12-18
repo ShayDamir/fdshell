@@ -1,6 +1,8 @@
 //! Busybox-style dispatch: when the binary is invoked under a builtin's name,
 //! act as that builtin instead of starting a shell.
 
+// mutants: -C --lib -C --test -C busybox -- -E 'binary(busybox)'
+
 use crate::child;
 use crate::state::ShellState;
 use alloc::vec::Vec;
@@ -26,7 +28,7 @@ pub fn run(name: ShortCStr, args: &[ShortCStr], sock: Option<LocalFd>) -> i32 {
     }
     let sealed: Vec<ExportedCStr> = args.iter().map(|a| a.export()).collect();
     let refs: Vec<&CStr> = sealed.iter().map(|s| s.as_ref()).collect();
-    match child::dispatch::run_builtin(name, &refs, args, &state) {
+    match child::dispatch::run_builtin(name, &refs, args, &mut state) {
         Ok(code) => code,
         Err(e) => e.current_context().exit_code(),
     }

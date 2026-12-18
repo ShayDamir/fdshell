@@ -214,10 +214,10 @@ fn help() {
 
 #[test]
 fn handler_fd_form_reads_the_link() {
-    let (state, _scratch) = state_with_symlink();
+    let (mut state, _scratch) = state_with_symlink();
     with_refs(&["%f"], |refs, origs| {
         assert_eq!(
-            handle_readlink(&Ctx::new(c"readlink".into(), refs, origs, &state)).unwrap(),
+            handle_readlink(&mut Ctx::new(c"readlink".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -235,35 +235,38 @@ fn handler_non_link_fd_is_syscall_error() {
         },
     );
     with_refs(&["%f"], |refs, origs| {
-        let e = handle_readlink(&Ctx::new(c"readlink".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_readlink(&mut Ctx::new(c"readlink".into(), refs, origs, &mut state))
+            .unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::Syscall));
     });
 }
 
 #[test]
 fn handler_unset_fd_var() {
-    let state = ShellState::new();
+    let mut state = ShellState::new();
     with_refs(&["%missing"], |refs, origs| {
-        let e = handle_readlink(&Ctx::new(c"readlink".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_readlink(&mut Ctx::new(c"readlink".into(), refs, origs, &mut state))
+            .unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }
 
 #[test]
 fn handler_unset_dir_var() {
-    let state = ShellState::new();
+    let mut state = ShellState::new();
     with_refs(&["a.txt", "--dir", "%missing"], |refs, origs| {
-        let e = handle_readlink(&Ctx::new(c"readlink".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_readlink(&mut Ctx::new(c"readlink".into(), refs, origs, &mut state))
+            .unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::FdVarNotFound));
     });
 }
 
 #[test]
 fn handler_dir_var_resolves_against_fd() {
-    let (state, _scratch) = state_with_dir_link();
+    let (mut state, _scratch) = state_with_dir_link();
     with_refs(&["g.txt", "--dir", "%d"], |refs, origs| {
         assert_eq!(
-            handle_readlink(&Ctx::new(c"readlink".into(), refs, origs, &state)).unwrap(),
+            handle_readlink(&mut Ctx::new(c"readlink".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -271,10 +274,10 @@ fn handler_dir_var_resolves_against_fd() {
 
 #[test]
 fn handler_long_target_fits_the_buffer() {
-    let (state, _scratch) = state_with_long_link();
+    let (mut state, _scratch) = state_with_long_link();
     with_refs(&["%f"], |refs, origs| {
         assert_eq!(
-            handle_readlink(&Ctx::new(c"readlink".into(), refs, origs, &state)).unwrap(),
+            handle_readlink(&mut Ctx::new(c"readlink".into(), refs, origs, &mut state)).unwrap(),
             0
         );
     });
@@ -282,9 +285,10 @@ fn handler_long_target_fits_the_buffer() {
 
 #[test]
 fn handler_missing_path_is_syscall_error() {
-    let state = ShellState::new();
+    let mut state = ShellState::new();
     with_refs(&["no-such-file-xyz"], |refs, origs| {
-        let e = handle_readlink(&Ctx::new(c"readlink".into(), refs, origs, &state)).unwrap_err();
+        let e = handle_readlink(&mut Ctx::new(c"readlink".into(), refs, origs, &mut state))
+            .unwrap_err();
         assert!(matches!(e.current_context(), BuiltinError::Syscall));
     });
 }

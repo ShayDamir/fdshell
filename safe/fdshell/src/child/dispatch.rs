@@ -28,12 +28,12 @@ pub fn dispatch_builtin(
     name: ShortCStr,
     refs: &[&CStr],
     args: &[ShortCStr],
-    state: &ShellState,
+    state: &mut ShellState,
 ) -> Result<i32, Report<BuiltinError>> {
-    let ctx = Ctx::new(name, refs, args, state);
+    let mut ctx = Ctx::new(name, refs, args, state);
     for (known, handler) in DISPATCH {
         if ctx.name.eq_bytes(known) {
-            return handler(&ctx);
+            return handler(&mut ctx);
         }
     }
 
@@ -58,7 +58,7 @@ pub(crate) fn run_builtin(
     name: ShortCStr,
     refs: &[&CStr],
     args: &[ShortCStr],
-    state: &ShellState,
+    state: &mut ShellState,
 ) -> Result<i32, Report<ChildProcessError>> {
     match dispatch_builtin(name.clone(), refs, args, state) {
         Ok(code) => Ok(code),
