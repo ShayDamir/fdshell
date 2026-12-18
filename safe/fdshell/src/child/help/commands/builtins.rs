@@ -33,7 +33,10 @@ pub(crate) const BUILTINS: &[(&[u8], &[u8])] = &[
     (b"mkfifoat", b"Create fifo and open it read-write"),
     (b"openat2", b"Open file"),
     (b"pipe", b"Create pipe"),
-    (b"printf", b"Format and print arguments"),
+    (
+        b"printf",
+        b"Format and print arguments (-v assigns to a variable)",
+    ),
     (b"pwd", b"Print working directory"),
     (b"readlink", b"Symlink target by path or fd"),
     (b"renameat2", b"Rename/move file"),

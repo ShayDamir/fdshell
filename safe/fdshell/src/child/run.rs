@@ -77,7 +77,17 @@ pub fn child_main(
     // were split with the parent's IFS; only its execution environment sees
     // a scoped `IFS` (`IFS=: echo a:b` → `a:b`).
     crate::run_env::apply_child(&env, cell).change_context(ChildProcessError::BorrowFailed)?;
-    arm::run(&cmd, &resolved, cmdline, cell, stage_text)
+    // The command's own state write — a `printf -v` assignment (task #721) —
+    // rides the same channel: re-arm for the command itself, run it, and report
+    // what it recorded. A stage keeps its writes — a subshell in bash too.
+    if plain_launch {
+        crate::state::report::arm(cell)?;
+    }
+    let code = arm::run(&cmd, &resolved, cmdline, cell, stage_text)?;
+    if plain_launch && let Some(sock) = &child_sock {
+        crate::state::report::flush(cell, sock)?;
+    }
+    Ok(code)
 }
 
 /// Apply the child's opened redirects: the fd 0/1 pipe ends of a pipeline

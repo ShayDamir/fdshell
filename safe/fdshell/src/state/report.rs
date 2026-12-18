@@ -137,12 +137,17 @@ pub(crate) fn consume(
     Ok(consumed)
 }
 
-/// Commit one reported write the way the parent-side `:=` arm commits its own.
+/// Commit one reported write the way the parent-side `:=` arm commits its own —
+/// and the way a plain assignment does: the array's element 0 when the name
+/// holds an array (task #721's `printf -v` row measured against bash), the
+/// scalar store otherwise.
 fn apply(state: &mut ShellState, (name, value): Write) {
-    state.set_var(
-        name,
-        ImportedStr::new(value, Trace::boundary(Origin::Shell)),
-    );
+    let imported = ImportedStr::new(value, Trace::boundary(Origin::Shell));
+    if state.holds_str_array(&name) {
+        state.set_str_element(&name, 0, imported);
+    } else {
+        state.set_var(name, imported);
+    }
 }
 
 #[cfg(test)]

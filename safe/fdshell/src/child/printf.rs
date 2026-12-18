@@ -8,6 +8,10 @@
 //! out-of-range value is the clamped bound; a malformed format specifier stops
 //! the render with an error.
 //!
+//! `-v var` assigns the rendered bytes to the variable instead of stdout
+//! (task #721): the option words are [`opts`]'s, the name rule and the write
+//! door are [`assign`]'s, and the value is the raw rendered bytes.
+//!
 //! **Documented deviations** (f64-based, C locale):
 //! - No positional arguments (`%1$s` is not supported).
 //! - Floats are `f64`: out-of-range values render as `inf`/`0` with a range
@@ -19,23 +23,51 @@
 
 // mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
 
+mod assign;
+mod opts;
 mod render_loop;
 mod sink;
 
 use builtins::error::BuiltinError;
+use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
 
 use super::Ctx;
+use opts::Parsed;
 use render_loop::render;
 pub(super) use sink::Sink;
 
 pub(super) fn handle_printf(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
-    let mut sink = Sink::new();
-    match ctx.refs.split_first() {
-        Some((fmt, args)) => render(fmt.to_bytes(), args, &mut sink)?,
-        // Bash `printf` with no arguments prints the default `%s\n` format.
-        None => sink.out.push(b'\n'),
+    match opts::parse(ctx.refs) {
+        Parsed::Rejected { letter } => opts::report(&opts::rejected_message(letter)),
+        Parsed::MissingOperand { letter } => opts::report(&opts::missing_operand_message(letter)),
+        Parsed::Accepted { var, operands } => match var {
+            None => out_path(ctx, operands),
+            Some(name) => assign::run(ctx, name, operands),
+        },
     }
+}
+
+/// The stdout path: the format renders to the sink and the sink goes out, as it
+/// always has. A missing format with words behind it is bash's usage line; the
+/// bare `printf` keeps the default-format newline.
+fn out_path(ctx: &mut Ctx, operands: &[&CStr]) -> Result<i32, Report<BuiltinError>> {
+    let mut sink = Sink::new();
+    match operands.split_first() {
+        Some((fmt, args)) => render(fmt.to_bytes(), args, &mut sink)?,
+        None => {
+            if !ctx.refs.is_empty() {
+                return opts::usage();
+            }
+            // Bash `printf` with no arguments prints the default `%s\n` format.
+            sink.out.push(b'\n');
+        }
+    }
+    emit(&sink)?;
+    Ok(i32::from(sink.failed))
+}
+
+fn emit(sink: &Sink) -> Result<(), Report<BuiltinError>> {
     if !sink.err.is_empty() {
         sys::ERR
             .write_all(&sink.err)
@@ -44,7 +76,7 @@ pub(super) fn handle_printf(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> 
     sys::OUT
         .write_all(&sink.out)
         .change_context(BuiltinError::Io)?;
-    Ok(i32::from(sink.failed))
+    Ok(())
 }
 
 mod conv;

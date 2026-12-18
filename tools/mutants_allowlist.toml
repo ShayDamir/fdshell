@@ -64,3 +64,24 @@ line = 18
 column = 5
 mutant = "replace handled -> Option<Handled> with Some(Default::default())"
 reason = "Unreachable arm (task #249, re-measured for task #712): the mutant replaces `handled`'s whole body with `Some((None, None))`, and every handler the dispatch table still maps through it answers `Ok(true)` — after task #632 those were `become`, `exec`, `times` and `export`, and task #712 moved `export` to `handled_fields`, leaving `become`, `exec` and `times` — a repo-wide scan of the `Result<bool, Report<CmdError>>` handlers under `safe/fdshell/src/intercept/` finds no `Ok(false)` left, the last fall-through being `set`'s, which task #249 intercepted. So `handled`'s `else { None }` arm never runs and the replacement answers identically on every call; the gate measured it green over the 1351-test filter. Same class as LESSONS: \"A slice-range `get` is `Some(empty)` at the length, so write the length guard as a filter\" — an unreachable arm is an equivalent mutant to record, not to test around."
+
+# Task #721: the two arithmetic mutants on `walk`'s lone-`-` guard. `word_class`
+# answers `OptionWord` only for a word of two bytes or more, so `word.get(1)`
+# inside that arm is always `Some` and the `else { Step::Next(index + 1) }`
+# branch never runs — both replacements answer identically on every call (the
+# gate measured them green over the 160-test printf filter). Same class as the
+# dispatch.rs record above: an unreachable arm is an equivalent mutant to record,
+# not to test around.
+[[allow]]
+file = "safe/fdshell/src/child/printf/opts.rs"
+line = 94
+column = 33
+mutant = "replace + with - in walk"
+reason = "Unreachable arm (task #721): `word_class` returns `OptionWord` only for words of two bytes or more, so `word.get(1)` in the arm is always `Some` and the `else` branch never runs; the replacement is never evaluated."
+
+[[allow]]
+file = "safe/fdshell/src/child/printf/opts.rs"
+line = 94
+column = 33
+mutant = "replace + with * in walk"
+reason = "Unreachable arm (task #721): same proof as the `-` twin above — the `else { Step::Next(index + 1) }` branch is dead because `word_class` guaranteed the word holds a byte behind `-`."

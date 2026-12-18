@@ -423,3 +423,162 @@ fn printf_double_percent_with_bound_fd_name() {
         "stdout={out:?}"
     );
 }
+
+// --- `printf -v var` (task #721): bash's option, measured on bash 5.3.20 ---
+//
+// The assignment's value is the rendered bytes raw (the format's trailing
+// newline stays in the variable), the operand is the expanded field, and the
+// complaints are bash's lines at their statuses with the script running on.
+
+/// The assignment and its overwrite: bash `printf -v v 'x=%d' 5; echo [$v]` →
+/// `[x=5]`, and a pre-set name is overwritten.
+#[test]
+fn printf_v_assigns_and_overwrites() {
+    let (out, err, code) = run(r#"printf -v v 'x=%d' 5; echo [$v]"#);
+    assert_eq!((out.as_str(), err.as_str(), code), ("[x=5]\n", "", 0));
+    let (out, _err, code) = run(r#"v=old; printf -v v 'x=%d' 5; echo [$v]"#);
+    assert_eq!((out.as_str(), code), ("[x=5]\n", 0));
+}
+
+/// The value is the raw rendered bytes: bash keeps the format's trailing
+/// newline in the variable (`printf -v v 'x=%d\n' 5` → v holds `x=5\n`).
+#[test]
+fn printf_v_keeps_the_raw_bytes() {
+    let (out, _err, code) = run(r#"printf -v v 'x=%d\n' 5; printf '[%s]' "$v""#);
+    assert_eq!((out.as_str(), code), ("[x=5\n]", 0));
+}
+
+/// The three complaints, each at bash's status with the script running on:
+/// the getopt pair (invalid letter, missing operand) and the usage-only line
+/// for a missing format.
+#[test]
+fn printf_v_complaints_carry_bash_statuses() {
+    let (out, err, code) = run(r#"printf -x v x; echo "rc=$?""#);
+    assert_eq!(code, 0);
+    assert_eq!(out, "rc=2\n");
+    assert!(err.contains("printf: -x: invalid option"), "stderr={err:?}");
+    assert!(
+        err.contains("printf: usage: printf [-v var] format [arguments]"),
+        "stderr={err:?}"
+    );
+    let (_, err, code) = run(r#"printf -v; echo "rc=$?""#);
+    assert_eq!(code, 0);
+    assert!(
+        err.contains("printf: -v: option requires an argument"),
+        "stderr={err:?}"
+    );
+    let (out, err, code) = run(r#"printf -v v; echo "rc=$?""#);
+    assert_eq!(code, 0);
+    assert_eq!(out, "rc=2\n");
+    assert_eq!(err, "printf: usage: printf [-v var] format [arguments]\n");
+}
+
+/// The name rule on the expanded operand: bash's identifier line at rc 2, and
+/// the operand is the expanded field (`n=x; printf -v "$n" y` assigns `x`).
+#[test]
+fn printf_v_judges_the_expanded_operand() {
+    let (out, err, code) = run(r#"printf -v 1v x; echo "rc=$?""#);
+    assert_eq!(code, 0);
+    assert!(
+        err.contains("`1v': not a valid identifier"),
+        "stderr={err:?}"
+    );
+    assert!(out.contains("rc=2"), "stdout={out:?}");
+    let (out, _err, code) = run(r#"n=x; printf -v "$n" y; echo [$x]"#);
+    assert_eq!((out.as_str(), code), ("[y]\n", 0));
+}
+
+/// The readonly gate: bash `r: readonly variable` at rc 1, the value kept, the
+/// script running on (house line carries `$0`).
+#[test]
+fn printf_v_refuses_a_readonly_target() {
+    let (out, err, code) = run(r#"readonly r=1; printf -v r x; echo "rc=$?"; echo [$r]"#);
+    assert_eq!(code, 0);
+    assert!(err.contains("r: readonly variable"), "stderr={err:?}");
+    assert_eq!(out, "rc=1\n[1]\n");
+}
+
+/// The option's clusters and terminator, as bash measures them: `-vx` glues the
+/// operand, `-vv` consumes its word, `--` ends the options, and the last `-v`
+/// wins.
+#[test]
+fn printf_v_clusters_and_terminator() {
+    let (out, _err, code) = run(r#"printf -vx 'y=%d' 7; echo [$x]"#);
+    assert_eq!((out.as_str(), code), ("[y=7]\n", 0));
+    let (out, _err, code) = run(r#"printf -vv v 'x=%d' 5; echo [$v]"#);
+    assert_eq!((out.as_str(), code), ("[v]\n", 0));
+    let (out, _err, code) = run(r#"printf -- -v 'x'"#);
+    assert_eq!((out.as_str(), code), ("-v", 0));
+    let (out, err, code) = run(r#"printf -v v -v x y; echo [$x]"#);
+    assert_eq!((out.as_str(), code), ("[y]\n", 0));
+    assert_eq!(err, "");
+}
+
+/// The `builtin` and `command` prefixes reach the same handler: the assignment
+/// lands on all dispatch paths (bash answers `[x=5]` on every spelling).
+#[test]
+fn printf_v_works_on_every_dispatch_path() {
+    let (out, _err, code) = run(r#"builtin printf -v v 'x=%d' 5; echo [$v]"#);
+    assert_eq!((out.as_str(), code), ("[x=5]\n", 0));
+    let (out, _err, code) = run(r#"command printf -v v 'x=%d' 5; echo [$v]"#);
+    assert_eq!((out.as_str(), code), ("[x=5]\n", 0));
+}
+
+/// The array-name row, reproduced exactly: `a=(p q); printf -v a x` replaces
+/// element 0 (bash `[x] [x q]`).
+#[test]
+fn printf_v_writes_element_zero_of_an_array_name() {
+    let (out, _err, code) = run(r#"a=(p q); printf -v a 'x'; echo [$a] [${a[@]}]"#);
+    assert_eq!((out.as_str(), code), ("[x] [x q]\n", 0));
+}
+
+/// The `%`-namespace rows, pinned as measured: an unbound `%s` stays the
+/// literal operand (invalid identifier, rc 2 — bash's answer), and a **bound**
+/// `%s` expands to its descriptor number, which is not an identifier (fdshell's
+/// extension; bash has no fd variables).
+#[test]
+fn printf_v_operand_keeps_the_percent_namespace_rules() {
+    let (out, err, code) = run(r#"printf -v %s x; echo "rc=$?""#);
+    assert_eq!(code, 0);
+    assert!(
+        err.contains("`%s': not a valid identifier"),
+        "stderr={err:?}"
+    );
+    assert!(out.contains("rc=2"), "stdout={out:?}");
+    let open = "builtin openat2 --flags O_RDONLY /dev/null %>%s; ";
+    let (out, err, code) = run(&format!("{open}printf -v %s x; echo \"rc=$?\""));
+    assert_eq!(code, 0);
+    assert!(err.contains("not a valid identifier"), "stderr={err:?}");
+    assert!(out.contains("rc=2"), "stdout={out:?}");
+}
+
+/// The value is a C string: `printf -v v '%c'` assigns the NUL, and the
+/// variable's length is 0 (bash `${#v}` = 0, measured).
+#[test]
+fn printf_v_value_stops_at_the_first_nul() {
+    let (out, _err, code) = run(r#"printf -v v '%c'; echo "rc=$? ${#v}""#);
+    assert_eq!((out.as_str(), code), ("rc=0 0\n", 0));
+}
+
+/// A numeric failure keeps the sink's status: bash prints the warnings and the
+/// parsed prefix (`00` for two invalid numbers), rc 1.
+#[test]
+fn printf_v_numeric_failure_sets_the_status() {
+    let (out, err, code) = run(r#"printf -v v '%d' a b; echo "rc=$?"; echo [$v]"#);
+    assert_eq!(code, 0);
+    assert!(err.contains("printf: a: invalid number"), "stderr={err:?}");
+    assert!(err.contains("printf: b: invalid number"), "stderr={err:?}");
+    assert_eq!(out, "rc=1\n[00]\n");
+}
+
+/// The bare `printf` keeps its default-format newline, and `printf --` (words
+/// behind the terminator, no format) is bash's usage line at rc 2.
+#[test]
+fn printf_v_missing_format_rows() {
+    let (out, _err, code) = run("printf");
+    assert_eq!((out.as_str(), code), ("\n", 0));
+    let (out, err, code) = run(r#"printf --; echo "rc=$?""#);
+    assert_eq!(code, 0);
+    assert_eq!(err, "printf: usage: printf [-v var] format [arguments]\n");
+    assert_eq!(out, "rc=2\n");
+}

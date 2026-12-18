@@ -5,7 +5,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use sys::ShortCStr;
+use sys::{ImportedStr, Origin, ShortCStr, Trace};
 
 use super::super::Ctx;
 use super::{Sink, handle_printf, render};
@@ -857,4 +857,233 @@ fn float_trailing_garbage_is_an_error() {
 fn flag_after_width_is_an_invalid_format() {
     // Flags precede the width; a flag after a width is not a valid spec.
     let _ = render_err("%5+d", &[]);
+}
+
+// --- `printf -v` (task #721): the option words and the assignment door ---
+
+fn word(bytes: &[u8]) -> sys::ShortCStr {
+    sys::ShortCStr::from_vec(bytes.to_vec()).unwrap()
+}
+
+fn stored(state: &ShellState, name: &str) -> Option<String> {
+    let key = word(name.as_bytes());
+    state
+        .strings
+        .get(&key)
+        .map(|v| String::from_utf8(v.value.as_bytes().unwrap_or(&[]).to_vec()).unwrap())
+}
+
+/// The scan's answer for one word list, with the `CStr`s kept alive by the
+/// caller's `cs` — the match runs inside the closure so the borrow is sound.
+fn with_parsed<R, F>(args: &[&str], f: F) -> R
+where
+    F: FnOnce(super::opts::Parsed<'_>) -> R,
+{
+    let cs = refs(args);
+    let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
+    f(super::opts::parse(&strs))
+}
+
+#[test]
+fn the_v_option_takes_its_operand_from_the_word_or_the_next() {
+    // `-v v x`: the operand is the next expanded field (bash's getopt).
+    with_parsed(&["-v", "v", "x"], |scan| match scan {
+        super::opts::Parsed::Accepted { var, operands } => {
+            assert_eq!(var, Some(b"v".as_slice()));
+            assert_eq!(operands.len(), 1);
+        }
+        other => panic!("expected the accepted scan, got {other:?}"),
+    });
+    // `-vx y`: the glued rest of the word is the operand (measured `-vx`).
+    with_parsed(&["-vx", "y"], |scan| match scan {
+        super::opts::Parsed::Accepted { var, operands } => {
+            assert_eq!(var, Some(b"x".as_slice()));
+            assert_eq!(operands.len(), 1);
+        }
+        other => panic!("expected the accepted scan, got {other:?}"),
+    });
+    // `-vv v x`: the glued rest (`v`) is the operand, the word is consumed
+    // (measured `-vv` → the name is `v`, the format the next word).
+    with_parsed(&["-vv", "v", "x"], |scan| match scan {
+        super::opts::Parsed::Accepted { var, operands } => {
+            assert_eq!(var, Some(b"v".as_slice()));
+            assert_eq!(operands.len(), 2);
+        }
+        other => panic!("expected the accepted scan, got {other:?}"),
+    });
+}
+
+#[test]
+fn the_last_v_option_wins() {
+    // bash's getopt keeps going after an operand: the last `-v` decides
+    // (measured `printf -v v -v x y` assigns `x`).
+    with_parsed(&["-v", "v", "-v", "x", "y"], |scan| match scan {
+        super::opts::Parsed::Accepted { var, operands } => {
+            assert_eq!(var, Some(b"x".as_slice()));
+            assert_eq!(operands.len(), 1);
+        }
+        other => panic!("expected the accepted scan, got {other:?}"),
+    });
+}
+
+#[test]
+fn the_complaints_are_outcomes_at_status_two() {
+    with_parsed(&["-x", "v"], |scan| {
+        assert!(matches!(
+            scan,
+            super::opts::Parsed::Rejected { letter: b'x' }
+        ));
+    });
+    // The message names the letter, not the cluster (measured `-xv` → `-x`).
+    with_parsed(&["-xv"], |scan| {
+        assert!(matches!(
+            scan,
+            super::opts::Parsed::Rejected { letter: b'x' }
+        ));
+    });
+    with_parsed(&["-v"], |scan| {
+        assert!(matches!(
+            scan,
+            super::opts::Parsed::MissingOperand { letter: b'v' }
+        ));
+    });
+}
+
+#[test]
+fn the_terminator_ends_the_options_and_a_lone_dash_is_data() {
+    with_parsed(&["--", "-v", "x"], |scan| match scan {
+        super::opts::Parsed::Accepted { var, operands } => {
+            assert_eq!(var, None);
+            assert_eq!(operands.len(), 2);
+        }
+        other => panic!("expected the accepted scan, got {other:?}"),
+    });
+    with_parsed(&["-", "x"], |scan| match scan {
+        super::opts::Parsed::Accepted { var, operands } => {
+            assert_eq!(var, None);
+            assert_eq!(operands.len(), 2);
+        }
+        other => panic!("expected the accepted scan, got {other:?}"),
+    });
+}
+
+#[test]
+fn the_name_rule_judges_the_expanded_operand() {
+    let state = ShellState::new();
+    assert!(super::assign::check(&state, &word(b"v")));
+    assert!(super::assign::check(&state, &word(b"x_1")));
+    assert!(!super::assign::check(&state, &word(b"1v")));
+    assert!(!super::assign::check(&state, &word(b"")));
+    assert!(!super::assign::check(&state, &word(b"-v")));
+    assert!(!super::assign::check(&state, &word(b"%s")));
+}
+
+#[test]
+fn the_write_door_takes_the_scalar_store_and_refuses_readonly() {
+    let mut state = ShellState::new();
+    let name = word(b"v");
+    assert!(super::assign::write(&mut state, &name, b"x=5").unwrap());
+    assert_eq!(stored(&state, "v").as_deref(), Some("x=5"));
+    // A readonly name is refused on every spelling (task #732's gate).
+    state.mark_readonly(&name);
+    assert!(!super::assign::write(&mut state, &name, b"new").unwrap());
+    assert_eq!(stored(&state, "v").as_deref(), Some("x=5"));
+}
+
+#[test]
+fn the_write_door_takes_element_zero_of_an_array_name() {
+    // Measured `a=(p q); printf -v a x` → `${a[@]}` = `x q` (bash).
+    let mut state = ShellState::new();
+    let name = word(b"a");
+    let elements = vec![
+        ImportedStr::new(word(b"p"), Trace::boundary(Origin::Shell)),
+        ImportedStr::new(word(b"q"), Trace::boundary(Origin::Shell)),
+    ];
+    assert!(state.set_str_array(&name, elements));
+    assert!(super::assign::write(&mut state, &name, b"x").unwrap());
+    assert_eq!(
+        state.elements_of(&name),
+        vec![word(b"x"), word(b"q")],
+        "element 0 replaced, the rest kept"
+    );
+}
+
+#[test]
+fn the_value_is_raw_and_stops_at_the_first_nul() {
+    // bash keeps the format's trailing newline in the variable (measured), and
+    // a shell variable value is a C string: `printf -v v '%c'` → `${#v}` = 0.
+    let mut state = ShellState::new();
+    let name = word(b"v");
+    assert!(super::assign::write(&mut state, &name, b"x=5\n").unwrap());
+    assert_eq!(stored(&state, "v").as_deref(), Some("x=5\n"));
+    assert!(super::assign::write(&mut state, &name, b"a\0b").unwrap());
+    assert_eq!(stored(&state, "v").as_deref(), Some("a"));
+}
+
+#[test]
+fn handle_printf_assigns_through_the_v_option() {
+    let cs = refs(&["-v", "v", "x=%d", "5"]);
+    let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
+    let mut state = ShellState::new();
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 0);
+    assert_eq!(stored(&state, "v").as_deref(), Some("x=5"));
+}
+
+#[test]
+fn handle_printf_refuses_a_readonly_target_at_status_one() {
+    let cs = refs(&["-v", "v", "x"]);
+    let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
+    let mut state = ShellState::new();
+    state.mark_readonly(&word(b"v"));
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 1);
+}
+
+#[test]
+fn handle_printf_complaints_are_status_two() {
+    // The rejected letter and the missing operand are both bash's pair at 2.
+    let cs = refs(&["-x", "v", "x"]);
+    let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
+    let mut state = ShellState::new();
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 2);
+    let cs = refs(&["-v"]);
+    let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 2);
+}
+
+#[test]
+fn handle_printf_missing_format_is_the_usage_line() {
+    // `printf --` and `printf -v v` carry words but no format: the usage line.
+    let cs = refs(&["--"]);
+    let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
+    let mut state = ShellState::new();
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 2);
+    let cs = refs(&["-v", "v"]);
+    let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 2);
+}
+
+#[test]
+fn handle_printf_rejects_a_bad_name_at_status_two() {
+    let cs = refs(&["-v", "1v", "x"]);
+    let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
+    let mut state = ShellState::new();
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 2);
+}
+
+#[test]
+fn handle_printf_v_numeric_failure_sets_the_status() {
+    // The numeric failure keeps the sink's status under `-v` (measured rc 1).
+    let cs = refs(&["-v", "v", "%d", "abc"]);
+    let strs: Vec<&core::ffi::CStr> = cs.iter().map(|s| s.as_c_str()).collect();
+    let mut state = ShellState::new();
+    let mut ctx = Ctx::new(ShortCStr::new(), &strs, &[], &mut state);
+    assert_eq!(handle_printf(&mut ctx).unwrap(), 1);
+    assert_eq!(stored(&state, "v").as_deref(), Some("0"));
 }
