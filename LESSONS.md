@@ -13585,10 +13585,18 @@ stays unmeasurable). The task text called the assignment an error; the
 measurement says rc 0 and silence, and the pins follow the measurement
 (LESSONS: "Verify bash's real output before pinning a test, not the task text").
 
+The same door shape carries a derived **name**: `SHELLOPTS`/`BASHOPTS` render the
+option bitfield, so their refresh hangs off `ShellState::set_option` — the one
+door that writes an option bit — and not off the four sites that happen to change
+one (`src/shellnames.rs`, task #772). A stored copy refreshed at each site drifts
+the moment a fifth site appears, which is why the refresh is one call, not five.
+
 Pins: `tests/pipestatus.rs::writes_land_nowhere_silently_at_rc_0`,
 `tests/pipestatus.rs::unset_takes_nothing_away`,
 `src/state/shell_arrays/pipestatus/tests.rs::the_single_status_door_empties_the_prefix`,
-`src/state/shell_arrays/pipestatus/tests.rs::the_readers_answer_the_name_and_the_writers_drop_it`.
+`src/state/shell_arrays/pipestatus/tests.rs::the_readers_answer_the_name_and_the_writers_drop_it`,
+`tests/shellnames.rs::set_o_posix_appends_to_shell_opts`,
+`src/shellnames/tests.rs::a_toggle_refreshes_both_names_at_the_one_door`.
 
 ## A special array name is answered by the store layer, so the read arms come free (task #652)
 

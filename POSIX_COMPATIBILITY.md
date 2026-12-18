@@ -1182,7 +1182,7 @@ mode's conversion of the same names), and
 `tests/redirect_scope.rs::a_special_statement_open_converts_or_aborts_on_the_posix_bit`
 (`unset`/`umask`).
 
-Four parts of the surface stay out, each a measured decision, not an omission:
+Three parts of the surface stay out, each a measured decision, not an omission:
 
 - **fdshell's abort channel is broader than bash's posix mode.** In posix mode
   bash aborts at rc 2 on a special builtin's *usage* error (`export -Z`,
@@ -1198,15 +1198,48 @@ Four parts of the surface stay out, each a measured decision, not an omission:
   too (README's accepted divergence, now visible on both sides of the bit).
 - **`--posix` is not a CLI flag.** fdshell's CLI parses `--dirfd`, `--fd` and
   positionals only; the option is set from inside the script.
-- **`SHELLOPTS`/`BASHOPTS`/`BASH_VERSINFO` are not carried.** bash sets all three
-  as shell variables (not exported, measured in a `bash -c` and in an interactive
-  pty shell) and posix mode appends `posix` to `SHELLOPTS`; fdshell carries none
-  of the three.
 
 The one-table mirror is a divergence in fdshell's favour, as it is for `monitor`
 and `checkwinsize`: `shopt -s posix` answers here at rc 0 where bash rejects the
 name (`shopt: posix: invalid shell option name`, rc 1). Pinned as
 `tests/set_opts.rs::posix_answers_through_the_one_table`, not fixed.
+
+## `SHELLOPTS`, `BASHOPTS` and `BASH_VERSINFO` are carried, with two divergences (task #772)
+
+bash carries three shell-state names in every shell, and fdshell carries all
+three — as shell-maintained rows written at the startup seed and refreshed at the
+one door that writes an option bit (`ShellState::set_option`), so a mid-script
+`set -o posix` shows up in `$SHELLOPTS` the way bash's does. Measured on bash
+5.3.20 on this host (2026-12-14), and matched here: `set -o posix` appends
+`posix` to `$SHELLOPTS`, `set +o posix` takes it back off, and **none of the three
+is exported** — `env | grep -E '^(SHELLOPTS|BASHOPTS|BASH_VERSINFO)'` answers
+nothing at rc 1 in a `bash -c` and in an interactive pty shell alike, and an
+explicit `export SHELLOPTS` is the only exporter, carrying the current value and
+updated by later toggles. All three are readonly: `SHELLOPTS=x` answers
+`readonly variable` at rc 1 and `unset SHELLOPTS` answers
+`cannot unset: readonly variable` at rc 1. Pinned in
+`tests/shellnames.rs` (`the_startup_rows_carry_the_default_options`,
+`set_o_posix_appends_to_shell_opts`, `shell_opts_is_readonly`,
+`the_names_are_not_exported`,
+`an_explicit_export_carries_the_value_and_a_toggle_updates_it`,
+`a_subshells_toggle_does_not_reach_the_parent`, `set_lists_the_three_names`) and in
+`src/shellnames/tests.rs`.
+
+Two divergences, both pinned rather than fixed:
+
+- **Both derived names carry the same list.** bash splits its option table into a
+  `set` family and a `shopt` family; fdshell has **one** table that `set -o` and
+  `shopt` both read, so `$SHELLOPTS` and `$BASHOPTS` render the same enabled names
+  in the table's own order. Splitting the two lists would need a per-row family
+  fact for two names whose only difference would be a filter, and would leave
+  `builtin_first` and `strict` (fdshell's own, owned by neither family) in neither
+  list — the one-table mirror as it already is for `monitor` and `checkwinsize`.
+  Pinned by `tests/shellnames.rs::shopt_nullglob_reaches_both_names`.
+- **`BASH_VERSINFO` has three fields, not six.** fdshell's array is its own
+  version split on `.` (`0 1 0`); bash's carries `5 3 20 1 release
+  x86_64-pc-linux-gnu`. bash's fifth field is a *build* triple, not `uname`'s
+  `machine`, so a wrapper in `unsafe/sys` would not buy parity either. Pinned by
+  `tests/shellnames.rs::bash_versinfo_is_an_array`.
 
 ## The `fg`/`bg` jobspec surface (audit #6.9, task #683)
 
