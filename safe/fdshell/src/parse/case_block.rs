@@ -13,6 +13,7 @@ use crate::mask::MaskBit;
 use crate::redirect::RedirectDef;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail, ensure};
+use literal::opening_in;
 use sys::ScriptText;
 use sys::ShortCStr;
 
@@ -44,12 +45,13 @@ pub(crate) fn tokens_to_case(
     );
 
     let line = text.as_bytes().change_context(ParseError::Never)?;
-    let in_idx = (1..tokens.len())
-        .find(|&i| {
-            tokens
-                .get(i)
-                .is_some_and(|tok| keyword_word(tok, line, b"in"))
-        })
+    // The slot/opener split: the list-opening `in` sits **behind** the word
+    // slot — [`opening_in`] finds the first unquoted `in` at index ≥ 2 (task
+    // #748) — so a match word spelled `in` is the slot's own word and the
+    // **second** `in` opens the list. The index-1 fallback keeps #415's
+    // empty-slot family (`case in esac`) as an empty word, not a missing
+    // keyword: there the slot really is empty and the guard below answers.
+    let in_idx = opening_in(tokens, &|tok: &Token| keyword_word(tok, line, b"in"))
         .ok_or(ParseError::Case(CaseError::MissingIn))?;
 
     // A clause-position heredoc's bodies sit in the block text after the

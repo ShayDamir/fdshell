@@ -3,7 +3,8 @@
 //! The brace-expansion-protected token indices of a `case` line: the `case`
 //! word and every clause's pattern region. Lives beside `tokens_to_case`
 //! because it mirrors that traversal — the file therefore owns both walks, the
-//! one that answers `tokens_to_case` and the one that answers `literal_indices`.
+//! one that answers `tokens_to_case` and the one that answers `literal_indices`,
+//! and the opener search they share ([`opening_in`]).
 
 use super::Token;
 use crate::error::parse::{CaseError, ParseError};
@@ -22,10 +23,11 @@ use error_stack::{Report, ensure};
 /// tokens past it are body data and a consumer that keys on the last token is a
 /// body-data consumer — without the truncation the pattern is brace-expanded
 /// on the way to the parser. The walk is [`list_closing_keyword_index_from`]
-/// with [`List::Case`] **from the `in` token** — the match-word slot is a word
-/// (task #310), so a match word of closer shape never truncates here — and the
-/// word list's closer-shaped **patterns** (`case x in done) …`) stay word data,
-/// exactly as `tokens_to_case` reads them.
+/// with [`List::Case`] **from the `in` token** ([`opening_in`] — the opener is
+/// the keyword **behind** the word slot, task #748) — the match-word slot is a
+/// word (task #310), so a match word of closer shape never truncates here —
+/// and the word list's closer-shaped **patterns** (`case x in done) …`) stay
+/// word data, exactly as `tokens_to_case` reads them.
 pub(crate) fn literal_indices(tokens: &[Token], line: &[u8]) -> Vec<usize> {
     let Some(first) = tokens.first() else {
         return Vec::new();
@@ -33,7 +35,7 @@ pub(crate) fn literal_indices(tokens: &[Token], line: &[u8]) -> Vec<usize> {
     if !first.word.eq_bytes(b"case") {
         return Vec::new();
     }
-    let Some(in_idx) = (1..tokens.len()).find(|&i| word_at(tokens, i, b"in")) else {
+    let Some(in_idx) = opening_in(tokens, &in_word) else {
         return Vec::new();
     };
     let Some(esac_idx) =
@@ -80,10 +82,34 @@ pub(crate) fn literal_indices(tokens: &[Token], line: &[u8]) -> Vec<usize> {
     out
 }
 
+/// The index of the `in` that opens the word list: the first match **behind**
+/// the word slot — the opener sits behind the slot, so a match word spelled
+/// `in` is the slot's own word, never the opener (task #748, LESSONS: "A word
+/// list's opening keyword is found behind the word slot"). The index-1
+/// fallback keeps the empty-slot family (`case in esac`) as #415's empty word,
+/// not a missing keyword: an `in` with nothing behind it opens no list, and
+/// each site's empty-word guard answers for it. The gate is per-site data
+/// ([`crate::parse::word_quoted::keyword_word`] in `case_block.rs`,
+/// [`Token::span_word`] in this walk — the two gates differ by design, task
+/// #550), so both walks answer the same index and the #455/#273 mirror
+/// property holds structurally, not by a duplicated search.
+pub(crate) fn opening_in(tokens: &[Token], is_in: &dyn Fn(&Token) -> bool) -> Option<usize> {
+    (2..tokens.len())
+        .find(|&i| tokens.get(i).is_some_and(is_in))
+        .or_else(|| tokens.get(1).is_some_and(is_in).then_some(1))
+}
+
+/// The `in` needle of the mirror walk, gated on the raw span
+/// ([`crate::parse::Token::span_word`], task #336): a quoted `in` is word data.
+/// The keyword gate the mirror site reads differs by design (task #550);
+/// [`opening_in`] takes the gate as data, so the #455/#273 mirror property
+/// holds on the shared search.
+fn in_word(tok: &Token) -> bool {
+    tok.span_word(b"in")
+}
+
 /// The needle word at `i`, gated on the raw span ([`crate::parse::Token::span_word`], task #336): a
-/// quoted `";"` / `")"` is pattern data, and the `in` needle is the keyword the
-/// mirror site `case_block.rs` reads through [`keyword_word`] — one span fact
-/// for a keyword needle, so the #455/#273 mirror property holds.
+/// quoted `";"` / `")"` is pattern data.
 fn word_at(tokens: &[Token], i: usize, w: &[u8]) -> bool {
     tokens.get(i).is_some_and(|tok| tok.span_word(w))
 }

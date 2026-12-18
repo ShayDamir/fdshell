@@ -153,3 +153,13 @@ fn a_closer_shaped_match_word_protects_the_slot_and_the_pattern() {
     // The opener-shaped twin: `if` is a word, the line still closes on `esac`.
     assert_eq!(indices(b"case if in {a,b}) echo a;; esac"), vec![1, 3]);
 }
+
+/// Task #748's mirror row: the opener is the **second** `in` (behind the word
+/// slot), so the slot word at index 1 is protected too — under a search that
+/// starts at the keyword itself, index 1 was read as the opener and no slot
+/// word was recorded. Both the slot and the pattern stay protected.
+#[test]
+fn an_in_spelled_match_word_protects_the_slot_and_the_pattern() {
+    // Tokens: case in in {x,y} ) echo hi ; ; esac
+    assert_eq!(indices(b"case in in {x,y}) echo hi ;; esac"), vec![1, 3]);
+}

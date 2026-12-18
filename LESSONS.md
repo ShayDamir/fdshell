@@ -16042,3 +16042,22 @@ Pins: `safe/fdshell/tests/printf.rs` (`printf_v_assigns_and_overwrites`,
 `safe/fdshell/src/child/printf/tests.rs`
 (`the_write_door_takes_element_zero_of_an_array_name`,
 `the_value_is_raw_and_stops_at_the_first_nul`).
+
+## A word list's opening keyword is found behind the word slot (task #748)
+
+`case in in x) echo p;; esac` measured rc 1 `case: empty word`: searching the
+list-opening `in` from the keyword itself reads the **first** `in` — which is
+the match word — as the opener, so the word slot comes back empty and the
+empty-word guard fires on a slot that holds a word. The opener sits **behind**
+the slot: the first keyword match at index ≥ 2, with an index-1 fallback that
+keeps the empty-slot family (`case in esac`) as an empty word, not a missing
+keyword — an `in` with nothing behind it opens no list. `for`'s head already
+encoded the rule (`.skip(2)` after the name slot); `case` now shares it through
+one helper (`parse/case_block/literal.rs::opening_in`) that takes the per-site
+gate as data, so the #455/#273 mirror property holds structurally, not by a
+duplicated search. Pins:
+`safe/fdshell/src/parse/case_block/tests.rs`
+(`an_in_spelled_match_word_is_the_word_and_the_second_in_opens`),
+`safe/fdshell/src/parse/case_block/literal/tests.rs`
+(`an_in_spelled_match_word_protects_the_slot_and_the_pattern`),
+`safe/fdshell/tests/case.rs` (the `case in in …` rows).

@@ -298,6 +298,19 @@ fn an_empty_case_word_is_a_parse_error() {
     }
 }
 
+/// A match word spelled `in` is the slot's own word, and the **second** `in`
+/// opens the list (task #748): bash 5.3.20 measures rc 0 for both rows — the
+/// word is `in`, the pattern `x` matches nothing, and an empty clause list is
+/// green. The #415 rows above stay rc 1: there the first `in` has nothing
+/// behind it and the slot really is empty.
+#[test]
+fn an_in_spelled_match_word_is_the_word_and_the_second_in_opens() {
+    for script in ["case in in x) echo p;; esac", "case in in esac"] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("", 0), "{script}: {err}");
+    }
+}
+
 /// A real `;` **byte** in the empty clause list is the grammar violation while
 /// the newline that the tokenizer spells as the same `;` **token** is not
 /// (task #415, POSIX's slot is a `newline_list`; bash rc 2 vs rc 0, measured).

@@ -275,3 +275,16 @@ fn a_closer_or_opener_shaped_match_word_is_the_blocks_word() {
     assert_eq!(clause_count(b"case if in x) :;; esac"), Some(1));
     assert_eq!(word_of(b"case if in x) :;; esac").0, sc(b"if"));
 }
+
+/// Task **#748**: a match word spelled `in` is the slot's own word — the
+/// list-opening `in` is the first `in` **behind** the slot (the second one
+/// here), so the block parses at rc 0 as bash does (word `in`, pattern `x`
+/// matches nothing). The #415 rows above stay `case: empty word`: there the
+/// first `in` has nothing behind it and the slot really is empty.
+#[test]
+fn an_in_spelled_match_word_is_the_word_and_the_second_in_opens() {
+    assert_eq!(err_message(b"case in in x) echo p;; esac"), "");
+    assert_eq!(word_of(b"case in in x) echo p;; esac").0, sc(b"in"));
+    assert_eq!(clause_count(b"case in in x) echo p;; esac"), Some(1));
+    assert_eq!(err_message(b"case in in esac"), "");
+}
