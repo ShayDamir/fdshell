@@ -281,6 +281,43 @@ fn appended_heredoc_structure_is_not_a_tail_word() {
     );
 }
 
+/// A head here-doc written **before** the stage group is the line's layout, not
+/// the slice's claim (task #710): the tail cut keys on the line's regions, so
+/// the structure behind `}` is cut and the group parses as a pipeline stage —
+/// the head-only row, at bash parity (`tests/group.rs`). The tail here-doc on
+/// the same line keeps its own region: the cut removes the structure behind
+/// `}` and the tail's arm claims the body the tail operator wrote.
+#[test]
+fn a_head_heredoc_before_a_stage_group_parses() {
+    let parsed = parse_group(b"echo x <<A | { cat; }\nAAA\nA\n");
+    let crate::parse::ParsedLine::Pipeline(pipe) = parsed else {
+        panic!("a group is a pipeline stage");
+    };
+    assert!(matches!(pipe.stages.first(), Some(Stage::Command(_, _))));
+    let Some(Stage::Block(stage)) = pipe.stages.get(1) else {
+        panic!("the group is stage 1");
+    };
+    let crate::parse::ParsedLine::Group(g) = &stage.parsed else {
+        panic!("the stage is a group");
+    };
+    assert!(g.body.data.eq_bytes(b"cat"));
+    assert!(g.redirects.is_empty());
+    // The tail here-doc wins the group's stdin (the measured value): the group
+    // stage carries the tail operator's region — the head operator's stays
+    // stage 1's.
+    let parsed = parse_group(b"echo x <<A | { cat; } <<T\nAAA\nA\nTTT\nT\n");
+    let crate::parse::ParsedLine::Pipeline(pipe) = parsed else {
+        panic!("a group is a pipeline stage");
+    };
+    let Some(Stage::Block(stage)) = pipe.stages.get(1) else {
+        panic!("the group is stage 1");
+    };
+    let crate::parse::ParsedLine::Group(g) = &stage.parsed else {
+        panic!("the stage is a group");
+    };
+    assert_eq!(targets(g), vec![(0, b"TTT\n".to_vec())]);
+}
+
 /// A nested group nets out of the brace depth, so the outer body is the whole
 /// inner text and the closer is the outer `}`.
 #[test]

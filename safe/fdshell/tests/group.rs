@@ -343,6 +343,28 @@ fn the_group_runs_as_a_pipeline_stage() {
     assert!(err.contains("expected command after pipe"), "{err}");
 }
 
+/// A here-doc operator written **before** a pipeline-stage group is the line's
+/// layout, not the stage slice's claim (task #710): the group tail's cut keys on
+/// the line's regions, so the structure behind `}` is cut and the group parses
+/// as a stage. Every value below is bash 5.3.20's own output, measured
+/// 2026-12-18 on this tree: the head-only row prints the head heredoc's command's
+/// output, the tail here-doc on the same line wins the group's stdin (the pipe is
+/// overridden), the group as a middle stage still counts the pipe's output, and a
+/// tail redirect files the stage's output in the fork.
+#[test]
+fn a_head_heredoc_before_a_stage_group_reaches_bash_parity() {
+    let (out, err, rc) = run("echo x <<A | { cat; }\nAAA\nA\n");
+    assert_eq!((out.as_str(), rc), ("x\n", 0), "stderr={err}");
+    let (out, err, rc) = run("echo x <<A | { cat; } <<T\nAAA\nA\nTTT\nT\n");
+    assert_eq!((out.as_str(), rc), ("TTT\n", 0), "stderr={err}");
+    let (out, err, rc) = run("echo x <<A | { cat; } | wc -l\nAAA\nA\n");
+    assert_eq!((out.as_str(), rc), ("1\n", 0), "stderr={err}");
+    let (f, _scratch) = temp_path("head");
+    let (out, err, rc) = run(&format!("echo x <<A | {{ cat; }} > {f}\nAAA\nA\n"));
+    assert_eq!((out.as_str(), rc), ("", 0), "stderr={err}");
+    assert_eq!(body(&f), "x\n");
+}
+
 /// A **quoted** `|` after `}` is word data, not the pipeline operator: the tail's `|`
 /// test reads the token's raw span (`parse::redirect::pipe_token_span`, task #261's ONE
 /// pipe-token predicate, moved to the group tail by task #346). The two measured

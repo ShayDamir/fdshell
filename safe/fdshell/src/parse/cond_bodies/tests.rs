@@ -2,6 +2,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+use super::all_regions;
 use super::claimed_bodies;
 use super::claimed_regions;
 use super::condition_bodies;
@@ -300,6 +301,42 @@ fn claimed_regions_of_an_io_number_operator_in_an_arm_body() {
 fn claimed_regions_of_a_slice_without_operators_are_empty() {
     let line = b"if true; then echo x; fi";
     assert!(arm_regions_of(line, b"if").is_empty());
+}
+
+/// `all_regions` is the **line's** layout, not the slice's claim (task #710):
+/// the failing shape is a head heredoc written **before** a pipeline-stage
+/// group — the group's slice claims nothing of the line, yet the line carries
+/// the region, and the group tail's cut needs the line's layout. The anchor is
+/// the slice's own line: an earlier line's operators are not in the window.
+#[test]
+fn all_regions_are_the_line_layout_not_the_slice_claim() {
+    let line = b"echo x <<A | { cat; }\nAAA\nA\n";
+    let text = text_of(line);
+    let slice = group_stage_slice(line);
+    assert!(claimed_regions(&text, &slice).is_empty());
+    let regions = all_regions(&text, &slice);
+    assert_eq!(regions.len(), 1);
+    let &(s, e) = regions.first().unwrap();
+    assert_eq!(line.get(s..e).unwrap(), b"AAA\nA\n");
+
+    // The slice starts on line 2: the window is that line, not the text's head.
+    let line = b"first\nsecond <<A | { cat; }\nAAA\nA\n";
+    let text = text_of(line);
+    let slice = group_stage_slice(line);
+    let regions = all_regions(&text, &slice);
+    assert_eq!(regions.len(), 1);
+    let &(s, e) = regions.first().unwrap();
+    assert_eq!(line.get(s..e).unwrap(), b"AAA\nA\n");
+}
+
+/// The tokens from the `{` of the shape to the end — a stage group's slice.
+fn group_stage_slice(line: &[u8]) -> Vec<Token> {
+    let tokens = tokenize_statement(line).unwrap();
+    let open = tokens
+        .iter()
+        .position(|Token { word: t, .. }| t.eq_bytes(b"{"))
+        .unwrap();
+    tokens.get(open..).unwrap().to_vec()
 }
 
 /// Task #275: the line's regions are allocated **one entry per operator**, so an
