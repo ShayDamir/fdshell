@@ -17,20 +17,25 @@ use core::cmp::Ordering;
 
 mod block;
 pub(super) mod opener;
+pub(super) mod pair;
 
-/// The byte that lets a `(` be a subshell opener: whitespace, `&`, `|` — the
-/// group's boundary set (`segment/group/word.rs`). A following `(` is no
-/// boundary, so the arithmetic `((` never reaches this gate.
+pub(crate) use pair::{Step, step, word_at};
+
+/// The byte that lets a `(` be a subshell opener: **any** byte but `(` — the
+/// glued `(echo` form is the control operator too (task #750), and a following
+/// `(` is the only exclusion, so the arithmetic `((` never reaches this gate.
+/// The word-start test stays the callers' own: the segment scan reaches this
+/// gate only at a word start, and the pair rule ([`step`]) applies the
+/// command-position rule of [`at_run`].
 fn is_opener_boundary(b: &u8) -> bool {
-    b.is_ascii_whitespace() || *b == b'&' || *b == b'|'
+    *b != b'('
 }
 
-/// The `(` byte at `i` in `line` opens a subshell: the byte after it is
-/// whitespace, `&`, `|`, or there is none — end of input counts as a boundary
-/// (the group's rule, task #402), and every caller applies the command-position
-/// rule ([`at_run`]) that keeps an argument `(` a word. The tokenizer keeps `(`
-/// a word byte, so the glued `(cat` never reaches this gate: its byte sits
-/// mid-word, where the scanner's word-start check never lands.
+/// The `(` byte at `i` in `line` is the subshell opener's **shape**: any byte
+/// but `(` follows it, or there is none — end of input counts as a boundary (the
+/// group's rule, task #402). Every caller applies the command-position rule
+/// ([`at_run`]) that keeps an argument `(` a word, and the pair rule ([`step`])
+/// excludes the `((` pair itself.
 pub(crate) fn opens_at(line: &[u8], i: usize) -> bool {
     line.get(i) == Some(&b'(') && line.get(i + 1).is_none_or(is_opener_boundary)
 }
@@ -52,22 +57,6 @@ pub(crate) fn at_run(line: &[u8], start: usize, paren: usize) -> Option<bool> {
     } else {
         None
     }
-}
-
-/// The `)` byte at `i` is the subshell's closer: the byte before it is the
-/// name word's `(` and the byte before that `(` is a word byte (the name), so
-/// the `f()` definer pair is the definer's, not the subshell's — every other
-/// `)` at a word start closes. `( )`'s own pair (the `(` preceded by a
-/// boundary) and `()` (no byte before the `(`) are not the definer's, and both
-/// close. The token-level twin is `parse/subshell_block`'s boundary rule
-/// (task #316).
-pub(crate) fn closes_at(line: &[u8], i: usize) -> bool {
-    // The `)` is the definer pair's when the byte before it is the name
-    // word's `(` and the byte before that `(` is a word byte (the name).
-    let open = i.checked_sub(1).and_then(|p| line.get(p));
-    let name = i.checked_sub(2).and_then(|p| line.get(p));
-    let definer_pair = open == Some(&b'(') && name.is_some_and(|b| !b.is_ascii_whitespace());
-    !definer_pair
 }
 
 /// Take the subshell branch of the segment scan at the `(` the scanner found at

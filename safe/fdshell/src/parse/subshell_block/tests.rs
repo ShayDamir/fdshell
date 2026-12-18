@@ -65,12 +65,13 @@ fn newline_before_paren_is_the_semicolon() {
 
 /// The empty body is the parse error (the rc-1-vs-2 family: bash's rc 2), and
 /// the missing closer is named by its own variant (task #277's family). The
-/// glued `()` reads the `)` as the word model's gap (task #750): a missing
-/// closer where the spaced spelling is the empty body — both at rc 1.
+/// glued `()` reads the empty body too since task #750 made `(` the operator
+/// token, so both spellings are the empty body — bash's rc 2 is fdshell's rc 1
+/// either way.
 #[test]
 fn empty_and_unclosed_are_the_two_errors() {
     assert_eq!(subshell_err(b"( )"), "subshell is empty");
-    assert_eq!(subshell_err(b"()"), "subshell is missing a closing ')'");
+    assert_eq!(subshell_err(b"()"), "subshell is empty");
     assert_eq!(
         subshell_err(b"( echo a"),
         "subshell is missing a closing ')'"

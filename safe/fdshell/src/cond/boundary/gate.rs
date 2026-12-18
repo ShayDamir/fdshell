@@ -6,7 +6,7 @@
 use crate::keywords::{Pairing, Place};
 use crate::scan::{ScanState, comment_end, last_op};
 use crate::segment::group::{depth, opens_at};
-use crate::segment::subshell;
+use crate::segment::subshell::{self, Step};
 
 use super::{
     block::{self, Modes},
@@ -34,6 +34,7 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
     let mut subshell_depth: i32 = 0;
     let mut pairing = Pairing::new();
     let mut place = Place::Command;
+    let mut opened = 0usize;
     // The region rule's clause/body mode, fed by this scan's own word walk: the
     // gate never splits, so its answer is `Skip` either way, and the mode keeps
     // the shared `body::step` call honest (task #304).
@@ -71,12 +72,14 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
             } else if b == b'}' && depth::closes(line, run_start, i) {
                 group_depth = group_depth.saturating_sub(1).max(0);
             }
-            // The subshell's pair, the boundary scan's own (task #316).
-            if subshell::opens_at(line, i) && subshell::at_run(line, run_start, i).is_some() {
-                subshell_depth += 1;
-                run_start = i + 1;
-            } else if b == b')' && state.at_word_start() && subshell::closes_at(line, i) {
-                subshell_depth = subshell_depth.saturating_sub(1).max(0);
+            // The subshell's pair, the boundary scan's own (task #750).
+            match subshell::step(line, i, run_start, &mut opened, pairing.is_open(), false) {
+                Step::Opener => {
+                    subshell_depth += 1;
+                    run_start = i + 1;
+                }
+                Step::Closer => subshell_depth = subshell_depth.saturating_sub(1).max(0),
+                Step::Data => {}
             }
             if let Some(body::Step::Skip(resume)) =
                 body::step(line, run_start, i, pairing.is_open(), &modes)

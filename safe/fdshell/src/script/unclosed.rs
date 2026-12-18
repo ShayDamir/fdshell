@@ -72,9 +72,13 @@ fn opener_words(rest: &[u8]) -> (usize, &[u8]) {
 /// it wants `done`, and the table knows it (`wait_opens_block` gates the row),
 /// where the hand-written table said `'}'`. The `(` arm is the subshell's
 /// (task #316), special-cased **outside** the table on purpose: a stray `)`
-/// must not join the #436 closer family — it stays a word.
+/// must not join the #436 closer family — it stays a word. Since task #750 a
+/// `(` at a word start is the operator, so the opener word of an unclosed
+/// **glued** subshell is `(echo`, not the bare `(`: the arm reads the word's
+/// first byte, and the `((` pair stays out of it (the arithmetic command's
+/// word, whose own rule owns its closers).
 fn closer(word: &[u8], line: &[u8], word_end: usize) -> &'static CStr {
-    if word == b"(" {
+    if word.first() == Some(&b'(') && word.get(1) != Some(&b'(') {
         return c")";
     }
     match keyword_kind(word, line, word_end) {

@@ -177,8 +177,10 @@ pub(crate) fn verdict(
 /// - `((` is **not** a group opener, wherever it sits — the arithmetic region's
 ///   own rule owns those parens, and counting them would blind the scan to the
 ///   clause paren that follows (`a) ((1)); b) ;; esac` is bash rc 2).
-///   `(`/`<`/`>` are never operator tokens on their own
-///   (`parse/token/step.rs`), so here they are word bytes.
+///   `<`/`>` are never operator tokens on their own
+///   (`parse/token/step.rs`). A `(` at a **word start** is the operator token
+///   since task #750, so its own token's word is `(` and this counter's `b'('`
+///   arm reads it; a `(` glued inside a word stays a word byte here.
 pub(super) fn opens_groups(b: &[u8], mask: &[MaskBit]) -> usize {
     let mut opened = 0usize;
     let mut i = 0;

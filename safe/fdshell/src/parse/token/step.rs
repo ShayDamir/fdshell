@@ -102,6 +102,11 @@ impl State {
                 self.word_start();
                 self.read_proc_subst(bytes, line, b)?;
             }
+            // A `(` that **starts** a word and is not the `((` pair is the
+            // control operator (task #750): it ends the word and emits `(` as a
+            // separator token, the `)` twin. A `(` inside a word (`f(`, `m=(1`,
+            // `a(1`) stays a word byte — the word model's shapes.
+            b'(' if !self.word_started && bytes.peek() != Some(&b'(') => self.separator(b),
             // A metacharacter ends a **keyword word** (task #396): the one
             // word-break set, applied only to the reserved list so every other
             // word keeps the current segmentation. No separator token: the

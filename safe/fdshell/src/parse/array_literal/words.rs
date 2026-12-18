@@ -24,7 +24,7 @@ pub(super) fn all_array(assigns: &[ArrayAssign]) -> Option<Vec<ArrayAssign>> {
 /// one name predicate, whose value starts with an **unquoted** `(` — read from
 /// the word's mask at that byte, never derived. The name may end with `+`.
 impl Token {
-    pub(super) fn open_word(&self) -> Option<ArrayAssign> {
+    pub(in crate::parse) fn open_word(&self) -> Option<ArrayAssign> {
         let Token {
             word: text,
             fully_quoted: fq,

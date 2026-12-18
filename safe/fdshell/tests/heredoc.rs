@@ -1563,11 +1563,16 @@ fn a_word_ending_in_close_paren_in_an_if_clause_splits_the_region_again() {
     let (out, err, code) = run("if (cat) && cat <<X; then\nz && y\nX\nfi");
     assert_eq!((out.as_str(), code), ("", 1), "bash rc 2: stderr={err}");
     assert!(err.contains("missing 'fi'"), "stderr={err}");
-    // Stays at rc 0: the ungated `)` row above puts the `then` behind `a)` in
-    // command position, so the mode is `Body` and the region is opaque; fdshell runs
-    // what bash rejects and reports the subshell word.
+    // Re-measured for task #750: `(echo a)` is a real subshell now, so the
+    // condition runs, prints `a`, and the region stays scanned — the second
+    // `then` is a command word fdshell cannot resolve (bash's rc 2 is fdshell's
+    // rc 1, and the report names the word).
     let (out, err, code) = run("if (echo a); then cat <<X; then\nz && y\nX\nfi");
-    assert_eq!((out.as_str(), code), ("", 0), "bash rc 2: stderr={err}");
+    assert_eq!(
+        (out.as_str(), code),
+        ("a\nz && y\n", 1),
+        "bash rc 2: stderr={err}"
+    );
     assert!(
         err.contains("failed to resolve command path"),
         "stderr={err}"
@@ -1593,12 +1598,15 @@ fn a_word_ending_in_close_paren_in_an_if_clause_splits_the_region_again() {
         ("a )\nz && y\n", 0),
         "bash rc 2: stderr={err}"
     );
-    // The heredoc-free twins — no region, so no mode: unchanged. fdshell accepts the
-    // second `then` (the place rule's acceptance half); master and here agree.
-    let (_out, err, code) = run("if (echo a); then echo t; then echo u; fi");
+    // The heredoc-free twins — no region, so no mode. The second `then` is the
+    // one row task #750 moves: `(echo a)` runs as a subshell, so the gated `then`
+    // behind it is a command word and the line is a resolve error at rc 1 where
+    // the word model answered rc 0 with nothing run (bash is rc 2 either way).
+    let (out, err, code) = run("if (echo a); then echo t; then echo u; fi");
     assert_eq!(
-        code, 0,
-        "bash rc 2, accepted before and after the gate: stderr={err}"
+        (out.as_str(), code),
+        ("a\nt\n", 1),
+        "bash rc 2: stderr={err}"
     );
     let (_out, err, code) = run("if echo a); then echo t; then echo u; fi");
     assert_eq!(

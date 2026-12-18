@@ -7783,11 +7783,16 @@ in task **#420** and they are pinned there
 `)` inside one is read by the subshell closer scan's place gate (the #418
 arm-level rule and #422's word-model half stay as pinned there — the arm's
 `m=(1)` is an assignment, pinned in `tests/arrays.rs`). **Follow-up (task
-#750):** when `(` becomes an operator token, the two **byte readers** of
-`stray.rs` — the `((` region rule and the `opens_groups` **depth counter**
-(mid-word `(` bytes included) — move to the token list, so a subshell's
-`(`/`)` pair becomes operators there and `(w`/`f(`/`m=(1` stop being word
-bytes; the classification reads the token-level machine already.
+#750) — landed, and the prescription changed:** `(` became the operator token
+at a **word start** only, so a subshell's `(` inside an arm is a token whose
+word is `(` — which `opens_groups`'s `b'('` arm already counts — and
+`(w`/`f(`/`m=(1`/`a(1` keep their word shape by design, so `stray.rs`'s two
+**byte readers** (the `((` region rule and the `opens_groups` depth counter)
+stay exactly as they are. What moved is the word *behind* a word-start `(`:
+its place is now command position, so a `)` written behind `echo (b)` is
+judged there and the classification's command-position row bails
+(`Stray::ClausePattern`), pinned in
+`parse/case_clause/stray/tests.rs`.
 ## A definer word makes its body brace a group opener for the cond layer
 `f() { echo a && echo b; }; f` split at the body's `&&` because the cond-list
 group counter (`cond/boundary.rs`) judged the brace by the *run* rule alone:
@@ -15328,36 +15333,47 @@ where the anchor is recognised — `safe/fdshell/src/substitute/param_op/subst/a
 3. An **empty** pattern inserts at the anchor (`${v/#/X}` → `Xabc`, `${v/%/X}` → `abcX`, `&` splicing as the empty match, `${v/#/X&Y}` → `XYabc`) — the unanchored family has no such rule, where the `k > 0` floor of `safe/fdshell/src/substitute/param_op/subst/replace.rs::match_len` is what keeps its walk alive; the anchored walk is a separate module for that reason, and reuses the matcher and the splice.
 
 Pins: `safe/fdshell/tests/pattern_subst.rs::the_anchored_forms_replace_at_the_anchor` (every measured row: both anchors, both insertions, the empty-value and expanded-empty insertion, the empty replacement, the non-matching pattern, the longest match at each anchor, `&`, the enclosing quote) and `::the_anchor_is_recognized_behind_one_slash_only` (the three recognition rules and the strip family's precedence); the helper rows are `safe/fdshell/src/substitute/param_op/subst/anchor/tests.rs` (`recognize`'s inputs, the anchored hit/miss/insert rows) and `safe/fdshell/src/substitute/tests.rs::the_anchored_forms_take_their_anchor_from_the_operator` (the operator split).
-## A subshell's `(`/`)` pair is counted by the token walk; the byte readers keep the run rule until the operator-token migration
+## The subshell pair is one rule at two granularities: the `(` operator token and the byte pair rule
 
-Task **#316** landed `( … )` as a real compound following `{ …; }` shape for shape,
-but the pair's granularity differs by layer: the parse layer counts it on the
-**token** walk (`parse/subshell_block/closing.rs` — `opens_with_open_paren`
-words against `)` words, the `((` pair skip, the `case`-pattern place gate, the
-word-boundary closer rule), while the segment/brace/cond layers keep their
-**byte** readers — `segment/subshell.rs`'s three predicates (`opens_at`,
-`at_run`, `closes_at`) are the one rule the brace scan (`brace/paren.rs`), the
-cond counter (`cond/boundary.rs`) and the group's tail walk read. That is one
-rule at two granularities (LESSONS: "A word-list rule lives at **two
-granularities**"): the tokenizer keeps `(` a word byte, so the glued `(echo` and
-the glued closer `( echo a)` are word data at the token level too — the
-operator-token migration is task **#750**, and the subshell-as-pipeline-stage
-shape is **#749**.
+Task **#316** landed `( … )` as a real compound following `{ …; }` shape for
+shape, and task **#750** finished the migration: a `(` at a **word start** that
+is not the `((` pair **is** the control operator — the tokenizer ends the word
+and emits `(` as a separator token (`parse/token/step.rs`'s guard, the `)`
+twin), so the glued `(echo hi)` and the half-glued `( echo a)` are the compound
+at bash's answer. A `(` glued **inside** a word stays a word byte, and that is
+the rule's other half, not a gap: it is what keeps the definer's `f()`, the
+array literal's `m=(1 2)`, the argument `echo a(1)` and the arithmetic
+`(( … ))` their own shapes. The subshell-as-pipeline-stage shape is **#749**.
 
-Three decisions the split carries: (1) the closer is a `)` at a word boundary
-outside a pattern list — a `case` clause's `)`, a definer's `f()` and an array
-literal's `m=(1)` are the inner construct's (the boundary rule keeps `(` out of
-the predecessor set, and the byte reader additionally excludes the definer
-pair); (2) a `((`-prefixed word skips its own `))` pair — the arith counter, at
-both granularities; (3) the brace scan's here-doc operator-word jump has **no
-paren twin**: the operand walk stops at `)` (`token_word_end`), so the bytes an
-operator word covers never contain a paren and the jump cannot move the depth —
-the site is deleted rather than allowlisted (CATCHING_MUTANTS rule 24, the same
-fold as `segment/subshell/block.rs`'s `statement_end` start). Pins:
+The pair is then **one rule at two granularities** (LESSONS: "A word-list rule
+lives at **two granularities**"). At the **token** level
+`parse/subshell_block/closing.rs` counts `opens_with_open_paren` words **or**
+the array arm's `open_word` word against `)` words, gated on the walk's block
+depth being 0, on the `case`-pattern place and on the definer-pair exclusion.
+At the **byte** level `segment/subshell/pair.rs` is the one implementation the
+three scorers read — `brace/paren.rs`'s closer scan and the two depth counters
+of `cond/boundary.rs` / `cond/boundary/gate.rs`: a bare `(` in command position
+opens, **every other bare `(` counts as nesting of the walk** and the `)` that
+owes it is data, and a `)` closes only at nesting 0, outside an open keyword
+block and not behind a definer pair. The nesting count is what replaces the
+closer's old word-start test: the glued closer must close, so the word-model
+shapes are told apart by the nesting they owe, not by where their `)` sits.
+The `((` pair nests once and its **tail** `)` pays it back — `ScanState`
+consumes the region whole, so only the tail comes back to the walk in bare
+territory.
+
+Two decisions the split carries: (1) a `((`-prefixed word skips its own `))`
+pair at the token level — the arith counter — and nests once at the byte level;
+(2) the brace scan's here-doc operator-word jump has **no paren twin**: the
+operand walk stops at `)` (`token_word_end`), so the bytes an operator word
+covers never contain a paren and the jump cannot move the depth — the site is
+deleted rather than allowlisted (CATCHING_MUTANTS rule 24, the same fold as
+`segment/subshell/block.rs`'s `statement_end` start). Pins:
 `brace/paren/tests.rs`, `segment/subshell/tests.rs`,
-`parse/subshell_block/tests.rs`, `run/subshell/tests.rs`, `tests/subshell.rs`
-and `cond/tests.rs` (the body's operators are not boundaries — the counter's
-own operators die on the nested rows).
+`parse/token/tests.rs`, `parse/subshell_block/tests.rs`,
+`run/subshell/tests.rs`, `tests/subshell.rs` and `cond/tests.rs` (the body's
+operators are not boundaries — the counter's own operators die on the nested
+rows, and the glued rows pin the closer that has no word-start test).
 
 ## SO_REUSEADDR frees a TIME_WAIT name, not a live one
 
@@ -15936,16 +15952,19 @@ fold half is already at parity (`bytes/fold.rs::fold_mask`, the surfaces task
 in both shells. Chasing bash's rc 2 inside the fold would fix nothing — the
 rc-2 source is one layer up, the word model.
 
-fdshell's tokenizer keeps `(` a **word byte** (`parse/token/step.rs`; the
-operator-token migration is task **#750**), so the paren bytes are word data
-and the line runs on literal words: `echo x\$((1+1))` prints `x$((1+1 ) )` at
+fdshell's tokenizer makes a `(` at a **word start** the operator token (task
+**#750**) but keeps a `(` glued **inside** a word a word byte
+(`parse/token/step.rs`), and every spelling above glues it — behind `x`, behind
+`\`, behind `>` — so the paren bytes are word data and the line runs on
+literal words: `echo x\$((1+1))` prints `x$((1+1 ) )` at
 rc 0, `echo \$((1+1))` prints `$((1+1 ) )`, a word-0 `\$((1+1))` is a
 command-not-found at rc 1 naming the folded `"$((1+1"` (the folded `$` is not
 an arith trigger — that is the fold-side rule), and `echo hi > x\$((1+1))`
 creates the file `x$((1+1`, because the redirect target is a substitution
 surface (task #278) where the pair folds like everywhere else. The accepted
 reading is recorded in POSIX_COMPATIBILITY.md "Operators are recognized at
-word starts"; the argument-position half belongs to #750, and the fold stays
+word starts"; #750 closed the *spaced* argument-position half (`echo (a)`
+splits) and the glued half stays a word byte, so the fold stays
 as it is. Pin:
 `tests/backslash.rs::the_escaped_dollar_before_a_double_paren_stays_word_data`.
 

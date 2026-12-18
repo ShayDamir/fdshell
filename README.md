@@ -1548,9 +1548,11 @@ unit pins in `cond/boundary/block/clause/tests.rs` and
 `keywords/position/tests.rs::the_clause_keyword_set_is_one_set_with_after`). Two
 rows of that family stay divergent **by rule**, both because their body answer
 arrives one word later, through `keywords/position`'s `)` row — which stays
-ungated, since it answers command position: `if (echo a); then cat <<X; then` +
-`z && y` + `X` + `fi` runs at rc 0 and `if :; then echo a); cat <<X` + `z && y` +
-`X` + `fi` prints both lines at rc 0, where bash is rc 2 at both
+ungated, since it answers command position: `if :; then echo a); cat <<X` +
+`z && y` + `X` + `fi` prints both lines at rc 0 where bash is rc 2, and
+`if (echo a); then cat <<X; then` + `z && y` + `X` + `fi` runs the subshell (task
+#750 made `(echo a)` the compound), prints its `a` and the body, then answers
+`"then" not found` at rc 1 — bash is rc 2 at both
 (same pin).
 
 The stream is read **greedily, one body per operator**, as bash reads it: each
@@ -1781,7 +1783,8 @@ Divergences, each measured and pinned: the letters `-i`, `-l`, `-u`, `-A`, `-n`,
 `-g`, `-t` and `-F` carry no semantics (`declare -i xi=abc` stores `abc` where
 bash answers `0`); `declare +r x=2` is a rejected name where bash answers the
 readonly line; `declare -a a=(1 2)` is the glued array region behind the builtin
-word (the tokenizer's fix is #750); `local -a` keeps `local`'s own rejection;
+word (task #800 owns it — #750's word-start `(` operator does not reach a word
+behind a builtin); `local -a` keeps `local`'s own rejection;
 and a value's `$'…'` rendering is fdshell's verbatim `"` form.
 
 The **name** a variable write takes is `[A-Za-z_][A-Za-z0-9_]*` — ASCII letters, digits
@@ -3610,10 +3613,12 @@ parens is the stage's own, and a redirection behind the `)` is claimed before th
 pipe splits. The empty body
 `( )` and the missing closer are parse errors at rc 1 (`subshell is empty`,
 `'(' is missing its closing ')'`), where bash is rc 2 — the rc-1-vs-2 family.
-Two spellings are not the compound yet: the glued
-`(echo hi)` and `( echo a)` are the word model's gap (task #750) — `(` stays a
-word byte, so both stay words where bash closes them; a stray `)` behind a word
-is word data too.
+A `(` at a **word start** is the control operator (task #750), so the **glued**
+`(echo hi)` and the half-glued `( echo a)` are the compound too — the `(` ends
+the word and emits its own separator token, the `)` twin — while a `(` glued
+**inside** a word stays a word byte, which is what keeps `f()`, `m=(1 2)` and
+`(( … ))` their own shapes. A stray `)` behind a word stays word data
+(`echo a)`), where bash is rc 2.
 
 A function's body obeys the block-body rule, the same one the arms and the
 group follow: it must be a non-empty list, so `f() { }`, `f() {; }`,

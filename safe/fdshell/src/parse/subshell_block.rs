@@ -5,9 +5,11 @@
 //! background flag a bare `&` behind the closer sets. Mirrors
 //! [`crate::parse::group_block`] shape for shape (task #316) — the group is the
 //! template at every layer — with the token-level paren pair in place of the
-//! brace closer: the tokenizer keeps `(` a word byte and emits `)` as a
-//! separator token, so the closer scan counts `opens_with_open_paren` words
-//! against `)` words (the glued `(cat` stays a word, task #750's migration).
+//! brace closer: the tokenizer emits `(` at a **word start** and `)` alike as
+//! separator tokens (task #750), so the closer scan counts the opener words —
+//! `opens_with_open_paren` **or** the array arm's `open_word` — against `)`
+//! words, gated on the walk's block depth (a `(` glued inside a word stays a
+//! word byte: `f(`, `m=(1`, `((`).
 
 use super::Token;
 use super::cond_bodies::all_regions;

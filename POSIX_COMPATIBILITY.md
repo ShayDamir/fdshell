@@ -292,19 +292,23 @@ quoted `(` after any of them stays the ordinary file word.
 The **subshell** `( list; )` is a real compound at the command position (task
 **#316**): a `(` at a word start opens it, its body runs in a forked child —
 assignments and `cd` stay in the child, `( exit 3 )` ends the child at rc 3 —
-and a bare `&` behind the `)` makes it one background job. The tokenizer keeps
-`(` a **word byte** (the operator-token migration is task **#750**), so two
-spellings stay words where bash reads the compound: the glued `(echo hi)` is the
-command word `(echo` (not found, rc 1), and the glued closer `( echo a)` is the
-missing-closer report (rc 1, bash prints `a`). The pipeline stage `( … ) | cat`
+and a bare `&` behind the `)` makes it one background job. A `(` at a word start
+is the **operator** token (task **#750**): it ends the word and emits `(` as a
+separator token, the `)` twin, so the glued `(echo hi)` and the half-glued
+`( echo a)` are the compound at bash's answer. A `(` glued **inside** a word
+stays a word byte — that is what keeps the definer's `f()`, the array literal's
+`m=(1 2)` and the arithmetic `(( … ))` their own shapes — so an argument-position
+`(` written glued into a word (`echo a(1)`) is still word data where bash is
+rc 2. The pipeline stage `( … ) | cat`
 is the compound (task **#749**): the `(` opens a block stage whose forked child
 re-enters the interpreter on the subshell's text, as the `{ …; }` group's stage
 does. A stray `)` behind a word (`echo a )`) is word data too, and the empty
 body `( )` and the missing closer are parse errors at rc 1 (`subshell is empty`,
 `'(' is missing its closing ')'`) where bash is rc 2 — the rc-1-vs-2 family.
 
-The **`$` escaped in front of a `(( … ))`** is a consequence of that word model,
-not of the escape pair (task **#731**): bash folds `\$` to a literal `$` and
+The **`$` escaped in front of a `(( … ))`** is a consequence of that word-model
+half — a `(` glued inside a word — not of the escape pair (task **#731**): bash
+folds `\$` to a literal `$` and
 still rejects `echo x\$((1+1))` at rc 2, because `(` is a metacharacter in
 argument position there — `echo x((1+1))`, `echo a(b)`, `echo a) b`,
 `echo x\$(echo hi)` and `echo ((1+1))` all error too, so the fold is incidental
@@ -314,9 +318,11 @@ pair (`bytes/fold.rs`) and keeps the paren bytes as word data, so the line runs:
 `$((1+1 ) )`, `\$((1+1))` at word 0 is a command-not-found at rc 1 naming
 `"$((1+1"` (the folded `$` is not an arith trigger), and `echo hi > x\$((1+1))`
 creates the file `x$((1+1` (the target is a substitution surface, task #278, so
-the pair folds there like it folds everywhere). The argument-position
-metacharacter half is #750's operator-token migration; the fold side stays as it
-is.
+the pair folds there like it folds everywhere). Task **#750** made a `(` at a
+**word start** the operator token, which closes the *spaced* argument-position
+half (`echo (a)` splits, where bash is rc 2); a `(` glued **inside** a word
+stays a word byte, so `echo a(1)`, `echo a(b)` and the `(( … ))` spellings above
+keep today's leniency. The fold side stays as it is.
 
 A **keyword block's closing keyword** is the one place the glue is read the way
 bash reads it: a closer glued to a redirection operator is recognized as the

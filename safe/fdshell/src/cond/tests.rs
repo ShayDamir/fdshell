@@ -61,9 +61,15 @@ fn operator_inside_a_subshell_body_is_not_a_boundary() {
     // After `;` the run restarts, so the subshell after it is counted.
     assert_eq!(boundary_of(b"echo a; ( echo b ) && echo c"), (19, false));
     // The `)` glued behind a word is the inner construct's (a `case` clause's,
-    // an array's): the closer arm's word-start conjunct keeps the depth up and
-    // the split stays at the last operator.
+    // an array's): the pair rule's nesting count keeps the depth up and the
+    // split stays at the last operator.
     assert_eq!(boundary_of(b"( m=(1) && echo b ) && echo c"), (20, false));
+    // The glued spelling (task #750): the `(` is the operator and the `)`
+    // closes it with no word-start test, so the body's `&&` stays hidden and
+    // the split is the operator behind the closer.
+    assert_eq!(boundary_of(b"(echo a) && echo b"), (9, false));
+    assert_eq!(boundary_of(b"(echo a && echo b) && echo c"), (19, false));
+    assert_eq!(boundary_of(b"(echo a || echo b) && echo c"), (19, false));
 }
 
 /// A `}` that closes nothing must clamp the depth at 0: a negative depth would
@@ -452,6 +458,12 @@ fn gate_end_skips_the_gated_and_list_to_its_separator() {
     assert_eq!(
         gate_of(b"echo a || ( ( echo b ) ; echo c ); echo d", 10, false),
         34
+    );
+    // The glued spelling (task #750) reads the same way: the body `;` is
+    // subshell data and the gate ends at the `;` behind the closer (27).
+    assert_eq!(
+        gate_of(b"echo a || (echo b; echo c); echo d", 10, false),
+        27
     );
 }
 

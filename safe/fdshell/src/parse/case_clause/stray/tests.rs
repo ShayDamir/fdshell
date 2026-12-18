@@ -85,13 +85,23 @@ fn a_paren_behind_a_command_position_word_opens_the_next_pattern() {
 /// argument-position word with no openers, so the paren sits at depth 0 and the
 /// argument arm of the classification takes it. Only the arm that opened its own
 /// group stays clean, and that one is task #316's shape (bash rc 0).
+///
+/// A `(` at a **word start** is the operator token since task #750, so the word
+/// behind it sits in command position and the `)` is judged there: the
+/// classification's command-position row bails [`Stray::ClausePattern`] (task
+/// #300 — the `)` reads as the next clause's pattern paren, so the arm's `;;` is
+/// missing). A `(` glued **inside** a word (`echo a(1)`) stays a word byte, and
+/// the paren behind it keeps the argument arm's verdict.
 #[test]
 fn a_paren_behind_an_argument_is_a_stray_close_paren() {
     assert_eq!(verdict_of(b"echo hi)", None), Some(Stray::CloseParen));
     // The arm opened this group, so its `)` closes it: bash rc 0.
     assert_eq!(verdict_of(b"(echo sub)", None), None);
     assert_eq!(verdict_of(b"echo a[b)", None), Some(Stray::CloseParen));
-    assert_eq!(verdict_of(b"echo (b)", None), Some(Stray::CloseParen));
+    // The `(` is its own token, so the `)` lands in command position.
+    assert_eq!(verdict_of(b"echo (b)", None), Some(Stray::ClausePattern));
+    // A word-internal `(` stays word data: the argument arm takes the `)`.
+    assert_eq!(verdict_of(b"echo a(1)", None), Some(Stray::CloseParen));
 }
 
 /// Arithmetic is data: the tokenizer emits every unquoted `)` as its own token,

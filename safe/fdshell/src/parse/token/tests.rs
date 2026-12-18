@@ -871,3 +871,102 @@ fn quoted_and_command_regions_keep_their_tokens() {
         "the quote bytes are stripped and the region stays one word"
     );
 }
+
+// --- The `(` operator token (task #750). A `(` at a **word start** that is not
+// the `((` pair ends the word and emits `(` as a separator token — the `)`
+// twin — so the glued `(echo hi)` is the token stream the spaced spelling
+// already gave. A `(` **inside** a word stays a word byte: fdshell's word model
+// keeps `f(`, `m=(1`, `a(1` and the arithmetic `((` whole.
+
+#[test]
+fn a_word_start_paren_is_the_operator_token() {
+    assert_eq!(
+        text(b"(echo hi)"),
+        vec![
+            ShortCStr::from(c"("),
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"hi"),
+            ShortCStr::from(c")"),
+        ]
+    );
+    assert_eq!(
+        text(b"a && (echo b)"),
+        vec![
+            ShortCStr::from(c"a"),
+            ShortCStr::from(c"&&"),
+            ShortCStr::from(c"("),
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"b"),
+            ShortCStr::from(c")"),
+        ]
+    );
+    assert_eq!(
+        text(b"time (echo t)"),
+        vec![
+            ShortCStr::from(c"time"),
+            ShortCStr::from(c"("),
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"t"),
+            ShortCStr::from(c")"),
+        ]
+    );
+}
+
+#[test]
+fn a_word_internal_paren_stays_a_word_byte() {
+    // The definer's parameter list: the `(` is glued behind the name.
+    assert_eq!(
+        text(b"f() { :; }"),
+        vec![
+            ShortCStr::from(c"f("),
+            ShortCStr::from(c")"),
+            ShortCStr::from(c"{"),
+            ShortCStr::from(c":"),
+            ShortCStr::from(c";"),
+            ShortCStr::from(c"}"),
+        ]
+    );
+    // The array literal keeps `name=(…)` one assignment word.
+    assert_eq!(
+        text(b"m=(1 2)"),
+        vec![
+            ShortCStr::from(c"m=(1"),
+            ShortCStr::from(c"2"),
+            ShortCStr::from(c")"),
+        ]
+    );
+    // The argument-position `(` glued into a word, and the arithmetic pair.
+    assert_eq!(
+        text(b"echo a(1)"),
+        vec![
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"a(1"),
+            ShortCStr::from(c")"),
+        ]
+    );
+    assert_eq!(
+        text(b"((echo hi))"),
+        vec![
+            ShortCStr::from(c"((echo"),
+            ShortCStr::from(c"hi"),
+            ShortCStr::from(c")"),
+            ShortCStr::from(c")"),
+        ]
+    );
+}
+
+#[test]
+fn a_quoted_or_escaped_paren_is_never_the_operator() {
+    assert_eq!(
+        text(b"echo \"(echo\""),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"(echo")]
+    );
+    assert_eq!(
+        text(b"echo '(echo'"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"(echo")]
+    );
+    assert_eq!(
+        text(b"echo \\(echo"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"\\(echo")]
+    );
+}

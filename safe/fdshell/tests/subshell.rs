@@ -144,6 +144,12 @@ fn empty_and_unclosed_are_the_parse_errors() {
     let (out, err, rc) = run("( echo a");
     assert_eq!((out.as_str(), rc), ("", 1), "{err}");
     assert!(err.contains("'(' is missing its closing ')'"), "{err}");
+    // The glued spelling names its own opener word (task #750): the `(` is the
+    // operator, so the unclosed span's word is `(echo` and the closer it wants
+    // is the subshell's `)`.
+    let (out, err, rc) = run("(echo a");
+    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
+    assert!(err.contains("'(echo' is missing its closing ')'"), "{err}");
 }
 
 /// The inner constructs the closer scan must not mistake for the subshell's:
@@ -226,14 +232,42 @@ fn the_unclosed_stage_is_the_missing_closer_report() {
     assert!(err.contains("'(' is missing its closing ')'"), "{err}");
 }
 
-/// The deferred shapes, pinned at their measured fdshell values with bash's in
-/// the message: the **glued** `(echo hi)` is the tokenizer word model's gap,
-/// task #750's (bash runs `echo hi`, fdshell looks the word up). The subshell
-/// as a pipeline stage joined the compound with task #749 — its rows sit in
-/// `the_subshell_runs_as_a_pipeline_stage`.
+/// The **glued** `(echo hi)` is the control operator's own now (task #750):
+/// a `(` at a word start ends the word and emits the `(` token, so the body
+/// runs in a forked child exactly as the spaced spelling does — bash parity,
+/// measured 5.3.20. The subshell as a pipeline stage joined the compound with
+/// task #749 — its rows sit in `the_subshell_runs_as_a_pipeline_stage`.
 #[test]
-fn the_deferred_shapes_keep_their_owners() {
-    let (out, err, rc) = run("(echo hi)");
-    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
-    assert!(err.contains("\"(echo\" not found"), "{err}");
+fn the_glued_subshell_runs_its_body() {
+    for (script, want) in [
+        ("(echo hi)", "hi\n"),
+        ("(echo a; echo b)", "a\nb\n"),
+        ("(echo a) && echo b", "a\nb\n"),
+        ("echo a && (echo b)", "a\nb\n"),
+        ("(echo a) || echo b", "a\n"),
+        ("(echo hi) ; echo x", "hi\nx\n"),
+        ("(echo hi) | cat", "hi\n"),
+        ("( (echo deep) )", "deep\n"),
+        ("(m=(1); echo ${m[0]})", "1\n"),
+        ("( ((1)); echo a )", "a\n"),
+        ("( case x in x) echo c ;; esac )", "c\n"),
+        ("( case x in (a*) echo c ;; esac )", ""),
+        ("(f() { :; }; f)", ""),
+        ("x=$( (echo hi) ); echo $x", "hi\n"),
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!((out.as_str(), rc), (want, 0), "{script}: {err}");
+    }
+    // The redirect rides the closer's tail, as in the spaced spelling.
+    let (out, err, rc) = run("(echo hi) >&2");
+    assert_eq!((out.as_str(), rc), ("", 0), "{err}");
+    // The background flag's pin is the rc only, never the job's stdout (the
+    // job's output is a race with the parent's exit — LESSONS).
+    let (_out, _err, rc) = run("(echo hi) &");
+    assert_eq!(rc, 0);
+    // A word-start `(` in an **argument** position is the operator too, where
+    // bash's own parser rejects the line (rc 2) — fdshell's leniency stays
+    // lenient, at rc 0.
+    let (out, _err, rc) = run("(echo (deep))");
+    assert_eq!((out.as_str(), rc), ("( deep )\n", 0));
 }

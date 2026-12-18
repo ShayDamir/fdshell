@@ -75,9 +75,10 @@ pub(crate) fn operator_word(
 }
 
 /// The word-slot rule (task **#470**): [`operator_word`]'s verdict **plus** the
-/// tokenizer's `(`-word reading — the tokenizer keeps `(` a word byte, so a word
-/// that *opens* with it is that control operator (the two signals
-/// [`Token::take_open_paren`]/`stray::opens_groups` already read). Each half
+/// tokenizer's `(`-word reading — a word-start `(` is the operator token itself
+/// (task **#750**) or a `((`-prefixed word, so a word that *opens* with it is
+/// that control operator (the two signals [`Token::take_open_paren`]/
+/// `stray::opens_groups` already read). Each half
 /// carries the verdict on its own: a word-opening `(abc` never reaches the set,
 /// and a bare `)` never opens with `(`; the quoted, escaped and mid-word
 /// spellings answer `false` through both (the pins name each row). The word

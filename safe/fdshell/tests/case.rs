@@ -1737,7 +1737,6 @@ fn a_paren_the_arm_command_list_cannot_take_is_refused() {
         // The four headline rows of the family (measured against bash 5.3.9).
         "case x in a) echo hi) esac",
         "case x in a) echo a[b) ;; esac",
-        "case x in a) echo (b) ;; esac",
         "case x in a) echo one ) ;; esac",
         // The two members added by task #300's review round: the arm is empty,
         // so the clause walk's command-position test never fires and the paren
@@ -1748,10 +1747,6 @@ fn a_paren_the_arm_command_list_cannot_take_is_refused() {
         // neither opens a group and the paren behind them sits at depth 0.
         "case x in a) echo \"x(\" b) ;; esac",
         "case x in a) echo x\\() ;; esac",
-        // The subshell-shaped arms with the arm that **matches**: the parse gate
-        // answers, not the run that used to print `(x )` / nothing.
-        "case x in x) echo (x) ;; esac",
-        "case x in x) echo (b) ;; esac",
         // A **quoted** separator is word data (task #336), so the paren written
         // behind it lands in argument position. The unquoted twins already
         // answered `missing ';;'` (task #300) and still do.
@@ -1778,6 +1773,24 @@ fn a_paren_the_arm_command_list_cannot_take_is_refused() {
         assert_eq!((out.as_str(), code), ("", 1), "{script}: {err}");
         assert!(err.contains(NEEDLE), "{script}: {err}");
     }
+    // A **word-start** `(` is the operator token since task #750, so the word
+    // behind it is in command position and the `)` is judged there: task #300's
+    // command-position row bails, and the arm's missing `;;` is the report
+    // (bash's rc 2 stays fdshell's rc 1, the message is the clause's).
+    for script in [
+        "case x in a) echo (b) ;; esac",
+        "case x in x) echo (x) ;; esac",
+        "case x in x) echo (b) ;; esac",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: {err}");
+        assert!(err.contains("missing ';;'"), "{script}: {err}");
+    }
+    // A `(` glued **inside** a word stays a word byte, so the argument-position
+    // verdict of the family above is what it reads.
+    let (out, err, code) = run(r"case x in a) echo a(1) b) ;; esac");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
+    assert!(err.contains(NEEDLE), "stderr={err}");
 }
 
 /// A heredoc **body** written in an arm is body text, never clause structure:

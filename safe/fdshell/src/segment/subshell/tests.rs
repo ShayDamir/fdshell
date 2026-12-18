@@ -4,9 +4,12 @@ use crate::scan::Quotes;
 use crate::segment::Segment;
 use crate::segment::scan_segments;
 
-/// The opener gate: a `(` whose next byte is whitespace, `&`, `|` or end of
-/// input opens; the arithmetic `((`, the glued `(cat` and an argument `(` do
-/// not (task #316).
+/// The opener gate's **shape** (task #750): any byte but `(` follows the `(`,
+/// or there is none — so the glued `(cat` is the operator's shape too, and only
+/// the arithmetic `((` is excluded. The command-position half of the rule is
+/// [`run_rule_reads_command_position`]'s, and the pair rule
+/// ([`pair_rule_reads_the_three_verdicts`]) is what keeps an argument `(` word
+/// data.
 #[test]
 fn opener_gate_reads_the_boundary_byte() {
     for (line, at, want) in [
@@ -14,11 +17,13 @@ fn opener_gate_reads_the_boundary_byte() {
         (b"(& echo a )", 0, true),
         (b"(| echo a )", 0, true),
         (b"(", 0, true),
+        (b"(cat)", 0, true),
+        (b"(echo a)", 0, true),
+        (b"echo (a)", 5, true),
+        (b"m=(1)", 2, true),
         (b"((echo a))", 0, false),
         (b"(( echo a ))", 0, false),
-        (b"(cat)", 0, false),
-        (b"echo (a)", 5, false),
-        (b"m=(1)", 2, false),
+        (b"echo a((1))", 6, false),
         (b"x", 0, false),
     ] {
         assert_eq!(opens_at(line, at), want, "{line:?} at {at}");
@@ -265,4 +270,62 @@ fn a_block_floor_does_not_swallow_the_subshells_trailing_statement() {
         Segment::Statement { cmd, .. } => assert_eq!(*cmd, b"echo t"),
         _ => panic!("the trailing statement must survive the floor"),
     }
+}
+
+/// The pair rule's three verdicts (task #750), read over the run the test hands
+/// it: a bare `(` in **command position** opens, every other bare `(` is the
+/// walk's nesting its `)` owes, and a `)` closes only at nesting 0 outside an
+/// open keyword block and not behind a definer pair. The nesting rows are the
+/// word-model shapes the tokenizer keeps: `f(`, `m=(1`, `a(1`, and the `((`
+/// pair whose region `ScanState` consumes whole (only the pair's tail `)` comes
+/// back to the walk).
+#[test]
+fn pair_rule_reads_the_three_verdicts() {
+    // A command-position `(` opens: the run is empty or ends on a cond operator.
+    assert_eq!(
+        step(b"( echo a )", 0, 0, &mut 0, false, false),
+        Step::Opener
+    );
+    assert_eq!(step(b"a && (b)", 5, 5, &mut 0, false, false), Step::Opener);
+    // Every other bare `(` nests, and the `)` that owes it is data.
+    for (line, at, run) in [
+        (b"f() { :; }".as_slice(), 1, 0),
+        (b"m=(1 2)".as_slice(), 2, 0),
+        (b"echo a(1)".as_slice(), 6, 0),
+        (b"echo (a)".as_slice(), 5, 0),
+        (b"((1))".as_slice(), 0, 0),
+    ] {
+        let mut opened = 0;
+        assert_eq!(
+            step(line, at, run, &mut opened, false, false),
+            Step::Data,
+            "{line:?}"
+        );
+        assert_eq!(opened, 1, "{line:?} nests one");
+    }
+    // The nesting's `)` is data and pays the level back.
+    let mut opened = 1;
+    assert_eq!(step(b"m=(1)", 4, 0, &mut opened, false, false), Step::Data);
+    assert_eq!(opened, 0, "the array's `)` pays the nesting back");
+    // A `)` at nesting 0 inside an open keyword block is the block's.
+    assert_eq!(
+        step(b"case x in (a*)", 12, 0, &mut 0, true, false),
+        Step::Data
+    );
+    // The definer pair is the definer's.
+    assert!(pair::definer_pair(b"f()", 2), "f()");
+    assert!(!pair::definer_pair(b"( )", 2), "`( )` is not the definer's");
+    assert!(!pair::definer_pair(b"()", 1), "`()` is not the definer's");
+    // A quoted byte is word data at every row.
+    assert_eq!(step(b"\"(\"", 1, 0, &mut 0, false, true), Step::Data);
+    assert_eq!(step(b"\")\"", 1, 0, &mut 0, false, true), Step::Data);
+}
+
+/// The word reader the closer scan's place machine uses: the text and the byte
+/// just past it, read the way the keyword scorers read a word.
+#[test]
+fn word_at_reads_the_scorers_word_unit() {
+    assert_eq!(word_at(b"echo hi", 0), (b"echo".as_slice(), 4));
+    assert_eq!(word_at(b"a;b", 0), (b"a".as_slice(), 1));
+    assert_eq!(word_at(b"x", 1), (b"".as_slice(), 1));
 }

@@ -27,7 +27,7 @@
 use crate::keywords::{Pairing, Place};
 use crate::scan::{ScanState, comment_end};
 use crate::segment::group::{depth, opens_at};
-use crate::segment::subshell;
+use crate::segment::subshell::{self, Step};
 
 mod block;
 mod body;
@@ -64,6 +64,7 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
     let mut subshell_depth: i32 = 0;
     let mut pairing = Pairing::new();
     let mut place = Place::Command;
+    let mut opened = 0usize;
     // Which half of an open block the scan sits in, recorded on the way: the
     // region rule of `body::step` splits only the regions whose `<<` sits in a
     // block's clause (task #304).
@@ -124,15 +125,18 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
                 // later `&&`/`||` and swallow the operator into the arguments.
                 group_depth = group_depth.saturating_sub(1).max(0);
             }
-            // The subshell's own pair (task #316): the opener is the segment
-            // scan's command-position rule, the closer the word-start rule the
-            // tokenizer gives `)` — a stray `)` at depth 0 clamps at 0 like the
-            // brace's does.
-            if subshell::opens_at(line, i) && subshell::at_run(line, run_start, i).is_some() {
-                subshell_depth += 1;
-                run_start = i + 1;
-            } else if b == b')' && state.at_word_start() && subshell::closes_at(line, i) {
-                subshell_depth = subshell_depth.saturating_sub(1).max(0);
+            // The subshell's own pair (task #750): the shared pair rule
+            // ([`subshell::step`]) — a bare `(` in command position opens, every
+            // other bare `(` is the walk's nesting, and a `)` closes only at
+            // nesting 0 outside an open keyword block, so a stray `)` at depth 0
+            // clamps at 0 like the brace's does.
+            match subshell::step(line, i, run_start, &mut opened, pairing.is_open(), false) {
+                Step::Opener => {
+                    subshell_depth += 1;
+                    run_start = i + 1;
+                }
+                Step::Closer => subshell_depth = subshell_depth.saturating_sub(1).max(0),
+                Step::Data => {}
             }
             if b == b'\n'
                 && let Some(step) = body::step(line, run_start, i, pairing.is_open(), &modes)

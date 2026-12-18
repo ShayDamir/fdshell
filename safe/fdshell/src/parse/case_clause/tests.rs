@@ -169,7 +169,10 @@ fn the_leading_open_paren_is_taken_off_the_clause_s_first_pattern() {
 /// One token, one byte, the **first** pattern of the clause only: the `|` split
 /// keeps a `(` written behind the separator as pattern text, `((a*))` keeps its
 /// inner `(`, and a `(`-prefixed pattern list reaches both arms of a multi-clause
-/// walk.
+/// walk. Since task #750 a `(` at a word start is its own token, so the `(`
+/// behind a `|` is a token of its own and the join spaces it from the word behind
+/// it (`( a`) — bash rejects the line at rc 2 either way, and the run is empty
+/// in both readings.
 #[test]
 fn only_the_first_byte_of_the_first_pattern_is_taken() {
     let clauses = clauses_of(b"case x in ( a*|z*) esac").unwrap();
@@ -177,7 +180,7 @@ fn only_the_first_byte_of_the_first_pattern_is_taken() {
     assert_eq!(texts, [ShortCStr::from(c"a*"), ShortCStr::from(c"z*")]);
     let clauses = clauses_of(b"case x in z|(a) echo one;; esac").unwrap();
     let texts: Vec<ShortCStr> = clauses[0].patterns.iter().map(|p| p.text.clone()).collect();
-    assert_eq!(texts, [ShortCStr::from(c"z"), ShortCStr::from(c"(a")]);
+    assert_eq!(texts, [ShortCStr::from(c"z"), ShortCStr::from(c"( a")]);
     let clauses = clauses_of(b"case x in ((a*)) echo one;; esac").unwrap();
     assert_eq!(clauses[0].patterns[0].text, ShortCStr::from(c"(a*"));
     // Every clause of the walk is a clause: each opens its own pattern list.

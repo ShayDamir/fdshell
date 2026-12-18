@@ -1192,10 +1192,12 @@ fn state_home_drives_the_tilde_and_stays_un_splittable() {
 /// `echo in(a*)` now gets the words `in` and `(a*` (and the `)` token), so
 /// `echo` prints three fields — `in (a* )` where `master` printed `in(a* )`.
 /// bash rejects the line outright with rc 2 — its word break is **general** and
-/// the `(` splits every word, the break task **#316** owns; this pin records
-/// the new word count, not bash's answer. `wait` and `time` are **not** on the
-/// reserved list (`wait` is no bash reserved word, `time` a prefix), so their
-/// glued words stay whole and their answers are `master`'s.
+/// the `(` splits every word. Task **#750** closed the spaced half: a `(` at a
+/// **word start** is the control operator, so `time (echo t)` is a real timed
+/// subshell at bash's answer, while a `(` glued **inside** a word (`in(a*`,
+/// `wait(x)`, `time(echo`) stays a word byte and keeps this pin's word count.
+/// `wait` is **not** on the reserved list (`wait` is no bash reserved word), so
+/// its glued word stays whole.
 #[test]
 fn a_keyword_word_glued_to_a_paren_splits_and_the_others_do_not() {
     let (out, err, code) = run("echo in(a*)");
@@ -1203,7 +1205,13 @@ fn a_keyword_word_glued_to_a_paren_splits_and_the_others_do_not() {
     let (out, err, code) = run("wait(x)");
     assert_eq!((out.as_str(), code), ("", 1), "{err}");
     assert!(err.contains("\"wait(x\" not found"), "{err:?}");
+    // The word-start `(` is the operator: `time` prefixes a real subshell.
     let (out, err, code) = run("time (echo t)");
+    assert_eq!(code, 0, "{err}");
+    assert!(out.starts_with("t\n"), "{out:?}");
+    assert!(err.contains("real"), "the report rides stderr: {err:?}");
+    // A `(` glued inside the word stays word data.
+    let (out, err, code) = run("time(echo t)");
     assert_eq!((out.as_str(), code), ("", 1), "{err}");
-    assert!(err.contains("\"(echo\" not found"), "{err:?}");
+    assert!(err.contains("\"time(echo\" not found"), "{err:?}");
 }
