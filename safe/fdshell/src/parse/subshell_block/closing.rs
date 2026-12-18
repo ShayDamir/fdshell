@@ -24,7 +24,7 @@ use core::cell::Cell;
 /// behind a word byte — is the inner construct's, not the subshell's. The
 /// glued-closer spelling (`( echo a)`) is the word model's gap (task #750):
 /// it stays a missing-closer report where bash closes.
-pub(super) fn closing_paren(tokens: &[Token], line: &[u8]) -> Option<usize> {
+pub(crate) fn closing_paren(tokens: &[Token], line: &[u8]) -> Option<usize> {
     let depth = Cell::new(1usize);
     // The `))` pair a `((`-prefixed word owes, skipped as the arithmetic
     // command's own (its `(` bytes are word bytes, so the pair is not the

@@ -4,6 +4,7 @@ use super::Token;
 use crate::error::parse::ParseError;
 use crate::parse::heredoc::HeredocBody;
 use crate::parse::semi::closing_keyword_index;
+use crate::parse::subshell_block;
 use crate::parse::word_quoted::keyword_word;
 use crate::parse::{ParsedLine, Pipeline, pipe_token_span};
 use alloc::vec::Vec;
@@ -58,18 +59,29 @@ pub fn parse_pipeline(
 /// pipe written there never separates stages: a stage that opens with the group's `{`
 /// is one unit — its closing brace is the parse layer's shared group closer rule
 /// ([`closing_keyword_index`], the same one `group_block` reads), and every pipe inside
-/// the braces is the body's own (`echo a | { echo b | cat; } | wc -l`, task #186).
-/// The group's *own* word rule is the quoted-span gate [`keyword_word`], so a quoted
-/// `"{"` stage opens nothing, and the stage's opener word is never a split either.
+/// the braces is the body's own (`echo a | { echo b | cat; } | wc -l`, task #186). A
+/// stage that opens with the subshell's `(` is one unit the same way (task #749): its
+/// closer is the subshell family's depth walk
+/// ([`subshell_block::closing_paren`]), so a pipe inside the parens is the stage's
+/// own (`( echo a | cat ) | wc -l`). The openers' *own* word rule is the quoted-span
+/// gate [`keyword_word`], so a quoted `"{"` or `"("` stage opens nothing, and the
+/// stage's opener word is never a split either.
 fn inside_stage_text(raw: &[Token], line: &[u8], start: usize, i: usize) -> bool {
     let Some(opener) = raw.get(start) else {
         return false;
     };
-    if i == start || !keyword_word(opener, line, b"{") {
+    if i == start {
         return false;
     }
     let slice = raw.get(start..).unwrap_or(&[]);
-    closing_keyword_index(slice, line).is_some_and(|close| i <= start + close)
+    let close = if keyword_word(opener, line, b"{") {
+        closing_keyword_index(slice, line)
+    } else if keyword_word(opener, line, b"(") {
+        subshell_block::closing_paren(slice, line)
+    } else {
+        return false;
+    };
+    close.is_some_and(|close| i <= start + close)
 }
 
 #[cfg(test)]

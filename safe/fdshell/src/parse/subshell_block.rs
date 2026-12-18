@@ -19,7 +19,7 @@ use crate::error::parse::ParseError;
 use crate::parse::group_block::tail::command_tail;
 use crate::redirect::RedirectDef;
 use alloc::vec::Vec;
-use closing::closing_paren;
+pub(crate) use closing::closing_paren;
 use error_stack::{Report, ResultExt};
 use sys::ScriptText;
 

@@ -167,16 +167,72 @@ fn inner_constructs_keep_their_own_parens() {
     }
 }
 
+/// The subshell as a pipeline stage (task #749), every row measured against
+/// bash 5.3.20 first (2026-12-18): the stage's `(` is a block stage — the
+/// stage's forked child re-enters the interpreter on the subshell's text — so
+/// the body's own operators (`;`, `&&`, a nested pipe) are the stage's data and
+/// the pipe behind the `)` splits the stages, exactly as the `{ …; }` group's
+/// stage fold does.
+#[test]
+fn the_subshell_runs_as_a_pipeline_stage() {
+    for (script, want) in [
+        ("( echo a ) | cat", "a\n"),
+        ("( echo a; echo b ) | wc -l", "2\n"),
+        ("( echo a | cat ) | wc -l", "1\n"),
+        ("echo b | ( cat )", "b\n"),
+        ("echo b | ( echo a; echo c ) | cat", "a\nc\n"),
+        ("( echo a ) | ( cat )", "a\n"),
+        ("echo a | ( cat && echo b )", "a\nb\n"),
+        ("( ( echo deep ) ) | cat", "deep\n"),
+        ("( echo a ) | cat; echo tail", "a\ntail\n"),
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!((out.as_str(), rc), (want, 0), "{script}: stderr={err}");
+    }
+}
+
+/// The stage's tail redirection is claimed by the family walk and the pipe is
+/// still answered: `( echo hi ) > f | cat` writes the body to `f` and runs the
+/// pipeline, as bash does (measured 5.3.20: the file gets the body, rc 0).
+#[test]
+fn a_stage_subshell_keeps_its_tail_redirect() {
+    let (a, _sa) = temp_path("stage_redirect");
+    let (out, err, rc) = run(&format!("( echo hi ) > {a} | cat"));
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0));
+    assert_eq!(body(&a), "hi\n");
+}
+
+/// The stage's `break` and `exit` die with the stage's child: the script runs
+/// on at rc 0 (bash parity, measured 5.3.20). bash warns "only meaningful in a
+/// loop" on stderr for the `break` row — the accepted stderr divergence, the
+/// #316 break-pin convention (fdshell reports its own `'break' is not inside a
+/// loop` there).
+#[test]
+fn break_and_exit_die_with_the_stage() {
+    let (out, _err, rc) = run("echo a | ( break ); echo tail");
+    assert_eq!((out.as_str(), rc), ("tail\n", 0));
+    let (out, err, rc) = run("echo a | ( exit 3 ); echo tail");
+    assert_eq!((out.as_str(), rc), ("tail\n", 0), "{err}");
+}
+
+/// The unclosed stage `( echo a | cat` is the runner's unclosed-closer report at
+/// rc 1 (bash's rc 2 syntax error — the rc-1-vs-2 family), the same shape
+/// `( echo a` has always had: the `(` stays the statement's block opener, so the
+/// report is the span's, not the pipeline's (task #749's measured shape).
+#[test]
+fn the_unclosed_stage_is_the_missing_closer_report() {
+    let (out, err, rc) = run("( echo a | cat");
+    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
+    assert!(err.contains("'(' is missing its closing ')'"), "{err}");
+}
+
 /// The deferred shapes, pinned at their measured fdshell values with bash's in
-/// the message: the subshell as a **pipeline stage** is task #749's (bash
-/// prints `a` at rc 0, fdshell refuses the pipe at rc 1), and the **glued**
-/// `(echo hi)` is the tokenizer word model's gap, task #750's (bash runs
-/// `echo hi`, fdshell looks the word up).
+/// the message: the **glued** `(echo hi)` is the tokenizer word model's gap,
+/// task #750's (bash runs `echo hi`, fdshell looks the word up). The subshell
+/// as a pipeline stage joined the compound with task #749 — its rows sit in
+/// `the_subshell_runs_as_a_pipeline_stage`.
 #[test]
 fn the_deferred_shapes_keep_their_owners() {
-    let (out, err, rc) = run("( echo a ) | cat");
-    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
-    assert!(err.contains("unexpected pipe"), "{err}");
     let (out, err, rc) = run("(echo hi)");
     assert_eq!((out.as_str(), rc), ("", 1), "{err}");
     assert!(err.contains("\"(echo\" not found"), "{err}");

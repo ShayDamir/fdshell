@@ -133,6 +133,57 @@ fn a_group_stage_keeps_its_own_tail_redirect() {
     assert_eq!(group.redirects.len(), 1);
 }
 
+/// The subshell stage splits the same way (task #749): the pipe behind the `)`
+/// is the split, a pipe inside the parens is the stage's own, and the stage's
+/// text keeps the parens — the forked child re-enters the interpreter on it.
+#[test]
+fn a_pipe_behind_a_subshell_closer_splits_the_stages() {
+    assert_eq!(
+        split(b"( echo a ) | cat"),
+        [b"( echo a )".to_vec(), b"cat".to_vec()]
+    );
+    assert_eq!(
+        split(b"cat | ( echo b )"),
+        [b"cat".to_vec(), b"( echo b )".to_vec()]
+    );
+    assert_eq!(
+        split(b"( echo a | cat ) | wc -l"),
+        [b"( echo a | cat )".to_vec(), b"wc -l".to_vec()]
+    );
+}
+
+/// The `(` arm of the gate (task #749), asked directly: a subshell stage is one
+/// unit from its `(` to its `)` — no at the stage start, yes inside the parens,
+/// no past the closer — and a quoted `"("` opener is declined by the shared
+/// quoted-span gate, so even a closer behind the pipe leaves the pipe a split.
+#[test]
+fn the_gate_answers_no_at_the_stage_start_and_yes_inside_the_parens() {
+    let line = b"( echo a | cat ) | wc -l";
+    let raw = crate::parse::token::tokenize_statement(line).unwrap();
+    assert!(
+        !super::inside_stage_text(&raw, line, 0, 0),
+        "the opener word"
+    );
+    assert!(
+        super::inside_stage_text(&raw, line, 0, 3),
+        "a pipe inside the parens is the stage's own"
+    );
+    assert!(
+        !super::inside_stage_text(&raw, line, 0, 6),
+        "the pipe behind the closer is a split"
+    );
+    assert!(
+        !super::inside_stage_text(&raw, line, 6, 6),
+        "a stage that starts on the pipe is its own first word"
+    );
+    let line = b"\"(\" | cat )";
+    let raw = crate::parse::token::tokenize_statement(line).unwrap();
+    assert!(
+        !super::inside_stage_text(&raw, line, 0, 1),
+        "a quoted `(` opens no span"
+    );
+}
+
 /// The splitter's own gate, asked **directly**: a token at the stage's own start is
 /// that stage's first word, so it is never "the stage's own text" — the walk to the
 /// closing brace is not consulted there, and a pipe written at a stage's start stays

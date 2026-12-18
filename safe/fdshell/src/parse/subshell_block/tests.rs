@@ -28,6 +28,18 @@ fn subshell_err(b: &[u8]) -> alloc::string::String {
     }
 }
 
+/// The **builder's** error text, on the direct call: the statement chain hands
+/// `( … ) | cat` off to the pipeline before the builder runs (task #749), so
+/// the builder's own pipe refusal is pinned where `tokens_to_subshell` carries
+/// it.
+fn builder_err(b: &[u8]) -> alloc::string::String {
+    let tokens = crate::parse::token::tokenize_statement(b).unwrap();
+    match crate::parse::subshell_block::tokens_to_subshell(&tokens, &text(b)) {
+        Ok(_) => panic!("expected a parse error for {b:?}"),
+        Err(e) => e.current_context().to_string(),
+    }
+}
+
 /// The body is the text of the `compound_list` between the parens: the
 /// bracketing `;`s are trimmed (the block-arm rule task #305 pins), the words
 /// in between stay verbatim.
@@ -127,11 +139,12 @@ fn tail_takes_the_here_family_and_the_combined_redirect() {
 
 /// A pipeline, `&&` and a trailing word behind `)` stay refusals — the cond
 /// layer splits the statement before the parse layer sees an operator, so what
-/// reaches the tail walk is the subshell's own business (the pipe is the
-/// deferred stage shape, task #749).
+/// reaches the tail walk is the subshell's own business (the statement-level
+/// pipe handoff is the dispatch pre-check's, task #749; this row pins the
+/// builder's own rule on the direct call).
 #[test]
 fn tail_refuses_the_pipeline_and_word_shapes() {
-    assert_eq!(subshell_err(b"( echo a ) | cat"), "unexpected pipe");
+    assert_eq!(builder_err(b"( echo a ) | cat"), "unexpected pipe");
     assert_eq!(
         subshell_err(b"( echo a ) echo b"),
         "subshell: unexpected word after ')'"

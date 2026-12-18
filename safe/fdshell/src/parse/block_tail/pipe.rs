@@ -32,7 +32,10 @@
 //! statement a pipeline whose first stage is the group, exactly as `done | cat`
 //! does, and `parse/dispatch.rs` asks [`tail_starts_a_pipeline`] for that answer
 //! **before** the builder runs — `tokens_to_group`'s own tail rule is the one that
-//! bails on the pipe, and its other readings stay pinned there.
+//! bails on the pipe, and its other readings stay pinned there. The `( … )`
+//! subshell joined with task #749 through [`subshell_tail_starts_a_pipeline`]:
+//! its `)` is not a keyword, so the closer comes from the subshell family's depth
+//! walk and the tail behind it rides the same [`tail_walk`].
 
 use crate::error::parse::ParseError;
 use crate::parse::block_tail::{bg, close::split_close, closer_index, heredoc};
@@ -95,24 +98,51 @@ pub(crate) fn tail_starts_a_pipeline(
     let Some(at) = closer_index(raw, kw) else {
         return Ok(false);
     };
-    let line = text.as_bytes().change_context(ParseError::Never)?;
     let tail = split_close(kw, raw.get(at..).ok_or(ParseError::Never)?);
+    tail_walk(&tail, text)
+}
+
+/// The same walk for the `( … )` subshell (task #749), whose closer is not a
+/// keyword: [`crate::parse::subshell_block::closing_paren`]'s depth walk locates
+/// the `)`, and the tail behind it rides [`tail_walk`] — the ONE family walk, so
+/// the dispatch pre-check and the builder's own refusal cannot drift (LESSONS:
+/// "byte-level and token-level rules must agree"). A missing closer is `None`
+/// from the depth walk: the arm says no and the builder's missing-closer report
+/// answers.
+pub(crate) fn subshell_tail_starts_a_pipeline(
+    raw: &[Token],
+    text: &ScriptText,
+) -> Result<bool, Report<ParseError>> {
+    let line = text.as_bytes().change_context(ParseError::Never)?;
+    let Some(close) = crate::parse::subshell_block::closing_paren(raw, line) else {
+        return Ok(false);
+    };
+    tail_walk(raw.get(close + 1..).unwrap_or(&[]), text)
+}
+
+/// The family walk in source order (heredoc → here-string → `&>` → path): the
+/// first token none of the arms owns is answered by the tokenizer's own pipe
+/// token ([`crate::parse::pipe_token_span`]), and an empty tail is no. Both
+/// pre-check entries ([`tail_starts_a_pipeline`],
+/// [`subshell_tail_starts_a_pipeline`]) ride it.
+fn tail_walk(tail: &[Token], text: &ScriptText) -> Result<bool, Report<ParseError>> {
+    let line = text.as_bytes().change_context(ParseError::Never)?;
     let mut i = 0;
     while i < tail.len() {
         let tok = tail.get(i).ok_or(ParseError::Never)?;
-        if let Some((_, extra)) = heredoc::def_at(text, &tail, i)? {
+        if let Some((_, extra)) = heredoc::def_at(text, tail, i)? {
             i += extra + 1;
             continue;
         }
-        if let Some((_, extra)) = parse_here_string(line, &tail, i)? {
+        if let Some((_, extra)) = parse_here_string(line, tail, i)? {
             i += extra + 1;
             continue;
         }
-        if let Some((_, extra)) = bg::defs_at(&tail, i)? {
+        if let Some((_, extra)) = bg::defs_at(tail, i)? {
             i += extra + 1;
             continue;
         }
-        if let Some((_, extra)) = parse_redirect(&tail, i)? {
+        if let Some((_, extra)) = parse_redirect(tail, i)? {
             i += extra + 1;
             continue;
         }

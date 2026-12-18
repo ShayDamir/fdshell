@@ -72,10 +72,15 @@ pub(super) fn dispatch_keyword(
         )?)));
     }
     if is(b"(") {
-        // The `( … )` subshell (task #316), the group arm's twin with no
-        // pipeline deferral: the subshell-as-stage shape is task #749's, so a
-        // pipe behind `)` is the tail walk's refusal, not a pipeline's first
-        // stage. A quoted `"("` is a word (the `keyword_word` span gate).
+        // A pipe behind the `)` makes the whole statement a pipeline whose first
+        // stage is the subshell (task #749, the `{` arm's shape), so the subshell
+        // arm yields to the pipeline arm **before** building: the family's depth
+        // walk locates the `)` and [`block_tail::pipe`]'s tail walk answers the
+        // pipe, and `tokens_to_subshell`'s own tail rule stays the pinned refusal
+        // the handoff rides. A quoted `"("` is a word (the `keyword_word` gate).
+        if block_tail::pipe::subshell_tail_starts_a_pipeline(raw, text)? {
+            return Ok(None);
+        }
         return Ok(Some(ParsedLine::Subshell(
             subshell_block::tokens_to_subshell(raw, text)?,
         )));

@@ -65,8 +65,10 @@ pub(super) fn redirects(
             continue;
         }
         // The whole-word `|` test is [`pipe_token_span`]'s (task #261's ONE
-        // pipe-token predicate): a pipe behind `)` is the deferred stage shape
-        // (task #749), refused here at the measured rc.
+        // pipe-token predicate): a pipe behind `)` is the pipeline handoff
+        // (task #749) — `parse/dispatch.rs` answers it **before** this builder
+        // runs, so the refusal stays the builder's own pinned rule for the
+        // direct call, at the measured rc.
         if pipe_token_span(line, *start, *end) {
             bail!(ParseError::UnexpectedPipe);
         }
