@@ -1181,12 +1181,13 @@ fn a_multi_part_condition_is_one_job_per_iteration() {
 /// and each keyword has a row whose value differs from its siblings': the **body**
 /// position, the child's own status read through `wait $!`, and the top level.
 /// Bash parity is stdout+rc only — the **stderr wording** differs (fdshell prints
-/// its own report from the child for a top-level `break`/`continue`, and prints
-/// **nothing** for a `return` that escaped, where bash warns). The two `wait $!`
-/// rows of the top-level spellings are pinned **as measured**: the accepted
-/// out-of-loop rule (task #99 rule 7) reaches through the child (`break &` exits
-/// 1 where bash's subshell exits 0), and `return &` leaves the status it set (0)
-/// where bash's `return` warns and returns 2.
+/// its own report from the child for a top-level `break`/`continue`/`return`,
+/// where bash warns and prints nothing from the child). The two `wait $!`
+/// rows of the top-level spellings are pinned **as measured**: the outside-loop
+/// rule (task #99 rule 7) reaches through the child (`break &` exits 1 where
+/// bash's subshell exits 0), and `return &` outside a function frame is the
+/// raise's own bail, whose report converts (task #771) at 1 where bash's
+/// `return` warns and returns 2.
 #[test]
 fn a_loop_control_keyword_with_the_ampersand_is_a_job() {
     for (script, want) in [
@@ -1214,7 +1215,7 @@ fn a_loop_control_keyword_with_the_ampersand_is_a_job() {
         ("continue & builtin echo tail\nwait", &["tail"]),
         ("return & builtin echo tail\nwait", &["tail"]),
         ("break & wait $!; builtin echo rc=$?", &["rc=1"]),
-        ("return & wait $!; builtin echo rc=$?", &["rc=0"]),
+        ("return & wait $!; builtin echo rc=$?", &["rc=1"]),
     ] {
         let out = run(script);
         assert_eq!(rc(&out), 0, "{script}");

@@ -91,9 +91,12 @@ fn continue_in_the_condition_re_tests_the_condition() {
 
 /// `return` in a condition leaves the loop whole, status included (bash:
 /// `f() { while if true; then return 3; fi; do :; done; echo afterloop; }; f` → rc 3).
+/// The raise needs the function frame the cited bash row has: outside it,
+/// `return` is the raise's own bail and converts (task #771).
 #[test]
 fn return_in_the_condition_propagates_out_of_the_loop() {
     let cell = make_cell();
+    crate::state::frames::cell::push_frame(&cell).unwrap();
     let block = loop_block(b"while if :; then return 3; fi; do result=1; done");
     assert_eq!(
         run_loop(&block, true, &cell).unwrap(),

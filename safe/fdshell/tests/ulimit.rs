@@ -212,10 +212,10 @@ fn plus_sign_value_stays_rejected() {
 /// Task #578: the `ulimit -a` listing propagates a failing write at rc 1 through
 /// `CmdError::ListingWriteFailed`, the `hash`/`jobs` precedent for a destination
 /// the user can act on (§4.7). bash says `ulimit: write error: No space left on
-/// device` at rc 1 and prints nothing; fdshell says it in its own words at rc 1
-/// and aborts the run — the task #179 family — so the row pins text and rc, never
-/// an `at …` frame (debug builds add them). The listing is non-empty, so the
-/// probe really issues a syscall.
+/// device` at rc 1 and prints nothing; fdshell says it in its own words and its
+/// report converts (task #771) — this form is the last statement, so the row
+/// pins text and rc, never an `at …` frame (debug builds add them). The listing
+/// is non-empty, so the probe really issues a syscall.
 #[test]
 fn ulimit_listing_write_failure_is_reported() {
     let (out, err, code) = run("ulimit -a > /dev/full");

@@ -84,9 +84,10 @@ fn arith_unset_variable_is_zero() {
 
 /// Under `set -u` an unbound variable read bails on every arithmetic
 /// surface (task #170). The in-shell surfaces — the `((…))` command and
-/// `let` — report and end the run; bash 5.3.20 prints the same report and
-/// its `-c` exits 127 (the accepted `-c` quirk, LESSONS). Compound ops read
-/// their target, and so do `++`/`--` operands.
+/// `let` — report and convert (task #771), so the run continues; bash 5.3.20
+/// prints the same report and its `-c` exits 127 without the tail (the
+/// accepted `-c` quirk, LESSONS) — the fatality side is #798's. Compound ops
+/// read their target, and so do `++`/`--` operands.
 #[test]
 fn arith_nounset_bails_unbound_reads_in_shell() {
     for script in [
@@ -106,10 +107,10 @@ fn arith_nounset_bails_unbound_reads_in_shell() {
             stderr.contains(&format!("{name}: unbound variable")),
             "{script:?} stderr={stderr}"
         );
-        assert_eq!(output.status.code(), Some(1), "{script:?} stderr={stderr}");
+        assert_eq!(output.status.code(), Some(0), "{script:?} stderr={stderr}");
         assert!(
-            !str::from_utf8(&output.stdout).unwrap().contains("after"),
-            "{script:?}: the run ends, stdout={}",
+            str::from_utf8(&output.stdout).unwrap().contains("after"),
+            "{script:?}: the converted report lets the run continue, stdout={}",
             str::from_utf8(&output.stdout).unwrap()
         );
     }
@@ -1010,24 +1011,32 @@ fn let_arguments_are_ordinary_words() {
             "{script:?}"
         );
     }
-    // The quoted argument is one word `1 2`: both shells reject it.
+    // The quoted argument is one word `1 2`: both shells reject it, and
+    // fdshell's report converts (task #771) — the status line carries 1.
     let quoted = run(r#"v="1 2"; let "$v"; echo "rc=$?""#);
-    assert_eq!(quoted.status.code(), Some(1));
+    assert_eq!(quoted.status.code(), Some(0));
     let err = str::from_utf8(&quoted.stderr).unwrap();
     assert!(err.contains("syntax error"), "stderr={err}");
+    assert_eq!(str::from_utf8(&quoted.stdout).unwrap().trim(), "rc=1");
     // bash: `expression expected` — an empty expansion and a `nullglob`
-    // no-match answer the same usage error, and so does a bare `let`.
+    // no-match answer the same usage error, and so does a bare `let`;
+    // fdshell's report converts (task #771), the status line carries 1.
     for script in [
         r#"set --; let "$@"; echo "rc=$?""#,
         r#"shopt -s nullglob; let nope*; echo "rc=$?""#,
         r#"let; echo "rc=$?""#,
     ] {
         let out = run(script);
-        assert_eq!(out.status.code(), Some(1), "{script:?}");
+        assert_eq!(out.status.code(), Some(0), "{script:?}");
         let err = str::from_utf8(&out.stderr).unwrap();
         assert!(
             err.contains("expression expected"),
             "{script:?} stderr={err}"
+        );
+        assert_eq!(
+            str::from_utf8(&out.stdout).unwrap().trim(),
+            "rc=1",
+            "{script:?}"
         );
     }
     // `let *` globs like any command word: the files `1` and `2` are the words
@@ -1052,13 +1061,15 @@ fn let_arguments_are_ordinary_words() {
 /// the braced `${@}` there takes the word surface's accepted D1 join (task
 /// #177, `tests/positional.rs::braced_dollar_at_expands_like_dollar_star`):
 /// `IFS=:; let "x = ${@}"` over `a b` is the one word `x = a:b`, a syntax error
-/// at rc 1 — bash's rc, without its partial assignment (task #785's shape).
+/// — fdshell's report converts (task #771), the status line carries 1; bash's
+/// rc is 1 too, without its partial assignment (task #785's shape).
 #[test]
 fn braced_dollar_at_on_the_arithmetic_surfaces_matches_bash() {
     let out = run(r#"IFS=:; set -- a b; let "x = ${@}"; echo "rc=$? x=$x""#);
-    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.status.code(), Some(0));
     let err = str::from_utf8(&out.stderr).unwrap().to_string();
     assert!(err.contains("syntax error"), "stderr={err}");
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=");
     // `$*` with an empty `IFS` concatenates into the splice: `34`, not the
     // D1 space join's `3 4` syntax error.
     let glued = run(r#"IFS=; set -- 3 4; echo $(( ${*} ))"#);
@@ -1080,25 +1091,26 @@ fn braced_dollar_at_on_the_arithmetic_surfaces_matches_bash() {
 
 /// Deep **data** reaching the evaluator is capped by the shared guard
 /// (`depth.rs`): the flat chain's depth is the AST walk's, so 1 000 operators
-/// compute as bash computes them and one operator past the cap is a clean
-/// report at rc 1 — the script answers instead of aborting on a stack overflow.
+/// compute as bash computes them, and one operator past the cap is a clean
+/// converted report (task #771) — the script answers instead of aborting on a
+/// stack overflow.
 #[test]
 fn arith_flat_chain_from_data_is_capped() {
     let script = |ops: usize| format!("d='{}1'; let \"$d\"; echo AFTER", "1+".repeat(ops));
-    for (ops, want_after, want_rc) in [(900, "AFTER\n", 0), (1000, "AFTER\n", 0), (1001, "", 1)] {
+    for ops in [900, 1000, 1001] {
         let out = run(&script(ops));
         assert_eq!(
             str::from_utf8(&out.stdout).unwrap(),
-            want_after,
+            "AFTER\n",
             "{ops} operators"
         );
-        assert_eq!(out.status.code(), Some(want_rc), "{ops} operators");
+        assert_eq!(out.status.code(), Some(0), "{ops} operators");
         let err = str::from_utf8(&out.stderr).unwrap();
         assert!(!err.contains("stack overflow"), "{err}");
-        if want_rc == 0 {
-            assert!(err.is_empty(), "{err}");
-        } else {
+        if ops == 1001 {
             assert!(err.contains("nested too deeply"), "{err}");
+        } else {
+            assert!(err.is_empty(), "{err}");
         }
     }
 }

@@ -2931,7 +2931,7 @@ fn a_decorator_that_prints_nothing_draws_an_empty_prompt() {
 
 /// D-655-3 through the hook path: the budget is bytes — the configured capture limit — and
 /// the over-cap rule stands as written (report, draw the unexpanded text, keep prompting).
-/// The hook stops at the failing command, so the rest of the element never runs.
+/// The report converts (task #771), so the hook runs on and the element completes.
 /// `an_over_cap_command_substitution_keeps_the_shell` pins the `$( … )` path; this is the
 /// other half (task #653's family).
 #[test]
@@ -2948,14 +2948,10 @@ fn an_over_cap_capture_in_the_hook_is_reported_and_the_prompt_keeps_drawing() {
     );
     assert_eq!(tty.matches("[p] ").count(), 1, "{tty:?}");
     assert!(
-        !tty.contains("hooked"),
-        "the hook stopped at the failing command: {tty:?}"
+        tty.contains("hooked"),
+        "the converted report lets the hook run on: {tty:?}"
     );
-    assert_eq!(
-        code,
-        Some(137),
-        "the over-cap producer is SIGKILLed: {tty:?}"
-    );
+    assert_eq!(code, Some(0), "the element's last command answers: {tty:?}");
 }
 
 /// D-655-4 (fdshell's own rule — bash is silent here): a decorator killed by a signal keeps

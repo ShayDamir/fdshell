@@ -48,7 +48,7 @@ fn landing(
     scope: Result<(), Report<CmdError>>,
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
-    failing::pass(scope, cell)?;
+    failing::pass(b"", scope, cell)?;
     Ok(true)
 }
 

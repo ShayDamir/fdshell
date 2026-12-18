@@ -575,8 +575,8 @@ fn a_provenance_only_move_writes_the_printed_path_too() {
 /// (2026-12-16): a clean startup leaves the name unset, a same-directory move sets
 /// it to the old path, and a failed move leaves it alone. The two divergences are
 /// the `unset` row (bash revalues the name and stops exporting it) and an inherited
-/// row (bash blanks the name at startup); the failed move is pinned in
-/// `src/cd/tests.rs` because fdshell's report aborts the script here.
+/// row (bash blanks the name at startup); the failed move converts (task #771),
+/// as the last row below pins.
 #[test]
 fn oldpwd_is_the_previous_cwd_of_every_successful_move() {
     let dir = scratch("envvars-oldpwd");
@@ -626,8 +626,8 @@ fn oldpwd_is_the_previous_cwd_of_every_successful_move() {
     );
 
     let (out, err, code) = run(&dir, &[], "cd /nonexistent; builtin echo after");
-    assert_eq!(code, 1, "the report aborts the script: {err:?}");
-    assert_eq!(out, "", "nothing after the failure runs: {out:?}");
+    assert_eq!(code, 0, "the report converts: {err:?}");
+    assert_eq!(out, "after\n", "the converted report lets the run continue");
 }
 
 /// `unset` takes both rows at once, so the name reads empty and the child row is

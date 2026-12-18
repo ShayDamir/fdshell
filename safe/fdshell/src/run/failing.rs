@@ -1,11 +1,11 @@
 // mutants: -C --lib -C --test -C redirect -- -E 'test(/^run::failing::/) | binary(redirect)'
 
-//! The per-command landing of a failed **redirection** (task #179, POSIX XCU
-//! 2.5): the report is printed and the current command fails with status 1 —
-//! not the errno — and the shell continues with the next statement. Only the
-//! conversion sites live elsewhere (the simple-command dispatch, the
-//! function-call frame, the block executors, the assignment arms and
-//! `run_one`'s brace-guard path); this module owns the classification, the
+//! The per-command landing of a failed command (task #179, POSIX XCU 2.5; the
+//! family decision, task #771): the report is printed and the current command
+//! fails with status 1 — not the errno — and the shell continues with the next
+//! statement. Only the conversion sites live elsewhere (the simple-command
+//! dispatch, the function-call frame, the block executors, the assignment arms
+//! and `run_one`'s brace-guard path); this module owns the classification, the
 //! POSIX gate and the conversion itself. The control-flow layers are untouched:
 //! the conversion feeds the existing status channel and returns `Ok`, so the
 //! gate, errexit and trap machinery run on it as they do on any status.
@@ -21,18 +21,16 @@ use sys::fork_cell::ForkCell;
 mod special;
 use special::is_special;
 
-/// Classification: the report's chain carries a **redirect-layer** frame.
-/// Producers `change_context` it, so the frame is the current context at every
-/// conversion site (`error_stack::Report` is not `Clone`, so the predicate
-/// stays single-frame). Non-redirect
-/// frames (usage, expansion, chdir, write, parse) do not classify and stay on
-/// the abort channel (the `#179` pins in `tests/hash.rs` and
-/// `tests/cd_expand.rs` document those).
+/// Classification: the abort channel's membership is the **parse layer's**
+/// frame and the invariant's (`Never`) — every other frame is a runtime report
+/// and converts, because bash's default mode continues on all of them (task
+/// #771). LESSONS: "The abort channel's membership is a named frame list; the
+/// posix gate is name-based, so the mode split is free". Producers
+/// `change_context` the frame, so it is the current context at every conversion
+/// site (`error_stack::Report` is not `Clone`, so the predicate stays
+/// single-frame).
 pub(crate) fn classifies(report: &Report<CmdError>) -> bool {
-    matches!(
-        report.current_context(),
-        CmdError::Redirect | CmdError::AmbiguousRedirect { .. }
-    )
+    !matches!(report.current_context(), CmdError::Parse | CmdError::Never)
 }
 
 /// The same for the launch path, whose report type is `LaunchError`; the match
@@ -42,9 +40,11 @@ pub(crate) fn classifies_launch(report: &Report<LaunchError>) -> bool {
 }
 
 /// A special builtin keeps the abort scope **only in posix mode** (task #631):
-/// bash's default mode converts its failing redirect like every other command,
-/// and `set -o posix` restores the POSIX rule. The borrow is dropped here — no
-/// caller holds one across this call.
+/// bash's default mode converts its failing report like every other command,
+/// and `set -o posix` restores the POSIX rule. The gate is name-based, so it
+/// covers the whole runtime family task #771 widens here — every non-parse
+/// frame, not only the redirect's. The borrow is dropped here — no caller
+/// holds one across this call.
 fn keeps_abort(name: &[u8], cell: &ForkCell<ShellState>) -> bool {
     is_special(name) && cell.borrow().is_ok_and(|state| state.posix())
 }
@@ -88,16 +88,18 @@ pub(crate) fn convert(
     fail(&report, cell)
 }
 
-/// The `run_dispatch.rs` assignment-arm wrapper: a bare assignment is not on
-/// `SPECIAL`, so a classifying report converts (`Ok(None)`) and the caller
-/// continues in both modes; anything else propagates unchanged.
+/// The value-carrying landing: the assignment arms and the loop-control open
+/// ride it. A name off `SPECIAL` (a bare assignment, task #631) converts in
+/// both modes; a special one converts unless the posix bit is on. Anything on
+/// the abort channel (`Parse`/`Never`) propagates unchanged.
 pub(crate) fn pass<T>(
+    name: &[u8],
     result: Result<T, Report<CmdError>>,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<T>, Report<CmdError>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(report) if classifies(&report) => {
+        Err(report) if !keeps_abort(name, cell) && classifies(&report) => {
             fail(&report, cell)?;
             Ok(None)
         }
@@ -114,11 +116,8 @@ pub(crate) fn run_special<T>(
     result: Result<T, Report<CmdError>>,
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
-    match result {
-        Ok(_) => Ok(()),
-        Err(report) if !keeps_abort(name, cell) && classifies(&report) => fail(&report, cell),
-        Err(report) => Err(report),
-    }
+    pass(name, result, cell)?;
+    Ok(())
 }
 
 #[cfg(test)]

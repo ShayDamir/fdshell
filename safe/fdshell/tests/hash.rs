@@ -295,8 +295,8 @@ fn hash_name_words_expand() {
 /// A name word is pathname-expanded with the shell's own glob policy (bash
 /// parity, measured): `hash *` names every match, an unmatched pattern passes
 /// through, `set -f` passes the pattern verbatim, `nullglob` yields 0 fields
-/// (the bare listing), `failglob` reports `no match: PATTERN` and — fdshell's
-/// rule for a failed expansion — aborts the run (task #179).
+/// (the bare listing), `failglob` reports `no match: PATTERN` — a Resolve frame
+/// that converts (task #771), where bash's expansion-time abort keeps the tail.
 #[test]
 fn hash_name_words_glob() {
     let bin = scratch_bin(&["exec_ok"]);
@@ -332,13 +332,14 @@ fn hash_name_words_glob() {
         !out.lines().any(|l| l.starts_with("zzz*")),
         "0 fields stores nothing, stdout={out:?}"
     );
-    // `failglob`: bash's report, and the run aborts (fdshell's #179 rule).
+    // `failglob`: bash's report aborts the run (rc 1, no tail); fdshell's
+    // no-match is a Resolve frame and converts (task #771) — recorded divergence.
     let (out, err, code) = run_in(&bin, &cwd, "shopt -s failglob; hash zzz*; echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
     assert!(err.contains("no match: zzz*"), "stderr={err:?}");
     assert!(
-        !out.contains("after"),
-        "the failed expansion aborts the run, stdout={out:?}"
+        out.contains("after"),
+        "the converted report lets the run continue, stdout={out:?}"
     );
 }
 
@@ -432,13 +433,13 @@ fn hash_dash_d_deletes_entries() {
         out.lines().any(|l| l.starts_with("b\t")),
         "the untouched entry stays, stdout={out:?}"
     );
-    // No operand: fdshell's usage error, which aborts the run (task #179).
+    // No operand: fdshell's usage error, which converts (task #771).
     let (out, err, code) = run_with_path("hash -d; echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
     assert!(err.contains("bad usage"), "stderr={err:?}");
     assert!(
-        !out.contains("after"),
-        "the usage error aborts the run, stdout={out:?}"
+        out.contains("after"),
+        "the converted report lets the run continue, stdout={out:?}"
     );
 }
 
@@ -569,8 +570,8 @@ fn last_arg_of_a_zero_field_line_is_the_command_word() {
 /// answers `ENOSPC` (LESSONS: "A NUL byte is reachable only at the entry points
 /// that ingest outside bytes"). bash answers `hash: write error: No space left on
 /// device` at rc 1 and prints nothing on this form; fdshell says it in its own
-/// words at rc 1 and aborts the run — the task #179 family — so the row pins the
-/// text and the rc, never a source frame.
+/// words and its report converts (task #771) — this form is the last statement,
+/// so the row pins the text and the rc, never a source frame.
 #[test]
 fn hash_name_write_failure_is_reported() {
     let (out, err, code) = run_with_path("hash exec_ok >/dev/full");
@@ -589,10 +590,9 @@ fn hash_name_write_failure_is_reported() {
 /// command form, decides, so `hash > /dev/full` on a non-empty table answers the same
 /// variant as the row above. The pin form builds the table and prints nothing in both
 /// shells, so the failing write is the listing's own; bash says `hash: write error: No
-/// space left on device` at rc 1 and fdshell says it in its own words at rc 1. The
-/// failing `hash` must be the **last** statement: a statement error surfaced mid-script
-/// is not printed (the task #179 family), and text plus rc are pinned, never a source
-/// frame.
+/// space left on device` at rc 1 and fdshell says it in its own words and its report
+/// converts (task #771). The failing `hash` is the **last** statement, so text plus rc
+/// are pinned, never a source frame.
 #[test]
 fn hash_list_write_failure_is_reported() {
     let (out, err, code) = run_with_path(&format!("hash exec_ok {HELPER}; hash > /dev/full"));
@@ -675,7 +675,8 @@ fn hash_dash_t_translates() {
 }
 
 /// Task #375: `hash -p pathname name…` inserts each name; `-p` with no names
-/// is fdshell's usage error (bash's usage, rc 2 — fdshell's rc 1, run abort).
+/// is fdshell's usage error (bash's usage, rc 2 — fdshell's report converts at
+/// rc 1, task #771).
 #[test]
 fn hash_dash_p_pins_and_lists() {
     let (out, err, code) = run_with_path("hash -p /bin/true aaa bbb; hash");
@@ -683,26 +684,27 @@ fn hash_dash_p_pins_and_lists() {
     assert!(out.lines().any(|l| l == "aaa\t/bin/true"), "stdout={out:?}");
     assert!(out.lines().any(|l| l == "bbb\t/bin/true"), "stdout={out:?}");
     let (out, err, code) = run_with_path("hash -p /bin/true; echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
     assert!(err.contains("bad usage"), "stderr={err:?}");
     assert!(
-        !out.contains("after"),
-        "the usage error aborts the run, stdout={out:?}"
+        out.contains("after"),
+        "the converted report lets the run continue, stdout={out:?}"
     );
 }
 
 /// Task #375's option parser, end to end: an unknown option is fdshell's
-/// usage error (run abort); `--` is the terminator (`hash -- -r` hashes the
-/// name `-r`); a flag cluster works (`-lr` clears silently); an option word
-/// **after** a name is a name (fdshell's 2-word pin owns `hash ls -r`).
+/// usage error (converted, task #771); `--` is the terminator (`hash -- -r`
+/// hashes the name `-r`); a flag cluster works (`-lr` clears silently); an
+/// option word **after** a name is a name (fdshell's 2-word pin owns
+/// `hash ls -r`).
 #[test]
 fn hash_option_parser_rows() {
     let (out, err, code) = run_with_path("hash -q ls; echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
     assert!(err.contains("bad usage"), "stderr={err:?}");
     assert!(
-        !out.contains("after"),
-        "the usage error aborts the run, stdout={out:?}"
+        out.contains("after"),
+        "the converted report lets the run continue, stdout={out:?}"
     );
     let (out, err, code) = run_with_path("hash -- -r; echo rc=$?");
     assert_eq!(code, 0, "stderr={err:?}");

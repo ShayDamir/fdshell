@@ -87,6 +87,9 @@ fn loop_control_propagates_out_of_the_body() {
     assert!(matches!(control, Some(LoopControl::Break(1))));
 
     let cell = make_cell();
+    // The `return` raise needs a function frame (task #771): outside it,
+    // `return` is the raise's own bail and converts.
+    crate::state::frames::cell::push_frame(&cell).unwrap();
     let control = run_group(&group_of(b"{ return 3; }"), &cell).unwrap();
     assert!(matches!(control, Some(LoopControl::Return)));
 }

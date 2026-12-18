@@ -1106,6 +1106,18 @@ impl Step<'_> {
 /// echo, the prompts, and everything the child wrote to the pty) and the stderr file's
 /// contents (`""` when the command does not split the channels).
 fn run_tty_steps(command: &str, steps: &[Step], errfile: Option<&str>) -> (String, String) {
+    let (stream, err, code) = run_tty_steps_code(command, steps, errfile);
+    assert_eq!(code, 0, "the shell's exit code");
+    (stream, err)
+}
+
+/// The same run, returning the shell's exit code: a converted report leaves its
+/// status behind, and a bare `exit` carries it (task #771).
+fn run_tty_steps_code(
+    command: &str,
+    steps: &[Step],
+    errfile: Option<&str>,
+) -> (String, String, i32) {
     let mut child = Command::new("script")
         .args(["-qec", command, "/dev/null"])
         .stdin(Stdio::piped())
@@ -1123,12 +1135,11 @@ fn run_tty_steps(command: &str, steps: &[Step], errfile: Option<&str>) -> (Strin
         type_into(&mut child, &format!("{}\n", step.line()));
     }
     let output = child.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let err = errfile
         .map(|path| std::fs::read_to_string(path).unwrap())
         .unwrap_or_default();
-    (lossy(&observed), err)
+    (lossy(&observed), err, output.status.code().unwrap_or(-1))
 }
 
 /// The row's own stderr file, named after its task and the row so the rows stay
@@ -1197,7 +1208,10 @@ fn the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running() {
 /// child's status at rc 0 (README records the not-found divergence).
 #[test]
 fn a_completion_at_the_prompt_is_said_once_and_forgotten() {
-    let (stream, _err) = run_tty_steps(
+    // `wait $!`'s not-found report converts (task #771), so the bare `exit`
+    // carries its status 1 — bash's `wait $!` answers the child's status at 0
+    // and its `exit` carries that (the README's not-found divergence).
+    let (stream, _err, code) = run_tty_steps_code(
         BIN,
         &[
             Step::Settle(0, "sleep 0.3 &"),
@@ -1210,6 +1224,7 @@ fn a_completion_at_the_prompt_is_said_once_and_forgotten() {
         ],
         None,
     );
+    assert_eq!(code, 1, "the converted report's status, carried by `exit`");
     assert_eq!(
         occurrences(&stream, "] + Terminated sleep 0.3"),
         1,

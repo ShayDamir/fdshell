@@ -151,8 +151,9 @@ fn waitpid_no_tasks() {
 #[test]
 fn waitpid_nonexistent_name() {
     let cell = make_cell();
-    let e = run_one(b"waitpid &nonexistent", &cell).unwrap_err();
-    assert!(matches!(e.current_context(), CmdError::Task));
+    run_one(b"waitpid &nonexistent", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
 }
 
 #[test]
@@ -233,11 +234,9 @@ fn waitpid_all_tasks_returns_zero() {
 #[test]
 fn waitpid_rejects_capture() {
     let cell = make_cell();
-    let e = run_one(b"waitpid %>%var", &cell).unwrap_err();
-    assert!(matches!(
-        e.current_context(),
-        CmdError::CapturesNotSupported { command: "waitpid" }
-    ));
+    run_one(b"waitpid %>%var", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
 }
 
 #[test]
@@ -1174,30 +1173,30 @@ fn errexit_gate_is_restored_after_a_condition_runs() {
     });
 }
 
-/// The restore is not tied to the clean path: a control-flow signal raised
-/// inside the gated part escapes the list (`{ return; }` is transparent, so
-/// `Return` propagates), and the flag is off afterwards.
+/// The restore is not tied to the clean path: the failing part is converted
+/// inside the gated list (task #771 — `return` outside a function is a runtime
+/// report), no control escapes the list, and the flag is off afterwards.
 #[test]
 fn errexit_gate_is_restored_on_a_returned_control() {
     child_test(|| {
         let cell = make_cell();
         borrow_state_mut(&cell).options |= crate::options::ERREXIT;
         let control = run_script(b"{ return; } && builtin echo x", &cell).unwrap();
-        assert!(matches!(control, Some(LoopControl::Return)));
+        assert!(control.is_none());
         assert!(!borrow_state(&cell).errexit_gated);
     });
 }
 
-/// The same pairing across an `Err` raised inside the gated part (`break` at
-/// loop depth 0 bails): the flag never outlives the part, so the next statement
-/// is ungated again.
+/// The same pairing across a converted report inside the gated part (`break` at
+/// loop depth 0 converts, task #771): the flag never outlives the part, so the
+/// next statement is ungated again.
 #[test]
 fn errexit_gate_is_restored_on_an_error() {
     child_test(|| {
         let cell = make_cell();
         borrow_state_mut(&cell).options |= crate::options::ERREXIT;
-        let control = run_script(b"{ break; } && builtin echo x", &cell);
-        assert!(control.is_err());
+        let control = run_script(b"{ break; } && builtin echo x", &cell).unwrap();
+        assert!(control.is_none());
         assert!(!borrow_state(&cell).errexit_gated);
     });
 }
@@ -1710,7 +1709,9 @@ fn full_line_comment_after_command_is_skipped() {
 fn exit_rejects_negative_code() {
     child_test(|| {
         let cell = make_cell();
-        assert!(run_one(b"exit -1", &cell).is_err());
+        run_one(b"exit -1", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
     });
 }
 
@@ -1718,7 +1719,9 @@ fn exit_rejects_negative_code() {
 fn exit_rejects_overflow_code() {
     child_test(|| {
         let cell = make_cell();
-        assert!(run_one(b"exit 256", &cell).is_err());
+        run_one(b"exit 256", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
     });
 }
 
@@ -1803,8 +1806,9 @@ fn while_break_exits_loop() {
 fn break_outside_loop_returns_error() {
     child_test(|| {
         let cell = make_cell();
-        let e = handle(b"break", &cell).unwrap_err();
-        assert!(matches!(e.current_context(), CmdError::BreakOutsideLoop));
+        handle(b"break", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
     });
 }
 
@@ -1812,8 +1816,9 @@ fn break_outside_loop_returns_error() {
 fn continue_outside_loop_returns_error() {
     child_test(|| {
         let cell = make_cell();
-        let e = handle(b"continue", &cell).unwrap_err();
-        assert!(matches!(e.current_context(), CmdError::ContinueOutsideLoop));
+        handle(b"continue", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
     });
 }
 
@@ -2119,8 +2124,9 @@ fn array_append_creates_array() {
 fn array_append_on_scalar_is_not_an_array() {
     let cell = make_cell();
     insert_fd_var(&cell, b"arr");
-    let e = run_one(b"%arr+=%arr", &cell).unwrap_err();
-    assert!(matches!(e.current_context(), CmdError::NotAnArray { .. }));
+    run_one(b"%arr+=%arr", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
 }
 
 #[test]
@@ -2141,26 +2147,26 @@ fn array_indexed_read_dups_entry() {
 fn array_index_out_of_range_is_error() {
     let cell = make_cell();
     run_one(b"%arr=[]", &cell).unwrap();
-    let e = run_one(b"%x=%arr[0]", &cell).unwrap_err();
-    assert!(matches!(
-        e.current_context(),
-        CmdError::ArrayIndexOutOfRange { .. }
-    ));
+    run_one(b"%x=%arr[0]", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
 }
 
 #[test]
 fn array_index_on_unset_var_is_fd_not_set() {
     let cell = make_cell();
-    let e = run_one(b"%x=%nope[0]", &cell).unwrap_err();
-    assert!(matches!(e.current_context(), CmdError::FdNotSet));
+    run_one(b"%x=%nope[0]", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
 }
 
 #[test]
 fn array_index_on_scalar_is_not_an_array() {
     let cell = make_cell();
     insert_fd_var(&cell, b"arr");
-    let e = run_one(b"%x=%arr[0]", &cell).unwrap_err();
-    assert!(matches!(e.current_context(), CmdError::NotAnArray { .. }));
+    run_one(b"%x=%arr[0]", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
 }
 
 #[test]
@@ -2761,11 +2767,9 @@ fn function_shadows_builtin() {
 #[test]
 fn return_outside_function_is_error() {
     let cell = make_cell();
-    let e = handle(b"return 1", &cell).unwrap_err();
-    assert!(matches!(
-        e.current_context(),
-        CmdError::ReturnOutsideFunction
-    ));
+    handle(b"return 1", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
 }
 
 #[test]
@@ -2875,8 +2879,9 @@ fn break_count_beyond_depth_is_silent() {
 fn loop_depth_restored_after_loop_before_outside_break() {
     child_test(|| {
         let cell = make_cell();
-        let e = handle(b"for a in 1; do break; done; break 2", &cell).unwrap_err();
-        assert!(matches!(e.current_context(), CmdError::BreakOutsideLoop));
+        handle(b"for a in 1; do break; done; break 2", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
     });
 }
 

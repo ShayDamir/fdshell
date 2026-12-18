@@ -568,16 +568,18 @@ fn indirect_colon_unresolvable_reference_errors() {
         assert_eq!(out, "", "{script:?} must print nothing");
         assert!(err.contains(want), "{script:?} stderr={err}");
     }
-    // `:=` resolves its write target first, so it bails and assigns nothing.
+    // `:=` resolves its write target first and assigns nothing — the failure
+    // converts (task #771), so the printf runs and `r` stays unset.
     for script in [
         r#"p=""; r=${!p:=q}; printf "never""#,
         r#"set -u; p=""; r=${!p:=q}; printf "never""#,
     ] {
         let (out, err, code) = run(script);
-        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
-        assert_eq!(
-            out, "",
-            "{script:?} must print nothing, so nothing was assigned"
+        assert_eq!(code, 0, "{script:?} stderr={err}");
+        assert_eq!(out, "never", "{script:?}: nothing was assigned");
+        assert!(
+            err.contains(": invalid variable name"),
+            "{script:?} stderr={err}"
         );
     }
 }
@@ -624,26 +626,29 @@ fn indirect_target_that_is_not_a_name_on_the_write_face() {
             r#"p="a b"; r=${!p=q}; printf "[%s]" "$r""#,
             "a b: invalid variable name",
         ),
-        (
-            r#"set -u; p="a b"; r=${!p:=q}; printf "[%s]" "$r""#,
-            "a b: invalid variable name",
-        ),
     ] {
+        // The write face's failure converts (task #771): the printf runs and
+        // `r` stays unset, so the row prints `[]`.
         let (out, err, code) = run(script);
-        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
-        assert_eq!(
-            out, "",
-            "{script:?} must print nothing, so nothing was assigned"
-        );
+        assert_eq!(code, 0, "{script:?} stderr={err}");
+        assert_eq!(out, "[]", "{script:?}: nothing was assigned");
         assert!(err.contains(want), "{script:?} stderr={err}");
     }
+    // The `set -u` twin: the converted assignment leaves `r` unset, and the
+    // printf's `$r` read bails the child's substitution (#798's family) — the
+    // run ends at rc 1 with the report above it.
+    let (out, err, code) = run(r#"set -u; p="a b"; r=${!p:=q}; printf "[%s]" "$r""#);
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "");
+    assert!(err.contains("a b: invalid variable name"), "stderr={err}");
 }
 
 // The degenerate name `!` is the parameter `$!` itself (task #742, bash 5.3.20
 // measured 2026-12-17): with no job `!` is unset — `:-` takes the word, `:+`
-// prints nothing, with and without `set -u` — and `:=`/`=` bails bash's
-// `$!: cannot assign in this way` at rc 1 instead of storing a variable named
-// `!`. The `?` at index 1 behind the `!` is the indirect name's own byte (task
+// prints nothing, with and without `set -u` — and `:=`/`=` reports bash's
+// `$!: cannot assign in this way` and converts (task #771) instead of storing a
+// variable named `!`. The `?` at index 1 behind the `!` is the indirect name's
+// own byte (task
 // #260): the scan opens no operator, so `${!?m}` reads as the reference `!?m`
 // whose name is unbound — bash rejects the whole form (`bad substitution`, rc
 // 1) and fdshell keeps the rc with its own message.
@@ -666,14 +671,15 @@ fn degenerate_empty_indirect_name_with_colon_operators() {
         "stderr={err}"
     );
     // The `:=` face retires the rc-0 store: bash's `cannot assign` at rc 1,
-    // and the failed assignment leaves `r` unset.
+    // and the failed assignment leaves `r` unset — fdshell's report converts
+    // (task #771), so the printf runs and answers `[]`.
     let (out, err, code) = run(r#"r=${!:=z}; printf "[%s]" "$r""#);
-    assert_eq!(code, 1, "stderr={err}");
-    assert_eq!(out, "");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[]");
     assert!(err.contains("!: cannot assign in this way"), "stderr={err}");
     let (out, err, code) = run(r#"r=${!=z}; printf "[%s]" "$r""#);
-    assert_eq!(code, 1, "stderr={err}");
-    assert_eq!(out, "");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[]");
     assert!(err.contains("!: cannot assign in this way"), "stderr={err}");
 }
 
@@ -729,6 +735,18 @@ fn empty_indirect_name_with_a_pattern_operator_rows() {
             r#"r=${!#a}; printf "[%s]" "$r""#,
             "#a: invalid indirect expansion",
         ),
+    ] {
+        // The write face's failure converts (task #771): the printf runs and
+        // `r` stays unset, so the row prints `[]`.
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} stderr={err}");
+        assert_eq!(out, "[]", "{script:?}: nothing was assigned");
+        assert!(err.contains(want), "{script:?} stderr={err}");
+    }
+    // The `set -u` twins: the converted assignment leaves `r` unset, and the
+    // printf's `$r` read then bails the child's substitution — the nounset
+    // fatality (#798's family), so the run ends at rc 1 with the report above it.
+    for (script, want) in [
         (
             r#"set -u; r=${!%a}; printf "[%s]" "$r""#,
             "%a: invalid indirect expansion",
@@ -739,8 +757,8 @@ fn empty_indirect_name_with_a_pattern_operator_rows() {
         ),
     ] {
         let (out, err, code) = run(script);
-        assert_eq!(code, 1, "{script:?} must bail, stderr={err}");
-        assert_eq!(out, "", "{script:?} must print nothing");
+        assert_eq!(code, 1, "{script:?} stderr={err}");
+        assert_eq!(out, "", "{script:?}");
         assert!(err.contains(want), "{script:?} stderr={err}");
     }
     // The `${!#}` argc indirection rows are bash parity now: `${!#}` is the
@@ -970,9 +988,10 @@ fn braced_specials_are_never_unbound() {
 /// positional 1 — the last row is parity now.
 #[test]
 fn braced_parameter_assignment_divergences() {
+    // The write face's report converts (task #771): the printf runs.
     let (out, err, code) = run(r#"set -- a b c; r=${5:=q}; printf "never""#);
-    assert_eq!(out, "", "stderr={err}");
-    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "never", "stderr={err}");
+    assert_eq!(code, 0, "stderr={err}");
     assert!(err.contains("5: cannot assign in this way"), "stderr={err}");
     let (out, err, code) = run(r#"set -- a b c; set -u; printf "[%s]" "${99999999999999999999}""#);
     assert_eq!(out, "", "stderr={err}");

@@ -558,17 +558,17 @@ fn an_ambiguous_operand_is_reported_at_rc_1() {
 }
 
 /// The other user error, a word that matches nothing: bash reports `no such job` at
-/// rc 1 and runs the next command (`after`, rc 0); fdshell reports at the same rc and
-/// the run stops there — `echo after` never runs. That is the abort shape every
-/// `jobs` error already has (the two failing-write rows above), and README task #678
-/// states it.
+/// rc 1 and runs the next command (`after`, rc 0); fdshell reports the same wording
+/// and its report converts (task #771), so the run continues — both shells end with
+/// `after` at rc 0. The command's own status stays 1 (the two failing-write rows
+/// above keep their rc because their failing command is the last one).
 #[test]
 fn an_operand_that_matches_nothing_is_reported_at_rc_1() {
     let out = run("sleep 0.3 &\nsleep 0.6\njobs %9\necho after\n");
     assert_eq!(
         rc(&out),
-        1,
-        "the no-match is reported, stderr={}",
+        0,
+        "the no-match is reported and converted, stderr={}",
         stderr(&out)
     );
     assert!(
@@ -576,7 +576,11 @@ fn an_operand_that_matches_nothing_is_reported_at_rc_1() {
         "the variant's own text: {}",
         stderr(&out)
     );
-    assert_eq!(stdout(&out), "", "the run aborted before `after`");
+    assert_eq!(
+        stdout(&out),
+        "after\n",
+        "the converted report lets the run continue"
+    );
 }
 
 /// Report-then-forget works through an operand too: `jobs %1` prints the termination

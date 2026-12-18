@@ -151,8 +151,8 @@ fn cd_zero_fields_and_tilde_are_home() {
 /// cd; pwd            (no HOME in env)    bash rc 1, `cd: HOME not set`
 /// HOME=S2 cd; pwd; echo $HOME            bash S2 then S1
 /// f(){ local HOME=S2; cd; pwd; }; f      bash S2        fdshell before S1
-/// unset HOME; cd; pwd  (env HOME=S1)     bash rc 1 `cd: HOME not set`   fdshell rc 1, run aborts (task #290)
-/// HOME=S2; unset HOME; cd; pwd           bash rc 1 `cd: HOME not set`   fdshell rc 1, run aborts
+/// unset HOME; cd; pwd  (env HOME=S1)     bash rc 1 `cd: HOME not set`   fdshell reports, the rc-1 report converts (task #771)
+/// HOME=S2; unset HOME; cd; pwd           bash rc 1 `cd: HOME not set`   fdshell reports, the rc-1 report converts
 /// ```
 ///
 /// The inherited-only row (`cd; pwd` → `S1`) is the keep-green
@@ -186,22 +186,31 @@ fn cd_home_is_the_shell_variable() {
     }
 
     // An **empty** `HOME` is a value, so the target is the empty path: the open
-    // failure on `""` at rc 1, the `cd ""` family, and the run aborts. bash
-    // 5.3.9 makes it a silent no-op (`rc 0`, the cwd unchanged) — divergence.
+    // failure on `""` is the `cd ""` family, and the report converts (task
+    // #771) — the run continues. bash 5.3.9 makes it a silent no-op (`rc 0`,
+    // the cwd unchanged) — the report is the divergence.
     let (out, err, code) = run_env(&work, &env, "HOME=; cd; builtin echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts: {out:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out.trim(),
+        "after",
+        "the converted report lets the run continue"
+    );
     assert!(
         err.contains("No such file or directory"),
         "bash is a silent no-op here; stderr={err:?}"
     );
 
-    // `HOME` set in **neither** table: `$HOME not set` at rc 1. bash 5.3.9
-    // prints `cd: HOME not set` at the same rc (measured) — no
-    // password-database login directory for `cd`, so this row agrees.
+    // `HOME` set in **neither** table: `$HOME not set`, reported and converted
+    // (task #771). bash 5.3.9 prints `cd: HOME not set` at the same rc and
+    // continues (measured) — the words agree.
     let (out, err, code) = run_env(&work, &[("HOME", "\0")], "cd; builtin echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts: {out:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out.trim(),
+        "after",
+        "the run continues on the converted report"
+    );
     assert!(err.contains("HOME not set"), "stderr={err:?}");
 
     // The scoped prefix form: `run_env::apply` lands before the intercept, so
@@ -241,9 +250,8 @@ fn cd_home_is_the_shell_variable() {
     // ```
     //
     // fdshell reports the same words at the same rc, and its rc-1 report
-    // **aborts the run** (the accepted family), so the row pins the message and
-    // the rc — the continuation is what bash's `pwd` prints and fdshell never
-    // reaches.
+    // **converts** (task #771) — the run ends here only because the failed `cd`
+    // is the last statement; a tail after it would run in both shells.
     for script in [
         "unset HOME; cd".to_string(),
         format!("HOME={assigned}; unset HOME; cd"),
@@ -259,8 +267,8 @@ fn cd_home_is_the_shell_variable() {
 }
 
 /// The glob rows are the pipeline's own policy: one match cds, many matches are
-/// `cd: too many arguments` (bash rc 2, fdshell rc 1 and the report aborts the
-/// script — the accepted task #179 family), no match is the open failure.
+/// `cd: too many arguments` (bash rc 2, fdshell's report converts — task #771),
+/// no match is the open failure.
 #[test]
 fn cd_glob_rows() {
     let work = workdir("glob");
@@ -270,18 +278,36 @@ fn cd_glob_rows() {
     assert_eq!(out.trim(), format!("{}/sub", work.display()));
 
     let (out, err, code) = run_in(&work, &home, "cd *; builtin pwd; builtin echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
     assert!(err.contains("too many arguments"), "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts, so nothing prints: {out:?}");
+    assert_eq!(
+        out.trim(),
+        format!("{}\nafter", work.display()),
+        "the converted report lets the run continue"
+    );
 
     let (out, err, code) = run_in(&work, &home, "cd zzz*; builtin echo rc=$?");
-    assert_eq!(code, 1, "stderr={err:?}");
-    assert!(out.is_empty());
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out.trim(),
+        "rc=1",
+        "the converted status is what `$?` carries"
+    );
     assert!(err.contains("cd"), "the open failure is reported: {err:?}");
 
-    // `set -f` keeps the pattern literal; the shopts drive the rest.
-    let (out, _, code) = run_in(&work, &home, "set -f; cd s*; builtin pwd");
-    assert_eq!(code, 1, "the literal pattern must fail, stdout={out:?}");
+    // `set -f` keeps the pattern literal; the shopts drive the rest. The literal
+    // pattern's open failure converts (task #771), so `pwd` runs on the cwd.
+    let (out, err, code) = run_in(&work, &home, "set -f; cd s*; builtin pwd");
+    assert_eq!(code, 0, "the literal pattern must fail, stdout={out:?}");
+    assert_eq!(
+        out.trim(),
+        work.display().to_string(),
+        "the run continues on the converted report"
+    );
+    assert!(
+        err.contains("No such file or directory"),
+        "the literal pattern is the target: stderr={err:?}"
+    );
     let (out, err, code) = run_in(&work, &home, "shopt -s nullglob; cd s*; builtin pwd");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out.trim(), format!("{}/sub", work.display()));
@@ -292,12 +318,20 @@ fn cd_glob_rows() {
         home.display().to_string(),
         "0 fields is the bare cd"
     );
-    let (out, _, code) = run_in(
+    // failglob's no-match is a Resolve frame, so it converts (task #771) —
+    // bash's expansion-time abort keeps the tail (rc 1, no tail): recorded
+    // divergence.
+    let (out, err, code) = run_in(
         &work,
         &home,
         "shopt -s failglob; cd zzz*; builtin echo rc=$?",
     );
-    assert_eq!(code, 1, "the failed glob is an error, stdout={out:?}");
+    assert_eq!(
+        code, 0,
+        "the converted glob error lets the run continue, stdout={out:?}"
+    );
+    assert_eq!(out.trim(), "rc=1");
+    assert!(err.contains("no match"), "stderr={err:?}");
 }
 
 /// A quoted space keeps one path; extra fields are the usage error. The scoped
@@ -316,24 +350,29 @@ fn cd_fields_are_the_target_rule() {
 
     for script in ["cd a b", "cd sub extra", "cd $(echo sub; echo extra)"] {
         let (out, err, code) = run_in(&work, &home, &format!("{script}; builtin echo after"));
-        assert_eq!(code, 1, "script {script:?}: stderr={err:?}");
+        assert_eq!(code, 0, "script {script:?}: stderr={err:?}");
         assert!(
             err.contains("too many arguments"),
             "script {script:?}: stderr={err:?}"
         );
-        assert!(out.is_empty(), "the run aborts, so nothing prints: {out:?}");
+        assert_eq!(
+            out.trim(),
+            "after",
+            "the converted report lets the run continue"
+        );
     }
 
-    // The scoped-IFS divergence, named: 2 fields in fdshell, 1 name in bash.
+    // The scoped-IFS divergence, named: 2 fields in fdshell, 1 name in bash;
+    // the usage error converts (task #771) in both spellings.
     let (out, _, code) = run_in(&work, &home, "v=a:b; IFS=: cd $v; builtin echo after");
     assert_eq!(
-        code, 1,
+        code, 0,
         "the scoped IFS splits the expansion, stdout={out:?}"
     );
     // The bash-parity form (IFS set as its own statement) splits too.
     let (out, _, code) = run_in(&work, &home, "v=a:b; IFS=:; cd $v; builtin echo after");
     assert_eq!(
-        code, 1,
+        code, 0,
         "the shell IFS splits the expansion, stdout={out:?}"
     );
 }
@@ -438,9 +477,10 @@ fn cd_dash_print_goes_where_the_redirect_goes() {
 /// The printed value is fdshell's own `pwd` answer — the **physical** path — where
 /// bash prints its `PWD` value. They can only part on a chain with a symlink hop,
 /// and `cd`'s `O_NOFOLLOW` open refuses a symlink operand, so the row dies at the
-/// open (rc 1, nothing on stdout) where bash prints its logical `…/link` twice.
-/// The all-physical twin of the same chain is bash-exact, and that is the rule
-/// this test pins: the two shells print the same bytes wherever they can both move.
+/// open where bash prints its logical `…/link` twice. The open failure converts
+/// (task #771), so the run reaches `pwd` on the unchanged cwd. The all-physical
+/// twin of the same chain is bash-exact, and that is the rule this test pins:
+/// the two shells print the same bytes wherever they can both move.
 #[test]
 fn cd_dash_prints_the_physical_path() {
     let work = scratch("cd-expand-dashlink");
@@ -450,12 +490,13 @@ fn cd_dash_prints_the_physical_path() {
 
     let (out, err, code) = run_in(&work, &work, "cd link; cd d2; cd -; builtin pwd");
     assert_eq!(
-        code, 1,
+        code, 0,
         "bash cds through the link and prints {w}/link twice: stderr={err:?}"
     );
-    assert!(
-        out.is_empty(),
-        "the run aborts at the symlink open: {out:?}"
+    assert_eq!(
+        out.trim(),
+        w,
+        "every failure converts, so the run reaches `pwd` on the unchanged cwd"
     );
     assert!(err.contains("Not a directory"), "stderr={err:?}");
 
@@ -470,9 +511,9 @@ fn cd_dash_prints_the_physical_path() {
 
 /// The print is gated on a **successful** move: a `cd -` with nothing in the
 /// `OLDCWD` slot reports the failure and prints nothing on stdout, exactly as
-/// bash does. The words and the continuation are the named divergences — bash
-/// says `cd: OLDPWD not set` at rc 1 and its run **continues** (the task #179
-/// family), fdshell reports and aborts.
+/// bash does. The words diverge — bash says `cd: OLDPWD not set`, fdshell says
+/// `fd variable not set` — and the rc-1 report converts (task #771); this row
+/// has no tail, so both shells end the run at the failed `cd`.
 #[test]
 fn cd_dash_prints_only_after_a_successful_move() {
     let work = workdir("dashnone");
@@ -486,18 +527,22 @@ fn cd_dash_prints_only_after_a_successful_move() {
 /// The write itself failing is an error like any other: bash reports
 /// `cd: write error: No space left on device` at rc 1, moves the cwd, and
 /// **continues** (so it prints `after`). fdshell reports the same fact in its own
-/// words at rc 1 and aborts the run — the accepted task #179 family, so the row
-/// pins the abort and the message, never a source frame.
+/// words and its report converts (task #771), so the row pins the continuation
+/// and the message, never a source frame.
 #[test]
 fn cd_dash_write_failure_is_reported() {
     let work = workdir("dashfull");
     let home = scratch("cd-expand-dashfull-home");
     let (out, err, code) = run_in(&work, &home, "cd sub; cd - >/dev/full; builtin echo after");
     assert_eq!(
-        code, 1,
+        code, 0,
         "bash prints `after` after its rc-1 error: stderr={err:?}"
     );
-    assert!(out.is_empty(), "the run aborts, so nothing prints: {out:?}");
+    assert_eq!(
+        out.trim(),
+        "after",
+        "the converted report lets the run continue"
+    );
     assert!(
         err.contains("failed to write the new directory"),
         "the variant's own text: {err:?}"
@@ -527,42 +572,61 @@ fn cd_fd_variable_is_the_raw_word() {
         );
     }
     let (out, err, code) = run_in(&work, &home, "cd %NOPE; builtin echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
     assert!(err.contains("fd variable not set"), "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts: {out:?}");
-    let (out, _, code) = run_in(
+    assert_eq!(
+        out.trim(),
+        "after",
+        "the converted report lets the run continue"
+    );
+    let (out, err, code) = run_in(
         &work,
         &home,
         "builtin mkdirat --dirfd %CWD folded %>%d; cd \\%d; builtin echo after",
     );
     assert_eq!(
-        code, 1,
+        code, 0,
         "the folded pair is the literal name `%d`: stdout={out:?}"
+    );
+    assert_eq!(out.trim(), "after");
+    assert!(
+        err.contains("No such file or directory"),
+        "the literal name is the target, not the stored fd's directory: stderr={err:?}"
     );
 }
 
-/// `set -u` fails inside the pipeline: the unbound report, rc 1, and the run
-/// aborts (bash's rc is 127 for `bash -c`, the `-c` quirk of LESSONS #424).
+/// `set -u` fails inside the pipeline: the unbound report is a Resolve frame and
+/// converts (task #771), so the run continues. bash aborts at rc 127 (the `-c`
+/// quirk of LESSONS #424) — the fatality side is #798's, and this row is the
+/// measured convert-side divergence it will close.
 #[test]
-fn cd_nounset_aborts_the_run() {
+fn cd_nounset_report_converts() {
     let work = workdir("nounset");
     let home = scratch("cd-expand-nounset-home");
     let (out, err, code) = run_in(&work, &home, "set -u; cd $zz; builtin echo after");
-    assert_eq!(code, 1);
+    assert_eq!(code, 0);
     assert!(err.contains("unbound"), "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts: {out:?}");
+    assert_eq!(
+        out.trim(),
+        "after",
+        "the converted report lets the run continue"
+    );
 }
 
 /// `cd ""` is one field naming the empty path: the open failure on `""`, where
-/// bash says `cd: null directory` (same rc 1). fdshell's failure **aborts the
-/// script** (the accepted task #179 family), so the word after it never runs.
+/// bash says `cd: null directory`. fdshell's report converts (task #771), so the
+/// word after it runs — the message is the divergence.
 #[test]
 fn cd_null_operand_is_the_open_failure() {
     let work = workdir("null");
     let home = scratch("cd-expand-null-home");
     let (out, err, code) = run_in(&work, &home, "cd \"\"; builtin echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts, so nothing prints: {out:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out.trim(),
+        "after",
+        "the converted report lets the run continue"
+    );
     assert!(
         err.contains("No such file or directory"),
         "bash: `cd: null directory`; stderr={err:?}"
@@ -617,7 +681,12 @@ fn cd_literal_rows_stay_green() {
         &home,
         "cd /nonexistent-cd-expand; builtin echo after",
     );
-    assert_eq!(code, 1, "stdout={out:?}");
+    assert_eq!(code, 0, "stdout={out:?}");
+    assert_eq!(
+        out.trim(),
+        "after",
+        "the converted report lets the run continue"
+    );
     // The frame names the operand it could not enter (task #758), as bash does
     // (`cd: /nonexistent-cd-expand: No such file or directory`).
     assert!(
@@ -626,8 +695,13 @@ fn cd_literal_rows_stay_green() {
     );
     // A quoted word never splits and never globs: `cd 's*'` is the open failure
     // on the literal pattern (bash agrees).
-    let (out, _, code) = run_in(&work, &home, "cd 's*'; builtin echo after");
-    assert_eq!(code, 1, "stdout={out:?}");
+    let (out, err, code) = run_in(&work, &home, "cd 's*'; builtin echo after");
+    assert_eq!(code, 0, "stdout={out:?}");
+    assert_eq!(out.trim(), "after");
+    assert!(
+        err.contains("No such file or directory"),
+        "the literal pattern is the target: stderr={err:?}"
+    );
 }
 
 /// The two shapes task #758 measured, end to end: the open-failure frame names
@@ -727,31 +801,36 @@ fn cd_parses_the_accepted_option_words() {
         assert_eq!(out.trim(), want, "script {script:?} matches bash");
     }
     // After `--` the dash rule is `-` only, so `-L` is a directory name: the open
-    // failure on the name, which is exactly what bash reports for it.
+    // failure on the name, which is exactly what bash reports for it, and the
+    // report converts (task #771).
     let (out, err, code) = run_in(&work, &home, "cd -- -L; builtin echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts: {out:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out.trim(), "after");
     assert!(err.contains("No such file or directory"), "stderr={err:?}");
     // Pinned divergences: bash accepts a cluster (`-LP sub` cds, rc 0) and names
     // the first bad character of `---` (`--`), while fdshell matches the four
     // words whole and names the whole word; and where bash prints a usage line at
-    // rc 2 and continues, fdshell prints no usage line and reports at rc 1 (the
-    // task #179 family).
+    // rc 2, fdshell prints no usage line and its report converts at rc 1 (the
+    // conversion rule of task #179).
     for (script, want) in [
         ("cd -x", "cd: -x: invalid option"),
         ("cd -LP sub", "cd: -LP: invalid option"),
         ("cd ---", "cd: ---: invalid option"),
     ] {
         let (out, err, code) = run_in(&work, &home, &format!("{script}; builtin echo after"));
-        assert_eq!(code, 1, "script {script:?}: stderr={err:?}");
-        assert!(out.is_empty(), "the run aborts: {out:?}");
+        assert_eq!(code, 0, "script {script:?}: stderr={err:?}");
+        assert_eq!(
+            out.trim(),
+            "after",
+            "the converted report lets the run continue"
+        );
         assert!(err.contains(want), "script {script:?}: stderr={err:?}");
     }
     // A lone `-` is not an option — it is the `OLDPWD` operand — so the operand
-    // count is what answers: bash's rc 2, fdshell's rc 1.
+    // count is what answers: bash's rc 2, fdshell's report converts at rc 1.
     let (out, err, code) = run_in(&work, &home, "cd - a b; builtin echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts: {out:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out.trim(), "after");
     assert!(err.contains("too many arguments"), "stderr={err:?}");
 }
 
@@ -765,7 +844,12 @@ fn cd_operand_folds_escape_pairs() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out.trim(), format!("{}/sub", work.display()));
     // The folded `*` is mask-protected, so no glob runs: the literal `s*` name
-    // fails, exactly as the quoted row does.
-    let (out, _, code) = run_in(&work, &home, "cd s\\*; builtin echo after");
-    assert_eq!(code, 1, "stdout={out:?}");
+    // fails, exactly as the quoted row does, and the report converts (task #771).
+    let (out, err, code) = run_in(&work, &home, "cd s\\*; builtin echo after");
+    assert_eq!(code, 0, "stdout={out:?}");
+    assert_eq!(out.trim(), "after");
+    assert!(
+        err.contains("No such file or directory"),
+        "the literal name is the target: stderr={err:?}"
+    );
 }

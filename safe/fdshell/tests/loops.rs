@@ -322,35 +322,38 @@ fn break_count_is_not_expanded() {
     assert!(err.contains("break/continue count must be a positive integer"));
 }
 
-/// `break 2` outside any loop aborts with rc 1 here, where bash warns "only
-/// meaningful in a … loop" and continues with rc 0. This is fdshell's existing
-/// accepted outside-loop behavior (README, task #99 rule 7).
-#[test]
-fn break_2_outside_loop_aborts_rc1() {
-    let (_out, err, code) = run("break 2; echo end");
-    assert_eq!(code, 1);
-    assert!(err.contains("'break' is not inside a loop"));
-}
-
-/// Accepted divergence + rc change vs master: the depth-0 bail also fires for a
-/// `break` nested in an `if` **condition**. master printed `y` `after` rc 0 (the
-/// condition's control was dropped), bash warns "only meaningful in a … loop"
-/// with rc 0; here rc 1 with the outside-loop message. README "Accepted
+/// `break 2` outside any loop: the report converts (task #771) and the run
+/// continues — bash warns "only meaningful in a … loop" and continues with rc 0.
+/// The statuses part (bash's failed `break` leaves 0, fdshell's converted report
+/// leaves 1); the run's answer is the tail in both. README "Accepted
 /// divergences"; the condition-control fix is task #205.
 #[test]
-fn break_in_if_condition_at_depth_zero_aborts_rc1() {
-    let (_out, err, code) = run("if break; then echo y; fi; echo after");
-    assert_eq!(code, 1);
+fn break_2_outside_loop_reports_and_continues() {
+    let (out, err, code) = run("break 2; echo end");
+    assert_eq!(code, 0);
     assert!(err.contains("'break' is not inside a loop"));
+    assert_eq!(out, "end\n");
 }
 
-/// Same shape with `continue`: master printed `after` rc 0, bash warns rc 0,
-/// here rc 1 with the outside-loop message.
+/// The depth-0 bail also fires for a `break` nested in an `if` **condition**:
+/// the converted report leaves status 1, the condition is false, and the run
+/// continues with `after` — bash's measured answer (rc 0, the warning, no `y`).
 #[test]
-fn continue_in_if_condition_at_depth_zero_aborts_rc1() {
-    let (_out, err, code) = run("if continue; then :; fi; echo after");
-    assert_eq!(code, 1);
+fn break_in_if_condition_at_depth_zero_reports_and_continues() {
+    let (out, err, code) = run("if break; then echo y; fi; echo after");
+    assert_eq!(code, 0);
+    assert!(err.contains("'break' is not inside a loop"));
+    assert_eq!(out, "after\n");
+}
+
+/// Same shape with `continue`: the converted report leaves the condition false
+/// and the run continues with `after` — bash warns and answers rc 0.
+#[test]
+fn continue_in_if_condition_at_depth_zero_reports_and_continues() {
+    let (out, err, code) = run("if continue; then :; fi; echo after");
+    assert_eq!(code, 0);
     assert!(err.contains("'continue' is not inside a loop"));
+    assert_eq!(out, "after\n");
 }
 
 // Task #130: a quoted region in a loop condition is one word — its `;` does not

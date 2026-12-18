@@ -131,8 +131,9 @@ fn eof_sets_empty_var_and_fails() {
 }
 
 /// Declared slots more than the peer sent is a hard error: like every
-/// intercept failure it aborts the script with a clean message (the payload
-/// arrived, but atomicity means no vars are committed).
+/// intercept failure its report converts (task #771) with a clean message, so
+/// the run continues (the payload arrived, but atomicity means no vars are
+/// committed).
 #[test]
 fn fd_count_mismatch_is_hard_error() {
     let (a_sock, b_sock) = UnixStream::pair().unwrap();
@@ -141,14 +142,14 @@ fn fd_count_mismatch_is_hard_error() {
     let (out, err, code) = output(a);
     let _ = b.wait();
 
-    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
     assert!(err.contains("fds"), "stderr={err:?}");
-    assert!(!out.contains("UNREACHED"), "stdout={out:?}");
+    assert!(out.contains("UNREACHED"), "stdout={out:?}");
 }
 
 /// The peer sends more fds than the script declared: the kernel truncates
-/// the control buffer, the error names it, and (as with every intercept
-/// failure) the script aborts with no vars committed.
+/// the control buffer, the error names it, and its report converts (task #771)
+/// with no vars committed.
 #[test]
 fn more_fds_than_declared_is_hard_error() {
     let (a_sock, b_sock) = UnixStream::pair().unwrap();
@@ -162,15 +163,16 @@ fn more_fds_than_declared_is_hard_error() {
     let (out, err, code) = output(a);
     let _ = b.wait();
 
-    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
     assert!(
         err.contains("the peer sent more fds than declared"),
         "stderr={err:?}"
     );
-    assert!(!out.contains("UNREACHED"), "stdout={out:?}");
+    assert!(out.contains("UNREACHED"), "stdout={out:?}");
 }
 
-/// A NUL byte in the payload is a hard error (payloads are strings).
+/// A NUL byte in the payload is a hard error (payloads are strings): its
+/// report converts (task #771) and the run continues.
 #[test]
 fn nul_payload_is_hard_error() {
     let (a_sock, b_sock) = UnixStream::pair().unwrap();
@@ -179,7 +181,7 @@ fn nul_payload_is_hard_error() {
     let (out, err, code) = output(a);
     let _ = b.wait();
 
-    assert_eq!(code, 1, "stdout={out:?}");
+    assert_eq!(code, 0, "stdout={out:?}");
     assert!(err.contains("NUL"), "stderr={err:?}");
-    assert!(!out.contains("UNREACHED"), "stdout={out:?}");
+    assert!(out.contains("UNREACHED"), "stdout={out:?}");
 }

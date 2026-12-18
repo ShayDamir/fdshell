@@ -3,7 +3,7 @@
 //! `fg` off job control (task #18): like `bg`, the command belongs to the shell that has
 //! job control, and a non-interactive run has none — bash answers `no job control` at rc 1
 //! for every operand shape (measured, plan §2) and fdshell answers its own line at the same
-//! rc, the run aborting there through the error channel.
+//! rc, and its report converts (task #771).
 //!
 //! The interactive half — the command line printed for a job brought forward, the run with
 //! the terminal, the no-jobs answer — is pinned in `tests/job_control.rs`, where the pty
@@ -226,19 +226,20 @@ fn every_jobspec_form_brought_forward_is_announced_by_its_command_line() {
 }
 
 /// Two jobs share a command prefix, so the `%str` form matches more than one and the match
-/// is the user's error. fdshell says one actionable line at bash's rc 1 and the run aborts
-/// there (the error-channel family README task #677 and #678 record); bash says its own one
-/// line (`fg: sleep: ambiguous job spec`, unquoted — measured 2026-12-03) and **carries on**,
-/// the builtin's status 1 landing in the next command's `$?` at script rc 0. The `jobs` twin
-/// of this row is the file that splits the ambiguity into two lines; through `fg` bash keeps
-/// it to one, which is why this measured the twin instead of trusting the `jobs` shape.
+/// is the user's error. fdshell says one actionable line at bash's rc 1 and its report
+/// converts (task #771), so the run continues; bash says its own one line (`fg: sleep:
+/// ambiguous job spec`, unquoted — measured 2026-12-03) and **carries on**, the builtin's
+/// status 1 landing in the next command's `$?` at script rc 0 — both shells answer the same.
+/// The `jobs` twin of this row is the file that splits the ambiguity into two lines; through
+/// `fg` bash keeps it to one, which is why this measured the twin instead of trusting the
+/// `jobs` shape.
 #[test]
 fn an_ambiguous_match_through_fg_is_one_line_at_bashs_rc() {
     let out = run("set -m; sleep 0.4 & sleep 0.9 & fg %sleep; echo after rc=$?");
     assert_eq!(
         rc(&out),
-        1,
-        "the ambiguity is reported at bash's rc: stderr={}",
+        0,
+        "the ambiguity is reported and converted: stderr={}",
         stderr(&out)
     );
     assert!(
@@ -246,7 +247,11 @@ fn an_ambiguous_match_through_fg_is_one_line_at_bashs_rc() {
         "the variant's own text: {}",
         stderr(&out)
     );
-    assert_eq!(stdout(&out), "", "the run aborted before `after`");
+    assert_eq!(
+        stdout(&out),
+        "after rc=1\n",
+        "the converted report lets the run continue"
+    );
 }
 
 /// The default operand (no argument) with a **suspended** job in the list: XBD's current-job

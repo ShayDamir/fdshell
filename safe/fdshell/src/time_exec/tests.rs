@@ -62,6 +62,9 @@ fn control_flow_of_the_inner_passes_through_the_report() {
         run_time(&block, &cell).unwrap(),
         Some(LoopControl::Continue(1))
     );
+    // The `return` raise needs a function frame (task #771): outside it,
+    // `return` is the raise's own bail and converts.
+    crate::state::frames::cell::push_frame(&cell).unwrap();
     let block = time_block(b"time return");
     assert_eq!(run_time(&block, &cell).unwrap(), Some(LoopControl::Return));
 }
@@ -70,9 +73,11 @@ fn control_flow_of_the_inner_passes_through_the_report() {
 fn failing_inner_keeps_its_error_report() {
     let cell = ForkCell::new(ShellState::new());
     let block = time_block(b"time cd /nope_dir_for_time_test");
-    let report = run_time(&block, &cell).unwrap_err();
-    // The report is the inner's own chain, not a `time`-specific one.
-    assert!(alloc::format!("{report:?}").contains("cd"));
+    // The inner's failure converts at the intercept site (task #771): the
+    // report is the inner's own chain, printed there, and the status channel
+    // carries 1 — `time` neither wraps nor swallows it.
+    run_time(&block, &cell).unwrap();
+    assert_eq!(status(&cell), 1);
 }
 
 #[test]

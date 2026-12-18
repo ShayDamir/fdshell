@@ -115,11 +115,11 @@ fn local_variable_does_not_leak_into_the_caller() {
 fn failed_body_restores_the_frame() {
     let cell = make_cell();
     crate::script::run_script(&text(b"v=pre; f() { local v=1; local %x=1; }"), &cell).unwrap();
-    let report = try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap_err();
-    assert!(matches!(
-        report.current_context(),
-        CmdError::LocalBadName { .. }
-    ));
+    // The body's failed `local` converts (task #771), so the call runs on and
+    // the frame is restored on the clean path.
+    let r = try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap();
+    assert_eq!(r, Some(None), "the call ran and carries no control");
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 1);
     assert_eq!(strings(&cell, b"v"), Some(c"pre".into()));
     assert!(!cell.borrow().unwrap().in_frame());
 }

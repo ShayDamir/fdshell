@@ -1068,43 +1068,79 @@ fn the_fd_prefixed_and_combined_arms_apply_to_a_break() {
     }
 }
 
-/// A failing open keeps the **abort** scope: the report ends the run at rc 1 and
-/// nothing after runs — `bash --posix`'s measured answer for both rows.
+/// A failing open on a control statement converts in the default mode: the
+/// report ends the command and the run continues (bash's measured answer) —
+/// task #771 widened the gate to the whole runtime family, and these arms ride
+/// `failing::pass` with their own names. Under `set -o posix` the special
+/// builtin keeps the abort: the run ends at rc 1, nothing after runs —
+/// `bash --posix`'s measured answer for both rows.
 #[test]
-fn a_failing_open_on_a_control_statement_keeps_the_abort_scope() {
+fn a_failing_open_on_a_control_statement_follows_the_mode() {
     for script in [
         "cd {dir} 2>/dev/null; for i in 1; do break > nodir-x/y; done; echo after",
         "cd {dir} 2>/dev/null; for i in 1; do continue > nodir-x/y; done; echo after",
     ] {
         let (_s, scratch) = temp_path("failing_ctl");
         let (out, err, code) = run(&script.replace("{dir}", &scratch.display().to_string()));
-        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+        assert_eq!(
+            (out.as_str(), code),
+            ("after\n", 0),
+            "{script}: stderr={err:?}"
+        );
         assert!(
             err.contains("redirection failed"),
             "{script}: stderr={err:?}"
         );
     }
+    let (_s, scratch) = temp_path("failing_ctl_posix");
+    let script = format!(
+        "cd {} 2>/dev/null; set -o posix; for i in 1; do break > nodir-x/y; done; echo after",
+        scratch.display()
+    );
+    let (out, err, code) = run(&script);
+    assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+    assert!(
+        err.contains("redirection failed"),
+        "{script}: stderr={err:?}"
+    );
 }
 
-/// The same failing open inside a function is **not** converted by the
-/// function-call frame: the report escapes the body and ends the run (measured —
-/// `run/parent.rs` propagates a body's own report; the conversion lives in
-/// `failing::run_special`/`pass`, which these arms do not take). The `unset`,
-/// `umask` and assignment arms convert here (rc 0, `after` runs).
+/// The same failing open inside a function converts in the default mode: the
+/// statement's own gate lands it before any report can escape the body (task
+/// #771). Under `set -o posix` the special builtin keeps the abort, and the
+/// report escapes the body to end the run — `run/parent.rs` propagates a
+/// body's own report for the frames the gate does not reach (bash --posix
+/// measured: rc 1, no tail). The `unset`, `umask` and assignment arms convert
+/// in the default mode as they always did (rc 0, `after` runs).
 #[test]
-fn a_failing_open_on_a_control_statement_is_not_converted_in_a_function() {
+fn a_failing_open_on_a_control_statement_in_a_function_follows_the_mode() {
     for script in [
         "f(){ return > nodir-x/y; }; f; echo after",
         "f(){ break > nodir-x/y; }; f; echo after",
     ] {
         let (_s, scratch) = temp_path("failing_ctl_fn");
         let (out, err, code) = run(&script.replace("{dir}", &scratch.display().to_string()));
-        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+        assert_eq!(
+            (out.as_str(), code),
+            ("after\n", 0),
+            "{script}: stderr={err:?}"
+        );
         assert!(
             err.contains("redirection failed"),
             "{script}: stderr={err:?}"
         );
     }
+    let (_s, scratch) = temp_path("failing_ctl_fn_posix");
+    let script = format!(
+        "cd {} 2>/dev/null; set -o posix; f(){{ return > nodir-x/y; }}; f; echo after",
+        scratch.display()
+    );
+    let (out, err, code) = run(&script);
+    assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+    assert!(
+        err.contains("redirection failed"),
+        "{script}: stderr={err:?}"
+    );
 }
 
 /// The rows that stay divergent, pinned **as measured** so they cannot drift:

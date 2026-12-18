@@ -3,7 +3,7 @@
 //! `bg` off job control (task #18): the command belongs to the shell that has job
 //! control, and a non-interactive run has none. bash answers `no job control` at rc 1 for
 //! every operand shape (measured, plan §2) and fdshell answers the same line at the same
-//! rc — one line, its own wording, the run aborting there through the error channel.
+//! rc — one line, its own wording, and its report converts (task #771).
 //!
 //! The interactive half of the command — the report line for a resumed job, the rc-0
 //! report for a job already in the background, the no-jobs answer — is pinned in
@@ -199,17 +199,18 @@ fn every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line() {
 }
 
 /// The `bg` twin of the `fg` ambiguity row, with both jobs running so the resolver's error is
-/// the only answer: one actionable line at bash's rc 1, the run aborting there. bash answers
-/// its own one line (`bg: sleep: ambiguous job spec`, unquoted — measured 2026-12-03) and
-/// carries on, the builtin's status 1 landing in the next command's `$?` at script rc 0;
-/// `fg`'s twin was measured too, and the `jobs` two-line split is its own recorded shape.
+/// the only answer: one actionable line at bash's rc 1, and the report converts (task #771),
+/// so the run continues. bash answers its own one line (`bg: sleep: ambiguous job spec`,
+/// unquoted — measured 2026-12-03) and carries on, the builtin's status 1 landing in the
+/// next command's `$?` at script rc 0 — both shells answer the same; `fg`'s twin was measured
+/// too, and the `jobs` two-line split is its own recorded shape.
 #[test]
 fn an_ambiguous_match_through_bg_is_one_line_at_bashs_rc() {
     let out = run("set -m; sleep 0.4 & sleep 0.9 & bg %sleep; echo after rc=$?");
     assert_eq!(
         rc(&out),
-        1,
-        "the ambiguity is reported at bash's rc: stderr={}",
+        0,
+        "the ambiguity is reported and converted: stderr={}",
         stderr(&out)
     );
     assert!(
@@ -217,7 +218,11 @@ fn an_ambiguous_match_through_bg_is_one_line_at_bashs_rc() {
         "the variant's own text: {}",
         stderr(&out)
     );
-    assert_eq!(stdout(&out), "", "the run aborted before `after`");
+    assert_eq!(
+        stdout(&out),
+        "after rc=1\n",
+        "the converted report lets the run continue"
+    );
 }
 
 /// The standalone pin that `bg` **leaves the job in the list**: a stopped job, `bg %1`, then

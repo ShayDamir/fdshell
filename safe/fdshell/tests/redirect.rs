@@ -4698,8 +4698,10 @@ fn failing_open_fails_the_command_and_continues() {
 /// Two rows pin fdshell's own shape where it differs from bash, both named:
 /// the subshell's abort stays inside the child (bash agrees, rc 0), and the EXIT
 /// trap does **not** run on the abort channel at all — fdshell's pre-existing
-/// property of every abort, measured with `trap 'echo caught' EXIT; cd /nope/x`
-/// (bash prints `caught` there too).
+/// property of every abort, measured with `trap 'echo caught' EXIT; if ; fi`
+/// (a parse error still aborts; bash prints `caught` there too). Since task
+/// #771 the default-mode runtime family no longer aborts, so the residual
+/// shapes are the parse error and a posix special builtin's abort.
 #[test]
 fn a_posix_special_builtin_open_ends_the_run() {
     let dir = seeded("posix_special");
@@ -4840,6 +4842,22 @@ fn a_posix_special_builtin_open_ends_the_run() {
     }
 }
 
+/// The two halves of task #771's decision, measured against bash 5.3.20 on this
+/// host: in the default mode every runtime report converts — `cd /nope/x` keeps
+/// the tail at rc 0 — and under `set -o posix` a special builtin's runtime
+/// report keeps the abort (`set -Z`: no tail, rc 1; bash's usage rc is 2, the
+/// conversion rule of task #179 owns the value).
+#[test]
+fn the_decision_halves_convert_in_default_and_abort_under_posix() {
+    let (out, err, code) = run("cd /nope/x; echo after");
+    assert_eq!((out.as_str(), code), ("after\n", 0), "stderr={err:?}");
+    assert!(err.contains("cd"), "the report prints: {err:?}");
+
+    let (out, err, code) = run("set -o posix; set -Z; echo after");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err:?}");
+    assert!(err.contains("set"), "the report prints: {err:?}");
+}
+
 /// The partial-scope row of task #179: the def list opens `ok1` **before** the
 /// failing open, and the scope restores the fds before the shell continues —
 /// bash prints `after` and the unchanged cwd at rc 0, `ok1` is created empty,
@@ -4876,8 +4894,8 @@ fn the_partial_scope_restores_before_the_shell_continues() {
 ///
 /// The first row is the restore proof: had the scope left fd 1 on the file, `hi`
 /// would land in `a` and stdout would be empty. The second pins the open-first
-/// ordering — the copy fails (`fd variable not set`, non-classifying, so the
-/// script ends at rc 1), yet the file exists, empty: the redirection happens
+/// ordering — the copy fails (`fd variable not set`, a runtime report that
+/// converts, task #771), yet the file exists, empty: the redirection happens
 /// before the handler, which is what the description's row asks for.
 #[test]
 fn fd_assign_forms_apply_their_redirections_and_restore() {
@@ -4893,7 +4911,7 @@ fn fd_assign_forms_apply_their_redirections_and_restore() {
     );
     clean(dir);
     let (out, err, code) = run(&format!("cd {dir}; x=1; %v=%x > a; echo after"));
-    assert_eq!((out.as_str(), code), ("", 1), "stderr={err:?}");
+    assert_eq!((out.as_str(), code), ("after\n", 0), "stderr={err:?}");
     assert!(err.contains("fd variable not set"), "stderr={err:?}");
     assert_eq!(body(dir, "a"), "", "the open ran before the failing copy");
 }

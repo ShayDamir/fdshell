@@ -410,9 +410,9 @@ and `::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`.
   `::the_marker_and_string_forms_answer_the_jobs_they_mean`.
 - **The two job-spec errors, one line each.** Nothing matched, or more than one did
   (`ambiguous`): fdshell says one actionable line at bash's rc — `jobs: '%sleep':
-  ambiguous job specification`, `jobs: '%9': no such job` — and the run **aborts**
-  there, the existing error channel; bash splits the ambiguity into two lines and
-  carries on with the next command at rc 0. Pins:
+  ambiguous job specification`, `jobs: '%9': no such job` — and the report converts
+  (task #771), so the run carries on with the next command; bash splits the
+  ambiguity into two lines and carries on at rc 0 too. Pins:
   `safe/fdshell/tests/jobs.rs::an_ambiguous_operand_is_reported_at_rc_1` and
   `::an_operand_that_matches_nothing_is_reported_at_rc_1`, and through the two
   builtins `safe/fdshell/tests/fg.rs::an_ambiguous_match_through_fg_is_one_line_at_bashs_rc`
@@ -485,8 +485,8 @@ and `::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`.
   the list, so its next `jobs` still reports (pinned by
   `safe/fdshell/tests/jobs.rs::wait_drains_the_table_the_pid_list_just_printed`).
 - **A failing write to stdout is a domain error the user can act on** (the `hash`
-  precedent, "Command lookup table (`hash`)"), so `jobs` reports it and the run
-  aborts at rc 1 — where bash is silent at rc 0. Pins:
+  precedent, "Command lookup table (`hash`)"), so `jobs` reports it and its report
+  converts at rc 1 — where bash is silent at rc 0. Pins:
   `safe/fdshell/tests/jobs.rs::a_failing_write_is_reported` and
   `::a_failing_write_on_the_pid_list_is_reported`.
 - **An empty table is silent at rc 0**, for the bare `jobs` and for both flags —
@@ -834,9 +834,9 @@ never an error report. A letter outside the set is bash's pair —
 [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]` —
 naming the **letter** and not the cluster (`read -rx` says `-x`), and a value
 letter with no operand left is `read: -p: option requires an argument` plus the
-same usage line. The value grammars keep their existing propagated-error shape:
-`read -n abc` reports `read: abc: invalid number` at rc 1 and ends the run —
-that abort channel is #771's, not this one's.
+same usage line. The value grammars report on the converted channel:
+`read -n abc` reports `read: abc: invalid number` at rc 1 and the run continues
+(task #771's decision).
 
 `-a array` fills the array with **all** the line's fields — IFS-split, replacing
 the store from index 0, so there is no pad and no head-and-tail — and the names
@@ -1136,7 +1136,8 @@ open — an errno, a noclobber refusal, an ambiguous operand — fails **only th
 command**: the report goes to stderr, its status is 1, and the shell continues
 with the next statement, as bash does; special builtins and `exec` keep the
 POSIX abort scope **only under `set -o posix`** (the report ends the run —
-bash's default mode continues, and its posix mode aborts, task #631). A pipeline
+bash's default mode continues, and its posix mode aborts, task #631). The same
+name gate covers every runtime report, not only the redirect's (task #771). A pipeline
 stage's own pipe ends are part of that state before the stage's redirections
 run, so `cat missing 2>&1 | cat > g` puts the message into the pipe, and
 `cat missing > f 2>&1 | cat > g` puts it in `f`.
@@ -1275,8 +1276,9 @@ wins.
 
 `set -o posix` is that table's `posix` row: off by default in both modes and
 carrying **no `$-` byte** (bash's own `$-` is unchanged by it), and the one bit
-it turns on is the special-builtin abort scope of a failing redirection —
-["Redirection"](#redirection) above and
+it turns on is the special-builtin abort scope — of a failing redirection
+(["Redirection"](#redirection) above) and of every other runtime report (task
+#771) — and
 [POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md#set--o-posix-is-fdshells-option-table-too-posix-mode-task-631)
 for what stays out of scope.
 
@@ -1807,8 +1809,8 @@ definer's word is the **wider** rule: bash defines `x-y()`, `1abc()` and `f[g]()
 only a name carrying an expansion (`a$b()`). Left to their own older rules: `unset`, which
 validates nothing; `export`'s option words `-p`, `-n` and `--` (task #578); the `%` fd namespace
 ("File descriptor variables"); `read`'s `$name` targets; `local`'s empty, `%` and leading-`-`
-names, which keep the house report (`local: '%x' is not a valid variable name`, rc 1, the run
-aborts); and the byte-level definer scan (task #368). `local`'s `+=` append form is an open gap
+names, which keep the house report (`local: '%x' is not a valid variable name`, rc 1, the
+report converts, task #771); and the byte-level definer scan (task #368). `local`'s `+=` append form is an open gap
 (task #776): bash appends to the frame's current value where fdshell rejects the `a+` name, as the
 export surface's `a+=x` already answers.
 
@@ -2752,7 +2754,8 @@ fdshell writes the value its own `pwd` writes — `getcwd` is the shell's only
 source for the cwd's path — where bash writes its new `PWD` value; the two agree
 byte for byte on every path reached without a symlink hop, and `cd`'s
 `O_NOFOLLOW` open means fdshell never takes one. A failed move prints nothing,
-and its report aborts the script (the task #179 family, where bash continues).
+and its report converts — printed, status 1, the script continues (task #771,
+bash's default mode).
 
 `$_` reports the last **expanded** field the command consumed: `V=sub; cd $V`
 leaves `$_` at `sub`, and the quoted twin `cd '$V'` leaves it at the literal
@@ -2780,11 +2783,12 @@ rc 1 — bash's `cd` answers `cd: HOME not set` at the same rc, so here the two
 agree: bash's password-database login directory is `~`'s fallback, not `cd`'s.
 
 The accepted divergences of the same shape: two or more fields is
-`cd: too many arguments` at fdshell's rc 1 and **aborts the script** (bash
-returns 2 and the script continues, the task #179 family); `cd ""` is the open
-failure on the empty path, where bash says `cd: null directory`, and the
-empty-`HOME` form `HOME=; cd` is that same open failure at rc 1, where bash
-leaves the directory alone at rc 0; a scoped `IFS=` prefix splits the
+`cd: too many arguments` at fdshell's rc 1 and the script continues (bash
+returns 2 — the rc value is the conversion rule's, task #179; both continue,
+task #771); `cd ""` is the open failure on the empty path, where bash says
+`cd: null directory` — the wording is the divergence, both continue; the
+empty-`HOME` form `HOME=; cd` is that same open failure, where bash leaves the
+directory alone and says nothing; a scoped `IFS=` prefix splits the
 expansion on the *scoped* `IFS` (`v=a:b; IFS=: cd $v`
 is two fields here, one name in bash — the
 `tests/cmd_subst.rs::word0_scoped_ifs_divergence` family).
@@ -2814,8 +2818,8 @@ word; bash's invalid option is a usage line at rc 2 and the script continues,
 where fdshell prints no usage line and reports at rc 1 — the family above. bash's
 help line `[-@]` is the getopt magic-`@` marker, not an option, so `cd -@` is the
 invalid option in both shells. A failed `cd` still sets bash's `$_` to its last
-word (`cd -x`), which fdshell cannot show end to end because its report aborts
-the run. The `%name` gate stays a **word 0** rule, so in `cd -L %dir` the `%`
+word (`cd -x`), and fdshell's converted report lets the run reach it end to end
+(task #771). The `%name` gate stays a **word 0** rule, so in `cd -L %dir` the `%`
 word goes through the pipeline like any other argument.
 
 ### For-list words
@@ -2902,8 +2906,9 @@ clears the table and re-hashes each name), `hash NAME` prints the resolved
 path (bash prints nothing), a name with a `/` reports `hash: NAME: not found`
 in every name form (bash accepts it silently and stores nothing), `-p` stores
 slash names as given (bash's insert loop skips them) and has no directory
-check, usage errors are `hash: bad usage …` at rc 1 with a run abort (bash's
-diagnostics exit 2), the attached `-pVALUE` form is a usage error (bash
+check, usage errors are `hash: bad usage …` at rc 1 and the run continues
+(bash's diagnostics exit 2 — the rc value is the conversion rule's, task #771),
+the attached `-pVALUE` form is a usage error (bash
 accepts it), `-l` with names keeps fdshell's name shapes (bash re-hashes each
 name silently), and a byte ≥ 0x80 that is not valid UTF-8 prints verbatim in
 a `-l` line where bash octal-escapes it (valid UTF-8 such as `aéb` lists

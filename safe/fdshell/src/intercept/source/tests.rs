@@ -247,8 +247,10 @@ fn run_source_self_recursion_over_limit_fails() {
     std::fs::write(&path, format!("source {path}\n").as_bytes()).unwrap();
     let cell = make_cell();
     let cmdline = make_cmdline(b"source", &[&path]);
-    let e = run_source(b"source f", &cmdline, &text(b"source f"), &cell).unwrap_err();
-    assert!(matches!(e.current_context(), CmdError::NestingTooDeep));
+    // The depth cap's report converts at every level (task #771): the outermost
+    // call runs on and the status channel carries the converted 1.
+    run_source(b"source f", &cmdline, &text(b"source f"), &cell).unwrap();
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 1);
 }
 
 #[test]

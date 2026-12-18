@@ -19,22 +19,30 @@ fn status(cell: &ForkCell<ShellState>) -> i32 {
     cell.borrow().unwrap().last_status.exit_code()
 }
 
-/// Every classification arm answers true (POSIX XCU 2.5); a non-redirect frame
-/// answers false and stays on the abort channel (house rule 19: each arm has a
-/// row that fails under its mutation).
+/// The abort channel's membership is a negative list (task #771): the parse
+/// layer's frame and the invariant's stay, every other frame is a runtime
+/// report and converts (house rule 19: each arm has a row that fails under its
+/// mutation — `delete !` inverts both sides here).
 #[test]
-fn the_classification_arms_answer_true_and_the_non_redirect_arms_answer_false() {
+fn the_abort_channel_names_the_parse_frame_and_the_invariant() {
+    assert!(!classifies(&Report::new(CmdError::Parse)));
+    assert!(!classifies(&Report::new(CmdError::Never)));
     assert!(classifies(&Report::new(CmdError::Redirect)));
     let ambiguous = Report::new(CmdError::AmbiguousRedirect {
         name: ShortCStr::from(c"{a,b}"),
     });
     assert!(classifies(&ambiguous));
-    // The report as the producers build it: the redirect frame rides on top of
-    // the leaf context (`change_context` at the producer).
+    // The report as the producers build it: the frame rides on top of the leaf
+    // context (`change_context` at the producer), so the predicate reads the
+    // outermost frame — a redirect leaf under a parse frame stays fatal.
     let nested = Report::new(OpenRedirectError::Open).change_context(CmdError::Redirect);
     assert!(classifies(&nested));
-    assert!(!classifies(&Report::new(CmdError::Parse)));
-    assert!(!classifies(&Report::new(CmdError::Cd)));
+    let recontexted = Report::new(CmdError::Redirect).change_context(CmdError::Parse);
+    assert!(!classifies(&recontexted));
+    assert!(classifies(&Report::new(CmdError::Cd)));
+    assert!(classifies(&Report::new(CmdError::Read)));
+    assert!(classifies(&Report::new(CmdError::HashUsage)));
+    assert!(classifies(&Report::new(CmdError::Resolve)));
 }
 
 /// The launch-path predicate: its arm answers true, every other launch frame
@@ -78,10 +86,11 @@ fn the_gate_names_the_special_builtins() {
 /// The composition, on **both** sides of the posix bit (task #631): a
 /// user-defined function is never special, a non-special intercept converts in
 /// both modes, and a special one converts only while the bit is off — under
-/// `set -o posix` it keeps the abort scope.
+/// `set -o posix` it keeps the abort scope. Task #771 widened the family the
+/// gate reads: a runtime frame (here `Cd`) answers it, not only the redirect's.
 #[test]
 fn the_composition_gates_a_special_builtin_on_the_posix_bit() {
-    let report = Report::new(CmdError::Redirect);
+    let report = Report::new(CmdError::Cd);
     let off = new_cell();
     assert!(converts(b"set", true, &report, &off));
     assert!(converts(b"echo", false, &report, &off));
@@ -89,25 +98,27 @@ fn the_composition_gates_a_special_builtin_on_the_posix_bit() {
         converts(b"set", false, &report, &off),
         "the default mode converts"
     );
-    assert!(!converts(b"echo", false, &Report::new(CmdError::Cd), &off));
+    let fatal = Report::new(CmdError::Parse);
+    assert!(!converts(b"set", false, &fatal, &off));
+    assert!(!converts(b"echo", false, &fatal, &off));
 
     let on = posix_cell();
     assert!(converts(b"set", true, &report, &on));
     assert!(converts(b"echo", false, &report, &on));
     assert!(!converts(b"set", false, &report, &on));
-    assert!(!converts(b"unset", false, &Report::new(CmdError::Cd), &on));
+    assert!(!converts(b"unset", false, &report, &on));
 }
 
-/// The `unset`/`umask` arms' boundary (task #631): a classifying open converts in
-/// the default mode (status 1, the caller continues) and propagates under
-/// `set -o posix`; anything non-classifying propagates in both, and `Ok` rides
-/// through.
+/// The `unset`/`umask` arms' boundary (task #631, widened by #771): a runtime
+/// report converts in the default mode (status 1, the caller continues) and
+/// propagates under `set -o posix`; the abort channel's frames propagate in
+/// both modes, and `Ok` rides through.
 #[test]
 fn the_scoped_arms_convert_only_when_the_posix_bit_is_off() {
     let off = new_cell();
     run_special(
         b"unset",
-        Err::<(), Report<CmdError>>(Report::new(CmdError::Redirect)),
+        Err::<(), Report<CmdError>>(Report::new(CmdError::Cd)),
         &off,
     )
     .unwrap();
@@ -116,21 +127,21 @@ fn the_scoped_arms_convert_only_when_the_posix_bit_is_off() {
     let on = posix_cell();
     let aborted = run_special(
         b"umask",
-        Err::<(), Report<CmdError>>(Report::new(CmdError::Redirect)),
+        Err::<(), Report<CmdError>>(Report::new(CmdError::Cd)),
         &on,
     )
     .unwrap_err();
-    assert!(matches!(aborted.current_context(), CmdError::Redirect));
+    assert!(matches!(aborted.current_context(), CmdError::Cd));
     assert_eq!(status(&on), 0);
 
     for cell in [new_cell(), posix_cell()] {
         let propagated = run_special(
             b"unset",
-            Err::<(), Report<CmdError>>(Report::new(CmdError::Cd)),
+            Err::<(), Report<CmdError>>(Report::new(CmdError::Parse)),
             &cell,
         )
         .unwrap_err();
-        assert!(matches!(propagated.current_context(), CmdError::Cd));
+        assert!(matches!(propagated.current_context(), CmdError::Parse));
         assert_eq!(status(&cell), 0);
     }
     run_special(b"umask", Ok::<(), Report<CmdError>>(()), &new_cell()).unwrap();
@@ -149,40 +160,41 @@ fn the_conversion_sets_the_status_to_one() {
     assert_eq!(status(&fresh), 1);
 }
 
-/// `convert`: a classifying report converts to `Ok(())` plus status 1; a
-/// non-redirect report propagates unchanged (the abort scope).
+/// `convert`: a runtime report converts to `Ok(())` plus status 1 (task #771);
+/// the abort channel's frames propagate unchanged.
 #[test]
-fn convert_converts_only_classifying_reports() {
+fn convert_converts_only_runtime_reports() {
     let cell = new_cell();
-    convert(Report::new(CmdError::Redirect), &cell).unwrap();
+    convert(Report::new(CmdError::Cd), &cell).unwrap();
     assert_eq!(status(&cell), 1);
 
     let fresh = new_cell();
-    let propagated = convert(Report::new(CmdError::Cd), &fresh).unwrap_err();
-    assert!(matches!(propagated.current_context(), CmdError::Cd));
+    let propagated = convert(Report::new(CmdError::Parse), &fresh).unwrap_err();
+    assert!(matches!(propagated.current_context(), CmdError::Parse));
     assert_eq!(status(&fresh), 0);
 }
 
-/// `pass`: `Ok` rides through, a classifying report converts to `Ok(None)` plus
-/// status 1, anything else propagates.
+/// `pass`: `Ok` rides through, a runtime report converts to `Ok(None)` plus
+/// status 1 for a name off `SPECIAL`, the abort channel's frames propagate, and
+/// a special name under the bit keeps the abort (task #631/#771).
 #[test]
-fn pass_routes_the_three_result_shapes() {
+fn pass_routes_the_result_shapes() {
     let cell = new_cell();
-    assert_eq!(pass(Ok(7u8), &cell).unwrap(), Some(7));
+    assert_eq!(pass(b"", Ok(7u8), &cell).unwrap(), Some(7));
 
     let fresh = new_cell();
-    let converted: Option<()> = pass(
-        Err(Report::new(CmdError::AmbiguousRedirect {
-            name: ShortCStr::from(c"{a,b}"),
-        })),
-        &fresh,
-    )
-    .unwrap();
+    let converted: Option<()> = pass(b"", Err(Report::new(CmdError::Cd)), &fresh).unwrap();
     assert_eq!(converted, None);
     assert_eq!(status(&fresh), 1);
 
-    let cell = new_cell();
-    let propagated = pass::<()>(Err(Report::new(CmdError::Cd)), &cell).unwrap_err();
-    assert!(matches!(propagated.current_context(), CmdError::Cd));
-    assert_eq!(status(&cell), 0);
+    for cell in [new_cell(), posix_cell()] {
+        let propagated = pass::<()>(b"", Err(Report::new(CmdError::Parse)), &cell).unwrap_err();
+        assert!(matches!(propagated.current_context(), CmdError::Parse));
+        assert_eq!(status(&cell), 0);
+    }
+
+    let on = posix_cell();
+    let aborted = pass::<()>(b"unset", Err(Report::new(CmdError::Cd)), &on).unwrap_err();
+    assert!(matches!(aborted.current_context(), CmdError::Cd));
+    assert_eq!(status(&on), 0);
 }

@@ -1223,17 +1223,18 @@ fn completion_waits_for_every_holder_of_the_capture_pipe() {
 // move). Both spellings share the one capture path and must not drift apart.
 
 /// `v=$(printf 'a\0b'); echo "$v"` — the task's reproducer verbatim, in both the
-/// `$( … )` and the `` ` … ` `` spelling. The trailing `echo` is unreachable (the
-/// assignment's substitution fails first) and is kept so the row reads as the
-/// reproducer.
+/// `$( … )` and the `` ` … ` `` spelling. The assignment's substitution fails and
+/// its report converts (task #771), so the trailing `echo` runs on the unset
+/// variable; the row keeps the reproducer's shape.
 #[test]
 fn a_nul_in_captured_output_names_the_substitution() {
     for script in [
         "v=$(printf 'a\\0b'); echo \"$v\"",
         "v=`printf 'a\\0b'`; echo \"$v\"",
     ] {
-        let (_out, err, rc) = run(script);
-        assert_ne!(rc, 0, "{script:?} must fail");
+        let (out, err, rc) = run(script);
+        assert_eq!(rc, 0, "{script:?}: the report converts, stderr={err}");
+        assert_eq!(out, "\n", "{script:?}: the variable is unset");
         assert!(
             err.contains("NUL byte in command-substitution output"),
             "{script:?} must name the captured output, stderr={err}"

@@ -74,7 +74,11 @@ fn the_three_names_declare_without_exporting() {
 }
 
 /// The core (row B): a later write answers bash's bare line and the name keeps
-/// its value, on every spelling of an ordinary assignment.
+/// its value, on every spelling of an ordinary assignment. The rows are fdshell's
+/// own continuation shape: the run-arm write reports and sets status 1 while the
+/// run continues, where bash's readonly violation **kills the line remainder**
+/// (`readonly x=1; x=2; echo after` prints no `after` in bash, rc 1) — the
+/// recorded divergence (attachment 2372's family).
 #[test]
 fn a_readonly_name_refuses_every_write_spelling() {
     reports(
@@ -543,12 +547,13 @@ fn pinned_as_measured() {
         "declare -- IFS=$' \\t\\n'; declare -p IFS;",
         "declare -- IFS=\" \t\n\"\n",
     );
-    // bash `[9 8]`; fdshell's `local` rejects the option words (#699's surface),
-    // so `-a` is the bad name and the region is never assembled.
+    // bash `[9]` — its `local -a` carries the array; fdshell's `local` rejects
+    // the option words (#699's surface), so `-a` is the bad name, the region is
+    // never assembled, and the report converts (task #771): the echo runs.
     check_report(
         "f() { local -a a=(9 8); echo \"[$a]\"; }; f",
-        "",
-        1,
+        "[]\n",
+        0,
         "local: '-a' is not a valid variable name",
     );
     // bash `declare: -r: invalid option` — `-r` is not in readonly's optstring.
@@ -565,8 +570,10 @@ fn pinned_as_measured() {
         "rc=1\n2\n",
         "x: readonly variable",
     );
-    // bash reports one line for a `for` list of any length; fdshell reports one
-    // per refused word — the binding is attempted per iteration.
+    // bash reports one line for a `for` list of any length and leaves the loop
+    // at rc 1; fdshell reports one per refused word — the binding is attempted
+    // per iteration — and the loop's own status carries the refusal (a run-arm
+    // write, not a converted frame), so the row keeps its rc 1.
     check_report(
         "readonly x=1; for x in a b c; do :; done",
         "",

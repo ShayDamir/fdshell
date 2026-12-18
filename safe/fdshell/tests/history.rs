@@ -90,9 +90,12 @@ fn pty_command(envs: &[(&str, Option<&str>)]) -> std::process::Command {
 /// The REPL under a pty with the row's environment: the harness paces the child's first
 /// output, writes the input and waits for the child's exit under [`SETTLE`]. Returns
 /// everything read from the pty, so a prompt is assertable — the pty echoes the input, so
-/// only `contains`/counts are meaningful.
+/// only `contains`/counts are meaningful. The exit code is part of the answer: a converted
+/// report leaves its status behind, and a bare `exit` carries it.
 fn run_tty(input: &str, histfile: Option<&str>) -> String {
-    run_tty_with(input, histfile, None, None)
+    let (seen, code) = run_tty_with(input, histfile, None, None);
+    assert_eq!(code, 0, "the shell's exit code");
+    seen
 }
 
 /// The same run with an editor name and a `TMPDIR` in the child's environment, for the
@@ -103,7 +106,7 @@ fn run_tty_with(
     histfile: Option<&str>,
     editor: Option<&str>,
     tmpdir: Option<&str>,
-) -> String {
+) -> (String, i32) {
     let mut envs = vec![("HISTFILE", histfile), ("FCEDIT", editor)];
     if editor.is_none() {
         envs.push(("EDITOR", None));
@@ -112,8 +115,10 @@ fn run_tty_with(
         envs.push(("TMPDIR", Some(dir)));
     }
     let (bytes, code, _) = run_pty_after_pace(pty_command(&envs), input, Event::Exit, SETTLE);
-    assert_eq!(code, Some(0), "the shell's exit code");
-    String::from_utf8_lossy(&bytes).to_string()
+    (
+        String::from_utf8_lossy(&bytes).to_string(),
+        code.unwrap_or(-1),
+    )
 }
 
 /// The REPL on piped stdin — the shell bash measures as **non-interactive**, which records
@@ -692,10 +697,15 @@ fn histsize_zero_answers_the_previous_event() {
 fn the_names_stay_names() {
     let (dir, _guard) = scratch("names");
     let path = seeded(&dir, "hist", &["seedone mid"]);
-    let seen = run_tty(
+    // The two unknown-option reports convert (task #771), so the bare `exit`
+    // carries the last converted status — bash's `exit` answers the same.
+    let (seen, code) = run_tty_with(
         &format!("set -o nohistexpand{ENTER}shopt histexpand{ENTER}exit{ENTER}"),
         Some(&path),
+        None,
+        None,
     );
+    assert_eq!(code, 1, "the shell's exit code");
     assert!(
         seen.contains("set: unknown option 'nohistexpand'"),
         "the set message: {seen:?}"
@@ -1067,7 +1077,8 @@ fn fc_edits_the_newest_entry_and_records_one_entry_per_line() {
         Some(&path),
         Some(&ed),
         Some(&dir),
-    );
+    )
+    .0;
     appears_before(&seen, "echo EDITED", "EDITED");
     assert_eq!(
         lines_of(&path),
@@ -1107,7 +1118,8 @@ fn fc_lists_the_selection_without_editing() {
         Some(&path),
         Some(&ed),
         Some(&dir),
-    );
+    )
+    .0;
     appears_in_order(&seen_lines(&seen), &["1\t echo one", "2\t echo two"]);
     assert_eq!(
         lines_of(&path),
@@ -1135,7 +1147,8 @@ fn fc_answers_the_editor_rows() {
         Some(&path),
         Some(&ed),
         Some(&dir),
-    );
+    )
+    .0;
     assert!(
         seen.contains("status=1"),
         "an editor that fails answers rc 1: {seen:?}"
@@ -1147,7 +1160,8 @@ fn fc_answers_the_editor_rows() {
         Some(&other),
         None,
         Some(&dir),
-    );
+    )
+    .0;
     assert!(
         seen.contains("status=1"),
         "the unset names run `vi`: {seen:?}"
@@ -1168,7 +1182,8 @@ fn an_empty_edit_answers_zero_and_runs_nothing() {
         Some(&path),
         Some(&ed),
         Some(&dir),
-    );
+    )
+    .0;
     assert!(
         seen.contains("status=0"),
         "an empty edit answers rc 0: {seen:?}"
@@ -1188,7 +1203,8 @@ fn fc_on_an_empty_list_still_runs_the_editor() {
         Some(&path),
         Some(&ed),
         Some(&dir),
-    );
+    )
+    .0;
     appears_before(&seen, "echo EDITED", "EDITED");
     let stored = lines_of(&path);
     assert!(
@@ -1210,7 +1226,8 @@ fn fc_ln_lists_without_the_number_column() {
         Some(&path),
         Some(&ed),
         Some(&dir),
-    );
+    )
+    .0;
     assert!(
         seen.contains("\t echo one") && seen.contains("\t echo two"),
         "the unnumbered shape: {seen:?}"

@@ -1,10 +1,11 @@
 //! End-to-end rows for the `[[ … ]]` conditional command (task #457): the
 //! measured table of the plan's §2, driven through the statement layer. Every
-//! row was measured against bash 5.3.20 first; the rc-1 divergences (a
-//! malformed expression, `=~`) are the accepted parse-error family and are
-//! recorded in `POSIX_COMPATIBILITY.md`. The six integer comparisons join in
-//! task #757: they evaluate their operands arithmetically, and the rows below
-//! pin both that leniency and the strict `[`/`test` reading it must not relax
+//! row was measured against bash 5.3.20 first; a malformed expression and
+//! `=~` are runtime reports that convert at the arm (task #771) — the rc-1
+//! divergence from bash's parse-time syntax error is recorded in
+//! `POSIX_COMPATIBILITY.md`. The six integer comparisons join in task #757:
+//! they evaluate their operands arithmetically, and the rows below pin both
+//! that leniency and the strict `[`/`test` reading it must not relax
 //! (`tests/test.rs::bracket_test_integer_comparison_stays_strict`).
 
 #![allow(clippy::unwrap_used)]
@@ -54,10 +55,13 @@ fn err_with(bytes: &[u8], want: fn(&CmdError) -> bool) -> bool {
     )
 }
 
-/// A malformed `[[ … ]]` expression: fdshell's usage report, which is the
-/// plan's rc-1 branch (bash says 2 and aborts too).
-fn usage(bytes: &[u8]) -> bool {
-    err_with(bytes, |e| matches!(e, CmdError::BracketUsage))
+/// A malformed `[[ … ]]` expression: the usage report converts at the arm
+/// (task #771) — status 1, the statement ran. bash's syntax error is a
+/// parse-time abort (rc 2, no tail), the recorded divergence.
+fn usage_converts(bytes: &[u8]) -> bool {
+    let cell = make_cell();
+    run_one(bytes, &cell).unwrap();
+    exit_code(&cell) == 1
 }
 
 /// The pattern operators and the shared matcher's bracket grammar.
@@ -112,14 +116,14 @@ fn primary_rows() {
     assert_eq!(rc(b"[[ a > b ]]"), 1);
 }
 
-/// The malformed expression is a usage report, and `-a`/`-o` are not
+/// The malformed expression is a converted usage report, and `-a`/`-o` are not
 /// connectives here.
 #[test]
 fn malformed_rows() {
-    assert!(usage(b"[[ ]]"));
-    assert!(usage(b"[[ a == ]]"));
-    assert!(usage(b"[[ a b ]]"));
-    assert!(usage(b"[[ -a a ]]"));
+    assert!(usage_converts(b"[[ ]]"));
+    assert!(usage_converts(b"[[ a == ]]"));
+    assert!(usage_converts(b"[[ a b ]]"));
+    assert!(usage_converts(b"[[ -a a ]]"));
     // `-a`/`-o` after the closer: the statement is not a conditional command.
     assert!(err_with(b"[[ a == b ]] -a x", |e| matches!(
         e,
@@ -131,16 +135,13 @@ fn malformed_rows() {
     )));
 }
 
-/// `=~` has no engine in the workspace (task #756 owns it).
+/// `=~` has no engine in the workspace (task #756 owns it): the report converts
+/// at the arm (task #771), status 1.
 #[test]
 fn regex_is_unsupported() {
     let cell = make_cell();
-    assert!(matches!(
-        run_one(b"[[ a =~ b ]]", &cell)
-            .unwrap_err()
-            .current_context(),
-        CmdError::BracketRegex
-    ));
+    run_one(b"[[ a =~ b ]]", &cell).unwrap();
+    assert_eq!(exit_code(&cell), 1);
 }
 
 /// A command substitution in the body expands like anywhere else — the region

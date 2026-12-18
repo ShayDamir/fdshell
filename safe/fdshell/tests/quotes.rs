@@ -441,11 +441,11 @@ fn quoted_block_openers_are_command_words() {
 /// The quote bytes of a control keyword are **transparent**: every spelling
 /// reaches the same keyword as the unquoted row and answers with the same
 /// report at the same rc (the unquoted twin `break 2; echo end` is pinned by
-/// `tests/loops.rs::break_2_outside_loop_aborts_rc1`). The rc and the message
-/// differ from bash (`break: only meaningful in a … loop`, rc 0; `return`, rc 2)
-/// exactly as the *keyword's* accepted semantics does — quoting changes nothing
-/// (the `break_2_outside_loop_aborts_rc1` family in `tests/loops.rs`, task #99
-/// rule 7).
+/// `tests/loops.rs::break_2_outside_loop_reports_and_continues`). The rc and
+/// the message differ from bash (`break: only meaningful in a … loop`, rc 0;
+/// `return`, rc 2 — fdshell's converted report lands at 1) exactly as the
+/// *keyword's* accepted semantics does — quoting changes nothing (the
+/// outside-loop family in `tests/loops.rs`, task #99 rule 7).
 #[test]
 fn the_quote_bytes_of_a_control_keyword_are_transparent() {
     for script in [

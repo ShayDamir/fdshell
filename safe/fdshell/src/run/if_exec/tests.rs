@@ -78,10 +78,13 @@ fn break_in_an_elif_condition_propagates() {
 }
 
 /// `return` in a condition returns out of the `if` with the status the `return`
-/// set (bash: `f() { if return 3; then :; fi; echo after; }; f` → rc 3).
+/// set (bash: `f() { if return 3; then :; fi; echo after; }; f` → rc 3). The
+/// raise needs the frame the cited row has (outside it, `return` converts,
+/// task #771).
 #[test]
 fn return_in_an_if_condition_propagates() {
     let cell = make_cell();
+    crate::state::frames::cell::push_frame(&cell).unwrap();
     let block = if_block(b"if return 3; then result=1; fi");
     assert_eq!(run_if(&block, &cell).unwrap(), Some(LoopControl::Return));
     assert!(var(&cell, "result").is_none());
@@ -92,6 +95,7 @@ fn return_in_an_if_condition_propagates() {
 #[test]
 fn return_in_an_elif_condition_propagates() {
     let cell = make_cell();
+    crate::state::frames::cell::push_frame(&cell).unwrap();
     let block = if_block(b"if (( 0 )); then :; elif return 3; then result=1; fi");
     assert_eq!(run_if(&block, &cell).unwrap(), Some(LoopControl::Return));
     assert!(var(&cell, "result").is_none());

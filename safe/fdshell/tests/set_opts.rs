@@ -279,17 +279,17 @@ fn cluster_unknown_flag_is_a_builtin_error() {
     assert_eq!(code, 1);
     assert!(err.contains("set") && err.contains("-ez"), "stderr={err:?}");
 
-    // fdshell stops the script at the failing `set`; bash reports status 2 and
-    // runs the rest (accepted divergence, README).
-    let (out, _err, code) = run("set -ez; echo after");
-    assert_eq!(code, 1);
-    assert!(!out.contains("after"), "stdout={out:?}");
+    // fdshell converts the report (task #771) and runs the rest; bash reports
+    // status 2 and runs the rest too — the rc value is the conversion rule's.
+    let (out, err, code) = run("set -ez; echo after");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.contains("after"), "stdout={out:?}");
 }
 
 #[test]
 fn cluster_mid_cluster_sign_is_an_unknown_flag() {
     let (_out, err, code) = run("set -e+u; echo after");
-    assert_eq!(code, 1);
+    assert_eq!(code, 0);
     assert!(err.contains("-e+u"), "stderr={err:?}");
 }
 
@@ -483,12 +483,18 @@ fn short_noclobber_flag_is_the_same_option_as_dash_o_noclobber() {
 }
 
 /// The byte match is exact: `-C` is noclobber, `-c` is not in the table (bash
-/// rejects it too), and an unknown byte next to a known one is still the error.
+/// rejects it too), and an unknown byte next to a known one is still the error —
+/// reported and converted (task #771), so the run continues.
 #[test]
 fn short_flag_bytes_are_case_sensitive() {
     for word in ["-c", "-Cvz", "-aC"] {
-        let (out, _err, code) = run(&format!("set {word}; builtin echo after"));
-        assert_eq!(code, 1, "`set {word}` must fail: stdout={out:?}");
+        let (out, err, code) = run(&format!("set {word}; builtin echo after"));
+        assert_eq!(code, 0, "`set {word}` must fail: stdout={out:?}");
+        assert!(err.contains(word), "stderr={err:?}");
+        assert!(
+            out.contains("after"),
+            "the converted report lets the run continue"
+        );
     }
 }
 

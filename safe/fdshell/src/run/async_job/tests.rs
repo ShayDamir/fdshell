@@ -104,10 +104,11 @@ fn child_error_path_exits_one() {
 /// running. The `exit` row (a builtin, so the `Cmd` arm) stays as it was; the
 /// three keywords reach `spawn` through `run_parsed`'s arm of task #362. The
 /// child's own exit code is read through the **pid** form of `wait` (POSIX
-/// no-operand `wait` reports 0 whatever): at the top level the accepted
-/// out-of-loop rule (task #99 rule 7) makes a `break`/`continue` child print its
-/// report and exit 1, a `return` child exits with the status it left (0, or 3 for
-/// `return 3`), and inside a loop the child exits 0 silently.
+/// no-operand `wait` reports 0 whatever): at the top level the out-of-loop rule
+/// (task #99 rule 7) makes a `break`/`continue` child print its report and exit
+/// 1, and a `return` child does the same — outside a function frame the raise
+/// is its own bail and the report converts (task #771), so the status it would
+/// have left never lands; inside a loop the child exits 0 silently.
 #[test]
 fn loop_control_dies_with_the_child() {
     let exit_cell = cell();
@@ -122,8 +123,8 @@ fn loop_control_dies_with_the_child() {
     for (script, want) in [
         (b"break".as_slice(), 1),
         (b"continue", 1),
-        (b"return", 0),
-        (b"return 3", 3),
+        (b"return", 1),
+        (b"return 3", 1),
         (b"for i in 1; do break; done", 0),
     ] {
         let cell = cell();

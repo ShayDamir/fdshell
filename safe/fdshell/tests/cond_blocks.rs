@@ -2040,15 +2040,16 @@ fn the_condition_runs_every_command_and_gates_on_the_last() {
         assert_eq!((out.as_str(), code), ("tail\n", 0), "{script}: {err}");
     }
     // A `break` in a condition's **non-final** unit now runs — bash runs it,
-    // warns and gates on its status (`Y`); fdshell runs it too, but the stray
-    // loop-control word leaves through the outside-loop rule (task #99's
-    // accepted divergence, README): house rc 1, its own wording
-    // (`'break' is not inside a loop`, pinned as a family in `tests/loops.rs`).
+    // warns and gates on its status (`Y`, because bash's failed `break` leaves
+    // 0); fdshell runs it too, and the stray loop-control word converts (task
+    // #771) at status 1, so the condition is false and `N` prints — the status
+    // part of the divergence (README), the wording pinned as a family in
+    // `tests/loops.rs`.
     let (out, _err, code) = run("if false; break; then echo Y; else echo N; fi");
     assert_eq!(
         (out.as_str(), code),
-        ("", 1),
-        "bash prints Y at rc 0 with its own warning"
+        ("N\n", 0),
+        "bash prints Y at rc 0; fdshell's converted report gates at 1"
     );
     // The task's one here-doc row: a body in a **non-final** unit — the body
     // allocation per unit is the pin, so both commands' outputs are checked,

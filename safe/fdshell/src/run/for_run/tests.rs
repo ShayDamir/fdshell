@@ -147,10 +147,12 @@ fn break_2_at_depth_one_hands_the_remainder_over() {
 }
 
 /// `return` in the body leaves the loop whole, status included, and hands
-/// [`LoopControl::Return`] to the function frame.
+/// [`LoopControl::Return`] to the function frame — the frame the raise needs
+/// (outside it, `return` is the raise's own bail and converts, task #771).
 #[test]
 fn return_in_the_body_leaves_the_loop() {
     let cell = make_cell();
+    crate::state::frames::cell::push_frame(&cell).unwrap();
     let block = arith_block(b"for ((i=0;i<3;i++)); do builtin true; return 3; done");
     assert_eq!(run(&block, &cell).unwrap(), Some(LoopControl::Return));
     assert_eq!(status(&cell), 3);

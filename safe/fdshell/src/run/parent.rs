@@ -1,9 +1,9 @@
 // mutants: -C --lib -C --test -C redirect -C --test -C redirect_scope -C --test -C cd_expand -- -E 'test(/^run::parent::/) | binary(redirect) | binary(redirect_scope) | binary(cd_expand)'
 //! The parent-side handlers of a command: a user-function call, or an
 //! intercepted in-process builtin. POSIX #2.4: the command's redirections apply
-//! to it, and the shell's fds are put back when it finishes. A redirect-layer
-//! failure converts here for a user-function call and a non-special intercept
-//! (task #179); a special intercept keeps its abort scope only under
+//! to it, and the shell's fds are put back when it finishes. A runtime failure
+//! converts here for a user-function call and a non-special intercept (tasks
+//! #179/#771); a special intercept keeps its abort scope only under
 //! `set -o posix` (task #631).
 
 use crate::error::cmd::CmdError;

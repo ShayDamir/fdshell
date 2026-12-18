@@ -214,8 +214,9 @@ fn braced_positional_nounset_bails_and_specials_stay_bound() {
 }
 
 /// A positional parameter has no slot to assign to: `:=` reports bash's
-/// `cannot assign in this way` at rc 1 and leaves no variable named `5` behind.
-/// A parameter that holds a value keeps it (bash `${1:=q}` prints `$1`).
+/// `cannot assign in this way` and the report converts (task #771), leaving no
+/// variable named `5` behind. A parameter that holds a value keeps it (bash
+/// `${1:=q}` prints `$1`).
 #[test]
 fn assign_to_positional_is_rejected() {
     for script in [
@@ -224,11 +225,8 @@ fn assign_to_positional_is_rejected() {
         r#"set -- ""; r=${1:=q}; printf "never""#,
     ] {
         let (out, err, code) = run(script);
-        assert_eq!(code, 1, "{script:?} must bail, stderr={err:?}");
-        assert_eq!(
-            out, "",
-            "{script:?} must print nothing, so nothing was assigned"
-        );
+        assert_eq!(code, 0, "{script:?} stderr={err:?}");
+        assert_eq!(out, "never", "{script:?}: nothing was assigned");
         assert!(
             err.contains("cannot assign in this way"),
             "{script:?} stderr={err:?}"
@@ -265,8 +263,9 @@ fn braced_dollar_at_expands_like_dollar_star() {
 /// Task #744: `let` left this surface — its arguments are ordinary words — so
 /// its braced `${@}` takes the word surface's accepted D1 join (the test above):
 /// `IFS=:; let "x = ${@}"` over `a b` is the one word `x = a:b`, a syntax error
-/// at rc 1, where bash's word list reaches `x=0` (the partial-assignment shape
-/// task #785 owns). The rc is bash's.
+/// — fdshell's report converts (task #771), so the echo carries the status and
+/// the run's rc is 0, where bash's word list reaches `x=0` (the
+/// partial-assignment shape task #785 owns). The run's rc is bash's.
 #[test]
 fn braced_dollar_at_on_text_surfaces_joins_like_the_unbraced_spelling() {
     for (script, want) in [
@@ -290,10 +289,12 @@ fn braced_dollar_at_on_text_surfaces_joins_like_the_unbraced_spelling() {
         assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
         assert_eq!(out, want, "{script:?}");
     }
+    // The one word `x = a:b` is a syntax error; fdshell's report converts (task
+    // #771), so the echo runs and carries the status.
     let (out, err, code) = run(r#"IFS=:; set -- a b; let "x = ${@}"; echo "rc=$? x=$x""#);
-    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(code, 0, "stderr={err}");
     assert!(err.contains("syntax error"), "stderr={err}");
-    assert_eq!(out, "", "the one word never reaches an echo");
+    assert_eq!(out, "rc=1 x=\n");
 }
 
 /// Task #223: the digit run of a positional parameter ends at the closing

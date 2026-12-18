@@ -16276,3 +16276,30 @@ LESSONS: "A mutant "caught" by a flaky test is a false kill — re-run the gate 
 Pins: `safe/fdshell/tests/bg.rs` (the jobspec matrix row — every script ends
 `echo rc=$?; kill -KILL -$a -$b; true`), `.config/nextest.toml` (the row's
 override).
+
+## The abort channel's membership is a named frame list; the posix gate is name-based, so the mode split is free (task #771)
+
+The abort channel — the reports that end the run — is decided by one negative
+predicate: every frame except the parse layer's (`CmdError::Parse`) and the
+invariant's (`CmdError::Never`) is a runtime report and converts — printed,
+status 1, the shell continues — because bash's default mode continues on all of
+them (measured). `run/failing.rs::classifies` names the membership in one
+place, so a future frame joins the fatal list by adding one arm there.
+
+The mode split is free because the gate is name-based, not frame-based:
+`keeps_abort` is `is_special(name) && posix` — a special builtin keeps the
+abort under `set -o posix` (POSIX #2.14) and converts in the default mode, for
+every frame the widened predicate covers. One widening produces both halves of
+bash's answer.
+
+A converted failure reaches errexit through the existing status channel: the
+conversion sets `last_status` and returns `Ok`, so the gate, errexit and trap
+machinery run on it as they do on any status, and there is no second check at
+`run_one`. The `&&`-list case is the existing short-circuit plus the `ran`
+guard (LESSONS: "Errexit fires on the final part's status, so a skipped `&&`
+tail must be excluded with a `ran` guard").
+
+Pins: `safe/fdshell/src/run/failing/tests.rs` (the negative predicate's rows
+and the composition's two gate arms),
+`safe/fdshell/tests/redirect.rs::the_decision_halves_convert_in_default_and_abort_under_posix`,
+`safe/fdshell/tests/loops.rs::break_2_outside_loop_reports_and_continues`.

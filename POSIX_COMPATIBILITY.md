@@ -1180,8 +1180,9 @@ Three measured facts shape the divergence, all from bash 5.3.20 on this host
 the one table's row with **no `$-` byte** (measured on bash 5.3.20 on this host,
 2026-12-14: `set -o posix; echo $-` still answers `hBc`, and the option is off in
 both modes). What the bit turns on is one rule, and README's redirection section
-owns it: a failing redirection on a POSIX special builtin converts in the default
-mode and ends the run under `set -o posix`. The pins are
+owns it: a failing report on a POSIX special builtin converts in the default mode
+and ends the run under `set -o posix` — the rule's family is task #771's, below.
+The pins are
 `tests/redirect.rs::a_posix_special_builtin_open_ends_the_run` (the posix aborts,
 the two never-opened-close control rows and the subshell row),
 `tests/redirect.rs::failing_open_fails_the_command_and_continues` (the default
@@ -1191,14 +1192,33 @@ mode's conversion of the same names), and
 
 Three parts of the surface stay out, each a measured decision, not an omission:
 
-- **fdshell's abort channel is broader than bash's posix mode.** In posix mode
-  bash aborts at rc 2 on a special builtin's *usage* error (`export -Z`,
-  `trap BADSIG`, `set -Z`) and at rc 1 on a `readonly` violation, while `shift`'s
-  count-out-of-range and `.`'s missing file do not abort; fdshell ends the run at
-  rc 1 for every **non-classifying** report in *both* modes, where bash's default
-  mode continues at rc 0 (`cd ""; echo after` → `after`). Flipping that whole
-  family is a different decision — the `#179` abort pins in `tests/hash.rs`,
-  `tests/cd_expand.rs` and `tests/ulimit.rs` move with it.
+- **The abort channel's shape is bash's default mode, decided by task #771**
+  (measured on bash 5.3.20 on this host, 2026-12-18): every runtime report —
+  usage, expansion, chdir, parse, the `read` grammars — converts in the default
+  mode (printed, status 1, the shell continues; `cd ""; echo after` → `after`,
+  rc 0), and under `set -o posix` a special builtin's runtime report keeps the
+  abort (`set -o posix; set -Z; echo after` → no tail, rc 1; `. /nope/f` keeps
+  the abort too — `.` is on `SPECIAL`). The one widening produces both halves
+  because the gate is name-based (`is_special(name) && posix`), not
+  frame-based. The pins moved with the flip: `tests/hash.rs`,
+  `tests/cd_expand.rs` and `tests/ulimit.rs` carry the converted shape, and
+  `tests/redirect.rs::the_decision_halves_convert_in_default_and_abort_under_posix`
+  pins one row per half. The residuals are measured, not omitted:
+  - the rc of a converted usage error is 1 where bash's are 2 (the conversion
+    rule of task #179 owns the value);
+  - `export -Z` is silent in fdshell — the report is missing, not aborting
+    (a different gap, recorded in the task's summary);
+  - bash's posix mode aborts on `source /nope/f`, a `readonly` violation and
+    `trap BADSIG`, while fdshell's `SPECIAL` carries only `.` and those three
+    report through run-arm writes no frame gate sees — three named divergences;
+  - bash truncates the line remainder on a readonly violation and on a nounset
+    failure (`readonly x=1; x=2; echo b` prints no `b`); fdshell continues the
+    whole line — a third channel;
+  - `LaunchError`'s non-redirect frames still abort (`run/cmd.rs`'s
+    `classifies_launch` gate); no measured row exercises them;
+  - the EXIT trap does not run on a genuine abort — the residual shapes are the
+    parse error and a posix special builtin's abort (attachment 2232's row,
+    closed for the default-mode family by the flip).
 - **`umask` aborts under posix mode in fdshell and not in bash.** bash's posix
   mode continues for `umask` because it is not a POSIX special builtin; fdshell's
   `SPECIAL` list carries it as the documented UNIX extension, so the bit gates it
