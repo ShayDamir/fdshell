@@ -892,8 +892,22 @@ written first, and a byte that lands in the startup mode is eaten by the
 cooked line discipline and generates an EOF of its own — so a pty row whose
 event is the `ignoreeof` hint pins the hint as a **lower bound** plus the
 alive flag, never an exact count
-(`safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`). A
-non-interactive shell drops `PS1` from its child's environment, so a row that
+(`safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`). The
+close is worse than host state under load (task #761, measured 2026-12-18 here,
+40 spinners at loadavg 50): 5 of 20 legs whose input ends with a newline lost
+the end of input **entirely** — the stream ended `fdshell-0.1.0$ \x00` and
+polling changed nothing — while the same 20 legs with the EOF **key** (`\x04`,
+the byte the shell reads on an empty line once the session holds the pty in raw
+mode) written with the input answered 20/20 at 0.01 s. The delivery is a byte,
+not a close, so `safe/fdshell/tests/common/mod.rs` writes the key with the row's
+input and re-sends it only when the event is absent: a healthy leg never pays
+one, so the exact-count pins stay put. The same harness owns the other half —
+the bytes a shell writes **after** its needle (the prompt that follows an ignored
+EOF) belong to the row too, so the event ends the wait and not the stream, and
+one more poll-guarded read runs after it (without that read
+`safe/fdshell/tests/repl.rs::termios_is_the_baseline_after_an_eof_with_ignoreeof`
+counted the post-hint prompt and failed 5 of 10 under load).
+A non-interactive shell drops `PS1` from its child's environment, so a row that
 pins an **inherited** variable sets it after the shell:
 `safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` runs
 `script -qec "env PS1=… <bin>"`, because `script` may run the command through
