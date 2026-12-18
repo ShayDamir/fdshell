@@ -46,9 +46,20 @@ slow-timeout = { period = "10s", terminate-after = 4 }
 # reason — the same pinned boundary, the same real parse CPU — and land in the same
 # band: quiet 0.76-1.32 s (3 runs each), 4.47-6.10 s under 40 CPU spinners
 # (loadavg 35-39, 3 runs each), so one filter carries all six.
-# Verified the filter fires: period `1ms` kills exactly these six rows.
+# The four rows task #787 names join the same kill: `cmd_subst_inherits_nesting`,
+# `cmd_subst_over_limit_in_child`, `nested_ifs_at_limit_run` and
+# `nested_ifs_over_limit_fail` pin the cap through command substitution and nested
+# `if` bodies, at the same real product cost (a fork + pipe + reap round trip per
+# level), so the input cannot be shrunk and the kill is what moves. Measured here
+# (32-core host, loadavg 50-51 under 40 spinners, 3 runs each, harness overhead
+# ~0.4 s): 6.20-7.76 s each — the plain period left a 1.3x margin on that max, and
+# the instrumented coverage suite measured all four TIMEOUT at 10.005-10.015 s under
+# the same profile (#787, where nextest fail-fasted the run at 26.3 s and left 2259
+# of 8697 tests unrun). 40 s is >5x over the observed max, the same margin the six
+# rows above carry, so one filter carries all ten rows of the pinned boundary.
+# Verified the filter fires: period `1ms` kills exactly these ten rows.
 [[profile.default.overrides]]
-filter = 'test(case_body_counts_toward_limit) | test(while_body_counts_toward_limit) | test(for_body_counts_toward_limit) | test(nesting_restored_after_failure) | test(deep_nesting_reports_the_depth_cap) | test(word0_nesting_cap_reports_the_message)'
+filter = 'test(case_body_counts_toward_limit) | test(while_body_counts_toward_limit) | test(for_body_counts_toward_limit) | test(nesting_restored_after_failure) | test(deep_nesting_reports_the_depth_cap) | test(word0_nesting_cap_reports_the_message) | test(cmd_subst_inherits_nesting) | test(cmd_subst_over_limit_in_child) | test(nested_ifs_at_limit_run) | test(nested_ifs_over_limit_fail)'
 slow-timeout = { period = "10s", terminate-after = 4 }
 
 # The bg jobspec matrix resumes a stopped job seven times and each row is a real
