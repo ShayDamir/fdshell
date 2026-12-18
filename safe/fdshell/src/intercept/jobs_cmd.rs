@@ -86,7 +86,7 @@ fn print_row(
     match format {
         format::words::Format::Report { pgid_column } => {
             let marker = spec::marker_at(rows.len(), index);
-            emit(&format::render(row, marker, *pgid_column)?)?;
+            emit(&row.render(marker, *pgid_column)?)?;
             if row.state == JobState::Terminated {
                 forget(row, state)?;
             }

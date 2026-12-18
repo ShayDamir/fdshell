@@ -106,7 +106,7 @@ pub(crate) fn before_prompt(cell: &ForkCell<ShellState>) -> Result<(), Report<Ap
 
 /// One line, in the listing's own single-spaced, verbatim-command shape.
 fn say(row: &JobRow, marker: &str) -> Result<(), Report<AppError>> {
-    let line = format::render(row, marker, false).change_context(AppError::Never)?;
+    let line = row.render(marker, false).change_context(AppError::Never)?;
     sys::ERR
         .write_all(&line)
         .change_context(AppError::ReportWriteFailed)?;

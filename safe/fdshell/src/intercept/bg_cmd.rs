@@ -17,7 +17,6 @@
 //! time its next command runs, so the resolver's `no such job` answers that too.
 
 use crate::error::cmd::CmdError;
-use crate::intercept::jobs_cmd::format;
 use crate::state::ShellState;
 use crate::state::jobs::list::{JobRow, JobState};
 use crate::state::jobs::spec::{self, Spec};
@@ -106,8 +105,8 @@ fn resume(row: &JobRow) -> Result<(), Report<CmdError>> {
 /// fdshell's single-spaced, verbatim-command style, with the slot and marker rules the
 /// listing pins (task #18's settled shape; epic #149's XCU padding details stay its own).
 fn report_line(row: &JobRow, marker: &str) -> Result<Vec<u8>, Report<CmdError>> {
-    let mut out = format::head(row, marker)?;
-    out.extend_from_slice(format::cmd_bytes(row)?);
+    let mut out = row.head(marker)?;
+    out.extend_from_slice(row.cmd_bytes()?);
     out.extend_from_slice(b" &\n");
     Ok(out)
 }

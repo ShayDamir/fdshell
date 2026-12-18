@@ -19,7 +19,6 @@
 //! the mapping `siginfo` pins (`128 + signal` for a stop).
 
 use crate::error::cmd::CmdError;
-use crate::intercept::jobs_cmd::format;
 use crate::state::ShellState;
 use crate::state::jobs::list::{JobRow, JobState};
 use crate::state::jobs::spec;
@@ -112,10 +111,10 @@ fn bring_forward(
 /// just answered, because the snapshot this run resolved was taken before the stop
 /// (`state/jobs/list.rs`: the state is computed at list time, never a stored bit).
 fn report_line(row: &JobRow, marker: &str) -> Result<Vec<u8>, Report<CmdError>> {
-    let mut out = format::head(row, marker)?;
-    out.extend_from_slice(format::word(&JobState::Stopped));
+    let mut out = row.head(marker)?;
+    out.extend_from_slice(JobState::Stopped.word());
     out.push(b' ');
-    out.extend_from_slice(format::cmd_bytes(row)?);
+    out.extend_from_slice(row.cmd_bytes()?);
     out.push(b'\n');
     Ok(out)
 }
@@ -124,7 +123,7 @@ fn report_line(row: &JobRow, marker: &str) -> Result<Vec<u8>, Report<CmdError>> 
 /// verbatim, as one line.
 fn command_line(row: &JobRow) -> Result<Vec<u8>, Report<CmdError>> {
     let mut out: Vec<u8> = Vec::new();
-    out.extend_from_slice(format::cmd_bytes(row)?);
+    out.extend_from_slice(row.cmd_bytes()?);
     out.push(b'\n');
     Ok(out)
 }

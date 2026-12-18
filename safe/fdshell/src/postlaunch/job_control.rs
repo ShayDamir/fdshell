@@ -14,7 +14,6 @@ use error_stack::{Report, ResultExt};
 
 use super::Finished;
 use crate::error::launch::LaunchError;
-use crate::intercept::jobs_cmd::format;
 use crate::launch::LaunchOutcome;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
@@ -111,7 +110,9 @@ fn record_and_report(
     // `jobs` pins); the report line is the plain shape, without the `-l` column.
     let count = state.jobs.named_len() + state.jobs.anon_len();
     let marker = spec::marker_at(count, count - 1);
-    let line = format::render(&row, marker, false).change_context(LaunchError::Never)?;
+    let line = row
+        .render(marker, false)
+        .change_context(LaunchError::Never)?;
     state.reclaim();
     sys::OUT
         .write_all(&line)

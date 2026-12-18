@@ -26,7 +26,7 @@ fn a_named_row_is_the_posix_shape() {
         JobState::Terminated,
     );
     assert_eq!(
-        render(&row, "+", false).unwrap(),
+        row.render("+", false).unwrap(),
         b"[job] + Terminated builtin true &>&job\n".to_vec()
     );
 }
@@ -37,7 +37,7 @@ fn a_named_row_is_the_posix_shape() {
 fn a_nameless_row_uses_the_pid_slot() {
     let row = row_at(None, 4242, "sleep 0.3", 0, JobState::Running);
     assert_eq!(
-        render(&row, " ", false).unwrap(),
+        row.render(" ", false).unwrap(),
         b"[4242]   Running sleep 0.3\n".to_vec()
     );
 }
@@ -55,7 +55,7 @@ fn the_pid_column_prints_the_pid_and_keeps_the_name_in_the_slot() {
         JobState::Terminated,
     );
     assert_eq!(
-        render(&row, "+", true).unwrap(),
+        row.render("+", true).unwrap(),
         b"[job] + 4242 Terminated builtin true &>&job\n".to_vec()
     );
 }
@@ -67,7 +67,7 @@ fn the_pid_column_prints_the_pid_and_keeps_the_name_in_the_slot() {
 fn a_nameless_row_prints_its_pid_twice_with_the_column() {
     let row = row_at(None, 4242, "sleep 0.3", 0, JobState::Running);
     assert_eq!(
-        render(&row, "+", true).unwrap(),
+        row.render("+", true).unwrap(),
         b"[4242] + 4242 Running sleep 0.3\n".to_vec()
     );
 }
@@ -97,11 +97,11 @@ fn the_pid_line_names_nothing_but_the_pid() {
 fn a_stopped_row_prints_the_stopped_word() {
     let row = row_at(Some("job"), 4242, "sleep 20", 0, JobState::Stopped);
     assert_eq!(
-        render(&row, "+", false).unwrap(),
+        row.render("+", false).unwrap(),
         b"[job] + Stopped sleep 20\n".to_vec()
     );
     assert_eq!(
-        render(&row, "+", true).unwrap(),
+        row.render("+", true).unwrap(),
         b"[job] + 4242 Stopped sleep 20\n".to_vec()
     );
 }
@@ -114,12 +114,12 @@ fn a_stopped_row_prints_the_stopped_word() {
 fn the_pieces_every_line_is_built_from() {
     let named = row_at(Some("job"), 4242, "true &>&job", 0, JobState::Stopped);
     let nameless = row_at(None, 4343, "sleep 30", 1, JobState::Stopped);
-    assert_eq!(head(&named, "+").unwrap(), b"[job] + ".to_vec());
-    assert_eq!(head(&nameless, "-").unwrap(), b"[4343] - ".to_vec());
-    assert_eq!(cmd_bytes(&named).unwrap(), b"true &>&job");
-    assert_eq!(word(&JobState::Stopped), b"Stopped");
-    assert_eq!(word(&JobState::Running), b"Running");
-    assert_eq!(word(&JobState::Terminated), b"Terminated");
+    assert_eq!(named.head("+").unwrap(), b"[job] + ".to_vec());
+    assert_eq!(nameless.head("-").unwrap(), b"[4343] - ".to_vec());
+    assert_eq!(named.cmd_bytes().unwrap(), b"true &>&job");
+    assert_eq!(JobState::Stopped.word(), b"Stopped");
+    assert_eq!(JobState::Running.word(), b"Running");
+    assert_eq!(JobState::Terminated.word(), b"Terminated");
 }
 
 /// The launch line's shape (task #695): `[<job-number>] <pid>\n`, where the bracketed token
