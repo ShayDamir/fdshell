@@ -2986,6 +2986,12 @@ That covers an unset positional (`set --; echo $(( $1 ))`) and an empty `$-`,
 which is empty here by default while bash's carries `hBc`. Pins:
 `safe/fdshell/tests/arith.rs::arith_unbraced_specials_*`.
 
+A NUL byte in a `$( … )` capture inside the body answers `NUL byte in
+command-substitution output` at rc 1 — the producer's bytes are named the way the
+word path names them (task #527/#763) — where bash 5.3.20 warns
+`command substitution: ignored null byte in input` and evaluates the rest at rc 0.
+Pin: `safe/fdshell/tests/arith.rs::a_nul_in_a_capture_inside_an_arith_body_names_the_substitution`.
+
 `++`/`--` on an operand that is not a variable is accepted: the chain is
 evaluated and only the inner variable's write is stored, so `x=3; echo
 $((++x++))` prints `4` at rc 0 while `x` stays `3` in the parent (the write dies

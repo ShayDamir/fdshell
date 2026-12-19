@@ -140,7 +140,10 @@ Two more classes join this adjudication. **Command-substitution output** is an
 ingestion point too, and it owns a variant of its own:
 `v=$(printf 'a\0b'); echo "$v"` reports `ResolveError::SubstNul` — the
 *producer's* bytes, so the frame names the substitution and not a variable name
-(task #527), pinned by `tests/cmd_subst.rs::a_nul_in_captured_output_names_the_substitution`.
+(task #527), pinned by `tests/cmd_subst.rs::a_nul_in_captured_output_names_the_substitution`;
+the `$( … )` capture inside an arithmetic body answers the same variant at its splice
+(task #763), pinned by
+`tests/arith.rs::a_nul_in_a_capture_inside_an_arith_body_names_the_substitution`.
 And the **fork path is not an escape hatch** for the RefCell class:
 `ForkCell::fork_pidfd` calls
 `reset_after_fork()` in the child, so a `ForkCellError` needs a borrow *held*
