@@ -55,6 +55,40 @@ pub(crate) fn continuation_free_span(word: &[u8]) -> &[u8] {
     continuation_free(word, Some(LINE_BREAK))
 }
 
+/// The scan reader's fold of a **run**, with the offset its first byte lands on
+/// in the line: the leading pairs the fold drops are counted, so a caller that
+/// measures an offset into the folded text — a run's tail end, a definer body's
+/// base — stays true in `line` (task #765).
+pub(crate) fn continuation_free_run<'a>(
+    run: &'a [u8],
+    at: usize,
+    after: Option<u8>,
+) -> (&'a [u8], usize) {
+    let mut head = at;
+    let mut rest = run;
+    while let Some(stripped) = rest.strip_prefix(CONTINUATION) {
+        rest = stripped;
+        head += CONTINUATION.len();
+    }
+    (continuation_free(rest, after), head)
+}
+
+/// The length of the `\<newline>` pairs at the very start of `part` — the bytes
+/// bash removed before tokenizing, so a run's **first word** starts behind them
+/// and every seed offset a caller measures counts them (task #765).
+///
+/// Whitespace is **not** skipped: the callers that hand an untrimmed tail own
+/// that, and a word that opens with whitespace has no pair to skip. `ScanState`'s
+/// pair arm ([`crate::scan::advance`]) already keeps the word state neutral
+/// across the pair, so this is the read-side twin of that rule.
+pub(crate) fn pair_head(part: &[u8]) -> usize {
+    let mut head = 0;
+    while part.get(head..head + CONTINUATION.len()) == Some(CONTINUATION) {
+        head += CONTINUATION.len();
+    }
+    head
+}
+
 /// The **full** fold (task #765): every bare `\<newline>` pair in the word
 /// dropped, not only the ones at its edges — bash removed them all before
 /// tokenizing, so `d\<newline>one` **is** `done` and `done\<newline>>f` is

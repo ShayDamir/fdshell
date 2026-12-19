@@ -10,6 +10,7 @@
 
 use super::{midrun, stage};
 use crate::brace::{scan_arith_for_block, scan_function_block};
+use crate::bytes::continuation::pair_head;
 use crate::keywords::{first_word_end, keyword_delta, leading_ws};
 use crate::scan::Quotes;
 use crate::segment::bg;
@@ -28,11 +29,16 @@ pub(in crate::segment) fn opens_run(line: &[u8], raw: &[u8], start: usize, quote
     if part.is_empty() {
         return false;
     }
-    // The definer gate walks `line` from the run's first non-space byte.
-    let def_start = start + leading_ws(raw);
-    keyword_delta(part, line, first_word_end(part, def_start)) == Some(1)
-        || scan_function_block(line, part, def_start, quotes).is_some()
-        || scan_arith_for_block(line, part, def_start, quotes).is_some()
+    // The definer gate walks `line` from the run's first non-space byte. bash
+    // removed every `\<newline>` pair **before tokenizing**, so the run's first
+    // word — the keyword, the definer head, the arithmetic-`for` head — starts
+    // behind them and every seed counts their bytes (task #765).
+    let head = pair_head(part);
+    let def_start = start + leading_ws(raw) + head;
+    let word = part.get(head..).unwrap_or(b"");
+    keyword_delta(word, line, first_word_end(word, def_start)) == Some(1)
+        || scan_function_block(line, word, def_start, quotes).is_some()
+        || scan_arith_for_block(line, word, def_start, quotes).is_some()
 }
 
 /// The plain-`&` boundary. A run that opens a block is opened as a **block**:

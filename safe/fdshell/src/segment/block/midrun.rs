@@ -10,6 +10,7 @@
 
 use super::length::{list_seed, opener_closer, opener_len};
 use crate::brace::scan_brace_block;
+use crate::bytes::continuation::pair_head;
 use crate::comment::scan_block;
 use crate::keywords::{function_def_name, keyword_delta, time_prefix_len};
 use crate::scan::Quotes;
@@ -83,12 +84,16 @@ pub(super) fn span_end(
     i: usize,
     quotes: &mut Quotes,
 ) -> Option<(usize, bool)> {
-    let prefix = time_prefix_len(tail).unwrap_or(0);
-    let keyword = tail.get(prefix..).unwrap_or(b"");
+    // bash removed every `\<newline>` pair **before tokenizing**, so the head
+    // word starts behind them and the seed counts their bytes (task #765) — the
+    // same arithmetic [`super::keyword::keyword_block`] gives the run-start span.
+    let head = pair_head(tail);
+    let prefix = time_prefix_len(tail.get(head..).unwrap_or(b"")).unwrap_or(0);
+    let keyword = tail.get(head + prefix..).unwrap_or(b"");
     if let Some(kw_len) = opener_len(keyword)
-        && keyword_delta(keyword, line, i + prefix + kw_len) == Some(1)
+        && keyword_delta(keyword, line, i + head + prefix + kw_len) == Some(1)
     {
-        let after_kw = i + prefix + kw_len;
+        let after_kw = i + head + prefix + kw_len;
         let mut start = after_kw;
         // The same seed place and the same opener-closer seed
         // [`super::keyword::keyword_block`] gives the run-start span, so a `for`
@@ -112,9 +117,10 @@ pub(super) fn span_end(
         };
         return Some((resume, closed));
     }
-    function_def_name(tail, line, i)?;
-    let brace = tail.iter().position(|&b| b == b'{')?;
-    let (close, closed) = scan_brace_block(line, i + brace + 1, quotes);
+    let word = tail.get(head..).unwrap_or(b"");
+    function_def_name(word, line, i + head)?;
+    let brace = word.iter().position(|&b| b == b'{')?;
+    let (close, closed) = scan_brace_block(line, i + head + brace + 1, quotes);
     Some((if closed { close + 1 } else { line.len() }, closed))
 }
 

@@ -21,6 +21,7 @@
 //! the recognition table they already share, so a rule fixed at one granularity
 //! cannot diverge at the other.
 
+use crate::bytes::continuation::continuation_free_run;
 use crate::keywords::{Keyword, body_keyword, clause_keyword, keyword_kind};
 
 use super::prefix::{definer_at_run, group_at_run, strip_trailing_prefix};
@@ -72,9 +73,15 @@ fn compound_closer(line: &[u8], run_start: usize, brace: usize) -> bool {
 /// so a brace behind a prefix run is judged on the clause the prefix's statement
 /// is in) — and the offset just past its last byte in `line`, the pair the
 /// recognition table's quote gate reads (`crate::keywords::keyword_kind`).
+///
+/// bash removed every `\<newline>` pair **before tokenizing**, so the run is read
+/// without them (task #765): the pair at the run's end carries its own newline, so
+/// the fold drops it whole and the tail stays a slice of `line` — [`head`] keeps
+/// the offset true when a pair stood at the run's front.
 fn run_tail(line: &[u8], run_start: usize, brace: usize) -> (&[u8], usize) {
     let raw = line.get(run_start..brace).unwrap_or(b"");
-    let base = run_start + (raw.len() - raw.trim_ascii_start().len());
+    let (raw, head) = continuation_free_run(raw, run_start, None);
+    let base = head + (raw.len() - raw.trim_ascii_start().len());
     let tail = strip_trailing_prefix(raw.trim_ascii());
     (tail, base + tail.len())
 }

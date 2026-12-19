@@ -1,3 +1,7 @@
+// mutants: -C --lib -- -E 'test(/^keywords::/) | test(/^segment::/)'
+
+use crate::bytes::continuation::pair_head;
+
 /// The event-case `wait` pattern keywords: the words that open a block when
 /// they follow `wait` on the same line.
 pub(crate) const WAIT_PATTERN_KEYWORDS: &[&[u8]] =
@@ -8,12 +12,20 @@ pub(crate) fn is_wait_pattern_keyword(word: &[u8]) -> bool {
 }
 
 /// The offset (relative to `off`) just past the first word of `part`.
+///
+/// bash removed every `\<newline>` pair **before tokenizing**, so the run's first
+/// word starts behind them and the offset counts their bytes (task #765):
+/// `\<newline>wait`'s first word is `wait`, and the word-end the recognition
+/// table's lookahead rows read sits past it. Whitespace is the caller's — this
+/// skips the pairs at `part`' very start and nothing else.
 pub(crate) fn first_word_end(part: &[u8], off: usize) -> usize {
-    let len = part
+    let head = pair_head(part);
+    let rest = part.get(head..).unwrap_or(b"");
+    let len = rest
         .iter()
         .position(|&b| b.is_ascii_whitespace() || b == b';')
-        .unwrap_or(part.len());
-    off + len
+        .unwrap_or(rest.len());
+    off + head + len
 }
 
 /// Whether a `wait` ending at `word_end` in `line` opens an event-case block.

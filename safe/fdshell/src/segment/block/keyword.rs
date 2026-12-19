@@ -8,6 +8,7 @@
 use super::Segment;
 use super::claim;
 use super::length::{list_seed, opener_closer, opener_len};
+use crate::bytes::continuation::pair_head;
 use crate::comment::scan_block;
 use crate::keywords::time_prefix_len;
 use crate::scan::ScanState;
@@ -55,10 +56,14 @@ pub(super) fn keyword_block<'a>(
     let leading_ws = raw.iter().take_while(|&&b| b.is_ascii_whitespace()).count();
     // The keyword is scored on the word behind the `time [-p]` prefix run, so
     // `kw_len` measures the keyword itself (`time if …` must not measure `time`).
-    let prefix = time_prefix_len(part).unwrap_or(0);
-    let keyword = part.get(prefix..).unwrap_or(b"");
+    // bash removed every `\<newline>` pair **before tokenizing**, so the run's
+    // first word starts behind them and the seed counts their bytes (task #765):
+    // `\<newline>if …` seeds at `if`, never on the pair's `\`.
+    let head = pair_head(part);
+    let prefix = time_prefix_len(part.get(head..).unwrap_or(b"")).unwrap_or(0);
+    let keyword = part.get(head + prefix..).unwrap_or(b"");
     let kw_len = opener_len(keyword).unwrap_or(0);
-    let after_kw = start + leading_ws + prefix + kw_len;
+    let after_kw = start + leading_ws + head + prefix + kw_len;
     let mut quotes = state.quotes();
     let mut block_start_pos = after_kw;
     // The scan's pairing is seeded with the closer **this** opener requires

@@ -11,6 +11,7 @@
 use core::ffi::CStr;
 use error_stack::Report;
 
+use crate::bytes::continuation::pair_head;
 use crate::error::cmd::CmdError;
 use crate::error::parse::{ParseError, ParsePosition};
 use crate::keywords::{Closer, Keyword, keyword_kind, leading_ws, time_prefix_len};
@@ -50,10 +51,15 @@ pub(super) fn parse_error(line: &[u8], start: usize) -> Report<ParseError> {
 /// (`time while …` is named `while`), then the word up to whitespace, `;` or the
 /// `{` that opens the body (`f() {` is named `f()`, `if true;` is named `if`).
 /// The first byte is never a terminator, so a group run `{ …` names `{`.
+///
+/// bash removed every `\<newline>` pair **before tokenizing**, so the pairs at
+/// the run's head are skipped first and the word they hide is the one named
+/// (task #765): `\<newline>if …` is named `if`, never `\`.
 fn opener_words(rest: &[u8]) -> (usize, &[u8]) {
     let lead = leading_ws(rest);
     let body = rest.get(lead..).unwrap_or(b"");
-    let off = lead + time_prefix_len(body).unwrap_or(0);
+    let head = pair_head(body);
+    let off = lead + head + time_prefix_len(body.get(head..).unwrap_or(b"")).unwrap_or(0);
     let word = rest.get(off..).unwrap_or(b"");
     let end = word
         .iter()

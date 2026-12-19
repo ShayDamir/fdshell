@@ -8,6 +8,7 @@
 //! group's tail walk (`segment/group/span.rs`) read.
 
 use crate::brace::scan_paren_block;
+use crate::bytes::continuation::continuation_free;
 use crate::scan::ScanState;
 use crate::scan::heredoc;
 use crate::segment::book::Book;
@@ -48,8 +49,13 @@ pub(crate) fn opens_at(line: &[u8], i: usize) -> bool {
 /// the subshell's text is opaque data inside the statement and its span is
 /// skipped whole; `None` is command word data — a `(` in an argument position
 /// (`echo (`, `m=(1`).
+///
+/// bash removed every `\<newline>` pair **before tokenizing**, so the run is read
+/// without them (task #765): a run whose pair is all it holds is an **empty** run
+/// (`\<newline>( echo a; )` opens), exactly as `group_at_run` reads the group's.
 pub(crate) fn at_run(line: &[u8], start: usize, paren: usize) -> Option<bool> {
-    let body = line.get(start..paren).unwrap_or(b"").trim_ascii();
+    let body = continuation_free(line.get(start..paren).unwrap_or(b""), None);
+    let body = body.trim_ascii();
     if body.is_empty() {
         Some(true)
     } else if body.ends_with(b"&&") || body.ends_with(b"||") || stage_at_run(line, start, paren) {

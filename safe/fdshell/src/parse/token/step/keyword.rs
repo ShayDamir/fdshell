@@ -13,6 +13,7 @@
 //! `for((i=0` is exactly the one the spaced `for ((i=0` already produced.
 
 use super::State;
+use crate::bytes::continuation::continuations_folded;
 use crate::bytes::word_break;
 use crate::error::parse::ParseError;
 use crate::keywords::reserved_word;
@@ -25,10 +26,18 @@ impl State {
     /// no quote/escape byte — `ShortCStr::is_shorter_than_span`, called not
     /// re-derived (POSIX §2.9.1: a quoted keyword word is data, and
     /// `'for'((…)`/`"for"((…)`/`\for((…)` stay command words).
+    ///
+    /// bash removed every `\<newline>` pair **before tokenizing** (task #765), so
+    /// the reserved test reads the word **folded**: `done\<newline>` followed by
+    /// `>` is the closer glued to its redirection, split exactly as the spaced
+    /// `done >` is, and the pair never reaches the tail walk as a word byte.
     pub(super) fn keyword_run(&self, b: u8) -> bool {
         self.word_started
             && word_break(b)
-            && self.cur.as_bytes().is_ok_and(reserved_word)
+            && self
+                .cur
+                .as_bytes()
+                .is_ok_and(|w| reserved_word(&continuations_folded(w, None)))
             && !self.cur.is_shorter_than_span(self.start, self.pos - 1)
     }
 

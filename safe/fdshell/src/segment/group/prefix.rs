@@ -4,6 +4,7 @@
 //! transparent: a prefix is a statement prefix, never a word of its own, so a
 //! group written behind one is the same group.
 
+use crate::bytes::continuation::{continuation_free, continuation_free_run};
 use crate::keywords::{definer_len, is_run_head, time_prefix_len};
 
 use super::stage::stage_at_run;
@@ -26,8 +27,13 @@ use super::stage::stage_at_run;
 /// an arithmetic-`for` head written right in front of the brace (task #394): the
 /// head is the whole run, and [`span_start`] pulls it into the span; behind a cond
 /// operator it is the cond part's group, as [`trails_cond_head`] reads.
+///
+/// bash removed every `\<newline>` pair **before tokenizing**, so the run is read
+/// without them (task #765): a run whose pair is all it holds is an **empty** run
+/// (`{ echo a; \<NL>}` closes), and `true && \<NL>` is the cond part it always was.
 pub(crate) fn group_at_run(line: &[u8], start: usize, brace: usize) -> Option<bool> {
-    let body = strip_prefix(line.get(start..brace).unwrap_or(b"").trim_ascii());
+    let raw = continuation_free(line.get(start..brace).unwrap_or(b""), None);
+    let body = strip_prefix(raw.trim_ascii());
     if body.is_empty() || is_run_head(body) {
         Some(true)
     } else if ends_cond_op(body)
@@ -105,10 +111,14 @@ fn trails_cond_head(body: &[u8]) -> bool {
 /// `cond/boundary::opens_group` consumes this rule (task #235).
 pub(crate) fn definer_at_run(line: &[u8], start: usize, brace: usize) -> bool {
     let raw = line.get(start..brace).unwrap_or(b"");
+    // bash removed every `\<newline>` pair before tokenizing, so the definer run
+    // is read without them and the base stays the folded text's own first byte
+    // (task #765).
+    let (raw, head) = continuation_free_run(raw, start, None);
     let body = raw.trim_ascii();
     // The definer gate walks `line` from the run text's first byte, so the
     // trimmed body is measured from its own start (`span_start`'s pattern).
-    let base = start + (raw.len() - raw.trim_ascii_start().len());
+    let base = head + (raw.len() - raw.trim_ascii_start().len());
     opens_definer(body, line, base) || trails_definer(body, line, base)
 }
 
