@@ -28,14 +28,18 @@ const PROMPT: &str = concat!("fdshell-", env!("CARGO_PKG_VERSION"), "$ ");
 const CONT: &str = "> ";
 
 /// The **per-row** bound of [`a_brace_at_the_end_of_input_buffers_in_command_position`],
-/// which spends [`SETTLE`] ten times over and so cannot simply inherit it: the row's
-/// pty legs are the shape whose event is the `ignoreeof` hint, and on an
-/// over-subscribed host one leg's hint lands after the shared 5 s (measured 7.238 s for
-/// the row — 5 s of exhausted budget plus ~2.2 s for its other nine spawns). A budget
-/// wider than `SETTLE` is only sound per row: raising the shared one would turn every
-/// other `Event::Seen` row's clean assertion failure into a 10 s kill. Ten legs at
-/// 10 s bound 100 s, so the row carries a 40 s kill (`.config/nextest.toml`) and
-/// absorbs three stalled legs; a fourth is a kill, which is a failure either way.
+/// which spends [`SETTLE`] ten times over and so cannot simply inherit it. The row was
+/// the suite's worst load casualty while the harness delivered the end of input by
+/// closing the pty's stdin (task #761): under 40 spinners one leg in three never saw
+/// the end of input at all, and the row measured 4.58-10.05 s where the plain period
+/// killed it. The loss is closed — the harness writes the end-of-input key with the
+/// paced input (`.config/nextest.toml` records the post-fix rounds: 0.26-0.44 s quiet,
+/// 2.94-3.69 s loaded, 10/10) — and the budget stays as the bounded failure reporter
+/// for a leg that still misses its event under heavier load. Ten legs at 10 s bound
+/// 100 s, so the row carries a 40 s kill and absorbs three stalled legs; a fourth is
+/// a kill, which is a failure either way. A budget wider than `SETTLE` is only sound
+/// per row: raising the shared one would turn every other `Event::Seen` row's clean
+/// assertion failure into a 10 s kill.
 const BRACE_BUDGET: Duration = Duration::from_secs(10);
 
 /// This file's three shapes over [`common::run_script`]: the shared budget, and the

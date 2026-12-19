@@ -15483,11 +15483,12 @@ measured 0.28-0.33 s under load, nowhere near it, so no pin moves. A row whose
 event is a pty report spends a budget **per leg**, and a leg that spends the
 shared settle ten times over needs its own (LESSONS: "Test tty-gated behavior
 from safe-crate integration tests via `script`"). What no budget absorbs is a leg
-whose event never arrives: under the same load one pty leg in three never sees
-the end of input at all, so the row is waiting for an event that is not coming —
-an event that never fires is not a slow event (LESSONS: "`connect` returns once
-the peer is queued in the listen backlog") — and that residual is filed, not
-widened away.
+whose event never arrives: under the same load one pty leg in three never saw
+the end of input at all — the loss task #761 filed, closed by the harness
+writing the end-of-input key with the input — so the row waits for an event
+that is not coming — an event that never fires is not a slow event (LESSONS:
+"`connect` returns once the peer is queued in the listen backlog") — and that
+residual is filed, not widened away.
 
 ## A shell string array's subscript rules are four measurements, and every read goes through the store (task #532)
 

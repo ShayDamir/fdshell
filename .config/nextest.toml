@@ -86,18 +86,23 @@ slow-timeout = { period = "10s", terminate-after = 12 }
 
 # The pty rows that decide on the `ignoreeof` hint spend the shared 5 s settle per
 # leg, and this row spends it ten times (three buffering shapes, four EOF reports,
-# the arithmetic-`for` group, two argument-position guards), so one leg's hint
-# landing after the settle is the whole row's failure — measured 7.238 s (5 s of
-# exhausted budget plus ~2.2 s for the other spawns). The row therefore runs on its
-# own per-leg budget (`BRACE_BUDGET`, 10 s: a budget wider than the shared one is
-# only sound per row, since raising `SETTLE` would turn every other `Event::Seen`
-# row's clean assertion failure into a 10 s kill), and the kill moves with it
-# (10 s -> 40 s): quiet 2.12 s, 4.58-10.05 s under 40 CPU spinners (loadavg
-# 35-39), where the plain period killed 5 of 5 runs at 10.006 s. The kill carries
-# three stalled legs (3 x 10 s plus the row's ~4 s of its own); a fourth is a kill,
-# which is a failure either way. Residual, measured and not fixed here: under that
-# same load one leg in three never sees the pty's end of input at all — the shell
-# sits at a fresh prompt and the hint is never printed — which no budget absorbs.
+# the arithmetic-`for` group, two argument-position guards), so it runs on its own
+# per-leg budget (`BRACE_BUDGET`, 10 s: a budget wider than the shared one is only
+# sound per row, since raising `SETTLE` would turn every other `Event::Seen` row's
+# clean assertion failure into a 10 s kill), and the kill moves with it
+# (10 s -> 40 s). The row was the suite's worst load casualty while the harness
+# delivered the end of input by closing the pty's stdin: under 40 CPU spinners
+# (loadavg 35-39) one leg in three never saw the end of input at all — the shell
+# sat at a fresh prompt and the hint never printed — and the plain period killed
+# 5 of 5 runs (quiet 2.12 s, loaded 4.58-10.05 s). Task #761 closed that loss: the
+# harness (`safe/fdshell/tests/common/mod.rs`) writes the end-of-input key with the
+# paced input and re-sends it only when the event is absent, so a healthy leg keeps
+# its single event and the count pins stay put. Post-fix rounds (task #761, this
+# host): 0.26-0.44 s quiet (8 runs), 2.94-3.69 s under the same spinners (10/10,
+# loadavg 35-39), and green 8/8 in the 8-concurrent full-suite profile (loadavg to
+# ~134). The budget and the kill stay as the bounded failure reporter for a leg
+# that still misses its event under heavier load: a panic names the row's shape, a
+# bare kill does not (LESSONS: "A mutant caught by a flaky test is a false kill").
 [[profile.default.overrides]]
 filter = 'test(a_brace_at_the_end_of_input_buffers_in_command_position)'
 slow-timeout = { period = "10s", terminate-after = 4 }
