@@ -2068,10 +2068,24 @@ subscript` at rc 1, no field, no write), refuses an **out-of-range-negative**
 subscript outright (`a=(1 2); ${a[-3]:=z}` is `a[-3]: bad array subscript` at rc
 1, no write), and an array `:=` made inside a plain-launch child's own expansion
 does not reach the parent, because task #153's report channel replays a write
-through `set_var`, a **scalar** store. The pattern, case and substitution
+through `set_var`, a **scalar** store.
+
+The writer also refuses a **parameter name** — the scalar writer's own rule, on
+the shape's name for both shapes: `${?[@]:=x}` is `?: cannot assign in this way`
+at rc 1 where bash says `bad substitution` at the same rc 1 (an rc-identical
+wording divergence of the #706/#172 class), and the bail leaves no element
+behind (task #764). A registered `RANDOM` is excluded — bash's identifier rule
+accepts `${RANDOM[@]}`, its draw answers the read and wins the write's value
+check at rc 0 — and the **read** faces of these names keep the store answer, the
+`${#name}`/`${:1}`/`${^x}` keep-and-pin family, where bash refuses every
+subscripted special or digit name on both faces; the non-identifier name
+(`${a b[@]}`) likewise answers and stores where bash says `bad substitution`
+(the #706 edge's write-face sibling). The pattern, case and substitution
 families stay on the parameter lookup, which does not consult the store, so
 `${a[@]#1}` answers nothing (bash ` 2`). Pinned in `tests/arrays.rs`
-(`the_assign_arm_writes_the_shapes_slot`, `pinned_as_measured`).
+(`the_assign_arm_writes_the_shapes_slot`,
+`the_special_names_keep_the_store_answer_and_refuse_the_slot`,
+`pinned_as_measured`).
 
 The **`${#name}`** arm resolves a **positional** and the **special parameters**
 through the parameter layer (task #259, bash parity) and an **array shape**

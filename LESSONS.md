@@ -6571,6 +6571,26 @@ variable name` and `[hBc]`) — "a parameter has no slot", never "the read path
 prefers the positional". Document the face with its own bullet and pin
 (`tests/unset_expand.rs::indirect_target_naming_a_parameter_resolves`).
 
+The array writer inherits the same refusal (task #764), and the internal
+inconsistency is what surfaced it: `${?[@]:=x}` used to **store** an element the
+scalar face can never write, while `${?:=x}` refused — one rule, two writers,
+only one of them consulted the gate. bash refuses every subscripted special or
+digit name before the operator (`bad substitution`, rc 1) on both faces; the
+array `:=` arm now bails the scalar writer's `CannotAssign` on the shape's own
+name for **both** shapes (`[@]` and `[idx]`), and the guard sits before the
+push so a bail leaves no word behind — while a no-slot `[idx]` still answers the
+word, because the read face keeps its answer. The read faces of those names keep
+the store answer on purpose: a read-side rejection would move pre-existing
+rows' rc (0 → 1) for a family the repo has always kept-and-pinned
+(the `${#name}`/`${:1}`/`${^x}` convention). The claim **excludes** a registered
+`RANDOM`: bash's identifier rule accepts `${RANDOM[@]}` (the draw answers the
+read and wins the `:=` value check at rc 0, measured), so refusing it on the
+array face would be the one audit row moving **away** from bash — the exclusion
+is `is_param_name(name) && !random_claimed(name)`, and a cell pins each side.
+
+Pins: `tests/arrays.rs::the_special_names_keep_the_store_answer_and_refuse_the_slot`,
+`src/substitute/array_fields/op/tests.rs::the_assign_arm_refuses_a_parameter_name`.
+
 ## Special parameters render values, so the shared lookup returns owned `ShortCStr`s
 `${#}`, `${?}`, `${$}` and `${@}` are counts, statuses, pids and a join — none
 of them is a borrow of the state, so the braced lookup cannot return
