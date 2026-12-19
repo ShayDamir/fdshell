@@ -3340,8 +3340,9 @@ fn for_heredoc_body_without_done_reports_expected_done() {
 /// since task #309: the closing-keyword walk is seeded with the `case`'s own
 /// closer, so a `done` (a loop closer) mismatches, stays word data, and the
 /// block reaches its real `esac` — the clause body keeps the `done` as its last
-/// word. Running it is the command-not-found half (`done` is no command), rc 1
-/// with the resolve error, pinned end-to-end by
+/// word. Running it is the **#436** preflight half: the `done` behind the `;`
+/// closes no open block, so the preflight refuses the whole input — rc 1,
+/// nothing runs, `stray 'done' — it closes no open block`, pinned end-to-end by
 /// `tests/heredoc.rs::case_body_heredoc_of_a_clause_terminated_by_done_runs_the_body`;
 /// bash rejects the line rc 2 (the rc-1-vs-2 family). `master` stopped the walk
 /// at the `done` and reported `missing 'esac'`.
