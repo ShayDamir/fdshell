@@ -130,3 +130,39 @@ fn advance_angle_alone_stays_a_word_break() {
         assert!(!s.word_active, "{line:?} breaks the word");
     }
 }
+
+// The `\<newline>` pair is bash's line continuation: it is removed **before**
+// tokenizing, so it is no more word content than a space is. At a word start the
+// word stays unstarted, which is what lets a `)` behind it close a subshell, a
+// `{` open a group and a `#` read as a comment (task #765).
+#[test]
+fn advance_word_start_continuation_pair_leaves_the_word_unstarted() {
+    let mut s = ScanState::new();
+    let next = s.advance(b"\\\n)", 0);
+    assert_eq!(next, 2, "the pair is consumed together");
+    assert!(!s.word_active, "a word-start pair is not word content");
+    assert!(s.at_word_start(), "so the `)` behind it sits at a word start");
+}
+
+// The same pair mid-word keeps the word alive: `d\<NL>one` is one word, and the
+// recognition table's fold is what reads it as `done`.
+#[test]
+fn advance_mid_word_continuation_pair_keeps_the_word_alive() {
+    let mut s = ScanState::new();
+    s.advance(b"d\\\none", 0);
+    let next = s.advance(b"d\\\none", 1);
+    assert_eq!(next, 3, "the pair is consumed together");
+    assert!(s.word_active, "the word survives its own continuation");
+}
+
+// Every other `\X` shields a real word byte, so the word is active either way —
+// the guards (`done\ `, `done\\`, a trailing `done\`) stay syntax errors.
+#[test]
+fn advance_other_escape_pair_still_activates_the_word() {
+    for line in [b"\\ x" as &[u8], b"\\\\", b"\\"] {
+        let mut s = ScanState::new();
+        let next = s.advance(line, 0);
+        assert!(s.word_active, "{line:?}");
+        assert_eq!(next, line.len().min(2), "{line:?}");
+    }
+}

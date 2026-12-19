@@ -233,6 +233,9 @@ fn escape_pair_does_not_break_the_word() {
 #[test]
 fn escaped_newline_is_a_line_continuation() {
     let mut s = ScanState::new();
+    // The word byte first: the pair below is then a **mid-word** pair, and the
+    // word stays alive across it (task #765).
+    s.advance(b"a\\\nb", 0);
     // The pair `\<newline>` is consumed together, so the newline is data.
     assert_eq!(s.advance(b"a\\\nb", 1), 3);
     assert!(s.word_active, "the escaped newline must not end the line");

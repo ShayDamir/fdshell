@@ -12,6 +12,11 @@ pub(crate) const QUOTE: u8 = b'"';
 /// The `\` byte, shared for the same tokei reason as [`QUOTE`].
 pub(crate) const ESCAPE: u8 = b'\\';
 
+/// The byte that ends a physical line: the one byte that makes a `\` a
+/// **line continuation** rather than an escape of its own, so the `\`+newline
+/// pair is the one bash removes before tokenizing (task #765).
+pub(crate) const LINE_BREAK: u8 = b'\n';
+
 /// The one escape-pair rule of every byte scanner: the pair `\X` is consumed
 /// together — the backslash shields `X` from every byte-level rule — outside a
 /// `'…'` span, and **inside** a `$'…'` span (bash decodes its escapes there).

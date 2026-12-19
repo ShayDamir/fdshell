@@ -4,6 +4,7 @@ use super::ScanState;
 use crate::bytes::SQUOTE;
 
 mod bracket;
+mod escape;
 mod single;
 mod subst;
 
@@ -17,7 +18,9 @@ impl ScanState {
     /// command (task #457), whose `]]` lowers the depth the same way. So is an
     /// escape pair `\X`: the backslash shields the next byte from every
     /// byte-level rule, so it never toggles a quote, ends a word, or closes a
-    /// paren.
+    /// paren. The `\<newline>` pair is the one bash removes *before*
+    /// tokenizing, so it leaves the word state unchanged too
+    /// ([`escape::advance_escape`], task #765).
     ///
     /// Inside double quotes a nested `$( … )`, `${ … }` or `` ` … ` `` region
     /// is consumed whole (task #130): the region is one unit, so its inner
@@ -38,11 +41,7 @@ impl ScanState {
             return i + 1;
         }
         if b == b'\\' {
-            // The pair is consumed together; a trailing `\` at end of line
-            // clamps to `line.len()` so the caller's end-of-line boundary
-            // still fires and flushes the word.
-            self.word_active = true;
-            return (i + 2).min(line.len());
+            return escape::advance_escape(self, line, i);
         }
         if self.in_quote
             && let Some(resume) = subst::skip_quoted_region(line, i)
