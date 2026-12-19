@@ -2,6 +2,7 @@
 
 use std::process::Command;
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -189,13 +190,12 @@ fn the_word_of_a_bare_operator_is_a_word() {
         assert_eq!(err, "", "{script:?} must report nothing");
         assert_eq!(out, want, "{script:?}");
     }
-    let dir = std::env::temp_dir().join(format!("fdshell-colon-glob-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch("colon-glob");
     for name in ["aa.txt", "bb.txt"] {
         std::fs::write(dir.join(name), b"").unwrap();
     }
     let output = Command::new(BIN)
-        .current_dir(&dir)
+        .current_dir(&*dir)
         .args([
             "-c",
             r#"v=7; for w in ${v+*.txt}; do printf "[%s]" "$w"; done; echo"#,
@@ -204,7 +204,6 @@ fn the_word_of_a_bare_operator_is_a_word() {
         .stderr(std::process::Stdio::piped())
         .output()
         .unwrap();
-    std::fs::remove_dir_all(&dir).ok();
     assert_eq!(output.status.code().unwrap_or(-1), 0);
     assert_eq!(str::from_utf8(&output.stderr).unwrap(), "");
     assert_eq!(

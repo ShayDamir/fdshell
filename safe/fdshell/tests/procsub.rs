@@ -12,6 +12,7 @@
 
 use std::process::Command;
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -197,10 +198,9 @@ fn both_directions_on_one_command() {
 /// prints nothing; fdshell the same).
 #[test]
 fn a_quoted_paren_after_an_operator_writes_a_file() {
-    let dir = std::env::temp_dir().join(format!("fdshell-procsub-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch("procsub");
     let output = Command::new(BIN)
-        .current_dir(&dir)
+        .current_dir(&*dir)
         .args(["-c", "echo x >> \"(cat)\""])
         .stdin(std::process::Stdio::null())
         .output()
@@ -211,7 +211,6 @@ fn a_quoted_paren_after_an_operator_writes_a_file() {
         b"x\n" as &[u8],
         "the quoted word is the file name"
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 // ------------------------------------------------------- quoting and the pair
@@ -488,11 +487,9 @@ fn a_same_command_redirection_of_the_low_range_can_clobber_fdshells_own_fd() {
     // harness fd shifts every subsequent allocation, so the wrapper closes all of
     // them before the spawn and the clobber lands on the report channel whatever
     // the harness holds (task #740).
-    let dir = std::env::temp_dir().join(format!("fdshell-procsub-clobber-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = scratch("procsub-clobber");
     let (out, err, code) = run_clobber_scratch(&dir, "cat <(echo hi) 5>z");
     assert_ne!(out, "hi\n", "bash answers hi");
     assert!(err.contains("last argument"), "stderr={err} code={code}");
     assert_ne!(code, 0);
-    std::fs::remove_dir_all(&dir).unwrap();
 }

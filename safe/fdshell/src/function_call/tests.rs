@@ -258,17 +258,11 @@ fn strings(cell: &ForkCell<ShellState>, name: &[u8]) -> Option<ShortCStr> {
 // it back. Every row is bash-measured (bash 5.3.20) and runs the in-process path:
 // `run_script` defines, `try_call` calls.
 
-/// A scratch dir removed on drop (the pid-suffix rule of LESSONS/task #255: the
-/// scratch dies with its process).
-fn scratch(tag: &str) -> std::path::PathBuf {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "fdshell_fcall_{tag}_{}-{}",
-        std::process::id(),
-        COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// A scratch dir removed on drop by the shared guard (LESSONS/task #255: the
+/// scratch dies with its process); the local name shadows the allocator, which
+/// is why the call below is fully qualified.
+fn scratch(tag: &str) -> testutil::Scratch {
+    testutil::scratch(&format!("fcall-{tag}"))
 }
 
 /// What fd `n` points at: `/proc/self/fd/N` is a symlink to the open file.
@@ -291,7 +285,6 @@ fn definition_redirect_applies_inside_the_call_and_is_put_back() {
     try_call(&text(b"f"), &cmdline(b"f"), &cell).unwrap();
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "hi\n");
     assert_eq!(link(1), before, "the call puts stdout back");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// An empty stored list opens no scope at all: nothing is allocated, the body runs,
@@ -308,7 +301,6 @@ fn an_empty_definition_list_opens_no_scope() {
     assert_eq!(strings(&cell, b"ran"), Some(c"1".into()));
     assert_eq!(link(1), before, "no scope, no move");
     assert!(!target.exists());
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// The positional swap happens **before** the def scope opens, so a definition
@@ -329,7 +321,6 @@ fn a_definition_target_names_the_call_argument() {
     cl.args_quoted = vec![false];
     try_call(&text(b"f \"$1\""), &cl, &cell).unwrap();
     assert_eq!(std::fs::read_to_string(&target).unwrap(), "hi\n");
-    std::fs::remove_dir_all(&dir).ok();
 }
 
 /// A target that cannot be opened fails the call with its body unrun, and the

@@ -52,6 +52,7 @@ use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::str;
 use std::time::{Duration, Instant};
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -1131,13 +1132,14 @@ fn run_tty_steps(command: &str, steps: &[Step], errfile: Option<&str>) -> (Strin
 }
 
 /// The row's own stderr file, named after its task and the row so the rows stay
-/// parallel-safe.
-fn errfile(task: &str, named: &str) -> String {
-    std::env::temp_dir()
-        .join(format!("job-control-{task}-{named}.err"))
-        .to_str()
-        .unwrap()
-        .to_string()
+/// parallel-safe. It lives **inside** a guarded scratch dir: the dir is exclusive
+/// (pid + counter, allocated by `create_dir`) and its `Drop` retires the file, so
+/// a concurrent run cannot share the name and a panic cannot leak it (LESSONS:
+/// "pid + counter is collision-free only if"). The caller binds the guard by name.
+fn errfile(task: &str, named: &str) -> (String, Scratch) {
+    let dir = scratch(&format!("job-control-{task}"));
+    let path = dir.join(format!("{named}.err"));
+    (path.to_str().unwrap().to_string(), dir)
 }
 
 /// The order a row pins: `first` lands before `second` in the pty stream — the two lines
@@ -1289,7 +1291,7 @@ fn monitor_off_keeps_the_prompt_boundary_silent() {
 /// #695), which a non-interactive shell never says either.
 #[test]
 fn a_non_interactive_run_with_the_bit_says_nothing_on_stderr() {
-    let file = errfile("679", "non-interactive");
+    let (file, _guard) = errfile("679", "non-interactive");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} -c 'set -m; sleep 0.3 & sleep 1; jobs' 2>{file}"),
         &[Step::Settle(0, "")],
@@ -1308,7 +1310,7 @@ fn a_non_interactive_run_with_the_bit_says_nothing_on_stderr() {
 /// listing stays on stdout.
 #[test]
 fn the_status_message_is_stderr_and_the_listing_is_stdout() {
-    let file = errfile("679", "channel");
+    let (file, _guard) = errfile("679", "channel");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[
@@ -1664,7 +1666,7 @@ fn has_launch_line(stream: &str, number: usize) -> bool {
 /// carry it, because the prompt is stdout's.
 #[test]
 fn a_background_launch_says_its_number_and_pid_on_stderr() {
-    let file = errfile("695", "launch");
+    let (file, _guard) = errfile("695", "launch");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[
@@ -1690,7 +1692,7 @@ fn a_background_launch_says_its_number_and_pid_on_stderr() {
 /// stamp and never a per-session constant.
 #[test]
 fn the_launch_number_counts_launches() {
-    let file = errfile("695", "counts");
+    let (file, _guard) = errfile("695", "counts");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[
@@ -1717,7 +1719,7 @@ fn the_launch_number_counts_launches() {
 /// separates the launch line's gate from the boundary's, which the mode does close.
 #[test]
 fn set_plus_m_keeps_the_launch_line() {
-    let file = errfile("695", "set-plus-m");
+    let (file, _guard) = errfile("695", "set-plus-m");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[
@@ -1738,7 +1740,7 @@ fn set_plus_m_keeps_the_launch_line() {
 /// launch's. bash has no named job to compare against, so this is fdshell's own shape.
 #[test]
 fn a_named_jobs_launch_is_said_too() {
-    let file = errfile("695", "named");
+    let (file, _guard) = errfile("695", "named");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[
@@ -1759,7 +1761,7 @@ fn a_named_jobs_launch_is_said_too() {
 /// still comes back, so the row's own command ran.
 #[test]
 fn a_subshells_async_list_says_nothing() {
-    let file = errfile("695", "subshell");
+    let (file, _guard) = errfile("695", "subshell");
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[
