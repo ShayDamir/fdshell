@@ -2015,7 +2015,15 @@ Its own grammar then owns `&&`/`||`/`!`/`( )` and reads its primaries from the
 `test` registry, while `==`/`!=`/`=` are intercepted before the lookup and
 matched with the `case` pattern surface — LESSONS: "Word patterns have no
 `FNM_PERIOD` rule" — so a pattern operand is `substitute::pattern::word`, not
-an argument word.
+an argument word. The six integer comparisons are intercepted the same way
+(task #757): the registry row keeps `[`/`test`'s strict decimal reading, which
+bash's `[` agrees with, and `[[ ]]` answers them with the workspace's arithmetic
+evaluator run on each **already-expanded** operand
+(`bracket/eval/intcmp.rs`), so `[[ 0x3 -eq 3 ]]` holds, `[[ x -eq y ]]` is
+`0 -eq 0` and `[[ x++ -eq 0 ]]` writes back. Evaluating the intercepted row in
+place is the cheap shape: the registry's `BinaryMechanism` carries `&ShellState`,
+not the `ForkCell` the evaluator needs, so a second row family would have forced
+a signature change through all fifteen adapters.
 
 ## The arithmetic `for` is a second raw-byte keyword: the token layer cannot see `(( … ))`, and its clause split is the byte scan's
 `for ((i=0;i<3;i++))` reaches `dispatch_keyword` as the words `for`, `((i=0`,

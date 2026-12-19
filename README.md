@@ -3562,8 +3562,16 @@ leaves `f` unexpanded. The pattern side is the `case` **pattern** word (PATTERN
 expansion, boundary cut, take-first), so `$@` in a pattern is the first
 positional. The status is `0` when the expression holds and `1` when it does not.
 
-`=~`, `-a`/`-o`, the rc of a malformed expression and the integer comparisons'
-operands are the deliberate divergences listed in
+The six integer comparisons `-eq`/`-ne`/`-lt`/`-le`/`-gt`/`-ge` are registry rows
+for the grammar but **not** for their operands: bash evaluates both sides
+arithmetically inside `[[ ]]`, and so does fdshell, so `[[ 0x3 -eq 3 ]]` holds,
+`[[ x -eq y ]]` is `0 -eq 0`, `[[ 2#11 -eq 3 ]]` holds and `x=0; [[ x++ -eq 0 ]]`
+compares the pre-increment value and writes `x` back. `[`/`test` keeps the strict
+decimal reading, where bash agrees with it. An operand whose arithmetic fails
+reports here (`[[ 1 -eq 0/0 ]]`), as it does in `((expr))` and `let`.
+
+`=~`, `-a`/`-o`, the rc of a malformed expression and an arithmetic failure inside
+an integer comparison are the deliberate divergences listed in
 [POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md) ("`[[ … ]]` is a bash extension").
 
 ### Functions and groups

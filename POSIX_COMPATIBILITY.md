@@ -1438,12 +1438,30 @@ edges, measured on bash 5.3.20 (2026-12-13) and pinned in
   the two words reach the malformed-expression report — while `[[ -a file ]]`
   is a *unary* test in bash (rc 0 for an existing file) and a malformed
   expression here.
-- **The integer comparisons keep the `test` registry's operands.** `-eq`,
-  `-ne`, `-lt`, `-le`, `-gt` and `-ge` parse strictly decimal here and report
-  `test: operand is not an integer`; bash evaluates both sides **arithmetically**
-  inside `[[ ]]`, so `[[ 0x3 -eq 3 ]]` holds and `[[ x -eq y ]]` is true (0 -eq
-  0) at rc 0. The registry is `[`/`test`'s, where bash agrees with the strict
-  reading, so the leniency would have to live on this surface alone.
+- **The integer comparisons evaluate their operands arithmetically** (task
+  #757). `-eq`, `-ne`, `-lt`, `-le`, `-gt` and `-ge` are registry rows for the
+  grammar, but their **operands** are not the registry's: bash evaluates both
+  sides arithmetically inside `[[ ]]`, and so does fdshell — `[[ 0x3 -eq 3 ]]`
+  holds, `[[ " 3 " -eq 3 ]]` holds, `[[ x -eq y ]]` is true (0 -eq 0),
+  `[[ 2#11 -eq 3 ]]` holds, and `x=0; [[ x++ -eq 0 ]]` compares the
+  pre-increment value and writes `x` back. `[`/`test` keeps the **strict**
+  decimal reading, where bash agrees with it (`[ x -eq y ]` is `integer
+  expression expected`, rc 2; here `test: operand is not an integer`, rc 2), so
+  the leniency lives on the `[[ ]]` surface alone (`bracket/eval/intcmp.rs`).
+  One divergence remains, and it is the failure path: bash **warns**
+  (`value too great for base`, `division by 0`), reads the conditional as false
+  and continues, while fdshell reports through the `Resolve` frame and ends the
+  run — `((expr))` and `let` already report the same way, and bash's own
+  `$((…))` aborts on an arithmetic error too (measured: `echo a; x=$((1/0));
+  echo b` prints `a` and exits 1). So `[[ 1 -eq 0/0 ]]` and `[[ 5#5 -eq 5 ]]`
+  report here.
+  Pinned in `safe/fdshell/src/tests/bracket.rs`
+  (`integer_comparisons_evaluate_arithmetically`,
+  `every_integer_arm_is_pinned_both_ways`,
+  `an_integer_operand_carries_its_side_effect`,
+  `an_arithmetic_failure_reports_with_its_own_frame`) and, for the strict side
+  the fix must not relax, in
+  `safe/fdshell/tests/test.rs::bracket_test_integer_comparison_stays_strict`.
 - **A trailing pipeline, redirect or `&` is a parse error**, exactly as for
   `((expr))`: `[[ a ]] | cat` and `[[ a ]] > f` report here where bash runs
   them.
