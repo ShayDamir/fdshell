@@ -59,7 +59,8 @@ pub(crate) enum ResolveError {
     // written value is a number (`$$`, `$!`, `$#`, `$?`, an fd number, a length)
     // or a span already cleared at the ingestion point — `substitute/mask.rs` is
     // where the shell's own bytes answer `NulByte` and a child's captured output
-    // answers `SubstNul`; `arith/binop.rs`'s arm is dispatch completeness and
+    // answers `SubstNul`, and so does `arith/expand.rs`'s capture splice for an
+    // arithmetic body; `arith/binop.rs`'s arm is dispatch completeness and
     // `param_op/pattern.rs`/`glob.rs` are bounds/bookkeeping. The `from_vec` arms of
     // the #745/#746 operators (`param_op/subst/anchor.rs`, `param_op/subst/replace.rs`,
     // `param_op/transform/attrs.rs`, `param_op/transform/escape.rs`,

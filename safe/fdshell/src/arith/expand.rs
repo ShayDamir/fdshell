@@ -69,6 +69,12 @@ fn splice_dollar_paren(
     };
     let captured =
         crate::cmd_subst::run_and_capture(&inner, cell).change_context(ResolveError::ArithSubst)?;
+    // The producer's bytes are an ingestion point too, so a NUL answers the frame the
+    // word path names for them (`substitute/mask.rs::push_captured`); the lexer has no
+    // NUL arm, so the byte would otherwise surface as a bare syntax error.
+    if captured.contains(&0) {
+        bail!(ResolveError::SubstNul);
+    }
     out.extend_from_slice(&captured);
     Ok(close)
 }

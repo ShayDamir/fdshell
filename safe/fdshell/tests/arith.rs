@@ -339,6 +339,38 @@ fn arith_cmd_subst_in_quoted_word() {
     assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "2");
 }
 
+/// A NUL byte in a `$(…)` capture spliced into an arithmetic body answers the
+/// substitution frame the word path names for the same bytes (task #763;
+/// LESSONS: "A NUL byte is reachable only at the entry points that ingest
+/// outside bytes" — the #527 word-path row is
+/// `tests/cmd_subst.rs::a_nul_in_captured_output_names_the_substitution`).
+/// bash 5.3.20 warns `command substitution: ignored null byte in input` and
+/// evaluates the rest at rc 0; fdshell reports at rc 1 on every surface that
+/// enters through `arith::eval` — the word expansion, the assignment form and
+/// the `((…))` command (measured 2026-12-18). The regression pin is the
+/// absence of the bare syntax error: the lexer has no NUL arm, so nothing may
+/// fall through to it for this input.
+#[test]
+fn a_nul_in_a_capture_inside_an_arith_body_names_the_substitution() {
+    for script in [
+        "echo $(( $(printf 'a\\0b') ))",
+        "x=$(( $(printf 'a\\0b') ))",
+        "(( $(printf 'a\\0b') ))",
+    ] {
+        let output = run(script);
+        let stderr = str::from_utf8(&output.stderr).unwrap();
+        assert!(!output.status.success(), "{script:?} must fail");
+        assert!(
+            stderr.contains("NUL byte in command-substitution output"),
+            "{script:?} must name the captured output, stderr={stderr}"
+        );
+        assert!(
+            !stderr.contains("arithmetic expression has a syntax error"),
+            "{script:?} must not fall through to the lexer, stderr={stderr}"
+        );
+    }
+}
+
 /// A `${…}` region joins the in-body substitution pass (task #397): the region
 /// is rebuilt as the tokenizer's word and run through the word path's non-split
 /// substitution entry, so the braced forms — plain, default, strip, length, and
