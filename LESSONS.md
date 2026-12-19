@@ -12364,7 +12364,7 @@ stripped-body offset (`region_scan/brace.rs::scan_brace_spans`), so the
 quoted `"?""` rows print bash's empty message and the quoted `?~""` row keeps
 the tilde literal.
 
-## A `\`+newline pair is joined before tokenization (#570 word start, #573 keyword edges)
+## A `\`+newline pair is joined before tokenization (#570 word start, #573 keyword edges, #765 recognition surfaces)
 
 bash removes every `\<newline>` pair *before* tokenization, so a pair can
 never be word bytes. fdshell keeps a pair in the word text (see
@@ -12391,7 +12391,7 @@ holds: the folding surface drops the pair at expansion.
 The closing-keyword family was the same seed where that rule does not reach;
 the fix is no third scanner: the recognition table (`keywords/kind.rs`)
 reads a keyword word **without the pairs at its edges**
-(`bytes.rs::continuation_free`) — `\<newline>done`, `done\<newline>`, both.
+(`bytes/continuation.rs::continuation_free`) — `\<newline>done`, `done\<newline>`, both.
 The table is the one owner (four scorers, `script/unclosed.rs`) and the fold
 moves no offset: the quote gate, the lookahead rows and the stray caret keep
 the raw `word_end`. A fragment-level drop desyncs `span_start`/the caret; a
@@ -12402,8 +12402,25 @@ behind it (`line[word_end]`) says the break is there; the **token** reader's
 carries the pair verbatim, and a `\` ending its span is the pair's head
 (`continuation_free_span`). A `\` with no line break behind it — end of input,
 an escaped space, an escaped backslash — is no continuation, so bash's syntax
-error stays one. Mid-word pairs, the brace-group/subshell run tails, the opener side and the
-raw-span predecessor gate stay word bytes: #765's.
+error stays one.
+
+Task #765 closed the five surfaces the table did not own with one rule per read
+site: **a recognition read folds the bare pairs; every offset a caller measures
+stays raw**. The table reads the **full** fold
+(`bytes/continuation.rs::continuations_folded`), quote aware — every bare pair in
+the word drops, a pair inside a plain `'…'` span stays literal (POSIX §2.2.3),
+and a word with no pair comes back **borrowed**, so the fold is invisible to it
+and idempotent. That one owner carries the mid-word rows (`d\<NL>one` is
+`done`), the brace-group/subshell/definer run-tail reads and the raw-span
+predecessor gate together, so the layers cannot drift. The scan side added two
+more: `scan/advance.rs`'s pair arm is **word-neutral**
+(`scan/advance/escape.rs::advance_escape` — a word start stays unstarted, a
+mid-word word stays alive), which is what lets `)` close a subshell, `{` open a
+group and `#` be a comment behind a consumed pair; and a run's first word is read
+past the pairs (`bytes/continuation.rs::pair_head`), their length counted in
+every seed. A fragment whose fold is empty is **not a word**: it scores nothing
+and leaves the place unchanged, so a pure pair in front of a closer no longer
+eats it.
 
 Pins: `parse/token/tests.rs::a_pair_at_a_word_start_is_joined` (the raw range
 starts after the pair),
@@ -12418,13 +12435,27 @@ in `tests/loops.rs`
 `tests/cond_blocks.rs::a_line_continuation_join_at_a_block_head_gap_matches_bash`
 and `tests/backslash.rs::a_join_at_a_word_start_happens_before_the_word`.
 
-Task #573's: `bytes/tests.rs::a_continuation_pair_is_stripped_from_the_word_edges`,
+Task #573's: `bytes/continuation/tests.rs::a_continuation_pair_is_stripped_from_the_word_edges`,
 `a_line_break_after_the_word_takes_its_dangling_backslash`;
 `keywords/kind/tests.rs::an_edge_continuation_pair_is_not_word_text`;
-`parse/block_tail/tests.rs::a_closer_with_an_edge_continuation_pair_is_the_closer`;
+`parse/block_tail/tests.rs::a_closer_with_a_continuation_pair_is_the_closer`;
 `tests/block_closers.rs::a_line_continuation_pair_at_a_closing_keyword_matches_bash`
 and `a_closer_pair_that_is_not_a_line_continuation_stays_rejected`;
 `repl/complete/tests.rs::a_continuation_pair_before_a_closing_keyword_completes_the_block`.
+
+Task #765's: `bytes/continuation/tests.rs::the_full_fold_drops_every_bare_pair_in_the_word`,
+`the_full_fold_is_quote_aware`, `the_full_fold_keeps_every_other_escape_and_the_dangling_rule`,
+`the_full_fold_is_invisible_to_a_clean_word`, `pair_head_counts_the_pairs_at_the_runs_front`;
+`keywords/kind/tests.rs::the_fold_reaches_every_bare_pair_and_never_a_quoted_word`;
+`scan/advance/tests.rs` (the word-neutral pair arm);
+`tests/backslash.rs::a_mid_word_pair_is_folded_where_the_keyword_table_reads`,
+`a_pair_before_a_block_opener_is_dropped_before_the_first_word`;
+`tests/group.rs::a_continuation_pair_inside_a_group_body_is_folded` and
+`a_group_body_pair_followed_by_a_word_stays_open`;
+`tests/subshell.rs::a_continuation_pair_before_a_subshell_closer_is_folded`;
+`tests/block_closers.rs::a_pair_as_a_runs_first_word_leaves_the_place_unchanged` and
+`a_pair_glued_to_a_compound_closer_is_a_predecessor`;
+`tests/cond_blocks.rs::a_pair_behind_a_cond_operator_or_before_a_group_opener_is_folded`.
 
 ## A method can only be added to a type this crate defines (task #567)
 
