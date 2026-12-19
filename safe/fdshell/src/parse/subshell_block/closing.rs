@@ -16,14 +16,17 @@ use core::cell::Cell;
 /// list never closes. The opener is any unquoted-`(`-opening word
 /// ([`Token::opens_with_open_paren`]'s two signals) **or** the array arm's
 /// `name=(` word ([`Token::open_word`], the same predicate the array arm
-/// reads), written **outside a `case` pattern list**; a `((`-prefixed word is
-/// the arithmetic command's, which skips its own `))` pair instead. The closer
-/// is a `)` word ([`Token::span_word`]'s gate — a quoted `")"` is word data)
-/// at the walk's **block depth 0** and outside a pattern list, so the `)` of a
-/// `case` clause (`x)`), of a definer (`f()`) and of an array literal (`m=(1)`)
-/// — every one the inner construct owns — is not the subshell's. A glued
-/// closer closes: `( echo a)` is bash's spelling and the report is the
-/// subshell's (task #750).
+/// reads), written **outside a `case` pattern list** and **outside an open
+/// keyword block** (task #751: a `(` behind `do`/`then`/`in` is the body's own
+/// subshell — its `)` is gated at the block depth below, so counting the opener
+/// would inflate the depth the seed's closer has to pay back); a `((`-prefixed
+/// word is the arithmetic command's, which skips its own `))` pair instead.
+/// The closer is a `)` word ([`Token::span_word`]'s gate — a quoted `")"` is
+/// word data) at the walk's **block depth 0** and outside a pattern list, so
+/// the `)` of a `case` clause (`x)`), of a definer (`f()`) and of an array
+/// literal (`m=(1)`) — every one the inner construct owns — is not the
+/// subshell's. A glued closer closes: `( echo a)` is bash's spelling and the
+/// report is the subshell's (task #750).
 pub(crate) fn closing_paren(tokens: &[Token], line: &[u8]) -> Option<usize> {
     let depth = Cell::new(1usize);
     // The `))` pair a `((`-prefixed word owes, skipped as the arithmetic
@@ -54,7 +57,14 @@ pub(crate) fn closing_paren(tokens: &[Token], line: &[u8]) -> Option<usize> {
             if tok.opens_with_open_paren() || tok.open_word().is_some() {
                 if is_arith_word(tok) {
                     arith.set(2);
-                } else if !matches!(place, Place::Pattern) {
+                } else if open_depth == 0 && !matches!(place, Place::Pattern) {
+                    // The opener is counted only where its `)` can be paid
+                    // back: the closer row gates on the block depth, so an
+                    // opener written inside an open keyword block (a subshell
+                    // in a `do`/`then` body, a `case` arm's) would inflate the
+                    // depth the seed's closer has to pay back — its own `)` is
+                    // the block's gate's word data (task #751; LESSONS: "One
+                    // clause rule, three scorers").
                     depth.set(depth.get() + 1);
                 }
                 return false;

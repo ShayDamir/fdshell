@@ -90,6 +90,34 @@ fn closer_scan_counts_the_paren_pair() {
     assert!(s.body.data.eq_bytes(b"echo \"(a\""));
 }
 
+/// An opener written inside an open keyword block is the body's own subshell,
+/// and the closer scan does not count it (task #751): the walk's block-depth
+/// closer gate refuses its `)` anyway, so counting the opener would leave the
+/// seed's `)` a level it cannot pay back — the missing-closer report where bash
+/// runs the body. Every row measured against bash 5.3.20 first (2026-12-19).
+#[test]
+fn an_opener_inside_a_keyword_block_is_not_counted() {
+    // The `do`/`then` body's subshell: the closer is the outer `)`, and the
+    // body keeps the keyword block verbatim.
+    let s = subshell(b"( for j in 1; do ( echo x ); done )");
+    assert!(s.body.data.eq_bytes(b"for j in 1; do ( echo x ); done"));
+    let s = subshell(b"( if true; then ( echo x ); fi )");
+    assert!(s.body.data.eq_bytes(b"if true; then ( echo x ); fi"));
+    // The `case` arm's body subshell: the arm's glued `)` stays the clause's
+    // (the block-depth gate's word data), the arm body's subshell is the
+    // body's own, and the closer is the outer `)`.
+    let s = subshell(b"( case x in x) ( echo x ) ;; esac )");
+    assert!(s.body.data.eq_bytes(b"case x in x) ( echo x ) ;; esac"));
+    // The arm's `)` alone is no closer: a case without an arm-body subshell
+    // keeps its body verbatim too.
+    let s = subshell(b"( case x in x) echo c ;; esac )");
+    assert!(s.body.data.eq_bytes(b"case x in x) echo c ;; esac"));
+    // The nested pair at the top level still deepens the count (the task
+    // #316 row above) — the carve-out is the keyword block's, not every `(`.
+    let s = subshell(b"( ( for j in 1; do ( echo x ); done ) )");
+    assert!(s.body.data.eq_bytes(b"( for j in 1; do ( echo x ); done )"));
+}
+
 /// The `))` pair a spaced `((` word owes is the arithmetic command's own even
 /// at a word boundary: the pair skip consumes it, so the subshell closes at its
 /// own `)` and the body keeps the pair — a scan that reads the boundary pair as

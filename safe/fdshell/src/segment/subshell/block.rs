@@ -3,8 +3,17 @@
 //! The `( … )` **block builder** of the subshell branch: the `Segment::Block`
 //! with its span, resume and floor. Mirrors `segment/group/block.rs` shape for
 //! shape (task #316) — the group is the template at every layer, with the paren
-//! pair in place of the brace pair and no `time` prefix (the run rule has no
-//! prefix arm: `time ( … )` stays the group's stage arm's shape, task #749).
+//! pair in place of the brace pair.
+//!
+//! A subshell written behind a keyword-block opener (`do (`, `then (`, `in (`)
+//! is the walk's **nesting** at the byte layer (the run before its `(` is the
+//! block's, so the opener gate answers word data): the `)` that owes it pays
+//! the level back and the block still spans at the outer paren. The same shape
+//! at the **token** layer is the closer scan's rule (task #751): an opener
+//! written inside an open keyword block is not counted, so the block-depth
+//! closer gate never leaves the seed's `)` a level it cannot pay back. The
+//! `time [-p]` **statement prefix** stays the group's stage arm's shape
+//! (task #749) — `time ( … )` rides #749's path, not this one.
 
 use crate::brace::scan_paren_block;
 use crate::scan::Quotes;

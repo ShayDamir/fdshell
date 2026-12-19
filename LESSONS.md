@@ -8280,6 +8280,26 @@ written
     (the killed rows at bash's values) and
     `tests/block_conditions.rs::a_nested_block_that_does_not_carry_the_needle_stays_at_parity`
     (the parity cells).
+12. **The opener count lives in the closer gate's accept domain** (task
+    #751): the subshell's closer search (`parse/subshell_block/closing.rs`)
+    counts `(`-opening words against `)` words, and the closer gate is gated
+    on the walk's **block depth** — a `)` written while a keyword block is
+    open is that block's word data (the `case` arm's `)`). The opener gate
+    counted every `(`-opening word outside a pattern list, including one
+    written **inside** an open keyword block — the `do`/`then` body's
+    subshell, the `case` arm's — but their `)` is refused by the block-depth
+    gate, so the counted level could never be paid back:
+    `( for j in 1; do ( echo x ); done )` stranded the seed's `)` one level
+    high and reported `subshell is missing a closing ')'` where bash runs the
+    body (the byte layer's pair rule already spans the row — its nesting
+    count repays the `(`; the two layers must agree on the span, and only
+    the token layer counted a level it could not spend). Rule: **count
+    exactly the tokens the gate can pay back** — an opener written inside an
+    open keyword block is not counted, its text travels in the body and is
+    re-parsed there; the top-level nested pair still deepens (the task
+    #316 row). Pins:
+    `parse/subshell_block/tests.rs::an_opener_inside_a_keyword_block_is_not_counted`,
+    `tests/subshell.rs::a_subshell_behind_a_keyword_block_opener_spans_the_outer_paren`.
 
 Pins: `cond/boundary/block/tests.rs::in_block_words_follow_the_clause_rule`,
 

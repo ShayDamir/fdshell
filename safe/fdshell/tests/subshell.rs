@@ -232,6 +232,41 @@ fn the_unclosed_stage_is_the_missing_closer_report() {
     assert!(err.contains("'(' is missing its closing ')'"), "{err}");
 }
 
+/// The keyword-block opener's subshell (task #751): a `(` written behind `do`/
+/// `then`/`else`/`elif` or a `case` clause's glued `)` is the body's own
+/// subshell — the byte layer's pair rule nests it and the closer scan does not
+/// count it inside the open block — so the block spans the **outer** paren and
+/// the body's loop runs in the forked child, every row measured against bash
+/// 5.3.20 first (2026-12-19). The working shapes pin the untouched side.
+#[test]
+fn a_subshell_behind_a_keyword_block_opener_spans_the_outer_paren() {
+    for (script, want) in [
+        // The reproduction rows: bash's stdout, rc 0.
+        ("( for j in 1; do ( echo x ); done )", "x\n"),
+        ("( while false; do ( echo x ); done )", ""),
+        ("( if true; then ( echo x ); fi )", "x\n"),
+        ("( case x in x) ( echo x ) ;; esac )", "x\n"),
+        ("( ( for j in 1; do ( echo x ); done ) )", "x\n"),
+        (
+            "for i in 1; do ( for j in 1; do ( echo x ); done ); done",
+            "x\n",
+        ),
+        ("( for j in 1; do { ( echo x ); }; done )", "x\n"),
+        // The working shapes stay green.
+        ("( ( echo x ) )", "x\n"),
+        ("( echo a; ( echo b ) )", "a\nb\n"),
+        ("( for j in 1; do echo x; done )", "x\n"),
+        ("( true ) && ( echo y )", "y\n"),
+        ("{ for j in 1; do { echo x; }; done; }", "x\n"),
+        ("time ( echo x )", "x\n"),
+        // A group written at the subshell's run start: the body's own pair.
+        ("( { ( echo x ); } )", "x\n"),
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!((out.as_str(), rc), (want, 0), "{script}: stderr={err}");
+    }
+}
+
 /// The **glued** `(echo hi)` is the control operator's own now (task #750):
 /// a `(` at a word start ends the word and emits the `(` token, so the body
 /// runs in a forked child exactly as the spaced spelling does — bash parity,
