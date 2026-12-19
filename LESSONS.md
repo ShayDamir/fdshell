@@ -781,12 +781,13 @@ all-`Unquoted` mask: `substitute/arg/arms.rs` caps a name arm at
 `region_len(mask, idx) - 1`, so the cap is the word, not a parameter you pass.
 The arithmetic pre-expansion pass's unbraced `$1` is the case that earned the
 entry (task #517): the body byte after `$1` is often another digit, and a word
-built from the whole digit run would read `$10` as positional 10 — bash reads
-`${1}` then a literal `0`. A **two-byte** `$` + trigger word makes the cap 1,
-which is what produces bash's `30` and keeps `$0..$9` the only unbraced
-positionals. The same move is what makes `${…}` regions, `$*`/`$@` and the
-`set -u` report free: they are the word path's, so no arithmetic code re-states
-the join or the nounset rule.
+built from the whole digit run would carry it into the reference where bash
+reads `${1}` then a literal `0`. A **two-byte** `$` + trigger word makes the
+cap 1, which is what produces bash's `30` and keeps `$0..$9` the only unbraced
+positionals; task #762 gave the word path's digit arm the same one-digit rule,
+so that row no longer rests on the cap alone. The same move is what makes
+`${…}` regions, `$*`/`$@` and the `set -u` report free: they are the word
+path's, so no arithmetic code re-states the join or the nounset rule.
 
 Pins:
 `safe/fdshell/src/arith/tests.rs::arith_unbraced_specials_splice_like_the_word_path`,
@@ -6584,13 +6585,15 @@ values (existing "shadowing a Ref guard does not drop it" rule).
 Sharing `positional_value` between the two paths makes the braced
 `${99999999999999999999}` hit the `usize` parse, and the tempting bash parity
 (fall through to a variable lookup, expanding to empty at rc 0) would break
-`tests/herestring.rs::here_string_expansion_failure_is_reported`, which pins
-the bare path's rc-1 `TooLarge`. Keeping the bail makes the braced form rc 1
-where bash is rc 0 — an accepted divergence with a README bullet and a unit
-pin, chosen over a per-path parse so one index map stays honest. Rule: when
-two paths share a helper, audit what each path's pinned rc is *before* moving
-the shared logic, and prefer the documented divergence over duplicating the
-parse.
+`tests/herestring.rs::here_string_expansion_failure_is_reported`. Keeping the
+bail makes the braced form rc 1 where bash is rc 0 — an accepted divergence
+with a README bullet and a unit pin, chosen over a per-path parse so one index
+map stays honest. Task #762 **moved** that pin: an unbraced `$N` is one digit,
+so the bare `$99999…` is `$9` (unset, empty) plus literal nines at rc 0 — bash's
+row — and can no longer reach the parse; the probe is the braced shape now, and
+the bare one is pinned beside it as the parity row. Rule: when two paths share a
+helper, audit what each path's pinned rc is *before* moving the shared logic,
+and prefer the documented divergence over duplicating the parse.
 
 ## The pipeline-pipe test is the tokenizer's pipe token — unquoted, unescaped, not `>|`-absorbed; the arith region stays opaque to the byte scan
 The leading-redirect-operator class of the byte/token `<<`-count divergence
@@ -7139,7 +7142,9 @@ bash ends a `$name`, a `%name` and a positional `$N` at the closing quote of
 the region that contains the `$`: `"$v"bc` is the parameter `v` plus the
 literal `bc`, and `"$1"2` is `$1` plus `2`. fdshell's name scans were greedy
 over the word text, so they read `vbc`/`12` and swallowed the literal bytes
-with the name. The cap is a **region** cap, not a length cap:
+with the name (the positional is the one arm that needs no run cap at all —
+since task #762 it takes **one** digit, so for it the cap only decides whether
+the arm fires). The cap is a **region** cap, not a length cap:
 `mask::region_len(mask, from)` is the length of the run of mask bits equal to
 the bit at `from`, and the arms get
 `limit = region_len(mask, idx).saturating_sub(1)` computed at the loop top,
@@ -7264,10 +7269,9 @@ suite passes, and the arm looks redundant: the generic name arm below accepts
 digits (`is_ascii_alphanumeric`) and the shared lookup routes a
 **pure digit run** to the positional (`param_value` → `direct_value` →
 `is_param_name` → `positional_value`, `resolve/param_name.rs`), with
-`collect_name(peek, limit)` capping the run at the same `limit` as
-`resolve_positional_index`'s `while num.len() < limit`. The argument only
-covers runs that are all digits. Measured on task #223's branch (arm deleted,
-`target/debug/fdshell` against bash 5.3.9,
+`collect_name(peek, limit)` capping the name run at the trigger's region. The
+argument only covers runs that are all digits. Measured on task #223's branch
+(arm deleted, `target/debug/fdshell` against bash 5.3.9,
 `/home/damir/tmp/opencode/mut223_table.py`): 8 of 10 probe shapes change, and
 the shell goes from bash-agreeing on 8 of them to bash-agreeing on 2.
 
@@ -7279,17 +7283,23 @@ the shell goes from bash-agreeing on 8 of them to bash-agreeing on 2.
 | `[Aa]` | | `set -- "$1a"; printf "[%s]\n" "$@"` | `[Aa]` | `[]` | `[Aa]` | |
 `printf "[%s]" $"1"` | `[A]` (pre-#286; `[$1]` now) | `[$1]` | `[1]` |
 
-bash ends a positional reference at the first non-digit, so the digits are the
-index and the name bytes after them are literal text; a scan that reads the
-whole name looks up the parameter `1a`, which is unset (empty, and a `set -u`
-bail). The mutant is therefore **observable** — a missed mutant is a *test
-gap*, not an equivalence, and the fix is a pin, not a record. The old pins
-could not see it because they glue their literal **outside** the trigger
-byte's region (`"$1"2`, `"$1"abc`, `$1"2"`): the region cap truncates the run
-to one digit there, which is exactly the reading the name arm produces too.
-Pinned inside the region by
+bash ends a positional reference at the first non-digit, and since task #762
+fdshell's digit arm ends it at the first digit past the first: an unbraced
+positional is **one** digit, so `$1a` is `$1` plus the literal `a` and `$10` is
+`${1}0` (`[a0]`, bash's row) on both surfaces. A scan that reads the whole name
+looks up the parameter `1a`, which is unset (empty, and a `set -u` bail), and a
+greedy run looks up `10`. The mutant is therefore **observable** — a missed
+mutant is a *test gap*, not an equivalence, and the fix is a pin, not a record.
+The old pins could not see it because they glue their literal **outside** the
+trigger byte's region (`"$1"2`, `"$1"abc`, `$1"2"`): the region cap truncates
+the run to one digit there, which is exactly the reading the name arm produces
+too. Pinned inside the region by
 `tests/positional.rs::positional_digit_run_ends_at_a_name_byte`; the
-`delete match arm` mutant is killed by it.
+`delete match arm` mutant is killed by it. The one-digit rule itself is pinned
+by `tests/positional.rs::unbraced_multi_digit_is_one_digit_plus_literals`
+(bash's `[a0]`/`[a1]`/`[xa0y]`/`[xa2y]` rows and the two `set -u` parity rows)
+and by `src/substitute/tests.rs::dollar_multi_digit_is_one_digit_plus_a_literal`
+— a letter-valued cell, so `a0` cannot be mistaken for the index `j`.
 
 Two rules. (1) An arm is not redundant just because a catch-all arm accepts
 its bytes: check what the catch-all does with **more** than the arm's byte

@@ -2441,20 +2441,24 @@ lookup through that layer).
 `"$@"` expands to
 the arguments as separate words; `"$*"` joins them with the first `IFS` byte.
 
-A digit run that a `$` reference actually reaches is read **whole**, so `$10`
-is the tenth parameter and `$01` the first — an **accepted divergence** from
-bash, which stops after a single digit: with `set -- a b c d e f g h i j k`,
-bash's `$10` is `$1` plus a literal `0` (`[a0]`) where fdshell answers `[j]`,
-and bash's `$01` is its own `$0` plus a literal `1` (in a script, its path and
-then the `1`) where fdshell answers `[a]`. Bash's way to the tenth is the braced
-form, and there the two shells agree (`${10}` is `[j]` in both); a run that
-stops at a non-digit agrees too (`$1a` is `$1` plus the literal `a` in both). An
-index past `$#` reads as an unset parameter, so the divergence is loud under
-`set -u`: with three parameters fdshell reports `10: unbound variable` and stops
-at rc 1, where bash answers `[a0]` at rc 0. Pinned in
-`src/substitute/tests.rs` (`dollar_multi_digit_index`,
-`dollar_multi_digit_index_in_text`, `braced_digit_name_is_the_positional`) and
-`tests/positional.rs` (`braced_positionals_and_specials_are_parameters`,
+An **unbraced** positional is **one digit**: POSIX and bash read `$1`..`$9` and
+nothing else, so `$10` is `${1}0` and `$01` is `${0}1`, and the bytes after the
+first digit are literals — the same way `$1a` is `$1` plus `a`. With
+`set -- a b c d e f g h i j k` both shells answer `[a0]` for `"$10"` (task #762
+closed this divergence: fdshell used to answer `[j]`), and `"$01"` is the
+program name plus `1` in both (`[sh1]` here, `[bash1]` there — the `$0`
+divergence). Bash's way to the tenth is the braced form, and there the two
+shells have always agreed: `${10}` is `[j]` in both, `${01}` the first parameter.
+An index past `$#` reads as an unset parameter, so under `set -u` an unset one
+bails naming the **single** digit — `set -- a b c; echo "[$10]"` is `[a0]` at rc
+0 in both, where `set --; echo "[$10]"` reports `1: unbound variable` at rc 1
+(bash's message carries a `$` prefix and its `-c` mode exits 127: the two
+long-standing report divergences). Pinned in
+`src/substitute/tests.rs` (`dollar_multi_digit_is_one_digit_plus_a_literal`,
+`dollar_multi_digit_in_text_is_one_digit_plus_literals`,
+`braced_digit_name_is_the_positional`) and `tests/positional.rs`
+(`unbraced_multi_digit_is_one_digit_plus_literals`,
+`braced_positionals_and_specials_are_parameters`,
 `nounset_out_of_range_positional_bails`,
 `braced_positional_nounset_bails_and_specials_stay_bound`,
 `positional_digit_run_ends_at_a_name_byte`).
@@ -2463,10 +2467,11 @@ A **bare** name — `$v`, `$1`, `%fd` — ends at the closing quote of the quote
 region that holds the trigger byte, as it does in bash: `"$v"bc` is `v` plus the
 literal `bc`, `"$v""b"` is `v` plus `b` (the second `"` opens a new region),
 `"$1""2"` is `$1` plus `2`, and `"$v"'x'y` is the value of `v` plus `x` plus `y`.
-Inside one region the name stays greedy (`"x$vbc"` is the value of `vbc`), and a
-braced reference written **inside** one region is unaffected — `${name}` ends at
-its `}`; a region that ends at the `$` leaves no braced reference either, so
-`"$"{v}` prints `${v}` (bash parity).
+Inside one region the name stays greedy (`"x$vbc"` is the value of `vbc`); the
+`$1` in the list above is the **one-digit** positional of the rule before this
+one, not a name run. A braced reference written **inside** one region is
+unaffected — `${name}` ends at its `}`; a region that ends at the `$` leaves no
+braced reference either, so `"$"{v}` prints `${v}` (bash parity).
 
 The cap covers **every** `$` arm, special parameters included: a `$` whose own
 region ends at the `$` starts no reference, so the `$` is a literal byte —
@@ -2475,9 +2480,10 @@ region ends at the `$` starts no reference, so the `$` is a literal byte —
 prints each of them the same way
 (`tests/quotes.rs::special_parameter_arms_obey_the_region_cap`).
 
-A digit run obeys the **same** cap, so a region that ends right after the `$`
-leaves no name and no digit: the arm consumes nothing, the `$` is a literal
-byte, and the text after it is literal text. That is the reading of the `$"…"`
+The digit arm obeys the **same** cap — there it only decides whether the arm
+fires, since the arm takes one digit anyway — so a region that ends right after
+the `$` leaves no digit: the arm consumes nothing, the `$` is a literal byte,
+and the text after it is literal text. That is the reading of the `$"…"`
 spelling, an **accepted divergence** from bash, which treats it as a locale
 translation and expands inside the span (the other spelling, `$'…'`, decodes —
 bash's ANSI-C quoting, task #156):
