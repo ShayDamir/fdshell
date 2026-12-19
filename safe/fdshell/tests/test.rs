@@ -212,6 +212,18 @@ fn test_integer_comparison() {
     assert_eq!(out, "y");
 }
 
+/// `[`/`test` keeps the **strict** decimal reading bash's own `[` has (bash:
+/// `integer expression expected`, rc 2). The arithmetic evaluation of
+/// `[[ … ]]`'s integer comparisons (task #757) belongs to that surface alone,
+/// so this row is the pin that the shared registry did not relax with it.
+#[test]
+fn bracket_test_integer_comparison_stays_strict() {
+    let (out, err, code) = run("[ x -eq y ]");
+    assert_eq!(code, 2);
+    assert_eq!(out, "");
+    assert!(err.contains("operand is not an integer"), "stderr={err:?}");
+}
+
 #[test]
 fn test_malformed_expression_exits_2() {
     let (out, err, code) = run("test a b c d; echo $?");

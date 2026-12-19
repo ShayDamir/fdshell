@@ -2,8 +2,10 @@
 
 //! The **primary** dispatch of the `[[ … ]]` evaluator, split out of
 //! `bracket/eval.rs` for the line budget the way `child/test/expr/parse.rs`
-//! splits its own: the unary and binary registry rows, and the pattern
-//! operators they hand to `glob::match_component` with the pattern's own mask.
+//! splits its own: the unary and binary registry rows, the pattern operators
+//! they hand to `glob::match_component` with the pattern's own mask, and the
+//! integer rows handed to [`intcmp`], which evaluates their operands
+//! arithmetically where the registry parses strictly decimal.
 
 use error_stack::{Report, ResultExt, bail};
 use hashbrown::HashMap;
@@ -19,7 +21,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use super::expand::pattern as pattern_word;
-use super::{op_bytes, operand};
+use super::{intcmp, op_bytes, operand};
 
 pub(super) fn unary(
     items: &[Item],
@@ -53,6 +55,11 @@ pub(super) fn binary(
         operand(items, lhs, cache, cell)?,
         operand(items, rhs, cache, cell)?,
     );
+    // The six integer rows: bash evaluates their operands arithmetically on
+    // this surface, the registry parses strictly decimal, so they never reach it.
+    if intcmp::is_int_op(op) {
+        return intcmp::compare(&l, op, &r, cell);
+    }
     let row = registry::lookup_binary(op).ok_or(Report::new(CmdError::Never))?;
     let state = cell.borrow().change_context(CmdError::Never)?;
     let ok = (row.mechanism)(

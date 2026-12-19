@@ -4,7 +4,7 @@
 //! connectives short-circuit (bash never runs the right side of
 //! `[[ "" && $(f) ]]`), and every primary is a registry row looked up by its
 //! bytes — the same rows `test`/`[` reads — with the pattern operators
-//! intercepted first ([`primary`]).
+//! ([`primary`]) and the integer comparisons ([`intcmp`]) intercepted first.
 
 use error_stack::{Report, ResultExt, bail};
 use hashbrown::HashMap;
@@ -20,6 +20,7 @@ use sys::fork_cell::ForkCell;
 
 use super::expand::{self, Operand};
 
+mod intcmp;
 mod primary;
 
 /// Evaluate a parsed body to its truth value.
