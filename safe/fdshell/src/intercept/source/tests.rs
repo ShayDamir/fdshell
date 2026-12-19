@@ -49,23 +49,17 @@ fn text(bytes: &[u8]) -> sys::ScriptText {
     )
 }
 
-/// A file in the temp dir, removed when the guard drops.
-struct TempFile(Option<std::path::PathBuf>);
+/// A file **inside** a guarded scratch dir: the dir's `Drop` owns the file on
+/// every path, panic included, so the file cannot outlive the test (LESSONS:
+/// "pid + counter is collision-free only if").
+struct TempFile(testutil::Scratch);
 
 impl TempFile {
     fn new(name: &str, content: &[u8]) -> (Self, String) {
-        let path =
-            std::env::temp_dir().join(format!("fdshell-source-{name}-{}", std::process::id()));
+        let dir = testutil::scratch(&format!("source-{name}"));
+        let path = dir.join(format!("{name}.sh"));
         std::fs::write(&path, content).unwrap();
-        (Self(Some(path.clone())), path.to_str().unwrap().to_string())
-    }
-}
-
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        if let Some(path) = &self.0 {
-            let _ = std::fs::remove_file(path);
-        }
+        (Self(dir), path.to_str().unwrap().to_string())
     }
 }
 

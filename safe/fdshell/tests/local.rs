@@ -2,6 +2,7 @@
 
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -21,21 +22,20 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
-/// A script file in the temp dir, removed when the guard drops.
-struct TempScript(String);
+/// A script file **inside** a guarded scratch dir: the dir's `Drop` owns the
+/// file on every path, panic included, so the file cannot outlive the test
+/// (LESSONS: "pid + counter is collision-free only if").
+struct TempScript {
+    path: std::path::PathBuf,
+    _dir: Scratch,
+}
 
 impl TempScript {
     fn new(name: &str, content: &str) -> Self {
-        let path =
-            std::env::temp_dir().join(format!("fdshell-it-local-{name}-{}", std::process::id()));
+        let dir = scratch(&format!("it-local-{name}"));
+        let path = dir.join(format!("{name}.sh"));
         std::fs::write(&path, content).unwrap();
-        Self(path.to_str().unwrap().to_string())
-    }
-}
-
-impl Drop for TempScript {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        Self { path, _dir: dir }
     }
 }
 
@@ -152,7 +152,7 @@ fn local_outside_a_function_is_an_error() {
 #[test]
 fn a_local_in_a_sourced_file_at_top_level_is_an_error() {
     let script = TempScript::new("toplevel", "local x=1\n");
-    let (_out, err, code) = run(&format!("source {}", script.0));
+    let (_out, err, code) = run(&format!("source {}", script.path.display()));
     assert_eq!(code, 1);
     assert!(err.contains("function"), "stderr={err:?}");
 }

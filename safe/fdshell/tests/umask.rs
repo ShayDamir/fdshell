@@ -2,24 +2,7 @@
 
 use std::process::{Command, Stdio};
 use std::str;
-
-/// A per-test scratch path (pid + counter) under the temp dir; the file is the
-/// redirect target, and `read_and_remove` takes it back.
-fn scratch_path(tag: &str) -> String {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir()
-        .join(format!("fdshell-umask-{tag}-{}-{}", std::process::id(), c))
-        .to_str()
-        .unwrap()
-        .to_string()
-}
-
-fn read_and_remove(path: &str) -> String {
-    let text = std::fs::read_to_string(path).unwrap();
-    let _ = std::fs::remove_file(path);
-    text
-}
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -319,14 +302,23 @@ fn the_operator_family_lets_the_statement_keep_its_operand() {
             "umask 0022\n",
         ),
     ] {
-        let path = scratch_path("quoted_op");
-        let (out, err, code) = run(&script.replace("$a", &path));
+        // One guarded dir per row: the redirect target lives inside it, the
+        // guard's `Drop` retires it at the end of the iteration, and no row can
+        // inherit another's file (LESSONS: "pid + counter is collision-free
+        // only if").
+        let dir = scratch("umask");
+        let path = dir.join("f");
+        let (out, err, code) = run(&script.replace("$a", path.to_str().unwrap()));
         assert_eq!(
             (out.as_str(), code),
             (want_stdout, 0),
             "{script}: stderr={err}"
         );
-        assert_eq!(read_and_remove(&path), want_file, "{script}");
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            want_file,
+            "{script}"
+        );
     }
 }
 

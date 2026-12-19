@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use std::str;
 use sys::Pid;
 use sys::signalfd::{SIGINT, SIGTERM, SIGUSR1};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -343,10 +344,13 @@ fn registering_exit_leaves_the_process_disposition_alone() {
 
 // ---- the deferred executor (task #585) -------------------------------------
 
-/// Write `content` to a pid-uniqued script file and run it (the file mode,
-/// task #291's entry), reporting stdout, stderr and the exit code.
+/// Write `content` to a script file inside a guarded scratch dir and run it (the
+/// file mode, task #291's entry), reporting stdout, stderr and the exit code.
+/// The dir's `Drop` owns the file on every path, so a panic cannot leak it
+/// (LESSONS: "pid + counter is collision-free only if").
 fn run_script_file(tag: &str, content: &str) -> (String, String, i32) {
-    let path = std::env::temp_dir().join(format!("fdshell-trap-{tag}-{}.sh", std::process::id()));
+    let dir = scratch(&format!("trap-{tag}"));
+    let path = dir.join(format!("{tag}.sh"));
     std::fs::write(&path, content).unwrap();
     let output = Command::new(BIN)
         .arg(path.to_str().unwrap())
@@ -354,7 +358,6 @@ fn run_script_file(tag: &str, content: &str) -> (String, String, i32) {
         .stderr(Stdio::piped())
         .output()
         .unwrap();
-    std::fs::remove_file(&path).ok();
     (
         str::from_utf8(&output.stdout).unwrap().to_string(),
         str::from_utf8(&output.stderr).unwrap().to_string(),

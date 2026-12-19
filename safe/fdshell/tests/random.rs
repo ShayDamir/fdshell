@@ -19,6 +19,7 @@
 
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -43,7 +44,11 @@ fn run(script: &str) -> (String, String, i32) {
 // LESSONS: "Bash's `-c` mode exits 127 on an unbound-variable expansion error;
 // script mode exits 1" — fdshell keeps its own rc 1 in both, pinned per mode).
 fn run_file(tag: &str, content: &str) -> (String, String, i32) {
-    let path = std::env::temp_dir().join(format!("fdshell-random-{tag}-{}.sh", std::process::id()));
+    // The script lives **inside** a guarded scratch dir, so the dir's `Drop`
+    // owns the file's lifetime on every path — a panic here cannot leak it
+    // (LESSONS: "pid + counter is collision-free only if").
+    let dir = scratch(&format!("random-{tag}"));
+    let path = dir.join(format!("{tag}.sh"));
     std::fs::write(&path, content).unwrap();
     let output = Command::new(BIN)
         .arg(path.to_str().unwrap())
@@ -51,7 +56,6 @@ fn run_file(tag: &str, content: &str) -> (String, String, i32) {
         .stderr(Stdio::piped())
         .output()
         .unwrap();
-    std::fs::remove_file(&path).ok();
     (
         str::from_utf8(&output.stdout).unwrap().to_string(),
         str::from_utf8(&output.stderr).unwrap().to_string(),
@@ -154,16 +158,18 @@ fn a_pipeline_stage_gets_its_own_seed() {
 
 #[test]
 fn a_background_job_gets_its_own_seed() {
-    let file = format!("/tmp/fdshell-random-job-{}.out", std::process::id());
+    let dir = scratch("random-job");
+    let file = dir.join("out");
     let script = format!(
-        "RANDOM=5; printf \"%s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\" > {file} & wait; cat {file}"
+        "RANDOM=5; printf \"%s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\" > {} & wait; cat {}",
+        file.display(),
+        file.display()
     );
     let a = run(&script);
     let b = run(&script);
     assert_eq!(a.1, "", "stderr={:?}", a.1);
     assert_eq!(a.2, 0);
     assert_ne!(a.0, b.0, "a `&` job is a subshell, and a subshell reseeds");
-    std::fs::remove_file(&file).ok();
 }
 
 #[test]

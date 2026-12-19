@@ -3275,7 +3275,11 @@ fn a_brace_shaped_delimiter_word_of_a_function_body_is_structure() {
 /// body is captured and printed exactly as with `-c`.
 #[test]
 fn function_body_heredoc_at_end_of_input_without_a_trailing_newline() {
-    let path = std::env::temp_dir().join(format!("fdshell-it-heredoc-305-{}", std::process::id()));
+    // The script lives inside a guarded scratch dir, so the dir's `Drop` owns
+    // the file on every path (LESSONS: "pid + counter is collision-free only
+    // if").
+    let dir = scratch("it-heredoc-305");
+    let path = dir.join("s.sh");
     std::fs::write(&path, "f() { cat <<E; }; f\nbody\nE").unwrap();
     let output = Command::new(BIN)
         .arg(&path)
@@ -3283,7 +3287,6 @@ fn function_body_heredoc_at_end_of_input_without_a_trailing_newline() {
         .stderr(std::process::Stdio::piped())
         .output()
         .unwrap();
-    let _ = std::fs::remove_file(&path);
     let stdout = str::from_utf8(&output.stdout).unwrap().to_string();
     let stderr = str::from_utf8(&output.stderr).unwrap().to_string();
     assert_eq!(

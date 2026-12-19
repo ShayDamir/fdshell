@@ -3,6 +3,7 @@
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -20,28 +21,24 @@ fn run(script: &str) -> (String, String, i32) {
     )
 }
 
-/// A file in the temp dir, removed when the guard drops.
-struct TempFile(String);
+/// A file **inside** a guarded scratch dir: the dir's `Drop` owns the file on
+/// every path, panic included, so the file cannot outlive the test (LESSONS:
+/// "pid + counter is collision-free only if").
+struct TempFile {
+    path: std::path::PathBuf,
+    _dir: Scratch,
+}
 
 impl TempFile {
     fn new(name: &str, content: &str) -> Self {
-        let dir = std::env::temp_dir();
-        let path = dir.join(format!(
-            "fdshell-it-positional-{name}-{}",
-            std::process::id()
-        ));
+        let dir = scratch(&format!("it-positional-{name}"));
+        let path = dir.join(format!("{name}.sh"));
         std::fs::write(&path, content).unwrap();
-        Self(path.to_str().unwrap().to_string())
+        Self { path, _dir: dir }
     }
 
     fn path(&self) -> &str {
-        &self.0
-    }
-}
-
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        self.path.to_str().unwrap()
     }
 }
 

@@ -9,6 +9,7 @@ use std::str;
 use std::time::Duration;
 use sys::getpwuid::getpwuid;
 use sys::unistd::{geteuid, gethostname};
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -1920,7 +1921,11 @@ fn a_toggling_marker_contributes_no_bytes_in_ps0() {
 /// [`an_inherited_env_value_reaches_the_prompt`] spells itself the same way).
 #[test]
 fn ps0_is_displayed_on_the_stream_bash_uses() {
-    let path = std::env::temp_dir().join(format!("fdshell-ps0-stream-{}", std::process::id()));
+    // The diverted stdout lives inside a guarded scratch dir: the dir's `Drop`
+    // owns the file on every path, panic included (LESSONS: "pid + counter is
+    // collision-free only if").
+    let dir = scratch("ps0-stream");
+    let path = dir.join("stream");
     let mut child = Command::new("script")
         .args([
             "-qec",
@@ -1952,7 +1957,6 @@ fn ps0_is_displayed_on_the_stream_bash_uses() {
         file.contains("tofile"),
         "the command's own output: {file:?}"
     );
-    std::fs::remove_file(&path).unwrap();
 }
 
 /// The gate over a pipe (bash shows nothing off a terminal, measured): the pty rows
@@ -2521,10 +2525,13 @@ fn termios_is_the_baseline_when_the_session_execs() {
 fn termios_is_the_baseline_after_a_line_repoints_stdin() {
     const ENOTTY: &str = "Inappropriate ioctl for device";
     let snap = snapshot();
-    let file = format!("/tmp/fdshell-repoint-{}.txt", std::process::id());
+    // The repointed stdin lives inside a guarded scratch dir, so the dir's `Drop`
+    // owns the file on every path (LESSONS: "pid + counter is collision-free
+    // only if").
+    let dir = scratch("repoint");
+    let file = dir.join("in.txt");
     std::fs::write(&file, "stty -g\nexec stty -g\n").unwrap();
-    let (tty, code) = run_tty_ps1(SNAPSHOT_PS1, &format!("exec 0<{file}\n"));
-    std::fs::remove_file(&file).unwrap();
+    let (tty, code) = run_tty_ps1(SNAPSHOT_PS1, &format!("exec 0<{}\n", file.display()));
     assert_eq!(code, Some(1), "pty: {tty:?}");
     assert_eq!(
         tty.matches(&snap).count(),
@@ -2537,7 +2544,7 @@ fn termios_is_the_baseline_after_a_line_repoints_stdin() {
         "two prompt expansions, the ran line, and the replacement, all on the file: {tty:?}"
     );
     assert!(
-        tty.contains(&format!("{snap}exec 0<{file}\r\n")),
+        tty.contains(&format!("{snap}exec 0<{}\r\n", file.display())),
         "the editor's echo of the repoint, tight on the baseline prompt: {tty:?}"
     );
     assert!(
@@ -2556,10 +2563,11 @@ fn termios_is_the_baseline_after_a_line_repoints_stdin() {
 /// repoint, then the report, and the run ends on it). The directory is the row's own.
 #[test]
 fn a_repoint_of_stdin_to_a_directory_is_the_read_errors_own_report() {
-    let dir = format!("/tmp/fdshell-eisdir-{}", std::process::id());
-    std::fs::create_dir(&dir).unwrap();
-    let (tty, code, _) = run_tty(&format!("exec 0<{dir}\n"), Event::Exit);
-    std::fs::remove_dir(&dir).unwrap();
+    // The directory is the row's own guarded scratch dir: exclusive, and the
+    // guard's `Drop` retires it on every path (LESSONS: "pid + counter is
+    // collision-free only if").
+    let dir = scratch("eisdir");
+    let (tty, code, _) = run_tty(&format!("exec 0<{}\n", dir.display()), Event::Exit);
     assert_eq!(code, Some(1), "pty: {tty:?}");
     assert!(
         tty.contains("input read error"),
