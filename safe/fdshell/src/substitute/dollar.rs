@@ -81,10 +81,11 @@ pub(crate) fn dollar_subst(
         }
         // `$@`/`$*` inside a larger word: the arm lives in `dollar/at_star.rs`.
         Some(b'@') | Some(b'*') => at_star::expand(peek, cell, out, quoted, join, origin)?,
-        // The two name-shaped arms — `$<digit…>` and `$<name>` — live in
-        // `dollar/name.rs`; the region cap at the top of this function has
-        // already let them through, so `limit` there is at least one byte.
-        Some(c @ b'0'..=b'9') => name::positional(c, peek, cell, out, limit)?,
+        // The two name-shaped arms — `$<digit>` (one digit, task #762) and
+        // `$<name>` — live in `dollar/name.rs`; the region cap at the top of
+        // this function has already let them through, so `variable`'s `limit`
+        // is at least one byte and the digit arm needs no cap of its own.
+        Some(c @ b'0'..=b'9') => name::positional(c, peek, cell, out)?,
         Some(c) if c.is_ascii_alphanumeric() || c == b'_' => {
             name::variable(peek, cell, out, limit)?
         }

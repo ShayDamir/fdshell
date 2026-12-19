@@ -6,9 +6,10 @@
 //! is spliced here as the tokenizer's own two-byte word through the word path's
 //! non-split entry — the same move [`super::expand_brace`] makes for `${…}`,
 //! which is why `${1}`/`${#}`/`${?}` and the unbraced spellings share one
-//! answer. The two-byte length is load-bearing: `substitute/arg/arms.rs` caps a
-//! name arm at `region_len(mask, idx) - 1`, so exactly one digit is collected
-//! and `$10` reads `$1` plus a literal `0` (bash's row), never positional 10.
+//! answer. The word is the trigger byte and nothing after it, so a body's `$10`
+//! splices `$1` and leaves the `0` to the lexer — `$1` plus a literal `0`, bash's
+//! row, never positional 10. Since task #762 the word path's digit arm collects
+//! **one** digit on its own, so both surfaces state the same rule.
 
 use alloc::vec;
 use alloc::vec::Vec;
