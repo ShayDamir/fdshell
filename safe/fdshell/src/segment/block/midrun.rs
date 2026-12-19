@@ -90,10 +90,13 @@ pub(super) fn span_end(
     let head = pair_head(tail);
     let prefix = time_prefix_len(tail.get(head..).unwrap_or(b"")).unwrap_or(0);
     let keyword = tail.get(head + prefix..).unwrap_or(b"");
-    if let Some(kw_len) = opener_len(keyword)
-        && keyword_delta(keyword, line, i + head + prefix + kw_len) == Some(1)
+    // The seed — the keyword's own end in `line` — is read **once** (CATCHING_
+    // MUTANTS rule 27): the scorer's gate and the block scan share the one
+    // offset, so it cannot drift between the ask and the report (task #765).
+    let seed = opener_len(keyword).map(|kw_len| (kw_len, i + head + prefix + kw_len));
+    if let Some((kw_len, after_kw)) =
+        seed.filter(|(_, aw)| keyword_delta(keyword, line, *aw) == Some(1))
     {
-        let after_kw = i + head + prefix + kw_len;
         let mut start = after_kw;
         // The same seed place and the same opener-closer seed
         // [`super::keyword::keyword_block`] gives the run-start span, so a `for`
@@ -117,10 +120,13 @@ pub(super) fn span_end(
         };
         return Some((resume, closed));
     }
+    // The definer's word start in `line`, read **once** (rule 27): the gate and
+    // the brace scan share the one offset.
+    let word_at = i + head;
     let word = tail.get(head..).unwrap_or(b"");
-    function_def_name(word, line, i + head)?;
+    function_def_name(word, line, word_at)?;
     let brace = word.iter().position(|&b| b == b'{')?;
-    let (close, closed) = scan_brace_block(line, i + head + brace + 1, quotes);
+    let (close, closed) = scan_brace_block(line, word_at + brace + 1, quotes);
     Some((if closed { close + 1 } else { line.len() }, closed))
 }
 

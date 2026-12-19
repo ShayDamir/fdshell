@@ -252,6 +252,18 @@ fn function_definition_midrun_skips_the_body_span() {
     assert_eq!(midrun(b"x && g() { g() { :; }; }"), Some(24));
 }
 
+/// Task #765: bash removed the `\<newline>` pair **before tokenizing**, so a pair
+/// at the mid-run tail's front is dropped before the definer is read —
+/// `x && \<NL>f() { … }` is the cond-part definition `x && f() { … }`, its span
+/// ending just past the closing brace. The pair's two bytes count in the seed, so
+/// the resume sits two bytes past the unpaired twin's.
+#[test]
+fn a_pair_led_midrun_definer_skips_its_body_span() {
+    assert_eq!(midrun(b"x && f() { echo F; } && f"), Some(20));
+    assert_eq!(midrun(b"x && \\\nf() { echo F; } && f"), Some(22));
+    assert_eq!(midrun(b"x && \\\nfunction g { echo F; }"), Some(29));
+}
+
 /// An unclosed span resumes at the end of input — the scan never stalls, and
 /// the run flushes with the parse layer reporting the missing closer.
 #[test]
