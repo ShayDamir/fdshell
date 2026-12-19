@@ -129,6 +129,16 @@ fn bg_with_monitor_on_reports_an_already_backgrounded_job_at_rc_0() {
 /// queued when the row's `bg` reads the job's state, the state reads `Running`, and
 /// the answer is the already-backgrounded report on **stderr** — the row's needle is
 /// absent from stdout (measured 3/20 and 5/20 misses under a 40-spinner load).
+///
+/// The trailing `kill -KILL -$a -$b; true` is harness bookkeeping, not part of the
+/// pin: a bg job is a forked shell copy that inherits the harness's stdout/stderr
+/// pipes and holds them for its whole lifetime, so `.output()` waits for EOF on
+/// them and the row's wall cost is the jobs' sleeps, not the script's work (6.3 s
+/// quiet, ~99% of it the pipe hold — task #752). The group form ends the whole
+/// group at once (each job is its own group leader) and releases the pipes; the
+/// pid form leaves the grandchild holding them. A job already reaped makes the
+/// kill answer rc 1 on stderr, and the trailing `true` absorbs it — the rc pin
+/// stays "the script ran to the end", the answer `echo` always gave.
 #[test]
 fn every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line() {
     // The fragment names the job each form stops: rows 3-5 suspend the older launch,
@@ -137,43 +147,43 @@ fn every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line() {
     for (script, needle) in [
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %%; echo rc=$?"
+                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %%; echo rc=$?; kill -KILL -$a -$b; true"
             ),
             "+ sleep 0.8 &",
         ),
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %+; echo rc=$?"
+                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %+; echo rc=$?; kill -KILL -$a -$b; true"
             ),
             "+ sleep 0.8 &",
         ),
         (
             format!(
-                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %-; echo rc=$?"
+                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %-; echo rc=$?; kill -KILL -$a -$b; true"
             ),
             "- sleep 1 &",
         ),
         (
             format!(
-                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %1; echo rc=$?"
+                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %1; echo rc=$?; kill -KILL -$a -$b; true"
             ),
             "- sleep 1 &",
         ),
         (
             format!(
-                "set -m; sleep 1 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %sleep; echo rc=$?"
+                "set -m; sleep 1 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %sleep; echo rc=$?; kill -KILL -$a -$b; true"
             ),
             "- sleep 1 &",
         ),
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %?0.8; echo rc=$?"
+                "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %?0.8; echo rc=$?; kill -KILL -$a -$b; true"
             ),
             "+ sh -c 'sleep 0.8' &",
         ),
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sleep 0.8 &>&job; b=$!; sleep 0.2; kill -STOP $b; {wb}bg '&job'; echo rc=$?"
+                "set -m; sleep 0.5 & a=$!; sleep 0.8 &>&job; b=$!; sleep 0.2; kill -STOP $b; {wb}bg '&job'; echo rc=$?; kill -KILL -$a -$b; true"
             ),
             "[job] + sleep 0.8 &>&job &",
         ),

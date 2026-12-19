@@ -16100,3 +16100,34 @@ duplicated search. Pins:
 `safe/fdshell/src/parse/case_block/literal/tests.rs`
 (`an_in_spelled_match_word_protects_the_slot_and_the_pattern`),
 `safe/fdshell/tests/case.rs` (the `case in in …` rows).
+
+## A bg job is a forked shell holding the harness's pipes — a timing row ends with a group kill (task #752)
+
+A `sleep 0.8 &` job is not one process: it is a forked shell copy
+(`run/async_job.rs::spawn`) that inherits the harness's stdout/stderr pipes, runs
+its statement through the foreground path, and holds both pipes for the job's
+whole lifetime. A row that captures with `.output()` therefore waits for EOF on the
+pipes — for every job's sleep to end — so a timing row's wall cost is the sum of
+its jobs' sleeps, not the script's work: the bg jobspec matrix (seven scripts,
+each leaving jobs alive at `echo rc=$?`) cost 6.3-6.8 s quiet, ~99% of it the pipe
+hold, and crossed its kill only under a concurrent harness. In-script redirects do
+not release the pipes: the redirect applies to the grandchild, the job process
+keeps fd 1/2 (measured: `>&-`, `2>&-`, `>/dev/null 2>/dev/null` each hold the pipe
+the sleep's full length).
+
+The release is the **process-group kill**: `kill -KILL -$pid` (a negative pid names
+the group; each job is its own group leader via `job_control.rs::give_the_group`)
+ends the whole group at once and releases the pipes (measured 0.112 s, vs a 3.01 s
+tail for the pid form on a `sleep 3` job). Two details make it safe as a row's last
+words: a job the shell already reaped makes the kill answer rc 1 (`No such process`
+on stderr) while a live group still dies, and the trailing `true` keeps the
+script's rc deterministic — the rc pin stays "the script ran to the end", the
+answer `echo` always gave. `kill` is the external util-linux binary (fdshell has
+no `kill` builtin), and the test environment carries it.
+
+This is the flaky-row mechanism behind
+LESSONS: "A mutant "caught" by a flaky test is a false kill — re-run the gate honestly after fixing the test": a row whose cost is orphaned sleeps is a false-kill source for every mutant run that includes it, and the harness shapes that build beside the suite (the coverage build, the raw `cargo mutants` baseline) are where the tail bites first. The same rule is harness-side in `tests/common/mod.rs::kill_tree`: a bound that kills only the child leaves the grandchildren holding the pipes.
+
+Pins: `safe/fdshell/tests/bg.rs` (the jobspec matrix row — every script ends
+`echo rc=$?; kill -KILL -$a -$b; true`), `.config/nextest.toml` (the row's
+override).
