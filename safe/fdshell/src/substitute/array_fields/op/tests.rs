@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
+use crate::error::resolve::ResolveError;
 use crate::state::ShellState;
 use crate::substitute::Join;
 use crate::substitute::origin::Origin;
@@ -172,4 +173,37 @@ fn the_assign_arm_writes_the_shapes_slot() {
     let past = cell();
     assert!(assign(&past, b"a[-3]"), "`[-idx]` is the gate's");
     assert_eq!(elements(&past, b"a"), vec![bytes(b"1")]);
+}
+
+/// The write face refuses a parameter **name** with the scalar writer's own rule
+/// (task #764): `?[@]` bails `?: cannot assign in this way` and leaves no element
+/// behind — the store must not take a slot the scalar face can never write —
+/// while the identifier control still writes its slot.
+#[test]
+fn the_assign_arm_refuses_a_parameter_name() {
+    let cell = ForkCell::new(ShellState::new());
+    let literal = bytes(b"q");
+    let e = apply(
+        &bytes(b"?[@]"),
+        ParamOp::Assign(crate::substitute::param_op::Spelling::Colon),
+        &word(&cell, &literal),
+        &cell,
+        &mut ShortCStr::new(),
+        &mut Origin::new(),
+        true,
+    )
+    .unwrap_err();
+    assert!(matches!(
+        e.current_context(),
+        ResolveError::CannotAssign { var } if var.as_bytes().unwrap() == b"?"
+    ));
+    assert!(
+        elements(&cell, b"?").is_empty(),
+        "the bail must leave no write behind"
+    );
+    assert!(
+        assign(&cell, b"a[@]"),
+        "the identifier control still writes"
+    );
+    assert_eq!(elements(&cell, b"a"), vec![bytes(b"q")]);
 }

@@ -12,7 +12,10 @@
 //!
 //! bash's `[@]` spelling has **no** no-value path to copy: `a=(); ${a[@]:=q}`
 //! reports `a[@]: bad array subscript` at rc 1 and stores nothing, so that cell
-//! is an accepted divergence, pinned as measured.
+//! is an accepted divergence, pinned as measured. The name guard in `arm` is the
+//! scalar writer's rule, not bash's: bash refuses every subscripted special or
+//! digit name before the operator (`bad substitution`, rc 1), while this arm
+//! keeps the read faces answering and refuses only the write slot (task #764).
 //!
 //! The write is not offered to task #153's report channel: that channel replays
 //! a write in the parent through `set_var`, a **scalar** store, which would
@@ -21,7 +24,7 @@
 
 use alloc::vec;
 
-use error_stack::{Report, ResultExt};
+use error_stack::{Report, ResultExt, bail};
 use sys::ImportedStr;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
@@ -42,14 +45,28 @@ pub(super) fn arm(
     origin: &mut Origin,
 ) -> Result<(), Report<ResolveError>> {
     let expanded = word.expand()?;
-    push(&expanded, out, origin);
     let text = expanded.text.clone();
+    let name = match shaped {
+        Shape::All { name, .. } => name,
+        Shape::Element { name, .. } => name,
+    };
     // The mutable borrow is this arm's own and the word above has already
     // expanded, so no shared borrow is alive here — `param_op/colon.rs::assign`'s
     // own ordering (a command substitution inside the word borrows the cell too).
     let mut state = cell
         .borrow_mut()
         .change_context(ResolveError::RefNotFound)?;
+    // The scalar writer's name refusal, on the shape's own name for both shapes:
+    // a positional or special has no slot, so the writer bails where the store
+    // would take an element the scalar face can never write (LESSONS: "A
+    // positional parameter is a parameter, not a variable name", task #764).
+    // `RANDOM` stays out: bash's identifier rule accepts `${RANDOM[@]}`, and the
+    // scalar guard never sees the draw. The push stays after the guard, so a
+    // bail leaves no word behind; a no-slot `[idx]` still answers it.
+    if state.is_param_name(name) && !state.random_claimed(name) {
+        bail!(ResolveError::CannotAssign { var: name.clone() });
+    }
+    push(&expanded, out, origin);
     match shaped {
         Shape::All { name, .. } => {
             state.set_str_array(name, vec![stored(text)]);

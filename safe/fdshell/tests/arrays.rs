@@ -505,6 +505,86 @@ fn the_assign_arm_writes_the_shapes_slot() {
     }
 }
 
+/// Subscripted special and digit names (task #764): bash refuses every one with
+/// `bad substitution` at rc 1, read and write faces alike. fdshell keeps the
+/// read faces' store answer (the `${#name}`/`${:1}`/`${^x}` keep-and-pin family)
+/// and refuses the **write slot** with the scalar writer's own rule — `?: cannot
+/// assign in this way` at the same rc 1 — while a registered `RANDOM` (bash's
+/// identifier rule accepts `${RANDOM[@]}`) and a non-identifier name keep the
+/// store answer on both faces. Every cell measured on bash 5.3.20 and this
+/// branch's build before pinning.
+#[test]
+fn the_special_names_keep_the_store_answer_and_refuse_the_slot() {
+    // The read family: bash `bad substitution` rc 1 on every one; fdshell reads
+    // the empty store, so the operator's word wins at rc 0.
+    check(r#"echo "[${?[@]-z}]";"#, "[z]\n");
+    check(r#"echo "[${0[@]-z}]";"#, "[z]\n");
+    check(r#"echo "[${*[@]-z}]";"#, "[z]\n");
+    check(r#"set -- p q; echo "[${1[@]-z}][${@[*]-z}]";"#, "[z][z]\n");
+    // The quoted `[@]` of an empty list yields no field at all (task #219).
+    check(r#"echo "[${?[@]}]";"#, "[]\n");
+    // The write face is the guard: bash `bad substitution` rc 1, fdshell the
+    // scalar writer's `cannot assign in this way` at the same rc 1, no stdout.
+    check_report(
+        r#"echo "[${?[@]:=x}]";"#,
+        "",
+        1,
+        "?: cannot assign in this way",
+    );
+    check_report(
+        r#"echo "[${0[@]:=x}]";"#,
+        "",
+        1,
+        "0: cannot assign in this way",
+    );
+    check_report(
+        r#"set -- p q; echo "[${1[@]:=z}]";"#,
+        "",
+        1,
+        "1: cannot assign in this way",
+    );
+    // No store entry: a stored `w` would make the second read answer `[w]`, and
+    // it answers `[z]` — the bail leaves nothing behind.
+    check_report(
+        r#"set -- p q; echo "[${1[@]=w}]"; echo "[${1[@]-z}]";"#,
+        "[z]\n",
+        0,
+        "1: cannot assign in this way",
+    );
+    // The run continues (per-command failure) and `${?}` reads the status, not
+    // the store; bash aborts at the first expansion (rc 1, no output).
+    check_report(
+        r#"echo "[${?[@]=w}]"; echo "[${?}]";"#,
+        "[1]\n",
+        0,
+        "?: cannot assign in this way",
+    );
+    // No corruption: the status and `PIPESTATUS` survive the refused write.
+    check_report(
+        r#"false; echo "[${?[@]:=x}]"; echo "[${?}]"; false | true; echo "[${PIPESTATUS[0]}]";"#,
+        "[1]\n[1]\n",
+        0,
+        "?: cannot assign in this way",
+    );
+    // Kept divergences of the same shape, each measured (bash in the comment).
+    // A registered `RANDOM` is bash's identifier, so the guard excludes it:
+    // bash answers the draw at rc 0 where fdshell answers the empty store.
+    check(r#"echo "[${RANDOM[@]-z}]";"#, "[z]\n");
+    // The seeded value is the stored scalar, stable across runs (seed first per
+    // LESSONS: "Only a seeded generator has pinnable numbers"); bash draws.
+    check(r#"RANDOM=5; echo "[${RANDOM[@]-z}]";"#, "[5]\n");
+    // bash answers the draw at rc 0; fdshell's writer takes the word — the
+    // guard's exclusion made visible: rc parity, stdout divergence.
+    check(r#"echo "[${RANDOM[@]=w}]";"#, "[w]\n");
+    // bash `RANDOM[@]: bad array subscript` rc 1 once the name is unregistered;
+    // fdshell stores the ordinary variable's element at rc 0.
+    check(r#"unset RANDOM; echo "[${RANDOM[@]=w}]";"#, "[w]\n");
+    // The non-identifier family (`a b[@]`, the #706 edge's write-face sibling):
+    // bash `bad substitution` rc 1 on both faces, fdshell answers and stores.
+    check(r#"echo "[${a b[@]-z}]";"#, "[z]\n");
+    check(r#"echo "[${a b[@]=w}]";"#, "[w]\n");
+}
+
 /// A **negative** subscript through every operator spelling (plan risk 2: pin
 /// each one as measured). Every row is parity on stdout — the operator arms take
 /// the subscript through the shared `element_value`, so the spelling bit never
