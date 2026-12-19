@@ -667,9 +667,14 @@ fn repl_eof_on_a_pipe_runs_the_exit_trap() {
 /// The interactive exit path, gated on `ignoreeof` (on for a tty, so the row
 /// turns it off first — that is the whole point). The LESSONS tty shape:
 /// `script -qec`, `contains` assertions only (the pty echoes the input).
+/// The row's event is the end of input itself, so the input carries the
+/// Ctrl-`D` key (task #761): a close-delivered EOF can be lost whole under
+/// load — the shell sits at a fresh prompt and the trap never runs — while
+/// the key written with the paced input lands in the session's raw mode, the
+/// shape `safe/fdshell/tests/ignoreeof.rs::eof_off_on_terminal_exits` uses.
 #[test]
 fn repl_eof_on_a_tty_runs_the_exit_trap() {
-    let (out, alive) = run_tty("set +o ignoreeof\ntrap 'echo bye' EXIT\n");
+    let (out, alive) = run_tty("set +o ignoreeof\ntrap 'echo bye' EXIT\n\x04");
     assert!(!alive, "the shell exits by itself after the trap: {out:?}");
     assert!(
         out.contains("bye"),
