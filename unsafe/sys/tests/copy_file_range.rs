@@ -1,28 +1,12 @@
 #![allow(clippy::unwrap_used)]
 
 use sys::LocalFd;
+use testutil::scratch;
 
-/// A fresh temp dir for one test; removed on drop. The regular-file tests
-/// exist to exercise on-disk paths.
-struct Dir(std::path::PathBuf);
-
-impl Dir {
-    fn new(tag: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("fdshell-cfra-{tag}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-    fn path(&self, name: &str) -> std::path::PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Dir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+// The regular-file tests exist to exercise on-disk paths, so each gets its own
+// scratch dir: the shared guard allocates it exclusively (pid + counter, never
+// inheriting a taken name) and its `Drop` removes it with the test (LESSONS:
+// "pid + counter is collision-free only if").
 
 /// Open `path` with `flags | O_CLOEXEC` and `mode`, returning a `LocalFd`.
 ///
@@ -41,10 +25,10 @@ fn open(path: &std::path::Path, flags: i32, mode: u32) -> LocalFd {
 
 #[test]
 fn copy_all_bytes() {
-    let dir = Dir::new("all");
-    let src = dir.path("src");
+    let dir = scratch("cfra-all");
+    let src = dir.join("src");
     std::fs::write(&src, b"hello world").unwrap();
-    let dst = dir.path("dst");
+    let dst = dir.join("dst");
     let in_fd = open(&src, libc::O_RDONLY, 0);
     let out_fd = open(&dst, libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);
 
@@ -55,10 +39,10 @@ fn copy_all_bytes() {
 
 #[test]
 fn copy_partial_bytes() {
-    let dir = Dir::new("partial");
-    let src = dir.path("src");
+    let dir = scratch("cfra-partial");
+    let src = dir.join("src");
     std::fs::write(&src, b"hello world").unwrap();
-    let dst = dir.path("dst");
+    let dst = dir.join("dst");
     let in_fd = open(&src, libc::O_RDONLY, 0);
     let out_fd = open(&dst, libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);
 
@@ -69,10 +53,10 @@ fn copy_partial_bytes() {
 
 #[test]
 fn copy_zero_bytes() {
-    let dir = Dir::new("zero");
-    let src = dir.path("src");
+    let dir = scratch("cfra-zero");
+    let src = dir.join("src");
     std::fs::write(&src, b"hello world").unwrap();
-    let dst = dir.path("dst");
+    let dst = dir.join("dst");
     let in_fd = open(&src, libc::O_RDONLY, 0);
     let out_fd = open(&dst, libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);
 
@@ -83,10 +67,10 @@ fn copy_zero_bytes() {
 
 #[test]
 fn copy_more_than_available_returns_available() {
-    let dir = Dir::new("eof");
-    let src = dir.path("src");
+    let dir = scratch("cfra-eof");
+    let src = dir.join("src");
     std::fs::write(&src, b"hello world").unwrap();
-    let dst = dir.path("dst");
+    let dst = dir.join("dst");
     let in_fd = open(&src, libc::O_RDONLY, 0);
     let out_fd = open(&dst, libc::O_WRONLY | libc::O_CREAT | libc::O_TRUNC, 0o644);
 

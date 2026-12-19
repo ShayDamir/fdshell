@@ -3,10 +3,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 use std::str;
+use testutil::{Scratch, scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
-
-static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// One directory level's name: zero-padded index, `name_len` bytes wide.
 fn deep_name(i: usize, name_len: usize) -> String {
@@ -15,10 +14,12 @@ fn deep_name(i: usize, name_len: usize) -> String {
 
 /// A scratch root with `levels` nested dirs; the CWD is left at the deepest
 /// dir. An absolute mkdir/chdir argument is capped at PATH_MAX, so the tree
-/// is built one relative component at a time. Removed best-effort on drop,
-/// so a panicking test still gets its tree back out of /tmp.
+/// is built one relative component at a time. The root is a shared-guard dir
+/// (exclusive, pid + counter) whose `Drop` removes it after this `Drop` has
+/// walked the levels back out, so a panicking test still gets its tree out of
+/// the temp dir.
 struct DeepTree {
-    root: PathBuf,
+    root: Scratch,
     original: PathBuf,
     levels: usize,
     name_len: usize,
@@ -27,9 +28,7 @@ struct DeepTree {
 impl DeepTree {
     fn new(levels: usize, name_len: usize) -> Self {
         let original = std::env::current_dir().unwrap();
-        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("fdshell-pwd-{}-{}", std::process::id(), n));
-        std::fs::create_dir(&root).unwrap();
+        let root = scratch("pwd");
         // Build the guard before descending so a mid-descent panic still
         // runs the best-effort cleanup.
         let tree = Self {
@@ -38,7 +37,7 @@ impl DeepTree {
             levels,
             name_len,
         };
-        std::env::set_current_dir(&tree.root).unwrap();
+        std::env::set_current_dir(&*tree.root).unwrap();
         for i in 0..levels {
             let name = deep_name(i, name_len);
             std::fs::create_dir(&name).unwrap();
@@ -54,7 +53,7 @@ impl Drop for DeepTree {
         // chdir("..") + rmdir per level — every path argument is one relative
         // component (a full deep path would exceed PATH_MAX), and every error
         // is ignored so cleanup always runs to completion.
-        let _ = std::env::set_current_dir(&self.root);
+        let _ = std::env::set_current_dir(&*self.root);
         let mut depth = 0;
         for i in 0..self.levels {
             if std::env::set_current_dir(deep_name(i, self.name_len)).is_err() {
@@ -67,7 +66,6 @@ impl Drop for DeepTree {
             let _ = std::fs::remove_dir(deep_name(i, self.name_len));
         }
         let _ = std::env::set_current_dir(&self.original);
-        let _ = std::fs::remove_dir(&self.root);
     }
 }
 
@@ -105,11 +103,11 @@ fn pwd_prints_deep_cwd() {
 #[test]
 fn pwd_deleted_cwd_exits_errno_silently() {
     let original = std::env::current_dir().unwrap();
-    let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let root = std::env::temp_dir().join(format!("fdshell-pwd-{}-{}", std::process::id(), n));
-    std::fs::create_dir(&root).unwrap();
-    std::env::set_current_dir(&root).unwrap();
-    std::fs::remove_dir_all(&root).unwrap();
+    let root = scratch("pwd");
+    std::env::set_current_dir(&*root).unwrap();
+    // The pin: the CWD is deleted under the process, so the guard's own
+    // `remove_dir_all` later finds nothing and stays a no-op.
+    std::fs::remove_dir_all(&*root).unwrap();
     let out = Command::new(BIN)
         .current_dir(".")
         .args(["-c", "pwd"])

@@ -51,7 +51,7 @@
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 const PROBE: &str = env!("FD_PROBE_PATH");
@@ -60,42 +60,20 @@ const PROBE: &str = env!("FD_PROBE_PATH");
 /// `tests/envvars.rs` control set). Their values are harness noise; a row that reads one says so.
 const CONTROL_NAMES: [&str; 6] = ["PWD", "SHLVL", "TERM", "HOME", "PATH", "FDSHELL_DIRFD"];
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
 /// A row's scratch root — the process `cwd`, so it is also the shell's pinned `%CWD` at startup
-/// (the thing the contract is about), with its inode recorded as created. The dir is pid + counter
-/// and dies with the test (LESSONS: "pid + counter is collision-free only if the dir dies with its
-/// process"); teardown is `.ok()`-tolerant and never panics. The name is allocated **exclusively**
-/// — `create_dir`, bumping the counter on `AlreadyExists` (same entry, Corollary 2) — so a dir
-/// inherited from a killed run is never treated as this row's.
+/// (the thing the contract is about), with its inode recorded as created. The dir is the shared
+/// guard's: pid + counter, allocated **exclusively** (`create_dir`, bumping the counter on
+/// `AlreadyExists`, never inheriting a taken name — Corollary 2), and it dies with the test
+/// (LESSONS: "pid + counter is collision-free only if the dir dies with its process").
 struct Row {
-    root: PathBuf,
+    root: Scratch,
     root_ino: u64,
 }
 
-impl Drop for Row {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.root).ok();
-    }
-}
-
 fn layout(tag: &str) -> Row {
-    loop {
-        let root = std::env::temp_dir().join(format!(
-            "fdshell-fdcontract-{}-{}-{}",
-            tag,
-            std::process::id(),
-            COUNTER.fetch_add(1, Ordering::SeqCst)
-        ));
-        match std::fs::create_dir(&root) {
-            Ok(()) => {
-                let root_ino = std::fs::metadata(&root).unwrap().ino();
-                return Row { root, root_ino };
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => panic!("create_dir {}: {err}", root.display()),
-        }
-    }
+    let root = testutil::scratch(&format!("fdcontract-{tag}"));
+    let root_ino = std::fs::metadata(&*root).unwrap().ino();
+    Row { root, root_ino }
 }
 
 fn mkdir(dir: &Path, name: &str) -> PathBuf {
@@ -131,7 +109,7 @@ fn ino(path: &Path) -> u64 {
 /// the child by a bare word; otherwise the name is removed and those rows use the build path.
 fn run(row: &Row, path: Option<&str>, script: &str) -> (String, String, i32) {
     let mut cmd = Command::new(BIN);
-    cmd.current_dir(&row.root)
+    cmd.current_dir(&*row.root)
         .args(["-c", script])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

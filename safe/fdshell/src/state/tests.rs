@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used)]
-use alloc::{format, vec, vec::Vec};
+use alloc::{vec, vec::Vec};
 
 use sys::Origin;
 use sys::fork_cell::ForkCell;
@@ -655,23 +655,12 @@ fn recorded(cell: &ForkCell<ShellState>) -> Option<i32> {
         .map(|s| s.exit_code())
 }
 
-/// A pid + counter temp dir, removed on drop (the LESSONS scratch shape: pids
-/// are recycled, so a dir that outlives its process is a later run's inherited
-/// dir).
-struct TempDir(std::path::PathBuf);
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        std::fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-fn temp_dir() -> (std::path::PathBuf, TempDir) {
-    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let c = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("fdshell-state-{}-{}", std::process::id(), c));
-    std::fs::create_dir_all(&dir).unwrap();
-    (dir.clone(), TempDir(dir))
+/// A pid + counter temp dir with its guard: the shared allocator's `Drop` removes
+/// it (the LESSONS scratch shape: pids are recycled, so a dir that outlives its
+/// process is a later run's inherited dir), and the path travels beside it.
+fn temp_dir() -> (std::path::PathBuf, testutil::Scratch) {
+    let dir = testutil::scratch("state");
+    (dir.to_path_buf(), dir)
 }
 
 fn open_dir(path: &std::path::Path) -> sys::LocalFd {
