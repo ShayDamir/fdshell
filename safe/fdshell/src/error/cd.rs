@@ -7,6 +7,8 @@ pub(crate) enum CdError {
     HomeNotSet,
     /// cd path open failed
     CdPathOpen,
+    /// cd path open failed '{name}'
+    CdPathOpenTarget { name: sys::ShortCStr },
     /// $OLDCWD not set
     OldcwdNotSet,
     /// fd variable not set

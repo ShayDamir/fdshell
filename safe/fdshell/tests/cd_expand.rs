@@ -612,16 +612,66 @@ fn cd_literal_rows_stay_green() {
     let (out, err, code) = run_in(&work, &home, "cd; builtin pwd");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out.trim(), home.display().to_string());
-    let (out, _, code) = run_in(
+    let (out, err, code) = run_in(
         &work,
         &home,
         "cd /nonexistent-cd-expand; builtin echo after",
     );
     assert_eq!(code, 1, "stdout={out:?}");
+    // The frame names the operand it could not enter (task #758), as bash does
+    // (`cd: /nonexistent-cd-expand: No such file or directory`).
+    assert!(
+        err.contains("/nonexistent-cd-expand"),
+        "the operand must be named: stderr={err:?}"
+    );
     // A quoted word never splits and never globs: `cd 's*'` is the open failure
     // on the literal pattern (bash agrees).
     let (out, _, code) = run_in(&work, &home, "cd 's*'; builtin echo after");
     assert_eq!(code, 1, "stdout={out:?}");
+}
+
+/// The two shapes task #758 measured, end to end: the open-failure frame names
+/// the operand the user asked for, and the errno leaf stays #374's standard
+/// description. bash 5.3.20 in the same layout:
+///
+/// ```text
+/// cd /nope-such-dir   bash: line 1: cd: /nope-such-dir: No such file or directory
+/// cd aa               bash: line 1: cd: aa: Not a directory
+/// ```
+///
+/// (`aa` is the regular file the scratch layout already provides.) The frame is
+/// pinned whole — `cd path open failed '<operand>'` — the way #462 pins the
+/// redirect twin's `failed to open redirection path '<target>'`; a bare
+/// `contains(operand)` would also pass on the source-frame lines. Both rows are
+/// rc 1 in both shells and the run aborts, so only the words are pinned.
+#[test]
+fn cd_open_failure_names_the_operand() {
+    let work = workdir("named");
+    let home = scratch("cd-expand-named-home");
+
+    let (out, err, code) = run_in(&work, &home, "cd /nonexistent-cd-named; builtin echo after");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(out.is_empty(), "the run aborts, so nothing prints: {out:?}");
+    assert!(
+        err.contains("cd path open failed '/nonexistent-cd-named'"),
+        "the frame must name the operand: stderr={err:?}"
+    );
+    assert!(
+        err.contains("No such file or directory"),
+        "the errno leaf is #374's description: stderr={err:?}"
+    );
+
+    let (out, err, code) = run_in(&work, &home, "cd aa; builtin echo after");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(out.is_empty(), "the run aborts, so nothing prints: {out:?}");
+    assert!(
+        err.contains("cd path open failed 'aa'"),
+        "the frame must name the operand: stderr={err:?}"
+    );
+    assert!(
+        err.contains("Not a directory"),
+        "a regular file is ENOTDIR under O_DIRECTORY: stderr={err:?}"
+    );
 }
 
 /// `$_` after an intercept is the last **expanded** field, as bash sets it —

@@ -110,7 +110,10 @@ fn cd_to_home() {
         child_test(|| {
             let mut state = ShellState::new();
             let e = cd(CdTarget::Home, &mut state, pos()).unwrap_err();
-            assert!(matches!(e.current_context(), CdError::CdPathOpen));
+            assert!(matches!(
+                e.current_context(),
+                CdError::CdPathOpenTarget { .. }
+            ));
         });
     }
 }
@@ -156,7 +159,7 @@ fn cd_home_falls_back_to_the_inherited_environ() {
 }
 
 /// `HOME=""` is a **value**, not an unset: the target is the empty path, so the
-/// failure is the open on `""` (`CdPathOpen`), never `HomeNotSet`. bash 5.3.9
+/// failure is the open on `""` (`CdPathOpenTarget`), never `HomeNotSet`. bash 5.3.9
 /// makes the bare `cd` a silent no-op there (`HOME=; cd; pwd` → the cwd, rc 0),
 /// the `cd ""` family; fdshell reports the open failure at rc 1.
 ///
@@ -164,7 +167,9 @@ fn cd_home_falls_back_to_the_inherited_environ() {
 /// failed `cd` never reaches `fchdir`, so they move nothing, and the fork's
 /// child exits on a raw `sys::exit`, which drops its gcov counters — forking
 /// them would leave the two arms at 0 hits in `nix build .#coverage` (LESSONS:
-/// "Integration tests contribute no coverage").
+/// "Integration tests contribute no coverage"). This row is also the
+/// in-process pin of the **named** variant (task #758), so the arm stays
+/// covered whatever the forks do.
 #[test]
 fn cd_home_empty_is_the_open_failure() {
     let mut state = ShellState::new();
@@ -174,7 +179,13 @@ fn cd_home_empty_is_the_open_failure() {
     state.environ.push((c"HOME".into(), c"/tmp".into()));
     state.set_var(c"HOME".into(), ImportedStr::shell(ShortCStr::new()));
     let e = cd(CdTarget::Home, &mut state, pos()).unwrap_err();
-    assert!(matches!(e.current_context(), CdError::CdPathOpen));
+    let CdError::CdPathOpenTarget { name } = e.current_context() else {
+        panic!(
+            "expected a named open failure, got {:?}",
+            e.current_context()
+        );
+    };
+    assert!(name.eq_bytes(b""));
 }
 
 /// `HOME` in **neither** table is `HomeNotSet`. bash 5.3.9 prints
@@ -208,13 +219,22 @@ fn cd_to_self() {
     });
 }
 
+/// The named frame (task #758): bash names the operand
+/// (`cd: /nope-such-dir: No such file or directory`), and so does this frame —
+/// the expanded operand it was handed.
 #[test]
 fn cd_missing_path() {
     child_test(|| {
         let mut state = ShellState::new();
         let bad = c"/nonexistent-cd-test-xxxxxxxx".into();
         let e = cd(CdTarget::Path(bad), &mut state, pos()).unwrap_err();
-        assert!(matches!(e.current_context(), CdError::CdPathOpen));
+        let CdError::CdPathOpenTarget { name } = e.current_context() else {
+            panic!(
+                "expected a named open failure, got {:?}",
+                e.current_context()
+            );
+        };
+        assert!(name.eq_bytes(b"/nonexistent-cd-test-xxxxxxxx"));
         // Task #666: a failed move leaves `OLDPWD` alone — bash's name stays put
         // there too (measured 2026-12-16), so neither row is written.
         assert_eq!(rows(&state, "OLDPWD"), (None, None));
@@ -293,9 +313,18 @@ fn cd_file_fails() {
 
         // Try to cd into a regular file — should fail because O_DIRECTORY
         let path_str = file_path.to_str().unwrap();
+        // The operand the frame must name (task #758), captured before
+        // `short_path` moves into the target.
+        let want = path_str.as_bytes().to_vec();
         let short_path = sys::ShortCStr::from_vec(path_str.as_bytes().to_vec()).unwrap();
         let e = cd(CdTarget::Path(short_path), &mut state, pos()).unwrap_err();
-        assert!(matches!(e.current_context(), CdError::CdPathOpen));
+        let CdError::CdPathOpenTarget { name } = e.current_context() else {
+            panic!(
+                "expected a named open failure, got {:?}",
+                e.current_context()
+            );
+        };
+        assert!(name.eq_bytes(&want));
     });
 }
 
@@ -312,8 +341,15 @@ fn cd_symlink_to_dir_fails() {
         // Try to cd into a symlink to a directory — should fail because O_NOFOLLOW
         let link_path = dir.join("link_to_dir");
         let path_str = link_path.to_str().unwrap();
+        let want = path_str.as_bytes().to_vec();
         let short_path = sys::ShortCStr::from_vec(path_str.as_bytes().to_vec()).unwrap();
         let e = cd(CdTarget::Path(short_path), &mut state, pos()).unwrap_err();
-        assert!(matches!(e.current_context(), CdError::CdPathOpen));
+        let CdError::CdPathOpenTarget { name } = e.current_context() else {
+            panic!(
+                "expected a named open failure, got {:?}",
+                e.current_context()
+            );
+        };
+        assert!(name.eq_bytes(&want));
     });
 }

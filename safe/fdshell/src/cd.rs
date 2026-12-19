@@ -88,7 +88,11 @@ fn cd_path(path: &ShortCStr) -> Result<(LocalFd, Origin), Report<CdError>> {
 
 fn open_dir(path: &ShortCStr) -> Result<LocalFd, Report<CdError>> {
     // `+` not `|`: disjoint flags, `|` would leave an unkillable `|`-`^` mutant (LESSONS.md)
-    sys::openat2::open(path.export(), O_DIRECTORY + O_NOFOLLOW).change_context(CdError::CdPathOpen)
+    // The named variant carries the operand, the directory the user asked for
+    // (task #758): the two other `CdPathOpen` producers — `fchdir` and the
+    // `%name` fd variable — have no path in scope to name.
+    sys::openat2::open(path.export(), O_DIRECTORY + O_NOFOLLOW)
+        .change_context(CdError::CdPathOpenTarget { name: path.clone() })
 }
 
 impl ShellState {
