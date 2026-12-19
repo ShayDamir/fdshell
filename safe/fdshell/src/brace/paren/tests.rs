@@ -100,6 +100,15 @@ fn the_glued_closer_closes_and_the_nesting_does_not() {
         (b"( ((1)); echo a )", 16, true),
         (b"( case x in (a*) echo c ;; esac )", 32, true),
         (b"( case x in x) echo c ;; esac )", 30, true),
+        // A `case` in a **triple** nesting: the run restart each opener writes
+        // is what lets the next `(` read an empty run and open, so the depth
+        // reaches 0 at the last `)` — read from the `(` itself and the inner
+        // pair nests instead, the walk owes a closer it never spends and the
+        // span ends one byte short (bash runs `y` here).
+        (b"( ( ( case x in x) echo y;; esac ) ) )", 37, true),
+        // A `{ …; }` group in a glued subshell's body: the walk reads words,
+        // not operator bytes, so the `)` at the end is the subshell's own.
+        (b"(echo a { :; })", 14, true),
     ] {
         let mut quotes = Quotes::new();
         let (close, got) = scan_paren_block(line, 1, &mut quotes);

@@ -70,6 +70,17 @@ fn operator_inside_a_subshell_body_is_not_a_boundary() {
     assert_eq!(boundary_of(b"(echo a) && echo b"), (9, false));
     assert_eq!(boundary_of(b"(echo a && echo b) && echo c"), (19, false));
     assert_eq!(boundary_of(b"(echo a || echo b) && echo c"), (19, false));
+    // A `case` written inside the subshell is what keeps the closer a data
+    // byte: the arm's `)` is the block's, so the subshell's depth stays up
+    // until its own `)`, and the `&&` inside the arm is never a split point.
+    // The run restart the opener writes is load-bearing here — read from the
+    // `(` itself instead of just past it, the `case` never scores, the pairing
+    // stays empty, the arm's `)` closes the subshell and the arm's own `&&`
+    // splits (bash runs `a`, `b`, `c` here).
+    assert_eq!(
+        boundary_of(b"( case x in x) echo a && echo b;; esac ) && echo c"),
+        (41, false)
+    );
 }
 
 /// A `}` that closes nothing must clamp the depth at 0: a negative depth would
@@ -464,6 +475,16 @@ fn gate_end_skips_the_gated_and_list_to_its_separator() {
     assert_eq!(
         gate_of(b"echo a || (echo b; echo c); echo d", 10, false),
         27
+    );
+    // A `case` inside the subshell keeps the gate open past the arm's `;`s:
+    // the arm's `)` is the block's, the `esac` closes the block, and the gate
+    // ends past the subshell's own closer — the run restart the opener writes
+    // is what lets the `case` score at all (read from the `(` itself and the
+    // pairing stays empty, the arm's `)` closes the subshell and the gate ends
+    // at the arm's first `;`).
+    assert_eq!(
+        gate_of(b"( case x in x) echo y;; esac ) && echo z", 0, false),
+        40
     );
 }
 
