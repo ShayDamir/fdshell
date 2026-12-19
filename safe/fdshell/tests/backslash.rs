@@ -621,3 +621,50 @@ fn the_escaped_dollar_before_a_double_paren_stays_word_data() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "x$((1+1))\n");
 }
+
+/// Task #765's surface 4 — the **mid-word** pair, which #573's edges-only fold
+/// cannot reach: `d\<NL>one` is bash's `done`, and a pair between a keyword and its
+/// boundary byte glues them (`done\<NL>>f` is the closer with its redirect). The
+/// recognition table now reads the **full** fold (`continuations_folded`), quote
+/// aware: a pair inside a plain `'…'` span stays literal (POSIX §2.2.3), inside `"`
+/// and bare it drops. Measured 2026-12-19 against `bash -c` (5.3.20) on this host,
+/// without a pipeline.
+#[test]
+fn a_mid_word_pair_is_folded_where_the_keyword_table_reads() {
+    let (out, err, code) = run("for i in 1 2; do echo a; d\\\none");
+    assert_eq!((out.as_str(), code), ("a\na\n", 0), "{err}");
+    let dir = scratch(&[]);
+    let (out, err, code) = run_in(&dir, "for i in 1 2; do echo a; done\\\n>f");
+    assert_eq!((out.as_str(), code), ("", 0), "{err:?}");
+    assert_eq!(names_in(&dir), vec!["f".to_string()], "bash writes `f`");
+    // The guard the full fold must not cross: a `\` with no line break behind it is
+    // no continuation, so the closer stays glued to its word (bash rc 2).
+    let (out, err, code) = run("for i in 1 2; do echo a; done\\");
+    assert_eq!((out.as_str(), code), ("", 1), "{err:?}");
+}
+
+/// Task #765's surface 1 — the **opener** side. The segment scan's run gate read the
+/// first word with a word-break set that includes the pair's `\n`, so `\<NL>if` read
+/// as the word `\` and `opens_run`/`keyword_delta` never saw `if`: the pairing
+/// carried two `Fi` frames and the block stayed open. The pair now drops before the
+/// run's first word is read, and every seed offset counts its bytes. Measured
+/// 2026-12-19 against `bash -c` (5.3.20) on this host, without a pipeline.
+#[test]
+fn a_pair_before_a_block_opener_is_dropped_before_the_first_word() {
+    // The pair shares the run with the statement before it, and the pair alone
+    // opens the block — one row per opener family.
+    let (out, err, code) = run("echo x; \\\nif true; then echo a; fi");
+    assert_eq!((out.as_str(), code), ("x\na\n", 0), "{err}");
+    let (out, err, code) = run("\\\nif true; then echo a; fi");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+    let (out, err, code) = run("\\\nwhile false; do :; done");
+    assert_eq!((out.as_str(), code), ("", 0), "{err}");
+    let (out, err, code) = run("\\\nfor ((i=0; i<1; i=i+1)) { echo a; }");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+    let (out, err, code) = run("\\\n{ echo a; }");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+    // The definer: a function body runs when called, so the definition itself is
+    // silent at rc 0.
+    let (out, err, code) = run("\\\nf() { echo a; }");
+    assert_eq!((out.as_str(), code), ("", 0), "{err}");
+}

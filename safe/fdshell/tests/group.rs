@@ -1365,3 +1365,27 @@ fn a_compound_closer_before_the_group_brace_is_accepted() {
     assert_eq!((out.as_str(), rc), ("", 1), "{err}");
     assert!(err.contains("group is missing a closing brace"), "{err}");
 }
+
+/// Task #765: bash removes every `\<newline>` pair **before tokenizing**, so a pair
+/// inside a brace group's body is gone before the group's closer is read — the `}`
+/// closes the group and the body runs. `master` reported `'{' is missing its closing
+/// '}'` for both rows. Measured 2026-12-19 against `bash -c` (5.3.20) on this host,
+/// without a pipeline (`$?` after `cmd | tr` is `tr`'s).
+#[test]
+fn a_continuation_pair_inside_a_group_body_is_folded() {
+    let (out, err, rc) = run("f() { echo a; \\\n}; f");
+    assert_eq!((out.as_str(), rc), ("a\n", 0), "{err}");
+    let (out, err, rc) = run("{ echo a; \\\n}; echo b");
+    assert_eq!((out.as_str(), rc), ("a\nb\n", 0), "{err}");
+}
+
+/// The guard the fold must not cross: a pair whose run **tail** is a word leaves
+/// that word scoring nothing as a group closer, so the group stays open — bash
+/// reports a syntax error (rc 2), fdshell its house parse error (rc 1). Measured
+/// the same day, same host.
+#[test]
+fn a_group_body_pair_followed_by_a_word_stays_open() {
+    let (out, err, rc) = run("{ echo a; b \\\n}");
+    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
+    assert!(err.contains("'{' is missing its closing '}'"), "{err}");
+}

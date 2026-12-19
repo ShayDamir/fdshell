@@ -70,6 +70,12 @@ fn first_word_end_stops_at_separator() {
     assert_eq!(first_word_end(b"wait;done", 0), 4);
     assert_eq!(first_word_end(b"wait", 0), 4);
     assert_eq!(first_word_end(b"wait x", 2), 6);
+    // Task #765: bash removed the pair before tokenizing, so the run's first word
+    // starts behind them and the offset counts their bytes — `\<NL>wait`'s word end
+    // sits past `wait`, never on the pair's `\`.
+    assert_eq!(first_word_end(b"\\\nwait", 2), 8);
+    assert_eq!(first_word_end(b"\\\n\\\nwait x", 0), 8);
+    assert_eq!(first_word_end(b"\\ wait", 0), 1, "a `\\ ` is no pair");
 }
 
 /// `{`/`}` are the group command's delimiters: a `{` with a boundary after it

@@ -141,7 +141,10 @@ fn advance_word_start_continuation_pair_leaves_the_word_unstarted() {
     let next = s.advance(b"\\\n)", 0);
     assert_eq!(next, 2, "the pair is consumed together");
     assert!(!s.word_active, "a word-start pair is not word content");
-    assert!(s.at_word_start(), "so the `)` behind it sits at a word start");
+    assert!(
+        s.at_word_start(),
+        "so the `)` behind it sits at a word start"
+    );
 }
 
 // The same pair mid-word keeps the word alive: `d\<NL>one` is one word, and the

@@ -2428,3 +2428,36 @@ fn a_line_continuation_join_at_a_block_head_gap_matches_bash() {
         );
     }
 }
+
+/// Task #765's mid-run rows, the two scan-layer gates a pair used to break:
+///
+/// **m1e** — `segment/group/prefix.rs`'s mid-run gate read the run tail raw, so a
+/// pair behind a cond operator left the operator with no right side. The tail now
+/// folds, so the operator keeps its rule and the next run is its right side.
+///
+/// **m7e** — `scan/advance.rs`'s pair arm set `word_active = true`, so a word-start
+/// pair made the `{` behind it word data instead of a group opener. The pair is now
+/// word-neutral, so the `{` opens the group.
+///
+/// Measured 2026-12-19 against `bash -c` (5.3.20) on this host, without a pipeline.
+#[test]
+fn a_pair_behind_a_cond_operator_or_before_a_group_opener_is_folded() {
+    for (script, want) in [
+        ("true && \\\necho a", "a\n"),
+        ("true || \\\necho a", ""),
+        ("true && \\\nif :; then echo a; fi", "a\n"),
+        ("true && \\\n{ echo a; }", "a\n"),
+        ("\\\n{ echo a; }", "a\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), code),
+            (want, 0),
+            "{script}: bash parity: {err}"
+        );
+    }
+    // The guard: a false left side still short-circuits, so the right side never
+    // runs — the fold does not invent a right side where bash has none.
+    let (out, err, code) = run("false && \\\necho a");
+    assert_eq!((out.as_str(), code), ("", 1), "bash rc 1: {err}");
+}

@@ -59,11 +59,7 @@ pub(crate) fn continuation_free_span(word: &[u8]) -> &[u8] {
 /// in the line: the leading pairs the fold drops are counted, so a caller that
 /// measures an offset into the folded text — a run's tail end, a definer body's
 /// base — stays true in `line` (task #765).
-pub(crate) fn continuation_free_run<'a>(
-    run: &'a [u8],
-    at: usize,
-    after: Option<u8>,
-) -> (&'a [u8], usize) {
+pub(crate) fn continuation_free_run(run: &[u8], at: usize, after: Option<u8>) -> (&[u8], usize) {
     let mut head = at;
     let mut rest = run;
     while let Some(stripped) = rest.strip_prefix(CONTINUATION) {
@@ -103,10 +99,7 @@ pub(crate) fn pair_head(part: &[u8]) -> usize {
 /// A word carrying no `\` at all is handed back **borrowed**: the fold allocates
 /// only for the words it changes, so it stays invisible to clean words and is
 /// idempotent on them.
-pub(crate) fn continuations_folded<'a>(
-    word: &'a [u8],
-    after: Option<u8>,
-) -> Cow<'a, [u8]> {
+pub(crate) fn continuations_folded<'a>(word: &'a [u8], after: Option<u8>) -> Cow<'a, [u8]> {
     if !word.contains(&ESCAPE) {
         return Cow::Borrowed(word);
     }

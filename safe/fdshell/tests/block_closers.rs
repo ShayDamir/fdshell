@@ -566,3 +566,40 @@ fn a_closer_pair_that_is_not_a_line_continuation_stays_rejected() {
         "'while' is missing its closing 'done'",
     );
 }
+
+/// Task #765's carried-over rows, both about the pair as the run's **first** word.
+///
+/// **c1** — the place machine (`keywords/position::after` through
+/// `comment/depth_delta/word_step`) read the **raw** fragment, so the pair left the
+/// place Data and the closer behind it never scored: a space or tab between the pair
+/// and the closer kept the pair and the closer in one run. A fragment whose fold is
+/// empty is not a word — it scores nothing and leaves the place unchanged.
+///
+/// **c2** — surface 3's own symptom: the consumed pair made the `#` word data instead
+/// of a comment, the run swallowed it and the closer ended up glued to the comment's
+/// last word. With the pair word-neutral the `#` is a comment again, it ends at the
+/// pair's own newline, and `done` starts a fresh run.
+///
+/// Measured 2026-12-19 against `bash -c` (5.3.20) on this host, without a pipeline.
+#[test]
+fn a_pair_as_a_runs_first_word_leaves_the_place_unchanged() {
+    bounded_ok("for i in 1 2; do echo a; \\\n done", "a\na\n");
+    bounded_ok("for i in 1 2; do echo a; \t\\\n done", "a\na\n");
+    bounded_ok("for i in 1 2; do echo a; \\\n# c\\\ndone", "a\na\n");
+}
+
+/// Task #765's surface 5 — the raw-span gate: `parse/semi/preceded.rs`'s predecessor
+/// read through `parse::word_quoted::keyword_word` took the raw span, so the
+/// predecessor token text `fi\<NL>` was not `fi` and the compound closer behind it
+/// never scored. The predecessor read now folds every bare pair.
+#[test]
+fn a_pair_glued_to_a_compound_closer_is_a_predecessor() {
+    bounded_ok("for i in 1; do if :; then :; fi\\\n done", "");
+    bounded_ok("for i in 1; do if :; then :; fi \\\ndone", "");
+    // The guard: a mid-word glue is `fidone`, one word — bash reports a syntax error,
+    // fdshell its house parse error.
+    bounded_err(
+        "for i in 1; do if :; then :; fi\\\ndone",
+        "'for' is missing its closing 'done'",
+    );
+}

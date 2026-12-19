@@ -41,6 +41,16 @@ fn every_block_opener_run_opens() {
         b"wait\n readable %rd) echo r ;;\ndone".as_slice(),
         // Leading whitespace is not part of the run's first word.
         b"   case x in x) echo a & ".as_slice(),
+        // Task #765: bash removed the pair before tokenizing, so the run's first
+        // word starts behind it and the seed counts its bytes — the definer gate
+        // walks `line` from there, never from the pair's `\`.
+        b"\\\nif true & ".as_slice(),
+        b" \\\nwhile : & ".as_slice(),
+        b"\\\nf(){ echo hi & }".as_slice(),
+        // Leading whitespace **and** a pair: the definer gate walks `line` from
+        // the seed, so a seed that multiplies instead of adds lands past the head.
+        b"   \\\nf(){ echo hi & }".as_slice(),
+        b"     \\\n\\\n\\\nf(){ echo hi & }".as_slice(),
     ] {
         assert!(opens(raw), "{:?}", raw);
     }

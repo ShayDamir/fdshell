@@ -30,6 +30,12 @@ const OPENERS: &[(&[u8], &[u8], &[u8])] = &[
     // event patterns, not a group. The hand-written table said `'}'`. bash
     // refuses the same line at rc 2.
     (b"wait\n readable %rd) x", b"wait", b"done"),
+    // Task #765: bash removed the pair before tokenizing, so a run whose head is
+    // a pair is named by the word the pair hides — `\<NL>if …` is `if`, never `\`.
+    // The offset is the sum of the leading whitespace and the pair's bytes, so a
+    // row with **both** pins the two terms apart.
+    (b"\\\nif true; then echo a", b"if", b"fi"),
+    (b"  \\\nwhile true", b"while", b"done"),
 ];
 
 /// The opener/closer pair the report names, for every block form.
@@ -73,6 +79,10 @@ fn caret_points_at_the_opener_word() {
         (b"  time -p while true".as_slice(), 10),
         (b"\tcase 1 in".as_slice(), 1),
         (b"  { echo a".as_slice(), 2),
+        // Task #765: the pair's bytes are counted, so the caret lands behind
+        // both the leading whitespace and the pair (2 + 2, not 2 - 2).
+        (b"  \\\nwhile true".as_slice(), 4),
+        (b"\\\nif true; then echo a".as_slice(), 2),
     ] {
         let pos = parse_error(line, 0)
             .downcast_ref::<ParsePosition>()

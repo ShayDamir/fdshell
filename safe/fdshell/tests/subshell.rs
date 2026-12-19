@@ -306,3 +306,20 @@ fn the_glued_subshell_runs_its_body() {
     let (out, _err, rc) = run("(echo (deep))");
     assert_eq!((out.as_str(), rc), ("( deep )\n", 0));
 }
+
+/// Task #765: `scan/advance.rs`'s `b'\\'` arm set `word_active = true` for the
+/// word-start pair, so the `)` behind a consumed pair never sat at a word start and
+/// the subshell never closed. bash removes the pair before tokenizing, so its effect
+/// on word state is **neutral**: a word start stays unstarted and `)` closes.
+/// Measured 2026-12-19 against `bash -c` (5.3.20) on this host, without a pipeline.
+#[test]
+fn a_continuation_pair_before_a_subshell_closer_is_folded() {
+    let (out, err, rc) = run("( echo a; \\\n)");
+    assert_eq!((out.as_str(), rc), ("a\n", 0), "{err}");
+    let (out, err, rc) = run("for i in 1; do ( echo a; \\\n); done");
+    assert_eq!((out.as_str(), rc), ("a\n", 0), "{err}");
+    // The pair is the run's whole text: an **empty** run, so the closer is the
+    // first word of the next one.
+    let (out, err, rc) = run("( echo a; \\\n\\\n)");
+    assert_eq!((out.as_str(), rc), ("a\n", 0), "{err}");
+}

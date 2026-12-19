@@ -2259,3 +2259,49 @@ fn the_statement_behind_a_blocks_ampersand_is_a_separate_segment() {
         _ => panic!("expected a statement"),
     }
 }
+
+/// Task #765: bash removed every `\<newline>` pair **before tokenizing**, so a run
+/// whose head is a pair opens its block from the word the pair hides — and every
+/// seed offset counts the pair's bytes. `master` read the pair's `\` as the first
+/// word, so `opens_run`/`keyword_block`/`span_end`/`open_block` never saw the
+/// keyword and the block stayed open. Each row is one scan arm.
+#[test]
+fn scan_a_pair_headed_run_opens_its_block() {
+    for line in [
+        // The keyword arm (`keyword_block`'s seed).
+        b"\\\nif true; then echo a; fi".as_slice(),
+        b"\\\nwhile false; do :; done".as_slice(),
+        b"\\\nfor i in 1 2; do echo a; done".as_slice(),
+        // Leading whitespace in front of the pair: the two terms of the seed sum.
+        b"  \\\nif true; then echo a; fi".as_slice(),
+        // The definer and the arithmetic-`for` head (`open_block`'s dispatch).
+        b"\\\nf() { echo a; }".as_slice(),
+        b"\\\nfor ((i=0; i<1; i=i+1)) { echo a; }".as_slice(),
+    ] {
+        let segments = scan_segments(line, false);
+        assert_eq!(segments.len(), 1, "{:?}", line);
+        assert!(
+            matches!(&segments[0], Segment::Block { closed: true, .. }),
+            "expected one closed Block for {:?}",
+            line
+        );
+    }
+}
+
+/// The mid-run arm (`span_end`): a block opened behind a cond operator seeds past
+/// the pair too, so `true && \<NL>if …` closes and the flushed statement carries no
+/// mid-run stamp (the stamp is the REPL's signal for a closer that never arrived,
+/// task #294).
+#[test]
+fn scan_a_pair_headed_block_mid_run_closes() {
+    assert_eq!(
+        midrun_stamps(b"true && \\\nif true; then echo a; fi"),
+        vec![false],
+        "the block closed, so nothing is stamped"
+    );
+    assert_eq!(
+        midrun_stamps(b"true && \\\nif true; then echo a"),
+        vec![true],
+        "the unclosed twin stays stamped"
+    );
+}

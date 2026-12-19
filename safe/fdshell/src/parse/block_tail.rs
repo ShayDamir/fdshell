@@ -29,8 +29,8 @@ pub(crate) mod pipe;
 pub(crate) mod word;
 
 use super::Token;
-use crate::bytes::continuation::continuations_folded;
 use crate::bytes::LINE_BREAK;
+use crate::bytes::continuation::continuations_folded;
 use crate::error::parse::ParseError;
 use crate::parse::classify::parse_redirect;
 use crate::parse::here_string::parse_here_string;
