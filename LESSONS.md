@@ -25,8 +25,9 @@
   Condense entries, never drop site + mutation + reason + pin.
 - `python3 tools/lessons_check.py` reports the sections over the byte budget
   and the citation/reference health; `--check` gates dangling citations,
-  unresolved `*.rs` paths and dangling `<file>.rs::ident` references inside
-  `*.rs` comments (task #483), and `nix flake check` enforces all three.
+  unresolved `*.rs` paths in LESSONS.md and in code comments (task #759) and
+  dangling `<file>.rs::ident` references inside `*.rs` comments (task #483),
+  and `nix flake check` enforces all three.
 - Trimming is the standing chore. Deleted text is recovered with
   `git log --follow -p LESSONS.md`; there is no archive file on purpose (an
   archive is read by nobody and re-creates the bloat).

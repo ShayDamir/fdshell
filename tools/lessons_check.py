@@ -10,7 +10,9 @@ and with `--check` fails (exit code 1) on:
   * a `LESSONS: "<heading prefix>"` cross-reference that matches no heading as
     a case-insensitive, whitespace-normalised prefix;
   * a `*.rs` path reference that resolves to no file in the tree (suffix match,
-    so `scan/heredoc/ops.rs` resolves under `safe/fdshell/src/...`);
+    so `scan/heredoc/ops.rs` resolves under `safe/fdshell/src/...`) — in
+    LESSONS.md and in `*.rs` comments alike (task #759; `RS_RE` ends in a
+    word-boundary guard so `.rs` never matches as a longer identifier's prefix);
   * a `path.rs::ident` reference in a `*.rs` file whose last segment is absent
     from the resolved file — a source comment is exact-or-wrong.
 
@@ -48,7 +50,9 @@ INFORMAL_EXCERPT = 60  # report width for an informal citation
 HEADING_RE = re.compile(r"^#{1,6} +(.+?)[ \t]*$")
 SECTION_RE = re.compile(r"^## +(.+?)[ \t]*$")
 CITE_RE = re.compile(r"LESSONS:")
-RS_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:./+-]*\.rs")
+# The trailing guard keeps `.rs` from matching as the prefix of a longer
+# identifier: `HELPER.rsplit_once` is not a reference to `HELPER.rs` (#759).
+RS_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_:./+-]*\.rs(?![A-Za-z0-9_])")
 IDENT_RE = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_:./+-]*\.rs)((?:::[A-Za-z0-9_]+)+)")
 
 
@@ -212,15 +216,28 @@ def ident_references(
     return out
 
 
-def code_ident_references(root: Path, index: dict[str, list[str]]) -> list[tuple[str, int, str]]:
-    """The ident scan over every `*.rs` in the tree, as (rel path, line, ref)."""
-    out: list[tuple[str, int, str]] = []
+class CodeScan(NamedTuple):
+    unresolved_paths: list[tuple[str, int, str]]  # (rel, line, ref)
+    dangling_idents: list[tuple[str, int, str]]  # (rel, line, ref)
+
+
+def code_reference_scan(root: Path, index: dict[str, list[str]]) -> CodeScan:
+    """The code-comment scan over every `*.rs`: bare paths and dangling idents.
+
+    Each file is read once. The classes are complementary: a `path.rs::ident`
+    whose path does not resolve is reported by the path scan and skipped by the
+    ident scan (ident_references() leaves the unresolved path to
+    path_references()), so a reference is never double-reported.
+    """
+    paths_out: list[tuple[str, int, str]] = []
+    idents_out: list[tuple[str, int, str]] = []
     cache: dict[str, str] = {}
     paths = sorted(rel for rels in index.values() for rel in rels)
     for rel in paths:
         text = (root / rel).read_text(encoding="utf-8", errors="replace")
-        out += [(rel, line, ref) for line, ref in ident_references(text, root, index, cache)]
-    return out
+        paths_out += [(rel, line, ref) for line, ref in path_references(text, index)]
+        idents_out += [(rel, line, ref) for line, ref in ident_references(text, root, index, cache)]
+    return CodeScan(paths_out, idents_out)
 
 
 def sections(text: str) -> list[tuple[int, str]]:
@@ -242,7 +259,7 @@ def sections(text: str) -> list[tuple[int, str]]:
 
 def print_report(
     lessons: Path, titles: list[str], quoted: list[Citation], informal: list[Citation],
-    dangling, unresolved_paths, missing_idents, code_idents, all_sections, budget: int
+    dangling, unresolved_paths, missing_idents, code_scan: CodeScan, all_sections, budget: int
 ) -> None:
     """Print the developer-facing report; `--check` adds one stderr summary."""
     print(f"LESSONS.md health on {lessons}")
@@ -258,10 +275,15 @@ def print_report(
         print(f"  line {line}: {ref}")
     print(f"({len(unresolved_paths)} reference(s))")
     print()
-    print("Dangling `path.rs::ident` references in `*.rs` code (fail under --check):")
-    for rel, line, ref in code_idents:
+    print("Unresolved `*.rs` references in `*.rs` code (fail under --check):")
+    for rel, line, ref in code_scan.unresolved_paths:
         print(f"  {rel}:{line}: {ref}")
-    print(f"({len(code_idents)} reference(s))")
+    print(f"({len(code_scan.unresolved_paths)} reference(s))")
+    print()
+    print("Dangling `path.rs::ident` references in `*.rs` code (fail under --check):")
+    for rel, line, ref in code_scan.dangling_idents:
+        print(f"  {rel}:{line}: {ref}")
+    print(f"({len(code_scan.dangling_idents)} reference(s))")
     print()
     print("REPORT ONLY ---------------------------------------------------------")
     print("Informal citations (canonical form is LESSONS: \"<heading prefix>\"):")
@@ -301,7 +323,8 @@ def main(argv: list[str] | None = None) -> int:
         "--check",
         action="store_true",
         help="exit 1 on dangling cross-references, unresolved `*.rs` references "
-             "or dangling `path.rs::ident` references in code",
+             "in LESSONS.md and in code comments, or dangling `path.rs::ident` "
+             "references in code",
     )
     parser.add_argument(
         "--budget",
@@ -331,15 +354,19 @@ def main(argv: list[str] | None = None) -> int:
     dangling = [(c.line, c.text) for c in quoted if not c.ok]
     unresolved_paths = path_references(text, index)
     missing_idents = ident_references(text, root, index)
-    code_idents = code_ident_references(root, index)
+    code_scan = code_reference_scan(root, index)
     print_report(lessons, titles, quoted, informal, dangling, unresolved_paths,
-                 missing_idents, code_idents, sections(text), args.budget)
+                 missing_idents, code_scan, sections(text), args.budget)
 
-    if args.check and (dangling or unresolved_paths or code_idents):
+    if args.check and (
+        dangling or unresolved_paths
+        or code_scan.unresolved_paths or code_scan.dangling_idents
+    ):
         print(
             f"error: {len(dangling)} dangling cross-reference(s), "
-            f"{len(unresolved_paths)} unresolved `*.rs` reference(s), "
-            f"{len(code_idents)} dangling `path.rs::ident` reference(s) in code",
+            f"{len(unresolved_paths)} unresolved `*.rs` reference(s) in LESSONS.md, "
+            f"{len(code_scan.unresolved_paths)} unresolved `*.rs` reference(s) in code, "
+            f"{len(code_scan.dangling_idents)} dangling `path.rs::ident` reference(s) in code",
             file=sys.stderr,
         )
         return 1
