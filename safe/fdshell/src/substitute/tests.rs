@@ -1996,6 +1996,31 @@ fn positional_cell_with_n(n: usize) -> ForkCell<ShellState> {
     cell
 }
 
+/// A positional cell whose values are single **letters** (`a`, `b`, …), so
+/// index 1 is `a` and index 10 is `j`: a one-digit-plus-literal reading (`a0`)
+/// can never be mistaken for the index reading (`j`). `positional_cell_with_n`'s
+/// `arg{i}` values print `arg10` under *both* readings, so a row built on them
+/// measures nothing (task #762).
+fn positional_cell_with_letters(n: usize) -> ForkCell<ShellState> {
+    static LETTERS: [&core::ffi::CStr; 26] = [
+        c"a", c"b", c"c", c"d", c"e", c"f", c"g", c"h", c"i", c"j", c"k", c"l", c"m", c"n", c"o",
+        c"p", c"q", c"r", c"s", c"t", c"u", c"v", c"w", c"x", c"y", c"z",
+    ];
+    let cell = ForkCell::new(ShellState::new());
+    let mut positional: alloc::collections::VecDeque<ImportedStr> =
+        alloc::collections::VecDeque::new();
+    for i in 1..n {
+        let letter = LETTERS.get((i - 1) % LETTERS.len()).copied();
+        positional.push_back(ImportedStr::shell(ShortCStr::from(letter.unwrap_or(c"a"))));
+    }
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.set_program_name(ImportedStr::shell(ShortCStr::from(c"arg0")));
+        state.set_positional(positional);
+    }
+    cell
+}
+
 #[test]
 fn dollar_hash_returns_positional_count() {
     let cell = positional_cell();
@@ -2131,22 +2156,35 @@ fn dollar_positional_in_text() {
     assert_eq!(res.as_bytes().unwrap(), b"arg0-arg1-arg2");
 }
 
+/// Task #762: an unbraced `$N` is **one digit** — `$10` is `${1}0`, never
+/// positional 10. The cell binds single letters so the two readings differ
+/// (`a0` vs `j`); the braced row beside it is the control that the **braced**
+/// path still collects its whole body.
 #[test]
-fn dollar_multi_digit_index() {
-    let cell = positional_cell_with_n(15);
-    let arg = ShortCStr::from(c"$10");
+fn dollar_multi_digit_is_one_digit_plus_a_literal() {
+    let cell = positional_cell_with_letters(20);
     let mut cache = HashMap::new();
+    let arg = ShortCStr::from(c"$10");
     let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
-    assert_eq!(res.as_bytes().unwrap(), b"arg10");
+    assert_eq!(res.as_bytes().unwrap(), b"a0");
+    let braced = ShortCStr::from(c"${10}");
+    let (res, _) = substitute_arg(&braced, &[], &[], &mut cache, &cell).unwrap();
+    assert_eq!(res.as_bytes().unwrap(), b"j");
 }
 
+/// The same rule inside a larger word: every `$` reference takes one digit and
+/// the bytes after it are literals, so `$1-$10-$19` over `a..s` is `a-a0-a9`.
+/// The braced control is `a-j-s`.
 #[test]
-fn dollar_multi_digit_index_in_text() {
-    let cell = positional_cell_with_n(20);
-    let arg = ShortCStr::from(c"$1-$10-$19");
+fn dollar_multi_digit_in_text_is_one_digit_plus_literals() {
+    let cell = positional_cell_with_letters(20);
     let mut cache = HashMap::new();
+    let arg = ShortCStr::from(c"$1-$10-$19");
     let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
-    assert_eq!(res.as_bytes().unwrap(), b"arg1-arg10-arg19");
+    assert_eq!(res.as_bytes().unwrap(), b"a-a0-a9");
+    let braced = ShortCStr::from(c"${1}-${10}-${19}");
+    let (res, _) = substitute_arg(&braced, &[], &[], &mut cache, &cell).unwrap();
+    assert_eq!(res.as_bytes().unwrap(), b"a-j-s");
 }
 
 #[test]
@@ -4051,9 +4089,13 @@ fn pattern_arms_strip_a_positional_value() {
 
 #[test]
 fn braced_digit_run_too_large_keeps_the_too_large_bail() {
-    // The bare `$99999…` path is pinned by `tests/herestring.rs`; the braced
-    // path shares `positional_value`, so it keeps the same bail (divergence
-    // D5: bash expands the braced form to the empty string at rc 0).
+    // Task #762 left the **braced** path as the only one that can overflow: an
+    // unbraced `$N` is one digit, so `$99999…` is `$9` (unset, empty) plus
+    // literal nines and never reaches this parse. The braced path shares
+    // `positional_value`, so it keeps the same bail (divergence D5: bash
+    // expands the braced form to the empty string at rc 0), and
+    // `tests/herestring.rs::here_string_expansion_failure_is_reported` pins it
+    // through the here-string channel in that braced shape.
     let cell = positional_cell();
     let e = substitute_arg(
         &ShortCStr::from(c"${99999999999999999999}"),
@@ -4238,7 +4280,10 @@ fn positional_digit_run_stops_at_the_closing_quote() {
             .collect(),
     );
     assert_eq!(expand(&cell, c"$12", &[Quoted, Quoted, Unquoted]), b"A2");
-    // A word with no mask at all stays mask-independent: greedy digits.
+    // A word with no mask at all stays mask-independent, and the arm takes one
+    // digit: this is `arg1` plus the literal `2`, which happens to **spell**
+    // `arg12`. The value is a coincidence, not a greedy-run pin (task #762) —
+    // the row's job is that an unbounded region still collects no second digit.
     assert_eq!(expand(&positional_cell_with_n(15), c"$12", &[]), b"arg12");
 }
 

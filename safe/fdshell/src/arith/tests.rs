@@ -947,9 +947,10 @@ fn arith_unbraced_specials_splice_like_the_word_path() {
     // Task #517: the unbraced positional/special spellings are spliced by
     // `expand_special` as a two-byte word through the word path, so they answer
     // bash's rows (bash 5.3.20, measured 2026-12-14). `$10` is the load-bearing
-    // one: the two-byte word caps the digit run at one byte, so it reads `$1`
-    // plus a literal `0` → `30`, not positional 10 (bash's row, and the pin for
-    // `arg/arms.rs`'s `limit`).
+    // one: the splice word is the trigger byte and nothing after it, so it reads
+    // `$1` plus a literal `0` → `30`, not positional 10 (bash's row). Since task
+    // #762 the word path's digit arm collects one digit on its own, so this row
+    // pins the shared rule rather than `arg/arms.rs`'s region cap.
     let c = positional_cell(&[c"3", c"4"]);
     assert_eq!(eval(&c, "$1"), 3);
     assert_eq!(eval(&c, "$1+1"), 4);

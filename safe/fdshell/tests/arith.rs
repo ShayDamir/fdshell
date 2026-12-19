@@ -383,8 +383,9 @@ fn arith_unbraced_specials_match_bash_on_every_surface() {
     for (script, want) in [
         ("set -- 3 4; echo $(( $1 + 1 ))", "4"),
         ("set -- 3 4; echo $(( $1$2 ))", "34"),
-        // `$10` is `$1` then a literal `0`: the two-byte splice word caps the
-        // digit run, so it is never positional 10.
+        // `$10` is `$1` then a literal `0`: the splice word is the trigger byte
+        // and nothing after it, so it is never positional 10 — the same
+        // one-digit rule the word path's digit arm takes since task #762.
         ("set -- 3 4; echo $(( $10 ))", "30"),
         ("set -- 3 4; echo $(( $# ))", "2"),
         ("false; echo $(( $? + 1 ))", "2"),

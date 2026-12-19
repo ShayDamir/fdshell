@@ -408,17 +408,53 @@ fn whole_word_and_embedded_dollar_at_paths_agree() {
     }
 }
 
-/// The digit arm stays greedy inside its region (LESSONS: "A bare name is
-/// capped at the quote region of its trigger byte"): an unquoted `x$12y` over
-/// twelve positionals is positional **12**, not bash's single-digit `$1` plus
-/// a literal `2` (bash 5.3.9 measures `[xa2y]`) — the cap binds only where a
-/// region ends, and nothing ends this one. This row is the pin for the
-/// `num.len() < limit` run condition in `resolve_positional_index`.
+/// Task #762: an **unbraced** positional is **one digit** — POSIX and bash read
+/// `$1`..`$9` and nothing else, so `$10` is `${1}0` and `$01` is `${0}1`. The
+/// bytes after the first digit stay in the stream and the word loop copies them
+/// as literals, the mechanism `$1a` already uses (the test above). Every row is
+/// bash 5.3.20 measured 2026-12-19; the braced rows are the unchanged controls
+/// that the **braced** path still collects its whole body.
+///
+/// This row used to pin the opposite rule: `x$12y` over twelve positionals
+/// printed `[xVALy]`, the greedy digit run `resolve_positional_index` used to
+/// collect. bash measures `[xa2y]`, and that is the pin now.
 #[test]
-fn digit_run_stays_greedy_for_an_in_range_multi_digit_index() {
-    let (out, err, code) = run(r#"set -- a b c d e f g h i j k VAL; printf "[%s]" x$12y"#);
+fn unbraced_multi_digit_is_one_digit_plus_literals() {
+    let cases: &[(&str, &str)] = &[
+        (r#"set -- a b c d e f g h i; echo "[$10]""#, "[a0]\n"),
+        (r#"set -- a b c d e f g h i; echo "[$11]""#, "[a1]\n"),
+        (r#"set -- a b c d e f g h i j; echo "[x$10y]""#, "[xa0y]\n"),
+        (
+            r#"set -- a b c d e f g h i j k VAL; printf "[%s]" x$12y"#,
+            "[xa2y]",
+        ),
+        // `$0` is `sh` in fdshell's `-c` mode where bash's is `bash` (the
+        // README's `$0` divergence); the rule — `${0}` plus a literal `1` — is
+        // both shells'.
+        (r#"echo "[$01]""#, "[sh1]\n"),
+        // The task's own row: a run that looks like an index is `$1` plus `0`.
+        (r#"set -- 3 4 5 6 7 8 9 10 11; echo $10"#, "30\n"),
+        // Braced controls: the run is the body, in both shells.
+        (r#"set -- a b c d e f g h i j; echo "[${10}]""#, "[j]\n"),
+        (r#"set -- a b c; echo "[${01}]""#, "[a]\n"),
+    ];
+    for (script, want) in cases {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
+        assert_eq!(out, *want, "{script:?}");
+    }
+    // The nounset rows follow the same one digit: an **in-range** `$1` never
+    // bails (bash `[a0]` rc 0, where fdshell used to report `10: unbound
+    // variable`), and an unset one names the single digit. bash's message
+    // carries a `$` prefix (`$1: unbound variable`) and its `-c` mode exits 127
+    // where fdshell exits 1 — both long-standing report divergences, not new.
+    let (out, err, code) = run(r#"set -- a b c; set -u; echo "[$10]""#);
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[xVALy]");
+    assert_eq!(out, "[a0]\n");
+    let (out, err, code) = run(r#"set --; set -u; echo "[$10]""#);
+    assert_eq!(out, "", "stderr={err}");
+    assert_eq!(code, 1);
+    assert!(err.contains("1: unbound variable"), "stderr={err}");
 }
 
 /// Task #574: `shift N` with `N` greater than `$#` leaves the parameters

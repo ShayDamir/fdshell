@@ -92,12 +92,25 @@ fn here_string_with_builtin_command() {
     assert_eq!(out, "a");
 }
 
+/// Task #762 reshaped this pin. An **unbraced** `$N` is one digit (bash reads
+/// `$10` as `${1}0`), so the bare `$99999…` is `$9` — unset, empty — plus
+/// nineteen literal nines at rc 0, which is bash's row; the bare path can no
+/// longer reach the index parse's overflow. The **braced** `${99999…}` keeps
+/// its whole body as the index, so it still bails `TooLarge` at rc 1 through
+/// the here-string channel — the accepted divergence D5 (bash expands it to the
+/// empty string at rc 0), and the failure this test reports. The bare shape is
+/// pinned beside it as the parity row.
 #[test]
 fn here_string_expansion_failure_is_reported() {
-    // Out-of-range positional index makes the word expansion fail.
-    let (_out, err, code) = run("cat <<<$99999999999999999999");
+    let (_out, err, code) = run("cat <<<${99999999999999999999}");
     assert_ne!(code, 0);
     assert!(err.contains("here-string"), "stderr={err:?}");
+    let (out, err, code) = run("cat <<<$99999999999999999999");
+    assert_eq!(
+        (out.as_str(), code),
+        ("9999999999999999999\n", 0),
+        "stderr={err:?}"
+    );
 }
 
 // --- the word's own quote mask (task #269) ----------------------------------
@@ -556,10 +569,12 @@ fn prefixed_here_string_quoted_operator_word_is_a_word() {
 }
 
 /// An expansion failure in the prefixed word is reported like the stdin form's
-/// (`here_string_expansion_failure_is_reported`): bash prints nothing, rc 0.
+/// (`here_string_expansion_failure_is_reported`), so the probe is the **braced**
+/// `${99999…}` too since task #762: the bare `$99999…` is one digit plus literal
+/// text and succeeds at rc 0. bash prints nothing, rc 0.
 #[test]
 fn prefixed_here_string_expansion_failure_is_reported() {
-    let (_out, err, code) = run("cat 3<<<$99999999999999999999");
+    let (_out, err, code) = run("cat 3<<<${99999999999999999999}");
     assert_ne!(code, 0);
     assert!(err.contains("here-string"), "stderr={err}");
 }
