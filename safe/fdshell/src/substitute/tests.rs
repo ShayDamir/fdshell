@@ -2007,12 +2007,12 @@ fn positional_cell_with_letters(n: usize) -> ForkCell<ShellState> {
         c"p", c"q", c"r", c"s", c"t", c"u", c"v", c"w", c"x", c"y", c"z",
     ];
     let cell = ForkCell::new(ShellState::new());
-    let mut positional: alloc::collections::VecDeque<ImportedStr> =
-        alloc::collections::VecDeque::new();
-    for i in 1..n {
-        let letter = LETTERS.get((i - 1) % LETTERS.len()).copied();
-        positional.push_back(ImportedStr::shell(ShortCStr::from(letter.unwrap_or(c"a"))));
-    }
+    let positional: alloc::collections::VecDeque<ImportedStr> = LETTERS
+        .iter()
+        .cycle()
+        .take(n.saturating_sub(1))
+        .map(|&letter| ImportedStr::shell(ShortCStr::from(letter)))
+        .collect();
     {
         let mut state = cell.borrow_mut().unwrap();
         state.set_program_name(ImportedStr::shell(ShortCStr::from(c"arg0")));
