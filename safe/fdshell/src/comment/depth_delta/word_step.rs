@@ -3,6 +3,7 @@
 
 // mutants: -C --lib -C --test -C case -- -E 'test(/^comment::/) | binary(case)'
 
+use crate::bytes::continuation::continuations_folded;
 use crate::keywords::{Glue, Pairing, Place, after, closer_payload, pair_payload, scores};
 
 /// Score one word of the run and move the command-position flag with it
@@ -41,6 +42,18 @@ pub(crate) fn word_step(
     place: &mut Place,
     pairing: &mut Pairing,
 ) -> i32 {
+    // bash removed every `\<newline>` pair **before tokenizing**, so the
+    // fragment is read folded (task #765): a pair is no more word content than
+    // a space is, and `fi\<newline>` **is** the closer that restarts command
+    // position. A fragment whose fold is empty is **no word at all** — it scores
+    // nothing and leaves the place untouched, so a closer written behind a lone
+    // pair (`… do echo a; \<newline> done`) still sits in command position.
+    // Every offset stays raw: the fold moves the word's text, never `word_end`.
+    let folded = continuations_folded(frag, line.get(word_end).copied());
+    let frag: &[u8] = &folded;
+    if frag.is_empty() {
+        return 0;
+    }
     // The closer row of [`after`] is gated by the pairing's innermost block,
     // read **before** this word is applied: a closer pairs with the block it
     // closes (task #309).

@@ -29,7 +29,8 @@ pub(crate) mod pipe;
 pub(crate) mod word;
 
 use super::Token;
-use crate::bytes::continuation::continuation_free_span;
+use crate::bytes::continuation::continuations_folded;
+use crate::bytes::LINE_BREAK;
 use crate::error::parse::ParseError;
 use crate::parse::classify::parse_redirect;
 use crate::parse::here_string::parse_here_string;
@@ -48,16 +49,18 @@ const GLUE: &[u8] = b"<>";
 
 /// Whether `tok` is the block's closing keyword `kw`: the bare word, or the word
 /// glued to a redirection operator (the form [`redirects`] splits). Both arms read
-/// the word **without its edge `\<newline>` pairs** — bash removed every pair
-/// before tokenizing, so `done\<newline>` is the closer, the token-side twin of the
-/// recognition table's fold (task #573, [`continuation_free_span`]: the span this
-/// reader holds is cut at the closer, so a `\` at its end is the pair's head).
+/// the word **without any of its `\<newline>` pairs** — bash removed every pair
+/// before tokenizing, so `d\<newline>one` and `done\<newline>` are the closer, the
+/// token-side twin of the recognition table's fold (task #765,
+/// [`continuations_folded`]: the span this reader holds is cut at the closer, so
+/// a `\` at its end is the pair's head with the line break just outside).
 ///
 /// Stays free: it matches the word against this module's own `GLUE` set, not
 /// only against the token's state (task #550).
 pub(crate) fn is_closer(tok: &Token, kw: &[u8]) -> bool {
     let Token { word: t, .. } = tok;
-    let w = continuation_free_span(t.as_bytes().unwrap_or(b""));
+    let folded = continuations_folded(t.as_bytes().unwrap_or(b""), Some(LINE_BREAK));
+    let w: &[u8] = &folded;
     w == kw || (w.starts_with(kw) && w.get(kw.len()).is_some_and(|&c| GLUE.contains(&c)))
 }
 

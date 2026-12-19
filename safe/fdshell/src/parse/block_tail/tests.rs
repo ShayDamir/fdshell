@@ -513,14 +513,14 @@ fn shift_spans_moves_every_span_at_or_past_the_offset() {
     assert_eq!(close::shift_spans(&[1, 6], 3), vec![3]);
 }
 
-/// The token-side twin of the recognition table's fold (task #573): bash removed
-/// every `\<newline>` pair before tokenizing, so a closer written with a pair at
-/// an edge is the closer — in the bare arm and in the glued one. What the fold
-/// does not reach is pinned too: a **mid-word** pair (`done\<newline>>f`, the pair
-/// followed by more word bytes) leaves the backslash where the glue byte must be,
-/// so it is no closer and task #765 owns it.
+/// The token-side twin of the recognition table's fold (tasks #573/#765): bash
+/// removed every `\<newline>` pair before tokenizing, so a closer written with a
+/// pair **anywhere** is the closer — at an edge, in the bare arm and in the glued
+/// one, and mid-word (`d\<newline>one` **is** `done`, `done\<newline>>f` the glued
+/// closer). What stays rejected is bash's rc-2 class: an escaped backslash leaves
+/// one where the glue byte must be.
 #[test]
-fn a_closer_with_an_edge_continuation_pair_is_the_closer() {
+fn a_closer_with_a_continuation_pair_is_the_closer() {
     let flags: Vec<bool> = [
         b"done\\\n".as_slice(),
         b"\\\ndone".as_slice(),
@@ -540,6 +540,6 @@ fn a_closer_with_an_edge_continuation_pair_is_the_closer() {
     .collect();
     assert_eq!(
         flags,
-        vec![true, true, true, true, false, false, false, true, true]
+        vec![true, true, true, true, true, true, false, true, true]
     );
 }

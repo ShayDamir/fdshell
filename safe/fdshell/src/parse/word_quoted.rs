@@ -16,6 +16,7 @@
 //! expansion is empty, too.
 
 use super::{Token, pipe_token_span};
+use crate::bytes::continuation::continuation_free_span;
 use crate::keywords::{quoted_word, separator_shape};
 
 /// The keyword-recognition gate (POSIX §2.9.1, task #247): `tok` *is* the
@@ -26,11 +27,19 @@ use crate::keywords::{quoted_word, separator_shape};
 /// mask (`""if` has no bit) and not `fq` (`i"f"` is not fully quoted): bash
 /// runs both as command words.
 ///
+/// The match reads the token text **without its edge `\<newline>` pairs**
+/// (task #765): bash removed every pair before tokenizing, so a predecessor
+/// written `fi\<newline>` **is** `fi` and may stand in front of the next
+/// block's closer ([`continuation_free_span`]: the span is cut at the keyword,
+/// so a `\` at its end is the pair's head with the line break just outside).
+/// The quote gate and every offset stay raw.
+///
 /// Stays free: it reads the raw script text `line` through [`quoted_word`], so its
 /// data is not the token's own state (task #550).
 pub(crate) fn keyword_word(tok: &Token, line: &[u8], kw: &[u8]) -> bool {
     let Token { word: t, end, .. } = tok;
-    t.eq_bytes(kw) && !quoted_word(line, *end)
+    let w = continuation_free_span(t.as_bytes().unwrap_or(b""));
+    w == kw && !quoted_word(line, *end)
 }
 
 /// The definer-word gate: the word's raw span carries no quote byte, by **both**

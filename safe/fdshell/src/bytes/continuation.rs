@@ -1,9 +1,15 @@
 // mutants: -C --lib -- -E 'test(/^bytes::/)'
 
 //! The `\<newline>` pair bash removes **before tokenizing**, read at the edges of
-//! a keyword word (task #573). Such a pair can never be word bytes, so the
-//! recognition surfaces fold it away before they match a row — see LESSONS:
-//! "A `\`+newline pair is joined before tokenization".
+//! a keyword word (task #573) and folded out of the word whole (task #765). Such
+//! a pair can never be word bytes, so the recognition surfaces fold it away before
+//! they match a row — see LESSONS: "A `\`+newline pair is joined before
+//! tokenization".
+
+use alloc::borrow::Cow;
+use alloc::vec::Vec;
+
+use super::{ESCAPE, LINE_BREAK, QUOTE, SQUOTE};
 
 /// The pair itself.
 const CONTINUATION: &[u8] = b"\\\n";
@@ -11,10 +17,6 @@ const CONTINUATION: &[u8] = b"\\\n";
 /// The pair's `\` alone — all that is left of it when the newline that closes the
 /// pair is not part of the word (see [`continuation_free`]'s `after`).
 const CONTINUATION_HEAD: &[u8] = b"\\";
-
-/// The byte that ends a physical line: the one byte that makes a `\` a
-/// continuation rather than an escape of its own.
-const LINE_BREAK: u8 = b'\n';
 
 /// The word as bash reads it at a **keyword** boundary: every `\<newline>` pair at
 /// its edges removed, because bash removed every pair before tokenizing. `after`
@@ -51,6 +53,74 @@ pub(crate) fn continuation_free(word: &[u8], after: Option<u8>) -> &[u8] {
 /// builder reaches this.
 pub(crate) fn continuation_free_span(word: &[u8]) -> &[u8] {
     continuation_free(word, Some(LINE_BREAK))
+}
+
+/// The **full** fold (task #765): every bare `\<newline>` pair in the word
+/// dropped, not only the ones at its edges — bash removed them all before
+/// tokenizing, so `d\<newline>one` **is** `done` and `done\<newline>>f` is
+/// `done>f`.
+///
+/// A pair inside a `'…'` span is literal and stays (POSIX §2.2.3: a plain span
+/// has no escape pair), while inside `"` and bare it drops; an escape pair `\X`
+/// of any other kind is word content and stays verbatim, which is what keeps
+/// bash's rc-2 guards (`done\ `, `done\\`, a `done\` at end of input) syntax
+/// errors. The dangling-`\` rule carries over through `after`.
+///
+/// A word carrying no `\` at all is handed back **borrowed**: the fold allocates
+/// only for the words it changes, so it stays invisible to clean words and is
+/// idempotent on them.
+pub(crate) fn continuations_folded<'a>(
+    word: &'a [u8],
+    after: Option<u8>,
+) -> Cow<'a, [u8]> {
+    if !word.contains(&ESCAPE) {
+        return Cow::Borrowed(word);
+    }
+    let edges = continuation_free(word, after);
+    match pairs_dropped(edges) {
+        Some(folded) => Cow::Owned(folded),
+        None => Cow::Borrowed(edges),
+    }
+}
+
+/// `word` without its interior bare `\<newline>` pairs, `None` when it carries
+/// none. The quote walk is what says a pair is bare — a `'…'` span keeps it —
+/// and an escape pair `\X` of another kind is consumed together as word content.
+fn pairs_dropped(word: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut dropped = false;
+    let (mut single, mut double) = (false, false);
+    let mut i = 0;
+    while let Some(&b) = word.get(i) {
+        if b == ESCAPE && !single {
+            match word.get(i + 1) {
+                Some(&LINE_BREAK) => {
+                    dropped = true;
+                    i += 2;
+                    continue;
+                }
+                Some(&n) => {
+                    out.push(ESCAPE);
+                    out.push(n);
+                    i += 2;
+                    continue;
+                }
+                None => {
+                    out.push(ESCAPE);
+                    i += 1;
+                    continue;
+                }
+            }
+        }
+        if b == SQUOTE && !double {
+            single = !single;
+        } else if b == QUOTE && !single {
+            double = !double;
+        }
+        out.push(b);
+        i += 1;
+    }
+    dropped.then_some(out)
 }
 
 #[cfg(test)]

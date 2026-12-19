@@ -308,15 +308,26 @@ fn an_edge_continuation_pair_is_not_word_text() {
     );
 }
 
-/// What the fold does **not** reach, pinned so the boundary stays visible: a
-/// **mid-word** pair is word text (task #765's residual), a `\` with no line break
-/// behind it is an escape of its own (bash reports a syntax error there), and a
-/// quoted keyword stays data — the gate reads the raw word, before the fold.
+/// What the fold reaches and what it does not (task #765): bash removed **every**
+/// bare `\<newline>` pair before tokenizing, so a **mid-word** pair folds too —
+/// `d\<newline>one` **is** `done`, and `done\<newline>>f` is the glued closer with
+/// its boundary at the `>`. What stays is bash's rc-2 class: a `\` with no line
+/// break behind it is an escape of its own (bash reports a syntax error there), an
+/// escaped backslash leaves one the boundary refuses, and a quoted keyword is data
+/// — the gate reads the raw word, before the fold.
 #[test]
-fn the_fold_reaches_edges_only_and_never_a_quoted_word() {
-    // A mid-word pair: the word is not the keyword, so no row matches.
-    assert_eq!(keyword_kind(b"d\\\none", b"d\\\none", 6), None);
-    assert_eq!(keyword_kind(b"done\\\n>", b"done\\\n>f", 7), None);
+fn the_fold_reaches_every_bare_pair_and_never_a_quoted_word() {
+    // A mid-word pair: the word folds to the keyword.
+    assert_eq!(
+        keyword_kind(b"d\\\none", b"d\\\none", 6),
+        Some(Keyword::Closes(Closer::Done)),
+        "a pair inside the word"
+    );
+    assert_eq!(
+        keyword_kind(b"done\\\n>", b"done\\\n>f", 7),
+        Some(Keyword::Closes(Closer::Done)),
+        "the pair between the keyword and its glue byte"
+    );
     // A `\` at end of input, or behind any byte but a line break, is no pair:
     // the keyword run then ends at the backslash, which no boundary accepts.
     assert_eq!(keyword_kind(b"done\\", b"done\\", 5), None);
