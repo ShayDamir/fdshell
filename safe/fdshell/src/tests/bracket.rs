@@ -409,6 +409,11 @@ fn regex_quoted_rhs_is_literal() {
     assert_eq!(rc(b"[[ ab =~ \"a\\.b\" ]]"), 1);
     assert_eq!(rc(b"[[ x =~ \"\" ]]"), 0);
     assert_eq!(rematch(b"[[ x =~ \"\" ]]"), words(&[b""]));
+    // A `${ … }` region owns its bytes inside the right-hand side too, so the
+    // word's separators survive the expansion (the `region.rs` rule).
+    assert_eq!(script_rc(b"v='a b'; [[ \"a b\" =~ ${v} ]]"), 0);
+    assert_eq!(script_rc(b"v='a;b'; [[ \"a;b\" =~ ${v} ]]"), 0);
+    assert_eq!(script_rc(b"v='a|b'; [[ \"a|b\" =~ ${v} ]]"), 0);
 }
 
 /// A `[[ … ]]` body is not brace-expanded (bash brace-expands nothing inside a

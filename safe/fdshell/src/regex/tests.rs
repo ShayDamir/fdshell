@@ -148,6 +148,45 @@ fn class_rows() {
     assert_eq!(whole(b"a[[:digit:]]b", b"ab"), None);
     assert_eq!(whole(b"[-a]", b"-"), Some((0, 1)));
     assert_eq!(whole(b"[a-]", b"-"), Some((0, 1)));
+    // A class at the very start of the pattern: the `[:name:]` name offset is
+    // measured from the candidate's own `[`, not from the pattern's start.
+    assert_eq!(whole(b"[[:digit:]]", b"1"), Some((0, 1)));
+    // A middle member is a member, not the start of a range: `[abd]` is the
+    // set `{a, b, d}`, so `c` is outside it.
+    assert_eq!(whole(b"[abd]", b"c"), None);
+    assert_eq!(whole(b"[abd]", b"b"), Some((0, 1)));
+}
+
+/// The mask decides the `-` arm's quoted test too: a quoted byte behind a `-`
+/// is a member, not the end of a range, so `[a-"b]` is the set `{a, -, ", b}`
+/// and an unquoted `"` there would instead open the range `a-"`.
+#[test]
+fn a_quoted_byte_behind_a_dash_is_a_member() {
+    let mut mask = vec![MaskBit::Unquoted; 6];
+    *mask.get_mut(3).unwrap() = MaskBit::QuotedStart;
+    assert_eq!(
+        match_ere(b"[a-\"b]", &mask, b"-").unwrap(),
+        Some(vec![Some((0, 1))])
+    );
+    assert_eq!(
+        match_ere(b"[a-\"b]", &mask, b"a").unwrap(),
+        Some(vec![Some((0, 1))])
+    );
+    assert_eq!(match_ere(b"[a-\"b]", &mask, b"c").unwrap(), None);
+}
+
+/// The mask decides the `$` anchor's lookahead too: a quoted `)` behind a `$`
+/// is data, so the `$` stays the literal byte it is and the whole word is the
+/// three-byte literal.
+#[test]
+fn a_quoted_byte_behind_a_dollar_is_data() {
+    let mut mask = vec![MaskBit::Unquoted; 3];
+    *mask.get_mut(2).unwrap() = MaskBit::QuotedStart;
+    assert_eq!(
+        match_ere(b"a$)", &mask, b"a$)").unwrap(),
+        Some(vec![Some((0, 3))])
+    );
+    assert_eq!(match_ere(b"a$)", &mask, b"a").unwrap(), None);
 }
 
 /// A quoted byte is data: the mask carries it, so no metacharacter fires on it —
