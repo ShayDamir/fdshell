@@ -150,10 +150,13 @@ fn waitpid_no_tasks() {
 
 #[test]
 fn waitpid_nonexistent_name() {
-    let cell = make_cell();
-    run_one(b"waitpid &nonexistent", &cell).unwrap();
-    let state = borrow_state(&cell);
-    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    let err = capture_stderr(|| {
+        let cell = make_cell();
+        run_one(b"waitpid &nonexistent", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    });
+    reports(&err, b"task not found");
 }
 
 #[test]
@@ -233,10 +236,13 @@ fn waitpid_all_tasks_returns_zero() {
 
 #[test]
 fn waitpid_rejects_capture() {
-    let cell = make_cell();
-    run_one(b"waitpid %>%var", &cell).unwrap();
-    let state = borrow_state(&cell);
-    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    let err = capture_stderr(|| {
+        let cell = make_cell();
+        run_one(b"waitpid %>%var", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    });
+    reports(&err, b"waitpid: captures are not supported");
 }
 
 #[test]
@@ -650,6 +656,23 @@ fn one_statement_of_two_assignments_keeps_both() {
         Some(&c"bar".into())
     );
     assert!(matches!(state.last_status, WaitStatus::Exited(0)));
+}
+
+/// The refused twin of the row above. One word of a two-word statement hits a
+/// readonly name, and the arm's `refused |= no` is what carries the refusal to
+/// `finish_assignment`: under `&=` the second word's `false` would win and the
+/// statement would answer 0. Every other `AssignStrs` row in the suite assigns
+/// to a writable name, so `|=` and `&=` agree there and only this shape tells
+/// the two operators apart.
+#[test]
+fn a_refused_word_keeps_the_multi_assign_status() {
+    let err = capture_stderr(|| {
+        let cell = make_cell();
+        run_script(b"readonly r=1; r=2 s=3", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    });
+    reports(&err, b"readonly variable");
 }
 
 /// The assignment arm answers with the substitution its **own** statement
@@ -1457,21 +1480,28 @@ fn export_list_empty() {
     assert!(matches!(state.last_status, WaitStatus::Exited(0)));
 }
 
-pub(crate) fn capture_stdout(f: impl FnOnce()) -> Vec<u8> {
-    let (out_r, out_w) = sys::pipe::pipe2(0).unwrap();
+/// Run `f` in a forked child whose fd `dest` is a pipe and hand back what the
+/// child wrote there. The child exits 0 on success or a sentinel on a panic, so
+/// an assertion inside the closure is checked through the exit code the parent
+/// waits on — the contract `wait/tests.rs::in_child` states, which a plain
+/// `sys::exit(0)` after `f()` silently drops: a panicking child exits 0 there
+/// too, so its assertion is never seen. `capture_stdout` and `capture_stderr`
+/// are this helper's two faces.
+fn capture_to(dest: i32, f: impl FnOnce()) -> Vec<u8> {
+    let (read_end, write_end) = sys::pipe::pipe2(0).unwrap();
     match sys::fork_pidfd::fork_pidfd().unwrap().1 {
         None => {
-            out_w.export_to(1).unwrap();
-            drop(out_w);
-            f();
-            sys::exit(0);
+            write_end.export_to(dest).unwrap();
+            drop(write_end);
+            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).is_ok();
+            sys::exit(if ok { 0 } else { 100 });
         }
         Some(pidfd) => {
-            drop(out_w);
+            drop(write_end);
             let mut out = Vec::new();
             let mut chunk = [0u8; 4096];
             loop {
-                let n = out_r.read(&mut chunk).unwrap();
+                let n = read_end.read(&mut chunk).unwrap();
                 if n == 0 {
                     break;
                 }
@@ -1486,6 +1516,26 @@ pub(crate) fn capture_stdout(f: impl FnOnce()) -> Vec<u8> {
             out
         }
     }
+}
+
+pub(crate) fn capture_stdout(f: impl FnOnce()) -> Vec<u8> {
+    capture_to(1, f)
+}
+
+/// The stderr face. A converted report (`run/failing.rs`, task #771) returns
+/// `Ok` and lands status 1, so the frame is gone and the printed text is the
+/// only thing left that says **which branch** reported.
+fn capture_stderr(f: impl FnOnce()) -> Vec<u8> {
+    capture_to(2, f)
+}
+
+/// A report's message pin: a substring, so the tree's box-drawing and bold
+/// escapes around it are none of the pin's business.
+fn reports(out: &[u8], message: &[u8]) {
+    assert!(
+        out.windows(message.len()).any(|window| window == message),
+        "expected {message:?} in {out:?}"
+    );
 }
 
 fn export_output(setup: &[u8]) -> Vec<u8> {
@@ -1707,22 +1757,24 @@ fn full_line_comment_after_command_is_skipped() {
 
 #[test]
 fn exit_rejects_negative_code() {
-    child_test(|| {
+    let err = capture_stderr(|| {
         let cell = make_cell();
         run_one(b"exit -1", &cell).unwrap();
         let state = borrow_state(&cell);
         assert!(matches!(state.last_status, WaitStatus::Exited(1)));
     });
+    reports(&err, b"exit: invalid argument");
 }
 
 #[test]
 fn exit_rejects_overflow_code() {
-    child_test(|| {
+    let err = capture_stderr(|| {
         let cell = make_cell();
         run_one(b"exit 256", &cell).unwrap();
         let state = borrow_state(&cell);
         assert!(matches!(state.last_status, WaitStatus::Exited(1)));
     });
+    reports(&err, b"exit: invalid argument");
 }
 
 /// Task #600: `exit` parses its code through bash's `legal_number` grammar,
@@ -2120,13 +2172,19 @@ fn array_append_creates_array() {
     assert_eq!(state.arrays.get(&ShortCStr::from(c"arr")).unwrap().len(), 1);
 }
 
+/// `%arr+=%arr` on a scalar fd variable: the append door refuses, and the
+/// message is the pin — the converted report returns `Ok`, so status alone
+/// cannot say which door refused (task #771).
 #[test]
 fn array_append_on_scalar_is_not_an_array() {
-    let cell = make_cell();
-    insert_fd_var(&cell, b"arr");
-    run_one(b"%arr+=%arr", &cell).unwrap();
-    let state = borrow_state(&cell);
-    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    let err = capture_stderr(|| {
+        let cell = make_cell();
+        insert_fd_var(&cell, b"arr");
+        run_one(b"%arr+=%arr", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    });
+    reports(&err, b"arr is not an array");
 }
 
 #[test]
@@ -2145,28 +2203,41 @@ fn array_indexed_read_dups_entry() {
 
 #[test]
 fn array_index_out_of_range_is_error() {
-    let cell = make_cell();
-    run_one(b"%arr=[]", &cell).unwrap();
-    run_one(b"%x=%arr[0]", &cell).unwrap();
-    let state = borrow_state(&cell);
-    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    let err = capture_stderr(|| {
+        let cell = make_cell();
+        run_one(b"%arr=[]", &cell).unwrap();
+        run_one(b"%x=%arr[0]", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    });
+    reports(&err, b"arr[0]: index out of range");
 }
 
+/// The `FdNotSet` half of `array_ops.rs::index_copy`'s guard: the index target
+/// is neither an array nor an fd variable. The `NotAnArray` half lands the same
+/// status 1, so only the message tells the two branches apart.
 #[test]
 fn array_index_on_unset_var_is_fd_not_set() {
-    let cell = make_cell();
-    run_one(b"%x=%nope[0]", &cell).unwrap();
-    let state = borrow_state(&cell);
-    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    let err = capture_stderr(|| {
+        let cell = make_cell();
+        run_one(b"%x=%nope[0]", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    });
+    reports(&err, b"fd variable not set");
 }
 
+/// The `NotAnArray` half of the same guard: an fd variable used as an array.
 #[test]
 fn array_index_on_scalar_is_not_an_array() {
-    let cell = make_cell();
-    insert_fd_var(&cell, b"arr");
-    run_one(b"%x=%arr[0]", &cell).unwrap();
-    let state = borrow_state(&cell);
-    assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    let err = capture_stderr(|| {
+        let cell = make_cell();
+        insert_fd_var(&cell, b"arr");
+        run_one(b"%x=%arr[0]", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+    });
+    reports(&err, b"arr is not an array");
 }
 
 #[test]
