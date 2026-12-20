@@ -759,8 +759,8 @@ the same report at the same rc. Measured against bash 5.3.9 and pinned in
 1` all report `'break' is not inside a loop` at rc 1, byte for byte the `break 1`
 row (bash warns and exits 0 — that rc and message are the keyword's own accepted
 outside-loop semantics, the family
-`safe/fdshell/tests/loops.rs::break_2_outside_loop_aborts_rc1` pins, not a
-quoting effect);
+`safe/fdshell/tests/loops.rs::break_2_outside_loop_reports_and_continues` pins,
+not a quoting effect);
 `for i in 1 2; do 'break'; echo after; done` prints **nothing** at rc 0 *because*
 the quoted word is the keyword; `'umask' 022` sets the mask, `'unset' zz` removes
 the variable, `'return' 3` returns from a function. The word's **text** is the
