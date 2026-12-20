@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C envvars -- -E 'test(/^intercept::envfilter/) | binary(envvars)'
+
 //! Argument parsing for the envfilter builtin.
 //!
 //! Provides `parse_args` which parses `--allow`, `--deny`, `--clear`,
@@ -5,7 +7,7 @@
 
 use alloc::vec::Vec;
 use builtins::error::Suggestion;
-use error_stack::Report;
+use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
 use crate::error::cmd::CmdError;
@@ -30,7 +32,9 @@ pub(super) fn parse_args(args: &[ShortCStr], line: &[u8]) -> Result<ParsedArgs, 
     let mut i = 0;
     while let Some(arg) = args.get(i) {
         if arg.eq_bytes(b"--help") || arg.eq_bytes(b"-h") {
-            let _ = sys::OUT.write_all(help_text());
+            sys::OUT
+                .write_all(help_text())
+                .change_context(CmdError::ListingWriteFailed("envfilter"))?;
             return Ok(ParsedArgs::default());
         } else if arg.eq_bytes(b"--allow") {
             i = helpers::extend_pattern(args, line, i, "--allow", &mut allow_patterns)?;

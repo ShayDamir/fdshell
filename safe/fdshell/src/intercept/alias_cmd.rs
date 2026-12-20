@@ -26,13 +26,15 @@ pub(crate) fn run_alias(
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     if fields.is_empty() {
-        state.list_aliases();
+        state.list_aliases()?;
     } else {
         let mut out = Vec::new();
         for arg in fields.iter() {
             args::apply_alias_arg(&mut state, arg, &mut out)?;
         }
-        sys::OUT.write_all(&out).ok();
+        sys::OUT
+            .write_all(&out)
+            .change_context(CmdError::ListingWriteFailed("alias"))?;
     }
     state.set_last_exit(0);
     Ok(fields)
@@ -59,7 +61,7 @@ pub(crate) fn run_unalias(
 }
 
 impl ShellState {
-    fn list_aliases(&self) {
+    fn list_aliases(&self) -> Result<(), Report<CmdError>> {
         let mut names: Vec<&ShortCStr> = self.aliases.keys().collect();
         names.sort_unstable_by(|a, b| a.as_bytes().unwrap_or(&[]).cmp(b.as_bytes().unwrap_or(&[])));
         let mut out = Vec::new();
@@ -68,7 +70,10 @@ impl ShellState {
                 push_definition(name, value, &mut out);
             }
         }
-        sys::OUT.write_all(&out).ok();
+        sys::OUT
+            .write_all(&out)
+            .change_context(CmdError::ListingWriteFailed("alias"))?;
+        Ok(())
     }
 }
 

@@ -51,7 +51,7 @@ pub(crate) fn run_shopt(
             if !pinned {
                 sys::OUT
                     .write_all(&crate::options::list(state.options))
-                    .ok();
+                    .change_context(CmdError::ListingWriteFailed("shopt"))?;
             }
             state.set_last_exit(0);
         }

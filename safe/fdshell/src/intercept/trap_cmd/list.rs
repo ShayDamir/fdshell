@@ -29,7 +29,9 @@ pub(crate) fn print(state: &ShellState) -> Result<(), Report<CmdError>> {
     for (cond, disposition) in state.trap_list() {
         push_line(cond, disposition, &mut out)?;
     }
-    sys::OUT.write_all(&out).ok();
+    sys::OUT
+        .write_all(&out)
+        .change_context(CmdError::ListingWriteFailed("trap"))?;
     Ok(())
 }
 

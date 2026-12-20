@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C times -- -E 'test(/^intercept::times/) | binary(times)'
+
 use alloc::format;
 use error_stack::{Report, ResultExt};
 
@@ -23,7 +25,9 @@ pub(crate) fn run_times(
         centis(state.child_utime),
         centis(state.child_stime),
     );
-    sys::OUT.write_all(out.as_bytes()).ok();
+    sys::OUT
+        .write_all(out.as_bytes())
+        .change_context(CmdError::ListingWriteFailed("times"))?;
     state.set_last_exit(0);
     Ok(true)
 }
