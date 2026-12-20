@@ -334,6 +334,18 @@ fn regex_rematch_lifecycle() {
     assert!(state.elements_of(&c"BASH_REMATCH".into()).is_empty());
 }
 
+/// `local BASH_REMATCH` shadows and restores like every other name: the
+/// function's match fills its own local scope, and the outer array is back once
+/// the function returns — the pre-existing frame store the plan said to ride, no
+/// new scope code (bash-identical on the shadow/restore rows, measured).
+#[test]
+fn regex_rematch_local_shadows_and_restores() {
+    assert_eq!(
+        script_out(b"[[ xy =~ (x) ]]; f() { local BASH_REMATCH; [[ ab =~ (a) ]]; echo \"in=${BASH_REMATCH[0]}\"; }; f; echo \"out=${BASH_REMATCH[0]}\""),
+        b"in=a\nout=x\n"
+    );
+}
+
 /// The unset-at-startup row: no seed, so `holds_str_array` is false until the
 /// first match creates the name (bash: `declare -p BASH_REMATCH` → not found).
 #[test]
@@ -387,6 +399,11 @@ fn regex_rhs_word_boundaries() {
     assert_eq!(rematch(b"[[ ab =~ (a|b) ]]"), words(&[b"a", b"a"]));
     assert_eq!(rematch(b"[[ ab =~ ((a)) ]]"), words(&[b"a", b"a", b"a"]));
     assert_eq!(rematch(b"[[ ab =~ a|b ]]"), words(&[b"a"]));
+    // A double pipe reaches the engine as one word too: `a||b` is `a | (empty) |
+    // b`, the empty alternative the host's glibc accepts, and on `b` the longest
+    // arm at the leftmost start wins.
+    assert_eq!(rc(b"[[ b =~ a||b ]]"), 0);
+    assert_eq!(rematch(b"[[ b =~ a||b ]]"), words(&[b"b"]));
     assert_eq!(rematch(b"[[ ab =~ (a)b ]]"), words(&[b"ab", b"a"]));
     for bytes in [
         &b"[[ ab =~ a)b ]]"[..],

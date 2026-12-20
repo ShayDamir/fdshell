@@ -8,6 +8,8 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use crate::error::cmd::CmdError;
+
 use super::MaskBit;
 use super::match_ere;
 
@@ -121,15 +123,24 @@ fn interval_rows() {
     assert!(match_ere(b"a{2,3", &Vec::new(), b"a").is_err());
     assert!(match_ere(b"{1,2}", &Vec::new(), b"a").is_err());
     assert!(match_ere(b"a{", &Vec::new(), b"a").is_err());
+    // An interval count past `u32` overflows the digit accumulator, which is the
+    // malformed pattern rather than a wrap or a hang.
+    assert!(match_ere(b"a{99999999999}", &Vec::new(), b"a").is_err());
 }
 
 /// The malformed patterns the host libc rejects: an unclosed bracket or group,
-/// a bad range, an unrecognized class name, a leading repetition operator.
+/// a bad range, an unrecognized class name, a leading repetition operator, a
+/// trailing backslash, and a malformed arm or group interior — the last three
+/// drive the parser's error paths for a second alternation arm, a group's
+/// interior and a dangling escape, which the well-formed rows never reach.
 #[test]
 fn malformed_pattern_rows() {
     for pat in [
         &b"a[b"[..],
         &b"(a"[..],
+        &b"(a[b"[..],
+        &b"a|["[..],
+        &b"a\\"[..],
         &b"[z-a]"[..],
         &b"[a-c-x]"[..],
         &b"[[:bogus:]]"[..],
@@ -244,4 +255,32 @@ fn a_nested_single_arm_keeps_its_group() {
         Some(vec![Some((1, 2)), Some((1, 2))])
     );
     assert_eq!(whole(b"(a|ab)", b"cab"), Some((1, 3)));
+}
+
+/// A pattern nested past the shared data-depth cap reports `NestingTooDeep`
+/// instead of overflowing the stack: the descent is guarded like every other
+/// data-driven one (`depth::guarded`, `MAX_DATA_DEPTH`). The cap's depth is past
+/// what a **debug** build's stack frames fit in the test thread's default stack
+/// (the shipped release build fits it — the nix binary answers the same pattern
+/// with the guard, not a crash), so the descent runs on a thread with a wide
+/// stack; the guard must fire before the stack gives out.
+#[test]
+fn nesting_past_the_data_depth_cap_reports_too_deep() {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let err = match_ere(&vec![b'('; 1_001], &Vec::new(), b"a").unwrap_err();
+            assert!(matches!(err.current_context(), CmdError::NestingTooDeep));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// A pathological pattern's instruction count past the NFA builder's cap is the
+/// malformed pattern, not an exhausted address space (the host libc answers
+/// `Regular expression too big`).
+#[test]
+fn the_instruction_cap_rejects_a_pathological_pattern() {
+    assert!(match_ere(b"(a{999}){999}", &Vec::new(), b"a").is_err());
 }
