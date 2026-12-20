@@ -84,15 +84,15 @@ fn store(
 /// One element per span: the whole match first, then the groups in their
 /// numbering. A group that did not participate is the empty string.
 fn spans(hit: Hit, text: &[u8]) -> Result<Vec<ImportedStr>, Report<CmdError>> {
-    let mut out = Vec::with_capacity(hit.len());
-    for span in hit {
-        let bytes = span.map_or_else(Vec::new, |(from, to)| {
-            text.get(from..to)
-                .map_or_else(Vec::new, |slice| slice.to_vec())
-        });
-        out.push(ImportedStr::shell(
-            ShortCStr::from_vec(bytes).change_context(CmdError::Never)?,
-        ));
-    }
-    Ok(out)
+    hit.into_iter()
+        .map(|span| {
+            let bytes = span.map_or_else(Vec::new, |(from, to)| {
+                text.get(from..to)
+                    .map_or_else(Vec::new, |slice| slice.to_vec())
+            });
+            Ok(ImportedStr::shell(
+                ShortCStr::from_vec(bytes).change_context(CmdError::Never)?,
+            ))
+        })
+        .collect()
 }

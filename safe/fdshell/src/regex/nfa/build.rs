@@ -22,7 +22,7 @@ const MAX_INSTS: usize = 100_000;
 
 /// One NFA instruction. `Split`/`Jump`/`Save`/`Start`/`End` consume no input:
 /// the VM resolves them while adding a thread.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Inst {
     /// Match one byte.
     Char(u8),
