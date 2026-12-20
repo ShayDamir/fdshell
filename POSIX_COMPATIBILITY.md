@@ -1467,11 +1467,24 @@ extension. fdshell implements it, so the rows below are the extension's own
 edges, measured on bash 5.3.20 (2026-12-13) and pinned in
 `safe/fdshell/src/tests/bracket.rs`:
 
-- **`=~` is unsupported.** The workspace is `#![no_std]` with no regex
-  dependency, so POSIX ERE plus `BASH_REMATCH` is its own project (task
-  **#756**); `[[ a =~ b ]]` reports ``[[ ]]: `=~` is not supported`` at rc 1 —
-  the report converts (task #771), the script continues — where bash matches
-  and answers 0 or 1.
+- **A malformed ERE pattern is rc 1, not bash's rc 2** (task #756). `=~`
+  matches an extended regular expression and fills `BASH_REMATCH`, and the
+  engine is fdshell's own (the workspace is `#![no_std]` with no regex
+  dependency), so the malformed rows are the engine's report and join the
+  shell-wide rc-1 family above: `[[ a =~ [ ]]`, `[[ a =~ a{2,1} ]]`,
+  `[[ a =~ [z-a] ]]`, `[[ a =~ [[:bogus:]] ]]` and `[[ a =~ * ]]` answer
+  ``[[ ]]: malformed ERE pattern`` at rc 1 where bash's `regcomp` answers rc 2
+  with the libc's own wording. The right-hand side's word-boundary errors
+  (`[[ ab =~ a)b ]]`, `a&b`, `a;b`, `a<b`) are the same family — bash's
+  syntax errors.
+- **The ERE semantics follow the host's libc `regcomp`** (task #756), measured
+  on glibc rather than on POSIX: `{,m}` and `{,}` mean `{0,m}`, an empty
+  alternative is accepted (`[[ b =~ a||b ]]` matches), `\w`/`\b` are literal
+  bytes and `\2` is a literal digit (no backreferences), `[!abc]` does **not**
+  negate — only `[^…]` does, where the glob matcher's `[!…]` does — `$` anchors
+  only at the end of the expression while `^` anchors wherever it is written,
+  and an interval count past the engine's cap is a malformed pattern where the
+  libc says `Regular expression too big`.
 - **A malformed expression is rc 1, not bash's rc 2 — and it converts.** bash
   reports a syntax error at parse time and aborts; fdshell's expression is
   parsed when the statement runs, and its report joins the shell-wide rc-1

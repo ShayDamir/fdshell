@@ -11,13 +11,17 @@
 //! error). An operator word is recognized by its **raw span**, the one gate
 //! that keeps a quoted `";"`/`"=="` word data (LESSONS: "A separator-shaped
 //! word needs the span gate").
+//!
+//! The body is tokenized in **conditional mode** (`tokenize_conditional`), so a
+//! `=~` right-hand side arrives as one word with its metacharacters intact —
+//! `|`, `{`, `}` and a matched `( … )` pair included (task #756).
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
 use crate::parse::Token;
-use crate::parse::token::tokenize;
+use crate::parse::token::tokenize_conditional;
 
 /// The operator words of the `[[ … ]]` grammar. The `test` primaries (`-e`,
 /// `-eq`, `-fdsize±N`, …) are **not** here: they are ordinary words the parser
@@ -36,7 +40,7 @@ pub(crate) enum Item {
 
 /// Split a `[[ … ]]` body into its items.
 pub(crate) fn lex(body: &[u8]) -> Result<Vec<Item>, Report<CmdError>> {
-    let tokens = tokenize(body).change_context(CmdError::Parse)?;
+    let tokens = tokenize_conditional(body).change_context(CmdError::Parse)?;
     let mut items: Vec<Item> = Vec::new();
     let mut i = 0;
     while let Some(token) = tokens.get(i) {

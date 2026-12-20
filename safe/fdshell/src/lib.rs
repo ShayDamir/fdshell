@@ -57,6 +57,7 @@ mod pipeline;
 mod postlaunch;
 mod random;
 mod redirect;
+mod regex;
 mod region_scan;
 mod repl;
 mod replacer;

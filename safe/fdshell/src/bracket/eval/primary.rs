@@ -7,7 +7,7 @@
 //! integer rows handed to [`intcmp`], which evaluates their operands
 //! arithmetically where the registry parses strictly decimal.
 
-use error_stack::{Report, ResultExt, bail};
+use error_stack::{Report, ResultExt};
 use hashbrown::HashMap;
 
 use crate::bracket::lex::Item;
@@ -21,7 +21,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use super::expand::pattern as pattern_word;
-use super::{intcmp, op_bytes, operand};
+use super::{intcmp, op_bytes, operand, regex};
 
 pub(super) fn unary(
     items: &[Item],
@@ -77,7 +77,8 @@ pub(super) fn binary(
 /// `ARG == pattern` / `ARG != pattern`: the word side is a word, the pattern
 /// side the `case` pattern surface, and the two are matched by the shared
 /// matcher with the pattern's own mask (dotglob = true: a word pattern has no
-/// FNM_PERIOD rule). `=~` has no engine here (task #756 owns it).
+/// FNM_PERIOD rule). `=~` is the ERE arm, which owns its own expansion and the
+/// `BASH_REMATCH` write ([`regex`], task #756).
 fn pattern(
     items: &[Item],
     lhs: usize,
@@ -87,7 +88,7 @@ fn pattern(
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
     if op == b"=~" {
-        bail!(CmdError::BracketRegex);
+        return regex::regex(items, lhs, rhs, cache, cell);
     }
     let (pat, mask) = pattern_word(
         items.get(rhs).ok_or(Report::new(CmdError::Never))?,

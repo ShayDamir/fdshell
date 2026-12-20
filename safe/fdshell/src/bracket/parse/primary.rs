@@ -71,10 +71,14 @@ fn is_binary(items: &[Item], pos: usize) -> bool {
     op.is_some_and(|op| PATTERN.contains(&op) || registry::lookup_binary(op).is_some())
 }
 
-/// The bytes of the operand word at `pos`, for a registry lookup.
+/// The bytes of the operand word at `pos`, for a registry lookup. A **pattern**
+/// operator spelling is not one: `=`, `==`, `!=` and `=~` are operators only as
+/// operator words, so a quoted `"=="` is an operand and the expression is the
+/// malformed one (bash: syntax error, measured). The gate matters now `=~`
+/// matches — a live match here would be a divergence bash refuses (task #756).
 fn word_at(items: &[Item], pos: usize) -> Option<&[u8]> {
     match items.get(pos) {
-        Some(Item::Word(token)) => token.word.as_bytes().ok(),
+        Some(Item::Word(token)) => token.word.as_bytes().ok().filter(|w| !PATTERN.contains(w)),
         _ => None,
     }
 }

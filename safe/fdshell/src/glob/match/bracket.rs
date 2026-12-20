@@ -5,7 +5,7 @@
 //! `\X` pairs are literal members. The `[:class:]` and `a-z` arms a member may
 //! take are in `member::arm`, the scan's cursor state in `member::Members`.
 
-mod class;
+pub(in crate::glob) mod class;
 mod member;
 mod span;
 

@@ -22,6 +22,7 @@ use super::expand::{self, Operand};
 
 mod intcmp;
 mod primary;
+mod regex;
 
 /// Evaluate a parsed body to its truth value.
 pub(crate) fn eval(

@@ -16303,3 +16303,40 @@ Pins: `safe/fdshell/src/run/failing/tests.rs` (the negative predicate's rows
 and the composition's two gate arms),
 `safe/fdshell/tests/redirect.rs::the_decision_halves_convert_in_default_and_abort_under_posix`,
 `safe/fdshell/tests/loops.rs::break_2_outside_loop_reports_and_continues`.
+
+## A word-boundary rule is a mode flag on the one tokenizer, not a second scanner (task #756)
+
+The `=~` right-hand side needs bytes the statement tokenizer splits out — `|`,
+`{`, `}`, a matched `( … )` pair — so the temptation is a dedicated `[[ ]]`
+lexer or a second pass that re-reads the RHS. Both duplicate the machinery that
+already owns quotes, escapes, `$()`/`${}`/backtick regions, the per-byte mask and
+the raw spans, and the duplication is thousands of lines of drift risk. The shape
+that works is the one `parse/token/step/region.rs` set for `${ … }`: **one
+tokenizer, one mode flag**. `tokenize_conditional` seeds the same `State` with
+`cond: true`, `=~`'s raw span arms `rhs_word`, and the loop's unquoted-byte call
+site routes through one dispatcher that picks the statement arm or the ERE-word
+arm per byte. Every byte keeps the mask bit and the raw offset it gets on the
+unquoted path — only the **boundary decision** moves, so the word that arrives
+at the grammar is the ordinary `Item::Word(Token)` and the `case` pattern surface
+behind it is unchanged.
+
+Two rules make the mode safe. The statement surface stays bit-identical because
+the flag is off there: `echo x =~ (a|b)` tokenizes exactly as it did before, and
+the existing tokenizer tests pin it. And the arm is consumed by the next
+**emitted** word, not by the next byte, so `[[ x =~  a ]]` (two spaces) still
+delivers `a` and an empty quoted word `""` — a word the tokenizer emits with no
+bytes — consumes the arm like any other.
+
+The ERE engine beside it is a Thompson NFA plus a priority thread simulation,
+and its own lesson is the **reset**: the visit-once marks are cleared at every
+input position, not per match attempt. Seated once per attempt, the higher-ranked
+thread's epsilon path marks the shared group-close instruction and the longer
+alternative is dropped before it can run — `(a|ab)` on `ab` answers `a`. Reset
+per step, a lower-ranked thread arriving one byte later still runs, and the
+longest end of the winning start is the answer.
+
+Pins: `safe/fdshell/src/parse/token/tests.rs` (the trigger's span gate, the
+one-word RHS, the pair's swallowed bytes, the ending bytes, and the unchanged
+statement surface), `safe/fdshell/src/regex/tests.rs` (the measured engine rows,
+including `(a|ab)`, `(a)*`, `(a)(b)+` and the interval quirks),
+`safe/fdshell/src/tests/bracket.rs` (the end-to-end rows through `run_one`).

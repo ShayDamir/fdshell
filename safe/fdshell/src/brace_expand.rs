@@ -10,6 +10,7 @@
 //! parse and so before anything is opened. See the README ("Brace expansion")
 //! for the documented deviations.
 
+mod bracket;
 mod gobbler;
 mod protect;
 mod redirect_guard;

@@ -108,3 +108,34 @@ fn malformed_expressions_report_usage() {
         );
     }
 }
+
+// The operator-spelling gate (task #756): a pattern operator is an operator
+// only as an **operator word**, so a quoted `"="`/`"=="`/`"!="`/`"=~"` is an
+// operand and the expression is the malformed one (bash: syntax error). The
+// registry rows keep both spellings — `-eq` is an operand word, `<`/`>` an
+// operator word.
+
+#[test]
+fn a_quoted_pattern_operator_is_an_operand() {
+    for body in [
+        " a \"=\" a ",
+        " a \"==\" b ",
+        " a \"!=\" b ",
+        " a \"=~\" b ",
+    ] {
+        assert!(usage(body.as_bytes()), "expected {body:?} to be malformed");
+    }
+    // The unquoted spellings are still operators.
+    assert!(!usage(b" a == b "));
+    assert!(!usage(b" a != b "));
+    assert!(!usage(b" a = b "));
+    assert!(!usage(b" a =~ b "));
+}
+
+#[test]
+fn the_registry_rows_keep_both_spellings() {
+    assert!(!usage(b" a -eq b "));
+    assert!(!usage(b" a < b "));
+    assert!(!usage(b" a > b "));
+    assert!(!usage(b" ( a == b ) "));
+}

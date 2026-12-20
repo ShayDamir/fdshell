@@ -66,6 +66,16 @@ pub(in crate::parse) struct State {
     /// body scanner's sibling rule (`substitute/brace/scan.rs`): `${` opens a
     /// level, `}` closes one, and a plain `{`/`(` opens nothing.
     pub(in crate::parse) brace_depth: usize,
+    /// A `[[ … ]]` body: a `=~` arms the ERE-word sub-mode
+    /// ([`super::regex_word`], task #756). The statement tokenizer never sets
+    /// it, so `echo x =~ (a|b)` tokenizes exactly as it does today.
+    pub(in crate::parse) cond: bool,
+    /// The `=~` right-hand side is the next word, so its unquoted bytes take
+    /// the ERE-word boundary rules instead of the statement's.
+    pub(in crate::parse) rhs_word: bool,
+    /// Open `(` levels of that word: inside one, the statement's separator
+    /// bytes are word bytes (measured: `[[ "a;b" =~ (a;b) ]]` holds).
+    pub(in crate::parse) pair_depth: usize,
     pub(in crate::parse) start: usize,
     pub(in crate::parse) pos: usize,
 }
@@ -90,6 +100,9 @@ impl State {
             word_quoted: false,
             word_started: false,
             brace_depth: 0,
+            cond: false,
+            rhs_word: false,
+            pair_depth: 0,
             start: 0,
             pos: 0,
         }

@@ -848,3 +848,50 @@ fn the_worddef_guard_starts_at_two_words() {
 fn a_one_word_expansion_of_a_redirect_operand_is_not_ambiguous() {
     assert_eq!(expand_line("cat >{a..a} f"), b"cat >a f".to_vec());
 }
+
+// The `[[ … ]]` body is not brace-expanded (task #756): bash brace-expands
+// nothing inside a conditional command, so the `==` side's `{n,m}` and the
+// `=~` side's interval both survive to their matcher.
+
+#[test]
+fn a_conditional_body_is_protected() {
+    assert_eq!(
+        expand_line("[[ a{2,3} == a{2,3} ]]"),
+        "[[ a{2,3} == a{2,3} ]]".as_bytes()
+    );
+    assert_eq!(
+        expand_line("[[ x =~ a{2,3} ]]"),
+        "[[ x =~ a{2,3} ]]".as_bytes()
+    );
+    // The opener and the closer stay literal too.
+    assert_eq!(expand_line("[[ {a,b} ]]"), "[[ {a,b} ]]".as_bytes());
+}
+
+#[test]
+fn the_opener_gate_is_the_word_test() {
+    // Only `[[` followed by whitespace opens a region: `[[{a,b}]]` is the
+    // command word and `echo [[ … ]]` is data, so both still expand.
+    assert_eq!(expand_line("[[{a,b}]]"), "[[a]] [[b]]".as_bytes());
+    assert_eq!(expand_line("echo [[{a,b}]]"), "echo [[a]] [[b]]".as_bytes());
+    assert_eq!(expand_line("echo [[ {a,b} ]]"), "echo [[ a b ]]".as_bytes());
+    assert_eq!(expand_line("echo {a,b}"), "echo a b".as_bytes());
+    // A glued `]]` is not a closer, so no region is found and the line is
+    // byte-exact (`detect` reports the malformed shape afterwards).
+    assert_eq!(expand_line("[[ a{2,3}]]"), "[[ a{2,3}]]".as_bytes());
+}
+
+#[test]
+fn several_bodies_on_one_line_are_walked() {
+    assert_eq!(
+        expand_line("[[ a{1} == a{1} ]]; [[ b{1} == b{1} ]]"),
+        "[[ a{1} == a{1} ]]; [[ b{1} == b{1} ]]".as_bytes()
+    );
+}
+
+#[test]
+fn the_protected_indices_are_the_body_only() {
+    let line = b"[[ a{2} == b ]]";
+    let tokens = tokenize_statement(line).unwrap();
+    let indices = protected(line, &tokens);
+    assert_eq!(indices, vec![1, 2, 3]);
+}

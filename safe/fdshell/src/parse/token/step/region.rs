@@ -40,7 +40,7 @@ impl State {
     /// A separator byte written **inside** a region: the word byte it is outside
     /// one, with the depth untouched — the region is one word, so only its `}`
     /// ends it.
-    pub(super) fn region_byte(&mut self, b: u8) -> Result<(), Report<ParseError>> {
+    pub(in crate::parse) fn region_byte(&mut self, b: u8) -> Result<(), Report<ParseError>> {
         self.word_start();
         self.push_masked(b, false)
     }

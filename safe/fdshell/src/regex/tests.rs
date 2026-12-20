@@ -1,0 +1,168 @@
+//! Unit tests for the ERE engine (task #756): one row per measured bash row of
+//! the plan's §2 (bash 5.3.20, this host), plus the malformed-pattern rows.
+//! The end-to-end rows — `BASH_REMATCH` through the store, the RHS word
+//! boundaries, the operator spellings — live in `src/tests/bracket.rs`.
+
+#![allow(clippy::unwrap_used)]
+
+use alloc::vec;
+use alloc::vec::Vec;
+
+use super::MaskBit;
+use super::match_ere;
+
+/// The whole match's span, or `None` when the pattern does not match.
+fn whole(pat: &[u8], text: &[u8]) -> Option<(usize, usize)> {
+    hit(pat, text)?.into_iter().next().flatten()
+}
+
+/// The captured groups of the first hit, as text slices.
+fn groups(pat: &[u8], text: &[u8]) -> Vec<Option<Vec<u8>>> {
+    hit(pat, text)
+        .map(|hit| {
+            hit.into_iter()
+                .skip(1)
+                .map(|span| {
+                    span.map(|(from, to)| text.get(from..to).map_or_else(Vec::new, |s| s.to_vec()))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn hit(pat: &[u8], text: &[u8]) -> Option<Vec<Option<(usize, usize)>>> {
+    match_ere(pat, &Vec::new(), text).unwrap()
+}
+
+/// The leftmost-longest span: leftmost start, then the longest end at it.
+#[test]
+fn leftmost_longest_rows() {
+    assert_eq!(whole(b"(a|ab)", b"ab"), Some((0, 2)));
+    assert_eq!(whole(b"a|ab", b"ab"), Some((0, 2)));
+    assert_eq!(whole(b"a*", b"abc"), Some((0, 1)));
+    assert_eq!(whole(b"a*", b"b"), Some((0, 0)));
+    assert_eq!(whole(b"^$", b""), Some((0, 0)));
+    assert_eq!(whole(b"a{0}", b"a"), Some((0, 0)));
+    assert_eq!(whole(b"(ab|a)", b"ab"), Some((0, 2)));
+    assert_eq!(whole(b"cat", b"cabotage"), None);
+    assert_eq!(whole(b".*", b"abc"), Some((0, 3)));
+}
+
+/// The loop groups keep one span — the last iteration's — and a group that did
+/// not participate is empty.
+#[test]
+fn loop_group_spans() {
+    assert_eq!(groups(b"(a)*", b"aaa"), vec![Some(b"a".to_vec())]);
+    assert_eq!(groups(b"(a|ab)+", b"abab"), vec![Some(b"ab".to_vec())]);
+    assert_eq!(groups(b"(a|b)*", b"ab"), vec![Some(b"b".to_vec())]);
+    assert_eq!(
+        groups(b"(a)(b)+", b"abab"),
+        vec![Some(b"a".to_vec()), Some(b"b".to_vec())]
+    );
+    assert_eq!(groups(b"(a)|(c)", b"abc"), vec![Some(b"a".to_vec()), None]);
+    assert_eq!(groups(b"(a|)b", b"b"), vec![Some(Vec::new())]);
+    assert_eq!(groups(b"(a|)*", b"aaa"), vec![Some(b"a".to_vec())]);
+    assert_eq!(groups(b"(a*)*", b"aaa"), vec![Some(b"aaa".to_vec())]);
+    assert_eq!(groups(b"(a|aa)*", b"aaa"), vec![Some(b"a".to_vec())]);
+    assert_eq!(
+        groups(b"(x)?(y)?z", b"xyz"),
+        vec![Some(b"x".to_vec()), Some(b"y".to_vec())]
+    );
+}
+
+/// `.` matches any byte including the newline, and the anchors are strict.
+#[test]
+fn dot_and_anchor_rows() {
+    assert_eq!(whole(b"a.b", b"a\nb"), Some((0, 3)));
+    assert_eq!(whole(b"ab$", b"ab\n"), None);
+    assert_eq!(whole(b"^ab", b"xab"), None);
+    assert_eq!(whole(b"^ab", b"ab\n"), Some((0, 2)));
+    assert_eq!(whole(b"a^b", b"a^b"), None);
+    assert_eq!(whole(b"a$b", b"a$b"), Some((0, 3)));
+}
+
+/// Escapes: an unquoted `\X` is the literal `X`, and `\N` is a literal digit —
+/// the engine has no backreferences, as bash's host libc does not either.
+#[test]
+fn escape_rows() {
+    assert_eq!(whole(b"a\\)b", b"a)b"), Some((0, 3)));
+    assert_eq!(whole(b"a\\<b", b"a<b"), Some((0, 3)));
+    assert_eq!(whole(b"(a)(b)\\2\\1", b"abba"), None);
+    assert_eq!(whole(b"\\w", b"a"), None);
+    assert_eq!(whole(b"a\\.b", b"a.b"), Some((0, 3)));
+    assert_eq!(whole(b"a\\.b", b"axb"), None);
+}
+
+/// The intervals, with the host libc's quirks: `{,m}` means `{0,m}` and a
+/// reversed or non-numeric interval is malformed.
+#[test]
+fn interval_rows() {
+    assert_eq!(whole(b"a{2,3}", b"aaaa"), Some((0, 3)));
+    assert_eq!(whole(b"a{,2}", b"ab"), Some((0, 1)));
+    assert_eq!(whole(b"a{,}", b"ab"), Some((0, 1)));
+    assert_eq!(whole(b"a{1}", b"a"), Some((0, 1)));
+    assert_eq!(whole(b"a{1,1}", b"aaa"), Some((0, 1)));
+    assert!(match_ere(b"a{2,1}", &Vec::new(), b"a").is_err());
+    assert!(match_ere(b"a{x}", &Vec::new(), b"a").is_err());
+    assert!(match_ere(b"a{2,3", &Vec::new(), b"a").is_err());
+    assert!(match_ere(b"{1,2}", &Vec::new(), b"a").is_err());
+    assert!(match_ere(b"a{", &Vec::new(), b"a").is_err());
+}
+
+/// The malformed patterns the host libc rejects: an unclosed bracket or group,
+/// a bad range, an unrecognized class name, a leading repetition operator.
+#[test]
+fn malformed_pattern_rows() {
+    for pat in [
+        &b"a[b"[..],
+        &b"(a"[..],
+        &b"[z-a]"[..],
+        &b"[a-c-x]"[..],
+        &b"[[:bogus:]]"[..],
+        &b"[[:alpha:]-z]"[..],
+        &b"*"[..],
+        &b"+"[..],
+        &b"?"[..],
+        &b"[]"[..],
+        &b"[^]"[..],
+    ] {
+        assert!(
+            match_ere(pat, &Vec::new(), b"a").is_err(),
+            "expected {pat:?} to fail"
+        );
+    }
+}
+
+/// The bracket expression: `^` negates and `!` does not, a leading `]` is a
+/// member, a backslash is a literal member, and `[:class:]` is the glob table's.
+#[test]
+fn class_rows() {
+    assert_eq!(whole(b"a[ab]b", b"a1b"), None);
+    assert_eq!(whole(b"a[a-z1]b", b"a1b"), Some((0, 3)));
+    assert_eq!(whole(b"a[^x]b", b"a1b"), Some((0, 3)));
+    assert_eq!(whole(b"a[!x]b", b"a1b"), None);
+    assert_eq!(whole(b"a[!x]b", b"axb"), Some((0, 3)));
+    assert_eq!(whole(b"a[]]b", b"a]b"), Some((0, 3)));
+    assert_eq!(whole(b"a[\\]b", b"a\\b"), Some((0, 3)));
+    assert_eq!(whole(b"a[[:digit:]]b", b"a1b"), Some((0, 3)));
+    assert_eq!(whole(b"a[[:digit:]]b", b"ab"), None);
+    assert_eq!(whole(b"[-a]", b"-"), Some((0, 1)));
+    assert_eq!(whole(b"[a-]", b"-"), Some((0, 1)));
+}
+
+/// A quoted byte is data: the mask carries it, so no metacharacter fires on it.
+#[test]
+fn quoted_bytes_are_data() {
+    let mut mask = vec![MaskBit::Unquoted; 3];
+    mask.iter_mut().for_each(|bit| *bit = MaskBit::Quoted);
+    let all = mask.clone();
+    assert_eq!(
+        match_ere(b"a|b", &all, b"a|b").unwrap(),
+        Some(vec![Some((0, 3))])
+    );
+    let dot = vec![MaskBit::Quoted; 1];
+    assert_eq!(
+        match_ere(b".", &dot, b".").unwrap(),
+        Some(vec![Some((0, 1))])
+    );
+}

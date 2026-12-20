@@ -3614,7 +3614,22 @@ compares the pre-increment value and writes `x` back. `[`/`test` keeps the stric
 decimal reading, where bash agrees with it. An operand whose arithmetic fails
 reports here (`[[ 1 -eq 0/0 ]]`), as it does in `((expr))` and `let`.
 
-`=~`, `-a`/`-o`, the rc of a malformed expression and an arithmetic failure inside
+`=~` matches an **extended regular expression** and fills `BASH_REMATCH`. The
+right-hand side is one word read by the conditional-mode tokenizer: `|`, `{`,
+`}`, `,`, `*`, `+`, `?`, `[`, `]` and `#` mid-word are word bytes, an unquoted
+`(` opens a matched pair whose bytes are word bytes wholesale
+(`[[ "a;b" =~ (a;b) ]]` holds), and a `)`, `&`, `<` or `>` at pair depth 0 ends
+the word. A **quoted** right-hand side is the literal pattern (`[[ ab =~ "a|b" ]]`
+does not match) and an unquoted `$var` is an ERE (`p="(a|b)"; [[ ab =~ $p ]]`
+does). The engine is a from-scratch Thompson NFA with a priority thread
+simulation, so it answers POSIX **leftmost-longest** — `[[ ab =~ (a|ab) ]]`
+captures `ab`, not `a` — with `BASH_REMATCH` holding the whole match and every
+group's span, a loop group keeping the last iteration's and a group that did not
+participate answering the empty string. The array is cleared when the expression
+does not match, is unset until the first match, shadows under `local` and refuses
+a `readonly` write while the match itself still succeeds.
+
+`-a`/`-o`, the rc of a malformed expression and an arithmetic failure inside
 an integer comparison are the deliberate divergences listed in
 [POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md) ("`[[ … ]]` is a bash extension").
 

@@ -11,10 +11,13 @@
 #![allow(clippy::unwrap_used)]
 
 use super::run::{
-    borrow_state, capture_stderr, make_cell, reports, run_cond_list, run_one, run_script,
+    borrow_state, capture_stderr, capture_stdout, make_cell, reports, run_cond_list, run_one,
+    run_script,
 };
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
+use alloc::vec;
+use alloc::vec::Vec;
 use sys::fork_cell::ForkCell;
 use sys::siginfo::WaitStatus;
 
@@ -46,6 +49,32 @@ fn exit_code(cell: &ForkCell<ShellState>) -> i32 {
         WaitStatus::Exited(code) => *code,
         other => panic!("unexpected status {other:?}"),
     }
+}
+
+/// The bytes a script writes to standard output.
+fn script_out(bytes: &[u8]) -> Vec<u8> {
+    capture_stdout(|| {
+        let cell = make_cell();
+        run_script(bytes, &cell).unwrap();
+    })
+}
+
+/// The `BASH_REMATCH` store one statement leaves behind, as bytes: what
+/// `${BASH_REMATCH[i]}`, `${BASH_REMATCH[@]}` and `${#BASH_REMATCH[@]}` all read.
+fn rematch(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let cell = make_cell();
+    run_one(bytes, &cell).unwrap();
+    let state = borrow_state(&cell);
+    state
+        .elements_of(&c"BASH_REMATCH".into())
+        .into_iter()
+        .map(|value| value.as_bytes().unwrap().to_vec())
+        .collect()
+}
+
+/// The expected `BASH_REMATCH` elements, from the bytes each one holds.
+fn words(elements: &[&[u8]]) -> Vec<Vec<u8>> {
+    elements.iter().map(|e| e.to_vec()).collect()
 }
 
 fn err_with(bytes: &[u8], want: fn(&CmdError) -> bool) -> bool {
@@ -136,13 +165,266 @@ fn malformed_rows() {
     )));
 }
 
-/// `=~` has no engine in the workspace (task #756 owns it): the report converts
-/// at the arm (task #771), status 1.
+/// `=~` matches an extended regular expression (task #756) and fills
+/// `BASH_REMATCH`: leftmost-longest, the loop groups keeping the last
+/// iteration's span, a group that did not participate answering the empty
+/// string. Every row measured on bash 5.3.20 on this host.
 #[test]
-fn regex_is_unsupported() {
+fn regex_leftmost_longest_rows() {
+    assert_eq!(rc(b"[[ ab =~ a ]]"), 0);
+    assert_eq!(rc(b"[[ ab =~ z ]]"), 1);
+    assert_eq!(rematch(b"[[ ab =~ (a|ab) ]]"), words(&[b"ab", b"ab"]));
+    assert_eq!(rematch(b"[[ ab =~ a|ab ]]"), words(&[b"ab"]));
+    assert_eq!(rematch(b"[[ abc =~ a* ]]"), words(&[b"a"]));
+    assert_eq!(rematch(b"[[ b =~ a* ]]"), words(&[b""]));
+    assert_eq!(rematch(b"[[ \"\" =~ ^$ ]]"), words(&[b""]));
+    assert_eq!(rematch(b"[[ a =~ a{0} ]]"), words(&[b""]));
+    assert_eq!(rematch(b"[[ abc =~ (ab|a) ]]"), words(&[b"ab", b"ab"]));
+    assert_eq!(rc(b"[[ cabotage =~ cat ]]"), 1);
+    assert_eq!(rematch(b"[[ abc =~ .* ]]"), words(&[b"abc"]));
+}
+
+/// The group spans: a loop group keeps one span — the last iteration's — and a
+/// group that did not participate is the empty string.
+#[test]
+fn regex_group_spans() {
+    assert_eq!(rematch(b"[[ aaa =~ (a)* ]]"), words(&[b"aaa", b"a"]));
+    assert_eq!(rematch(b"[[ abab =~ (a|ab)+ ]]"), words(&[b"abab", b"ab"]));
+    assert_eq!(rematch(b"[[ ab =~ (a|b)* ]]"), words(&[b"ab", b"b"]));
+    assert_eq!(
+        rematch(b"[[ abab =~ (a)(b)+ ]]"),
+        words(&[b"ab", b"a", b"b"])
+    );
+    assert_eq!(rematch(b"[[ abc =~ (a)|(c) ]]"), words(&[b"a", b"a", b""]));
+    assert_eq!(rematch(b"[[ b =~ (a|)b ]]"), words(&[b"b", b""]));
+    assert_eq!(rematch(b"[[ aaa =~ (a|)* ]]"), words(&[b"aaa", b"a"]));
+    assert_eq!(rematch(b"[[ aaa =~ (a*)* ]]"), words(&[b"aaa", b"aaa"]));
+    assert_eq!(
+        rematch(b"[[ xyz =~ (x)?(y)?z ]]"),
+        words(&[b"xyz", b"x", b"y"])
+    );
+    assert_eq!(
+        rematch(b"[[ abc =~ ((a)(b)) ]]"),
+        words(&[b"ab", b"ab", b"a", b"b"])
+    );
+}
+
+/// `.`, the anchors and the escapes: `.` takes the newline, `^` anchors
+/// anywhere, `$` only at the end, and an unquoted `\X` is the literal `X` —
+/// there are no backreferences, as the host libc has none either.
+#[test]
+fn regex_anchor_and_escape_rows() {
+    assert_eq!(script_rc(b"printf -v s 'a\\nb'; [[ $s =~ a.b ]]"), 0);
+    assert_eq!(script_rc(b"printf -v s 'ab\\n'; [[ $s =~ ab$ ]]"), 1);
+    assert_eq!(rc(b"[[ xab =~ ^ab ]]"), 1);
+    assert_eq!(script_rc(b"printf -v s 'ab\\n'; [[ $s =~ ^ab ]]"), 0);
+    assert_eq!(rc(b"[[ a^b =~ a^b ]]"), 1);
+    assert_eq!(rc(b"[[ \"a)b\" =~ a\\)b ]]"), 0);
+    assert_eq!(rc(b"[[ \"a<b\" =~ a\\<b ]]"), 0);
+    assert_eq!(rc(b"[[ abba =~ (a)(b)\\2\\1 ]]"), 1);
+    assert_eq!(rc(b"[[ a =~ \\w ]]"), 1);
+    assert_eq!(rc(b"[[ a.b =~ a\\.b ]]"), 0);
+    assert_eq!(rc(b"[[ axb =~ a\\.b ]]"), 1);
+}
+
+/// The intervals, with the host libc's quirks: `{,m}` means `{0,m}`.
+#[test]
+fn regex_interval_rows() {
+    assert_eq!(rematch(b"[[ aaaa =~ a{2,3} ]]"), words(&[b"aaa"]));
+    assert_eq!(rematch(b"[[ ab =~ a{,2} ]]"), words(&[b"a"]));
+    assert_eq!(rematch(b"[[ ab =~ a{,} ]]"), words(&[b"a"]));
+    assert_eq!(rematch(b"[[ aaa =~ a{1,1} ]]"), words(&[b"a"]));
+    assert_eq!(rc(b"[[ ab =~ a{2,} ]]"), 1);
+    assert_eq!(rc(b"[[ aa =~ a{2,} ]]"), 0);
+}
+
+/// The malformed patterns the host libc rejects. bash answers rc 2; fdshell's
+/// `[[ ]]` parse errors live in the rc-1 family, which
+/// `POSIX_COMPATIBILITY.md` records — so the report converts at the arm (task
+/// #771) and the printed leaf is what still names the ERE.
+#[test]
+fn regex_malformed_patterns_report() {
+    for pat in [
+        &b"a[b"[..],
+        &b"(a"[..],
+        &b"[z-a]"[..],
+        &b"[a-c-x]"[..],
+        &b"[[:bogus:]]"[..],
+        &b"[[:alpha:]-z]"[..],
+        &b"a{2,1}"[..],
+        &b"a{x}"[..],
+        &b"a{2,3"[..],
+        &b"{1,2}"[..],
+        &b"*"[..],
+        &b"+"[..],
+        &b"?"[..],
+        &b"[]"[..],
+        &b"[^]"[..],
+        &b"a[\\]b"[..],
+    ] {
+        let mut bytes = Vec::from(b"[[ a =~ ");
+        bytes.extend_from_slice(pat);
+        bytes.extend_from_slice(b" ]]");
+        regex_reports(&bytes);
+    }
+}
+
+/// One malformed ERE: status 1 and the printed leaf naming the pattern.
+fn regex_reports(bytes: &[u8]) {
+    let err = capture_stderr(|| {
+        let cell = make_cell();
+        run_one(bytes, &cell).unwrap();
+        assert_eq!(exit_code(&cell), 1);
+    });
+    reports(&err, b"malformed ERE pattern");
+}
+
+/// The bracket expression: `^` negates and `!` does not (measured — ERE and
+/// glob disagree here), a leading `]` is a member, a backslash is a literal
+/// member, and `[:class:]` is the glob matcher's own table.
+#[test]
+fn regex_class_rows() {
+    assert_eq!(rc(b"[[ a1b =~ a[a-z1]b ]]"), 0);
+    assert_eq!(rc(b"[[ a1b =~ a[^x]b ]]"), 0);
+    assert_eq!(rc(b"[[ a1b =~ a[!x]b ]]"), 1);
+    assert_eq!(rc(b"[[ axb =~ a[!x]b ]]"), 0);
+    assert_eq!(rc(b"[[ a]b =~ a[]]b ]]"), 0);
+    assert_eq!(rc(b"[[ a\\b =~ a[b] ]]"), 0);
+    assert_eq!(rc(b"[[ a1b =~ a[[:digit:]]b ]]"), 0);
+    assert_eq!(rc(b"[[ ab =~ a[[:digit:]]b ]]"), 1);
+    assert_eq!(rc(b"[[ - =~ [-] ]]"), 0);
+    assert_eq!(rc(b"[[ - =~ [a-] ]]"), 0);
+}
+
+/// `BASH_REMATCH`'s lifecycle: unset at startup, `[whole, g1 … gn]` on a match,
+/// **cleared** on no match, and readable through all three reader forms.
+#[test]
+fn regex_rematch_lifecycle() {
     let cell = make_cell();
-    run_one(b"[[ a =~ b ]]", &cell).unwrap();
-    assert_eq!(exit_code(&cell), 1);
+    run_one(b"[[ ab =~ a ]]", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert_eq!(
+        state.elements_of(&c"BASH_REMATCH".into()),
+        vec![c"a".into()]
+    );
+    assert!(state.holds_str_array(&c"BASH_REMATCH".into()));
+    let cell = make_cell();
+    run_one(b"[[ ab =~ (a) ]]", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert_eq!(
+        state.elements_of(&c"BASH_REMATCH".into()),
+        vec![c"a".into(), c"a".into()]
+    );
+    let cell = make_cell();
+    run_one(b"[[ ab =~ (a) ]]; [[ b =~ z ]]", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert!(state.elements_of(&c"BASH_REMATCH".into()).is_empty());
+}
+
+/// The unset-at-startup row: no seed, so `holds_str_array` is false until the
+/// first match creates the name (bash: `declare -p BASH_REMATCH` → not found).
+#[test]
+fn regex_rematch_is_unset_at_startup() {
+    let cell = make_cell();
+    run_one(b"true", &cell).unwrap();
+    let state = borrow_state(&cell);
+    assert!(!state.holds_str_array(&c"BASH_REMATCH".into()));
+}
+
+/// The three reader forms answer through the store: `${BASH_REMATCH[i]}`,
+/// `${BASH_REMATCH[@]}` and `${#BASH_REMATCH[@]}` need no reader code.
+#[test]
+fn regex_rematch_reads_through_the_store() {
+    assert_eq!(
+        script_out(b"[[ abc =~ (a)(b) ]]; echo \"${BASH_REMATCH[0]}|${BASH_REMATCH[1]}|${BASH_REMATCH[2]}|${#BASH_REMATCH[@]}\""),
+        b"ab|a|b|3\n"
+    );
+    assert_eq!(
+        script_out(b"[[ abc =~ (a)(b) ]]; echo ${BASH_REMATCH[@]}"),
+        b"ab a b\n"
+    );
+}
+
+/// The RHS word's boundaries: a matched `( … )` pair swallows the statement's
+/// separators whole, `|` is a word byte, and a `)`, `&`, `<`, `>` at pair depth
+/// 0 hands the grammar a token it refuses.
+#[test]
+fn regex_rhs_word_boundaries() {
+    assert_eq!(rematch(b"[[ \"a b\" =~ (a b) ]]"), words(&[b"a b", b"a b"]));
+    assert_eq!(rematch(b"[[ \"a;b\" =~ (a;b) ]]"), words(&[b"a;b", b"a;b"]));
+    assert_eq!(
+        rematch(b"[[ \"a&&b\" =~ (a&&b) ]]"),
+        words(&[b"a&&b", b"a&&b"])
+    );
+    assert_eq!(rematch(b"[[ ab =~ (a|b) ]]"), words(&[b"a", b"a"]));
+    assert_eq!(rematch(b"[[ ab =~ ((a)) ]]"), words(&[b"a", b"a", b"a"]));
+    assert_eq!(rematch(b"[[ ab =~ a|b ]]"), words(&[b"a"]));
+    assert_eq!(rematch(b"[[ ab =~ (a)b ]]"), words(&[b"ab", b"a"]));
+    for bytes in [
+        &b"[[ ab =~ a)b ]]"[..],
+        &b"[[ ab =~ a&b ]]"[..],
+        &b"[[ ab =~ a;b ]]"[..],
+        &b"[[ ab =~ a<b ]]"[..],
+        &b"[[ ab =~ a>b ]]"[..],
+        &b"[[ ab =~ a b ]]"[..],
+    ] {
+        assert!(usage_converts(bytes), "expected {bytes:?} to be malformed");
+    }
+}
+
+/// A quoted RHS is the literal pattern and an unquoted `$var` is an ERE — the
+/// mask carries the quoting through the `case` pattern surface.
+#[test]
+fn regex_quoted_rhs_is_literal() {
+    assert_eq!(script_rc(b"p=\"a|b\"; [[ ab =~ \"$p\" ]]"), 1);
+    assert_eq!(script_rc(b"p=$'a|b'; [[ ab =~ $p ]]"), 0);
+    assert_eq!(script_rc(b"p=\"(a|b)\"; [[ ab =~ $p ]]"), 0);
+    assert_eq!(rc(b"[[ ab =~ \"a|b\" ]]"), 1);
+    assert_eq!(rc(b"[[ ab =~ \"a\\.b\" ]]"), 1);
+    assert_eq!(rc(b"[[ x =~ \"\" ]]"), 0);
+    assert_eq!(rematch(b"[[ x =~ \"\" ]]"), words(&[b""]));
+}
+
+/// A `[[ … ]]` body is not brace-expanded (bash brace-expands nothing inside a
+/// conditional command), so the `==` side's `{n,m}` and the `=~` side's
+/// interval both survive to their matcher.
+#[test]
+fn regex_brace_expansion_stays_out_of_the_body() {
+    assert_eq!(rc(b"[[ a{2,3} == a{2,3} ]]"), 0);
+    assert_eq!(rc(b"[[ ab == a{2,3} ]]"), 1);
+    assert_eq!(rematch(b"[[ aaaa =~ a{2,3} ]]"), words(&[b"aaa"]));
+    assert_eq!(script_out(b"echo [[ {a,b} ]]"), b"[[ a b ]]\n");
+    assert_eq!(script_out(b"echo {a,b}"), b"a b\n");
+}
+
+/// A quoted operator word is an operand, never an operator: bash answers a
+/// syntax error, fdshell the malformed expression. The gate matters now `=~`
+/// matches — a live match at `[[ x "=~" a ]]` would be a new divergence.
+#[test]
+fn regex_operator_spellings_are_operands() {
+    for bytes in [
+        &b"[[ a \"=\" a ]]"[..],
+        &b"[[ a \"==\" b ]]"[..],
+        &b"[[ a \"!=\" b ]]"[..],
+        &b"[[ a \"=~\" b ]]"[..],
+        &b"[[ x =~a ]]"[..],
+        &b"[[ x = ~ a ]]"[..],
+        &b"[[ x \"\\=~\" a ]]"[..],
+        &b"[[ a =~ ]]"[..],
+        &b"[[ =~ a ]]"[..],
+    ] {
+        assert!(usage_converts(bytes), "expected {bytes:?} to be malformed");
+    }
+}
+
+/// The connectives stay outside the RHS: `&&`/`||` **with spaces** are the
+/// `[[ ]]` connectives, and the statement still runs after the match.
+#[test]
+fn regex_connectives_stay_outside_the_rhs() {
+    assert_eq!(list_rc(b"[[ ab =~ a && b ]]"), 0);
+    assert_eq!(list_rc(b"[[ ab =~ z || a ]]"), 0);
+    assert_eq!(list_rc(b"[[ ab =~ (a|ab) && true ]]"), 0);
+    assert_eq!(list_rc(b"[[ ab =~ a ]] && echo hit"), 0);
 }
 
 /// A command substitution in the body expands like anywhere else — the region

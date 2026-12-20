@@ -11,13 +11,13 @@ const LOWER: core::ops::RangeInclusive<u8> = b'a'..=b'z';
 const DIGIT: core::ops::RangeInclusive<u8> = b'0'..=b'9';
 
 /// True when an unquoted `[:` begins a candidate class at `i` (the `[`).
-pub(in crate::glob) fn is_class_start(bytes: &[u8], mask: &[MaskBit], i: usize) -> bool {
+pub(crate) fn is_class_start(bytes: &[u8], mask: &[MaskBit], i: usize) -> bool {
     !super::quoted(mask, i) && bytes.get(i) == Some(&b'[') && bytes.get(i + 1) == Some(&b':')
 }
 
 /// The index just past the closing `:]` of the class opened by `[:` at `i`,
 /// or `None` when no `:]` follows (the bytes are literal members).
-pub(in crate::glob) fn class_end(bytes: &[u8], i: usize) -> Option<usize> {
+pub(crate) fn class_end(bytes: &[u8], i: usize) -> Option<usize> {
     let mut j = i + 2;
     while let Some(&b) = bytes.get(j) {
         if b == b':' && bytes.get(j + 1) == Some(&b']') {
@@ -47,9 +47,19 @@ pub(in crate::glob) fn class_member(
     class_contains(name, b).map(|member| (close, member))
 }
 
+/// Whether `name` is one of the recognized POSIX class names. The glob scanner
+/// answers an unrecognized name with literal members; the ERE scan needs to
+/// tell, because the host libc calls it a syntax error (`[[:bogus:]]`, rc 2).
+pub(crate) fn class_known(name: &[u8]) -> bool {
+    // The table below matches on the name alone, so any byte answers the lookup.
+    class_contains(name, 0).is_some()
+}
+
 /// Whether `b` is a member of the named class; `None` for an unrecognized
-/// name (the caller treats the class bytes as literal members).
-pub(in crate::glob) fn class_contains(name: &[u8], b: u8) -> Option<bool> {
+/// name (the caller treats the class bytes as literal members). `pub(crate)`
+/// for the ERE bracket scan (`crate::regex::class`), which answers the same
+/// name table with the same semantics — one owner of what `[:digit:]` means.
+pub(crate) fn class_contains(name: &[u8], b: u8) -> Option<bool> {
     let alpha = UPPER.contains(&b) || LOWER.contains(&b);
     let digit = DIGIT.contains(&b);
     match name {

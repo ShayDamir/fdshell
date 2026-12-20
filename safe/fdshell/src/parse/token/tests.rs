@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
-use super::tokenize;
+use super::{tokenize, tokenize_conditional};
 use crate::mask::MaskBit;
 use crate::mask::MaskBit::Unquoted;
 use crate::mask::tests::runs;
@@ -968,5 +968,172 @@ fn a_quoted_or_escaped_paren_is_never_the_operator() {
     assert_eq!(
         text(b"echo \\(echo"),
         vec![ShortCStr::from(c"echo"), ShortCStr::from(c"\\(echo")]
+    );
+}
+
+// The conditional mode (task #756): the statement surface is untouched, and a
+// `=~` right-hand side arrives as **one** word with its metacharacters intact.
+
+/// The word text of every token of a `[[ … ]]` body, in conditional mode.
+fn cond(line: &[u8]) -> Vec<ShortCStr> {
+    tokenize_conditional(line)
+        .unwrap()
+        .into_iter()
+        .map(|Token { word: t, .. }| t)
+        .collect()
+}
+
+#[test]
+fn the_statement_surface_is_unchanged_by_the_conditional_mode() {
+    assert_eq!(
+        text(b"echo x =~ (a|b)"),
+        vec![
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"x"),
+            ShortCStr::from(c"=~"),
+            ShortCStr::from(c"("),
+            ShortCStr::from(c"a"),
+            ShortCStr::from(c"|"),
+            ShortCStr::from(c"b"),
+            ShortCStr::from(c")"),
+        ]
+    );
+}
+
+#[test]
+fn the_operator_trigger_is_the_raw_span() {
+    // `=~a`, `= ~` and a quoted `"=~"` never arm the sub-mode: the trigger is
+    // the raw span, so `=~a` stays one word and `= ~` two.
+    assert_eq!(cond(b" x =~a "), vec![c"x".into(), c"=~a".into()]);
+    assert_eq!(
+        cond(b" x = ~ a "),
+        vec![c"x".into(), c"=".into(), c"~".into(), c"a".into()]
+    );
+    assert_eq!(
+        cond(b" x \"=~\" a "),
+        vec![c"x".into(), c"=~".into(), c"a".into()]
+    );
+}
+
+#[test]
+fn the_right_hand_side_is_one_word() {
+    assert_eq!(
+        cond(b" x =~ a|b "),
+        vec![c"x".into(), c"=~".into(), c"a|b".into()]
+    );
+    assert_eq!(
+        cond(b" x =~ a{2,3} "),
+        vec![c"x".into(), c"=~".into(), c"a{2,3}".into()]
+    );
+    assert_eq!(
+        cond(b" x =~ [a-z] "),
+        vec![c"x".into(), c"=~".into(), c"[a-z]".into()]
+    );
+    // Two spaces still deliver the word: the clear rides the emitted word.
+    assert_eq!(
+        cond(b" x =~  a "),
+        vec![c"x".into(), c"=~".into(), c"a".into()]
+    );
+    // An empty quoted word is a word, so it consumes the arm — and it is the
+    // right-hand side the grammar reads (`[[ x =~ "" ]]` matches empty).
+    assert_eq!(
+        cond(b" x =~ \"\" "),
+        vec![c"x".into(), c"=~".into(), ShortCStr::new()]
+    );
+}
+
+#[test]
+fn a_matched_pair_is_swallowed_wholesale() {
+    assert_eq!(
+        cond(b" x =~ (a b) "),
+        vec![c"x".into(), c"=~".into(), c"(a b)".into()]
+    );
+    assert_eq!(
+        cond(b" x =~ (a;b) "),
+        vec![c"x".into(), c"=~".into(), c"(a;b)".into()]
+    );
+    assert_eq!(
+        cond(b" x =~ (a&&b) "),
+        vec![c"x".into(), c"=~".into(), c"(a&&b)".into()]
+    );
+    assert_eq!(
+        cond(b" x =~ ((a)) "),
+        vec![c"x".into(), c"=~".into(), c"((a))".into()]
+    );
+    // A quoted `(` opens no pair, and an escaped one keeps its pair.
+    assert_eq!(
+        cond(b" x =~ \"a(b\" "),
+        vec![c"x".into(), c"=~".into(), c"a(b".into()]
+    );
+    assert_eq!(
+        cond(b" x =~ a\\(b "),
+        vec![c"x".into(), c"=~".into(), c"a\\(b".into()]
+    );
+}
+
+#[test]
+fn the_bytes_that_end_the_right_hand_side() {
+    // A `)` at pair depth 0, a bare `&`, `<` and `>` hand the grammar a token
+    // it refuses; `;`, a newline and whitespace end the word as always.
+    assert_eq!(
+        cond(b" x =~ a)b "),
+        vec![
+            c"x".into(),
+            c"=~".into(),
+            c"a".into(),
+            c")".into(),
+            c"b".into()
+        ]
+    );
+    assert_eq!(
+        cond(b" x =~ a&b "),
+        vec![
+            c"x".into(),
+            c"=~".into(),
+            c"a".into(),
+            c"&".into(),
+            c"b".into()
+        ]
+    );
+    assert_eq!(
+        cond(b" x =~ a<b "),
+        vec![
+            c"x".into(),
+            c"=~".into(),
+            c"a".into(),
+            c"<".into(),
+            c"b".into()
+        ]
+    );
+    assert_eq!(
+        cond(b" x =~ a;b "),
+        vec![
+            c"x".into(),
+            c"=~".into(),
+            c"a".into(),
+            c";".into(),
+            c"b".into()
+        ]
+    );
+    // The connectives with spaces around them stay outside the word.
+    assert_eq!(
+        cond(b" x =~ a && b "),
+        vec![
+            c"x".into(),
+            c"=~".into(),
+            c"a".into(),
+            c"&&".into(),
+            c"b".into()
+        ]
+    );
+}
+
+#[test]
+fn a_comment_still_wins_at_the_word_start() {
+    assert_eq!(cond(b" x =~ #a "), vec![c"x".into(), c"=~".into()]);
+    // Mid-word `#` is a word byte.
+    assert_eq!(
+        cond(b" x =~ a#b "),
+        vec![c"x".into(), c"=~".into(), c"a#b".into()]
     );
 }

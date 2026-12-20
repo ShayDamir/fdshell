@@ -122,7 +122,7 @@ impl State {
 
     /// Word state after a separator: the next byte starts a fresh word, and the
     /// first quoted byte of the new word opens a quote region.
-    fn word_reset(&mut self) {
+    pub(in crate::parse) fn word_reset(&mut self) {
         self.region_open = false;
         self.fq = false;
         self.word_quoted = false;

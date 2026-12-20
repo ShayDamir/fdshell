@@ -15,7 +15,7 @@ impl State {
     /// `)` and `(` emit their separator token — a newline and a `;` byte become
     /// the `;` token, `)` and `(` keep their own text; a space or tab only ends
     /// the word.
-    pub(super) fn separator(&mut self, b: u8) {
+    pub(in crate::parse) fn separator(&mut self, b: u8) {
         let needs_sep = b == b';' || b == b'\n' || b == b')' || b == b'(';
         self.emit(self.pos - 1);
         self.word_reset();

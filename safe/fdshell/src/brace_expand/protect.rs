@@ -1,8 +1,10 @@
 // mutants: -C --lib -C --test -C brace_expand -- -E 'test(/^brace_expand::/) | binary(brace_expand)'
 
 //! The token positions bash keeps literal during brace expansion: the
-//! assignment word, case words and patterns, here-string words, and heredoc
-//! delimiters (both the operator word and the terminating delimiter line).
+//! assignment word, case words and patterns, here-string words, heredoc
+//! delimiters (both the operator word and the terminating delimiter line), and
+//! a `[[ … ]]` body ([`super::bracket`], task #756 — bash brace-expands nothing
+//! inside a conditional command).
 //! Redirect words are *not* protected: bash brace-expands them too, and an
 //! operand that expands to a number of **non-empty** words other than one is
 //! its `ambiguous redirect` (POSIX XCU 2.7 `worddef`, rc 1, nothing opened) —
@@ -26,6 +28,9 @@ pub(super) fn protected(line: &[u8], tokens: &[Token]) -> Vec<usize> {
         out.push(i);
     }
     for i in delimiter_token_indices(line, tokens) {
+        out.push(i);
+    }
+    for i in super::bracket::bracket(line, tokens) {
         out.push(i);
     }
     for i in heredoc_terminator_indices(line, tokens) {

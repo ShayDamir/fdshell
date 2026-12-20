@@ -134,8 +134,9 @@ pub enum CmdError {
     /// [[ ]]: malformed expression (expected a string, `! EXPR`, `( EXPR )`,
     /// `A && B`, `A || B`, a `test` operator, or `A == pattern`)
     BracketUsage,
-    /// [[ ]]: `=~` is not supported (the workspace has no regex engine)
-    BracketRegex,
+    /// [[ ]]: malformed ERE pattern (the `=~` right-hand side is not a valid
+    /// extended regular expression)
+    BracketRegexSyntax,
     /// local: can only be used in a function
     LocalOutsideFunction,
     /// local: '{name}' is not a valid variable name
