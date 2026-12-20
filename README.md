@@ -1751,6 +1751,12 @@ it. Pinned in `tests/envvars.rs`
 "`export` expands the declaration's value through the assignment substitution
 pass".
 
+A bare `export NAME` on an unset name marks the attribute only, keeping bash's
+**exported, unset** vs **exported, empty** distinction: the child sees no row
+(`export FOO; env | grep "^FOO="` answers nothing where `export EMPTY=""` ships
+`EMPTY=`) and the `export` listing prints `export NAME` with no `=`. Pinned in
+`tests/envvars.rs` (`a_bare_export_of_an_unset_name_ships_no_child_row`).
+
 `declare`, `readonly` and `typeset` are three names for one builtin (task
 #732): they declare variables and give them attributes, and each operand's
 **value** expands exactly like an `export` operand above. `-r` marks a name

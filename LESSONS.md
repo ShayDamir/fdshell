@@ -15696,18 +15696,34 @@ the pre-existing listing divergence). `run_env/shell_local.rs::was_visible`
 keeps its own filter check: its question is "was it visible to the child", not
 "does it carry the attribute", so the two predicates must not merge.
 
+The attribute-only half (task #768): bash distinguishes **exported, unset**
+from **exported, empty** (`export FOO` → `declare -x FOO`, no child row;
+`export EMPTY=""` → a row), and an empty value collides, so the row's value is
+optional — `exports` holds `Option<ImportedStr>`, `None` **is** the attribute.
+Every key-based door rides unchanged (sync promotion, `unset_var`,
+`is_variable`, `@a`, declare — `contains_key` still answers), and the
+save/restore frames carry the optional row as-is; only the value readers handle
+`None`: `get_environ` ships no row, `list_exports` renders `export NAME` (no
+`=`), `set` skips the name.
+
 Pins: `safe/fdshell/src/state/tests.rs`
 (`an_assignment_updates_the_exported_row`,
 `an_assignment_updates_an_inherited_row`,
 `an_assignment_to_a_name_carrying_nothing_exports_no_row`,
-`an_assignment_and_then_an_unset_leaves_no_store_holding_the_name`),
+`an_assignment_and_then_an_unset_leaves_no_store_holding_the_name`,
+`an_assignment_promotes_an_attribute_only_row`),
 `safe/fdshell/src/intercept/getopts/vars/tests.rs`
 (`an_exported_optind_row_follows_the_counter_into_the_exports`,
 `an_unexported_optind_stays_out_of_the_exports`), `safe/fdshell/tests/envvars.rs`
 (`an_assignment_to_an_exported_name_reaches_the_child`,
 `an_assignment_to_an_inherited_name_reaches_the_child`,
 `an_assignment_to_a_plain_name_exports_no_row`,
-`the_export_listing_shows_the_assigned_value`) and the two epic rows of
+`the_export_listing_shows_the_assigned_value`,
+`a_bare_export_of_an_unset_name_ships_no_child_row` and its listing/unset/
+declare siblings), `safe/fdshell/tests/set_cmd.rs`
+(`set_does_not_list_an_attribute_only_name`),
+`safe/fdshell/src/exports/store/tests.rs` (the store's own forms) and the two
+epic rows of
 `safe/fdshell/tests/getopts.rs::an_exported_getopts_name_reaches_the_child_with_the_scans_value`.
 
 ## A frame converts the call's own open, never the body's abort (task #631)
