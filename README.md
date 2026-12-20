@@ -1390,17 +1390,22 @@ every arm the owners answer applies here — `break &> f`, `break 2>&1`,
 `break <<< hi`, `break 1 > f 2> g`. The count and status grammar is untouched, so
 `break 1 2`, `break ">f"`, `break abc > f` and `break &>&job` keep their measured
 parse errors and none of those rows creates `f`. A failing open on `break` or
-`return` ends the run at rc 1 with nothing after it — `bash --posix` agrees, where
-bash's default mode reports and continues — and inside a function the report
-escapes the body rather than converting, so the run ends there too.
+`return` follows the mode (task #771): the default mode reports and continues —
+`break > /nope/f; echo after` answers the report plus `after` at rc 0 — and
+inside a function the statement's own gate lands the report the same way; under
+`set -o posix` the special builtin keeps the abort and the run ends at rc 1 with
+nothing after it (`bash --posix` measures both halves; the pins are
+`tests/redirect_scope.rs::a_failing_open_on_a_control_statement_follows_the_mode`
+and its in-function twin).
 The four `%`-namespace assignment forms join the same family (task #709):
 `%v=%x > f`, `%v=%arr[0] > f`, `%v=[] > f` and `%v+=%x > f` open `f` for the
 statement's duration and hand the descriptors back. Their open comes **first**,
 so `x=1; %v=%x > f` creates `f` empty even though the copy reports
-`fd variable not set` and ends the run, and — the forms being no special builtin
-— a failing open reports and continues in both modes. bash reads the word as a job
-spec (`%v=%x` → `fg: no job control`, rc 1, no file), so only the redirection is
-measured against it, and the message stays the `%`-namespace design's own.
+`fd variable not set` and the report converts (task #771), and — the forms
+being no special builtin — a failing open reports and continues in both modes.
+bash reads the word as a job spec (`%v=%x` → `fg: no job control`, rc 1, no
+file), so only the redirection is measured against it, and the message stays
+the `%`-namespace design's own.
 A failing open on these statements follows the scope's rule quoted above: the
 report ends the run under `set -o posix` for `unset` and for `umask`, while the
 default mode reports and continues for both (bash 5.3.20 measures both at rc 0;

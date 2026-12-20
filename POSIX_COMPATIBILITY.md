@@ -1218,7 +1218,28 @@ Three parts of the surface stay out, each a measured decision, not an omission:
     `classifies_launch` gate); no measured row exercises them;
   - the EXIT trap does not run on a genuine abort — the residual shapes are the
     parse error and a posix special builtin's abort (attachment 2232's row,
-    closed for the default-mode family by the flip).
+    closed for the default-mode family by the flip);
+  - four intercepted builtins keep the abort channel through a `Parse`
+    re-context: `fc`, `history`, `timeout` and `sendmsg`
+    (`intercept/dispatch.rs`) re-context their handler's report to
+    `CmdError::Parse`, so their usage errors stay fatal while every sibling
+    converts — measured: `history -Z`, `history -c -Z`, `fc -Z`, `timeout -Z`
+    and `sendmsg -Z` each answer rc 1 with no tail where bash answers rc 0 with
+    the tail, and the family is internally inconsistent (`hash -Z` converts,
+    `history -Z` does not, while bash treats all five alike). The four sites
+    predate #771 and their frame choice was not #771's decision — the parity
+    decision is task #809's, recorded here until it lands;
+  - under posix, `return` converts in fdshell where bash's special-builtin rule
+    aborts (`set -o posix; return; echo after` → bash rc 2, no tail; fdshell
+    rc 0 with the tail): all three raises land namelessly, so the name-based
+    gate never fires for them — the nameless raise was justified with the
+    `break` row alone (bash's posix mode continues on a bare `break` too), so
+    this row is an unnamed divergence of that choice;
+  - a `return` inside a **sourced** script now prints `ReturnOutsideFunction`
+    and continues the sourced script, where bash returns from the source
+    silently (both shells end rc 0, but the report and the status differ, and
+    the rest of the sourced script runs here — the raise's `in_frame()` check,
+    recorded with no pin).
 - **`umask` aborts under posix mode in fdshell and not in bash.** bash's posix
   mode continues for `umask` because it is not a POSIX special builtin; fdshell's
   `SPECIAL` list carries it as the documented UNIX extension, so the bit gates it
@@ -1294,15 +1315,17 @@ records only where the surface parts from POSIX.
   Pins through both builtins: `tests/fg.rs::every_jobspec_form_brought_forward_is_announced_by_its_command_line`
   and `tests/bg.rs::every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line`
   (their `&job` sub-runs; bash cannot parse `&>&job` as a launch at all, measured).
-- **One actionable line and the run aborts** is fdshell's error shape off a
-  prompt, at bash's rc; bash answers an ambiguous `%str` through `fg`/`bg` with
-  its own one line and carries on, its builtin's status landing in the next
-  command's `$?` (measured; `jobs`' two-line split stays the README's own
-  recorded shape). Pins: `tests/fg.rs::an_ambiguous_match_through_fg_is_one_line_at_bashs_rc`,
-  `tests/bg.rs::an_ambiguous_match_through_bg_is_one_line_at_bashs_rc`.
-  **At a prompt both shells print-and-carry-on** — no divergence; the rows that
-  were pinned only off a prompt keep their rc-1 aborts, and the prompt's shape is
-  new: `tests/job_control.rs::an_ambiguous_jobspec_at_a_prompt_is_one_line_and_the_shell_carries_on`,
+- **One actionable line and the report converts** is fdshell's error shape off a
+  prompt, at bash's rc: the ambiguity is reported at status 1, the report
+  converts (task #771) and the run carries on, its builtin's status landing in
+  the next command's `$?` — bash answers an ambiguous `%str` through `fg`/`bg`
+  with its own one line and carries on the same way, so both shells carry on
+  (measured; `jobs`' two-line split stays the README's own recorded shape).
+  Pins: `tests/fg.rs::an_ambiguous_match_through_fg_is_one_line_at_bashs_rc`,
+  `tests/bg.rs::an_ambiguous_match_through_bg_is_one_line_at_bashs_rc` — rc 0
+  with the tail, each shell's own wording. **At a prompt both shells
+  print-and-carry-on** — the prompt's shape is new:
+  `tests/job_control.rs::an_ambiguous_jobspec_at_a_prompt_is_one_line_and_the_shell_carries_on`,
   `::with_the_mode_off_at_a_prompt_both_commands_answer_the_error_and_carry_on`
   (the `set +m` gate, bash measured answering the same rule with its own words).
 - **The report line stays fdshell's** — single-spaced, verbatim command, the
@@ -1353,7 +1376,7 @@ Retained divergences, each with its own owner:
 - `local` runs the same rule on its own surface (task #699, landed): one line per rejected
   operand, every valid operand applied in order, status 1, the script continues, and the
   assignment form is named whole with its expanded value. Its empty / `%` / leading-`-` names
-  keep the house report (`LocalBadName`, rc 1, the run aborts), and the `+=` append form is an
+  keep the house report (`LocalBadName`, rc 1, the report converts, task #771), and the `+=` append form is an
   open gap (task #776). `declare`/`typeset`/`readonly` land as intercepts on task #732 (one
   handler, three surfaces, this rule's operand shape); `printf -v` lands on task #721 with the
   same operand shape — the runtime layer judges the **expanded** operand, the rejection is
@@ -1446,13 +1469,16 @@ edges, measured on bash 5.3.20 (2026-12-13) and pinned in
 
 - **`=~` is unsupported.** The workspace is `#![no_std]` with no regex
   dependency, so POSIX ERE plus `BASH_REMATCH` is its own project (task
-  **#756**); `[[ a =~ b ]]` reports ``[[ ]]: `=~` is not supported`` at rc 1
-  where bash matches and answers 0 or 1.
-- **A malformed expression is rc 1, not bash's rc 2.** bash reports a syntax
-  error at parse time and aborts; fdshell's expression is parsed when the
-  statement runs, and its report joins the shell-wide rc-1 family every other
-  parse error is in (`if`, `((expr))`, `let`). The abort matches; the status
-  does not.
+  **#756**); `[[ a =~ b ]]` reports ``[[ ]]: `=~` is not supported`` at rc 1 —
+  the report converts (task #771), the script continues — where bash matches
+  and answers 0 or 1.
+- **A malformed expression is rc 1, not bash's rc 2 — and it converts.** bash
+  reports a syntax error at parse time and aborts; fdshell's expression is
+  parsed when the statement runs, and its report joins the shell-wide rc-1
+  family every other parse error is in (`if`, `((expr))`, `let`) — but the
+  report converts (task #771): `[[ a =~ ]]; echo after` answers the report plus
+  `after` at rc 0, where bash's parse-time abort leaves no tail. The converted
+  shape is the divergence; the status does not match either.
 - **`-a` and `-o` are not connectives.** Inside `[[ ]]` bash refuses them
   (`[[ a -a b ]]` is a syntax error, rc 2), and fdshell's grammar does too —
   the two words reach the malformed-expression report — while `[[ -a file ]]`
