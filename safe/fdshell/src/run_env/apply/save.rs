@@ -19,9 +19,11 @@ use sys::{ImportedStr, ShortCStr};
 /// counter needs its own saved value for the same field reason: the loop syncs
 /// the field only when an entry existed (it restores through `set_var`), while
 /// the `None` branch removes the name **without** the setter — and bash reaches
-/// exactly that branch after `unset OPTIND` (task #593).
+/// exactly that branch after `unset OPTIND` (task #593). The exports half is
+/// the store's own optional row (task #768): `Some(None)` — the saved
+/// attribute-only state — re-inserts the attribute with no value.
 pub struct EnvSave {
-    pub(crate) entries: Vec<(ShortCStr, Option<ImportedStr>, Option<ImportedStr>)>,
+    pub(crate) entries: Vec<(ShortCStr, Option<ImportedStr>, Option<Option<ImportedStr>>)>,
     pub(crate) old_ifs: Option<ShortCStr>,
     pub(crate) old_optind: Option<u64>,
 }

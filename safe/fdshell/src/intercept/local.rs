@@ -115,7 +115,7 @@ fn store(state: &mut ShellState, name: &ShortCStr, value: Option<ImportedStr>) {
     match value {
         Some(v) => {
             state.set_var(name.clone(), v.clone());
-            let _ = state.exports.insert(name.clone(), v);
+            let _ = state.exports.insert(name.clone(), Some(v));
         }
         None => {
             let _ = state.strings.remove(name);

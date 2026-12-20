@@ -29,7 +29,14 @@ pub struct ShellState {
     /// The background jobs: named (pidvar) + nameless (plain `&`) — see [`Jobs`].
     pub(crate) jobs: Jobs,
     pub(crate) strings: HashMap<ShortCStr, ImportedStr>,
-    pub(crate) exports: HashMap<ShortCStr, ImportedStr>,
+    /// The export attribute and, when it has one, the exported value: a bare
+    /// `export NAME` on an unset name stores `None` — bash's **exported, unset**
+    /// (`export -p` → `declare -x NAME`, no `=`), which no child environment row
+    /// carries (task #768). Invariant: an attribute-only name is **never** in
+    /// `environ` — [`ShellState::mark_exported`] checks `environ` (and `strings`)
+    /// before storing `None`, and `environ` only shrinks — so
+    /// [`crate::exec::environ::get_environ`]'s dedup set needs no second tier.
+    pub(crate) exports: HashMap<ShortCStr, Option<ImportedStr>>,
     /// `$1..$N` only; 0-based storage (`get(k)` is `$(k + 1)`).
     pub(crate) positional: VecDeque<ImportedStr>,
     /// `$0`: the program name, never a slot of `positional` (bash's argv[0]).

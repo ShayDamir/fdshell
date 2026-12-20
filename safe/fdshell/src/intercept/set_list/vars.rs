@@ -29,7 +29,14 @@ pub fn list_vars(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
         out.push(b'\n');
     }
     let mut names: Vec<&ShortCStr> = state.strings.keys().collect();
-    for name in state.exports.keys().chain(state.str_arrays.keys()) {
+    // An attribute-only export (`None`, task #768) has no value for `set` to
+    // list — bash measures nothing for it — so only the valued rows join.
+    for name in state
+        .exports
+        .iter()
+        .filter_map(|(n, v)| v.as_ref().map(|_| n))
+        .chain(state.str_arrays.keys())
+    {
         let bytes = name.as_bytes().change_context(CmdError::Resolve)?;
         if !names.iter().any(|n| n.eq_bytes(bytes)) {
             names.push(name);
@@ -53,7 +60,9 @@ pub fn list_vars(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
 /// The value the listing shows for `name`: a name the parameter gate claims
 /// answers its **recorded draw** when one exists — bash's `set` lists the drawn
 /// value after a read and never draws here (measured, task #659) — and every
-/// other name is the store row (the assigned bytes before the first read).
+/// other name is the store row (the assigned bytes before the first read). The
+/// export fallback only ever sees a **valued** row: an attribute-only name is
+/// kept out of the listing's name set (task #768).
 fn listed_value(state: &ShellState, name: &ShortCStr) -> Result<ShortCStr, CmdError> {
     if let Some(array) = render::array(state, name) {
         return Ok(array);
@@ -66,7 +75,7 @@ fn listed_value(state: &ShellState, name: &ShortCStr) -> Result<ShortCStr, CmdEr
     state
         .strings
         .get(name)
-        .or_else(|| state.exports.get(name))
+        .or_else(|| state.exports.get(name).and_then(Option::as_ref))
         .map(|row| row.value.clone())
         .ok_or(CmdError::Never)
 }

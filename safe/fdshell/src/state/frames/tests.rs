@@ -26,7 +26,11 @@ fn shell(b: &[u8]) -> ImportedStr {
 }
 
 fn exports(state: &ShellState, name: &ShortCStr) -> Option<ShortCStr> {
-    state.exports.get(name).map(|v| v.value.clone())
+    state
+        .exports
+        .get(name)
+        .and_then(Option::as_ref)
+        .map(|v| v.value.clone())
 }
 
 fn shadow(state: &mut ShellState, name: &ShortCStr) {
@@ -78,10 +82,14 @@ fn declare_form_removes_the_value_and_restores_it() {
 #[test]
 fn exports_are_restored() {
     let mut state = ShellState::new();
-    state.exports.insert(s(b"E"), ImportedStr::shell(s(b"env")));
+    state
+        .exports
+        .insert(s(b"E"), Some(ImportedStr::shell(s(b"env"))));
     state.begin_frame();
     shadow(&mut state, &s(b"E"));
-    state.exports.insert(s(b"E"), ImportedStr::shell(s(b"loc")));
+    state
+        .exports
+        .insert(s(b"E"), Some(ImportedStr::shell(s(b"loc"))));
     state.end_frame();
     assert_eq!(exports(&state, &s(b"E")), Some(s(b"env")));
     assert_eq!(state.exports.len(), 1);

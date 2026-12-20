@@ -19,7 +19,7 @@ use environ::get_environ;
 
 fn prepare_envp(
     environ: &[(ShortCStr, ShortCStr)],
-    exports: &HashMap<ShortCStr, ImportedStr>,
+    exports: &HashMap<ShortCStr, Option<ImportedStr>>,
     env_filter: &EnvFilter,
     shell_sock: Option<&LocalFd>,
     cwd_fd: Option<&LocalFd>,
@@ -48,7 +48,7 @@ pub fn exec_fd(
     fd: &LocalFd,
     argv: &[&CStr],
     environ: &[(ShortCStr, ShortCStr)],
-    exports: &HashMap<ShortCStr, ImportedStr>,
+    exports: &HashMap<ShortCStr, Option<ImportedStr>>,
     env_filter: &EnvFilter,
     shell_sock: Option<&LocalFd>,
     cwd_fd: Option<&LocalFd>,
@@ -67,7 +67,7 @@ pub fn exec_at(
     pathname: &CStr,
     argv: &[&CStr],
     environ: &[(ShortCStr, ShortCStr)],
-    exports: &HashMap<ShortCStr, ImportedStr>,
+    exports: &HashMap<ShortCStr, Option<ImportedStr>>,
     env_filter: &EnvFilter,
     shell_sock: Option<&LocalFd>,
     cwd_fd: Option<&LocalFd>,

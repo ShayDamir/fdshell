@@ -79,7 +79,7 @@ fn exec_fd_with_exports() {
     let mut exports_map = HashMap::new();
     exports_map.insert(
         c"EXPORTED_VAR".into(),
-        ImportedStr::shell(c"hello_world".into()),
+        Some(ImportedStr::shell(c"hello_world".into())),
     );
     exec_child(|| {
         match exec_fd(

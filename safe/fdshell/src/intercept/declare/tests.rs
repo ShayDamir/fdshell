@@ -59,7 +59,7 @@ fn the_letters_filter_the_listed_names() {
     state.str_arrays.insert(s(b"a"), Default::default());
     state
         .exports
-        .insert(s(b"e"), sys::ImportedStr::shell(s(b"1")));
+        .insert(s(b"e"), Some(sys::ImportedStr::shell(s(b"1"))));
     state.readonly.insert(s(b"r"), ());
     let all = list::Mode::of(specs::of(b"declare").unwrap(), &[]);
     for name in [b"x", b"a", b"e", b"r"] {
@@ -88,7 +88,7 @@ fn the_attributes_render_in_bashs_order() {
     state.readonly.insert(s(b"r"), ());
     state
         .exports
-        .insert(s(b"x"), sys::ImportedStr::shell(s(b"1")));
+        .insert(s(b"x"), Some(sys::ImportedStr::shell(s(b"1"))));
     state
         .strings
         .insert(s(b"p"), sys::ImportedStr::shell(s(b"1")));

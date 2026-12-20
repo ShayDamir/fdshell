@@ -31,6 +31,7 @@ fn exported(state: &ShellState, name: &ShortCStr) -> Option<String> {
     state
         .exports
         .get(name)
+        .and_then(Option::as_ref)
         .map(|v| String::from_utf8_lossy(v.value.as_bytes().unwrap()).into_owned())
 }
 

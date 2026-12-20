@@ -76,7 +76,11 @@ fn stored(cell: &ForkCell<ShellState>, name: &ShortCStr) -> Option<ShortCStr> {
 
 fn exported(cell: &ForkCell<ShellState>, name: &ShortCStr) -> Option<ShortCStr> {
     let state = cell.borrow().unwrap();
-    state.exports.get(name).map(|v| v.value.clone())
+    state
+        .exports
+        .get(name)
+        .and_then(Option::as_ref)
+        .map(|v| v.value.clone())
 }
 
 #[test]
@@ -244,7 +248,7 @@ fn the_list_form_prints_a_declared_name_without_a_value() {
         // The declare form touches nothing outside `strings`, so a caller value
         // that was never exported stays unexported (bash parity).
         let state = cell.borrow().unwrap();
-        assert_eq!(state.exports.get(&s(b"p")).map(|v| v.value.clone()), None);
+        assert!(state.exports.get(&s(b"p")).is_none());
     }
 }
 

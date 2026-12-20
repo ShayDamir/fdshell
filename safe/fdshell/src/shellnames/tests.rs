@@ -145,5 +145,6 @@ fn exported(state: &ShellState) -> Option<String> {
     state
         .exports
         .get(&name("SHELLOPTS"))
+        .and_then(Option::as_ref)
         .map(|v| String::from_utf8_lossy(v.value.as_bytes().unwrap()).into_owned())
 }

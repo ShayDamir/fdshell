@@ -1420,6 +1420,7 @@ fn export_set_env_var() {
         state
             .exports
             .get::<sys::ShortCStr>(&c"FOO".into())
+            .and_then(Option::as_ref)
             .map(|v| &v.value),
         Some(&c"bar".into())
     );
@@ -1435,6 +1436,7 @@ fn export_multiple_vars() {
         state
             .exports
             .get::<sys::ShortCStr>(&c"FOO".into())
+            .and_then(Option::as_ref)
             .map(|v| &v.value),
         Some(&c"bar".into())
     );
@@ -1442,6 +1444,7 @@ fn export_multiple_vars() {
         state
             .exports
             .get::<sys::ShortCStr>(&c"BAZ".into())
+            .and_then(Option::as_ref)
             .map(|v| &v.value),
         Some(&c"qux".into())
     );
@@ -1455,7 +1458,7 @@ fn export_list_empty() {
     assert!(matches!(state.last_status, WaitStatus::Exited(0)));
 }
 
-fn capture_stdout(f: impl FnOnce()) -> Vec<u8> {
+pub(crate) fn capture_stdout(f: impl FnOnce()) -> Vec<u8> {
     let (out_r, out_w) = sys::pipe::pipe2(0).unwrap();
     match sys::fork_pidfd::fork_pidfd().unwrap().1 {
         None => {
@@ -1509,10 +1512,22 @@ fn export_list_writes_entries() {
     assert_eq!(out, b"export FOO=bar\n");
 }
 
+/// A bare `export NAME` on an unset name lists the **attribute form** — no `=`
+/// (task #768; bash's `export FOO; export` answers `declare -x FOO`, whose row
+/// format is #769's subject). Membership, not exact bytes: the harness's `_`
+/// carry is #793's, not this row's.
 #[test]
-fn export_name_only_lists_empty_value() {
+fn export_name_only_lists_the_attribute_form() {
     let out = export_output(b"export FOO");
-    assert_eq!(out, b"export FOO=\n");
+    let text = std::str::from_utf8(&out).unwrap();
+    assert!(
+        text.lines().any(|l| l == "export FOO"),
+        "the attribute form: {out:?}"
+    );
+    assert!(
+        !text.lines().any(|l| l == "export FOO="),
+        "the empty-value row is gone: {out:?}"
+    );
 }
 
 #[test]

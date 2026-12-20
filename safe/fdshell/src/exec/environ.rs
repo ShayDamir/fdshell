@@ -17,20 +17,27 @@ fn export_entry(k: &ShortCStr, v: &ShortCStr, env_filter: &EnvFilter) -> Option<
 pub(crate) fn get_environ(
     pid: sys::Pid,
     environ: &[(ShortCStr, ShortCStr)],
-    exports: &HashMap<ShortCStr, ImportedStr>,
+    exports: &HashMap<ShortCStr, Option<ImportedStr>>,
     env_filter: &EnvFilter,
     exec_sock: Option<&ExportedFd>,
     exec_dirfd: Option<&ExportedFd>,
 ) -> Vec<ExportedCStr> {
+    // The `seen` set is every export key, attribute-only included: an
+    // attribute-only name is never in `environ` (the `state.rs` invariant, task
+    // #768), so an environ row can never collide with one, and the set needs no
+    // second tier.
     let mut seen = exports.keys().cloned().collect::<hashbrown::HashSet<_>>();
 
     let env_iter = environ
         .iter()
         .filter_map(|(k, v)| export_entry(k, v, env_filter).filter(|_| seen.insert(k.clone())));
 
-    let exports_iter = exports
-        .iter()
-        .filter_map(|(k, v)| export_entry(k, &v.value, env_filter));
+    // An attribute-only row (`None`) ships **no** child row — bash's exported,
+    // unset carries no value into the environment (task #768).
+    let exports_iter = exports.iter().filter_map(|(k, v)| {
+        v.as_ref()
+            .and_then(|v| export_entry(k, &v.value, env_filter))
+    });
 
     let pid_entry = sys::format!("FDSHELL_PID={pid}")
         .map(ExportedCStr::from)

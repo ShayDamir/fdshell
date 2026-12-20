@@ -34,7 +34,7 @@ fn rows(state: &ShellState, name: &str) -> (Option<String>, Option<String>) {
     };
     (
         state.strings.get(&key).map(row),
-        state.exports.get(&key).map(row),
+        state.exports.get(&key).and_then(Option::as_ref).map(row),
     )
 }
 

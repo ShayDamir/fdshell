@@ -142,7 +142,7 @@ fn unset_index_zero_of_a_scalar_takes_the_scalar_away() {
     // with it — a scalar's index 0 *is* the scalar.
     let mut state = ShellState::new();
     set_scalar(&mut state, b"a", b"hello");
-    state.exports.insert(s(b"a"), shell(b"hello"));
+    state.exports.insert(s(b"a"), Some(shell(b"hello")));
     state.remove_str_element(&s(b"a"), Subscript::Pos(0));
     assert_eq!(state.scalar_value(&s(b"a")), None);
     assert!(!state.exports.contains_key(&s(b"a")));

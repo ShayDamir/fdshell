@@ -158,7 +158,7 @@ fn store(state: &mut ShellState, name: ShortCStr, value: u16) {
     };
     let value = ImportedStr::shell(value);
     state.set_var(name.clone(), value.clone());
-    state.exports.insert(name, value);
+    state.exports.insert(name, Some(value));
 }
 
 #[cfg(test)]

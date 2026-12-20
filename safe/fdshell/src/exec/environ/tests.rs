@@ -29,7 +29,7 @@ fn find_entry<'a>(entries: &'a [ExportedCStr], prefix: &[u8]) -> Option<&'a str>
 
 #[test]
 fn get_environ_includes_pid() {
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let filter = EnvFilter::new();
     let result = get_environ(
         sys::Pid::from_raw(12345),
@@ -50,7 +50,7 @@ fn get_environ_includes_pid() {
 
 #[test]
 fn get_environ_excludes_socket_when_none() {
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let filter = EnvFilter::new();
     let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
 
@@ -63,8 +63,8 @@ fn get_environ_excludes_socket_when_none() {
 #[test]
 fn get_environ_merges_exports() {
     let mut exports = HashMap::new();
-    exports.insert(c"MY_VAR".into(), is_(c"my_value"));
-    exports.insert(c"OTHER_VAR".into(), is_(c"other_value"));
+    exports.insert(c"MY_VAR".into(), Some(is_(c"my_value")));
+    exports.insert(c"OTHER_VAR".into(), Some(is_(c"other_value")));
     let filter = EnvFilter::new();
     let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
 
@@ -80,8 +80,8 @@ fn get_environ_merges_exports() {
 #[test]
 fn get_environ_filters_exports_by_deny() {
     let mut exports = HashMap::new();
-    exports.insert(c"ALLOWED".into(), is_(c"yes"));
-    exports.insert(c"DENIED".into(), is_(c"no"));
+    exports.insert(c"ALLOWED".into(), Some(is_(c"yes")));
+    exports.insert(c"DENIED".into(), Some(is_(c"no")));
 
     let mut filter = EnvFilter::new();
     filter.deny.push(c"DENIED".into());
@@ -98,8 +98,8 @@ fn get_environ_filters_exports_by_deny() {
 #[test]
 fn get_environ_filters_exports_by_allow() {
     let mut exports = HashMap::new();
-    exports.insert(c"ALLOWED".into(), is_(c"yes"));
-    exports.insert(c"NOT_ALLOWED".into(), is_(c"no"));
+    exports.insert(c"ALLOWED".into(), Some(is_(c"yes")));
+    exports.insert(c"NOT_ALLOWED".into(), Some(is_(c"no")));
 
     let mut filter = EnvFilter::new();
     filter.allow.push(c"ALLOWED".into());
@@ -117,7 +117,7 @@ fn get_environ_filters_exports_by_allow() {
 fn get_environ_excludes_fdshell_vars_from_environ() {
     // Ensure FDSHELL_PID and FDSHELL_SOCKET are not in current environ
     // (they shouldn't be in test env, but verify the function handles them)
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let filter = EnvFilter::new();
     let result = get_environ(sys::Pid::from_raw(999), &[], &exports, &filter, None, None);
 
@@ -127,7 +127,7 @@ fn get_environ_excludes_fdshell_vars_from_environ() {
 
 #[test]
 fn get_environ_empty_exports() {
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let filter = EnvFilter::new();
     let result = get_environ(sys::Pid::from_raw(42), &[], &exports, &filter, None, None);
 
@@ -135,12 +135,34 @@ fn get_environ_empty_exports() {
     assert!(!entry_has_prefix(&result, b"FDSHELL_SOCKET="));
 }
 
+/// An attribute-only row (`None`, a bare `export NAME` on an unset name — task
+/// #768) ships **no** child row: bash's exported-unset carries no value into the
+/// environment, and the `export EMPTY=""` control keeps its row.
+#[test]
+fn an_attribute_only_row_ships_no_child_row() {
+    let mut exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
+    exports.insert(c"ATTRIBUTE".into(), None);
+    exports.insert(c"EMPTY".into(), Some(is_(c"")));
+    let filter = EnvFilter::new();
+    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
+
+    assert!(
+        !entry_has_prefix(&result, b"ATTRIBUTE"),
+        "the attribute-only row has no value to ship"
+    );
+    assert_eq!(
+        find_entry(&result, b"EMPTY=").unwrap(),
+        "EMPTY=",
+        "the exported-empty control keeps its row"
+    );
+}
+
 #[test]
 fn get_environ_exports_override_inherited() {
     let environ = vec![(c"MY_VAR".into(), c"inherited".into())];
 
     let mut exports = HashMap::new();
-    exports.insert(c"MY_VAR".into(), is_(c"overridden"));
+    exports.insert(c"MY_VAR".into(), Some(is_(c"overridden")));
 
     let filter = EnvFilter::new();
     let result = get_environ(
@@ -164,7 +186,7 @@ fn get_environ_keeps_unique_inherited_when_not_exported() {
     let environ = vec![(c"INHERITED".into(), c"val".into())];
 
     let mut exports = HashMap::new();
-    exports.insert(c"EXPORTED".into(), is_(c"val2"));
+    exports.insert(c"EXPORTED".into(), Some(is_(c"val2")));
 
     let filter = EnvFilter::new();
     let result = get_environ(
@@ -192,7 +214,7 @@ fn dirfd() -> ExportedFd {
 
 #[test]
 fn the_dirfd_row_names_the_number_it_is_given() {
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let filter = EnvFilter::new();
     let dirfd = dirfd();
     let result = get_environ(
@@ -213,7 +235,7 @@ fn the_dirfd_row_names_the_number_it_is_given() {
 
 #[test]
 fn no_dirfd_means_no_row() {
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let filter = EnvFilter::new();
     let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
 
@@ -225,7 +247,7 @@ fn no_dirfd_means_no_row() {
 #[test]
 fn a_user_export_of_the_dirfd_name_cannot_shadow_the_injected_row() {
     let mut exports = HashMap::new();
-    exports.insert(c"FDSHELL_DIRFD".into(), is_(c"user"));
+    exports.insert(c"FDSHELL_DIRFD".into(), Some(is_(c"user")));
     let filter = EnvFilter::new();
     let dirfd = dirfd();
     let result = get_environ(
@@ -248,7 +270,7 @@ fn a_user_export_of_the_dirfd_name_cannot_shadow_the_injected_row() {
 #[test]
 fn an_inherited_dirfd_row_is_stripped() {
     let environ = vec![(c"FDSHELL_DIRFD".into(), c"inherited".into())];
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let filter = EnvFilter::new();
     let result = get_environ(
         sys::Pid::from_raw(1),
@@ -270,7 +292,7 @@ fn an_inherited_dirfd_row_is_stripped() {
 fn the_dirfd_row_respects_a_denied_name() {
     let mut filter = EnvFilter::new();
     filter.deny.push(c"FDSHELL_DIRFD".into());
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let dirfd = dirfd();
     let result = get_environ(
         sys::Pid::from_raw(1),
@@ -295,7 +317,7 @@ fn the_dirfd_row_respects_a_denied_name() {
 fn the_dirfd_row_survives_an_allowlist_that_names_it() {
     let mut filter = EnvFilter::new();
     filter.allow.push(c"FDSHELL_DIRFD".into());
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let dirfd = dirfd();
     let result = get_environ(
         sys::Pid::from_raw(1),
@@ -317,7 +339,7 @@ fn the_dirfd_row_survives_an_allowlist_that_names_it() {
 fn the_dirfd_row_is_dropped_by_an_allowlist_that_does_not_name_it() {
     let mut filter = EnvFilter::new();
     filter.allow.push(c"OTHER_NAME".into());
-    let exports: HashMap<ShortCStr, ImportedStr> = HashMap::new();
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let dirfd = dirfd();
     let result = get_environ(
         sys::Pid::from_raw(1),

@@ -166,7 +166,9 @@ fn the_attribute_rows_are_measured() {
     state.strings.insert(s(c"v"), ImportedStr::shell(s(c"x")));
     state.strings.insert(s(c"a"), ImportedStr::shell(s(c"p")));
     state.strings.insert(s(c"e"), ImportedStr::shell(s(c"1")));
-    state.exports.insert(s(c"e"), ImportedStr::shell(s(c"1")));
+    state
+        .exports
+        .insert(s(c"e"), Some(ImportedStr::shell(s(c"1"))));
     state.environ.push((s(c"PATH"), s(c"/bin")));
     state.set_str_element(&s(c"b"), 1, ImportedStr::shell(s(c"q")));
     let row = |name: &ShortCStr, assign: bool| {

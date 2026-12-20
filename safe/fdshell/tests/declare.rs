@@ -318,7 +318,8 @@ fn the_array_option_bridges_the_scalar_and_keeps_the_store() {
         "declare: a: readonly",
     );
     // A bare `-x` name marks the export attribute with no value; the child sees
-    // an empty row, exactly as `export NAME` does.
+    // **no row**, exactly as `export NAME` does (task #768 — bash's exported,
+    // unset; the `[]` below holds because the name stays unset either way).
     check("declare -x y; bash -c 'echo \"[$y]\"';", "[]\n");
 }
 

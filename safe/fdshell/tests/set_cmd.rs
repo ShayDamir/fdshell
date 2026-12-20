@@ -164,6 +164,20 @@ fn set_lists_ifs_exactly_once() {
     );
 }
 
+/// A bare `export NAME` on an unset name lists **nothing** in `set` (task
+/// #768): bash's exported-unset carries no value for the listing to show —
+/// measured on bash 5.3.20, `export FOO; set | grep "^FOO="` answers no row
+/// (grep rc 1). The valued control (`export P=1`) keeps its row, one above.
+#[test]
+fn set_does_not_list_an_attribute_only_name() {
+    let (out, err, code) = run("export FOO; set");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        !out.lines().any(|l| l.starts_with("FOO=")),
+        "the attribute-only name has no row: {out:?}"
+    );
+}
+
 #[test]
 fn set_lists_exported_variable_not_twice() {
     let (out, err, code) = run("Q=3; export Q; set");

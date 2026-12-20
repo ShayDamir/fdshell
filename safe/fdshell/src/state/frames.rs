@@ -27,7 +27,9 @@ use crate::error::cmd::CmdError;
 /// carried by the frame, not just `IFS` (LESSONS: "A save/restore frame must
 /// carry").
 pub(crate) struct VarFrame {
-    entries: HashMap<ShortCStr, (Option<ImportedStr>, Option<ImportedStr>)>,
+    /// `(old strings row, old export row)` — the exports half is the store's own
+    /// optional row (task #768), so `Some(None)` restores an attribute-only name.
+    entries: HashMap<ShortCStr, (Option<ImportedStr>, Option<Option<ImportedStr>>)>,
     arrays: HashMap<ShortCStr, Option<BTreeMap<usize, ImportedStr>>>,
     old_ifs: Option<ShortCStr>,
     old_optind: Option<u64>,

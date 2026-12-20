@@ -133,7 +133,7 @@ fn inherited<'a>(state: &'a ShellState, name: &ShortCStr) -> Option<&'a ShortCSt
 fn store(state: &mut ShellState, name: ShortCStr, value: ShortCStr) {
     let value = ImportedStr::shell(value);
     state.set_var(name.clone(), value.clone());
-    state.exports.insert(name, value);
+    state.exports.insert(name, Some(value));
 }
 
 #[cfg(test)]

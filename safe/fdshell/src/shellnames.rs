@@ -114,7 +114,7 @@ fn store(state: &mut ShellState, name: ShortCStr, value: ShortCStr) {
     let row = ImportedStr::shell(value);
     state.strings.insert(name.clone(), row.clone());
     if state.exports.contains_key(&name) {
-        state.exports.insert(name, row);
+        state.exports.insert(name, Some(row));
     }
 }
 

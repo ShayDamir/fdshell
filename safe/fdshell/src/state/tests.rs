@@ -145,7 +145,7 @@ fn the_export_attribute_is_a_variable_so_the_function_stays() {
     let name = ShortCStr::from(c"f");
     state
         .exports
-        .insert(name.clone(), ImportedStr::shell(c"V".into()));
+        .insert(name.clone(), Some(ImportedStr::shell(c"V".into())));
     with_function(&mut state, &name);
     state.unset_name(&name);
     assert!(!state.exports.contains_key(&name), "the export goes");
@@ -242,6 +242,7 @@ fn exported(state: &ShellState, name: &ShortCStr) -> Option<Vec<u8>> {
     state
         .exports
         .get(name)
+        .and_then(Option::as_ref)
         .map(|value| value.value.as_bytes().unwrap().to_vec())
 }
 
@@ -256,8 +257,27 @@ fn an_assignment_updates_the_exported_row() {
     state.set_var(name.clone(), ImportedStr::shell(c"one".into()));
     state
         .exports
-        .insert(name.clone(), ImportedStr::shell(c"one".into()));
+        .insert(name.clone(), Some(ImportedStr::shell(c"one".into())));
     state.set_var(name.clone(), ImportedStr::shell(c"bar".into()));
+    assert_eq!(exported(&state, &name), Some(b"bar".to_vec()));
+}
+
+/// The promotion door (task #768): an **attribute-only** row (`None`, a bare
+/// `export NAME` on an unset name) plus an assignment answers `Some(value)` —
+/// bash keeps one variable with the attribute, so the assignment gives the
+/// carried attribute its first value and the child row appears with it.
+#[test]
+fn an_assignment_promotes_an_attribute_only_row() {
+    let mut state = ShellState::new();
+    let name = ShortCStr::from(c"ATRB");
+    state.environ.retain(|(k, _)| *k != name);
+    state.exports.insert(name.clone(), None);
+    state.set_var(name.clone(), ImportedStr::shell(c"bar".into()));
+    assert_eq!(
+        state.exports.get(&name),
+        Some(&Some(ImportedStr::shell(c"bar".into()))),
+        "the row is promoted to a value"
+    );
     assert_eq!(exported(&state, &name), Some(b"bar".to_vec()));
 }
 
@@ -296,7 +316,7 @@ fn an_assignment_and_then_an_unset_leaves_no_store_holding_the_name() {
     state.set_var(name.clone(), ImportedStr::shell(c"one".into()));
     state
         .exports
-        .insert(name.clone(), ImportedStr::shell(c"one".into()));
+        .insert(name.clone(), Some(ImportedStr::shell(c"one".into())));
     state.environ.push((name.clone(), ShortCStr::from(c"one")));
     state.set_var(name.clone(), ImportedStr::shell(c"two".into()));
     state.unset_var(&name);

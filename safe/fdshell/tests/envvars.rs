@@ -882,6 +882,90 @@ fn the_export_listing_shows_the_assigned_value() {
     );
 }
 
+/// bash distinguishes **exported, unset** from **exported, empty** (task #768):
+/// `export FOO` on an unset name marks the attribute and nothing else, so the
+/// child sees **no** `FOO` row (bash 5.3.20 measured on this box, 2026-12-18:
+/// `export FOO; env | grep "^FOO="` answers no row, grep rc 1), while
+/// `export EMPTY=""` ships the `EMPTY=` row — the two states never collide.
+#[test]
+fn a_bare_export_of_an_unset_name_ships_no_child_row() {
+    let dir = scratch("envvars-export-attribute");
+    let rows = [("FOO", "\0"), ("EMPTY", "\0")];
+
+    let (out, err, code) = run(&dir, &rows, "export FOO; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "FOO"),
+        None,
+        "bash's exported-unset carries no row: {out:?}"
+    );
+
+    let (out, err, code) = run(&dir, &rows, "export EMPTY=\"\"; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "EMPTY").as_deref(),
+        Some("EMPTY="),
+        "the exported-empty control keeps its row: {out:?}"
+    );
+}
+
+/// The `export` listing separates the two states (task #768): the attribute-only
+/// name prints `export FOO` — no `=` — and the valued control keeps the `=`
+/// form. Membership, not exact bytes: the harness's `_` carry is #793's, and the
+/// `declare -x NAME="value"` format of valued rows is #769's subject.
+#[test]
+fn the_export_listing_separates_the_attribute_from_the_value() {
+    let dir = scratch("envvars-export-attribute-form");
+    let rows = [("FOO", "\0"), ("EMPTY", "\0")];
+
+    let (out, err, code) = run(&dir, &rows, "export FOO; export");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "export FOO"),
+        "the attribute form: {out:?}"
+    );
+    assert!(
+        !out.lines().any(|line| line == "export FOO="),
+        "the empty-value row is gone: {out:?}"
+    );
+
+    let (out, err, code) = run(&dir, &rows, "export EMPTY=\"\"; export");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "export EMPTY="),
+        "the valued control keeps the `=` form: {out:?}"
+    );
+}
+
+/// `unset` takes the attribute-only state away with the name (task #768): after
+/// `export FOO; unset FOO` the child sees no row — the store's `remove` reaches
+/// the optional row like every other value.
+#[test]
+fn unset_takes_the_attribute_only_name_away() {
+    let dir = scratch("envvars-export-attribute-unset");
+    let (out, err, code) = run(&dir, &[("FOO", "\0")], "export FOO; unset FOO; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "FOO"),
+        None,
+        "the attribute is gone: {out:?}"
+    );
+}
+
+/// The declare surface shares the store (task #768): a bare `declare -x FOO`
+/// marks the same attribute-only state, so the child sees no row either.
+#[test]
+fn a_declare_x_of_an_unset_name_ships_no_child_row() {
+    let dir = scratch("envvars-export-attribute-declare");
+    let (out, err, code) = run(&dir, &[("FOO", "\0")], "declare -x FOO; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        child_row(&out, "FOO"),
+        None,
+        "the declare surface rides the same state: {out:?}"
+    );
+}
+
 /// Task #578: `envfilter --list` writes the rules to the user's stdout, and a
 /// full destination is a fact about their environment they can act on (§4.7), so
 /// the write failure propagates at rc 1 through `CmdError::ListingWriteFailed` —
@@ -1055,9 +1139,12 @@ fn the_name_word_expands_like_the_value() {
         Some("1"),
         "the expanded name is the one exported: stderr={err:?}"
     );
+    // The bare form on an unset name marks the attribute only (task #768):
+    // bash 5.3.20 measured on this box — `n=x; export "$n"; env | grep "^x="`
+    // answers no row (grep rc 1), the exported-unset state this pin now shares.
     let (out, err, code) = run(&dir, &[], "n=x; export \"$n\"; env_print");
     assert_eq!(code, 0, "the bare form is accepted: stderr={err:?}");
-    assert_eq!(child_row(&out, "x").as_deref(), Some("x="));
+    assert_eq!(child_row(&out, "x"), None, "bash: no row, grep rc 1");
 }
 
 /// The **declaration** form of `export` expands the value the way a plain

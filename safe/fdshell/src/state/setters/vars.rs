@@ -74,13 +74,15 @@ impl ShellState {
     /// the child its **current** value, because bash keeps one variable with the
     /// attribute (measured, task #594). A name that carries nothing stays out of the
     /// child environment (the #589 pins), and `unset` needs no counterpart:
-    /// [`ShellState::unset_var`] already reaches every store.
+    /// [`ShellState::unset_var`] already reaches every store. An **attribute-only**
+    /// row (`None`, task #768) is promoted here: the assignment gives the carried
+    /// attribute its first value, bash's one-variable model.
     ///
     /// The **env filter** is deliberately not consulted: `exec/environ.rs` applies it
     /// downstream to both stores, so the child-visible result is the same either way.
     pub(crate) fn sync_exported_row(&mut self, name: &ShortCStr, value: &ImportedStr) {
         if self.exports.contains_key(name) || self.environ.iter().any(|(k, _)| k == name) {
-            self.exports.insert(name.clone(), value.clone());
+            self.exports.insert(name.clone(), Some(value.clone()));
         }
     }
 

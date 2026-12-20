@@ -102,11 +102,13 @@ fn one_byte_refuses_a_nul_and_keeps_everything_else() {
     assert!(one_byte(0).is_none(), "a NUL is not a value");
 }
 
-/// The value of a name's `exports` row, `None` when the name carries nothing there.
+/// The value of a name's `exports` row, `None` when the name carries nothing
+/// there — an attribute-only row (`None`, task #768) answers no value either.
 fn exported(state: &ShellState, name: &[u8]) -> Option<Vec<u8>> {
     state
         .exports
         .get(&s(name))
+        .and_then(Option::as_ref)
         .map(|value| value.value.as_bytes().unwrap().to_vec())
 }
 
@@ -120,7 +122,7 @@ fn an_exported_optind_row_follows_the_counter_into_the_exports() {
     let mut state = ShellState::new();
     state
         .exports
-        .insert(c"OPTIND".into(), ImportedStr::shell(c"1".into()));
+        .insert(c"OPTIND".into(), Some(ImportedStr::shell(c"1".into())));
     state.write_counter(2).unwrap();
     assert_eq!(
         exported(&state, b"OPTIND"),

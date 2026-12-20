@@ -49,7 +49,7 @@ pub fn apply_child(env: &[EnvAssign], cell: &ForkCell<ShellState>) -> Result<(),
         // [`apply`] owns the line (measured, task #732 — a readonly prefix
         // reported twice here, once per process).
         state.set_var(a.name.clone(), a.value.clone());
-        state.exports.insert(a.name.clone(), a.value.clone());
+        state.exports.insert(a.name.clone(), Some(a.value.clone()));
     }
     Ok(())
 }
@@ -63,5 +63,5 @@ fn apply_one(state: &mut ShellState, a: &EnvAssign) {
         readonly::report(state, &a.name);
         return;
     }
-    state.exports.insert(a.name.clone(), a.value.clone());
+    state.exports.insert(a.name.clone(), Some(a.value.clone()));
 }

@@ -39,7 +39,9 @@ fn get(cell: &ForkCell<ShellState>, name: &str, map: &str) -> Option<ShortCStr> 
     let entry = if map == "strings" {
         state.strings.get(&key).cloned()
     } else {
-        state.exports.get(&key).cloned()
+        // An attribute-only row (task #768) carries no value, so it reads as
+        // nothing here — the same answer as a name the table does not hold.
+        state.exports.get(&key).cloned().flatten()
     };
     entry.map(|i| i.value)
 }
@@ -73,12 +75,38 @@ fn restore_puts_back_previous_export() {
             .get::<ShortCStr>(&c"FOO".into())
             .unwrap()
             .clone();
-        cell.borrow_mut().unwrap().exports.insert(c"FOO".into(), v);
+        cell.borrow_mut()
+            .unwrap()
+            .exports
+            .insert(c"FOO".into(), Some(v));
     }
     let save = apply(&[assign("FOO", "new")], &cell).unwrap();
     restore(save, &cell).unwrap();
     assert_eq!(get(&cell, "FOO", "strings"), Some(c"old".into()));
     assert_eq!(get(&cell, "FOO", "exports"), Some(c"old".into()));
+}
+
+/// A scoped prefix over an **attribute-only** name (`None`, task #768) restores
+/// the attribute with no value: bash measures `export FOO; FOO=bar true; env`
+/// as **no** `FOO` row after the call returns — the attribute survives the
+/// scoped write, the value does not, because the saved row **is** the store's
+/// optional row.
+#[test]
+fn restore_returns_an_attribute_only_name_to_attribute_only() {
+    let cell = cell_with(&[]);
+    cell.borrow_mut()
+        .unwrap()
+        .exports
+        .insert(c"FOO".into(), None);
+    let save = apply(&[assign("FOO", "new")], &cell).unwrap();
+    restore(save, &cell).unwrap();
+    let state = cell.borrow().unwrap();
+    assert_eq!(
+        state.exports.get::<ShortCStr>(&c"FOO".into()),
+        Some(&None),
+        "the attribute is back, with no value"
+    );
+    assert_eq!(get(&cell, "FOO", "exports"), None, "no value to ship");
 }
 
 #[test]
@@ -312,7 +340,10 @@ fn drop_new_exports_keeps_a_name_the_shell_already_exported() {
             .get::<ShortCStr>(&c"VAR".into())
             .unwrap()
             .clone();
-        cell.borrow_mut().unwrap().exports.insert(c"VAR".into(), v);
+        cell.borrow_mut()
+            .unwrap()
+            .exports
+            .insert(c"VAR".into(), Some(v));
     }
     let save = apply(&[assign("VAR", "x")], &cell).unwrap();
     drop_new_exports(save, &cell).unwrap();

@@ -11,10 +11,22 @@ use error_stack::{Report, ResultExt};
 use sys::{ImportedStr, Origin, ShortCStr, Trace};
 
 impl ShellState {
+    /// One line per export: `export NAME=value` for a valued row, and the
+    /// attribute form `export NAME` (no `=`) for an attribute-only row — bash's
+    /// `export FOO; export` answers `declare -x FOO`, the exported-unset row
+    /// carries no value to print (task #768).
     pub(super) fn list_exports(&self) -> Result<(), Report<ExportError>> {
         for (k, v) in &self.exports {
-            let line =
-                ShortCStr::concat(&[&c"export ".into(), k, &c"=".into(), &v.value, &c"\n".into()]);
+            let line = match v {
+                Some(v) => ShortCStr::concat(&[
+                    &c"export ".into(),
+                    k,
+                    &c"=".into(),
+                    &v.value,
+                    &c"\n".into(),
+                ]),
+                None => ShortCStr::concat(&[&c"export ".into(), k, &c"\n".into()]),
+            };
             sys::OUT.write_str(&line).change_context(ExportError::Io)?;
         }
         Ok(())
@@ -27,36 +39,42 @@ impl ShellState {
         if !self.set_var(name.clone(), value.clone()) {
             return false;
         }
-        self.exports.insert(name, value);
+        self.exports.insert(name, Some(value));
         true
     }
 
     /// Mark a bare `export NAME`: a name the gate claims is a **reference**, so it
     /// draws and exports the draw (bash's `export RANDOM` advances the sequence —
     /// measured, task #659). Every other name keeps its existing traced value if
-    /// it is already set (shell string first, then inherited environment);
-    /// otherwise it exports an empty shell value.
+    /// it is already set (shell string first, then inherited environment); a name
+    /// set nowhere stores `None` — bash's **exported, unset** attribute with no
+    /// value, no child row and no `=` in the listing (task #768).
     pub(crate) fn mark_exported(&mut self, arg: &ShortCStr) {
         if self.is_param_name(arg) {
             // The render is a number, so `Never` is the only failure it can carry.
             let drawn = crate::random::reference(self).unwrap_or_default();
-            self.exports.insert(arg.clone(), ImportedStr::shell(drawn));
+            self.exports
+                .insert(arg.clone(), Some(ImportedStr::shell(drawn)));
             return;
         }
         if let Some(existing) = self.strings.get(arg) {
-            self.exports.insert(arg.clone(), existing.clone());
+            self.exports.insert(arg.clone(), Some(existing.clone()));
             return;
         }
         if let Some((_, v)) = self.environ.iter().find(|(k, _)| k == arg) {
-            self.exports
-                .insert(arg.clone(), ImportedStr::new(v.clone(), env_trace(arg)));
+            self.exports.insert(
+                arg.clone(),
+                Some(ImportedStr::new(v.clone(), env_trace(arg))),
+            );
             return;
         }
-        self.exports
-            .insert(arg.clone(), ImportedStr::shell(ShortCStr::new()));
+        self.exports.insert(arg.clone(), None);
     }
 }
 
 fn env_trace(name: &ShortCStr) -> Trace {
     Trace::boundary(Origin::EnvVar(name.clone()))
 }
+
+#[cfg(test)]
+mod tests;
