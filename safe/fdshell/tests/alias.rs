@@ -240,6 +240,45 @@ fn expansion_is_not_gated_to_interactive_accepted_divergences() {
     }
 }
 
+/// Task #767: the bare `alias` listing writes to the user's stdout, and a full
+/// destination is a fact about their environment they can act on (§4.7), so the
+/// write failure propagates at rc 1 through `CmdError::ListingWriteFailed` —
+/// #578's coordinate, the `hash`/`jobs` precedent. bash says
+/// `alias: write error: No space left on device` at rc 1; fdshell says it in its
+/// own words at rc 1. The listing is non-empty (an alias is defined first, since
+/// `write_all(&[])` makes no syscall), and the row pins text and rc, never an
+/// `at …` frame (debug builds add them).
+#[test]
+fn alias_listing_write_failure_is_reported() {
+    let (out, err, code) = run("alias q=1; alias > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("alias: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}
+
+/// The `alias name…` display form is the same class: it prints one definition
+/// line, and a full destination answers the same coordinate — the destination
+/// decides, not the command form (task #537's `hash` rule).
+#[test]
+fn alias_named_form_write_failure_is_reported() {
+    let (out, err, code) = run("alias q=1; alias q > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("alias: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}
+
 /// The mirror of `expand_aliases_gate_disables_expansion`: a mid-script
 /// `shopt -s` acts on the statements behind it, because fdshell runs each
 /// statement as it reads it. bash parses the whole `-c` input before running

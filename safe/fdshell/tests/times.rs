@@ -97,3 +97,27 @@ fn times_children_total_time_increases_after_wait() {
         "expected children CPU time (user + system) > 0.00, got {user} + {sys}; stdout={stdout}"
     );
 }
+
+/// Task #767: `times` writes its four sections to the user's stdout, and a full
+/// destination is a fact about their environment they can act on (§4.7), so the
+/// write failure propagates at rc 1 through `CmdError::ListingWriteFailed` —
+/// #578's coordinate, the `hash`/`jobs` precedent. bash says
+/// `times: write error: No space left on device` at rc 1; fdshell says it in its
+/// own words at rc 1. The output is never empty (the header lines are fixed), so
+/// the probe really issues a syscall, and the row pins text and rc, never an
+/// `at …` frame (debug builds add them).
+#[test]
+fn times_write_failure_is_reported() {
+    let out = run("times > /dev/full");
+    let stderr = str::from_utf8(&out.stderr).unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "the write failure is reported, not dropped: stderr={stderr:?}"
+    );
+    assert!(out.stdout.is_empty(), "nothing reaches stdout");
+    assert!(
+        stderr.contains("times: failed to write to standard output"),
+        "the variant's own text: {stderr}"
+    );
+}

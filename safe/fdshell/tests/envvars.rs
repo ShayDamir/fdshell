@@ -904,6 +904,30 @@ fn envfilter_listing_write_failure_is_reported() {
     );
 }
 
+/// Task #767: `envfilter --help` prints its usage text to the user's stdout, and
+/// a full destination is a fact about their environment they can act on (§4.7), so
+/// the write failure propagates at rc 1 through the same `ListingWriteFailed`
+/// coordinate `--list` rides — the field names the command, not the form (#578's
+/// own precedent: `ulimit` carries one coordinate across its `-a` list and its
+/// single-value form). bash has no `envfilter`, so there is no bash row to
+/// measure; the pin asserts fdshell's own text. The help text is a fixed
+/// non-empty block, so the probe really issues a syscall. Text and rc, never an
+/// `at …` frame (debug builds add them).
+#[test]
+fn envfilter_help_write_failure_is_reported() {
+    let dir = scratch("envvars-help-full");
+    let (out, err, code) = run(&dir, &[], "envfilter --help > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("envfilter: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}
+
 // The nested-shell row, under the pty — the repo's own shape, and its pacing,
 // event loop and end-of-input delivery are [`common`]'s.
 

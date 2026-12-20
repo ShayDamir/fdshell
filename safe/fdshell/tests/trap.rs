@@ -1387,3 +1387,29 @@ fn the_err_trap_is_out_of_scope_ksh_not_posix() {
         "bash registers it and answers rc=0 for the trap"
     );
 }
+
+/// Task #767: the bare `trap` listing writes the table to the user's stdout, and a
+/// full destination is a fact about their environment they can act on (§4.7), so
+/// the write failure propagates through `CmdError::ListingWriteFailed` — #578's
+/// coordinate, the `hash`/`jobs` precedent. This is the one row of the six whose
+/// text rides `report_and_continue`'s `{report:?}` Debug rendering rather than the
+/// runner's headline path, so the wording is measured, not assumed: the Debug
+/// rendering carries the variant's Display text as its headline (bash 5.3.20 says
+/// `trap: write error: No space left on device` at rc 1, fdshell says it in its own
+/// words at the same rc — `BAD_CONDITION_STATUS`, which `report_and_continue`
+/// answers for every non-`TrapUsage` context). A trap is registered first so the
+/// listing is non-empty (`write_all(&[])` makes no syscall); the row pins text and
+/// rc, never an `at …` frame (debug builds add them).
+#[test]
+fn trap_listing_write_failure_is_reported() {
+    let (out, err, code) = run("trap : 0; trap > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("trap: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}

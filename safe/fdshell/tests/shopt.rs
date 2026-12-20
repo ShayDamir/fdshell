@@ -376,3 +376,27 @@ fn shopt_strict_dirfd_pins_and_a_query_does_not_reset() {
         "the redirect must land in the pinned directory"
     );
 }
+
+/// Task #767: the bare `shopt` option list writes to the user's stdout, and a full
+/// destination is a fact about their environment they can act on (§4.7), so the
+/// write failure propagates at rc 1 through `CmdError::ListingWriteFailed` —
+/// #578's coordinate, the `hash`/`jobs` precedent. bash says
+/// `shopt: write error: No space left on device` at rc 1; fdshell says it in its
+/// own words at rc 1. The option table is never empty, so the probe really issues
+/// a syscall. The `--dirfd`-pinned form prints nothing and stays silent at rc 0
+/// (pinned by `shopt_strict_dirfd_pins_and_a_query_does_not_reset`), so the `if
+/// !pinned` guard is what keeps this row honest. Text and rc, never an `at …`
+/// frame (debug builds add them).
+#[test]
+fn shopt_listing_write_failure_is_reported() {
+    let (out, err, code) = run("shopt > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("shopt: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}
