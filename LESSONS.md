@@ -177,7 +177,14 @@ The class then reaches every builtin that lists on the user's stdout, and the
 whole set rides one coordinate, `CmdError::ListingWriteFailed`, whose field names
 the command: `envfilter --list`, bare `local`, `ulimit` (both the `-a` list and
 the single-value form), `umask`'s report site, and `set` / `set -F` / `set -o`.
-Each of those was silent at rc 0 on `/dev/full` before the propagation.
+Each of those was silent at rc 0 on `/dev/full` before the propagation. The
+field names the **command**, never the form, so one surface can carry several
+shapes on one coordinate — `ulimit`'s two, and (task #767) `alias`'s bare listing
+and its `alias name…` display, plus `trap`'s list form, `times`, bare `shopt`
+(the `--dirfd`-pinned form prints nothing, so it has no site) and `envfilter
+--help`. A listing is buffered by construction — the whole output is built, then
+written once — so a full destination fails on the first byte: stdout stays empty
+and rc 1, never bash's partial-listing-then-error shape.
 
 Pins: the printed-words row
 `tests/cli_args.rs::script_file_with_a_nul_byte_names_the_nul_and_not_an_impossible_state`
@@ -193,8 +200,14 @@ probes), the listing-builtins rows
 `tests/ulimit.rs::ulimit_value_write_failure_is_reported`,
 `tests/umask.rs::umask_write_failure_is_reported`,
 `tests/set_cmd.rs::set_listing_write_failure_is_reported`,
-`tests/set_cmd.rs::set_fd_listing_write_failure_is_reported` and
-`tests/set_opts.rs::set_option_listing_write_failure_is_reported`, and the
+`tests/set_cmd.rs::set_fd_listing_write_failure_is_reported`,
+`tests/set_opts.rs::set_option_listing_write_failure_is_reported`,
+`tests/alias.rs::alias_listing_write_failure_is_reported`,
+`tests/alias.rs::alias_named_form_write_failure_is_reported`,
+`tests/trap.rs::trap_listing_write_failure_is_reported`,
+`tests/times.rs::times_write_failure_is_reported`,
+`tests/shopt.rs::shopt_listing_write_failure_is_reported`,
+`tests/envvars.rs::envfilter_help_write_failure_is_reported` and the
 printed row
 `tests/signalfd.rs::signalfd_non_utf8_flag_value_names_the_argument`. Debug
 builds add `at …` source frames to the report, so assert text, never a frame.
