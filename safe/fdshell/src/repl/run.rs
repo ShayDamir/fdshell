@@ -103,7 +103,10 @@ fn read_input(
             return Ok(None);
         }
         read_continuation(cell, &mut buf, input)?;
-        let trimmed = buf.trim_ascii();
+        // The buffer keeps a trailing `\<newline>` pair's newline (task #766): the
+        // trim that ate it left a bare `\`, which the fold reads as bash's
+        // end-of-input shape rather than the join PS2 just asked for.
+        let trimmed = crate::bytes::continuation::trim_pair_aware(&buf);
         if !trimmed.is_empty() {
             return Ok(Some(ScriptText::new(
                 ShortCStr::from_vec(trimmed.to_vec()).change_context(AppError::Read)?,

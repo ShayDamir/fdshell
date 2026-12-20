@@ -87,7 +87,10 @@ pub(crate) fn scan_segments(line: &[u8], in_block: bool) -> Vec<Segment<'_>> {
         }
 
         let raw = line.get(book.start..book.i).unwrap_or(b"");
-        let part = raw.trim_ascii();
+        // A trailing `\<newline>` pair keeps its newline here (task #766): the trim
+        // that ate it left a bare `\`, which the fold reads as bash's end-of-input
+        // shape rather than the join.
+        let part = crate::bytes::continuation::trim_pair_aware(raw);
         let lead = raw.iter().take_while(|&&b| b.is_ascii_whitespace()).count();
 
         if !in_block && block::opener::opens_run(line, raw, book.start, book.state.quotes()) {

@@ -10,8 +10,11 @@ impl State {
     /// escaped byte protected). Keeping the pair in the word text preserves the
     /// byte offsets and breaks the token-text syntax prefixes (`\if`, `\)`),
     /// so no keyword/redirect/heredoc gate needs a mask-aware rewrite.
-    /// A trailing `\` at end of line keeps only the backslash (bash prints a
-    /// literal `\` there).
+    /// A `\` with no byte after it — end of **input** — keeps only the backslash,
+    /// which is bash's end-of-input shape (it prints a literal `\` there too). A
+    /// `\` before a newline is not this arm's case: at a word start
+    /// `read_line_continuation` joins the pair, and mid-word both bytes go in here
+    /// and the folding surfaces drop them (task #766).
     pub(super) fn read_escape(
         &mut self,
         bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,

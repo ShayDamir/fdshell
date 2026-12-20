@@ -18,6 +18,30 @@ const CONTINUATION: &[u8] = b"\\\n";
 /// pair is not part of the word (see [`continuation_free`]'s `after`).
 const CONTINUATION_HEAD: &[u8] = b"\\";
 
+/// The text of one execution unit trimmed the way the pair rule asks: leading and
+/// trailing whitespace off — **except** the newline that closes a trailing
+/// `\<newline>` pair, which is the pair's tail rather than padding and has to
+/// reach the tokenizer whole for the fold to drop it (task #766). A trim that ate
+/// it would leave a bare `\`, which is bash's end-of-**input** shape (a literal
+/// backslash) and is byte-identical to the join, so no site downstream of the trim
+/// can tell the two apart.
+///
+/// The predicate reads the pair's own tail off the raw slice, and the slice it is
+/// handed never ends on a break the scan did not consume as a pair's tail: the
+/// walk stops at a plain break, so that break sits outside `start..i`
+/// ([`crate::scan::advance`]), and the REPL accumulates a line only while it ends
+/// trailing-open, which for a line ending in `\` means an odd run. So a `\` right
+/// before the tail's break is the pair's head — `a\\` + newline (an escaped
+/// backslash, then a plain break) is never handed over, while `a\\\<newline>` (an
+/// odd run whose last pair is the continuation) is. Whitespace **behind** the pair
+/// is still padding and is dropped with it.
+pub(crate) fn trim_pair_aware(raw: &[u8]) -> &[u8] {
+    let head = raw.trim_ascii_start();
+    let tail = head.trim_ascii_end();
+    let keeps = tail.ends_with(CONTINUATION_HEAD) && head.get(tail.len()) == Some(&LINE_BREAK);
+    head.get(..tail.len() + usize::from(keeps)).unwrap_or(tail)
+}
+
 /// The word as bash reads it at a **keyword** boundary: every `\<newline>` pair at
 /// its edges removed, because bash removed every pair before tokenizing. `after`
 /// is the byte that follows the word, which the two readers of the rule each hold:

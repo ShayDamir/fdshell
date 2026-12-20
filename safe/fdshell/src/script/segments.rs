@@ -95,7 +95,11 @@ pub(super) fn run_block(
         return Err(report(line, *block_start));
     }
     let raw = line.get(*block_start..*end_pos).unwrap_or(b"");
-    crate::verbose::trace(raw.trim_ascii(), cell);
+    // The block's command text keeps a trailing `\<newline>` pair's newline (task
+    // #766): the trim that ate it left `done>f\`, so the redirect target gained a
+    // literal backslash where bash writes `f`.
+    let trimmed = crate::bytes::continuation::trim_pair_aware(raw);
+    crate::verbose::trace(trimmed, cell);
     let lead = raw.iter().take_while(|&&b| b.is_ascii_whitespace()).count();
     let cmd_start = *block_start + lead;
     // The block's text is its **command** bytes only, and its body
@@ -105,7 +109,7 @@ pub(super) fn run_block(
     // past the closing keyword never leaves a heredoc part bodyless.
     // An extension-mode block (a condition's bodies are inside the
     // span) claims no bodies here and keeps its verbatim text.
-    let full = sub(text, cmd_start, raw.trim_ascii().len())?;
+    let full = sub(text, cmd_start, trimmed.len())?;
     // The block's own `&` makes the whole block one job (task #352).
     if let Some(control) = crate::cond::run_cond_list(&full, bodies, cell, *background)? {
         return Ok(Some(control));

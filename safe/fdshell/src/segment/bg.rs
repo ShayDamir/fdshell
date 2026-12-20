@@ -5,7 +5,7 @@
 //! split appends `Segment::AsyncInvalid`, which `run_script` bails on before
 //! executing any segment.
 
-// mutants: -C --lib -- -E 'test(/^segment::bg::/)'
+// mutants: -C --lib -- -E 'test(/^segment::/)'
 
 use super::Segment;
 use super::book::Book;
@@ -36,7 +36,9 @@ pub(super) fn mark<'a>(line: &'a [u8], book: &mut Book<'a>) {
         line,
         start: book.start,
         i: book.i,
-        pending: line.get(book.start..book.i).unwrap_or(b"").trim_ascii(),
+        pending: crate::bytes::continuation::trim_pair_aware(
+            line.get(book.start..book.i).unwrap_or(b""),
+        ),
         runs: &mut book.runs,
         segments: &mut book.segments,
         sep_since_run: book.sep_since_run,
