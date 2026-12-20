@@ -34,6 +34,20 @@ fn hit(pat: &[u8], text: &[u8]) -> Option<Vec<Option<(usize, usize)>>> {
     match_ere(pat, &Vec::new(), text).unwrap()
 }
 
+/// A free `)` — one no `(` opened — is the literal byte the host libc reads it
+/// as, so a pattern that arrives from an expansion keeps all three bytes
+/// (measured: `v='a)b'; [[ "a)b" =~ $v ]]` matches `a)b` on bash 5.3.20). A
+/// source-level `)` never reaches the engine: the right-hand side's word rules
+/// end the word at it, which is why `[[ a =~ a)b ]]` is a usage error.
+#[test]
+fn a_free_paren_is_a_literal_byte() {
+    assert_eq!(whole(b"a)b", b"a)b"), Some((0, 3)));
+    assert_eq!(whole(b"a)b", b"ab"), None);
+    assert_eq!(whole(b"(a)b", b"ab"), Some((0, 2)));
+    assert_eq!(groups(b"(a)b", b"ab"), vec![Some(b"a".to_vec())]);
+    assert_eq!(whole(b"(a)b", b"a)b"), None);
+}
+
 /// The leftmost-longest span: leftmost start, then the longest end at it.
 #[test]
 fn leftmost_longest_rows() {

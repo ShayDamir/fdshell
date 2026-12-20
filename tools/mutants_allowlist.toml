@@ -108,3 +108,128 @@ line = 53
 column = 13
 mutant = "replace < with <= in comment_covers_tail"
 reason = "The equality case is the no-op (task #766, CATCHING_MUTANTS rule 3): at `i == line.len()` `boundary` answers `Separator` — its `is_sep` test is `i == line.len()`, independent of the byte there — so the `_` arm clears `word_active` and steps one past, and the loop ends on the next condition test under either bound. `ScanState::advance` never returns past `line.len()` (the escape arm clamps to it, `scan/advance/escape.rs`), so the one iteration the wider bound adds can only reach that `Separator` arm and cannot reach `Boundary::Char`, where a state change would be observable. No input distinguishes the two bounds; the gate measured the mutant green over the same 457-test filter."
+
+# Task #756: thirteen records, three proofs. The ERE engine's ranked thread
+# order (nine), the capture-slot pair guard (one) and the two right-hand-side
+# word shapes whose mutation is unobservable on the `[[ … ]]` surface (three).
+#
+# **The rank (nine records).** `nfa/rank.rs` numbers the instructions by a
+# preorder DFS that follows the preferred edge first, and `vm/steps.rs` sorts
+# the thread list by that rank before the visit-once rule reads it. Measured:
+# deleting the sort changes **no** answer on 11 000+ randomized patterns
+# (three sweeps, seeds 756/5/11, loop-heavy and anchor-heavy atoms) and on the
+# 641-row differential sweep against bash 5.3.20 — the thread list's
+# construction order already *is* the preference order, because `add_from`
+# resolves a `Split`'s preferred target first and appends in that order. So
+# every rank mutant answers what the original answers on every input the suite
+# can produce. The rank stays: the plan's §3a states the visit-once rule over
+# instruction priority, and the rule's POSIX argument is written against it —
+# deleting a correctness mechanism because no test reaches it would be the
+# wrong direction. The nine records are the cost of keeping it.
+
+[[allow]]
+file = "safe/fdshell/src/regex/nfa/rank.rs"
+line = 20
+column = 5
+mutant = "replace rank -> Vec<usize> with vec![]"
+reason = "Unobservable order (task #756): every `rank.get(pc)` answers `None`, so `vm/steps.rs`'s `unwrap_or(usize::MAX)` gives every thread the same sort key and `sort_by_key` is a no-op — the list keeps its construction order, which the measurement below shows answers identically."
+
+[[allow]]
+file = "safe/fdshell/src/regex/nfa/rank.rs"
+line = 20
+column = 5
+mutant = "replace rank -> Vec<usize> with vec![0]"
+reason = "Unobservable order (task #756): every thread's sort key is 0, so the sort is a no-op and the list keeps its construction order — measured identical on 11 000+ randomized patterns and the 641-row bash differential sweep."
+
+[[allow]]
+file = "safe/fdshell/src/regex/nfa/rank.rs"
+line = 20
+column = 5
+mutant = "replace rank -> Vec<usize> with vec![1]"
+reason = "Unobservable order (task #756): the same no-op sort as the `vec![0]` twin — a constant key orders nothing."
+
+[[allow]]
+file = "safe/fdshell/src/regex/nfa/rank.rs"
+line = 24
+column = 44
+mutant = "replace != with == in rank"
+reason = "Unobservable order (task #756): the DFS then skips every *ranked* instruction and ranks none, so `rank` stays all-`usize::MAX` and the sort is the same no-op as the three records above."
+
+[[allow]]
+file = "safe/fdshell/src/regex/nfa/rank.rs"
+line = 30
+column = 14
+mutant = "replace += with *= in rank"
+reason = "Unobservable order (task #756): `next` stays 0, so every ranked instruction gets rank 0 — a constant key, the same no-op sort."
+
+[[allow]]
+file = "safe/fdshell/src/regex/nfa/rank.rs"
+line = 43
+column = 5
+mutant = "replace steps -> Vec<usize> with vec![]"
+reason = "Unobservable order (task #756): the DFS visits only the start, so every other instruction keeps `usize::MAX` and the sort is a no-op — the same measured equivalence as the rank records above."
+
+[[allow]]
+file = "safe/fdshell/src/regex/nfa/rank.rs"
+line = 43
+column = 5
+mutant = "replace steps -> Vec<usize> with vec![0]"
+reason = "Unobservable order (task #756): the DFS walks instruction 0 forever, every instruction but 0 keeps `usize::MAX`, and the sort is the same no-op."
+
+[[allow]]
+file = "safe/fdshell/src/regex/nfa/rank.rs"
+line = 44
+column = 9
+mutant = "delete match arm Some(Inst::Split(a, b)) in steps"
+reason = "Unobservable order (task #756): without the `Split` arm the DFS never follows an alternation's branches, so the alternatives keep their construction-order ranks relative to each other and the visit-once contest is decided by the list order the measurement shows is equivalent."
+
+[[allow]]
+file = "safe/fdshell/src/regex/nfa/rank.rs"
+line = 45
+column = 9
+mutant = "delete match arm Some(Inst::Jump(x)) in steps"
+reason = "Unobservable order (task #756): the same proof as the `Split` arm — a `Jump` is an epsilon the VM resolves in `add_from` whatever its rank, and the loop back-edges are the one shape whose rank the sweeps never moved."
+
+# **The capture-slot pair guard (one record).** A group's two `Save`s are
+# emitted adjacently around the group's body, and `Match` is the program's
+# last instruction, so every path the VM can seat writes both slots or neither:
+# a slot pair is never half-written, and the `&&`'s second conjunct never
+# decides anything.
+
+[[allow]]
+file = "safe/fdshell/src/regex/vm.rs"
+line = 114
+column = 57
+mutant = "replace && with || in Run<'_>::answer"
+reason = "Unreachable state (task #756): `Save(2g)` and `Save(2g+1)` bracket the group's body and `Match` follows the whole program, so a thread that wrote a group's start slot also wrote its end slot before reaching `Match`, and a thread that wrote neither is dropped by the `!= UNSET` test either way. A half-written pair is not a state the NFA can produce."
+
+# **The right-hand side's stray-byte token (two records) and its `)` arm
+# (one).** `stray` hands the grammar a `&`/`<`/`>` token whose raw span is the
+# only thing its width feeds: `bracket/lex.rs` classifies it through
+# `span_word`, and on a malformed `=~` expression the grammar refuses the
+# leftover whether the byte arrived as an operator or as an operand word — so
+# the span's width is unobservable. The `)` arm is the statement tokenizer's
+# own separator arm one call away: at pair depth 0 and brace depth 0
+# `unquoted`'s `b')'` arm calls the same `separator`, so deleting the sub-mode's
+# arm routes the byte to identical code.
+
+[[allow]]
+file = "safe/fdshell/src/parse/token/regex_word.rs"
+line = 66
+column = 13
+mutant = "delete match arm b')' in State::regex_word"
+reason = "Identical code path (task #756): the arm is reached only at pair depth 0 and brace depth 0 (both are tested above it), where `super::step::unquoted`'s `b' ' | b'\\t' | b';' | b'\\n' | b')'` arm calls the same `separator(b)` — deleting it routes the byte to the call it already made."
+
+[[allow]]
+file = "safe/fdshell/src/parse/token/regex_word.rs"
+line = 104
+column = 28
+mutant = "replace - with + in State::stray"
+reason = "Unobservable span (task #756): `emit(end)`'s `end` feeds only the token's raw span, and the span's only reader on this surface is `bracket/lex.rs::op`'s `span_word` — a widened span turns the `&`/`<`/`>` token into an operand word, and `bracket/parse/primary.rs` refuses the leftover expression either way (the `=~` binary is already built, so the stray byte is leftover in both builds)."
+
+[[allow]]
+file = "safe/fdshell/src/parse/token/regex_word.rs"
+line = 104
+column = 28
+mutant = "replace - with / in State::stray"
+reason = "Unobservable span (task #756): the same proof as the `+` twin — `pos / 1 == pos`, and the token's span width decides nothing the grammar reads on a malformed `=~` expression."

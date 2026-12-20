@@ -24,13 +24,15 @@ use crate::mask::{MaskBit, quoted_at};
 
 use super::ast::Node;
 
-/// The parser's cursor: the pattern, its mask, the byte it is at, and the
-/// number of `(` seen so far — the capture-group numbering.
+/// The parser's cursor: the pattern, its mask, the byte it is at, the number of
+/// `(` seen so far (the capture-group numbering), and how many of them are still
+/// open (`parens` — the gate that tells a group's `)` from a free one).
 pub(crate) struct Parser<'a> {
     pub(crate) pat: &'a [u8],
     pub(crate) mask: &'a [MaskBit],
     pub(crate) pos: usize,
     pub(crate) groups: u32,
+    pub(crate) parens: u32,
 }
 
 /// Parse one extended regular expression, returning its tree and the number of
@@ -44,6 +46,7 @@ pub(crate) fn parse(pat: &[u8], mask: &[MaskBit]) -> Result<(Node, u32), Report<
         mask,
         pos: 0,
         groups: 0,
+        parens: 0,
     };
     let node = parser.alt(0)?;
     Ok((node, parser.groups))
@@ -84,12 +87,18 @@ impl<'a> Parser<'a> {
         })
     }
 
-    /// `seq := rep*`, stopped by a `|` or by the `)` that closes the enclosing
-    /// group. An escaped `)` never reaches this test: `\X` is consumed as a pair
-    /// by [`atom::atom`], so the only `)` the cursor can sit on is a free one.
+    /// `seq := rep*`, stopped by a `|` or by the `)` that closes an **open**
+    /// group. A free `)` — one no `(` opened — is the literal byte the host
+    /// libc reads it as (measured: `[[ a)b =~ $v ]]` with `v='a)b'` matches all
+    /// three bytes, and the word the tokenizer handed over cannot carry a free
+    /// `)` at all, so the byte only ever arrives from an expansion); an escaped
+    /// `\)` never reaches this test, `atom::atom` having consumed the pair.
     pub(crate) fn seq(&mut self, depth: u32) -> Result<Node, Report<CmdError>> {
         let mut nodes: Vec<Node> = Vec::new();
-        while self.peek().is_some() && !self.is(self.pos, b'|') && !self.is(self.pos, b')') {
+        while self.peek().is_some()
+            && !self.is(self.pos, b'|')
+            && !(self.is(self.pos, b')') && self.parens > 0)
+        {
             nodes.push(self.rep(depth)?);
         }
         Ok(Node::Seq(nodes))

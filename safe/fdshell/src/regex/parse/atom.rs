@@ -74,18 +74,21 @@ impl Parser<'_> {
     }
 
     /// ` ( alt ) `: the group is numbered by the order its `(` was written, the
-    /// numbering `BASH_REMATCH` indexes. An unclosed `(` runs to the end of the
-    /// pattern — the word the tokenizer handed over ended there — and the
-    /// missing `)` is the malformed pattern.
+    /// numbering `BASH_REMATCH` indexes, and `parens` carries the open count
+    /// [`Parser::seq`] reads to tell this group's `)` from a free one. An
+    /// unclosed `(` runs to the end of the pattern — the word the tokenizer
+    /// handed over ended there — and the missing `)` is the malformed pattern.
     fn group(&mut self, depth: u32) -> Result<Node, Report<CmdError>> {
         self.pos += 1;
         self.groups = self.groups.saturating_add(1);
+        self.parens = self.parens.saturating_add(1);
         let index = self.groups;
         let inner = self.alt(depth.saturating_add(1))?;
         if !self.is(self.pos, b')') {
             bail!(CmdError::BracketRegexSyntax);
         }
         self.pos += 1;
+        self.parens = self.parens.saturating_sub(1);
         Ok(Node::Group {
             index,
             node: Box::new(inner),

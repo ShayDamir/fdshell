@@ -59,11 +59,13 @@ fn script_out(bytes: &[u8]) -> Vec<u8> {
     })
 }
 
-/// The `BASH_REMATCH` store one statement leaves behind, as bytes: what
-/// `${BASH_REMATCH[i]}`, `${BASH_REMATCH[@]}` and `${#BASH_REMATCH[@]}` all read.
+/// The `BASH_REMATCH` store a script leaves behind, as bytes: what
+/// `${BASH_REMATCH[i]}`, `${BASH_REMATCH[@]}` and `${#BASH_REMATCH[@]}` all
+/// read. The runner is the script one so a row may set the pattern's variable
+/// first (`v='a)b'; [[ "a)b" =~ $v ]]`).
 fn rematch(bytes: &[u8]) -> Vec<Vec<u8>> {
     let cell = make_cell();
-    run_one(bytes, &cell).unwrap();
+    run_script(bytes, &cell).unwrap();
     let state = borrow_state(&cell);
     state
         .elements_of(&c"BASH_REMATCH".into())
@@ -414,6 +416,19 @@ fn regex_quoted_rhs_is_literal() {
     assert_eq!(script_rc(b"v='a b'; [[ \"a b\" =~ ${v} ]]"), 0);
     assert_eq!(script_rc(b"v='a;b'; [[ \"a;b\" =~ ${v} ]]"), 0);
     assert_eq!(script_rc(b"v='a|b'; [[ \"a|b\" =~ ${v} ]]"), 0);
+    // A word byte written *inside* the region is the region's own: `${v%)}` is
+    // one word whose `)` is data, so the expansion reaches the engine whole
+    // (measured on bash 5.3.20: both shells match `a)b`).
+    assert_eq!(
+        rematch(b"v='a)b'; [[ \"a)b\" =~ ${v%)} ]]"),
+        words(&[b"a)b"])
+    );
+    // A free `)` arrives only from an expansion — the word rules end the word at
+    // a source-level one — and the engine reads it as the literal byte the host
+    // libc does (measured on bash 5.3.20).
+    assert_eq!(script_rc(b"v='a)b'; [[ \"a)b\" =~ $v ]]"), 0);
+    assert_eq!(rematch(b"v='a)b'; [[ \"a)b\" =~ $v ]]"), words(&[b"a)b"]));
+    assert_eq!(script_rc(b"v='a)b'; [[ \"ab\" =~ $v ]]"), 1);
 }
 
 /// A `[[ … ]]` body is not brace-expanded (bash brace-expands nothing inside a
