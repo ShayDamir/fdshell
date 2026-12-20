@@ -3138,3 +3138,43 @@ fn the_hook_line_costs_no_columns_in_the_editor_layout() {
         "the hook's own line, then the prompt on its own: {hooked:?}"
     );
 }
+
+/// Task **#766**: a `\<newline>` pair at the **end of a line** is bash's line
+/// continuation, and `read_line` strips the newline that would close it — so the
+/// buffer ends on the pair's `\` alone and the REPL has to ask PS2 before the pair
+/// can form. `master` dispatched the line at once and ran `echo a\` as written,
+/// printing the literal `a\`. Measured 2026-12-20 against `bash` 5.3.20 on this
+/// host, piped and under a pty: the continuation prompt is drawn exactly when
+/// bash's is — including the rows where it must **not** be, since a `#` comment's
+/// text is never scanned for escapes and an even backslash run is no head.
+#[test]
+fn an_end_of_line_pair_buffers_until_the_pair_forms() {
+    // The pair's head dangles: PS2 is drawn and the two lines join into one word.
+    let (out, err, code) = run_repl("echo a\\\necho b\nexit\n");
+    assert_eq!((out.as_str(), code), ("aecho b\n", 0), "{err}");
+    let (tty, code, _) = run_tty("echo a\\\necho b\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tally(&tty), (2, 1), "prompts: {tty:?}");
+
+    // A `#` comment ends the line, so the `\` inside it is comment text: bash
+    // draws no PS2 and both lines run as written.
+    let (out, err, code) = run_repl("echo a # \\\necho b\nexit\n");
+    assert_eq!((out.as_str(), code), ("a\nb\n", 0), "{err}");
+    let (tty, code, _) = run_tty("echo a # \\\necho b\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tally(&tty), (3, 0), "prompts: {tty:?}");
+
+    // An even run's last `\` is an escaped backslash, so the line ends: no PS2.
+    let (out, err, code) = run_repl("echo a\\\\\necho b\nexit\n");
+    assert_eq!((out.as_str(), code), ("a\\\nb\n", 0), "{err}");
+    let (tty, code, _) = run_tty("echo a\\\\\necho b\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tally(&tty), (3, 0), "prompts: {tty:?}");
+
+    // A `#` behind a word is word data, so the `\` after it is a real head.
+    let (out, err, code) = run_repl("echo a#\\\necho b\nexit\n");
+    assert_eq!((out.as_str(), code), ("a#echo b\n", 0), "{err}");
+    let (tty, code, _) = run_tty("echo a#\\\necho b\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "pty: {tty:?}");
+    assert_eq!(tally(&tty), (2, 1), "prompts: {tty:?}");
+}

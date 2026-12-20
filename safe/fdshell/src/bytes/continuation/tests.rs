@@ -249,3 +249,61 @@ fn the_quote_walk_keeps_a_plain_quote_out_of_a_double_span() {
         "the pair behind a span the `\"` closed drops"
     );
 }
+
+// The execution-unit trim the pair rule owns (task #766): a trailing
+// `\<newline>` pair's newline is the pair's tail, not padding, so it survives the
+// trim and reaches the tokenizer whole for the fold to drop. A trim that ate it
+// left a bare `\` — bash's end-of-**input** shape, byte-identical to the join —
+// and no site downstream of the trim could tell the two apart.
+
+#[test]
+fn a_trailing_pair_keeps_its_newline_through_the_trim() {
+    assert_eq!(
+        trim_pair_aware(b"echo a\\\n"),
+        b"echo a\\\n",
+        "the pair reaches the tokenizer intact"
+    );
+    assert_eq!(
+        trim_pair_aware(b"  echo a\\\n"),
+        b"echo a\\\n",
+        "the leading padding still goes"
+    );
+    assert_eq!(
+        trim_pair_aware(b"echo a\\\n   "),
+        b"echo a\\\n",
+        "whitespace behind the pair is padding"
+    );
+    assert_eq!(
+        trim_pair_aware(b"  echo a\\\n  "),
+        b"echo a\\\n",
+        "both edges at once"
+    );
+}
+
+#[test]
+fn a_trim_with_no_pair_at_the_tail_is_the_plain_trim() {
+    assert_eq!(trim_pair_aware(b"echo a  "), b"echo a", "trailing padding");
+    assert_eq!(trim_pair_aware(b"  echo a"), b"echo a", "leading padding");
+    assert_eq!(trim_pair_aware(b"echo a"), b"echo a", "clean text");
+    assert_eq!(trim_pair_aware(b"   "), b"", "only padding");
+    assert_eq!(trim_pair_aware(b""), b"", "an empty slice");
+}
+
+#[test]
+fn a_backslash_with_no_break_behind_it_is_no_pair() {
+    // End of input: the `\` has nothing to pair with, so there is no newline to
+    // keep and the text comes back exactly as the plain trim leaves it. The
+    // escaped-backslash row relies on the caller's invariant — the scan stops at
+    // a plain break, so a break behind an even run is never handed over.
+    assert_eq!(trim_pair_aware(b"echo a\\"), b"echo a\\", "end of input");
+    assert_eq!(
+        trim_pair_aware(b"echo a\\ "),
+        b"echo a\\",
+        "an escaped space"
+    );
+    assert_eq!(
+        trim_pair_aware(b"a\\\nb"),
+        b"a\\\nb",
+        "an interior pair is not the tail"
+    );
+}

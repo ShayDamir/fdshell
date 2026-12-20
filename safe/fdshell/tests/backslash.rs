@@ -668,3 +668,69 @@ fn a_pair_before_a_block_opener_is_dropped_before_the_first_word() {
     let (out, err, code) = run("\\\nf() { echo a; }");
     assert_eq!((out.as_str(), code), ("", 0), "{err}");
 }
+
+/// Task #766 — the **end-of-line** pair, the row the bug report opens with. bash
+/// removes a `\<newline>` pair before tokenizing, so the join has to survive the
+/// trim that hands a unit's text to the tokenizer: a plain trim ate the pair's
+/// newline and left a bare `\`, which is byte-identical to bash's end-of-**input**
+/// shape (the third row below) — so no site downstream of the trim could tell the
+/// join from the literal. Every row is measured against `bash` 5.3.20 on this host.
+#[test]
+fn an_end_of_line_pair_is_joined_where_a_plain_trim_left_a_literal() {
+    // The word: `echo a\` + break is `echo a`.
+    let (out, err, code) = run("echo a\\\n");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+    // The pair mid-word joins the two lines into one argument.
+    let (out, err, code) = run("printf \"[%s]\" a\\\nb\n");
+    assert_eq!((out.as_str(), code), ("[ab]", 0), "{err}");
+    // End of **input**: no break to pair with, so the `\` stays literal — the row
+    // the join has to leave alone.
+    let (out, err, code) = run("echo a\\");
+    assert_eq!((out.as_str(), code), ("a\\\n", 0), "{err}");
+    // The run's parity decides it: an odd run's last `\` is the pair's head, an
+    // even run's is an escaped backslash and the break is a plain line end.
+    let (out, err, code) = run("echo a\\\\\\\n");
+    assert_eq!((out.as_str(), code), ("a\\\n", 0), "{err}");
+    let (out, err, code) = run("echo a\\\\\n");
+    assert_eq!((out.as_str(), code), ("a\\\n", 0), "{err}");
+    // A pair inside a plain `'…'` span is literal data (POSIX §2.2.3); inside `"`
+    // and bare it folds.
+    let (out, err, code) = run("printf '[%s]' 'a\\\nb'\n");
+    assert_eq!((out.as_str(), code), ("[a\\\nb]", 0), "{err}");
+    let (out, err, code) = run("echo \"a\\\nb\"\n");
+    assert_eq!((out.as_str(), code), ("ab\n", 0), "{err}");
+    // Whitespace behind the pair is still padding, and a pair behind a `#`
+    // comment line joins the statement onto it.
+    let (out, err, code) = run("echo a\\\n   \n");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+    let (out, err, code) = run("echo a\\\n# c\n");
+    assert_eq!((out.as_str(), code), ("a# c\n", 0), "{err}");
+}
+
+/// Task #766's headline row: the pair at the end of a **block's** last line. The
+/// block's command text is trimmed by its own site, so a plain trim left `f\` as
+/// the redirect target and wrote the file `f\` where bash writes `f`.
+#[test]
+fn an_end_of_line_pair_does_not_reach_a_redirect_target() {
+    let dir = scratch(&[]);
+    let (out, err, code) = run_in(&dir, "for i in 1 2; do echo x; done>f\\\n");
+    assert_eq!((out.as_str(), code), ("", 0), "{err}");
+    assert_eq!(std::fs::read(dir.join("f")).unwrap(), b"x\nx\n");
+    assert!(!dir.join("f\\").exists(), "no `f\\` target beside it");
+    // The same row on a plain statement: the pair joins the target's last word.
+    let dir = scratch(&[]);
+    let (out, err, code) = run_in(&dir, "echo x >f\\\ny\n");
+    assert_eq!((out.as_str(), code), ("", 0), "{err}");
+    assert_eq!(std::fs::read(dir.join("fy")).unwrap(), b"x\n");
+}
+
+/// Task #766's deferred-`&` path: the background word is buffered by the segment
+/// scan's own pending text, a second trim site beside the run's. A plain trim left
+/// the pair's `\` in the buffered word, so `echo a\` + break + `&` printed `a\`.
+#[test]
+fn an_end_of_line_pair_is_joined_in_the_deferred_background_word() {
+    let (out, err, code) = run("echo a\\\n&\n");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+    let (out, err, code) = run("true && echo a\\\n&\n");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+}

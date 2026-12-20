@@ -523,3 +523,23 @@ fn ampersand_inside_block_text_keeps_the_completeness_rule() {
         assert!(!is_complete(line), "{line:?} must be incomplete");
     }
 }
+
+/// Task #766's REPL gate: a buffer ending in a `\` no pair has claimed yet is
+/// incomplete, so the REPL asks PS2 and the pair forms on the next line. The run's
+/// parity and the comment rule are what decide it — measured under a pty against
+/// bash 5.3.20, pinned per arm in `repl/trailing/tests.rs`.
+#[test]
+fn a_dangling_backslash_leaves_the_buffer_incomplete() {
+    assert!(!is_complete(b"echo a\\"), "the pair's head dangles");
+    assert!(
+        !is_complete(b"echo a#\\"),
+        "a `#` behind a word is word data"
+    );
+    assert!(
+        is_complete(b"echo a\\\\"),
+        "an even run is an escaped backslash"
+    );
+    assert!(is_complete(b"echo a\\\n"), "a formed pair is complete");
+    assert!(is_complete(b"echo a # \\"), "a comment's text is no escape");
+    assert!(is_complete(b"echo a\\ "), "an escaped space is no head");
+}
