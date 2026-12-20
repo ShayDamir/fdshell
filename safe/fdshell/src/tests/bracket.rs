@@ -10,9 +10,10 @@
 
 #![allow(clippy::unwrap_used)]
 
-use super::run::{borrow_state, make_cell, run_cond_list, run_one, run_script};
+use super::run::{
+    borrow_state, capture_stderr, make_cell, reports, run_cond_list, run_one, run_script,
+};
 use crate::error::cmd::CmdError;
-use crate::error::resolve::ResolveError;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 use sys::siginfo::WaitStatus;
@@ -222,21 +223,23 @@ fn an_integer_operand_carries_its_side_effect() {
 }
 
 /// An operand that fails arithmetic evaluation reports through the `Resolve`
-/// frame, and the chain still names the precise `ResolveError` — the mapping
-/// boundary of the integer rows, which bash answers with a warning and a false
-/// conditional instead (`POSIX_COMPATIBILITY.md` records the divergence). Both
-/// operand positions are rows: the two `eval_body` calls are two mapping sites,
-/// and a left-side failure is the one the coverage report shows as uncovered
-/// when only the right side is pinned.
+/// frame's own leaf — `division or modulo by zero in arithmetic expression` —
+/// and the converted report lands status 1 (task #771): the frame no longer
+/// reaches the caller, so the printed leaf is what still names the precise
+/// error. bash answers with a warning and a false conditional instead
+/// (`POSIX_COMPATIBILITY.md` records the divergence). Both operand positions
+/// are rows: the two `eval_body` calls are two mapping sites, and a left-side
+/// failure is the one the coverage report shows as uncovered when only the
+/// right side is pinned.
 #[test]
 fn an_arithmetic_failure_reports_with_its_own_frame() {
     for bytes in [b"[[ 1 -eq 0/0 ]]", b"[[ 0/0 -eq 1 ]]"] {
-        let cell = make_cell();
-        let report = run_one(bytes, &cell).unwrap_err();
-        assert!(matches!(report.current_context(), CmdError::Resolve));
-        assert!(report.frames().any(|frame| matches!(
-            frame.downcast_ref::<ResolveError>(),
-            Some(ResolveError::ArithDivZero)
-        )));
+        let err = capture_stderr(|| {
+            let cell = make_cell();
+            run_one(bytes, &cell).unwrap();
+            let state = borrow_state(&cell);
+            assert!(matches!(state.last_status, WaitStatus::Exited(1)));
+        });
+        reports(&err, b"division or modulo by zero");
     }
 }

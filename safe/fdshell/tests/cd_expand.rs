@@ -709,23 +709,30 @@ fn cd_literal_rows_stay_green() {
 /// description. bash 5.3.20 in the same layout:
 ///
 /// ```text
-/// cd /nope-such-dir   bash: line 1: cd: /nope-such-dir: No such file or directory
-/// cd aa               bash: line 1: cd: aa: Not a directory
+/// cd /nope-such-dir; echo after   bash: line 1: cd: /nope-such-dir: No such file or directory
+///                                 after
+/// cd aa; echo after               bash: line 1: cd: aa: Not a directory
+///                                 after
 /// ```
 ///
 /// (`aa` is the regular file the scratch layout already provides.) The frame is
 /// pinned whole — `cd path open failed '<operand>'` — the way #462 pins the
 /// redirect twin's `failed to open redirection path '<target>'`; a bare
-/// `contains(operand)` would also pass on the source-frame lines. Both rows are
-/// rc 1 in both shells and the run aborts, so only the words are pinned.
+/// `contains(operand)` would also pass on the source-frame lines. Both rows
+/// convert (task #771), so the rc-1 report lets the tail run exactly as bash's
+/// does, and only the words are pinned.
 #[test]
 fn cd_open_failure_names_the_operand() {
     let work = workdir("named");
     let home = scratch("cd-expand-named-home");
 
     let (out, err, code) = run_in(&work, &home, "cd /nonexistent-cd-named; builtin echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts, so nothing prints: {out:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out.trim(),
+        "after",
+        "the converted report lets the run continue"
+    );
     assert!(
         err.contains("cd path open failed '/nonexistent-cd-named'"),
         "the frame must name the operand: stderr={err:?}"
@@ -736,8 +743,12 @@ fn cd_open_failure_names_the_operand() {
     );
 
     let (out, err, code) = run_in(&work, &home, "cd aa; builtin echo after");
-    assert_eq!(code, 1, "stderr={err:?}");
-    assert!(out.is_empty(), "the run aborts, so nothing prints: {out:?}");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out.trim(),
+        "after",
+        "the converted report lets the run continue"
+    );
     assert!(
         err.contains("cd path open failed 'aa'"),
         "the frame must name the operand: stderr={err:?}"

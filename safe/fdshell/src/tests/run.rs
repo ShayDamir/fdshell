@@ -1525,13 +1525,13 @@ pub(crate) fn capture_stdout(f: impl FnOnce()) -> Vec<u8> {
 /// The stderr face. A converted report (`run/failing.rs`, task #771) returns
 /// `Ok` and lands status 1, so the frame is gone and the printed text is the
 /// only thing left that says **which branch** reported.
-fn capture_stderr(f: impl FnOnce()) -> Vec<u8> {
+pub(crate) fn capture_stderr(f: impl FnOnce()) -> Vec<u8> {
     capture_to(2, f)
 }
 
 /// A report's message pin: a substring, so the tree's box-drawing and bold
 /// escapes around it are none of the pin's business.
-fn reports(out: &[u8], message: &[u8]) {
+pub(crate) fn reports(out: &[u8], message: &[u8]) {
     assert!(
         out.windows(message.len()).any(|window| window == message),
         "expected {message:?} in {out:?}"
