@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+
 //! The construction itself: one instruction per atom and the dispatch over the
 //! AST. The shapes the dispatch builds — the alternation's two retargeted jumps,
 //! the repetition's copies and its star/optional tails — live in [`shapes`].

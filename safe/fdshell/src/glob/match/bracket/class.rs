@@ -1,3 +1,4 @@
+// mutants: -C --lib -C --test -C glob -- -E 'test(/^glob::/) | test(/^regex::/) | binary(glob)'
 //! POSIX character classes `[[:name:]]` inside bracket expressions.
 //!
 //! C-locale (ASCII) semantics. An unquoted `[:name:]` is an atomic member of
