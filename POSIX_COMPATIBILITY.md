@@ -1485,6 +1485,18 @@ edges, measured on bash 5.3.20 (2026-12-13) and pinned in
   reaches `regcomp` as `[^x]` and negates (`[[ a =~ ["^"x] ]]` holds, `[[ x =~
   ["^"x] ]]` does not). Everywhere else the two agree — a quoted `|`, `*` or
   `^` outside a bracket is a literal byte in both.
+- **An unquoted `\]` inside a bracket expression is read as a class member
+  here; bash folds the escape away first, so its `]` closes the class** (task
+  #756). The quoted-`^` row's one rule, reached differently: bash strips `\X`
+  escapes on the `=~` right-hand side **before** `regcomp`, so a lone
+  backslash can never escape a `]` there — the folded `]` is just a closer —
+  while fdshell folds the pair but keeps the folded `]` quoted, so its class
+  scan reads it as a member and the class never closes or swallows the closer.
+  Measured (bash 5.3.20, LHS `a`): `[[ a =~ [a\] ]]` is rc 0 / `a` in bash, rc
+  1 malformed here; `[[ a =~ [a\]] ]]` and `[[ a =~ [a\]b] ]]` are rc 1 in
+  bash but match `a` here (false-match direction); `[[ a =~ []\] ]]` is a
+  silent rc 1 in bash, a malformed report here. Parity needs a mask that tells
+  an escaped byte from a source-quoted one — out of this task's scope.
 - **The ERE semantics follow the host's libc `regcomp`** (task #756), measured
   on glibc rather than on POSIX: `{,m}` and `{,}` mean `{0,m}`, an empty
   alternative is accepted (`[[ b =~ a||b ]]` matches), `\w`/`\b` are literal
