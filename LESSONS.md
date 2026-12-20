@@ -12364,7 +12364,7 @@ stripped-body offset (`region_scan/brace.rs::scan_brace_spans`), so the
 quoted `"?""` rows print bash's empty message and the quoted `?~""` row keeps
 the tilde literal.
 
-## A `\`+newline pair is joined before tokenization (#570 word start, #573 keyword edges, #765 recognition surfaces)
+## A `\`+newline pair is joined before tokenization (#570 word start, #573 keyword edges, #765 recognition surfaces, #766 unit trims)
 
 bash removes every `\<newline>` pair *before* tokenization, so a pair can
 never be word bytes. fdshell keeps a pair in the word text (see
@@ -12422,6 +12422,34 @@ every seed. A fragment whose fold is empty is **not a word**: it scores nothing
 and leaves the place unchanged, so a pure pair in front of a closer no longer
 eats it.
 
+Task #766 closed the family the fold cannot reach: the pair at the **end of a
+line**, where the byte closing it is the line's own break and every trim between
+the scan and the tokenizer eats that break as padding. Nothing downstream can
+rescue it — a trim that ate the break left a bare `\`, which is byte-identical to
+bash's end-of-**input** shape, so the join and the literal are the same bytes by
+the time any fold runs (`echo a\` printed `a\`, `done>f\` wrote the file `f\`).
+So the join owns the trim: `bytes/continuation.rs::trim_pair_aware` trims both
+edges **except** the break that closes a trailing pair, and the four sites that
+hand a unit's text to the tokenizer read it — the run (`segment.rs`), a block's
+command text (`script/segments.rs::run_block`), the deferred-`&` word
+(`segment/bg.rs`) and the REPL buffer (`repl/run.rs::read_input`). It needs no
+quote walk of its own: the scan stops at a plain break, so a break sitting behind
+the tail's `\` is always a pair's tail, while whitespace **behind** the pair is
+still padding. A second trim (`cond/units.rs::unit_text`) was measured and is
+**not** reachable with a trailing pair, so it was left alone.
+
+The REPL needed the rule's other half, and it is a prompt fact, not just a stdout
+one. `read_line` strips the break, so a buffer ending in `\` holds the pair's head
+with nothing to pair it with — the join can only happen *after* PS2 has been asked
+for, which is `repl/trailing.rs::trailing_open`'s dangling arm. Greedy
+left-to-right consumption makes the run's **parity** the test (an odd run leaves
+the last `\` unpaired, an even run's is an escaped backslash), and a `#` comment's
+text is never scanned for escapes, so the arm reads the tail through the scan's
+own `boundary` walk rather than a byte compare: `echo a#\` + row + `echo b`
+continues (the `#` is word data) while `echo a # \` + row + `echo b` does not.
+Measured under a pty against bash 5.3.20 — bash draws the continuation prompt on
+exactly the rows fdshell does, and a raw byte count got the comment row wrong.
+
 Pins: `parse/token/tests.rs::a_pair_at_a_word_start_is_joined` (the raw range
 starts after the pair),
 `parse/token/tests.rs::a_pair_after_an_empty_quoted_word_stays_in_the_word_text`
@@ -12456,6 +12484,20 @@ Task #765's: `bytes/continuation/tests.rs::the_full_fold_drops_every_bare_pair_i
 `tests/block_closers.rs::a_pair_as_a_runs_first_word_leaves_the_place_unchanged` and
 `a_pair_glued_to_a_compound_closer_is_a_predecessor`;
 `tests/cond_blocks.rs::a_pair_behind_a_cond_operator_or_before_a_group_opener_is_folded`.
+
+Task #766's: `bytes/continuation/tests.rs::a_trailing_pair_keeps_its_newline_through_the_trim`,
+`a_trim_with_no_pair_at_the_tail_is_the_plain_trim`,
+`a_backslash_with_no_break_behind_it_is_no_pair`;
+`repl/trailing/tests.rs::an_odd_backslash_run_is_dangling_and_an_even_run_is_not`,
+`the_run_is_counted_from_the_end_of_the_buffer`,
+`a_formed_pair_or_a_terminated_line_is_complete`,
+`a_comment_covers_the_tail_and_a_word_hash_does_not`,
+`the_comment_gate_reads_only_the_last_physical_line`;
+`repl/complete/tests.rs::a_dangling_backslash_leaves_the_buffer_incomplete`;
+`tests/backslash.rs::an_end_of_line_pair_is_joined_where_a_plain_trim_left_a_literal`,
+`an_end_of_line_pair_does_not_reach_a_redirect_target`,
+`an_end_of_line_pair_is_joined_in_the_deferred_background_word`;
+`tests/repl.rs::an_end_of_line_pair_buffers_until_the_pair_forms`.
 
 ## A method can only be added to a type this crate defines (task #567)
 
