@@ -2277,6 +2277,11 @@ fn scan_a_pair_headed_run_opens_its_block() {
         // The definer and the arithmetic-`for` head (`open_block`'s dispatch).
         b"\\\nf() { echo a; }".as_slice(),
         b"\\\nfor ((i=0; i<1; i=i+1)) { echo a; }".as_slice(),
+        // The head's `;`-slot body (task #518's gap): the opener stands behind
+        // the single `;`, so the separator arm's run gate reads the head and the
+        // probe for the opener behind it starts at the seed — a seed that drops
+        // the pair's bytes probes the region's own `))` and loses the block.
+        b"\\\nfor ((i=0;i<2;i++)) ; { echo a; }".as_slice(),
     ] {
         let segments = scan_segments(line, false);
         assert_eq!(segments.len(), 1, "{:?}", line);

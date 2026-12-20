@@ -257,11 +257,19 @@ fn function_definition_midrun_skips_the_body_span() {
 /// `x && \<NL>f() { … }` is the cond-part definition `x && f() { … }`, its span
 /// ending just past the closing brace. The pair's two bytes count in the seed, so
 /// the resume sits two bytes past the unpaired twin's.
+///
+/// The two-pair row pins the seed's arithmetic through a second pair: the resume
+/// counts both, and a scan start read **behind** the pairs (the `+`→`-` mutant)
+/// walks the pair run as the body's front — the definer tail re-opens the body
+/// there once the run is read without its pairs, the closer never nets zero, and
+/// the unclosed resume lands at the end of input instead (CATCHING_MUTANTS rule
+/// 28: a state-flipping byte inside the shifted window).
 #[test]
 fn a_pair_led_midrun_definer_skips_its_body_span() {
     assert_eq!(midrun(b"x && f() { echo F; } && f"), Some(20));
     assert_eq!(midrun(b"x && \\\nf() { echo F; } && f"), Some(22));
     assert_eq!(midrun(b"x && \\\nfunction g { echo F; }"), Some(29));
+    assert_eq!(midrun(b"x && \\\n\\\nf() { echo F; } && f"), Some(24));
 }
 
 /// An unclosed span resumes at the end of input — the scan never stalls, and
