@@ -79,7 +79,8 @@ pub(super) fn one(cx: &mut Cx, node: &Node) -> Result<(), Report<CmdError>> {
         Node::Lit(b) => cx.push(Inst::Char(*b)),
         Node::Any => cx.push(Inst::Any),
         Node::Class(class) => {
-            let id = u32::try_from(cx.classes.len()).map_err(|_overflow| Report::new(CmdError::Never))?;
+            let id = u32::try_from(cx.classes.len())
+                .map_err(|_overflow| Report::new(CmdError::Never))?;
             cx.classes.push(class.clone());
             cx.push(Inst::Class(id))
         }

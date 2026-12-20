@@ -73,7 +73,9 @@ fn store(
     };
     let name = ShortCStr::from(REMATCH);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    if !state.set_str_array(&name, elements) && state.is_readonly(&name) {
+    // The one refusal `set_str_array` has is the readonly attribute, so its
+    // `false` **is** the violation line's trigger — the `assign_array` shape.
+    if !state.set_str_array(&name, elements) {
         readonly::report(&state, &name);
     }
     Ok(matched)

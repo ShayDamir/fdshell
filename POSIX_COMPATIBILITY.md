@@ -1477,6 +1477,14 @@ edges, measured on bash 5.3.20 (2026-12-13) and pinned in
   with the libc's own wording. The right-hand side's word-boundary errors
   (`[[ ab =~ a)b ]]`, `a&b`, `a;b`, `a<b`) are the same family — bash's
   syntax errors.
+- **A quoted `^` as the first byte of a bracket expression is a member, not the
+  negation marker** (task #756). fdshell's rule is one rule — a quoted byte is
+  data, the `==` side's own — so `["^"x]` is the member set `{^, x}` and
+  `[[ a =~ ["^"x] ]]` is false. bash's `=~` right-hand side unquotes
+  differently inside a bracket: it strips the quotes there, so the same pattern
+  reaches `regcomp` as `[^x]` and negates (`[[ a =~ ["^"x] ]]` holds, `[[ x =~
+  ["^"x] ]]` does not). Everywhere else the two agree — a quoted `|`, `*` or
+  `^` outside a bracket is a literal byte in both.
 - **The ERE semantics follow the host's libc `regcomp`** (task #756), measured
   on glibc rather than on POSIX: `{,m}` and `{,}` mean `{0,m}`, an empty
   alternative is accepted (`[[ b =~ a||b ]]` matches), `\w`/`\b` are literal

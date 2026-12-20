@@ -150,14 +150,16 @@ fn class_rows() {
     assert_eq!(whole(b"[a-]", b"-"), Some((0, 1)));
 }
 
-/// A quoted byte is data: the mask carries it, so no metacharacter fires on it.
+/// A quoted byte is data: the mask carries it, so no metacharacter fires on it —
+/// inside a bracket expression too, where a quoted `^` is a member and not the
+/// negation marker (the one row where bash's own unquoting disagrees;
+/// `POSIX_COMPATIBILITY.md` records it).
 #[test]
 fn quoted_bytes_are_data() {
     let mut mask = vec![MaskBit::Unquoted; 3];
     mask.iter_mut().for_each(|bit| *bit = MaskBit::Quoted);
-    let all = mask.clone();
     assert_eq!(
-        match_ere(b"a|b", &all, b"a|b").unwrap(),
+        match_ere(b"a|b", &mask, b"a|b").unwrap(),
         Some(vec![Some((0, 3))])
     );
     let dot = vec![MaskBit::Quoted; 1];
@@ -165,4 +167,28 @@ fn quoted_bytes_are_data() {
         match_ere(b".", &dot, b".").unwrap(),
         Some(vec![Some((0, 1))])
     );
+    // `a[^"x"]`: the `^` is quoted, so the class is the member set `{^, x}` and
+    // not the negation of `{x}`.
+    let mut class = vec![MaskBit::Unquoted; 7];
+    *class.get_mut(3).unwrap() = MaskBit::QuotedStart;
+    *class.get_mut(4).unwrap() = MaskBit::Quoted;
+    let pat = b"a[^\"x\"]";
+    assert_eq!(
+        match_ere(pat, &class, b"a^").unwrap(),
+        Some(vec![Some((0, 2))])
+    );
+    assert_eq!(match_ere(pat, &class, b"ax").unwrap(), None);
+}
+
+/// A single-arm alternation needs no `Split`: its second target would be the
+/// alternation's own end, a path that skips the arm's code and seeds the
+/// visit-once rule with a bogus empty match that then wins the group's span.
+#[test]
+fn a_nested_single_arm_keeps_its_group() {
+    assert_eq!(whole(b"(a|b)", b"cab"), Some((1, 2)));
+    assert_eq!(
+        match_ere(b"(a|b)", &Vec::new(), b"cab").unwrap(),
+        Some(vec![Some((1, 2)), Some((1, 2))])
+    );
+    assert_eq!(whole(b"(a|ab)", b"cab"), Some((1, 3)));
 }

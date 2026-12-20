@@ -12,11 +12,16 @@ use crate::error::cmd::CmdError;
 
 /// `a|b|c` is `Split(<a>, <b|c>)`, `<a>`, `Jump(end)`, `<b|c>`: the split's
 /// second target and the jump's target are only known once the rest is built,
-/// so both are retargeted at the end.
+/// so both are retargeted at the end. A **single** arm needs neither — its
+/// `Split`'s second target would be the alternation's end, a path that skips the
+/// arm's own code and seeds the visit-once rule with a bogus empty match.
 pub(super) fn alt(cx: &mut Cx, arms: &[Node]) -> Result<(), Report<CmdError>> {
     let Some((first, rest)) = arms.split_first() else {
         return Ok(());
     };
+    if rest.is_empty() {
+        return one(cx, first);
+    }
     let split = cx.insts.len();
     cx.push(Inst::Split(0, 0))?;
     one(cx, first)?;

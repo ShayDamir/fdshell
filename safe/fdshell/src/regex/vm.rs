@@ -99,11 +99,14 @@ impl Run<'_> {
         }
     }
 
-    /// The captured slots into the spans `BASH_REMATCH` reads.
+    /// The captured slots into the spans `BASH_REMATCH` reads. Slot 0 is the
+    /// whole match: its start is the position the winning thread was seeded
+    /// with, its end the position the `Match` was reached at.
     fn answer(&self, best: Option<(usize, Vec<usize>)>) -> Option<Vec<Option<(usize, usize)>>> {
         let (end, caps) = best?;
+        let start = caps.first().copied().filter(|&s| s != UNSET).unwrap_or(0);
         let mut out = Vec::with_capacity((self.prog.groups as usize) + 1);
-        out.push(Some((0, end)));
+        out.push(Some((start, end)));
         for index in 1..=self.prog.groups {
             let slot = 2 * (index as usize);
             let pair = (caps.get(slot).copied(), caps.get(slot + 1).copied());

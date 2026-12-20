@@ -182,6 +182,13 @@ fn regex_leftmost_longest_rows() {
     assert_eq!(rematch(b"[[ abc =~ (ab|a) ]]"), words(&[b"ab", b"ab"]));
     assert_eq!(rc(b"[[ cabotage =~ cat ]]"), 1);
     assert_eq!(rematch(b"[[ abc =~ .* ]]"), words(&[b"abc"]));
+    // A match that does not start at 0 carries its own start, and an empty
+    // match at the very end is a match of its own.
+    assert_eq!(rematch(b"[[ ab =~ b ]]"), words(&[b"b"]));
+    assert_eq!(rematch(b"[[ ab =~ c*$ ]]"), words(&[b""]));
+    // `a+*` is `(a+)*`: the second operator applies to the repetition in front
+    // of it, so the whole word is matched.
+    assert_eq!(rematch(b"[[ aa =~ a+* ]]"), words(&[b"aa"]));
 }
 
 /// The group spans: a loop group keeps one span — the last iteration's — and a
@@ -207,6 +214,10 @@ fn regex_group_spans() {
         rematch(b"[[ abc =~ ((a)(b)) ]]"),
         words(&[b"ab", b"ab", b"a", b"b"])
     );
+    // A two-arm alternation whose second arm is a sequence: the arm's own code
+    // is never skipped, so the group keeps the iteration that ran it.
+    assert_eq!(rematch(b"[[ cab =~ (a|b) ]]"), words(&[b"a", b"a"]));
+    assert_eq!(rematch(b"[[ cab =~ (a|ab) ]]"), words(&[b"ab", b"ab"]));
 }
 
 /// `.`, the anchors and the escapes: `.` takes the newline, `^` anchors
@@ -329,6 +340,21 @@ fn regex_rematch_is_unset_at_startup() {
     run_one(b"true", &cell).unwrap();
     let state = borrow_state(&cell);
     assert!(!state.holds_str_array(&c"BASH_REMATCH".into()));
+}
+
+/// A `readonly BASH_REMATCH` refuses the write and prints the violation line,
+/// while the match itself still succeeds — bash's shape, measured (rc 0, the
+/// array untouched).
+#[test]
+fn regex_rematch_readonly_write_is_refused() {
+    let err = capture_stderr(|| {
+        let cell = make_cell();
+        run_script(b"readonly BASH_REMATCH; [[ ab =~ (a) ]]", &cell).unwrap();
+        let state = borrow_state(&cell);
+        assert_eq!(exit_code(&cell), 0);
+        assert!(state.elements_of(&c"BASH_REMATCH".into()).is_empty());
+    });
+    reports(&err, b"readonly variable");
 }
 
 /// The three reader forms answer through the store: `${BASH_REMATCH[i]}`,
