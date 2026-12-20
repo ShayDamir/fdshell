@@ -85,3 +85,26 @@ line = 94
 column = 33
 mutant = "replace + with * in walk"
 reason = "Unreachable arm (task #721): same proof as the `-` twin above — the `else { Step::Next(index + 1) }` branch is dead because `word_class` guaranteed the word holds a byte behind `-`."
+
+# Task #766: two records on `repl/trailing.rs`, both measured green by the gate
+# over its own 457-test filter (`test(/^repl::/) | binary(repl)`). The file's
+# other 30 mutants are caught, including the four the first round missed: the two
+# `+ 1` arithmetic mutants on `comment_covers_tail`'s tail start were removed by
+# rewriting the site operator-free (CATCHING_MUTANTS rule 3 — the walk's own
+# `Separator` arm steps over the break `rposition` lands on, so no `+` is left to
+# mutate), and `replace async_ahead -> bool with true` died once `segment/bg.rs`'s
+# filter was widened from `test(/^segment::bg::/)` to the `segment` module prefix
+# that owns its killing pins. What stays is equivalent, not untested.
+[[allow]]
+file = "safe/fdshell/src/repl/trailing.rs"
+line = 19
+column = 54
+mutant = "replace + with * in trailing_open"
+reason = "Identity shape (task #766, CATCHING_MUTANTS rule 1): `x * 1 == x` for every `usize`, so `last_op::walk(line, line.len() * 1)` is the identical call the original makes on every input — the `+ 1` is not a value a test can move, it is the `at` that includes the end-of-input boundary the REPL asks about. The gate measured the mutant green over the 457-test `repl` filter. The alternative of hoisting the `+ 1` into `scan/last_op.rs` was rejected: it would move the record onto a file this task does not own and leave that file's own gate round carrying a mutant its map cannot kill."
+
+[[allow]]
+file = "safe/fdshell/src/repl/trailing.rs"
+line = 53
+column = 13
+mutant = "replace < with <= in comment_covers_tail"
+reason = "The equality case is the no-op (task #766, CATCHING_MUTANTS rule 3): at `i == line.len()` `boundary` answers `Separator` — its `is_sep` test is `i == line.len()`, independent of the byte there — so the `_` arm clears `word_active` and steps one past, and the loop ends on the next condition test under either bound. `ScanState::advance` never returns past `line.len()` (the escape arm clamps to it, `scan/advance/escape.rs`), so the one iteration the wider bound adds can only reach that `Separator` arm and cannot reach `Boundary::Char`, where a state change would be observable. No input distinguishes the two bounds; the gate measured the mutant green over the same 457-test filter."
