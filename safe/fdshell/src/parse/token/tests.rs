@@ -1042,6 +1042,26 @@ fn the_right_hand_side_is_one_word() {
     );
 }
 
+/// A `${ … }` region owns the right-hand side's bytes ahead of every rule of the
+/// sub-mode (`region.rs`'s rule), so a word byte written **inside** the region
+/// stays the region's own: `${v%)}` is one word whose `)` is data, not the
+/// separator that ends a word at pair depth 0.
+#[test]
+fn a_region_owns_its_bytes_on_the_right_hand_side() {
+    assert_eq!(
+        cond(b" x =~ ${v%)} "),
+        vec![c"x".into(), c"=~".into(), c"${v%)}".into()]
+    );
+    assert_eq!(
+        cond(b" x =~ ${v;} "),
+        vec![c"x".into(), c"=~".into(), c"${v;}".into()]
+    );
+    assert_eq!(
+        cond(b" x =~ ${v} "),
+        vec![c"x".into(), c"=~".into(), c"${v}".into()]
+    );
+}
+
 #[test]
 fn a_matched_pair_is_swallowed_wholesale() {
     assert_eq!(
