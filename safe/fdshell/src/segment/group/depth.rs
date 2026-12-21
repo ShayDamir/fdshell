@@ -9,11 +9,19 @@
 //! arith-`for` head (`super::prefix::group_at_run`), is a definer head written
 //! alone in it (`super::prefix::definer_at_run`), **is** a clause keyword
 //! (`then`/`else`/`do` open a body, `elif` a fresh clause — the rows of
-//! `keywords/position/clause.rs`), or — for a `}` — ends with a **compound
-//! command's closer** (`fi`/`done`/`esac`/`}`/`)`, because bash makes the
-//! separator before a closer optional. A brace glued into argument position
-//! (`echo {`, `echo }`, `echo x{`) or written behind a keyword-shaped argument
-//! (`echo then {`) is word data and moves nothing.
+//! `keywords/position/clause.rs`), ends with a **case clause's glued `)`**
+//! (`arm_closer`, task #801: `case x in x) { …; }` starts the arm body's group —
+//! the place machine's `)` row of `keywords/position.rs::after` read at byte
+//! granularity, LESSONS: "A word-list rule lives at **two granularities**"), or
+//! — for a `}` — ends with a **compound command's closer** (`fi`/`done`/`esac`/
+//! `}`/`)`, because bash makes the separator before a closer optional. A brace
+//! glued into argument position (`echo {`, `echo }`, `echo x{`) or written behind
+//! a keyword-shaped argument (`echo then {`) is word data and moves nothing.
+//!
+//! The arm-closer row is **opener-only** (task #801): no case shape writes `}`
+//! behind an arm clause's `)` — an arm ends at `;;` — and a `}` written behind a
+//! `)`-ending word is the compound-closer shape `closes` already reads, the gate
+//! asymmetry the citation above is about.
 //!
 //! One predicate for **both** byte counters — the group scanner's walk
 //! (`brace/block.rs::scan_brace_block`) and the cond-list walk
@@ -28,7 +36,9 @@ use super::prefix::{definer_at_run, group_at_run, strip_trailing_prefix};
 
 /// Does the `{` at `brace` open a block on the run that starts at `run_start`?
 pub(crate) fn opens(line: &[u8], run_start: usize, brace: usize) -> bool {
-    clause_tail(line, run_start, brace) || run_opens(line, run_start, brace)
+    clause_tail(line, run_start, brace)
+        || run_opens(line, run_start, brace)
+        || arm_closer(line, run_start, brace)
 }
 
 /// Does the `}` at `brace` close a block on the run that starts at `run_start`?
@@ -55,6 +65,31 @@ fn run_opens(line: &[u8], run_start: usize, brace: usize) -> bool {
 fn clause_tail(line: &[u8], run_start: usize, brace: usize) -> bool {
     let (tail, _) = run_tail(line, run_start, brace);
     body_keyword(tail) || clause_keyword(tail)
+}
+
+/// The run's last word is a **case clause's glued `)`** — `case x in x) { …; }`
+/// — so the brace starts the arm's body command and opens its group (task #801):
+/// the place machine reads the same byte as a command restart
+/// (`keywords/position.rs::after`), and the byte counter now agrees (LESSONS: "A
+/// word-list rule lives at **two granularities**"). Opener-only — `closes` keeps
+/// its own rows, an arm ending at `;;` never writes a `}` behind the clause.
+fn arm_closer(line: &[u8], run_start: usize, brace: usize) -> bool {
+    let (tail, _) = run_tail(line, run_start, brace);
+    let word = last_word(tail);
+    word.ends_with(b")") && !definer_pair(word) && !word.starts_with(b"((")
+}
+
+/// The word's final `)` is a **definer's pair** (`f()`, `function f()`): the byte
+/// in front of it is the name word's `(` and the byte in front of that `(` is a
+/// word byte — the byte mirror of `parse/subshell_block/closing.rs::closes_at`,
+/// read off the tail's own bytes (the tail is always a subslice of `line`). A
+/// whole-definer run is already open through [`run_opens`], but a *rejected*
+/// definer shape (`echo f() {`, `f'oo'() {`) keeps its reading, so the row must
+/// not fire on it.
+fn definer_pair(word: &[u8]) -> bool {
+    let open = word.len().checked_sub(2).and_then(|p| word.get(p));
+    let name = word.len().checked_sub(3).and_then(|p| word.get(p));
+    open == Some(&b'(') && name.is_some_and(|b| !b.is_ascii_whitespace())
 }
 
 /// The word in front of the brace is a **compound command's closer** — the set
