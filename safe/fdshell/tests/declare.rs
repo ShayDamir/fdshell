@@ -556,6 +556,22 @@ fn a_glued_array_region_is_one_operand() {
     // The region's end is an **unquoted** `)` word (R6): a quoted one is element
     // data, which bash measures as two elements too.
     check("declare -a m=(1 \")\"); echo \"${#m[@]}\";", "2\n");
+    // The marks land on the region as they do on the scalar: `-r` marks the name
+    // (so a later write is refused) and `-x` the export attribute.
+    check(
+        "declare -rx m=(1 2); declare -p m;",
+        "declare -arx m=([0]=\"1\" [1]=\"2\")\n",
+    );
+    reports(
+        "declare -r m=(1 2); declare -a m=(3 4); echo \"rc=$?\"; echo \"${m[0]}\";",
+        "rc=1\n1\n",
+        "sh: m: readonly variable",
+    );
+    reports(
+        "readonly m=(1 2); declare -a m=(3 4); echo \"rc=$?\"; echo \"${m[0]}\";",
+        "rc=1\n1\n",
+        "sh: m: readonly variable",
+    );
     // A region whose name the rule rejects reports **the name** (R8): bash has no
     // row for the shape — it is a parse error there.
     reports(
