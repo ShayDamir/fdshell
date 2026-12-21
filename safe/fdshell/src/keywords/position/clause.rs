@@ -1,11 +1,15 @@
-//! The clause keywords of a keyword run, as one keyword set shared by two
+//! The clause keywords of a keyword run, as one keyword set shared by three
 //! rules that must stay in step: [`super::after`]'s command-position
-//! transitions and the cond-boundary scan's clause/body mode stack
-//! (`cond/boundary/block/clause`). Each predicate is one row of [`super::after`]'s
-//! payload match, so a keyword added to the grammar lands in both rules at once.
-//! The one exception is [`arm_clause_block`], the mode stack's own `)` row: it
-//! answers which *kind* of block the `)`-ending word belongs to, and
+//! transitions, the cond-boundary scan's clause/body mode stack
+//! (`cond/boundary/block/clause`), and the byte brace counter's clause gate
+//! (`segment/group/depth.rs::clause_tail`, task #803 — a rule fixed at one
+//! granularity diverges at the other). Each predicate is one row of [`super::after`]'s
+//! payload match, so a keyword added to the grammar lands in every reader at
+//! once. The one exception is [`arm_clause_block`], the mode stack's own `)`
+//! row: it answers which *kind* of block the `)`-ending word belongs to, and
 //! [`super::after`]'s `)` row stays ungated by design (task #430).
+
+// mutants: -C --lib -- -E 'test(/^keywords::position::/)'
 
 use crate::bytes::word_break;
 use crate::keywords::{Closer, Keyword, keyword_kind, wait_opens_block};
@@ -16,10 +20,12 @@ pub(crate) fn body_keyword(w: &[u8]) -> bool {
     matches!(w, b"then" | b"else" | b"do")
 }
 
-/// Does `w` put the words behind it back into a block **clause** — `elif`
-/// starts a fresh condition?
+/// Does `w` put the words behind it into a block **clause** — the
+/// condition-taking openers `if`/`while`/`until` (task #803) and `elif`, which
+/// starts a fresh condition? In command position the mode stack reads the three
+/// openers through the opener's own delta, never through this row.
 pub(crate) fn clause_keyword(w: &[u8]) -> bool {
-    w == b"elif"
+    matches!(w, b"elif" | b"if" | b"while" | b"until")
 }
 
 /// Does `w` open a `case`/`for` **word list** — `in`?

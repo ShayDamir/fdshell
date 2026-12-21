@@ -3,7 +3,7 @@
 //! written inside a block body (`echo if && echo x`, `echo done`) is word
 //! data, never a block keyword. The top-level half of this rule is the segment
 //! scanner's [`group_at_run`]; the in-block half needs the clause keywords
-//! (`then`/`do`/`else`/`elif`), the `case` clause `)` and the `case` word list,
+//! ([`clause`]'s set), the `case` clause `)` and the `case` word list,
 //! which a run-start test cannot see — so the rule is a state machine over the
 //! words, carried as a [`Place`] flag by every scorer that walks block text
 //! (`cond/boundary/block`, `comment/depth_delta`, `parse/semi/closing`).
@@ -60,9 +60,10 @@ pub(crate) use separators::{separator_shape, word_place};
 /// closes and restarts command position (bash's grammar makes the `;` after a
 /// compound command optional — the builder-side twin is
 /// `parse/semi/preceded.rs::is_closer_predecessor`, task
-/// #301); `if`/`while`/`until` (their conditions) and `then`/`else`/`elif`/`do`
-/// (their bodies) put the word behind them in command position **only when they
-/// are not an argument** (`echo a else fi` keeps `fi` an argument); `in` opens
+/// #301); the clause set — `if`/`while`/`until`/`elif` (their conditions) and
+/// `then`/`else`/`do` (their bodies), [`clause`]'s one keyword set — puts the
+/// word behind it in command position **only when it is not an argument**
+/// (`echo a else fi` keeps `fi` an argument); `in` opens
 /// a `case` word list ([`Place::Pattern`]) and a `for` in command position
 /// opens its own **word list** ([`Place::Words`], task #306); a word that is
 /// only a `time [-p]` prefix is transparent, keeping the current place; everything
@@ -169,16 +170,14 @@ pub(crate) fn after(
     // the transition side).
     let clause = !matches!(place, Place::Data);
     match rest.first() {
-        Some(b'i') if clause && rest == b"if" => Place::Command,
         Some(b'i') if list_keyword(rest) => Place::Pattern,
         // A `for` in command position opens a **word list**: the words behind it
         // — its name, its `in`, its words — are list data ([`Place::Words`],
         // task #306). In a `case` pattern list `for` is a pattern word, so this
         // row is command-position-only and the `case` list keeps its own rule.
         Some(b'f') if matches!(place, Place::Command) && list_opener(rest) => Place::Words,
-        Some(b'w') if clause && rest == b"while" => Place::Command,
-        Some(b'u') if clause && rest == b"until" => Place::Command,
-        // `then`/`else`/`do`/`elif`, one keyword set with the mode stack.
+        // The clause set — `if`/`while`/`until`/`elif` (conditions) and
+        // `then`/`else`/`do` (bodies), one keyword set with the mode stack.
         _ if clause && (body_keyword(rest) || clause_keyword(rest)) => Place::Command,
         _ if rest.ends_with(b")") => Place::Command,
         _ => Place::Data,

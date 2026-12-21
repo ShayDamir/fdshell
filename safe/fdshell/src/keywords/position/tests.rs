@@ -267,9 +267,13 @@ fn nothing_scores_at_a_for_word_list() {
 }
 
 /// The keyword rows `after` reads are **one set** with the cond-boundary scan's
-/// clause/body mode stack (`cond/boundary/block/clause`): each predicate answers
-/// exactly the words of its own arm, and every other word — including a `time`
-/// prefix and a glued payload — answers none of them. The fifth predicate,
+/// clause/body mode stack (`cond/boundary/block/clause`) and the byte brace
+/// counter's clause gate (`segment/group/depth.rs::clause_tail`): each predicate
+/// answers exactly the words of its own arm, and every other word — including a
+/// `time` prefix and a glued payload — answers none of them. The clause set names
+/// both families: the condition-taking openers (`if`/`while`/`until`, joined in
+/// task #803 — the pin that names the old set is the pin that flips) and `elif`,
+/// beside the body openers (`then`/`else`/`do`). The fifth predicate,
 /// [`arm_clause_block`], is the documented exception (task #430): it is the mode
 /// stack's own `)` row and `after`'s `)` row stays ungated, so it answers alone —
 /// its arm is the two blocks whose clause ends with an arm `)`, `case` and the
@@ -288,10 +292,20 @@ fn the_clause_keyword_set_is_one_set_with_after() {
             "`after` reads {word:?} through the same row"
         );
     }
-    assert!(clause_keyword(b"elif"), "`elif` opens a clause");
-    assert!(!body_keyword(b"elif"), "`elif` opens no body");
-    assert!(!arm(b"elif"), "`elif` opens no arm-`)` block");
-    assert_eq!(after_word(b"elif", Place::Command), Place::Command);
+    // The clause side (task #803): the condition-taking openers and `elif` open
+    // a clause, and `after` reads them through the same generic row.
+    for word in [b"if".as_slice(), b"while", b"until", b"elif"] {
+        assert!(clause_keyword(word), "{word:?} opens a clause");
+        assert!(!body_keyword(word), "{word:?} opens no body");
+        assert!(!list_keyword(word), "{word:?} opens no word list");
+        assert!(!list_opener(word), "{word:?} opens no list-owning block");
+        assert!(!arm(word), "{word:?} opens no arm-`)` block");
+        assert_eq!(
+            after_word(word, Place::Command),
+            Place::Command,
+            "`after` reads {word:?} through the same row"
+        );
+    }
     assert!(list_keyword(b"in"), "`in` opens a word list");
     assert!(!body_keyword(b"in"), "`in` opens no body");
     assert!(!arm(b"in"), "`in` opens no arm-`)` block");
@@ -316,14 +330,10 @@ fn the_clause_keyword_set_is_one_set_with_after() {
         Place::Words,
         "`after` reads `for` through the same row"
     );
-    // None of the five reads anything else: the openers and closers are
-    // `keyword_delta`'s rows, and a word that merely *starts* like a keyword
-    // stays out of the set.
+    // None of the five reads anything else: the closers are `keyword_delta`'s
+    // rows, and a word that merely *starts* like a keyword stays out of the set.
     for word in [
-        b"if".as_slice(),
-        b"while",
-        b"until",
-        b"fi",
+        b"fi".as_slice(),
         b"done",
         b"esac",
         b"x)",
@@ -332,6 +342,9 @@ fn the_clause_keyword_set_is_one_set_with_after() {
         b"elifx",
         b"time then",
         b"forx",
+        b"ifx",
+        b"whilex",
+        b"untilx",
     ] {
         assert!(!body_keyword(word), "{word:?} is no body keyword");
         assert!(!clause_keyword(word), "{word:?} is no clause keyword");
