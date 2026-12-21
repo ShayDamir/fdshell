@@ -1210,6 +1210,136 @@ fn a_read_putback_is_visible_to_the_parsers_next_line() {
     );
 }
 
+// ---- task #783: a redirected `read` leaves the parser's tail to the session ----
+
+// The #630 buffer's temporary case: a `read` whose source is a command
+// redirect (here-string, file, heredoc) runs inside a scope that parks the
+// parser's tail for the command's duration, so the fed session continues —
+// bash answers `A`, `B` for every redirected form (measured, bash 5.3.20).
+// The bare-stdin form needs no row here: #630's pins above hold it (no
+// redirect → no park → the identical path).
+
+/// Task #783 (bash 5.3.20 measured): the here-string form — `read` takes its
+/// line from the memfd and the parser's `echo B` survives the command.
+#[test]
+fn a_redirected_read_leaves_the_parsers_tail_to_the_session() {
+    let dir = scratch("read");
+    let out = run_stdin_session(&dir, "echo A; read X <<< data; echo B\n");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the session ends clean: stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "A\nB\n");
+    assert_eq!(stderr(&out), "");
+}
+
+/// Task #783 (bash 5.3.20 measured): the file form — the session prepares its
+/// own source with a redirect of its own, keeping the row self-contained.
+#[test]
+fn a_file_read_leaves_the_parsers_tail_to_the_session() {
+    let dir = scratch("read");
+    let out = run_stdin_session(&dir, "printf 'data\\n' > in; echo A; read X < in; echo B\n");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the session ends clean: stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "A\nB\n");
+    assert_eq!(stderr(&out), "");
+}
+
+/// Task #783 (bash 5.3.20 measured): the cap form — the row that pins the
+/// restore-replaces half: `read -n 2` leaves `c\n` on the here-string's memfd
+/// and stores it under fd 0's key; the scope's restore **replaces** it with
+/// the parked parser tail, so the session's next line is `echo [$X]`. Without
+/// the replacement the stale tail's identity probe drops the buffer at EOF and
+/// the session ends after `A`.
+#[test]
+fn a_capped_here_string_read_replaces_its_tail_at_restore() {
+    let dir = scratch("read");
+    let out = run_stdin_session(&dir, "echo A; read -n 2 X <<< abc; echo [$X]\n");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the session ends clean: stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "A\n[ab]\n");
+    assert_eq!(stderr(&out), "");
+}
+
+/// Task #783 (bash 5.3.20 measured): the multi-line file form — the read takes
+/// the first line, and the tail it leaves on the file dies with the scope (that
+/// descriptor closes with it), as in bash.
+#[test]
+fn a_multi_line_file_read_leaves_the_parsers_tail_to_the_session() {
+    let dir = scratch("read");
+    let out = run_stdin_session(
+        &dir,
+        "printf 'd1\\nd2\\n' > in2; echo A; read X < in2; echo B\n",
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the session ends clean: stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "A\nB\n");
+    assert_eq!(stderr(&out), "");
+}
+
+/// Task #783 (bash 5.3.20 measured): the heredoc form — the body lines come
+/// from the same fed stream, and the source is the same memfd mechanism the
+/// scope parks for.
+#[test]
+fn a_heredoc_read_leaves_the_parsers_tail_to_the_session() {
+    let dir = scratch("read");
+    let out = run_stdin_session(&dir, "echo A\nread X << EOF\ndata\nEOF\necho B\n");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the session ends clean: stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "A\nB\n");
+    assert_eq!(stderr(&out), "");
+}
+
+/// Task #783 (bash 5.3.20 measured): the `-u 0` spelling shares stdin's buffer
+/// key, so the park covers it too.
+#[test]
+fn a_u_zero_read_leaves_the_parsers_tail_to_the_session() {
+    let dir = scratch("read");
+    let out = run_stdin_session(&dir, "echo A; read -u 0 X <<< data; echo B\n");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the session ends clean: stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "A\nB\n");
+    assert_eq!(stderr(&out), "");
+}
+
+/// Task #783 (bash 5.3.20 measured): two consecutive redirected reads — each
+/// parks and returns in turn, and the session's tail survives both.
+#[test]
+fn two_redirected_reads_leave_the_parsers_tail_to_the_session() {
+    let dir = scratch("read");
+    let out = run_stdin_session(&dir, "echo A\nread X <<< a\nread Y <<< b\necho [$X$Y]\n");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the session ends clean: stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "A\n[ab]\n");
+    assert_eq!(stderr(&out), "");
+}
+
 // ---- task #158: the field split follows `state.ifs` ----
 
 /// Task #158 (bash 5.3.20 measured): a scoped `IFS=` prefix lands in `state.ifs`
