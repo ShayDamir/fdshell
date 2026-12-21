@@ -16,7 +16,7 @@
 //! which is what makes `f()` alone answer `'f()' is missing its closing '}'`.
 
 use super::{scan_brace_block, scan_paren_block};
-use crate::keywords::{claimed_tail_len, definer_len, filler_paren};
+use crate::keywords::{definer_len, filler_paren};
 use crate::scan::{Boundary, Quotes, boundary, skip_comment};
 
 /// The definer's body opener: the brace pair or the paren pair.
@@ -47,12 +47,11 @@ pub(super) fn span(
         (Opener::Paren, at) => scan_paren_block(line, at + 1, quotes),
     };
     // The span ends at the closer **plus the redirect words behind it**
-    // (task #180), closer-agnostic: a redirection written on a definition belongs
-    // to the definition and is applied at every call, so the tail travels inside
-    // the span for both body kinds (`f() ( echo x ) > f`).
-    let end = line.len().min(close + 1);
-    let tail = claimed_tail_len(line.get(end..).unwrap_or(b""), *quotes);
-    Some((end + tail, closed))
+    // (task #180), the claim the arithmetic-`for` arm shares
+    // (`super::span_end`): a redirection written on a definition belongs to the
+    // definition and is applied at every call, so the tail travels inside the span
+    // for both body kinds (`f() ( echo x ) > f`).
+    Some((super::span_end(line, close, *quotes), closed))
 }
 
 /// The body opener at or after `seed`: the walk is [`super::brace_opener`]'s own

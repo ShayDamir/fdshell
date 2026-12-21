@@ -78,9 +78,17 @@ pub(crate) fn scan_arith_for_block(
 fn brace_block_behind_a_head(line: &[u8], start: usize, quotes: &mut Quotes) -> (usize, bool) {
     let brace = brace_opener(line, start, *quotes);
     let (close_pos, closed) = scan_brace_block(line, brace + 1, quotes);
-    let end = line.len().min(close_pos + 1);
-    let tail = claimed_tail_len(line.get(end..).unwrap_or(b""), *quotes);
-    (end + tail, closed)
+    (span_end(line, close_pos, *quotes), closed)
+}
+
+/// The span's exclusive end behind a block's closer: the closer's own byte **plus
+/// the redirect words behind it** (task #180), the claim both of `brace`'s body
+/// arms share — the definer's paren and brace bodies ([`definer_body`]) and the
+/// arithmetic-`for` arm's — so the tail rule cannot drift between them. Closer-
+/// agnostic: it reads the tail bytes, never the closer.
+fn span_end(line: &[u8], close: usize, quotes: Quotes) -> usize {
+    let end = line.len().min(close + 1);
+    end + claimed_tail_len(line.get(end..).unwrap_or(b""), quotes)
 }
 
 /// The first `{` at or after `start`: the definer arm's naive byte search, with

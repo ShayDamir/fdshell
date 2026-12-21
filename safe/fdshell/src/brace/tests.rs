@@ -180,3 +180,27 @@ fn the_span_covers_the_redirect_tail() {
     assert_eq!(scan(b"f() { :; } echo hi"), Some((10, true)));
     assert_eq!(scan(b"f() { :; } > a echo hi"), Some((14, true)));
 }
+
+/// The mid-run entry's contract (task #802): a bodyless definer word claims **no**
+/// span there — the run keeps its `;` split and the REPL's continuation flag stays
+/// off — while the run-start arm's unclosed claim stays `scan_function_block`'s.
+#[test]
+fn the_midrun_entry_claims_no_span_without_a_body_opener() {
+    let bodyless = &b"f() > a"[..];
+    let mut quotes = Quotes::new();
+    assert_eq!(
+        crate::brace::scan_definer_body(bodyless, bodyless, 0, &mut quotes),
+        None
+    );
+    let mut quotes = Quotes::new();
+    assert_eq!(
+        crate::brace::scan_function_block(bodyless, bodyless, 0, &mut quotes),
+        Some((bodyless.len(), false))
+    );
+    let mut quotes = Quotes::new();
+    let line = &b"f() ( echo x )"[..];
+    assert_eq!(
+        crate::brace::scan_definer_body(line, line, 0, &mut quotes),
+        Some((line.len(), true))
+    );
+}
