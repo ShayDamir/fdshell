@@ -1780,7 +1780,7 @@ x=2                 # sh: x: readonly variable   (rc 1, x keeps 1)
 unset x             # sh: unset: x: cannot unset: readonly variable
 declare -r ro=1     # the same mark under `declare`
 declare -x y=1      # exported to the child environment
-declare -a a; a=(1 2); declare -p a    # declare -a a=([0]="1" [1]="2")
+declare -a a=(1 2); declare -p a       # declare -a a=([0]="1" [1]="2")
 ```
 
 With no operands the call lists: `declare` prints `NAME=value` for every
@@ -1792,12 +1792,19 @@ both are mirrored. A call with a rejected operand answers 1, an invalid option
 answers 2 with bash's usage pair, and the script keeps running. Pinned in
 `tests/declare.rs`.
 
+A glued `NAME=(w1 w2 …)` operand is **one** operand of the surface (task #800):
+the words behind the `=` stop leaking to the builtin as identifiers, the region
+implies the array with or without `-a`, and its elements run the statement's own
+per-word pipeline. `export` claims it too, and an exported array ships **no**
+child environment row — the attribute-only row of task #768.
+
 Divergences, each measured and pinned: the letters `-i`, `-l`, `-u`, `-A`, `-n`,
 `-g`, `-t` and `-F` carry no semantics (`declare -i xi=abc` stores `abc` where
 bash answers `0`); `declare +r x=2` is a rejected name where bash answers the
-readonly line; `declare -a a=(1 2)` is the glued array region behind the builtin
-word (task #800 owns it — #750's word-start `(` operator does not reach a word
-behind a builtin); `local -a` keeps `local`'s own rejection;
+readonly line; `local -a` keeps `local`'s own rejection; a region with **no**
+closing `)` word is not claimed (bash refuses the shape at parse time, rc 2,
+where these surfaces run after parsing succeeded); the array door's refusal
+reports and keeps running where bash kills the line remainder (#771's family);
 and a value's `$'…'` rendering is fdshell's verbatim `"` form.
 
 The **name** a variable write takes is `[A-Za-z_][A-Za-z0-9_]*` — ASCII letters, digits

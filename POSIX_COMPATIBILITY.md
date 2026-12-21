@@ -1382,6 +1382,11 @@ Retained divergences, each with its own owner:
   same operand shape — the runtime layer judges the **expanded** operand, the rejection is
   bash's line at rc 2 and the script continues — and `select` alone still has no fdshell
   builtin to fix.
+- A glued `NAME=(w1 w2 …)` operand on the declaration surfaces is **one** operand
+  (task #800), and a region whose name the rule rejects reports its bare **name**
+  where a scalar word reports the whole `NAME=value`: bash has no row for the
+  shape — it refuses `declare -a 1abc=(1 2)` at parse time — so the word is
+  fdshell's own.
 - `read $name` keeps fdshell's acceptance — bash rejects `read '$MYVAR'` (measured), pinned in
   `intercept/read/tests.rs` — and `read %x`, `export %x` and the `for %x` fd-array spelling keep
   the `%` namespace's rules ("`%` is a file descriptor namespace" above). `export`'s option words

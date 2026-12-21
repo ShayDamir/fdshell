@@ -6860,7 +6860,8 @@ newline at index > 0, where `n * 1` is off by one) and
 ## A value substituted with an empty mask folds quoted escape pairs as unquoted
 The three assignment surfaces — `run_env::expand_one` (a scoped `NAME=value`
 prefix), `run_dispatch/assign_str.rs::set` (a bare `NAME=value` statement) and
-`intercept/local/expand.rs::expand_value` (`local NAME=value`) — all called
+`intercept/exports/expand.rs::expand_value` (the `local` value half, the
+word pass the declaration surfaces share since #800) — all called
 `substitute_arg(value, &[], …)`. An empty mask means every byte takes the
 POSIX 2.2.1 (unquoted) arm, so a `\<char>` pair written
 **inside double quotes** — which POSIX 2.2.2 keeps, dropping the backslash
@@ -16512,3 +16513,51 @@ observes it),
 `safe/fdshell/src/cmd_subst/tests.rs::a_killed_child_keeps_its_bytes_and_the_signal_half`
 and
 `safe/fdshell/src/cmd_subst/tests.rs::the_reap_records_the_substitution_status`.
+
+## The declaration surfaces claim a `NAME=(…)` operand with the statement arm's own word predicates (task #800)
+
+`declare`, `typeset`, `readonly`, `export` and `local` each walked their words
+one operand at a time, so a glued `m=(1 2)` reached them as three words and the
+builtin answered `2` and `)` as identifiers. The claim now lives in **one**
+place — `safe/fdshell/src/array_operand.rs::walk` — and it is the statement
+arm's rule, not a second spelling of it: the two word-level predicates
+(`opens`, `closes`) have a single owner in
+`safe/fdshell/src/parse/array_literal/words.rs`, and the token-level arm
+(`Token::open_word`, `safe/fdshell/src/parse/array_literal.rs::absorb`) and the
+operand-level walk read the same signals off the same borrowed `WordRef`.
+
+The reusable half is the **mask gate on the region's end**. A text-only `)` test
+ended the region at a quoted `")"`, which is word *data*: bash measures
+`a=(1 ")")` as two elements. `closes` is therefore the `)` bytes **plus** the
+unquoted mask bit — the same discriminator `Token::open_word` already reads for
+its `(`. Two spellings of one rule drift, and the statement arm's row is the
+proof: the gate flipped `a=(1 ")")` from a `")" not found` report to two
+elements, which is the measurement and not a regression.
+
+Three refusals keep the claim honest, each measured. A name ending in `+` does
+**not** open one (`declare -a a+=(7)` keeps today's words until the append
+operator lands, #776) — the predicate still answers the append flag, the claim
+does not take it. A region with **no** closing `)` word in the list is not
+claimed either: bash's row is a parse-time syntax error at rc 2 and these
+surfaces run after parsing succeeded, so raising one from a builtin handler
+would add a new abort-channel report, the opposite of what #771 and #809 do to
+that channel. And the words *behind* a closed region are ordinary operands
+again, so the leak stays for them while the array is still assigned.
+
+The write door is `set_str_array` and **never** `set_var`, so the region implies
+the array with or without `-a`; the value lands first and the marks second (the
+#732 ordering), and the array door's refusal prints the **bare** line on every
+surface — the door decides, not the surface, which is why `declare -a x=(2)`
+over a readonly `x` answers ``sh: x: readonly variable`` where its scalar door
+answers the labelled one.
+
+Pins: `safe/fdshell/tests/declare.rs::a_glued_array_region_is_one_operand` (the
+five surfaces, two regions of one call, the listing, the empty region, the
+quoted element, the IFS split, `$_`, the report word and the words behind the
+region), `safe/fdshell/tests/local.rs::a_glued_array_region_is_one_operand` (the
+frame row and the bare-listing divergence),
+`safe/fdshell/tests/envvars.rs::an_export_region_is_one_operand_and_ships_no_child_row`,
+`safe/fdshell/tests/arrays.rs::a_local_region_is_the_statement_arms_own`,
+`safe/fdshell/src/array_operand/tests.rs` (the claim, the two refusals, the
+quoted `)`, the absolute-index mask invariant) and
+`safe/fdshell/src/parse/array_literal/tests.rs::a_quoted_close_paren_is_an_element_not_the_end`.
