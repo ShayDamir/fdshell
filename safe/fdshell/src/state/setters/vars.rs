@@ -107,7 +107,9 @@ impl ShellState {
     /// of its own (task #651): the first `unset RANDOM` ends bash's startup
     /// registration — the name stops being special, and re-assigning does not restore
     /// it (measured) — and the generator is reseeded from entropy, bash's detach
-    /// callback; a second `unset` is the silent no-op above.
+    /// callback; a second `unset` is the silent no-op above. The **Auto** door reaches
+    /// this sync on a fresh shell too, where no store holds the name (task #789):
+    /// `functions.rs::is_variable` counts the parameter layer's claim as a variable.
     ///
     /// The unbound name is a silent no-op: bash validates no operand of `unset`
     /// at all (`unset 1abc`, `unset ""` are rc 0 with no effect). A plain

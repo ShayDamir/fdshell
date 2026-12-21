@@ -296,6 +296,52 @@ fn set_u_bails_after_unset_random_and_the_modes_keep_their_rc() {
         "stderr={}",
         script.1
     );
+
+    // The **fresh-shell** half of the same rule (task #789): no store ever held the
+    // name, so the plain `unset` has to reach the deregistration through the
+    // parameter layer's claim. Bash measures `RANDOM: unbound variable` with its own
+    // mode-dependent rc in both (127 from `-c`, 1 from a script, 2026-12-21);
+    // fdshell keeps its rc 1 in both, as above.
+    let fresh_c = run("set -u; unset RANDOM; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(fresh_c.2, 1, "`-c` mode keeps fdshell's rc");
+    assert!(
+        fresh_c.1.contains("RANDOM: unbound variable"),
+        "stderr={}",
+        fresh_c.1
+    );
+
+    let fresh_script = run_file(
+        "nounset-fresh",
+        "set -u\nunset RANDOM\nprintf \"[%s]\\n\" \"$RANDOM\"\n",
+    );
+    assert_eq!(fresh_script.2, 1, "script mode keeps fdshell's rc");
+    assert!(
+        fresh_script.1.contains("RANDOM: unbound variable"),
+        "stderr={}",
+        fresh_script.1
+    );
+}
+
+#[test]
+fn unset_random_ends_the_registration_on_a_fresh_shell() {
+    // The row that made this a bug (task #789): on a fresh shell the name is
+    // registered and held by no store, so the store-only `unset` door answered
+    // "not a variable", took the function branch and left the name drawing. Bash
+    // prints `[]` at rc 0 (measured 2026-12-21), and a second `unset` is the
+    // silent no-op.
+    let (out, err, code) = run("unset RANDOM; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[]\n");
+
+    let (out, err, code) = run("unset RANDOM; unset RANDOM; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[]\n");
+
+    // A later assignment is an ordinary value from then on, exactly as the
+    // assigned-name row below measures it.
+    let (out, err, code) = run("unset RANDOM; RANDOM=7; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[7]\n");
 }
 
 #[test]
@@ -315,6 +361,18 @@ fn unset_random_stops_being_special() {
 fn random_stays_out_of_the_child_environment() {
     let (out, _, _) = run("RANDOM=5; printenv RANDOM; printf \"rc=%s\\n\" $?");
     assert_eq!(out, "rc=1\n", "not exported by default (bash agrees)");
+}
+
+#[test]
+fn unset_random_leaves_no_export_row() {
+    // Task #789's third row: once the registration has ended the name is no longer
+    // a parameter, so a bare `export RANDOM` is the **attribute-only** row of
+    // #768 — no value, no child row — and `printenv` answers rc 1. Bash measures
+    // the same shape (no row, rc 1, 2026-12-21).
+    let (out, err, code) =
+        run("unset RANDOM; export RANDOM; printenv RANDOM; printf \"rc=%s\\n\" $?");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "rc=1\n", "no child row for an attribute-only name");
 }
 
 #[test]

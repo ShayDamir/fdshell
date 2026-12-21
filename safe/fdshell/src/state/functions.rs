@@ -72,6 +72,12 @@ impl ShellState {
     /// the priority reaches first; a name in neither store is a silent no-op.
     /// The order is only observable from a name in **one** store alone, so the
     /// pins name one store each (`state/tests.rs`, `tests/unset.rs`).
+    ///
+    /// The variable side is [`ShellState::is_variable`], which includes the
+    /// parameter layer's claim (task #789): `unset RANDOM` on a **fresh** shell
+    /// takes the variable branch and reaches `unset_var`'s deregistration, so the
+    /// name stops drawing (bash: `[]` after it, and a function named `RANDOM`
+    /// survives it).
     pub(crate) fn unset_name(&mut self, name: &ShortCStr) {
         if self.is_variable(name) {
             self.unset_var(name);
@@ -80,21 +86,27 @@ impl ShellState {
         }
     }
 
-    /// True for exactly the stores [`ShellState::unset_var`] owns — the string
-    /// table, the array store (task #422: `a=(1 2); unset a` takes the array away,
-    /// so a name that lives **only** there is still a variable), the export
-    /// attribute and the inherited `environ` row — and **nothing else**: the
-    /// single-name `IFS` field is a mirror of the entry, not a store, so it answers
-    /// nothing here. Which makes `IFS` a variable *while a store holds it*: the
-    /// startup seed (task #388) is what holds it, so a function named `IFS` survives
-    /// the first `unset IFS` (bash measures `F`, task #386), while the **second** —
-    /// no store holds the name any more — takes the function with it (bash:
-    /// `command not found`, task #512).
+    /// True for the stores [`ShellState::unset_var`] owns — the string table, the
+    /// array store (task #422: `a=(1 2); unset a` takes the array away, so a name
+    /// that lives **only** there is still a variable), the export attribute and the
+    /// inherited `environ` row — **plus the one name the parameter layer claims**
+    /// ([`ShellState::random_claimed`]): a registered `RANDOM` (task #789). Bash's
+    /// dynamic variable is a variable even while no store holds it, so the Auto
+    /// door must see the claim too, or a fresh shell's `unset RANDOM` is a silent
+    /// no-op that leaves the name drawing a number forever.
+    ///
+    /// The single-name `IFS` field is still out: a mirror of an entry, not a claim
+    /// — the gate does not answer `IFS` — so `IFS` stays a variable *while a store
+    /// holds it*: the startup seed (task #388) is what holds it, so a function named
+    /// `IFS` survives the first `unset IFS` (bash measures `F`, task #386), while the
+    /// **second** — no store holds the name any more — takes the function with it
+    /// (bash: `command not found`, task #512).
     fn is_variable(&self, name: &ShortCStr) -> bool {
         self.strings.contains_key(name)
             || self.str_arrays.contains_key(name)
             || self.exports.contains_key(name)
             || self.environ.iter().any(|(k, _)| k == name)
+            || self.random_claimed(name)
     }
 
     /// Take the name away from the function store; a name that is not a function

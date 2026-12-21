@@ -16414,3 +16414,43 @@ integration twin — the `tests/pipestatus.rs` `grep -c` rows, where an
 unanchored count sees the `export _=<last argument>` row — belongs to the
 `export` listing's parity decision, not here; and while a group holds a red
 row its mutants baseline is dishonest, so run that gate `env -u _`.
+
+## A name the parameter layer claims is a variable for `unset`'s Auto rule even when no store holds it (task #789)
+
+`unset`'s no-option rule asks one question — does the **variable** side answer
+this name? — and two places own an answer to it: the four stores `unset_var`
+deletes from (`strings`, `str_arrays`, `exports`, `environ`) and the parameter
+layer's claim (`safe/fdshell/src/substitute/resolve/param_name.rs::random_claimed`,
+the registered `RANDOM`). `safe/fdshell/src/state/functions.rs::is_variable`
+consulted only the first, so a name the second claims and **no store holds** fell
+through to the function branch, where `unset_function` is a silent no-op: on a
+fresh shell `unset RANDOM` ended nothing, and the name kept drawing a number,
+`set -u` never bailed and `export RANDOM` still drew (bash measures `[]`,
+`RANDOM: unbound variable` and no child row). The claim is now the predicate's
+fifth arm, so the Auto door reaches `unset_var`'s deregistration — and bash's
+precedence agrees: a function named `RANDOM` **survives** the unset (measured
+`[]` then `F`), which is the variable-first rule, not the function branch.
+
+The **fresh-shell** row is the only observable that separates the two owners.
+Every earlier pin of the path went through `unset_var` **directly** or through an
+**assigned** name — `RANDOM=7; unset RANDOM` puts a `strings` row there first, so
+the store half answers and the gap is invisible. That is why #651 and #659 left
+it green: on every name either owner had measured, the two agreed. A predicate
+with two owners needs a row where they disagree.
+
+The `IFS` distinction survives the added arm and is worth keeping straight: the
+`ifs` field is a mirror of an entry, not a claim, and the gate does not answer
+`IFS` — so `IFS` stays "a variable *while a store holds it*" (#386/#512 rows
+unchanged), while `RANDOM` is claimed whether or not a store holds it.
+
+Pins: `safe/fdshell/src/state/tests.rs::a_fresh_shell_unset_name_ends_the_registration`
+(the direct row, and the kill for the new `||`→`&&` mutant),
+`safe/fdshell/src/state/tests.rs::the_function_namespace_leaves_the_registration_alone`
+(the claim does not leak into `-f`, which bash measures as still drawing),
+`safe/fdshell/src/state/tests.rs::a_function_named_random_survives_the_auto_unset`
+(the changed edge),
+`safe/fdshell/tests/random.rs::unset_random_ends_the_registration_on_a_fresh_shell`,
+`safe/fdshell/tests/random.rs::set_u_bails_after_unset_random_and_the_modes_keep_their_rc`
+(the fresh-shell half of both modes) and
+`safe/fdshell/tests/random.rs::unset_random_leaves_no_export_row`, beside the
+existing `safe/fdshell/src/random/tests.rs::deregister_stops_the_gate_claiming_the_name`.

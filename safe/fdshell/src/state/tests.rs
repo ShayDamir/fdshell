@@ -667,6 +667,75 @@ fn only_a_random_unset_ends_the_registration() {
     );
 }
 
+/// The **fresh-shell** row of the same sync (task #789): the name is registered and
+/// held by **no** store, so a store-only predicate answers "not a variable",
+/// `unset_name` takes the function branch and the registration never ends — the
+/// name keeps drawing a number forever. The parameter layer's claim is the fifth
+/// arm that makes bash's dynamic variable a variable here, and the second `unset`
+/// is the silent no-op the row above names.
+#[test]
+fn a_fresh_shell_unset_name_ends_the_registration() {
+    let mut state = ShellState::new();
+    let name = ShortCStr::from(c"RANDOM");
+    assert!(
+        state.random_registered.get(),
+        "the name is registered from startup, as bash's is"
+    );
+    let held_by_a_store = state.strings.contains_key(&name)
+        || state.str_arrays.contains_key(&name)
+        || state.exports.contains_key(&name)
+        || state.environ.iter().any(|(k, _)| *k == name);
+    assert!(
+        !held_by_a_store,
+        "the fresh shell's premise: no store holds it"
+    );
+    state.unset_name(&name);
+    assert!(
+        !state.random_registered.get(),
+        "so the Auto door had to see the parameter layer's claim"
+    );
+    state.unset_name(&name);
+    assert!(
+        !state.random_registered.get(),
+        "and the second unset deregisters nothing"
+    );
+}
+
+/// The claim does not leak into the option namespaces (task #789): `-f` names the
+/// function store alone, so the registration survives — bash measures the name
+/// still drawing a number after `unset -f RANDOM` (2026-12-21).
+#[test]
+fn the_function_namespace_leaves_the_registration_alone() {
+    let mut state = ShellState::new();
+    state.unset_in(&ShortCStr::from(c"RANDOM"), UnsetNamespace::Function);
+    assert!(
+        state.random_registered.get(),
+        "`-f` never reaches the parameter layer's claim"
+    );
+}
+
+/// The edge the changed rule moves onto bash's side (task #789): a function named
+/// `RANDOM` **and** the registration on, so the Auto unset takes the variable
+/// branch — the registration ends and the function store is never consulted. Bash
+/// measures `RANDOM(){ builtin echo F; }; unset RANDOM; printf "[%s]" "$RANDOM";
+/// RANDOM` as `[]` then `F` (2026-12-21); the store-only predicate removed the
+/// function and kept the flag instead.
+#[test]
+fn a_function_named_random_survives_the_auto_unset() {
+    let mut state = ShellState::new();
+    let name = ShortCStr::from(c"RANDOM");
+    with_function(&mut state, &name);
+    state.unset_name(&name);
+    assert!(
+        !state.random_registered.get(),
+        "the variable branch runs, so the registration ends"
+    );
+    assert!(
+        state.functions.contains_key(&name),
+        "and the function store is never consulted"
+    );
+}
+
 fn recorded(cell: &ForkCell<ShellState>) -> Option<i32> {
     cell.borrow()
         .unwrap()
