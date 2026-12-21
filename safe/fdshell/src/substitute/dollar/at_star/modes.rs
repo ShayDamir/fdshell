@@ -15,7 +15,9 @@ use crate::substitute::origin::Origin;
 use crate::substitute::positional::positional_join;
 
 /// A joined shape when `$*` or an unquoted `$@`, the boundary model for a quoted
-/// `"$@"`.
+/// `"$@"`. The braced `${@}`/`${*}` spellings reach this arm too
+/// (`at_star::braced_arm`, task #795): bash's braced spelling equals the
+/// unbraced one here, so one arm serves both and they cannot drift.
 pub(super) fn args_arm(
     is_star: bool,
     quoted: bool,

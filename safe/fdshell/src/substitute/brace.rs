@@ -104,9 +104,10 @@ pub(crate) fn handle_brace(
     // The braced spellings `${@}` / `${*}` of the `$@`/`$*` arm: bash's braced
     // spelling equals the unbraced one on every surface, so these two exact
     // contents go to the shared arms (`at_star::braced_arm` routes the pattern
-    // matrix, task #452, and the text join, task #743). Every other content,
-    // and every other surface, keeps the resolve path — the word and argument
-    // surfaces stay on task #177's D1 join (`tests/positional.rs`).
+    // matrix, task #452, the text join, task #743, and the argument word list,
+    // task #795). Every other content keeps the resolve path — the nested
+    // `:=`/`:?` operator words are what is left of task #177's D1 join here
+    // (task #853), and `tests/positional.rs` pins the word-surface rows.
     if let Some(arm) = braced_arm(&content, quoted, join, &state, out, origin) {
         return arm;
     }

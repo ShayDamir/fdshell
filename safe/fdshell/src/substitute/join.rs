@@ -22,7 +22,9 @@ pub(crate) enum Join {
     /// The argument/word path (task #222): a quoted `"$@"` pushes its
     /// positionals adjacent with a word boundary between them; an unquoted
     /// `$@` and any `$*` join with the first `IFS` byte, a space when `IFS`
-    /// is empty.
+    /// is empty. The braced `${@}`/`${*}` spellings reach this arm too (task
+    /// #795): bash's braced spelling equals the unbraced one, so the two share
+    /// one arm and keep one word list.
     Args,
     /// A `case` **pattern** word (task #319, all rows measured in bash 5.3.9):
     /// a quoted `"$@"` with a non-empty `IFS` is the adjacent push with

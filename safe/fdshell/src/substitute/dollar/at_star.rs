@@ -27,8 +27,9 @@
 //! `substitute/pattern.rs`, `substitute/pattern/tests.rs` and `tests/case.rs`.
 //! The braced `${@}`/`${*}` spellings route here too (`substitute/brace.rs`):
 //! bash's braced spelling equals the unbraced one, so each reaches the same arm
-//! as its bare spelling — the pattern matrix (task #452) and the text join
-//! (task #743) both go through [`braced_arm`], and the two cannot drift.
+//! as its bare spelling — the pattern matrix (task #452), the text join
+//! (task #743) and the argument word list (task #795) all go through
+//! [`braced_arm`], and the two spellings cannot drift.
 //!
 //! The **non-splitting text surfaces** (`Join::Text`, task #288) are a third
 //! matrix: the stored text keeps bash's join — `$@` space-joins whatever the
@@ -83,10 +84,13 @@ pub(super) fn expand(
 
 /// The braced `${@}`/`${*}` routing of `substitute/brace.rs`: the exact
 /// `@`/`*` content reaches the surface's own arm — the pattern matrix
-/// (task #452) on `Join::Pattern`, the text join (task #743) on `Join::Text` —
-/// while every other content, and every other surface, keeps the resolve path
-/// (task #177's D1). The variants are enumerated so a future `Join` addition
-/// cannot drift silently.
+/// (task #452) on `Join::Pattern`, the text join (task #743) on `Join::Text`,
+/// the argument word list (task #795) on `Join::Args` — while every other
+/// content keeps the resolve path, which now answers only the nested `:=`/`:?`
+/// operator-word face (task #853 owns it). The pattern-op face (`${@#pat}`, a
+/// `param_op` name mechanism, pinned in `tests/pattern.rs`) is the other
+/// survivor of the one-string join. The variants are enumerated so a future
+/// `Join` addition cannot drift silently.
 pub(crate) fn braced_arm(
     content: &ShortCStr,
     quoted: bool,
@@ -102,7 +106,8 @@ pub(crate) fn braced_arm(
     match join {
         Join::Pattern => Some(pattern_arm(is_star, quoted, state, out, origin)),
         Join::Text => Some(modes::text_arm(is_star, state, out, origin)),
-        Join::Args | Join::Assign | Join::Message => None,
+        Join::Args => Some(modes::args_arm(is_star, quoted, state, out, origin)),
+        Join::Assign | Join::Message => None,
     }
 }
 

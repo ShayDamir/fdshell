@@ -8,8 +8,10 @@
 //! command's words, so `set -- 3 4; let $@` and `set -- "1 2"; let $@` reach
 //! bash's word list, `let *` globs, and a quoted `"$@"` keeps its **word list**
 //! through the boundaries the splitter cuts (`let "x = $@"` over `3 4`
-//! evaluates `x = 3`, then `4`). An expansion that yields no words at all — an
-//! empty `"$@"`, a `nullglob` no-match — is bash's `expression expected`.
+//! evaluates `x = 3`, then `4`). The braced `"${@}"`/`"${*}"` spellings behave
+//! identically to the unbraced ones on this list (task #795). An expansion that
+//! yields no words at all — an empty `"$@"`, a `nullglob` no-match — is bash's
+//! `expression expected`.
 
 use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;

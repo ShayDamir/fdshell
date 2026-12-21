@@ -2058,6 +2058,40 @@ fn dollar_star_expands_positional() {
     assert_eq!(res.as_bytes().unwrap(), b"arg1 arg2");
 }
 
+/// Task #795: the braced `${@}`/`${*}` on the **argument** surface reach the arm
+/// the bare spellings use (`at_star::braced_arm` → `modes::args_arm`), so the
+/// word's field list is the positional word list — a quoted `"${@}"` cuts on the
+/// boundaries the arm records, an unquoted one on the `IFS` byte the join pushes
+/// (bash 5.3.20: `printf "[%s]" "${@}"` over `a b` is `[a][b]`, and the D1 join
+/// answered `[a b]`). The rows run `word_fields`, the pre-glob half of the
+/// argument pipeline, so they are the field lists the splitter produced.
+#[test]
+fn braced_dollar_at_fields_are_the_positional_word_list() {
+    let cell = positional_cell_with_letters(3);
+    let at = ShortCStr::from(c"${@}");
+    assert_eq!(
+        colon_field_texts(&cell, &at, &[Quoted; 4], &[], true),
+        vec![b"a".to_vec(), b"b".to_vec()],
+        "the quoted spelling keeps one field per positional"
+    );
+    assert_eq!(
+        colon_field_texts(&cell, &at, &[Unquoted; 4], &[], false),
+        vec![b"a".to_vec(), b"b".to_vec()],
+        "the unquoted spelling's join is the splitter's to cut"
+    );
+    // `$*` keeps its join: the quoted word stores it whole, the unquoted one
+    // splits on the `IFS` byte the join pushed.
+    let star = ShortCStr::from(c"${*}");
+    assert_eq!(
+        colon_field_texts(&cell, &star, &[Quoted; 4], &[], true),
+        vec![b"a b".to_vec()]
+    );
+    assert_eq!(
+        colon_field_texts(&cell, &star, &[Unquoted; 4], &[], false),
+        vec![b"a".to_vec(), b"b".to_vec()]
+    );
+}
+
 #[test]
 fn dollar_at_single_positional() {
     let cell = ForkCell::new(ShellState::new());
