@@ -58,9 +58,11 @@ pub(in crate::segment) fn skip(line: &[u8], book: &mut Book<'_>) -> Option<usize
 /// separator that closes the closing keyword's run (`scan_block`'s `start`),
 /// so a `;` after the closer still ends the statement and everything written
 /// between the closer and that separator (`done && echo y`) stays in the run
-/// for the cond layer to re-split. A function definition is scanned to its
-/// closing brace, carrying the quote state out of the body exactly like
-/// `skip_group`. An unclosed span ends at the end of input.
+/// for the cond layer to re-split. A function definition is scanned by the
+/// definer arm's own body-span owner (`brace::scan_definer_body`), carrying the
+/// quote state out of the body exactly like `skip_group`; a bodyless definer word
+/// claims **no** span here, so the run keeps its `;` split. An unclosed span ends
+/// at the end of input.
 ///
 /// The stage arm [`super::stage`] reuses this span rule verbatim: only the
 /// command-position gate in front of it differs between the two arms.

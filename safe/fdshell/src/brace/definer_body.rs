@@ -8,12 +8,13 @@
 //! (LESSONS: "Byte-level definer words must be the tokenizer's tokens").
 //!
 //! A `(` is not automatically an opener: the `((` arithmetic pair is the
-//! arithmetic command's word ([`ScanState::advance`] consumes its region whole, so
-//! the walk never sees the pair's second byte), and a `( )` pair is the definer's
-//! own parameter-list filler ([`filler_paren`], the leniency family
-//! `function f ( ) {` — accepted today). Comment text is opaque to the walk
-//! (task #518), and a run with **no** opener keeps today's unclosed-brace claim,
-//! which is what makes `f()` alone answer `'f()' is missing its closing '}'`.
+//! arithmetic command's word (`crate::scan::ScanState::advance` consumes its
+//! region whole, so the walk never sees the pair's second byte), and a `( )` pair
+//! is the definer's own parameter-list filler ([`filler_paren`], the leniency
+//! family `function f ( ) {` — accepted today). Comment text is opaque to the walk
+//! (task #518). A run with **no** opener answers `None`, which
+//! [`crate::brace::scan_function_block`] turns into today's unclosed-brace claim —
+//! what makes `f()` alone answer `'f()' is missing its closing '}'`.
 
 use super::{scan_brace_block, scan_paren_block};
 use crate::keywords::{definer_len, filler_paren};
@@ -31,7 +32,7 @@ enum Opener {
 /// `quotes` exactly as [`scan_brace_block`] does. `None` = the run holds **no
 /// body opener** (the caller's own definer gate already answered the word test),
 /// which is [`crate::brace::scan_definer_body`]'s answer and
-/// [`crate::brace::scan_function_block`]'s cue for the unclosed fallback.
+/// [`crate::brace::scan_function_block`]'s cue for its unclosed fallback.
 pub(super) fn span(
     line: &[u8],
     part: &[u8],
