@@ -1,4 +1,4 @@
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use super::*;
 use alloc::vec;
@@ -122,4 +122,60 @@ fn an_unanswerable_identity_drops_the_entry() {
 fn ask(asked: &mut bool) -> Option<Identity> {
     *asked = true;
     None
+}
+
+/// The scope's park (task #783): the entry comes out under its fd's key and
+/// `unpark` puts it back — **replacing** whatever the command stored under the
+/// key meanwhile, the redirected read's own tail. Parking an fd that holds no
+/// entry is `None`: one map probe, no syscall.
+#[test]
+fn park_unpark_round_trip_replaces_the_key() {
+    let mut state = state();
+    state.store_read_pending(
+        ReadKey::Fd(c"0".into()),
+        || Some(identity(7, 40)),
+        vec![b't', b'\n'],
+    );
+
+    let (key, entry) = state
+        .park_read_pending(0)
+        .unwrap()
+        .expect("the entry was stored under fd 0's key");
+    assert!(
+        state.park_read_pending(0).unwrap().is_none(),
+        "the park took the entry out"
+    );
+
+    // The command stores its own tail under the same key while the scope is
+    // open; the unpark replaces it.
+    state.store_read_pending(
+        ReadKey::Fd(c"0".into()),
+        || Some(identity(7, 61)),
+        vec![b'c'],
+    );
+    state.unpark_read_pending(key, entry);
+    let live = identity(7, 40);
+    assert_eq!(
+        state.take_read_pending(&ReadKey::Fd(c"0".into()), || Some(live)),
+        vec![b't', b'\n'],
+        "the parked entry is back, replacing the command's tail"
+    );
+}
+
+/// The fd key is the **decimal spelling** of the number: fd 10's entry is
+/// stored under `"10"` and found by parking 10 — and not by parking 1 or 2,
+/// the decimal render's near misses.
+#[test]
+fn the_fd_key_is_the_decimal_spelling() {
+    let mut state = state();
+    state.store_read_pending(
+        ReadKey::Fd(c"10".into()),
+        || Some(identity(7, 40)),
+        vec![b'b'],
+    );
+
+    assert!(state.park_read_pending(1).unwrap().is_none());
+    assert!(state.park_read_pending(2).unwrap().is_none());
+    let (key, _entry) = state.park_read_pending(10).unwrap().expect("fd 10's entry");
+    assert_eq!(key, ReadKey::Fd(c"10".into()));
 }

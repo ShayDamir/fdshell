@@ -9,14 +9,30 @@ use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
+use crate::state::read_pending::{Entry, ReadKey};
 use sys::fork_cell::ForkCell;
 use sys::{ImportedFd, LocalFd};
 
 use super::{MIN_SHELL_FD, RedirectDef};
 
-/// The target fds of one command's redirections, saved in apply order.
+/// What one resolved target leaves the scope holding: the fd's saved copy
+/// (`None` when the target was closed) and the read buffer the target's
+/// redirection parked (`None` when the fd held no entry, task #783).
+type Saved = (i32, Option<LocalFd>, Option<(ReadKey, Entry)>);
+
+/// The target fds of one command's redirections, saved in apply order — the
+/// scope's two put-backs on restore: each fd's saved copy and the read buffer
+/// its redirection parked (task #783).
+///
+/// The park is the identity rule's **temporary** case: a here-string/heredoc/
+/// file `dup2`'d onto an fd would otherwise let the `read` inside the scope
+/// take the buffer keyed to that fd — the parser's tail of a stdin-fed
+/// session — and the identity probe would drop it. The entry waits on the
+/// scope and returns at restore, when the fd is the descriptor the bytes
+/// belong to again. Fd-var-keyed buffers are never parked: a scope never
+/// temporarily moves an fd var's per-call clone.
 pub struct Scope<'a> {
-    saved: Vec<(i32, Option<LocalFd>)>,
+    saved: Vec<Saved>,
     /// The state whose parent-side process-substitution pipes this command owns
     /// (task #19) — the same per-command boundary that restores the fds closes
     /// them, so a rendered `/dev/fd/<n>` path is dead once the command is done.
@@ -45,6 +61,11 @@ impl<'a> Scope<'a> {
     /// export, so the shell's original value is the earliest copy and
     /// `restore`'s reverse iteration replays it last
     /// (`scope/tests.rs::interleaved_scope_restores_both_fds_after_a_dup`).
+    ///
+    /// Each resolved target also **parks** the read buffer keyed to its fd
+    /// (task #783): the entry returns at `restore`, replacing whatever the
+    /// command stored under the key, so a redirected `read` inside the scope
+    /// reads its source and the parser's tail survives the command.
     pub fn open(
         redirects: &[RedirectDef],
         cell: &'a ForkCell<ShellState>,
@@ -61,13 +82,18 @@ impl<'a> Scope<'a> {
         let mut saved = Vec::new();
         for r in &resolved {
             let target = r.target();
-            saved.push((target, save(target, min_fd)));
+            let entry = cell
+                .borrow_mut()
+                .change_context(CmdError::Redirect)?
+                .park_read_pending(target)?;
+            saved.push((target, save(target, min_fd), entry));
             if let Err(report) = r.export().change_context(CmdError::Redirect) {
                 // A failed open must leave the shell's fds as they were: the
                 // exports applied before this def are rolled back like the
                 // report path in `run` does (the un-applied def's own pair is
                 // a no-op — its copy is the target's state, its close already
                 // failed), so a caller that continues does so on clean fds.
+                // The rollback restores the fds **and** unparks the buffers.
                 let _ = Self { saved, cell }.restore();
                 return Err(report);
             }
@@ -103,8 +129,13 @@ impl<'a> Scope<'a> {
     ///
     /// A saved copy is `CLOEXEC`, so a forked child inside the command never
     /// inherits it through `exec`; the copy is closed by its `Drop` (§5.9).
+    ///
+    /// The parked read buffers go back under their keys (task #783), replacing
+    /// whatever the command stored there: after the fd restore the fd is the
+    /// descriptor the bytes belong to, and the command's own tail from a
+    /// redirected source dies with the scope.
     pub fn restore(self) -> Result<(), Report<CmdError>> {
-        for (target, copy) in self.saved.iter().rev() {
+        for (target, copy, _) in self.saved.iter().rev() {
             match copy {
                 Some(fd) => {
                     fd.export_to(*target).change_context(CmdError::Redirect)?;
@@ -121,6 +152,9 @@ impl<'a> Scope<'a> {
         // `/dev/fd/<n>` path a word rendered is dead after this (task #19).
         let mut state = self.cell.borrow_mut().change_context(CmdError::Redirect)?;
         state.procsub.drain();
+        for (key, entry) in self.saved.into_iter().filter_map(|(_, _, parked)| parked) {
+            state.unpark_read_pending(key, entry);
+        }
         Ok(())
     }
 }

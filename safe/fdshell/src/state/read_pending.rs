@@ -11,9 +11,17 @@
 //! to, and whether the descriptor behind that source is still the one they came
 //! from. The reading itself stays in `intercept::read` (this module cannot name
 //! `SourceFd` — `intercept::read` is private to `intercept`).
+//!
+//! The lifecycle gains one move with task #783: a redirect **scope** parks the
+//! entry of each fd it redirects for the command's duration and returns it at
+//! restore — the identity rule's **temporary** case, because after the restore
+//! the fd is the descriptor the bytes belong to again. The drop-on-mismatch
+//! rule answers the **permanent** reassignment (`exec <`) and is unchanged.
 
 use alloc::vec::Vec;
 
+use crate::error::cmd::CmdError;
+use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
 use super::ShellState;
@@ -86,6 +94,48 @@ impl ShellState {
         };
         self.read_pending.insert(key, Entry { identity, bytes });
     }
+
+    /// Take the entry under fd `n`'s key out of the state and hand it to the
+    /// caller — the redirect scope's park (task #783): the buffer waits for the
+    /// descriptor the scope restores, so a `read` inside the scope reads the
+    /// redirected source instead of swallowing the parser's tail. `None` when
+    /// the fd holds no entry: the common case, one map probe and no syscall.
+    pub(crate) fn park_read_pending(
+        &mut self,
+        fd: i32,
+    ) -> Result<Option<(ReadKey, Entry)>, Report<CmdError>> {
+        let key = fd_key(fd)?;
+        Ok(self.read_pending.remove(&key).map(|entry| (key, entry)))
+    }
+
+    /// Put a parked entry back under its key, **replacing** whatever the
+    /// command stored there meanwhile: the tail a `read` left on a redirected
+    /// source dies with the scope, that descriptor closing with it.
+    pub(crate) fn unpark_read_pending(&mut self, key: ReadKey, entry: Entry) {
+        self.read_pending.insert(key, entry);
+    }
+}
+
+/// The `ReadKey::Fd` of an fd number: its decimal spelling, the namespace
+/// `intercept/read/putback.rs` writes stdin under (`"0"`). The hand-rolled
+/// render keeps the allocation to the digits themselves; a redirect target is
+/// a digit run (`parse/redirect.rs::parse_fd`), never negative.
+fn fd_key(fd: i32) -> Result<ReadKey, Report<CmdError>> {
+    let mut digits = Vec::new();
+    let mut rest = fd;
+    loop {
+        digits.push(b'0' + (rest % 10) as u8);
+        rest /= 10;
+        if rest == 0 {
+            break;
+        }
+    }
+    digits.reverse();
+    // Digits carry no NUL, so `from_vec` cannot fail; the impossible failure
+    // maps to `Never` (§4.10), never `unwrap`/`expect` (§4.9).
+    ShortCStr::from_vec(digits)
+        .map(ReadKey::Fd)
+        .change_context(CmdError::Never)
 }
 
 #[cfg(test)]

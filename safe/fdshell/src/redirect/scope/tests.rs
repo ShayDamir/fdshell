@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
 use crate::redirect::{RedirectDirection, RedirectSource};
+use crate::state::read_pending::Identity;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -98,7 +99,7 @@ fn restore_of_a_closed_fd_leaves_it_closed() {
     // it best-effort: an already-closed fd is not an actionable error (§4.12).
     let cell = cell();
     let scope = Scope {
-        saved: vec![(fd, None)],
+        saved: vec![(fd, None, None)],
         cell: &cell,
     };
     scope.restore().unwrap();
@@ -570,4 +571,114 @@ fn run_restores_in_reverse_apply_order() {
         "",
         "the loser was opened and truncated, and got nothing"
     );
+}
+
+// --- task #783: the scope parks the read buffer of each target fd -----------
+
+/// Store a one-byte tail under fd 1's key — what the parse layer's buffered
+/// remainder looks like to the scope. The identity is the test's own, so the
+/// bookkeeping pins are deterministic and pay no syscall.
+fn store_tail(cell: &ForkCell<ShellState>) {
+    cell.borrow_mut().unwrap().store_read_pending(
+        ReadKey::Fd(c"1".into()),
+        || Some(Identity { dev: 7, ino: 40 }),
+        vec![b't', b'\n'],
+    );
+}
+
+/// The bytes under fd 1's key, **taken** — the entry after the scope closed.
+fn take_tail(cell: &ForkCell<ShellState>) -> Vec<u8> {
+    cell.borrow_mut()
+        .unwrap()
+        .take_read_pending(&ReadKey::Fd(c"1".into()), || {
+            Some(Identity { dev: 7, ino: 40 })
+        })
+}
+
+/// The scope parks the target fd's read buffer: the entry is gone for the
+/// command's duration — a `read` inside the scope reads its redirected source
+/// instead of swallowing the buffer — and comes back at restore, when the fd
+/// is the descriptor the bytes belong to again.
+#[test]
+fn a_scope_parks_its_target_fds_buffer_and_returns_it() {
+    let (a, _sa) = temp_path("park_round_trip");
+    let cell = cell();
+    store_tail(&cell);
+
+    Scope::open(&[RedirectDef::write_path(1, cstr(&a))], &cell)
+        .unwrap()
+        .run(|| {
+            assert!(
+                cell.borrow_mut().unwrap().read_pending.is_empty(),
+                "the entry is parked for the command's duration"
+            );
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        take_tail(&cell),
+        vec![b't', b'\n'],
+        "the entry is back after the scope closes"
+    );
+}
+
+/// A target with no buffered entry parks nothing (the common case — a command
+/// with no prior `read` tail): the scope runs and restores as before, and
+/// nothing appears in or vanishes from the state.
+#[test]
+fn a_scope_over_an_unbuffered_target_parks_nothing() {
+    let (a, _sa) = temp_path("park_no_entry");
+    let cell = cell();
+    Scope::open(&[RedirectDef::write_path(1, cstr(&a))], &cell)
+        .unwrap()
+        .run(|| Ok(()))
+        .unwrap();
+    assert!(cell.borrow_mut().unwrap().read_pending.is_empty());
+}
+
+/// The failing-open path leaves the state untouched: the open pass aborts
+/// before any def exports, so nothing is parked and the stored entry is still
+/// there after the failed open.
+#[test]
+fn a_failed_open_leaves_the_buffer_unparked() {
+    let cell = cell();
+    store_tail(&cell);
+    let report = Scope::open(&[RedirectDef::write_path(1, c"/nope/x")], &cell)
+        .err()
+        .unwrap();
+    assert!(matches!(report.current_context(), CmdError::Redirect));
+    assert_eq!(take_tail(&cell), vec![b't', b'\n'], "nothing was parked");
+}
+
+/// Two nested scopes on one fd return the entry exactly once: the outer parks
+/// it, the inner finds nothing to park (the entry is already out) and its
+/// restore unparks nothing, and the outer's restore puts it back.
+#[test]
+fn two_nested_scopes_on_one_fd_return_the_entry_once() {
+    let (a, _sa) = temp_path("park_nested_a");
+    let (b, _sb) = temp_path("park_nested_b");
+    let cell = cell();
+    store_tail(&cell);
+
+    Scope::open(&[RedirectDef::write_path(1, cstr(&a))], &cell)
+        .unwrap()
+        .run(|| {
+            Scope::open(&[RedirectDef::write_path(1, cstr(&b))], &cell)
+                .unwrap()
+                .run(|| {
+                    assert!(
+                        cell.borrow_mut().unwrap().read_pending.is_empty(),
+                        "the inner scope finds the entry already parked"
+                    );
+                    Ok(())
+                })
+                .unwrap();
+            assert!(
+                cell.borrow_mut().unwrap().read_pending.is_empty(),
+                "the inner restore unparks nothing"
+            );
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(take_tail(&cell), vec![b't', b'\n'], "returned exactly once");
 }
