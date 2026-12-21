@@ -1366,6 +1366,54 @@ fn a_compound_closer_before_the_group_brace_is_accepted() {
     assert!(err.contains("group is missing a closing brace"), "{err}");
 }
 
+/// Task #801: a `{ …; }` group written as a **case arm's body** spans the outer
+/// brace. The byte-level brace counter's run rule carried the clause-keyword arm
+/// (`do`/`then`/`else`/`elif`) but not the case clause's glued `)`, so the walk
+/// reached the arm body's own `}` on a run that ends at the `;` — an *empty* run,
+/// which `closes` reads — dropped the depth to 0 and ended the span there; the
+/// leftover `;; esac; }` then marked a stray closer at preflight. The place
+/// machine already read the glued `)` as a command restart (`keywords/position.rs`),
+/// so the byte counter was the straggler of one rule at two granularities (LESSONS:
+/// "A word-list rule lives at **two granularities**"). Every row measured 2026-12-21
+/// against `bash -c` (5.3.20) on this host.
+#[test]
+fn a_case_arm_brace_group_inside_a_group_spans_the_outer_brace() {
+    for (script, want) in [
+        // The acceptance row, and the cond part / tail / gate / stage readers.
+        ("{ case x in x) { echo x; } ;; esac; }", "x\n"),
+        ("true && { case x in x) { echo a; } ;; esac; }", "a\n"),
+        ("{ case x in x) { echo a; } ;; esac; } && echo T", "a\nT\n"),
+        (
+            "echo a || { case x in x) { echo b; } ;; esac; }; echo T",
+            "a\nT\n",
+        ),
+        ("{ case x in x) { echo a; } ;; esac; } | cat", "a\n"),
+        // The nested case, and the three pattern words whose last byte is not a
+        // bare `)`: leading-paren, glob and quoted (the quote bytes sit inside
+        // the word, so the clause's `)` stays last).
+        (
+            "{ case x in x) { case y in y) { echo z; } ;; esac; } ;; esac; }",
+            "z\n",
+        ),
+        ("{ case x in (x) { echo x; } ;; esac; }", "x\n"),
+        ("{ case x in *) { echo star; } ;; esac; }", "star\n"),
+        ("{ case x in \"x\") { echo x; } ;; esac; }", "x\n"),
+        // The run resets at every newline, so the `x)` row reads its own run.
+        ("{ case x in\nx) { echo x; } ;;\nesac; }", "x\n"),
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!((out.as_str(), err.as_str(), rc), (want, "", 0), "{script}");
+    }
+    // The lenient pin the fix must not move: `echo x) { echo y; }` is bash's
+    // syntax error (rc 2), and fdshell's stray-`}` report is unchanged — the
+    // top-level segment layer decides a group's opener through
+    // `segment/group/prefix.rs::group_at_run`, never through the depth counter,
+    // so the arm-closer row is not reached on this shape.
+    let (out, err, rc) = run("echo x) { echo y; }");
+    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
+    assert!(err.contains("stray '}' — it closes no open block"), "{err}");
+}
+
 /// Task #765: bash removes every `\<newline>` pair **before tokenizing**, so a pair
 /// inside a brace group's body is gone before the group's closer is read — the `}`
 /// closes the group and the body runs. `master` reported `'{' is missing its closing
