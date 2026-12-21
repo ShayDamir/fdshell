@@ -75,8 +75,9 @@ pub fn run(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
 }
 
 /// One logical input: the primary line plus its continuation lines, trimmed.
-/// `None` is end of input and nothing else — a blank line is skipped and the
-/// next line is prompted for, so an empty line never ends the shell.
+/// `None` is end of input **with an empty buffer** — a blank line is skipped and
+/// the next line is prompted for, so an empty line never ends the shell. An EOF
+/// that carried an unterminated last line is that line and runs (task #807).
 fn read_input(
     cell: &ForkCell<ShellState>,
     input: &mut LineReader,
@@ -92,14 +93,19 @@ fn read_input(
         // hook runs, so `--keymap=$KEYMAP` is readable by the decorator (task #673).
         line::keymap::write(cell)?;
         let prompt = prompt::primary(cell, PRIMARY_PROMPT)?;
-        if !line::read_line(
+        let read = line::read_line(
             cell,
             &mut buf,
             &prompt.bytes,
             prompt.width,
             MAX_CAPTURED,
             input,
-        )? {
+        )?;
+        // An EOF that carried an unterminated last line is **that line**, not the end
+        // (task #807): bash's readline hands the EOF-terminated line to the parser and
+        // it runs, so a non-empty buffer falls through to the trim-and-dispatch every
+        // line takes and the *next* EOF read — an empty buffer — ends the shell.
+        if !read && buf.is_empty() {
             return Ok(None);
         }
         read_continuation(cell, &mut buf, input)?;

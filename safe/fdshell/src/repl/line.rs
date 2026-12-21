@@ -26,6 +26,10 @@ use sys::fork_cell::ForkCell;
 /// caller reuses `buf` across the continuation loop, so the cap also bounds
 /// the whole accumulated multi-line construct.
 ///
+/// A `false` does **not** mean the buffer is empty (task #807): an unterminated
+/// last line stays in `buf` for the caller to run — the answer is two facts, the
+/// input ended *and* the buffer may hold a line.
+///
 /// On a terminal the prompt session takes the line (task #643): raw mode for the
 /// duration of this prompt, the editor's echo, the accept newline, the poll policy,
 /// and the termios snapshot written back **before the line is handed here** — so no
