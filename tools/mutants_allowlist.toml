@@ -233,3 +233,15 @@ line = 104
 column = 28
 mutant = "replace - with / in State::stray"
 reason = "Unobservable span (task #756): the same proof as the `+` twin — `pos / 1 == pos`, and the token's span width decides nothing the grammar reads on a malformed `=~` expression."
+
+# Task #807: the tty road's gate. The doc note this task adds to
+# `repl/line.rs` put the file in the changed set, and its gate measured the one
+# mutant below missed — a pre-existing equivalent, not a regression of the fix
+# (the fix is in `repl/run.rs`; `line.rs`'s diff is comments).
+
+[[allow]]
+file = "safe/fdshell/src/repl/line.rs"
+line = 69
+column = 5
+mutant = "replace is_tty -> Result<bool, Report<AppError>> with Ok(true)"
+reason = "Identical road (task #807, measured): forcing the prompt session on a non-interactive stdin lands on the **degrade** — `session::tty::prompt_session` builds its seams, `Run::enter` calls `Termios::save` on fd 0, a pipe answers ENOTTY, and `session/canonical.rs::degrade` runs. That road is the same road `read_line`'s other branch takes: the same prompt bytes (`prompt/sized.rs::resolve` answers `off_terminal()` whenever `state.interactive` is false — the very flag `is_tty` reads, so the write is empty either way), the two join rules of task #630 over the same shared buffer (`reader.rs::chunk` takes the shared buffer before any syscall, exactly as `read_into`'s `drain_shared` does), the same `append_capped` cap, and the same end-of-input answer (`Ended::Eof` answers `false`, which `eof_continues` then answers). Measured over the **whole suite**, not just the group's filter: 9197/9197 green with the mutant applied as source. The one input that could tell the roads apart is a stdin that was a pipe at startup and is re-pointed **onto** a terminal (`exec 0</dev/tty`), where the session would take raw mode — undeliverable from the suite, whose pipe-fed children have no controlling terminal to open."
