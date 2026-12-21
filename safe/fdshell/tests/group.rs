@@ -1156,6 +1156,75 @@ fn a_group_behind_a_clause_keyword_counts() {
     assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0));
 }
 
+/// **Task #803**, the condition-opener twin of
+/// [`a_group_behind_a_clause_keyword_counts`]: the clause keyword set gains the
+/// condition-taking openers (`if`/`while`/`until`, LESSONS: "A word-list rule
+/// lives at **two granularities**" — the set feeds the place machine and the
+/// byte counter alike), so a compound written **as a block's condition** is
+/// transparent to the byte counter's clause rule and the parse layer owns the
+/// condition. Every row is measured against bash 5.3.20; on `master` the group
+/// rows below were rc 1 stray reports (stray `fi`/`done`/`}`).
+#[test]
+fn a_group_behind_a_condition_opener_counts() {
+    // The acceptance row and its while/until twins.
+    let (out, err, rc) = run("{ if { echo y; }; then echo z; fi; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\nz\n", "", 0));
+    let (out, err, rc) = run("{ while { echo y; break; }; do :; done; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\n", "", 0));
+    let (out, err, rc) = run("{ until { echo y; }; do break; done; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\n", "", 0));
+    // The cond-operator shapes: the group is a list part, and its span still
+    // reaches the real closer.
+    let (out, err, rc) = run("{ if { echo y; }; then echo z; fi; } && echo after");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\nz\nafter\n", "", 0));
+    let (out, err, rc) = run("{ if { echo y; }; then echo z; fi; } || echo after");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\nz\n", "", 0));
+    let (out, err, rc) = run("echo a && { if { echo b; }; then echo c; fi; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\nb\nc\n", "", 0));
+    let (out, err, rc) = run("true && { if { echo y; }; then echo z; fi; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\nz\n", "", 0));
+    // `time` stats ride stderr in both shells: pin stdout + rc.
+    let (out, _err, rc) = run("{ if time { echo y; }; then echo z; fi; }");
+    assert_eq!((out.as_str(), rc), ("y\nz\n", 0));
+    // The group written as the *then* arm's body too.
+    let (out, err, rc) = run("{ if { echo y; }; then { echo z; }; fi; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\nz\n", "", 0));
+    // The subshell twin — green before the fix (#751's token-layer scan), the
+    // regression pin that the clause-set join does not move it.
+    let (out, err, rc) = run("( if ( true ); then echo y; fi )");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\n", "", 0));
+    // The top-level guards: the block claims the line, the parse layer has
+    // always owned the condition.
+    let (out, err, rc) = run("if ( true ); then echo y; fi");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\n", "", 0));
+    let (out, err, rc) = run("while ( false ); do echo y; done");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0));
+    let (out, err, rc) = run("if { echo y; }; then echo z; fi");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\nz\n", "", 0));
+    let (out, err, rc) = run("while { echo y; }; do break; done");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\n", "", 0));
+    let (out, err, rc) = run("until { echo y; }; do break; done");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\n", "", 0));
+    // The opener as word data, and the two distinct rules the set must not
+    // reach: the arith-`for` head and the definer.
+    let (out, err, rc) = run("echo if");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("if\n", "", 0));
+    let (out, err, rc) = run("for ((i=0;i<2;i++)) { echo x; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("x\nx\n", "", 0));
+    let (out, err, rc) = run("f() { echo d; }; f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("d\n", "", 0));
+    let (out, err, rc) = run("echo then {");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("then {\n", "", 0));
+    let (out, err, rc) = run("echo if {");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("if {\n", "", 0));
+    // The closer-side edge the join shifts (`closes` reads the same set): the
+    // span is now claimed, so the group parse answers instead of the unclosed
+    // report — bash rejects the line too (rc 2), fdshell keeps its rc 1.
+    let (out, err, rc) = run("{ if }");
+    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
+    assert!(err.contains("group is missing a closing brace"), "{err}");
+}
+
 // Task #130: a quoted region is one unit inside a group and inside an `if`
 // condition — its `;` and `&&` are region data, so the group's body and the
 // condition stay intact.
