@@ -16373,3 +16373,44 @@ Pins: the suites of every touched site — `safe/fdshell/src/alias_expand.rs`
 `safe/fdshell/src/intercept/history_cmd/act.rs` (the out-of-range message),
 `safe/fdshell/src/parse/block_tail/word.rs` (the closer's trailing word) and
 `safe/fdshell/src/shellnames.rs` (`BASH_VERSINFO`).
+
+## The harness environment's `_` rides into `exports` through the sync, so an exact-count unit row scrubs it (task #793)
+
+Bash sets `_` — the previous command's last argument — in the environment of
+every command it spawns, so the harness process carries it and
+`ShellState::new()` snapshots it (`state/ctor/build.rs` →
+`sys::env::environ_snapshot()`). `$_` bookkeeping then assigns `_`
+(`intercept/last_arg_frame.rs` → `state/setters/vars.rs::set_last_arg` →
+`set_var` → `sync_exported_row`), and the sync gives **any** name present in
+`environ` the export attribute (task #594) — so the inherited `_` enters
+`exports` carrying the last argument, and every unit row that pins an exact
+`exports` count or the whole `export` listing shifts with whoever runs the
+harness. The nix sandbox carries no `_`: the same tree is green under
+`nix flake check` and red under `cargo nextest run` from an agent shell — a red
+that only the host's environment produces.
+
+Parity decides the fix: bash never lists the `_` variable, inherited or not
+(measured — `bash -c 'export FOO=bar; export'` with an anchored
+`grep -cE '^declare -x _='` → 0 with `_` and under `env -u _` alike). An
+earlier carried-over row read "bash lists `_` too" from an **unanchored**
+`grep _`, which matched 70 rows whose underscores sit inside other names and
+values. So the `_`-pristine world is the parity-relevant shape, and pinning
+there pins bash's shape; dropping the exact pins to membership assertions
+lands below it.
+
+Rule: a unit row that pins an exact `exports` count or the `export` listing
+must not depend on the harness environment. Scrub the inherited surface in the
+harness — `safe/fdshell/src/tests/run.rs::make_cell` keeps only `_` out of
+`environ`, the minimal scrub that closes the class, so every future exact row
+of the `tests::run` world inherits a `_`-pristine state — or build the state
+directly (`exports/store/tests.rs`). A row that genuinely needs an inherited
+name pushes it back (`state.environ.push(..)`); it does not re-weaken the pin.
+
+Pins: `safe/fdshell/src/tests/run.rs::make_cell` (the scrub),
+`export_multiple_vars` and `export_list_writes_entries` (the two exact rows),
+and `export_name_only_lists_the_attribute_form`, which stays a membership pin
+for its own row-format reason (task #768). Two consequences to remember: the
+integration twin — the `tests/pipestatus.rs` `grep -c` rows, where an
+unanchored count sees the `export _=<last argument>` row — belongs to the
+`export` listing's parity decision, not here; and while a group holds a red
+row its mutants baseline is dishonest, so run that gate `env -u _`.

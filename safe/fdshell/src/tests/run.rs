@@ -75,8 +75,22 @@ fn child_test(f: impl FnOnce()) {
     }
 }
 
+/// The cell of every `tests::run` and `tests::bracket` row, scrubbed of the
+/// inherited `_`. Bash sets `_` in the environment of every command it spawns,
+/// `ShellState::new()` snapshots that environment, and the sync
+/// (`state/setters/vars.rs::sync_exported_row`, task #594) hands any name
+/// present in `environ` the export attribute — so `$_` bookkeeping writes `_`
+/// into `exports` and an exact `exports` count or `export` listing row shifts
+/// with whoever runs the harness (task #793). bash's own `export` listing shows
+/// no `_` row either way (measured, anchored `^declare -x _=`), and the nix
+/// sandbox carries no `_`, so scrubbing is what makes the unit world match both.
 pub(crate) fn make_cell() -> ForkCell<ShellState> {
-    ForkCell::new(ShellState::new())
+    let cell = ForkCell::new(ShellState::new());
+    cell.borrow_mut()
+        .unwrap()
+        .environ
+        .retain(|(k, _)| !k.eq_bytes(b"_"));
+    cell
 }
 
 pub(crate) fn borrow_state<'a>(
@@ -1563,8 +1577,8 @@ fn export_list_writes_entries() {
 
 /// A bare `export NAME` on an unset name lists the **attribute form** — no `=`
 /// (task #768; bash's `export FOO; export` answers `declare -x FOO`, whose row
-/// format is #769's subject). Membership, not exact bytes: the harness's `_`
-/// carry is #793's, not this row's.
+/// format is #769's subject). Membership, not exact bytes: the row pins its own
+/// form, and the harness's inherited `_` is scrubbed at `make_cell` (#793).
 #[test]
 fn export_name_only_lists_the_attribute_form() {
     let out = export_output(b"export FOO");
