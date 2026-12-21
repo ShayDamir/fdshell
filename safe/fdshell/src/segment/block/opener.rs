@@ -36,9 +36,12 @@ pub(in crate::segment) fn opens_run(line: &[u8], raw: &[u8], start: usize, quote
     let head = pair_head(part);
     let def_start = start + leading_ws(raw) + head;
     let word = part.get(head..).unwrap_or(b"");
+    // The two span owners hand their quote state back through `&mut`, and the
+    // caller only asks *whether* a run opens: the state stays the scanner's own.
+    let mut carried = quotes;
     keyword_delta(word, line, first_word_end(word, def_start)) == Some(1)
-        || scan_function_block(line, word, def_start, quotes).is_some()
-        || scan_arith_for_block(line, word, def_start, quotes).is_some()
+        || scan_function_block(line, word, def_start, &mut carried).is_some()
+        || scan_arith_for_block(line, word, def_start, &mut carried).is_some()
 }
 
 /// The plain-`&` boundary. A run that opens a block is opened as a **block**:

@@ -194,3 +194,29 @@ fn quoted_paren_is_a_command_word() {
         _ => panic!("a quoted `(` is a command word"),
     }
 }
+
+/// The closer walk's **seed** (task #802): `closing_paren` takes the opener's
+/// token index, so the definer's paren body reads its own `)` where the subshell
+/// command reads token 0's. The token-0 seed is unchanged — these are the
+/// subshell's own rows, the control for the definer's seeded call.
+#[test]
+fn the_closer_walk_reads_the_seeded_opener() {
+    let at = |line: &[u8], open: usize| {
+        let tokens = crate::parse::token::tokenize_statement(line).unwrap();
+        crate::parse::subshell_block::closing_paren(&tokens, line, open)
+    };
+    // The subshell's own seed: the opener is token 0.
+    assert_eq!(at(b"( echo a )", 0), Some(3));
+    assert_eq!(at(b"( ( echo a ) )", 0), Some(5));
+    assert_eq!(at(b"( echo a", 0), None);
+    // The definer's seed: the body `(` is token 2, the definer pair (tokens 0-1)
+    // is skipped, and the closer is the body's own `)`.
+    assert_eq!(at(b"f() ( echo a )", 2), Some(5));
+    assert_eq!(at(b"f() ( ( echo a ) )", 2), Some(7));
+    assert_eq!(at(b"f() ( echo a; )", 2), Some(6));
+    assert_eq!(at(b"f() ( echo a", 2), None);
+    // A `;` in front of the closer is the closer's own (the subshell's rule: the
+    // closer needs no terminator in front of it), and the nested row above is the
+    // closer row's gate — the inner `)` is the inner subshell's, never the
+    // definer body's.
+}

@@ -1,10 +1,12 @@
 // mutants: -C --lib -C --test -C subshell -- -E 'test(/^parse::subshell_block::/) | binary(subshell)'
 
 //! The subshell's **closer scan** (task #316): the token index of the `)` that
-//! closes the opener at token 0, on the shared walk — the same command-position
-//! state machine every closing search reads (LESSONS: "One clause rule, three
-//! scorers"), so a `case` pattern's leading `(` and its clause `)` are read
-//! where the walk reads them.
+//! closes the opener seeded at `open`, on the shared walk — the same
+//! command-position state machine every closing search reads (LESSONS: "One clause
+//! rule, three scorers"), so a `case` pattern's leading `(` and its clause `)` are
+//! read where the walk reads them. The seed is token 0 for the subshell command
+//! itself and a definer's body opener for the definer's `( … )` body (task #802) —
+//! one walk, two seeds.
 
 use super::Token;
 use crate::keywords::Place;
@@ -12,7 +14,7 @@ use crate::mask::quoted_at;
 use crate::parse::semi::{List, walk_until};
 use core::cell::Cell;
 
-/// The index of the `)` that closes the opener at token 0, `None` when the
+/// The index of the `)` that closes the opener at token `open`, `None` when the
 /// list never closes. The opener is any unquoted-`(`-opening word
 /// ([`Token::opens_with_open_paren`]'s two signals) **or** the array arm's
 /// `name=(` word ([`Token::open_word`], the same predicate the array arm
@@ -27,7 +29,7 @@ use core::cell::Cell;
 /// literal (`m=(1)`) — every one the inner construct owns — is not the
 /// subshell's. A glued closer closes: `( echo a)` is bash's spelling and the
 /// report is the subshell's (task #750).
-pub(crate) fn closing_paren(tokens: &[Token], line: &[u8]) -> Option<usize> {
+pub(crate) fn closing_paren(tokens: &[Token], line: &[u8], open: usize) -> Option<usize> {
     let depth = Cell::new(1usize);
     // The `))` pair a `((`-prefixed word owes, skipped as the arithmetic
     // command's own (its `(` bytes are word bytes, so the pair is not the
@@ -41,7 +43,7 @@ pub(crate) fn closing_paren(tokens: &[Token], line: &[u8]) -> Option<usize> {
         line,
         None,
         List::Plain,
-        1,
+        open + 1,
         &|i, open_depth, _, place| {
             if last.get() == i {
                 return false;

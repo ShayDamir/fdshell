@@ -114,7 +114,7 @@ pub(crate) fn subshell_tail_starts_a_pipeline(
     text: &ScriptText,
 ) -> Result<bool, Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
-    let Some(close) = crate::parse::subshell_block::closing_paren(raw, line) else {
+    let Some(close) = crate::parse::subshell_block::closing_paren(raw, line, 0) else {
         return Ok(false);
     };
     tail_walk(raw.get(close + 1..).unwrap_or(&[]), text)

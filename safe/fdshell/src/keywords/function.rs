@@ -97,6 +97,24 @@ fn name(word: &[u8]) -> Option<&[u8]> {
     word.get(..name_len(word)?)
 }
 
+/// The `(` at `i` is the definer's **`( )` filler** pair: the parameter list is
+/// written with `(` `)` and whitespace around it (`function f ( ) {`, `f() ( ) {`,
+/// the glued `f()`/`function f ()` pair itself), so it is never a body opener and
+/// its `)` is filler too. Whitespace between the two bytes is filler — the byte
+/// class [`segment::group::prefix`]'s filler rule reads, at the pair's granularity
+/// (task #802): the definer's body opener is the first `{` or **non-filler** `(`
+/// past the definer words, and both body-span owners read this one predicate
+/// (`brace/definer_body.rs`, `segment/subshell/pair.rs`).
+///
+/// The caller has already matched `line[i] == b'('`.
+pub(crate) fn filler_paren(line: &[u8], i: usize) -> bool {
+    let mut j = i + 1;
+    while line.get(j).is_some_and(|b| b.is_ascii_whitespace()) {
+        j += 1;
+    }
+    line.get(j) == Some(&b')')
+}
+
 /// The whitespace run at the start of `word`: `word`'s first byte sits at
 /// `start + leading_ws(word)` in the line the caller passed — the seed term
 /// [`function_def_name`] and `keyword_block`'s scan both need (LESSONS).

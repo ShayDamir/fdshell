@@ -323,3 +323,23 @@ fn a_continuation_pair_before_a_subshell_closer_is_folded() {
     let (out, err, rc) = run("( echo a; \\\n\\\n)");
     assert_eq!((out.as_str(), rc), ("a\n", 0), "{err}");
 }
+
+// ── task #802: a definer's `( … )` body inside a subshell and a group ──────────
+
+/// A definer written inside a subshell: the definition dies in the forked child,
+/// as in bash (`bash: f: command not found` rc 127 — fdshell's command-not-found
+/// is rc 1, the accepted divergence). The row pins that the shape **parses**.
+#[test]
+fn a_definer_inside_a_subshell_is_the_childs_own() {
+    let (out, err, rc) = run("( f() ( echo x ) ); f");
+    assert_eq!((out.as_str(), rc), ("", 1), "{err}");
+    assert!(err.contains("\"f\" not found"), "{err}");
+}
+
+/// The group body re-scans the inner definer, so the definition survives and the
+/// call runs it (bash: `x` rc 0).
+#[test]
+fn a_group_body_keeps_its_inner_definer() {
+    let (out, err, rc) = run("{ f() ( echo x ); }; f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("x\n", "", 0), "{err}");
+}

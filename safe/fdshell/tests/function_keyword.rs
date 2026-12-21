@@ -2,6 +2,7 @@
 
 use std::process::Command;
 use std::str;
+use testutil::scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -490,4 +491,167 @@ fn a_builtin_prefix_does_not_answer_the_intercept_arm() {
 fn a_function_shadows_an_intercepted_builtin_in_a_stage() {
     let (out, err, rc) = run("cd() { echo shadow; return 5; }; true | cd");
     assert_eq!((out.as_str(), rc), ("shadow\n", 5), "stderr={err}");
+}
+
+// ── task #802: the definer body spelled `( … )` ────────────────────────────────
+//
+// bash accepts a compound command as the definer body (POSIX's `compound_list`
+// behind the name), and the `( … )` subshell is the shape it means: `f() ( echo x ); f`
+// prints `x` at rc 0. Every expectation below is bash 5.3.20's measured answer.
+
+/// The acceptance row and its spellings: the body runs, the call dispatches to it.
+#[test]
+fn a_paren_body_definer_runs_its_body() {
+    for script in [
+        "f() ( echo x ); f",
+        "f() (echo x); f",
+        "f()   (   echo x   )   ; f",
+        "function f ( echo x ); f",
+        "function f ( ) ( echo x ); f",
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!(
+            (out.as_str(), err.as_str(), rc),
+            ("x\n", "", 0),
+            "script={script}"
+        );
+    }
+}
+
+/// The brace body is untouched by the new arm.
+#[test]
+fn the_brace_body_definer_still_runs() {
+    let (out, err, rc) = run("f() { echo f; }; f");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("f\n", "", 0),
+        "stderr={err}"
+    );
+}
+
+/// The paren body **forks**: bash-measured, `f() ( cd /tmp; pwd ); f; pwd` prints the
+/// caller's directory, because the stored body keeps its parens and every call
+/// re-runs the compound through the subshell arm. The brace arm stores the text
+/// *between* the braces and runs in the current shell — the asymmetry is the
+/// semantics, not a drift.
+#[test]
+fn a_paren_body_forks_and_a_brace_body_does_not() {
+    let (out, err, rc) = run("f() ( v=leak; echo $v ); v=outer; f; echo $v");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("leak\nouter\n", "", 0),
+        "stderr={err}"
+    );
+    let (out, err, rc) = run("f() { v=leak; echo $v; }; v=outer; f; echo $v");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("leak\nleak\n", "", 0),
+        "stderr={err}"
+    );
+}
+
+/// The body's operators are body data, and the body spans lines.
+#[test]
+fn a_paren_body_keeps_its_operators_and_its_newlines() {
+    let (out, err, rc) = run("f() ( echo a && echo b ); f");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("a\nb\n", "", 0),
+        "stderr={err}"
+    );
+    let (out, err, rc) = run("f() (\necho x\n); f");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("x\n", "", 0),
+        "stderr={err}"
+    );
+}
+
+/// The definer's redirect applies at every call (POSIX #2.4), behind either closer:
+/// the tail claim is redirect-only and closer-agnostic, so the paren body's tail
+/// travels inside the span exactly as the brace body's does.
+#[test]
+fn a_paren_body_takes_the_definition_redirect() {
+    let dir = scratch("paren-body-redirect");
+    let path = dir.join("out.txt");
+    let text = path.to_str().unwrap().to_string();
+    let script = format!("f() ( echo x ) > {text}; f");
+    let (out, err, rc) = run(&script);
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("", "", 0),
+        "stderr={err}"
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "x\n");
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A here-doc written inside a paren body reaches the stored body: the append /
+/// extension discriminator is `part_text`'s, the owner the brace arm uses too.
+#[test]
+fn a_heredoc_inside_a_paren_body_survives() {
+    let (out, err, rc) = run("f() ( cat <<E\nbody\nE\n); f");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("body\n", "", 0),
+        "stderr={err}"
+    );
+}
+
+/// The missing-closer report keeps naming the definer for every bodyless spelling,
+/// and the `((` arithmetic body stays out of the opener shape (bash accepts it as an
+/// arithmetic command, and its call arithmetic-errors anyway).
+#[test]
+fn a_bodyless_definer_still_reports_its_missing_closer() {
+    for script in ["f()", "f() (", "f() ( )", "f() ()", "f() (( echo x ))"] {
+        let (out, err, rc) = run(script);
+        assert_eq!((out.as_str(), rc), ("", 1), "script={script}");
+        assert!(
+            err.contains("'f()' is missing its closing '}'"),
+            "script={script}: stderr={err}"
+        );
+    }
+}
+
+/// The `( )`-filler leniency family: `function f ( ) { … }` is accepted today and
+/// stays accepted, and the search reads the filler's `(` as filler, so the body
+/// opener behind it is the real one.
+#[test]
+fn the_filler_paren_is_not_the_body_opener() {
+    for (script, want) in [
+        ("function f ( ) { echo hi; }; f", "hi\n"),
+        ("function f () { echo hi; }; f", "hi\n"),
+        ("f( ) { echo hi; }; f", "hi\n"),
+        ("f() ( ) ( echo x ); f", "x\n"),
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!(
+            (out.as_str(), err.as_str(), rc),
+            (want, "", 0),
+            "script={script}"
+        );
+    }
+}
+
+/// The mid-run and group placements follow the body span: a definer behind `&&`
+/// claims its span, and a group body re-scans the inner definer.
+#[test]
+fn a_paren_body_definer_places_like_its_brace_twin() {
+    let (out, err, rc) = run("true && f() ( echo x ); f");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("x\n", "", 0),
+        "stderr={err}"
+    );
+    let (out, err, rc) = run("{ f() ( echo x ); }; f");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("x\n", "", 0),
+        "stderr={err}"
+    );
+    // bash answers `f: command not found` rc 127 here — the definition dies in the
+    // forked subshell, as in bash; fdshell's command-not-found is rc 1 (README).
+    let (out, err, rc) = run("( f() ( echo x ) ); f");
+    assert_eq!((out.as_str(), rc), ("", 1), "stderr={err}");
+    assert!(err.contains("\"f\" not found"), "stderr={err}");
 }

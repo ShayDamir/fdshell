@@ -2310,3 +2310,44 @@ fn scan_a_pair_headed_block_mid_run_closes() {
         "the unclosed twin stays stamped"
     );
 }
+
+/// Task #802's twin of `the_definer_span_claims_its_redirect_tail`: the `( … )`
+/// body's span claims its redirect tail behind the closer exactly as the brace
+/// body's does, and a plain word behind the `)` stops the span there.
+#[test]
+fn the_paren_body_span_claims_its_redirect_tail() {
+    check_block(b"f() ( : ) > a", (0, 13, true));
+    check_block(b"f() ( : ) >a", (0, 12, true));
+    check_block(b"f() ( : ) 2>&1", (0, 14, true));
+    check_block(b"f() ( : ) > a > b", (0, 17, true));
+    // Stopped mid-list: the redirection is the definition's, the plain word is the
+    // statement the scan resumes on.
+    let segments = scan_segments(b"f() ( : ) > a f", false);
+    assert_eq!(segments.len(), 2);
+    match (&segments[0], &segments[1]) {
+        (
+            Segment::Block {
+                block_start,
+                end_pos,
+                closed,
+                ..
+            },
+            Segment::Statement { cmd, off, .. },
+        ) => {
+            assert_eq!((*block_start, *end_pos, *closed), (0, 13, true));
+            assert_eq!(cmd, b"f");
+            assert_eq!(*off, 14);
+        }
+        _ => panic!("expected Block + Statement"),
+    }
+}
+
+/// The bodyless spellings keep the run-start arm's unclosed claim, and the
+/// `((`-shaped arithmetic body stays out of the opener shape (task #802).
+#[test]
+fn a_bodyless_definer_span_is_claimed_unclosed() {
+    check_block(b"f()", (0, 3, false));
+    check_block(b"f() (", (0, 5, false));
+    check_block(b"f() ( )", (0, 7, false));
+    check_block(b"f() (( echo x ))", (0, 16, false));
+}

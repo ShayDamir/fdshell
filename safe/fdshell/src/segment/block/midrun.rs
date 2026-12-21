@@ -9,10 +9,9 @@
 //! rule (`cond/boundary/block.rs`).
 
 use super::length::{list_seed, opener_closer, opener_len};
-use crate::brace::scan_brace_block;
 use crate::bytes::continuation::pair_head;
 use crate::comment::scan_block;
-use crate::keywords::{function_def_name, keyword_delta, time_prefix_len};
+use crate::keywords::{keyword_delta, time_prefix_len};
 use crate::scan::Quotes;
 use crate::segment::book::Book;
 use crate::segment::group;
@@ -121,13 +120,13 @@ pub(super) fn span_end(
         return Some((resume, closed));
     }
     // The definer's word start in `line`, read **once** (rule 27): the gate and
-    // the brace scan share the one offset.
+    // the body scan share the one offset. The body span is the definer arm's own
+    // owner, so a `( … )` body follows the run-start arm exactly (task #802) and
+    // the quote state carries out of the body like `skip_group`'s does.
     let word_at = i + head;
     let word = tail.get(head..).unwrap_or(b"");
-    function_def_name(word, line, word_at)?;
-    let brace = word.iter().position(|&b| b == b'{')?;
-    let (close, closed) = scan_brace_block(line, word_at + brace + 1, quotes);
-    Some((if closed { close + 1 } else { line.len() }, closed))
+    let (close, closed) = crate::brace::scan_definer_body(line, word, word_at, quotes)?;
+    Some((if closed { close } else { line.len() }, closed))
 }
 
 #[cfg(test)]

@@ -13,7 +13,8 @@ pub(crate) use quoted::{keyword_is_quoted, quoted_word};
 pub(crate) use reserved::reserved_word;
 
 pub(crate) use function::{
-    carries_region, claimed_tail_len, definer_len, function_def_name, leading_ws, name_len,
+    carries_region, claimed_tail_len, definer_len, filler_paren, function_def_name, leading_ws,
+    name_len,
 };
 pub(crate) use kind::arith_for::{is_run_head, opens_a_block};
 pub(crate) use kind::{Closer, Keyword, keyword_kind, keyword_len};

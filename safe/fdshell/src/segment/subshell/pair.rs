@@ -14,7 +14,8 @@
 //! not behind the `((`-shaped definer pair. The `((` arithmetic pair is never
 //! the subshell's: it is the arithmetic command's word.
 
-use crate::keywords::first_word_end;
+use crate::keywords::{filler_paren, first_word_end};
+use crate::segment::group::definer_at_run;
 use crate::segment::subshell::at_run;
 
 /// What the `(` or `)` byte at the scan's cursor does to the walk's depth.
@@ -48,8 +49,22 @@ pub(crate) fn step(
         // `((` arithmetic pair — whose region [`crate::scan::ScanState`]
         // consumes whole, so only the pair's **tail** `)` comes back to the walk
         // in bare territory and the head is the nesting it owes.
+        //
+        // A definer's **body** `(` joins the opener arm (task #802): the run in
+        // front of it is the definer head plus filler
+        // ([`definer_at_run`], the one filler rule — it reads the run text, not
+        // the opener byte), so the body's own `&&`/`||`/`;` are body data and the
+        // split happens after the closer, exactly as the brace arm's
+        // `depth::opens` reads it. The definer's own `( )` pair and its
+        // parameter-list filler stay nesting ([`filler_paren`]), and the
+        // **segment** layer keeps asking [`at_run`] — folding the definer into
+        // that rule would flush `f() ` as a statement and the definition would
+        // never be claimed (task #235's asymmetry, repeated).
         Some(b'(') if !quoted => {
-            if line.get(i + 1) != Some(&b'(') && at_run(line, run_start, i).is_some() {
+            if line.get(i + 1) != Some(&b'(')
+                && !filler_paren(line, i)
+                && (at_run(line, run_start, i).is_some() || definer_at_run(line, run_start, i))
+            {
                 Step::Opener
             } else {
                 *opened += 1;

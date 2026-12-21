@@ -73,8 +73,9 @@ pub(super) fn open_block<'a>(
     let head = pair_head(part);
     let def_start = start + leading_ws(raw) + head;
     let word = part.get(head..).unwrap_or(b"");
-    let span = scan_function_block(line, word, def_start, state.quotes())
-        .or_else(|| scan_arith_for_block(line, word, def_start, state.quotes()));
+    let mut quotes = state.quotes();
+    let span = scan_function_block(line, word, def_start, &mut quotes)
+        .or_else(|| scan_arith_for_block(line, word, def_start, &mut quotes));
     let (segment, resume, floor, stray) = match span {
         // The definer and the arithmetic-`for` head (task #394) share the block
         // builder: both are head words whose `{ …; }` body the span swallows.

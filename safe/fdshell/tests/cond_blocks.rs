@@ -2462,3 +2462,32 @@ fn a_pair_behind_a_cond_operator_or_before_a_group_opener_is_folded() {
     let (out, err, code) = run("false && \\\necho a");
     assert_eq!((out.as_str(), code), ("", 1), "bash rc 1: {err}");
 }
+
+// ── task #802: the cond placements of a definer's `( … )` body ─────────────────
+
+/// The `&&` placement follows the brace form: the body's operator is body data and
+/// the split is the one after the closing paren (bash: `yes x` rc 0).
+#[test]
+fn a_paren_body_definer_takes_the_cond_operators() {
+    let (out, err, rc) = run("f() ( echo x ) && echo yes; f");
+    assert_eq!(
+        (out.as_str(), err.as_str(), rc),
+        ("yes\nx\n", "", 0),
+        "{err}"
+    );
+    let (out, err, rc) = run("true && f() ( echo x ); f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("x\n", "", 0), "{err}");
+}
+
+/// The `||` placement **mirrors the brace form's existing divergence**: bash
+/// defines `f` and prints nothing (the definer's status is 0, so `||`
+/// short-circuits), fdshell defines `f` **and** runs the right side. The brace
+/// twin answers the same way today, so this is not a task #802 regression — the
+/// fix is owned elsewhere and the row pins the mirrored behavior.
+#[test]
+fn a_paren_body_definer_mirrors_the_brace_form_at_a_pipe_or() {
+    let (out, err, rc) = run("f() { echo a; } || echo no");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("no\n", "", 0), "{err}");
+    let (out, err, rc) = run("f() ( echo a ) || echo no");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("no\n", "", 0), "{err}");
+}

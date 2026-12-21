@@ -776,3 +776,39 @@ fn skip_to_or_resumes_past_the_operator_to_the_next_or() {
     let mut state = ScanState::new();
     assert_eq!(skip_to_or(line, 4, &mut state, &[], &mut 0), 12);
 }
+
+/// Task #802: a definer's `( … )` body is opaque to the cond scan exactly as its
+/// `{ …; }` body is — the pair rule counts the body `(` as an opener (its run is
+/// the definer head plus filler), so the body's `&&` is body data and the split is
+/// the operator **after** the closing paren. The definer's own pair and its
+/// `( )` filler stay nesting, and a word filler's `(` is word data (the brace
+/// arm's `operators_around_a_definition_split_the_list` rows are the controls).
+#[test]
+fn a_paren_body_definer_keeps_one_part() {
+    for line in [
+        &b"f() ( echo a && echo b ); f"[..],
+        &b"f() (echo a && echo b)"[..],
+        &b"function f ( echo a && echo b ); f"[..],
+        &b"function f ( ) ( echo a && echo b ); f"[..],
+    ] {
+        assert_eq!(boundary_of(line), (line.len(), false), "{line:?}");
+    }
+    // The operator after the closing paren is the boundary (25), not the body's.
+    assert_eq!(
+        boundary_of(b"f() ( echo a && echo b ) && echo c"),
+        (25, false)
+    );
+    // A mid-run definer: the list splits at the `&&` before it (5), and from that
+    // part's resume the body's `&&` is data (33 is the operator after the paren).
+    assert_eq!(
+        boundary_of(b"true && f() ( echo a && echo b ) && f"),
+        (5, false)
+    );
+    assert_eq!(
+        boundary_from(b"true && f() ( echo a && echo b ) && f", 7),
+        (33, false)
+    );
+    // A word filler never joins a definer run, so the body's `&&` (13) splits —
+    // the brace arm's pinned divergence, mirrored.
+    assert_eq!(boundary_of(b"f() echo ( a && b ) && echo c"), (13, false));
+}

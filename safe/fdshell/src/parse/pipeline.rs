@@ -77,7 +77,7 @@ fn inside_stage_text(raw: &[Token], line: &[u8], start: usize, i: usize) -> bool
     let close = if keyword_word(opener, line, b"{") {
         closing_keyword_index(slice, line)
     } else if keyword_word(opener, line, b"(") {
-        subshell_block::closing_paren(slice, line)
+        subshell_block::closing_paren(slice, line, 0)
     } else {
         return false;
     };

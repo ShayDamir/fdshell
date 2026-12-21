@@ -329,3 +329,53 @@ fn word_at_reads_the_scorers_word_unit() {
     assert_eq!(word_at(b"a;b", 0), (b"a".as_slice(), 1));
     assert_eq!(word_at(b"x", 1), (b"".as_slice(), 1));
 }
+
+/// A definer's **body** `(` joins the opener arm (task #802): the run in front of
+/// it is the definer head plus filler ([`definer_at_run`], the one filler rule),
+/// so the body's own `&&`/`||`/`;` are body data and the split happens after the
+/// closer — exactly as the brace arm's `depth::opens` reads it. The definer's own
+/// pair and its `( )` parameter-list filler stay nesting, and the **segment**
+/// layer keeps asking [`at_run`] (task #235's asymmetry: folding the definer into
+/// that rule would flush `f() ` as a statement and the definition would never be
+/// claimed).
+#[test]
+fn a_definers_body_paren_opens() {
+    for (line, at) in [
+        (b"f() ( echo a )".as_slice(), 4usize),
+        (b"f() (echo a)".as_slice(), 4),
+        (b"function f ( echo a )".as_slice(), 11),
+        (b"function f ( ) ( echo a )".as_slice(), 15),
+        (b"f() ( ) ( echo a )".as_slice(), 8),
+    ] {
+        let mut opened = 0;
+        assert_eq!(
+            step(line, at, 0, &mut opened, false, false),
+            Step::Opener,
+            "{line:?}"
+        );
+        assert_eq!(opened, 0, "{line:?} opens, it does not nest");
+    }
+    // The definer's own pair, the parameter-list filler and a word filler's `(`
+    // all stay nesting.
+    for (line, at) in [
+        (b"f() { :; }".as_slice(), 1usize),
+        (b"function f ( ) { :; }".as_slice(), 11),
+        (b"f() ( )".as_slice(), 4),
+        (b"f() echo ( a )".as_slice(), 9),
+    ] {
+        let mut opened = 0;
+        assert_eq!(
+            step(line, at, 0, &mut opened, false, false),
+            Step::Data,
+            "{line:?}"
+        );
+        assert_eq!(opened, 1, "{line:?} nests one");
+    }
+    // The body's closing `)` closes: it is behind neither a nesting `(` nor a
+    // definer pair.
+    let mut opened = 0;
+    assert_eq!(
+        step(b"f() ( echo a )", 13, 0, &mut opened, false, false),
+        Step::Closer
+    );
+}

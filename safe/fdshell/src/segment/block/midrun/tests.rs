@@ -468,3 +468,14 @@ fn a_case_match_word_never_ends_the_mid_run_span() {
     assert!(flag(b"x && case esac in"));
     assert!(!flag(b"x && case done in done) :;; esac"));
 }
+
+/// Task #802: the definer's `( … )` body follows the mid-run arm exactly as its
+/// `{ …; }` body does — the arm reads the body-span owner, so `true && f() ( … )`
+/// claims the span (bash rc 0, measured) and the cond layer gates it.
+#[test]
+fn a_paren_body_definer_skips_its_body_span() {
+    assert_eq!(midrun(b"x && f() ( echo F ) && f"), Some(19));
+    assert_eq!(midrun(b"x && function f ( echo F ) && f"), Some(26));
+    // The unclosed body resumes at the end of input, as the brace body's does.
+    assert_eq!(midrun(b"x && f() ( echo unclosed"), Some(24));
+}

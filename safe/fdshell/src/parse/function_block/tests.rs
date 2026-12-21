@@ -644,3 +644,85 @@ fn a_word_behind_the_brace_that_is_not_a_redirect_is_reported() {
     // No tail at all: the definition ends at its brace with an empty list.
     assert_eq!(shapes(b"f() { :; }"), vec![]);
 }
+
+// ── task #802: the `( … )` definer body ────────────────────────────────────────
+//
+// The body opener is the first unquoted `{` **or** non-filler `(` token past the
+// definer pair, and the stored body of the paren arm **keeps its parens**: every
+// call re-runs the compound through the subshell arm and forks (bash-measured,
+// `tests/function_keyword.rs::a_paren_body_forks_and_a_brace_body_does_not`).
+
+/// The acceptance shape: a definition whose body is the subshell, the name the
+/// definer carries, and the body text the parens make it.
+#[test]
+fn a_paren_body_definer_stores_its_parenthesized_body() {
+    for (text, want) in [
+        (&b"f() ( echo x )"[..], b"( echo x )".as_slice()),
+        (&b"f() (echo x)"[..], b"(echo x)".as_slice()),
+        (&b"function f ( echo x )"[..], b"( echo x )".as_slice()),
+        (&b"function f ( ) ( echo x )"[..], b"( echo x )".as_slice()),
+    ] {
+        let crate::parse::ParsedLine::Function(def) = parse(text) else {
+            panic!("expected Function for {text:?}");
+        };
+        assert!(def.name.eq_bytes(b"f"), "name of {text:?}");
+        assert!(def.body.data.eq_bytes(want), "body of {text:?}");
+    }
+}
+
+/// The empty-body rule reaches the paren arm too: `f() ( ; )` is the definer
+/// family's message. The `( )`/`()` spellings never get here — the filler rule
+/// leaves them the byte layer's unclosed claim.
+#[test]
+fn a_paren_body_with_no_command_is_the_empty_body_error() {
+    let err = try_parse(b"f() ( ; )").map(|_| ()).unwrap_err();
+    assert!(
+        matches!(err.current_context(), ParseError::FunctionEmptyBody),
+        "not the empty-body error: {err:?}"
+    );
+}
+
+/// The prefix gate's window ends at the **body opener**, so a redirection written
+/// in front of a paren body reports like the brace spelling's does (bash: syntax
+/// error rc 2) instead of silently dropping the redirect.
+#[test]
+fn a_redirection_in_front_of_a_paren_body_is_reported() {
+    let err = try_parse(b"f() > f ( echo x )").map(|_| ()).unwrap_err();
+    assert!(
+        matches!(
+            err.current_context(),
+            ParseError::FunctionRedirectBeforeBrace { word } if word.eq_bytes(b">")
+        ),
+        "not the definer-prefix report: {err:?}"
+    );
+}
+
+/// The name-slot production test accepts the `(` opener, so the #166 name refusal
+/// covers the paren spelling in both definer forms.
+#[test]
+fn an_expansion_in_the_name_slot_reports_behind_a_paren_body() {
+    for text in [&b"a$b() ( echo x )"[..], &b"function a$b ( echo x )"[..]] {
+        let err = try_parse(text).map(|_| ()).unwrap_err();
+        assert!(
+            matches!(
+                err.current_context(),
+                ParseError::DefinerNameNotAnIdentifier { word } if word.eq_bytes(b"a$b")
+            ),
+            "{text:?} is not the name report: {err:?}"
+        );
+    }
+}
+
+/// A word behind the closing `)` that is not a redirection is the family's
+/// trailing-word report, with the paren closer named — the brace row's twin.
+#[test]
+fn a_word_behind_a_paren_closer_that_is_not_a_redirect_is_reported() {
+    let err = try_parse(b"f() ( : ) f").map(|_| ()).unwrap_err();
+    assert!(
+        matches!(
+            err.current_context(),
+            ParseError::BlockTrailingWord { closer } if closer.eq_bytes(b")")
+        ),
+        "not the trailing-word report: {err:?}"
+    );
+}

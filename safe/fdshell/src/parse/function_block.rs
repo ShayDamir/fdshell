@@ -1,5 +1,6 @@
 // mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^parse::function_block::/) | binary(function_keyword)'
 
+mod body_opener;
 mod build_def;
 mod definer_prefix;
 mod definer_region;
@@ -28,14 +29,16 @@ pub struct FunctionDef {
     pub redirects: Vec<RedirectDef>,
 }
 
-/// A function-definition opener: an unquoted `{` token, and either the POSIX
-/// `name() {` definer (`name(` then `)`) or the bash/ksh `function name [()] {`
-/// definer. Every word of the definer is gate-tested ([`keyword_word`], task
-/// #247): a quoted `function`, a quoted definer name, a quoted `name(` or a
-/// quoted brace is word data, so bash's `` f'oo'(): not a valid identifier ``
-/// shape defines nothing here either.
+/// A function-definition opener: an unquoted `{` **or** `(` body-opener token
+/// (task #802 — bash accepts a compound command as the definer body, and the
+/// `( … )` subshell is the shape fdshell's byte scan claims), and either the
+/// POSIX `name() {` definer (`name(` then `)`) or the bash/ksh
+/// `function name [()] {` definer. Every word of the definer is gate-tested
+/// ([`keyword_word`], task #247): a quoted `function`, a quoted definer name, a
+/// quoted `name(` or a quoted brace is word data, so bash's
+/// `` f'oo'(): not a valid identifier `` shape defines nothing here either.
 pub(crate) fn is_function_def(tokens: &[Token], line: &[u8]) -> bool {
-    let open = tokens.iter().any(|tok| keyword_word(tok, line, b"{"));
+    let open = body_opener::opener(tokens, line).is_some();
     open && (posix_def(tokens, line) || keyword_def(tokens, line))
 }
 

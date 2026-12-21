@@ -47,7 +47,7 @@ pub(crate) fn tokens_to_subshell(
     text: &ScriptText,
 ) -> Result<SubshellBlock, Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
-    let close = closing_paren(tokens, line).ok_or(ParseError::SubshellMissingCloseParen)?;
+    let close = closing_paren(tokens, line, 0).ok_or(ParseError::SubshellMissingCloseParen)?;
     let body_tokens = tokens.get(1..close).ok_or(ParseError::Never)?;
     // POSIX #2.9.3's `compound_list` must be non-empty, and the emptiness test
     // is [`block_body`]'s, shared with every block arm (the task #305
