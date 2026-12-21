@@ -479,6 +479,65 @@ fn ignoreeof_mid_continuation_on_pipe_exits() {
     assert_eq!(out.matches(HINT).count(), 2, "stdout: {out:?}");
 }
 
+/// Task **#807**: an EOF that carries an **unterminated** last line is that line,
+/// not the end. `read_line`'s `false` is two facts — the input ended *and* the
+/// buffer may hold a line — and the loop read only the first, so
+/// `printf 'echo x' | fdshell` ran nothing. Measured 2026-12-21 against
+/// `bash --norc --noprofile -i` on this host: the same stdin prints `x` at rc 0.
+/// Only an EOF with an **empty** buffer ends the shell, so the tail falls through
+/// to the trim-and-dispatch every line takes and the next EOF read ends it.
+#[test]
+fn an_unterminated_last_line_runs_at_eof() {
+    let (out, err, code) = run_repl("echo x");
+    assert_eq!((out.as_str(), err.as_str(), code), ("x\n", "", 0));
+}
+
+/// The tail rides the shared reader's putback like any unfinished chunk, so a
+/// second unterminated line runs after the first: the plan's second headline row
+/// (`printf 'echo x\necho y' | fdshell` printed `x` and dropped `y`).
+#[test]
+fn a_second_unterminated_line_runs_after_the_first() {
+    let (out, err, code) = run_repl("echo x\necho y");
+    assert_eq!((out.as_str(), err.as_str(), code), ("x\ny\n", "", 0));
+}
+
+/// Task #766's boundary at EOF: a dangling `\<newline>` head is no pair until PS2
+/// has been asked, and the EOF tail asks it, so the pair forms with the empty
+/// continuation and the line **joins**. That is what `bash --norc --noprofile -i`
+/// answers on the same stdin (measured 2026-12-21: `printf '[%s]\n' a\` prints
+/// `[a]`, the even-run twin `a\\` prints `a\`), and the rule
+/// [`an_end_of_line_pair_buffers_until_the_pair_forms`] pins for a terminated
+/// pair. The literal `a\` belongs to the **non-interactive** reading of the same
+/// bytes (`bash --norc --noprofile < file`, which has no REPL to feed, and
+/// fdshell's own `-c` path) — the REPL is the interactive road, so the
+/// interactive oracle is the one pinned here.
+#[test]
+fn a_dangling_backslash_at_eof_joins_like_the_interactive_oracle() {
+    let (out, err, code) = run_repl("echo a\\");
+    assert_eq!((out.as_str(), err.as_str(), code), ("a\n", "", 0));
+}
+
+/// An **incomplete** tail at EOF runs as written and reports, the same road
+/// [`eof_mid_if_executes_buffer`] pins: the parse error is the report and rc stays
+/// 0 — the documented rc-1-vs-2 family, where bash exits 2 on this stdin.
+#[test]
+fn an_incomplete_tail_at_eof_executes_and_reports() {
+    let (out, err, code) = run_repl("if true; then");
+    assert_eq!(out, "", "stdout: {out:?}");
+    assert!(err.contains("parse error"), "stderr: {err:?}");
+    assert_eq!(code, 0);
+}
+
+/// A whitespace-only tail is **skipped**, not run: the pair-aware trim answers
+/// `keep == 0`, the loop reads on, and the next EOF — an empty buffer — ends the
+/// shell. bash prints `x` at rc 0 on the same stdin, so the row pins that the
+/// guard does not turn a blank tail into a report.
+#[test]
+fn a_whitespace_tail_at_eof_is_skipped() {
+    let (out, err, code) = run_repl("echo x\n   ");
+    assert_eq!((out.as_str(), err.as_str(), code), ("x\n", "", 0));
+}
+
 #[test]
 fn if_block_spans_lines_under_tty() {
     // `script` (util-linux) attaches a pty, so fdshell's stdin is a terminal

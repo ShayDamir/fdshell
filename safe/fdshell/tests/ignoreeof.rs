@@ -76,6 +76,22 @@ fn eof_on_pipe_hints_once_and_exits() {
     assert!(err.is_empty(), "stderr={err}");
 }
 
+/// Task #807's policy row: the `ignoreeof` hint/exit rule is untouched by a
+/// buffered tail. The EOF read that **carried** the line still hints, the line
+/// runs, and the *next* EOF read — an empty buffer — hints and ends: **two**
+/// hints, one per EOF read, the count `tests/repl.rs`'s
+/// `ignoreeof_mid_continuation_on_pipe_exits` pins for the mid-continuation shape
+/// (not one: the tail's own read is an EOF read too). bash on the same stdin
+/// prints `x` and exits silently (IGNOREEOF=1 there is a tty-only default).
+#[test]
+fn an_unterminated_tail_runs_and_hints_per_eof_read() {
+    let (out, err, code) = run_pipe("set -o ignoreeof\necho x");
+    assert_eq!(code, 0, "stderr={err}");
+    assert!(out.contains("x\n"), "stdout: {out:?}");
+    assert_eq!(out.matches(HINT).count(), 2, "stdout: {out:?}");
+    assert!(err.is_empty(), "stderr={err}");
+}
+
 #[test]
 fn short_i_flag_turns_ignoreeof_on() {
     // `set -i` is the short form of `set -o ignoreeof` (task #231): the same
