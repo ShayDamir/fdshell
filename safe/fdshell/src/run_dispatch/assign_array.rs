@@ -11,15 +11,13 @@
 
 // mutants: -C --lib -C --test -C arrays -C --test -C redirect -- -E 'binary(arrays) | binary(redirect)'
 
-use alloc::vec::Vec;
-
-use core::slice;
 use error_stack::{Report, ResultExt};
+use sys::ScriptText;
 use sys::fork_cell::ForkCell;
-use sys::{ImportedStr, ScriptText, Trace};
 
+use crate::array_operand::elements;
 use crate::error::cmd::CmdError;
-use crate::parse::{ArrayAssign, ArrayWord};
+use crate::parse::ArrayAssign;
 use crate::redirect::RedirectDef;
 use crate::state::{ShellState, readonly};
 
@@ -35,7 +33,7 @@ pub(crate) fn run(
 ) -> Result<(), Report<CmdError>> {
     let mut refused = false;
     for assign in assigns {
-        let elements = expand(assign, text, cell)?;
+        let elements = elements(assign, text, cell)?;
         let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
         let stored = if assign.append {
             state.append_str_array(&assign.name, elements)
@@ -49,42 +47,4 @@ pub(crate) fn run(
     }
     super::state::finish_assignment(cell, refused)?;
     super::scoped::run(redirects, cell, || Ok(()))
-}
-
-/// One region's elements, in the order the words were written, each with the
-/// origin its own word earned — the same trace bookkeeping a plain assignment
-/// keeps ([`crate::run_origin::assign_origin`]).
-fn expand(
-    assign: &ArrayAssign,
-    text: &ScriptText,
-    cell: &ForkCell<ShellState>,
-) -> Result<Vec<ImportedStr>, Report<CmdError>> {
-    let mut out: Vec<ImportedStr> = Vec::new();
-    for word in &assign.elements {
-        out.extend(expand_word(word, text, cell)?);
-    }
-    Ok(out)
-}
-
-/// One element word through the argument pipeline: the word's own mask, spans
-/// and quoted flag, one element per field the pipeline produces (`a=(x y)` is
-/// two elements, `a=("x y")` one).
-fn expand_word(
-    word: &ArrayWord,
-    text: &ScriptText,
-    cell: &ForkCell<ShellState>,
-) -> Result<Vec<ImportedStr>, Report<CmdError>> {
-    let fields = crate::substitute::substitute_args(
-        slice::from_ref(&word.text),
-        slice::from_ref(&word.mask),
-        slice::from_ref(&word.spans),
-        slice::from_ref(&word.quoted),
-        cell,
-    )
-    .change_context(CmdError::Resolve)?;
-    let origin = crate::run_origin::assign_origin(&word.text, text.origin.clone(), cell)?;
-    Ok(fields
-        .into_iter()
-        .map(|field| ImportedStr::new(field, Trace::at(text.start, origin.clone())))
-        .collect())
 }

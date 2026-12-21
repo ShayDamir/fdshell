@@ -1,7 +1,7 @@
 // mutants: -C --lib -- -E 'test(/^parse::/)'
 
 mod arith_cmd;
-mod array_literal;
+pub(crate) mod array_literal;
 pub(crate) mod array_ref;
 mod backtick;
 mod bg_redirect;

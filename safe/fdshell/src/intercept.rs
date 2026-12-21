@@ -72,7 +72,7 @@ mod envfilter_display;
 mod eval_cmd;
 mod exit;
 mod export_fd;
-mod exports;
+pub(crate) mod exports;
 mod fc_cmd;
 mod fg_cmd;
 pub(crate) mod getopts;

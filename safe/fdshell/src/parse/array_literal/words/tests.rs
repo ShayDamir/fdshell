@@ -2,6 +2,7 @@
 use crate::mask::MaskBit;
 use crate::mask::MaskBit::{Quoted, Unquoted};
 use crate::parse::Token;
+use crate::parse::array_literal::words::{WordRef, closes, opens};
 use alloc::vec;
 use alloc::vec::Vec;
 use sys::ShortCStr;
@@ -127,4 +128,48 @@ fn a_quoted_span_of_the_value_is_shifted_to_the_element() {
     let assign = token(word, whole, vec![3]).open_word().unwrap();
     assert_eq!(assign.elements[0].text, s(b"x"));
     assert_eq!(assign.elements[0].spans, vec![0], "shifted to the element");
+}
+
+#[test]
+fn only_an_unquoted_close_paren_closes_the_region() {
+    // R6, the mask gate (task #800): the region's end is the token arm's `)`
+    // test **plus** the mask bit, so a standalone quoted `")"` is word data —
+    // bash measures `a=(1 ")")` as two elements — and an escaped `\)` never
+    // carried the byte at all.
+    let quoted = WordRef {
+        text: &s(b")"),
+        mask: &all_mask(1, true),
+        spans: &[],
+        quoted: true,
+    };
+    assert!(!closes(&quoted));
+    let unquoted = WordRef {
+        text: &s(b")"),
+        mask: &all_mask(1, false),
+        spans: &[],
+        quoted: false,
+    };
+    assert!(closes(&unquoted));
+    assert!(!closes(&WordRef {
+        text: &s(b"1)"),
+        mask: &all_mask(2, false),
+        spans: &[],
+        quoted: false,
+    }));
+}
+
+#[test]
+fn opens_reads_the_same_word_view_the_operand_walk_hands_it() {
+    // The declaration surfaces build the view off a `CommandLine` argument
+    // (`crate::array_operand::walk`); the predicate answers the same signals.
+    let word = WordRef {
+        text: &s(b"m=(1"),
+        mask: &all_mask(4, false),
+        spans: &[],
+        quoted: false,
+    };
+    let assign = opens(&word).unwrap();
+    assert_eq!(assign.name, s(b"m"));
+    assert!(!assign.append);
+    assert_eq!(assign.elements.len(), 1);
 }

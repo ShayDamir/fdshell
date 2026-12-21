@@ -17,6 +17,7 @@
 
 mod apply;
 mod display;
+mod forms;
 mod list;
 mod specs;
 
@@ -24,8 +25,9 @@ use alloc::vec::Vec;
 
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
-use sys::{ImportedStr, ScriptText, ShortCStr};
+use sys::{ScriptText, ShortCStr};
 
+use crate::array_operand::{Operand, consumed_word};
 use crate::error::cmd::CmdError;
 use crate::optparse::{self, Outcome};
 use crate::parse::CommandLine;
@@ -46,7 +48,7 @@ pub(crate) fn run(
     let raw: Vec<&[u8]> = cmdline
         .args
         .iter()
-        .map(|word| word.as_bytes().unwrap_or(&[]))
+        .map(|w| w.as_bytes().unwrap_or(&[]))
         .collect();
     let (letters, from) = match optparse::scan(&raw, surface.spec) {
         Outcome::Rejected { letter } => {
@@ -63,15 +65,12 @@ pub(crate) fn run(
         } => (letters, operands_from),
     };
     // The expansion re-borrows the `ForkCell`, so it runs before the borrow.
-    let words = super::exports::expand::expand_from(cmdline, from, text, cell)?;
-    let consumed: Vec<ShortCStr> = words
-        .iter()
-        .map(|(name, value)| crate::exports::named(name, value.as_ref()))
-        .collect();
-    let rejected = if words.is_empty() {
+    let operands = crate::array_operand::walk(cmdline, from, text, cell)?;
+    let consumed: Vec<ShortCStr> = operands.iter().map(consumed_word).collect();
+    let rejected = if operands.is_empty() {
         listing(surface, &letters, cell)?
     } else {
-        operands(surface, &letters, &words, cell)?
+        apply_all(surface, &letters, &operands, cell)?
     };
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_last_exit(if rejected { 1 } else { 0 });
@@ -79,20 +78,32 @@ pub(crate) fn run(
 }
 
 /// The named operands, applied in order; the answer is whether one was rejected.
-fn operands(
+/// A `-p` call lists the names it was given — a claimed region contributes its
+/// **name**, since the display form assigns nothing.
+fn apply_all(
     surface: &specs::Surface,
     letters: &[u8],
-    words: &[(ShortCStr, Option<ImportedStr>)],
+    operands: &[Operand],
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
     if letters.contains(&b'p') {
-        let names: Vec<ShortCStr> = words.iter().map(|(name, _)| name.clone()).collect();
+        let names: Vec<ShortCStr> = operands
+            .iter()
+            .map(|operand| operand.name().clone())
+            .collect();
         return list::list(surface, letters, &names, cell);
     }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let mut rejected = false;
-    for (name, value) in words {
-        rejected |= apply::operand(surface, letters, name, value.clone(), &mut state);
+    for operand in operands {
+        rejected |= match operand {
+            Operand::Word(name, value) => {
+                apply::operand(surface, letters, name, value.clone(), &mut state)
+            }
+            Operand::Array { name, elements } => {
+                apply::array(surface, letters, name, elements, &mut state)
+            }
+        };
     }
     Ok(rejected)
 }

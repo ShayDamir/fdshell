@@ -7,6 +7,7 @@ mod alias_expand;
 pub mod api;
 mod app;
 mod arith;
+mod array_operand;
 mod brace;
 mod brace_expand;
 mod bracket;

@@ -6,6 +6,7 @@
 
 mod store;
 
+use crate::array_operand::{Operand, consumed_word};
 use crate::error::exports::ExportError;
 use crate::ident;
 use crate::state::shell_arrays::pipestatus;
@@ -19,8 +20,8 @@ use sys::{ImportedStr, ShortCStr};
 /// status reports: bash prints one line per rejected operand, still applies the
 /// valid operands, and answers 1 for the call while the script keeps running
 /// (measured `export x-y a-b`, `zz=1; export zz x-y`, `zz=1; export x-y zz`).
-pub fn handle_export(
-    args: &[(ShortCStr, Option<ImportedStr>)],
+pub(crate) fn handle_export(
+    args: &[Operand],
     state: &mut ShellState,
 ) -> Result<bool, Report<ExportError>> {
     if args.is_empty() {
@@ -28,8 +29,8 @@ pub fn handle_export(
         return Ok(false);
     }
     let mut rejected = false;
-    for (name, value) in args {
-        rejected |= apply_operand(name, value.as_ref(), state);
+    for operand in args {
+        rejected |= apply(operand, state);
     }
     Ok(rejected)
 }
@@ -37,10 +38,12 @@ pub fn handle_export(
 /// One operand. The identifier rule runs on the name **as written** —
 /// `export "v"` is fine, `export "$n"` with `n=x-y` is the error (task #166's
 /// record) — while the message names the **whole** word with its **expanded**
-/// value (measured `export x-y=$(echo OUT)` → bash names `x-y=OUT`). The answer
-/// is "this operand was rejected", so the write is skipped and the call's status
-/// moves; every other operand still gets its write, in order.
-fn apply_operand(name: &ShortCStr, value: Option<&ImportedStr>, state: &mut ShellState) -> bool {
+/// value (measured `export x-y=$(echo OUT)` → bash names `x-y=OUT`); a claimed
+/// region names its **name** alone (task #800 R8). The answer is "this operand
+/// was rejected", so the write is skipped and the call's status moves; every other
+/// operand still gets its write, in order.
+fn apply(operand: &Operand, state: &mut ShellState) -> bool {
+    let name = operand.name();
     // bash's `export PIPESTATUS` reports nothing and puts no row in a child
     // environment, and so does the assignment form (measured, task #652): the
     // name is answered by the store, and the store keeps nothing for it.
@@ -52,16 +55,24 @@ fn apply_operand(name: &ShortCStr, value: Option<&ImportedStr>, state: &mut Shel
         ident::print(&ident::diagnostic(
             &state.program_name.value,
             c"export",
-            &named(name, value),
+            &consumed_word(operand),
         ));
         return true;
     }
+    match operand {
+        Operand::Word(_, value) => scalar(name, value.as_ref(), state),
+        Operand::Array { elements, .. } => array(name, elements, state),
+    }
+}
+
+/// The `NAME[=value]` form: the store keeps the value and the export row together,
+/// and a refusal still lands the attribute with the value the name already carries
+/// — bash measures `readonly x=1; export x=2` handing the child `1` (task #732),
+/// which is exactly [`ShellState::mark_exported`].
+fn scalar(name: &ShortCStr, value: Option<&ImportedStr>, state: &mut ShellState) -> bool {
     match value {
         Some(v) => {
             if !state.set_export(name.clone(), v.clone()) {
-                // The attribute still lands, with the value the name already
-                // carries: bash measures `readonly x=1; export x=2` handing the
-                // child `1` (task #732), which is exactly [`mark_exported`].
                 state.mark_exported(name);
                 readonly::report(state, name);
                 return true;
@@ -70,6 +81,20 @@ fn apply_operand(name: &ShortCStr, value: Option<&ImportedStr>, state: &mut Shel
         None => state.mark_exported(name),
     }
     false
+}
+
+/// The `NAME=(…)` form (task #800): the store door is the **array** store, and the
+/// attribute is `mark_exported` — the attribute-only row of task #768 — because an
+/// exported array ships **no** child environment row (measured: bash
+/// `export m=(1 2); env | grep -c "^m="` → `0`).
+fn array(name: &ShortCStr, elements: &[ImportedStr], state: &mut ShellState) -> bool {
+    let stored = state.set_str_array(name, elements.to_vec());
+    state.mark_exported(name);
+    if stored {
+        return false;
+    }
+    readonly::report(state, name);
+    true
 }
 
 /// The whole word: the name and the value it would have stored, `=`-joined.
@@ -86,7 +111,7 @@ pub(crate) fn named(name: &ShortCStr, value: Option<&ImportedStr>) -> ShortCStr 
 
 /// The operands the name rule leaves alone: fdshell's option words (no option
 /// parsing here — `-p`, `-n` and `--` are names, the divergence task #578 records)
-/// and the `%`-fd namespace (README, "File descriptor variables").
+/// and the `%` fd namespace (README, "File descriptor variables").
 fn exempt(bytes: &[u8]) -> bool {
     bytes.starts_with(b"-") || bytes.starts_with(b"%")
 }

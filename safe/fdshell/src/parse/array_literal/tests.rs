@@ -153,6 +153,18 @@ fn a_region_ends_at_the_separator_token() {
 }
 
 #[test]
+fn a_quoted_close_paren_is_an_element_not_the_end() {
+    // Task #800 R6: the end test is the `)` bytes **plus** the mask gate, so a
+    // quoted `")"` behind an element is word data — bash measures
+    // `a=(1 ")"); echo "${#a[@]}"` as `2`, where the text-only test ended the
+    // region there and the statement fell to the command walk.
+    assert_eq!(
+        shape(b"a=(1 \")\")"),
+        vec![(s(b"a"), false, vec![s(b"1"), s(b")")])]
+    );
+}
+
+#[test]
 fn an_unclosed_region_is_the_arm_s_own_report() {
     // The region is bounded by the statement; bash rejects the shape at rc 2
     // and fdshell reports its own message at rc 1 (task #422).

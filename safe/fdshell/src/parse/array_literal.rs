@@ -14,7 +14,7 @@
 //! (task #612, POSIX #2.4): a word the redirect owners classify is a
 //! redirection of the statement, not a word that ends its claim.
 
-mod words;
+pub(crate) mod words;
 
 use alloc::vec::Vec;
 
@@ -27,7 +27,7 @@ use crate::redirect::RedirectDef;
 use error_stack::{Report, bail};
 use sys::ShortCStr;
 
-use words::{all_array, push};
+use words::{WordRef, all_array, closes, push};
 
 /// One word of an array literal, kept exactly as the tokenizer produced it: text,
 /// mask, spans and the fully-quoted flag travel together (the parallel plumbing
@@ -103,21 +103,15 @@ pub(crate) fn detect(
 }
 
 /// One token inside a region: `true` when it ends the region, `false` after it
-/// was pushed as an element. A quoted or escaped `)` is a word — a token whose
-/// own word bytes are `)` and only that — never a region end (the byte/token
-/// agreement task #300 pinned).
+/// was pushed as an element. The end test is [`closes`] — the word's own `)`
+/// bytes **and** an unquoted mask bit, so a quoted or escaped `)` is word data
+/// (the byte/token agreement task #300 pinned, extended by task #800 R6).
 fn absorb(open: &mut ArrayAssign, tok: &Token) -> bool {
-    let Token {
-        word: text,
-        fully_quoted: fq,
-        mask,
-        spans,
-        ..
-    } = tok;
-    if text.eq_bytes(b")") {
+    let word = WordRef::of_token(tok);
+    if closes(&word) {
         return true;
     }
-    push(open, text, mask, spans, *fq);
+    push(open, &word);
     false
 }
 
