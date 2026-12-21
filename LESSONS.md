@@ -16561,3 +16561,64 @@ frame row and the bare-listing divergence),
 `safe/fdshell/src/array_operand/tests.rs` (the claim, the two refusals, the
 quoted `)`, the absolute-index mask invariant) and
 `safe/fdshell/src/parse/array_literal/tests.rs::a_quoted_close_paren_is_an_element_not_the_end`.
+
+## A definer's body opener is the first `{` or non-filler `(` past the definer words — one search, two granularities (task #802)
+
+bash accepts a **compound command** as the definer body (POSIX's `compound_list`
+behind the name), and fdshell's definer gate claimed the body only as a
+`{ …; }` brace span: `f() ( echo x ); f` answered
+`'f()' is missing its closing '}'` at rc 1 where bash prints `x`. The fix is
+**one rule stated twice**, at the two granularities the definer is read at
+(LESSONS: "Byte-level definer words must be the tokenizer's tokens"): the body
+opener is the first `{` or non-filler `(` past the definer words, the span is
+that opener's **own pair machinery** (`brace/block.rs::scan_brace_block` /
+`brace/paren.rs::scan_paren_block`), and the redirect-only tail claim behind the
+closer is shared by both (`brace.rs::span_end`). The byte-level owner is
+`brace/definer_body.rs::span`, the token-level one
+`parse/function_block/body_opener.rs::opener` — and the token one has **three**
+readers that must not drift (the builder's dispatch, the prefix gate's window,
+the name slot's production test), so all three ask the one search
+(LESSONS: "One clause rule, three scorers").
+
+Two `(` shapes are **not** openers, and both are measured against the pinned
+rows they protect. The `((` arithmetic pair is the arithmetic command's word —
+`ScanState::advance` consumes its region whole, so the walk never sees the
+pair's second byte, and `f() (( echo x ))` keeps today's unclosed claim. The
+`( )` pair is the definer's own **parameter-list filler**
+(`keywords/function.rs::filler_paren`): `function f ( ) { … }` is accepted
+today, so the search must skip the filler and find the real opener behind it,
+and the pair rule's Opener arm must not count it either — a filler `(` counted
+as an opener leaves the walk's depth open when the filler's own `)` reads as the
+definer pair's (`function f () { … }`), and every later `&&` on the line stops
+splitting. The **segment** layer keeps asking `segment/subshell.rs::at_run`
+while the **pair rule** counts the definer: folding the definer into `at_run`
+would flush `f() ` as a statement and the definition would never be claimed
+(task #235's asymmetry, repeated at the paren granularity).
+
+The **stored body's asymmetry is the semantics, not a drift**. The brace arm
+stores the text *between* the braces and the call runs it in the current shell;
+the paren arm stores the whole `( … )` compound
+(`parse/function_block/build_def.rs::paren_arm`) so every call re-runs it
+through the subshell arm and **forks**. bash measures it:
+`f() ( v=leak; echo $v ); v=outer; f; echo $v` prints `leak` then `outer`,
+while the brace twin prints `leak` twice. A future reader must not "normalize"
+the two together.
+
+The unclosed fallback splits into **two entries on purpose**.
+`brace.rs::scan_function_block` keeps the run-start arm's unclosed claim — that
+is what makes `f()` alone answer `'f()' is missing its closing '}'` — while
+`brace.rs::scan_definer_body` answers `None` for a bodyless definer word, which
+is what the mid-run arm reads: `x && f()` claims no span there, keeps the run's
+`;` split and leaves the REPL's continuation flag off, exactly as it did before
+the owner existed. One owner, two answers, each pinned.
+
+Pins: `safe/fdshell/src/brace/definer_body/tests.rs` (the span rows, the filler,
+the `((` exclusion, the comment arm, the tail claim, the unclosed fallback),
+`safe/fdshell/src/parse/function_block/body_opener/tests.rs` (the token search
+and its three readers' shapes),
+`safe/fdshell/src/segment/subshell/tests.rs::a_definers_body_paren_opens`,
+`safe/fdshell/src/cond/tests.rs::a_paren_body_definer_keeps_one_part`,
+`safe/fdshell/src/segment/block/midrun/tests.rs::a_pair_led_midrun_definer_skips_its_body_span`
+(the pair-led seed), `safe/fdshell/tests/function_keyword.rs` (the acceptance
+family, the fork row, the heredoc row, the rejection rows) and
+`safe/fdshell/tests/subshell.rs::a_group_body_keeps_its_inner_definer`.

@@ -3706,6 +3706,19 @@ its call is the parse error (bash rejects the definition outright, rc 2 — the
 statement-by-statement parse rule,
 [POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md#quoted-keywords-are-command-words-quoted-control-keywords-are-not)).
 
+A definer's body may also be spelled `( … )` (task #802): bash accepts a
+compound command behind the name, so `f() ( echo x ); f` runs the subshell body
+at rc 0, and the body **forks** — its assignments stay in the child, where the
+`{ …; }` body runs in the current shell (`f() ( v=leak; echo $v ); v=outer; f;
+echo $v` prints `leak` then `outer`; the brace twin prints `leak` twice). The
+body opener is the first `{` or non-filler `(` past the definer words, so the
+`( )` parameter-list filler is not one (`function f ( ) { … }` keeps its
+reading), a `((` arithmetic body stays out of the shape, and a definer with no
+body at all keeps its `'f()' is missing its closing '}'` report. The placement
+rules follow the brace form: the body's own `&&`/`||` are body data, a
+mid-run definer (`true && f() ( echo x )`) claims its span, and a redirection
+behind the `)` is the definition's.
+
 A definition ends at its `}`, and a **word** written behind it is fdshell's accepted
 define-and-call idiom: `function f { echo hi; } f` runs the body at rc 0
 and `f() { echo hi; } $( echo x )` runs the trailing word at rc 1, where POSIX and
