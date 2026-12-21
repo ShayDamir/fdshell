@@ -100,10 +100,18 @@ impl ShellState {
     /// descriptor the scope restores, so a `read` inside the scope reads the
     /// redirected source instead of swallowing the parser's tail. `None` when
     /// the fd holds no entry: the common case, one map probe and no syscall.
+    ///
+    /// A **negative** fd parks nothing and computes no key: no entry can live
+    /// under one (`ImportedFd::from_number` rejects negatives, and a read from a
+    /// negative fd fails before any store), so the guard keeps the render off a
+    /// signed operand and the export fails `EBADF` exactly as before.
     pub(crate) fn park_read_pending(
         &mut self,
         fd: i32,
     ) -> Result<Option<(ReadKey, Entry)>, Report<CmdError>> {
+        if fd < 0 {
+            return Ok(None);
+        }
         let key = fd_key(fd)?;
         Ok(self.read_pending.remove(&key).map(|entry| (key, entry)))
     }
@@ -116,10 +124,13 @@ impl ShellState {
     }
 }
 
-/// The `ReadKey::Fd` of an fd number: its decimal spelling, the namespace
-/// `intercept/read/putback.rs` writes stdin under (`"0"`). The hand-rolled
-/// render keeps the allocation to the digits themselves; a redirect target is
-/// a digit run (`parse/redirect.rs::parse_fd`), never negative.
+/// The `ReadKey::Fd` of a **non-negative** fd number: its decimal spelling, the
+/// namespace `intercept/read/putback.rs` writes stdin under (`"0"`). The
+/// hand-rolled render keeps the allocation to the digits themselves, and it
+/// renders digits only: `parse/redirect.rs::parse_fd` parses a *signed*
+/// io-number prefix, so a target can be negative (`-1<` arrives as `-1`), and
+/// the render would overflow there. `park_read_pending` guards the sign before
+/// calling; the render itself stays sign-blind.
 fn fd_key(fd: i32) -> Result<ReadKey, Report<CmdError>> {
     let mut digits = Vec::new();
     let mut rest = fd;
