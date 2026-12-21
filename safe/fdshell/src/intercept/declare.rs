@@ -17,7 +17,7 @@
 
 mod apply;
 mod display;
-mod forms;
+mod doors;
 mod list;
 mod specs;
 
@@ -27,7 +27,7 @@ use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 use sys::{ScriptText, ShortCStr};
 
-use crate::array_operand::{Operand, consumed_word};
+use crate::array_operand::consumed_word;
 use crate::error::cmd::CmdError;
 use crate::optparse::{self, Outcome};
 use crate::parse::CommandLine;
@@ -70,42 +70,11 @@ pub(crate) fn run(
     let rejected = if operands.is_empty() {
         listing(surface, &letters, cell)?
     } else {
-        apply_all(surface, &letters, &operands, cell)?
+        apply::all(surface, &letters, &operands, cell)?
     };
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_last_exit(if rejected { 1 } else { 0 });
     Ok(Some(consumed))
-}
-
-/// The named operands, applied in order; the answer is whether one was rejected.
-/// A `-p` call lists the names it was given — a claimed region contributes its
-/// **name**, since the display form assigns nothing.
-fn apply_all(
-    surface: &specs::Surface,
-    letters: &[u8],
-    operands: &[Operand],
-    cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<CmdError>> {
-    if letters.contains(&b'p') {
-        let names: Vec<ShortCStr> = operands
-            .iter()
-            .map(|operand| operand.name().clone())
-            .collect();
-        return list::list(surface, letters, &names, cell);
-    }
-    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let mut rejected = false;
-    for operand in operands {
-        rejected |= match operand {
-            Operand::Word(name, value) => {
-                apply::operand(surface, letters, name, value.clone(), &mut state)
-            }
-            Operand::Array { name, elements } => {
-                apply::array(surface, letters, name, elements, &mut state)
-            }
-        };
-    }
-    Ok(rejected)
 }
 
 /// The no-operand form: every name the letters keep, in the surface's rendering.

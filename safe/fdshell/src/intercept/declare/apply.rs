@@ -1,7 +1,8 @@
 // mutants: -C --lib -C --test -C declare -C --test -C local -- -E 'test(/^intercept::declare::/) | binary(declare) | binary(local)'
 
-//! One operand's meaning: the name rule, the value write into the store the
-//! letters choose, and the `-r` mark that follows it (task #732).
+//! One operand's meaning (task #732, extended by #800): the operand **list**'s
+//! walk and dispatch, and the two arms a word can take — [`plain`] and
+//! [`region`].
 //!
 //! The name is judged **after** expansion, as `export` judges it (task #166's
 //! record), and the rejection names the **whole** word with its expanded value —
@@ -13,23 +14,57 @@
 //! The order inside a declaration is **value first, mark second**: `declare -r
 //! x=1` must succeed, and the gate would refuse its own mark otherwise.
 
+use alloc::vec::Vec;
+
+use error_stack::{Report, ResultExt};
+use sys::fork_cell::ForkCell;
 use sys::{ImportedStr, ShortCStr};
 
-use crate::ident;
+use crate::array_operand::Operand;
+use crate::error::cmd::CmdError;
 use crate::state::{ShellState, readonly};
 
-use super::{forms, specs::Surface};
+use super::{doors, list, specs::Surface};
 
-/// One operand, applied in order. The answer is whether it was rejected — bash
-/// answers 1 for a call with a rejected operand and applies the rest.
-pub(super) fn operand(
+/// The named operands, applied in order; the answer is whether one was rejected.
+/// A `-p` call lists the names it was given — a claimed region contributes its
+/// **name**, since the display form assigns nothing.
+pub(super) fn all(
+    surface: &Surface,
+    letters: &[u8],
+    operands: &[Operand],
+    cell: &ForkCell<ShellState>,
+) -> Result<bool, Report<CmdError>> {
+    if letters.contains(&b'p') {
+        let names: Vec<ShortCStr> = operands
+            .iter()
+            .map(|operand| operand.name().clone())
+            .collect();
+        return list::list(surface, letters, &names, cell);
+    }
+    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+    let mut rejected = false;
+    for operand in operands {
+        rejected |= match operand {
+            Operand::Word(name, value) => plain(surface, letters, name, value.clone(), &mut state),
+            Operand::Array { name, elements } => {
+                region(surface, letters, name, elements, &mut state)
+            }
+        };
+    }
+    Ok(rejected)
+}
+
+/// The plain `NAME[=value]` operand. The answer is whether it was rejected — bash answers 1 for
+/// a call with a rejected operand and applies the rest.
+fn plain(
     surface: &Surface,
     letters: &[u8],
     name: &ShortCStr,
     value: Option<ImportedStr>,
     state: &mut ShellState,
 ) -> bool {
-    if !accepts(
+    if !doors::accepts(
         state,
         surface,
         name,
@@ -38,8 +73,8 @@ pub(super) fn operand(
         return true;
     }
     let rejected = match value {
-        Some(value) => forms::store(surface, letters, name, value, state),
-        None => forms::mark(surface, letters, name, state),
+        Some(value) => doors::store(surface, letters, name, value, state),
+        None => doors::mark(surface, letters, name, state),
     };
     if letters.contains(&b'r') || surface.marks_readonly {
         state.mark_readonly(name);
@@ -47,21 +82,21 @@ pub(super) fn operand(
     rejected
 }
 
-/// One `NAME=(…)` region (task #800). The store door is the **array** store with
+/// The claimed `NAME=(…)` region (task #800). The store door is the **array** store with
 /// or without `-a` — bash's region implies the array — the value lands first and
-/// the marks second, as the scalar arm does, and the refusal line is the **bare**
+/// the marks second, as the plain arm does, and the refusal line is the **bare**
 /// one on every surface: the array door decides, not the surface (measured —
 /// `declare -a x=(2)` over a readonly `x` answers ``sh: x: readonly variable``
 /// where its scalar door answers the labelled one). The report names the **name**
 /// alone, since bash has no row for the shape (it is a parse error there).
-pub(super) fn array(
+fn region(
     surface: &Surface,
     letters: &[u8],
     name: &ShortCStr,
     elements: &[ImportedStr],
     state: &mut ShellState,
 ) -> bool {
-    if !accepts(state, surface, name, name) {
+    if !doors::accepts(state, surface, name, name) {
         return true;
     }
     if !state.set_str_array(name, elements.to_vec()) {
@@ -74,21 +109,5 @@ pub(super) fn array(
     if letters.contains(&b'x') {
         state.mark_exported(name);
     }
-    false
-}
-
-/// The name rule both arms share: the identifier rule on the name **as expanded**
-/// (task #166's record), and bash's line — which names the **whole** word for a
-/// scalar operand and the bare **name** for a region — when it refuses.
-fn accepts(state: &ShellState, surface: &Surface, name: &ShortCStr, word: &ShortCStr) -> bool {
-    let bytes = name.as_bytes().unwrap_or(&[]);
-    if ident::is_valid_identifier(bytes) {
-        return true;
-    }
-    ident::print(&ident::diagnostic(
-        &state.program_name.value,
-        surface.label,
-        word,
-    ));
     false
 }
