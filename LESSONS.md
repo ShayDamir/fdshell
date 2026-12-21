@@ -13186,9 +13186,28 @@ inherits, matching bash. Residual, measured first: reopening the *same path*
 keeps the same `dev` + `ino`, so fdshell keeps the tail where bash discards it
 — not pinned.
 
+Reassignment has two faces: **permanent** (`exec <`, `exec 3<`) drops the
+buffer; a redirect scope's **temporary** `dup2` (here-string, heredoc, file)
+parks the entry for the command's duration and returns it at restore,
+**replacing** whatever the command stored under the key — after the restore
+the fd is the descriptor the bytes belong to again, so a pipe-fed REPL's
+redirected `read` leaves the parser's tail to the session (task #783; without
+the park the identity probe drops the tail and the session ends there). The
+read's own tail from the redirected source dies with the scope, that
+descriptor closing with it; an fd-var-keyed buffer is never parked (a scope
+never temporarily moves an fd var's per-call clone). The park is
+`redirect/scope.rs` over `park_read_pending`/`unpark_read_pending` in
+`state/read_pending.rs`; the take/store bookkeeping is untouched.
+
 Pins: `safe/fdshell/src/state/read_pending/tests.rs` (store/take round trip,
 an empty tail stores nothing, the namespaces stay separate, validate-discard
-on a mismatch and on an unanswerable identity),
+on a mismatch and on an unanswerable identity, the park/unpark round trip
+replacing the key, the decimal fd key),
+`safe/fdshell/src/redirect/scope/tests.rs`
+(`a_scope_parks_its_target_fds_buffer_and_returns_it`,
+`a_scope_over_an_unbuffered_target_parks_nothing`,
+`a_failed_open_leaves_the_buffer_unparked`,
+`two_nested_scopes_on_one_fd_return_the_entry_once`),
 `safe/fdshell/src/intercept/read/tests.rs`
 (`two_reads_on_one_pipe_answer_the_buffered_tail`,
 `a_capped_read_leaves_the_rest_of_the_chunk_for_the_next_one`,
@@ -13202,7 +13221,14 @@ on a mismatch and on an unanswerable identity),
 `a_delimited_read_leaves_the_rest_of_the_line_for_the_next_one`,
 `two_reads_on_one_u_fd_get_the_two_lines`,
 `while_read_iterates_every_line_of_the_source`,
-`a_reassigned_stdin_loses_the_stale_buffer`).
+`a_reassigned_stdin_loses_the_stale_buffer`, and task #783's rows
+`a_redirected_read_leaves_the_parsers_tail_to_the_session`,
+`a_file_read_leaves_the_parsers_tail_to_the_session`,
+`a_capped_here_string_read_replaces_its_tail_at_restore`,
+`a_multi_line_file_read_leaves_the_parsers_tail_to_the_session`,
+`a_heredoc_read_leaves_the_parsers_tail_to_the_session`,
+`a_u_zero_read_leaves_the_parsers_tail_to_the_session`,
+`two_redirected_reads_leave_the_parsers_tail_to_the_session`).
 
 Cross-reference (do not merge):
 LESSONS: "Two near-duplicate read loops diverge silently: one lost its `eof` flag"
