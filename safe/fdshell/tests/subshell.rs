@@ -267,6 +267,56 @@ fn a_subshell_behind_a_keyword_block_opener_spans_the_outer_paren() {
     }
 }
 
+/// The **accepted-run** subshell inside a keyword block (task #811): the `(` of
+/// #751's rows sits behind the block opener (`do (`), where the byte layer's run
+/// is not accepted; a `(` at a command run **inside** the body — after another
+/// command, after `;`, behind `&&`/`||`, or at a pipeline stage — is the shape
+/// the pair rule used to count and then refuse its `)` for, stranding the outer
+/// `(` one level high. The byte layer now nests it (the mirror of the token
+/// layer's `open_depth == 0` conjunct), the body's `)` repays the level and the
+/// outer `)` closes. Every row measured against bash 5.3.20 first (2026-12-21).
+#[test]
+fn a_subshell_at_a_command_run_inside_a_keyword_block_spans_the_outer_paren() {
+    for (script, want) in [
+        // The reproduction rows: bash's stdout, rc 0.
+        ("( for j in 1; do echo c; ( echo a ); done )", "c\na\n"),
+        ("( for j in 1; do { echo c; }; ( echo a ); done )", "c\na\n"),
+        ("( for j in 1; do ( echo a ); ( echo b ); done )", "a\nb\n"),
+        ("( for j in 1; do echo c && ( echo a ); done )", "c\na\n"),
+        ("( if true; then echo c; ( echo a ); fi )", "c\na\n"),
+        (
+            "( while true; do echo c; ( echo a ); break; done )",
+            "c\na\n",
+        ),
+        ("( case x in x) echo c; ( echo a ) ;; esac )", "c\na\n"),
+        ("( case x in x) ( echo a ); ( echo b ) ;; esac )", "a\nb\n"),
+        // The pipeline stage's `(` is an accepted run too, and the span still
+        // ends the statement the outer `(` opened.
+        (
+            "( for j in 1; do echo c; ( echo a ) | cat; done )",
+            "c\na\n",
+        ),
+        // The outer span keeps its tail: the closer feeds the cond run.
+        (
+            "( for j in 1; do echo c; ( echo a ); done ) && echo ok",
+            "c\na\nok\n",
+        ),
+        // The working shapes stay green.
+        ("( for j in 1; do ( echo a ); done )", "a\n"),
+        ("( for j in 1; do echo c; { ( echo a); }; done )", "c\na\n"),
+        ("( for j in 1; do echo x; done )", "x\n"),
+        ("{ for j in 1; do echo c; ( echo a ); done; }", "c\na\n"),
+        ("if true; then echo c; ( echo a ); fi", "c\na\n"),
+        ("( echo c; ( echo a ) )", "c\na\n"),
+        ("( ( echo c; ( echo a ) ) )", "c\na\n"),
+        ("( echo a; ( echo b ); ( echo c ) )", "a\nb\nc\n"),
+        ("{ echo a; ( echo b ); ( echo c ) }", "a\nb\nc\n"),
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!((out.as_str(), rc), (want, 0), "{script}: stderr={err}");
+    }
+}
+
 /// The **glued** `(echo hi)` is the control operator's own now (task #750):
 /// a `(` at a word start ends the word and emits the `(` token, so the body
 /// runs in a forked child exactly as the spaced spelling does — bash parity,

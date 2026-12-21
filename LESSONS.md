@@ -8349,15 +8349,23 @@ written
     gate, so the counted level could never be paid back:
     `( for j in 1; do ( echo x ); done )` stranded the seed's `)` one level
     high and reported `subshell is missing a closing ')'` where bash runs the
-    body (the byte layer's pair rule already spans the row — its nesting
-    count repays the `(`; the two layers must agree on the span, and only
-    the token layer counted a level it could not spend). Rule: **count
+    body. **The byte layer carried the same asymmetry** (task #811):
+    `segment/subshell/pair.rs`'s opener row never read `block_open`, so a `(`
+    at an **accepted run inside** the body — after another command, after `;`,
+    behind `&&`/`||`, at a pipeline stage — was counted by the pair rule while
+    its `)` was still refused at the block depth, and
+    `( for j in 1; do echo c; ( echo a ); done )` named the **outer** `(`
+    unclosed. #751's own rows passed by accident of position: a `(` written
+    right behind `do`/`then` reads a run the opener gate declines, so the byte
+    layer already nested it. Both layers now state the one rule. Rule: **count
     exactly the tokens the gate can pay back** — an opener written inside an
     open keyword block is not counted, its text travels in the body and is
     re-parsed there; the top-level nested pair still deepens (the task
     #316 row). Pins:
     `parse/subshell_block/tests.rs::an_opener_inside_a_keyword_block_is_not_counted`,
-    `tests/subshell.rs::a_subshell_behind_a_keyword_block_opener_spans_the_outer_paren`.
+    `tests/subshell.rs::a_subshell_behind_a_keyword_block_opener_spans_the_outer_paren`,
+    `segment/subshell/tests.rs::an_opener_at_an_accepted_run_inside_an_open_block_nests`,
+    `tests/subshell.rs::a_subshell_at_a_command_run_inside_a_keyword_block_spans_the_outer_paren`.
 
 Pins: `cond/boundary/block/tests.rs::in_block_words_follow_the_clause_rule`,
 

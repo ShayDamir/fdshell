@@ -115,3 +115,26 @@ fn the_glued_closer_closes_and_the_nesting_does_not() {
         assert_eq!((close, got), (want, closed), "{line:?}");
     }
 }
+
+/// A `(` at a command run **inside** the subshell's own keyword block is the
+/// body's subshell (task #811): the pair rule nests it instead of counting a
+/// level its `)` could never pay back at the block depth, so the walk arrives at
+/// the outer `)` with the depth back at 0 and the block closes — the byte-scan
+/// twin of `tests/subshell.rs`'s end-to-end rows.
+#[test]
+fn an_in_block_opener_nests_so_the_outer_paren_closes() {
+    for (line, want, closed) in [
+        (
+            b"( for j in 1; do echo c; ( echo a ); done )".as_slice(),
+            42,
+            true,
+        ),
+        (b"( case x in x) echo c; ( echo a ) ;; esac )", 42, true),
+        // The `do (` shape keeps closing where it always did (#751's row).
+        (b"( for j in 1; do ( echo a ); done )", 34, true),
+    ] {
+        let mut quotes = Quotes::new();
+        let (close, got) = scan_paren_block(line, 1, &mut quotes);
+        assert_eq!((close, got), (want, closed), "{line:?}");
+    }
+}

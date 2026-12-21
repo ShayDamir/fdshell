@@ -321,6 +321,45 @@ fn pair_rule_reads_the_three_verdicts() {
     assert_eq!(step(b"\")\"", 1, 0, &mut 0, false, true), Step::Data);
 }
 
+/// A command-position `(` **inside an open keyword block** nests instead of
+/// opening (task #811): the body's own subshell, whose `)` the closer row
+/// refuses at the block depth — a counted level could never be paid back, so
+/// the walk ran out and named the **outer** `(` unclosed. Nesting it lets the
+/// body's `)` repay the level and the outer `)` close: the byte-layer mirror of
+/// the token layer's `open_depth == 0` conjunct (LESSONS: "One clause rule,
+/// three scorers", point 12 — count exactly the tokens the gate can pay back).
+/// Both accepted runs the opener gate reads — the empty run and the one behind
+/// `&&` — nest once `block_open` is set.
+#[test]
+fn an_opener_at_an_accepted_run_inside_an_open_block_nests() {
+    for (line, at, run) in [
+        (b"do ( echo a )".as_slice(), 3usize, 3),
+        (b"then ( echo a )", 5, 5),
+        (b"echo c && ( echo a )", 10, 7),
+    ] {
+        let mut opened = 0;
+        assert_eq!(
+            step(line, at, run, &mut opened, true, false),
+            Step::Data,
+            "{line:?}"
+        );
+        assert_eq!(opened, 1, "{line:?} nests one");
+    }
+    // The same byte outside the block still opens (task #316's nested pair).
+    let mut opened = 0;
+    assert_eq!(
+        step(b"do ( echo a )", 3, 3, &mut opened, false, false),
+        Step::Opener
+    );
+    // The body's `)` is the nesting's: word data that pays the level back.
+    let mut opened = 1;
+    assert_eq!(
+        step(b"do ( echo a )", 12, 3, &mut opened, true, false),
+        Step::Data
+    );
+    assert_eq!(opened, 0, "the body's `)` repays the nesting");
+}
+
 /// The word reader the closer scan's place machine uses: the text and the byte
 /// just past it, read the way the keyword scorers read a word.
 #[test]

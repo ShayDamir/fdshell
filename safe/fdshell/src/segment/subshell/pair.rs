@@ -8,11 +8,16 @@
 //!
 //! A `(` at a **word start** is the control operator (the tokenizer emits it as
 //! a `(` token, `parse/token/step.rs`), so a bare `(` in command position opens
-//! a level; every other bare `(` — `f(`, `m=(1`, `a(1`, a `case` pattern's
-//! leading `(` — counts as **nesting** of the walk, and the `)` that owes it is
-//! word data. A `)` closes only at nesting 0, outside an open keyword block and
-//! not behind the `((`-shaped definer pair. The `((` arithmetic pair is never
-//! the subshell's: it is the arithmetic command's word.
+//! a level — **and only where its `)` can be paid back**: inside an open keyword
+//! block a `(` is the body's own subshell, so the walk nests it and its `)`
+//! repays the level (task #811, the byte-layer mirror of the token layer's
+//! `open_depth == 0` conjunct, LESSONS: "One clause rule, three scorers", point
+//! 12 — *count exactly the tokens the gate can pay back*). Every other bare
+//! `(` — `f(`, `m=(1`, `a(1`, a `case` pattern's leading `(` — counts as
+//! **nesting** of the walk too, and the `)` that owes it is word data. A `)`
+//! closes only at nesting 0, outside an open keyword block and not behind the
+//! `((`-shaped definer pair. The `((` arithmetic pair is never the subshell's:
+//! it is the arithmetic command's word.
 
 use crate::keywords::{filler_paren, first_word_end};
 use crate::segment::group::definer_at_run;
@@ -50,6 +55,15 @@ pub(crate) fn step(
         // consumes whole, so only the pair's **tail** `)` comes back to the walk
         // in bare territory and the head is the nesting it owes.
         //
+        // The opener is counted **only outside an open keyword block** (task
+        // #811, the byte-layer mirror of the token layer's `open_depth == 0`
+        // conjunct): a `(` at a command run inside a `do`/`then`/`case` body is
+        // the body's own subshell, and the closer row below refuses its `)` at
+        // the block depth — a counted level could never be paid back, so the
+        // walk ran out at `depth > 0` and named the **outer** `(` unclosed.
+        // Nesting it lets the body's `)` repay the level and the outer `)`
+        // close (LESSONS: "One clause rule, three scorers", point 12).
+        //
         // A definer's **body** `(` joins the opener arm (task #802): the run in
         // front of it is the definer head plus filler
         // ([`definer_at_run`], the one filler rule — it reads the run text, not
@@ -61,7 +75,8 @@ pub(crate) fn step(
         // that rule would flush `f() ` as a statement and the definition would
         // never be claimed (task #235's asymmetry, repeated).
         Some(b'(') if !quoted => {
-            if line.get(i + 1) != Some(&b'(')
+            if !block_open
+                && line.get(i + 1) != Some(&b'(')
                 && !filler_paren(line, i)
                 && (at_run(line, run_start, i).is_some() || definer_at_run(line, run_start, i))
             {
