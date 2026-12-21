@@ -16454,3 +16454,59 @@ Pins: `safe/fdshell/src/state/tests.rs::a_fresh_shell_unset_name_ends_the_regist
 (the fresh-shell half of both modes) and
 `safe/fdshell/tests/random.rs::unset_random_leaves_no_export_row`, beside the
 existing `safe/fdshell/src/random/tests.rs::deregister_stops_the_gate_claiming_the_name`.
+
+## A best-effort kill's status pin races the producer's natural exit (task #794)
+
+A pin that records a child's **signal** death through a best-effort kill is a
+race — and it is a race between the parent's reaction and the child's *own*
+exit, not between the kill and anything the shell does afterwards. The
+over-cap arm says so in its own comment (`cmd_subst.rs`: abandon the pipe,
+`SIGKILL`, "both are best-effort"), and the shell's status is then whatever
+the reap recorded: 137 (128 + 9) if the signal met a live child, **0 if the
+child had already exited naturally**, because the `SIGKILL` then lands on a
+zombie and is a no-op. Under CPU oversubscription the parent's wake → read →
+decide → kill path is the slow one, so the pin answers 0.
+
+The observable that gives the mechanism away is that **only the status
+moves**: the report count, the unexpanded-draw count and the report's shape
+are all unchanged, so a failing run reads as "the shell's exit path changed"
+or as a lost report and sends you to the wrong layer. The rate is low enough
+to hide — measured on one 32-core host the row flipped 1 run in 20 at 80
+spinners and stayed green in every quiet and 40-spinner batch, so a clean
+20-run band is no evidence the pin is sound.
+
+The fix is to **shape the producer so the kill cannot lose**, not to widen
+the pin: put a bounded statement after the over-cap write
+(`echo toolongword; sleep 1`) so the producer is still alive when the parent
+reacts. The control measurement is the same row in the blocked shape — 20/20
+at both bands, including the 80-spinner band where the `echo`-only shape
+flipped — and that is what proves the kill is not lost, only late. The sleep
+is a *producer shape*, not a timing assumption: the row still asserts the
+status and never the time, and the cost is bounded both ways (the kill lands
+within ms of the write, so the duration is unchanged; a kill that were ever
+lost exits after the sleep and fails on the status rather than hanging). The
+weaker alternative — pinning `Some(0) || Some(137)` — keeps the flake and
+drops the only pty-level evidence that the kill happens at all.
+
+Bash supplies the rendering but not the rule, and the two must be kept apart
+(bash 5.3.20 through `script -qec "bash --norc --noprofile" /dev/null`,
+2026-12-21): a command-position `v=$(kill -9 $BASHPID)` leaves `$?` at 137,
+`$(false)` and `$(true)` at 1 and 0 — but a **prompt**-time expansion writes
+`$?` not at all, all three leaving the next command's `$?` at 0. A prompt
+path that records its substitution's reap status is therefore fdshell's own
+rule, and a bash reference for it has to be measured in the command position.
+
+The reusable trick is the shape the deterministic unit rows already use: when
+a pin depends on a signal landing, make the target **unable to die on its own
+first** — a suicide producer (`sh -c 'kill -HUP $PPID'`) cannot exit
+naturally, so the signal half always lands.
+
+Pins: `safe/fdshell/tests/repl.rs::an_over_cap_command_substitution_keeps_the_shell`
+(the reshaped row),
+`safe/fdshell/tests/repl.rs::an_over_cap_capture_in_the_hook_is_reported_and_the_prompt_keeps_drawing`
+(the sibling path, deterministic for a different reason — the converted report
+and the hook's own command each overwrite the racy reap status before anything
+observes it),
+`safe/fdshell/src/cmd_subst/tests.rs::a_killed_child_keeps_its_bytes_and_the_signal_half`
+and
+`safe/fdshell/src/cmd_subst/tests.rs::the_reap_records_the_substitution_status`.

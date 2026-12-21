@@ -1721,10 +1721,33 @@ fn a_hex_decoded_dollar_expands_in_a_prompt() {
 /// `$( … )` exactly as it does anywhere else, but the REPL reports and keeps
 /// prompting — it must not die because a prompt grew past the cap — and the prompt
 /// is drawn as the unexpanded text.
+///
+/// The producer's `sleep 1` is the status pin's precondition, not a timing
+/// assumption (task #794). The over-cap kill is **best-effort** and the shell's
+/// status is whatever the reap recorded, so an `echo`-only producer races its own
+/// natural exit against the parent's reaction — quiet, the parent wins and the row
+/// pins 137 (128 + 9); oversubscribed, the producer exits first and the SIGKILL
+/// lands on a zombie, leaving 0. The blocked shape is the control: the kill is not
+/// lost, only late, and the blocker is what makes the reap the schedule's answer
+/// (LESSONS: "A best-effort kill's status pin races the producer's natural exit").
+/// The cost is bounded both ways — the kill lands within ms of the over-cap write,
+/// so the row's duration is unchanged, and a kill that were ever lost lets the
+/// producer exit after the sleep and fail on the status rather than hang.
+///
+/// Bash supplies the rendering, not the rule (bash 5.3.20 through
+/// `script -qec "bash --norc --noprofile" /dev/null`, measured 2026-12-21): a
+/// command-position `v=$(kill -9 $BASHPID)` leaves `$?` at 137, `$(false)` and
+/// `$(true)` at 1 and 0, but a **prompt**-time expansion writes `$?` not at all —
+/// all three left the next command's `$?` at 0. Recording the prompt path's
+/// substitution status is fdshell's own rule (tasks #426, #533), whose deterministic
+/// halves are pinned race-free one layer down, by a producer that cannot exit
+/// naturally (`src/cmd_subst/tests.rs::a_killed_child_keeps_its_bytes_and_the_signal_half`)
+/// and by the recording rule itself
+/// (`src/cmd_subst/tests.rs::the_reap_records_the_substitution_status`).
 #[test]
 fn an_over_cap_command_substitution_keeps_the_shell() {
     let (tty, code, _) = run_tty(
-        "set --stdout-capture-limit 4\nPS1='[a$(echo toolongword)b] '\ntrue\nexit\n",
+        "set --stdout-capture-limit 4\nPS1='[a$(echo toolongword; sleep 1)b] '\ntrue\nexit\n",
         Event::Exit,
     );
     // Kept prompting: the report and the unexpanded prompt come out once per
@@ -1733,7 +1756,7 @@ fn an_over_cap_command_substitution_keeps_the_shell() {
     assert_eq!(code, Some(137), "pty: {tty:?}");
     assert_eq!(tty.matches("capture limit").count(), 2, "pty: {tty:?}");
     assert_eq!(
-        tty.matches("[a$(echo toolongword)b] ").count(),
+        tty.matches("[a$(echo toolongword; sleep 1)b] ").count(),
         3,
         "echo + two prompts: {tty:?}"
     );
