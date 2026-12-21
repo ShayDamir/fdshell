@@ -179,3 +179,18 @@ fn the_fd_key_is_the_decimal_spelling() {
     let (key, _entry) = state.park_read_pending(10).unwrap().expect("fd 10's entry");
     assert_eq!(key, ReadKey::Fd(c"10".into()));
 }
+
+/// A **negative** fd parks nothing (task #783's review verdict): a redirect
+/// target can be negative — `parse/redirect.rs::parse_fd` parses a signed
+/// io-number prefix, so `-1<` reaches the park with `-1` — and the decimal
+/// render overflows `u8` on a negative operand (a debug-build panic that killed
+/// the fed session). No entry can live under a negative key, so the answer is
+/// `None` and the render is never reached.
+#[test]
+fn a_negative_fd_parks_nothing_and_never_reaches_the_render() {
+    let mut state = state();
+    assert!(state.park_read_pending(-1).unwrap().is_none());
+    assert!(state.park_read_pending(-10).unwrap().is_none());
+    assert!(state.park_read_pending(i32::MIN).unwrap().is_none());
+    assert!(state.read_pending.is_empty());
+}

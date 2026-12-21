@@ -1340,6 +1340,31 @@ fn two_redirected_reads_leave_the_parsers_tail_to_the_session() {
     assert_eq!(stderr(&out), "");
 }
 
+/// Task #783 (review verdict): a **signed** io-number prefix is a redirect
+/// target fdshell accepts where bash rejects the whole word (`-1: command not
+/// found`) — a pre-existing parse divergence, out of scope here. The park must
+/// not render that negative target into a buffer key: the decimal render
+/// overflows `u8` and a debug build panics, killing the fed session (rc 101,
+/// no `B`). The target's export still fails `EBADF`, the session continues,
+/// rc 0 — master's answer, preserved.
+#[test]
+fn a_negative_redirect_target_fails_its_export_and_keeps_the_session() {
+    let dir = scratch("read");
+    let out = run_stdin_session(&dir, "printf 'x\\n' > in; echo A; -1< in; echo B\n");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "the session ends clean: stderr={}",
+        stderr(&out)
+    );
+    assert_eq!(stdout(&out), "A\nB\n");
+    assert!(
+        stderr(&out).contains("Bad file descriptor"),
+        "the negative target's export still fails: stderr={}",
+        stderr(&out)
+    );
+}
+
 // ---- task #158: the field split follows `state.ifs` ----
 
 /// Task #158 (bash 5.3.20 measured): a scoped `IFS=` prefix lands in `state.ifs`
