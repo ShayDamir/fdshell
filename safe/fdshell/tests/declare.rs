@@ -504,6 +504,79 @@ fn the_last_argument_is_the_expanded_operand() {
     reports("declare -Z; echo \"$_\";", "declare\n", "invalid option");
 }
 
+/// Task #800: a glued `NAME=(w1 w2 …)` operand is **one** operand of the
+/// declaration surface, so the words behind the `=` stop leaking to the builtin
+/// as identifiers. The claim is the statement arm's own rule — the same word
+/// predicates (`parse/array_literal/words.rs`) over the same borrowed word view —
+/// and the elements go through the ordinary per-word pipeline. Every row was
+/// measured against bash 5.3.20 on this host first.
+#[test]
+fn a_glued_array_region_is_one_operand() {
+    let cases: &[(&str, &str)] = &[
+        // The four surfaces, and the region implies the array with or without `-a`.
+        ("declare -a m=(1 2); echo \"${m[0]}\";", "1\n"),
+        ("declare m=(1 2); echo \"${m[0]}\";", "1\n"),
+        ("typeset -a m=(1 2); echo \"${m[1]}\";", "2\n"),
+        ("readonly m=(1 2); echo \"${m[0]}\";", "1\n"),
+        ("export m=(1 2); echo \"${m[0]}\";", "1\n"),
+        // Two regions, one call.
+        (
+            "declare -a m=(1 2) n=(3 4); echo \"${m[0]}${n[1]}\";",
+            "14\n",
+        ),
+        // The region implies `-a` in the listing, and the attributes compose.
+        (
+            "declare -a m=(1 2); declare -p m; echo \"rc=$?\";",
+            "declare -a m=([0]=\"1\" [1]=\"2\")\nrc=0\n",
+        ),
+        (
+            "declare m=(1 2); declare -p m;",
+            "declare -a m=([0]=\"1\" [1]=\"2\")\n",
+        ),
+        (
+            "declare -x m=(1 2); declare -p m;",
+            "declare -ax m=([0]=\"1\" [1]=\"2\")\n",
+        ),
+        // The empty region, a quoted element, the `--` terminator.
+        ("declare -a m=(); echo \"${#m[@]}\";", "0\n"),
+        (
+            "declare -a m=( \"a b\" c ); echo \"[${m[0]}][${m[1]}]\";",
+            "[a b][c]\n",
+        ),
+        ("declare -- m=(1 2); echo \"${m[0]}\";", "1\n"),
+        // Every element word runs the argument pipeline on its own.
+        ("n=\"1 2\"; declare -a m=($n); echo \"${#m[@]}\";", "2\n"),
+        ("n=5; declare -a m=($n); echo \"${m[0]}\";", "5\n"),
+    ];
+    for (script, want) in cases {
+        check(script, want);
+    }
+    // `$_` is the region's **name**, not the whole word (R8).
+    check("declare -a m=(1 2); echo \"$_\";", "m\n");
+    // The region's end is an **unquoted** `)` word (R6): a quoted one is element
+    // data, which bash measures as two elements too.
+    check("declare -a m=(1 \")\"); echo \"${#m[@]}\";", "2\n");
+    // A region whose name the rule rejects reports **the name** (R8): bash has no
+    // row for the shape — it is a parse error there.
+    reports(
+        "declare -a 1abc=(1 2); echo \"rc=$?\";",
+        "rc=1\n",
+        "declare: `1abc'",
+    );
+    reports(
+        "declare x-y=(1 2); echo \"rc=$?\";",
+        "rc=1\n",
+        "declare: `x-y'",
+    );
+    // The words *behind* a closed region are ordinary operands again (R1): the
+    // leak stays for them, and the array is still assigned.
+    reports(
+        "declare -a m=(1 2) 2 3; echo \"rc=$?\"; echo \"${m[0]}\";",
+        "rc=1\n1\n",
+        "declare: `2': not a valid identifier",
+    );
+}
+
 /// Pinned **as measured** (fdshell's answer; bash's in the comment, so the
 /// divergence is on record). Every row here was measured against bash 5.3.20.
 #[test]
@@ -516,14 +589,6 @@ fn pinned_as_measured() {
         "rc=1\n1\n",
         0,
         "declare: x: readonly variable",
-    );
-    // bash `declare -a a=([0]="1" [1]="2")` at rc 0. `word 0` is `declare`, so
-    // `parse/array_literal.rs` does not claim the statement and the intercept
-    // sees `a=(1`, `2`, `)` — the tokenizer-side fix is #750's.
-    reports(
-        "declare -a a=(1 2); declare -p a; echo \"rc=$?\";",
-        "declare -a a=([0]=\"(1\")\nrc=0\n",
-        "`2': not a valid identifier",
     );
     // bash `[0]` — `-i` carries no semantics here (no integer store).
     check("declare -i xi=abc; echo \"$xi\";", "abc\n");
@@ -555,6 +620,37 @@ fn pinned_as_measured() {
         "[]\n",
         0,
         "local: '-a' is not a valid variable name",
+    );
+    // The **array door's** wording (task #800 R9): bash prints the bare line on
+    // every surface, so the region arm does too — while the scalar door under
+    // `declare`/`typeset` keeps the labelled one above. bash then **kills the line
+    // remainder**; fdshell reports, moves the status to 1 and keeps running (the
+    // #771 family, already on record for the statement arm).
+    check_report(
+        "readonly x=1; declare -a x=(2); echo \"rc=$?\"; echo \"$x\"; echo after;",
+        "rc=1\n1\nafter\n",
+        0,
+        "sh: x: readonly variable",
+    );
+    check_report(
+        "readonly x=1; typeset -a x=(2); echo after;",
+        "after\n",
+        0,
+        "sh: x: readonly variable",
+    );
+    check_report(
+        "readonly x=1; readonly x=(2); echo after;",
+        "after\n",
+        0,
+        "sh: x: readonly variable",
+    );
+    // An **unclosed** region is not claimed (R5): the words stay ordinary
+    // operands. bash refuses the shape at parse time (rc 2, `unexpected EOF while
+    // looking for matching `)``), and these surfaces run after parsing succeeded.
+    reports(
+        "declare -a m=(1 2; echo \"rc=$?\";",
+        "rc=1\n",
+        "declare: `2'",
     );
     // bash `declare: -r: invalid option` — `-r` is not in readonly's optstring.
     reports(

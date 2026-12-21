@@ -190,6 +190,22 @@ fn the_writers_and_the_one_namespace_rule() {
     }
 }
 
+/// The declaration surfaces claim a glued `NAME=(…)` operand (task #800), so the
+/// `local` arm of the shape reaches the array store instead of leaking its words
+/// to the builtin — the statement's own element rule, through the same word
+/// predicates (`parse/array_literal/words.rs`).
+#[test]
+fn a_local_region_is_the_statement_arms_own() {
+    // bash `[9]` inside and `[1]` outside: the frame carries the caller's array
+    // and puts it back at the call's return (`state/frames.rs`, task #532).
+    check(
+        r#"a=(1 2); f(){ local a=(9 8); echo "[$a]"; }; f; echo "[$a]";"#,
+        "[9]\n[1]\n",
+    );
+    // bash `0` — the empty region is one operand with no elements.
+    check(r#"f(){ local m=(); echo "${#m[@]}"; }; f"#, "0\n");
+}
+
 /// Each element word goes through the ordinary per-word pipeline
 /// (substitution, `IFS` splitting, glob), so bash's element semantics come
 /// free; the out-of-range reads keep the ordinary answers.
@@ -319,17 +335,6 @@ fn pinned_as_measured() {
     // bash `1x 2` — `+=` on an **array** name appends to element 0, which is
     // `a[0]+=x`; both stay the ordinary name here.
     check(r#"a=(1 2); a+=x; echo "[${a[@]}]";"#, "[1 2]\n");
-    // bash `[9]`, silent — the `local` intercept sees the raw words `a=(9`,
-    // `8`, `)`; the region is assembled by `parse/array_literal.rs`, which
-    // claims a statement of assignment words. That shape is #750's, not this
-    // task's. `8` and `)` are rejected as names (task #699); `a=(9` stores
-    // `(9`, so the read is unchanged.
-    check_report(
-        r#"a=(1 2); f(){ local a=(9 8); echo "[$a]"; }; f"#,
-        "[(9]\n",
-        0,
-        "not a valid identifier",
-    );
     // bash `[(1 2)y]`: bash's word is a scalar assignment, since its region
     // ends at `)`; here the trailing `y` gives the statement back to the
     // ordinary walk and the tokenizer's `2` becomes a command word.

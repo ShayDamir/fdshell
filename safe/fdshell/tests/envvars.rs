@@ -1288,3 +1288,30 @@ fn the_export_last_arg_is_the_expanded_word() {
         "the command word is the fallback: {out:?}"
     );
 }
+
+/// Task #800: `export` claims a glued `NAME=(…)` operand like the other four
+/// declaration surfaces, so its words stop leaking to the builtin as identifiers.
+/// The store door is the **array** store and the attribute is the attribute-only
+/// row of task #768 — an exported array ships **no** child environment row
+/// (measured: bash `export m=(1 2); env | grep -c "^m="` answers `0`) — and `$_`
+/// is the region's **name**.
+#[test]
+fn an_export_region_is_one_operand_and_ships_no_child_row() {
+    let dir = scratch("envvars-export-region");
+    for (script, wanted) in [
+        ("export m=(1 2); echo \"${m[0]}\"", "1\n"),
+        ("export m=(1 2); echo \"${#m[@]}\"", "2\n"),
+        ("export m=(); echo \"${#m[@]}\"", "0\n"),
+        ("export m=(1 2); echo \"$_\"", "m\n"),
+        ("export m=(1 2); bash -c 'echo \"[$m]\"'", "[]\n"),
+    ] {
+        let (out, err, code) = run(&dir, &[], script);
+        assert_eq!(code, 0, "{script:?}: stderr={err:?}");
+        assert_eq!(out, wanted, "{script:?}: bash: same");
+        assert_eq!(err, "", "{script:?}: bash is silent");
+    }
+    // The child sees no row at all, which is the #768 attribute-only shape.
+    let (out, err, code) = run(&dir, &[], "export m=(1 2); env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(child_row(&out, "m"), None, "stdout={out:?}");
+}

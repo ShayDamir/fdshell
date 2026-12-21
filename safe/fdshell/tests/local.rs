@@ -127,6 +127,48 @@ fn the_value_is_expanded_without_splitting_or_globbing() {
     assert_eq!(out, "[a b]\n");
 }
 
+/// Task #800: `local` claims a glued `NAME=(…)` operand like the other four
+/// declaration surfaces, so its words stop leaking to the builtin as identifiers
+/// and the elements go through the ordinary per-word pipeline. The frame carries
+/// the caller's array and puts it back at the call's return (`state/frames.rs`,
+/// task #532). Every row measured against bash 5.3.20 on this host first.
+#[test]
+fn a_glued_array_region_is_one_operand() {
+    for (script, want) in [
+        ("f(){ local m=(1 2); echo \"${m[0]}\"; }; f", "1\n"),
+        (
+            "f(){ local m=(1 2) n=(3 4); echo \"${m[0]}${n[1]}\"; }; f",
+            "14\n",
+        ),
+        ("f(){ local m=(); echo \"${#m[@]}\"; }; f", "0\n"),
+        ("f(){ local m=(1 2); echo \"$_\"; }; f", "m\n"),
+        (
+            "m=(9 9); f(){ local m=(1 2); echo \"[$m]\"; }; f; echo \"[$m]\"",
+            "[1]\n[9]\n",
+        ),
+        ("f(){ local m=(1 2); bash -c 'echo \"[$m]\"'; }; f", "[]\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must succeed, stderr={err:?}");
+        assert_eq!(err, "", "{script:?} must stay silent");
+        assert_eq!(out, want, "{script:?}");
+    }
+    // The bare `local` listing keeps its own form: bash renders the array
+    // `declare -a m=([0]="1" [1]="2")`, fdshell the scalar-shaped `local m` (the
+    // file's doc already records the scalar form's divergence).
+    let (out, err, code) = run("f(){ local m=(1 2); local; }; f");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "local m\n");
+    // The readonly door keeps `local`'s own labelled wording and **one** line,
+    // where bash prints two (`f: x: …` and `local: x: …`) and kills the line
+    // remainder; fdshell reports, moves the status and keeps running (#771 family).
+    let (out, err, code) =
+        run("readonly x=1; f(){ local x=(2); echo \"in:$x\"; }; f; echo \"out:$x\"");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "in:1\nout:1\n");
+    assert_eq!(err, "sh: local: x: readonly variable\n");
+}
+
 #[test]
 fn the_list_form_prints_the_call_locals_sorted() {
     // POSIX/dash form `local NAME=value`; bash prints `declare -- NAME="value"`.
