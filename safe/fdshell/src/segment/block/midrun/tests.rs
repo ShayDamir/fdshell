@@ -270,6 +270,12 @@ fn a_pair_led_midrun_definer_skips_its_body_span() {
     assert_eq!(midrun(b"x && \\\nf() { echo F; } && f"), Some(22));
     assert_eq!(midrun(b"x && \\\nfunction g { echo F; }"), Some(29));
     assert_eq!(midrun(b"x && \\\n\\\nf() { echo F; } && f"), Some(24));
+    // Three pairs: the seed is the word start **past** all of them, so the offset
+    // arithmetic has to add — a subtracting twin underflows the line's own offset
+    // here (`i` is 5, the pair run is 6 bytes) and the scan panics instead of
+    // claiming the span (CATCHING_MUTANTS rule 1: the mutant applied as source is
+    // observable on real input, so it was never equivalent).
+    assert_eq!(midrun(b"x && \\\n\\\n\\\nf() { echo F; } && f"), Some(26));
 }
 
 /// An unclosed span resumes at the end of input — the scan never stalls, and
