@@ -237,20 +237,43 @@ fn assign_to_positional_is_rejected() {
     assert_eq!(out, "[a][a]");
 }
 
-/// Accepted divergence D1 (task #177) on the **word/argument** surface: the
-/// braced `${@}` returns one joined string, so it expands like `${*}`; bash's
-/// per-positional word form is the whole-word `"$@"` arm (task #219). With an
-/// empty `IFS` fdshell joins with a space, where bash yields one word per
-/// positional. The **text** surfaces left this join at task #743 — they join in
-/// `Join::Text` now, like their unbraced spellings (the next test).
+/// Parity (task #795, superseding the task #177 D1 pin): the braced
+/// `${@}`/`${*}` on the **word/argument** surface take the unbraced spelling's
+/// word list — one arm serves both (`at_star::modes::args_arm`), so a quoted
+/// `"${@}"` pushes one positional per field with a word boundary between them
+/// and an unquoted `${@}` joins on the first `IFS` byte for the splitter to cut
+/// (bash 5.3.20, every row below measured on this host). What is left of the
+/// one-string D1 join is the pattern-op face
+/// (`tests/pattern.rs::pattern_operator_on_a_braced_join_strips_the_joined_string`)
+/// and the nested `:=`/`:?` operator words (task #853).
 #[test]
-fn braced_dollar_at_expands_like_dollar_star() {
-    let (out, err, code) = run(r#"IFS=; set -- "a b" c; printf "[%s]\n" "${@}""#);
-    assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, "[a b c]\n");
-    let (out, err, code) = run(r#"IFS=,; set -- a b c; printf "[%s]" "${@}" "${*}""#);
-    assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, "[a,b,c][a,b,c]");
+fn braced_dollar_at_on_the_word_surface_takes_the_unbraced_word_list() {
+    for (script, want) in [
+        // The two rows task #177 pinned as the accepted divergence.
+        (
+            r#"IFS=; set -- "a b" c; printf "[%s]\n" "${@}""#,
+            "[a b]\n[c]\n",
+        ),
+        (
+            r#"IFS=,; set -- a b c; printf "[%s]" "${@}" "${*}""#,
+            "[a][b][c][a,b,c]",
+        ),
+        // The glue rows: a quoted braced expansion keeps the literal bytes that
+        // touch it and the field boundaries between the positionals.
+        (
+            r#"IFS=,; set -- a b; printf "[%s]\n" "x${@}y""#,
+            "[xa]\n[by]\n",
+        ),
+        (r#"IFS=,; set -- a ""; printf "[%s]" "${@}""#, "[a][]"),
+        // The unquoted spelling: the join is the splitter's to cut, so an
+        // embedded positional splits like a bare `$@` does.
+        (r#"set -- "a b" c; printf "[%s]\n" ${@}"#, "[a]\n[b]\n[c]\n"),
+        (r#"IFS=,; set -- a b; printf "[%s]\n" x${@}"#, "[xa]\n[b]\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} stderr={err:?}");
+        assert_eq!(out, want, "{script:?}");
+    }
 }
 
 /// Task #743: the **text** surfaces — an assignment value, a `case` word, a
@@ -260,12 +283,11 @@ fn braced_dollar_at_expands_like_dollar_star() {
 /// `IFS=; v="${*}"` → `[ab]`). Neither path nounset-checks `@`/`*`, and a single
 /// positional joins separator-free, so both guards are unchanged.
 ///
-/// Task #744: `let` left this surface — its arguments are ordinary words — so
-/// its braced `${@}` takes the word surface's accepted D1 join (the test above):
-/// `IFS=:; let "x = ${@}"` over `a b` is the one word `x = a:b`, a syntax error
-/// — fdshell's report converts (task #771), so the echo carries the status and
-/// the run's rc is 0, where bash's word list reaches `x=0` (the
-/// partial-assignment shape task #785 owns). The run's rc is bash's.
+/// Task #744 moved `let` off this surface — its arguments are ordinary words —
+/// and task #795 gave its braced `${@}` the **word list** as well, so
+/// `IFS=:; let "x = ${@}"` over `a b` is the two words `x = a` and `b`: bash's
+/// `x=0` at rc 1 and no syntax error. The `${*}` spelling of that row is not
+/// pinned: fdshell drops bash's partial assignment there (task #785's shape).
 #[test]
 fn braced_dollar_at_on_text_surfaces_joins_like_the_unbraced_spelling() {
     for (script, want) in [
@@ -289,12 +311,11 @@ fn braced_dollar_at_on_text_surfaces_joins_like_the_unbraced_spelling() {
         assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
         assert_eq!(out, want, "{script:?}");
     }
-    // The one word `x = a:b` is a syntax error; fdshell's report converts (task
-    // #771), so the echo runs and carries the status.
+    // `let`'s arguments are words: the word list `x = a` and `b` evaluates `x =
+    // a` (0), then `b` (0) — bash's rc 1 with `x=0`.
     let (out, err, code) = run(r#"IFS=:; set -- a b; let "x = ${@}"; echo "rc=$? x=$x""#);
     assert_eq!(code, 0, "stderr={err}");
-    assert!(err.contains("syntax error"), "stderr={err}");
-    assert_eq!(out, "rc=1 x=\n");
+    assert_eq!(out, "rc=1 x=0\n");
 }
 
 /// Task #223: the digit run of a positional parameter ends at the closing

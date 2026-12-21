@@ -987,6 +987,31 @@ fn quoted_dollar_at_in_let_keeps_the_word_list() {
     assert_eq!(str::from_utf8(&guard.stdout).unwrap().trim(), "7|x = 3 + 4");
 }
 
+/// Task #795: the braced `"${@}"` on `let`'s arguments reaches the **same** word
+/// list as the unbraced `"$@"` of the test above — `at_star::braced_arm` routes
+/// it to `modes::args_arm`, the arm the bare spelling already used, so the two
+/// spellings cannot drift. The D1 join (task #177) made this row the one word
+/// `x = 3 4`, an arithmetic syntax error with `x` unset; bash's row is `x = 3`
+/// at rc 0 (measured bash 5.3.20). The `IFS=:` row is the word list `x = a` and
+/// `b` in both spellings.
+#[test]
+fn braced_dollar_at_in_let_keeps_the_word_list() {
+    let out = run(r#"set -- 3 4; let "x = ${@}"; echo "rc=$? x=$x""#);
+    assert!(out.status.success());
+    assert_eq!(
+        str::from_utf8(&out.stdout).unwrap().trim(),
+        "rc=0 x=3",
+        "bash: two arguments `x = 3` and `4`"
+    );
+    let status = run(r#"set -- a b; IFS=:; let "x = ${@}"; echo "rc=$? x=$x""#);
+    assert!(status.status.success());
+    assert_eq!(
+        str::from_utf8(&status.stdout).unwrap().trim(),
+        "rc=1 x=0",
+        "the pieces are `x = a` (0) and `b` (0)"
+    );
+}
+
 /// Task #744: `let`'s arguments are **ordinary words** — field splitting and
 /// pathname expansion included, as on every other command (measured bash
 /// 5.3.20). An unquoted `$@`/`$v` splits each positional, so `set -- "1 2"; let
@@ -1055,23 +1080,23 @@ fn let_arguments_are_ordinary_words() {
     );
 }
 
-/// Task #743, updated by task #744: the braced `${@}`/`${*}` spellings still
-/// reach the `Join::Text` arm on the **arithmetic-expansion** surfaces (bash
-/// 5.3.20). `let` left that surface — its arguments are ordinary words now — so
-/// the braced `${@}` there takes the word surface's accepted D1 join (task
-/// #177, `tests/positional.rs::braced_dollar_at_expands_like_dollar_star`):
-/// `IFS=:; let "x = ${@}"` over `a b` is the one word `x = a:b`, a syntax error
-/// — fdshell's report converts (task #771), the status line carries 1; bash's
-/// rc is 1 too, without its partial assignment (task #785's shape).
+/// Task #743, updated by tasks #744 and #795: the braced `${@}`/`${*}` spellings
+/// still reach the `Join::Text` arm on the **arithmetic-expansion** surfaces —
+/// the `$(( … ))` splice runs `substitute_arg`, which stores one text and never
+/// splits it (bash 5.3.20). `let` left that surface at #744, and #795 gave its
+/// braced `${@}` the **word list** the bare spelling has
+/// (`tests/arith.rs::braced_dollar_at_in_let_keeps_the_word_list`,
+/// `tests/positional.rs::braced_dollar_at_on_the_word_surface_takes_the_unbraced_word_list`):
+/// `IFS=:; let "x = ${@}"` over `a b` is the words `x = a` and `b` — bash's
+/// `x=0` at rc 1, no syntax error.
 #[test]
 fn braced_dollar_at_on_the_arithmetic_surfaces_matches_bash() {
     let out = run(r#"IFS=:; set -- a b; let "x = ${@}"; echo "rc=$? x=$x""#);
     assert_eq!(out.status.code(), Some(0));
-    let err = str::from_utf8(&out.stderr).unwrap().to_string();
-    assert!(err.contains("syntax error"), "stderr={err}");
-    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=");
-    // `$*` with an empty `IFS` concatenates into the splice: `34`, not the
-    // D1 space join's `3 4` syntax error.
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=0");
+    // `$*` with an empty `IFS` concatenates into the splice: `34`, the text
+    // arm's `$*` rule (join on the first `IFS` byte, concatenate on an empty
+    // one) — not a word list, which this surface never builds.
     let glued = run(r#"IFS=; set -- 3 4; echo $(( ${*} ))"#);
     assert!(glued.status.success());
     assert_eq!(str::from_utf8(&glued.stdout).unwrap().trim(), "34");

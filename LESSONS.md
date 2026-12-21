@@ -7398,8 +7398,10 @@ no splitter consumes its text, so a boundary there is inert provenance (task
 `substitute/words.rs::substitute_args` splits and globs them like any command's
 — and a quoted `"$@"` keeps its word list through the `Join::Args` boundaries
 `substitute/split.rs::split_word` cuts (`set -- 3 4; let "x = $@"` evaluates
-`x = 3`, then `4`); the braced `${@}` on such an argument takes that surface's
-accepted D1 join instead, one word `x = a:b`.
+`x = 3`, then `4`); the braced `${@}`/`${*}` on such an argument take the
+**same** word list (task #795 — `braced_arm` routes them to the `Join::Args`
+arm, so `let "x = ${@}"` over `3 4` is `x = 3`, where the D1 join's one word
+`x = 3 4` was a syntax error).
 **A `case` pattern adds a third shape, and it is a *word* rule (task #319).**
 bash expands a pattern word and keeps only its **first expanded word**
 (`execute_case_command`, `es->word->word`), never one pattern per positional —
@@ -7425,15 +7427,15 @@ first `IFS` byte and concatenates on an empty one, because
 `substitute/brace.rs` routes the exact `@`/`*` contents to the *same* arm —
 one arm, no drift
 (`tests/case.rs::braced_dollar_at_in_a_case_pattern_takes_the_unbraced_matrix`).
-**Task #177's D1 join survives only on the word/argument surface:** the braced
-`${@}`/`${*}` spellings of the *text* surfaces join in `Join::Text` too —
-`substitute/brace.rs` hands the exact `@`/`*` contents to
+**The braced spelling equals the bare one on every surface (tasks #452, #743,
+#795):** `substitute/brace.rs` hands the exact `@`/`*` contents to
 `dollar/at_star.rs::braced_arm`, which answers the pattern matrix on
-`Join::Pattern` (#452) and the text join on `Join::Text` (#743), one arm per
-spelling, so braced and bare cannot drift
-(`tests/positional.rs`, `tests/env_assign.rs`). The D1 IFS join stays where
-task #177 pinned it — the word/argument surface — and the `[`/`[[` operand is
-the D1 family's word-list residual, not a third rule.
+`Join::Pattern` (#452), the text join on `Join::Text` (#743) and the **word
+list** on `Join::Args` (#795), one arm per spelling, so braced and bare cannot
+drift (`tests/positional.rs`, `tests/env_assign.rs`, `tests/arith.rs`). Task
+#177's D1 one-string join survives on no surface rule: the two faces left are
+the pattern-op face (`${@#pat}` strips the join, `tests/pattern.rs`) and the
+nested `:=`/`:?` operator words (task #853) — the word/argument row is closed.
 Record spans for the splitter,
 never guess from `expanded`; measure every shape in bash before pinning — the
 earlier "bash cuts here" pins for literal `IFS` bytes after an expansion
