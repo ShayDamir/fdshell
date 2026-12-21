@@ -16622,3 +16622,43 @@ and its three readers' shapes),
 (the pair-led seed), `safe/fdshell/tests/function_keyword.rs` (the acceptance
 family, the fork row, the heredoc row, the rejection rows) and
 `safe/fdshell/tests/subshell.rs::a_group_body_keeps_its_inner_definer`.
+
+## An EOF that carries an unterminated line is the line, not the end (task #807)
+
+`printf 'echo x' | fdshell` ran nothing where bash prints `x`. The REPL's EOF arm
+read `read_line`'s `false` as **one** fact — *the input ended* — and returned
+`None`, so the unterminated last line already sitting in `buf` had no carrier.
+The answer is two facts: the input ended, **and** the buffer may hold a line.
+bash's readline hands the EOF-terminated line to the parser and it runs; only an
+EOF over an **empty** buffer is the end. The fix is one guard at the caller
+(`safe/fdshell/src/repl/run.rs::read_input`), not a new contract in the reader:
+`read_into`/`read_line` keep answering `true` = a line completed, `false` = end
+of input, and what changed is the loop's *interpretation* of the false.
+
+The tail then rides the machinery every line already takes —
+`read_continuation`, the pair-aware trim, the history record — so it is a normal
+line with no special case, and the EOF-during-continuation rows keep their shape.
+Three answers fall out of it, each measured rather than assumed:
+
+- A **dangling `\`** at EOF is no pair until PS2 has been asked, and the tail
+  asks it, so the pair forms with the empty continuation and the line **joins**
+  (`echo a\` prints `a`). The literal `a\` is the *non-interactive* reading of
+  the same bytes — `bash --norc --noprofile < file` has no REPL to feed, and
+  fdshell's own `-c` path answers it — so a REPL row's oracle is `bash -i`,
+  which joins too (measured 2026-12-21, bash 5.3.20). The plan predicted `a\`
+  from the non-interactive measurement; the row pins the interactive one.
+- An **incomplete** tail (`if true; then`) runs as written and reports the parse
+  error at rc 0 — the existing EOF rule, not a new one.
+- A **whitespace-only** tail trims to nothing, so the loop reads on and the next
+  EOF ends the shell: the guard must not turn a blank tail into a report.
+
+The `ignoreeof` policy is untouched, and that is the half worth remembering: the
+EOF read that *carried* the line still hints, so a pipe's tail costs **two**
+hints — one per EOF read — not one. A policy that is observable as a hint count
+is a policy pinned as a count.
+
+Pins: `safe/fdshell/tests/repl.rs` (the five pipe rows — the run, the second
+line, the joining backslash, the reporting tail, the skipped whitespace tail)
+and `safe/fdshell/tests/ignoreeof.rs::an_unterminated_tail_runs_and_hints_per_eof_read`
+(the two-hint count). The size-cap rows are untouched by construction: a 64 MiB+1
+line bails inside `append_capped` during the read, before the guard is reached.

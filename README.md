@@ -4086,10 +4086,15 @@ task #402 — the byte rule counts the missing byte as an opener boundary, so th
 run-start `{`, the mid-run `true && {` and the arithmetic `for`'s
 `for ((…)) {` buffer, and the EOF answer is the family's own report (the scan
 level's missing-closer for the run-start shapes, the parse layer's for the
-mid-run one, bash naming `{` at rc 2). What stays answered at once is the
-glued/brace-expansion set (`{echo`, `{;`, `{a,b}`, `{}`) and an
-**argument-position** brace (`echo {` prints `{`) — the callers'
-command-position rule keeps those words, in bash and here.
+ mid-run one, bash naming `{` at rc 2). What stays answered at once is the
+ glued/brace-expansion set (`{echo`, `{;`, `{a,b}`, `{}`) and an
+ **argument-position** brace (`echo {` prints `{`) — the callers'
+ command-position rule keeps those words, in bash and here. A final line with
+ **no terminating newline** joins the family too (task #807):
+ `printf 'echo x' | fdshell` runs `x`, because bash's readline hands the
+ EOF-terminated line to the parser, and only an EOF over an **empty** buffer
+ ends the shell — so an incomplete tail (`printf 'if true; then' | fdshell`)
+ reports its parse error at rc 0 like every other EOF buffer.
 
 End of input is the `ignoreeof` policy (`set -o ignoreeof`, `set -i`, on by
 default when stdin is a terminal): on a **terminal** an EOF prints
