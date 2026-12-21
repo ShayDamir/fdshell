@@ -668,6 +668,16 @@ fn pinned_as_measured() {
         "rc=1\n",
         "declare: `2'",
     );
+    // The `-p` form assigns nothing, so a region contributes its **name** to the
+    // list and the name no store holds is reported — the same shape the scalar
+    // operand already answers (`declare -p x=1` → `declare: x: not found`, where
+    // bash names `x=1`). Pre-existing, unchanged by the claim.
+    check_report(
+        "declare -p m=(1 2); echo \"rc=$?\";",
+        "rc=1\n",
+        0,
+        "declare: m: not found",
+    );
     // bash `declare: -r: invalid option` — `-r` is not in readonly's optstring.
     reports(
         "readonly -r x=1; echo \"rc=$?\";",
