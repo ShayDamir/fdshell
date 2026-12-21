@@ -52,12 +52,10 @@ use crate::state::ShellState;
 /// asked first, then the append, then the bound (`policy`). Infallible like `ps0::display`:
 /// the whole feature is best-effort, in the silence the file measurements showed.
 pub(crate) fn record(cell: &ForkCell<ShellState>, input: &ScriptText) {
-    let Ok(line) = input.as_bytes() else {
-        return;
-    };
-    let Ok(stored) = ShortCStr::from_vec(line.to_vec()) else {
-        return;
-    };
+    // The entry is the text's own `ShortCStr` (STYLE §6.3): cloning it is an
+    // inline copy or an `Arc` bump, and a `ShortCStr` carries no NUL by type,
+    // so the old `as_bytes`/`from_vec` bails were unreachable.
+    let stored = input.data.clone();
     let Ok(mut state) = cell.borrow_mut() else {
         return;
     };

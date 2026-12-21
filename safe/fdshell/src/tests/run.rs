@@ -1602,7 +1602,7 @@ fn script_exit_code(script: &[u8]) -> i32 {
     match sys::fork_pidfd::fork_pidfd().unwrap().1 {
         None => {
             let cell = make_cell();
-            match crate::main_cli::execute_script(script, Origin::Shell, &cell) {
+            match crate::main_cli::execute_script(script.to_vec(), Origin::Shell, &cell) {
                 Ok(()) => sys::exit(42),
                 Err(_) => sys::exit(43),
             }

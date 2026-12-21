@@ -16340,3 +16340,36 @@ one-word RHS, the pair's swallowed bytes, the ending bytes, and the unchanged
 statement surface), `safe/fdshell/src/regex/tests.rs` (the measured engine rows,
 including `(a|ab)`, `(a)*`, `(a)(b)+` and the interval quirks),
 `safe/fdshell/src/tests/bracket.rs` (the end-to-end rows through `run_one`).
+
+## `ShortCStr::from_vec(slice.to_vec())` pays a heap copy for inline-sized text (task #824)
+
+`ShortCStr` holds up to 30 bytes inline (`INLINE_MAX`,
+`unsafe/sys/src/shortcstr.rs`), and `from_vec` copies those bytes into the
+inline buffer and **drops** the `Vec` it was handed. So
+`from_vec(slice.to_vec())` spends a heap allocation on every result that fits
+inline — waste on that path, and only earned above 30 bytes, where the `Vec`
+becomes the `Arc` backing instead. The cheap source is whatever the site
+already owns: an existing `ShortCStr` is `clone()`d (STYLE §6.3 — an inline copy
+or an `Arc` bump, and its no-NUL invariant makes the old `from_vec` bail
+unreachable); an owned `Vec<u8>` is **moved** in, which also means a helper that
+only forwards the bytes should take them by value; and guaranteed-short
+constructed text is built with `ShortCStr::new()` + `push_checked` (or
+`sys::format!`), which appends inline — and since `push_checked` tests the whole
+slice *before* appending, its error path leaves the value untouched, so an
+`unwrap_or_default()` there still answers the empty string exactly as the old
+`from_vec(...).unwrap_or_default()` did.
+
+The one site that is **not** a free win is a shared borrow whose failure
+semantics differ: handing one `ShortCStr` to many readers instead of per-reader
+copies changes what a single bad byte does (one NUL would drop every line, not
+just its own), so that trade is a semantics decision, not an allocation one.
+
+Pins: the suites of every touched site — `safe/fdshell/src/alias_expand.rs`
+(expansion), `safe/fdshell/src/history.rs::record` (the recorded line),
+`safe/fdshell/src/substitute/proc_subst.rs::run_body` (the body child),
+`safe/fdshell/src/main_cli.rs` (`execute_script`),
+`safe/fdshell/src/intercept/read/assign.rs` (`read`'s three branches),
+`safe/fdshell/src/repl/run.rs` (the REPL's blank and continuation rows),
+`safe/fdshell/src/intercept/history_cmd/act.rs` (the out-of-range message),
+`safe/fdshell/src/parse/block_tail/word.rs` (the closer's trailing word) and
+`safe/fdshell/src/shellnames.rs` (`BASH_VERSINFO`).

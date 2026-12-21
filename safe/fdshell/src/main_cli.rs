@@ -2,6 +2,7 @@
 
 use crate::api::{AppError, ShellState, exec_cmd};
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 use core::fmt::Write;
 use error_stack::{Report, ResultExt};
 use sys::Origin;
@@ -56,12 +57,12 @@ pub fn run_cmd_mode(
 }
 
 pub fn execute_script(
-    script_content: &[u8],
+    script_content: Vec<u8>,
     origin: Origin,
     state: &ForkCell<ShellState>,
 ) -> Result<(), Report<AppError>> {
     let text = ScriptText::new(
-        ShortCStr::from_vec(script_content.to_vec()).change_context(AppError::ScriptNul)?,
+        ShortCStr::from_vec(script_content).change_context(AppError::ScriptNul)?,
         Position::new(1, 1),
         origin,
     );

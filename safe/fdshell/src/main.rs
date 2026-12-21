@@ -79,7 +79,7 @@ fn run_main() -> Result<(), Report<AppError>> {
                 }
                 state.set_positional(positional);
             }
-            fdshell::main_cli::execute_script(&script_content, origin, &state)
+            fdshell::main_cli::execute_script(script_content, origin, &state)
         }
         Ok(None) => run(&state),
         Err(e) => Err(e),

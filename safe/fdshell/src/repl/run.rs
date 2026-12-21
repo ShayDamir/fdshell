@@ -106,10 +106,19 @@ fn read_input(
         // The buffer keeps a trailing `\<newline>` pair's newline (task #766): the
         // trim that ate it left a bare `\`, which the fold reads as bash's
         // end-of-input shape rather than the join PS2 just asked for.
-        let trimmed = crate::bytes::continuation::trim_pair_aware(&buf);
-        if !trimmed.is_empty() {
+        //
+        // Trimmed **in place**, then moved: `trim_pair_aware` answers
+        // `buf[start..start + keep]` (`start` is the leading ASCII whitespace), so
+        // `drain` + `truncate` cut the padding out of `buf` rather than paying a
+        // second buffer for `from_vec`. `keep != 0`, not `> 0`, leaves no `>=`
+        // equivalent mutant behind.
+        let keep = crate::bytes::continuation::trim_pair_aware(&buf).len();
+        if keep != 0 {
+            let start = buf.len() - buf.trim_ascii_start().len();
+            buf.drain(..start);
+            buf.truncate(keep);
             return Ok(Some(ScriptText::new(
-                ShortCStr::from_vec(trimmed.to_vec()).change_context(AppError::Read)?,
+                ShortCStr::from_vec(buf).change_context(AppError::Read)?,
                 Position::new(1, 1),
                 Origin::Stdin,
             )));

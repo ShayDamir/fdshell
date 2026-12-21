@@ -103,7 +103,14 @@ fn seed_versinfo(state: &mut ShellState) {
 fn version_fields(version: &str) -> Vec<ShortCStr> {
     version
         .split('.')
-        .map(|field| ShortCStr::from_vec(field.as_bytes().to_vec()).unwrap_or_default())
+        .map(|field| {
+            let mut value = ShortCStr::new();
+            // Built **inline**: a version field is a few bytes. `push_checked`
+            // tests the whole field before appending, so a NUL answers the empty
+            // `ShortCStr` exactly as `from_vec(...).unwrap_or_default()` did.
+            value.push_checked(field.as_bytes()).ok();
+            value
+        })
         .collect()
 }
 

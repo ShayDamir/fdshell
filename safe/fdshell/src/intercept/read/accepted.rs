@@ -80,7 +80,7 @@ pub(crate) fn run(
             bad |= assign_line(
                 &targets,
                 flags.array.as_ref(),
-                &data,
+                data,
                 text,
                 &origin,
                 cell,

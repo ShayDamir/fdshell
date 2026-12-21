@@ -24,7 +24,10 @@ pub(crate) fn expand_alias(
     drop(state);
     let line = text.as_bytes().change_context(CmdError::Never)?;
     let tokens = tokenize_statement(line).change_context(CmdError::Parse)?;
-    let mut current = ShortCStr::from_vec(line.to_vec()).change_context(CmdError::Never)?;
+    // The line's own `ShortCStr` is the seed: cloning it is an inline copy or
+    // an `Arc` bump (STYLE §6.3), where `from_vec(line.to_vec())` would pay a
+    // throwaway heap copy for every inline-sized line.
+    let mut current = text.data.clone();
     let mut delta: isize = 0;
     for position in command_positions(line, &tokens) {
         expand_at::expand_position(line, position, &mut current, &mut delta, cell)?;

@@ -61,7 +61,9 @@ fn resolve(offset: i64, len: usize) -> Result<usize, Report<HistoryError>> {
         .ok_or_else(|| Report::new(HistoryError::OutOfRange { pos: named(offset) }))
 }
 
-/// The position as the message names it: the number as typed.
+/// The position as the message names it: the number as typed. An `i64` renders to
+/// at most 20 bytes, so `sys::format!` builds it **inline** — no `Vec` and no
+/// `String` for a value the message always fits.
 fn named(offset: i64) -> ShortCStr {
-    ShortCStr::from_vec(alloc::format!("{offset}").into_bytes()).unwrap_or(c"0".into())
+    sys::format!("{offset}").unwrap_or(c"0".into())
 }

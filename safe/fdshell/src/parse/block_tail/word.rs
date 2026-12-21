@@ -33,8 +33,12 @@ pub(crate) fn judge(kw: &[u8], tok: &Token, line: &[u8]) -> Result<(), Report<Pa
     }
     // A NUL in a closer keyword is an invariant breach (the callers pass the
     // keyword literals), so it answers `Never` (STYLE §4.10) — reached through the
-    // cross-crate `.change_context()` (STYLE §4.5), keeping the chain.
-    let closer = ShortCStr::from_vec(kw.to_vec()).change_context(ParseError::Never)?;
+    // cross-crate `.change_context()` (STYLE §4.5), keeping the chain. Built
+    // **inline**: every closer keyword is ≤30 bytes, so `push_checked` costs no
+    // heap copy where `from_vec(kw.to_vec())` did, and it checks the whole slice
+    // before appending, so a failure leaves the value untouched.
+    let mut closer = ShortCStr::new();
+    closer.push_checked(kw).change_context(ParseError::Never)?;
     bail!(ParseError::BlockTrailingWord { closer });
 }
 

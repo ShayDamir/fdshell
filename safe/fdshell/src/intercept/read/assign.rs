@@ -26,7 +26,7 @@ use super::words::split_fields;
 pub(crate) fn assign_line(
     targets: &[ShortCStr],
     array: Option<&ShortCStr>,
-    data: &[u8],
+    data: Vec<u8>,
     text: &ScriptText,
     origin: &Origin,
     cell: &ForkCell<ShellState>,
@@ -36,19 +36,24 @@ pub(crate) fn assign_line(
     let mut refused = false;
     if let Some(name) = array {
         let ifs = state.ifs.as_bytes().change_context(CmdError::Read)?;
-        let elements = import_fields(all_fields(data, ifs), text, origin)?;
+        let elements = import_fields(all_fields(&data, ifs), text, origin)?;
         refused = store_array(&mut state, name, elements);
     } else if targets.is_empty() {
-        let value = ShortCStr::from_vec(data.to_vec()).change_context(CmdError::Read)?;
+        // The raw line is moved, not copied: `from_vec` inlines it or takes the
+        // `Vec` as its `Arc` backing, so no throwaway allocation is paid.
+        let value = ShortCStr::from_vec(data).change_context(CmdError::Read)?;
         let reply: ShortCStr = c"REPLY".into();
         refused = store(&mut state, reply, imported(value, text, origin));
     } else {
         let ifs = state.ifs.as_bytes().change_context(CmdError::Read)?;
-        let fields = split_fields(data, targets.len(), ifs);
-        for (i, name) in targets.iter().enumerate().take(assignable) {
-            let field = fields.get(i).map(|v| v.as_slice()).unwrap_or(&[]);
+        // Each owned field is moved into its `ShortCStr`; the iterator hands out
+        // exactly `targets.len()` fields, and `assignable <= targets.len()`, so
+        // `unwrap_or_default()` keeps the old missing-field-is-empty answer.
+        let mut fields = split_fields(&data, targets.len(), ifs).into_iter();
+        for name in targets.iter().take(assignable) {
+            let field = fields.next().unwrap_or_default();
             let var_name = name.strip_prefix(b"$").unwrap_or_else(|| name.clone());
-            let s = ShortCStr::from_vec(field.to_vec()).change_context(CmdError::Read)?;
+            let s = ShortCStr::from_vec(field).change_context(CmdError::Read)?;
             refused |= store(&mut state, var_name, imported(s, text, origin));
         }
     }

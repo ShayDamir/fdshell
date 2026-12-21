@@ -38,7 +38,7 @@ pub(super) fn handle(
         .fork_pidfd()
         .change_context(ResolveError::ProcSubstFork)?
     {
-        (_, None) => run_body(&body, cell, rd, wr, dir),
+        (_, None) => run_body(body, cell, rd, wr, dir),
         (_, Some(pidfd)) => {
             drop(pidfd);
             render(rd, wr, dir, cell, out, out_mask, quoted)
@@ -51,7 +51,7 @@ pub(super) fn handle(
 /// stdios (bash's `cat <(ls /dev/fd)` answer), and closing the end the body does
 /// not use is what lets the reader see EOF. Runs the body on this process's own
 /// copy of the state and `sys::exit`s with its status. Never returns.
-fn run_body(body: &[u8], cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd, dir: u8) -> ! {
+fn run_body(body: Vec<u8>, cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd, dir: u8) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
     crate::random::reseed_after_fork(cell);
     // The body's end of the pipe becomes its stdout (`<(`) or its stdin (`>(`):
@@ -68,7 +68,7 @@ fn run_body(body: &[u8], cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd, 
     // Inner scripts run standalone: state changes die with the child, so
     // provenance here is unobservable — position/origin are nominal.
     let text = sys::ScriptText::new(
-        sys::ShortCStr::from_vec(body.to_vec()).unwrap_or_default(),
+        sys::ShortCStr::from_vec(body).unwrap_or_default(),
         sys::Position::new(1, 1),
         sys::Origin::Shell,
     );
