@@ -50,10 +50,11 @@ slow-timeout = { period = "10s", terminate-after = 4 }
 # `cmd_subst_over_limit_in_child`, `nested_ifs_at_limit_run` and
 # `nested_ifs_over_limit_fail` pin the cap through command substitution and nested
 # `if` bodies, at the same real product cost (a fork + pipe + reap round trip per
-# level), so the input cannot be shrunk and the kill is what moves. Measured here
-# (32-core host, loadavg 50-51 under 40 spinners, 3 runs each, harness overhead
-# ~0.4 s): 6.20-7.76 s each — the plain period left a 1.3x margin on that max, and
-# the instrumented coverage suite measured all four TIMEOUT at 10.005-10.015 s under
+# level), so the input cannot be shrunk and the kill is what moves. Measured on the
+# same 32-core host, 3 runs each: quiet 0.61-1.03 s (loadavg ~7 ambient desktop
+# load, no spinners) and 6.20-7.76 s under 40 spinners (loadavg 50-51, harness
+# overhead ~0.4 s) — the plain period left a 1.3x margin on the loaded max, and the
+# instrumented coverage suite measured all four TIMEOUT at 10.005-10.015 s under
 # the same profile (#787, where nextest fail-fasted the run at 26.3 s and left 2259
 # of 8697 tests unrun). 40 s is >5x over the observed max, the same margin the six
 # rows above carry, so one filter carries all ten rows of the pinned boundary.
