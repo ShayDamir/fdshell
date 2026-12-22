@@ -8,6 +8,12 @@
 //! — the map names the `async` binary for the applier's rows, which are the only ones that
 //! can see the disposition it installs.
 //!
+//! A job's group is **two halves of one decision** (task #781): the forking process
+//! decides it as a value that crosses the fork (`job_controlled`), the job's first
+//! process takes the group for itself before it execs (`take_the_job_group`, the half
+//! that cannot lose), and the parent's `setpgid` after the fork (`give_the_group`) is
+//! the backstop rather than the race-free half.
+//!
 //! The terminal mode is not decided here: the prompt session saves the cooked mode and
 //! restores it before it dispatches the line, so a job already runs with the mode the
 //! session saved — the middle three steps of bash's sequence (restore, hand over, run)
@@ -98,23 +104,63 @@ pub(crate) fn job_group(leader: &sys::Pid) -> ProcessGroup {
     ProcessGroup::from_leader(leader)
 }
 
-/// The parent-side `setpgid` after the fork: the child could `exec()` before a
-/// child-side call, so the parent makes it — the shape bash's `make_child_pgrp` has.
-/// Every run the shell-in-the-mode launches is a job and gets a group: a single command,
-/// every stage of a pipeline, a backgrounded job, and — where bash parts company — the
-/// command of a command substitution too, because fdshell runs that through the same launch
-/// path (measured against bash 5.3.9, which leaves a substitution's processes in the shell's
-/// group; README records the divergence).
+/// The decision the **forking** process makes about the group a job it is about to fork
+/// will own: the mode bit and the shell-itself rule, read here so the child carries it
+/// across the fork as a value (task #781). `sys::env` has no `getppid`, and a child-side
+/// re-derivation from `shell_pid` would diverge for a subshell's own launches — an async
+/// job's foreground command would start owning groups where today it stays in the async
+/// child's group. The borrow is over before the fork (LESSONS: "Never hold a ForkCell
+/// borrow across a recursive call that re-borrows"), and a borrow failure answers
+/// `false`, the shape `give_the_group`'s `let Ok(state) = … else return` already had.
+pub(crate) fn job_controlled(cell: &ForkCell<ShellState>) -> bool {
+    cell.borrow()
+        .is_ok_and(|state| state.job_control(&sys::env::getpid()))
+}
+
+/// The child-side half of the group arrangement (task #781): the job's **first** process
+/// takes the group for itself, before anything it execs or dispatches. This is the half
+/// that cannot lose — a freshly forked child is never a session or group leader, so its
+/// own `setpgid` into the group it owns has no failure path, and the group exists before
+/// the exec at any load, which is what makes `fg`/`bg`'s group signal find a group.
+///
+/// `leader` is `None` for a one-member job — the group is the child's own pid — and the
+/// first stage's pid for a later pipeline stage, which joins the leader's group. A stage
+/// whose join lands **before** the leader's group exists answers `EPERM` and keeps the
+/// group it was born into (probed: joining a pgid no member has created yet is refused);
+/// that residual is narrower than the parent-side-only shape it replaces — two independent
+/// attempts instead of one — and is bash's own measured shape.
+///
+/// Silent, like every call here: with the child's half in place the parent's `EACCES`
+/// becomes the *expected* answer of a won race on every loaded launch, so reporting
+/// either half would put a line on stderr for every successful job.
+pub(crate) fn take_the_job_group(controlled: bool, leader: Option<&sys::Pid>) {
+    if !controlled {
+        return;
+    }
+    let me = sys::env::getpid();
+    let group = match leader {
+        None => job_group(&me),
+        Some(leader) => job_group(leader),
+    };
+    let _ = setpgid(&me, &group);
+}
+
+/// The parent-side `setpgid` after the fork — the **backstop**, not the race-free half
+/// (task #781): the child takes the group for itself before it execs
+/// ([`take_the_job_group`]), and bash runs both halves (measured 5.3.20 on this host: a
+/// parent and a child call for every stage of a pipeline, the child's before its
+/// `execve`). Every run the shell-in-the-mode launches is a job and gets a group: a single
+/// command, every stage of a pipeline, a backgrounded job, and — where bash parts company
+/// — the command of a command substitution too, because fdshell runs that through the same
+/// launch path (measured against bash 5.3.9, which leaves a substitution's processes in the
+/// shell's group; README records the divergence).
 ///
 /// `leader` is the job's first process: the child itself for a one-member job, the first
 /// stage for a pipeline. A failure changes nothing the shell can act on — the job is already
 /// forked and its group is only an arrangement about the terminal — so the call is
 /// best-effort.
 pub(crate) fn give_the_group(cell: &ForkCell<ShellState>, child: &sys::Pid, leader: &sys::Pid) {
-    let Ok(state) = cell.borrow() else {
-        return;
-    };
-    if !state.job_control(&sys::env::getpid()) {
+    if !job_controlled(cell) {
         return;
     }
     let _ = setpgid(child, &job_group(leader));

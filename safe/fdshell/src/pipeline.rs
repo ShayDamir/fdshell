@@ -50,11 +50,18 @@ pub fn launch_pipeline(
         .collect::<Result<Vec<_>, _>>()
         .change_context(PipelineError::CaptureSocket)?;
     let mut children: Vec<(sys::Pid, sys::LocalFd)> = Vec::with_capacity(n);
+    // One decision for the whole job, read before the fork loop: every stage's child
+    // takes a half of the group (task #781), the parent's call below is the backstop.
+    let controlled = crate::job_control::job_controlled(cell);
 
     for i in 0..n {
         let (child_pid, pidfd_opt) = cell.fork_pidfd().change_context(PipelineError::Pipeline)?;
         match pidfd_opt {
             None => {
+                // The fork-time copy of `children` holds stages 0..i-1: `None` for the
+                // leader, the first stage's pid for a later stage, which joins it.
+                let leader = children.first().map(|c| c.0);
+                crate::job_control::take_the_job_group(controlled, leader.as_ref());
                 // bash reseeds its subshells; this fork does too (task #651).
                 crate::random::reseed_after_fork(cell);
                 match child::run_child(i, &pipes, &mut capture_pairs, &children, stages, envs, cell)

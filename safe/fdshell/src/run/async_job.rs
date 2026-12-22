@@ -37,9 +37,13 @@ pub(crate) fn spawn(
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     // No cell borrow is held across the fork (LESSONS: a held `RefMut`
-    // poisons the child's and the parent's nested borrows).
+    // poisons the child's and the parent's nested borrows). The group decision is
+    // read here and crossed as a value, so the child takes the job's group for
+    // itself before it runs anything (task #781).
+    let controlled = crate::job_control::job_controlled(cell);
     let (child_pid, pidfd) = cell.fork_pidfd().change_context(CmdError::Launch)?;
     let Some(pidfd) = pidfd else {
+        crate::job_control::take_the_job_group(controlled, None);
         run_and_exit(parsed, text, cell);
     };
     record_job(text, cell, child_pid, pidfd)
@@ -54,8 +58,10 @@ pub(crate) fn spawn_list(
     bodies: &[Vec<u8>],
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
+    let controlled = crate::job_control::job_controlled(cell);
     let (child_pid, pidfd) = cell.fork_pidfd().change_context(CmdError::Launch)?;
     let Some(pidfd) = pidfd else {
+        crate::job_control::take_the_job_group(controlled, None);
         run_list_and_exit(text, bodies, cell);
     };
     record_job(text, cell, child_pid, pidfd)

@@ -38,18 +38,24 @@ pub fn launch(
             .change_context(crate::error::launch::LaunchError::CaptureSocket)?;
         (Some(cap), Some(ch))
     };
+    // The group decision crosses the fork as a value: the child takes the group for
+    // itself before it execs, the parent's call below is the backstop (task #781).
+    let controlled = crate::job_control::job_controlled(cell);
     let (child_pid, pidfd_opt) = cell
         .fork_pidfd()
         .change_context(crate::error::launch::LaunchError::Fork)?;
 
     match pidfd_opt {
-        None => match child::child_main(child_fd, cell, cmdline, &resolved, env.clone(), None) {
-            Ok(code) => sys::exit(code),
-            Err(report) => {
-                let _ = writeln!(crate::io::Stderr, "{report:?}");
-                sys::exit(report.current_context().exit_code());
+        None => {
+            crate::job_control::take_the_job_group(controlled, None);
+            match child::child_main(child_fd, cell, cmdline, &resolved, env.clone(), None) {
+                Ok(code) => sys::exit(code),
+                Err(report) => {
+                    let _ = writeln!(crate::io::Stderr, "{report:?}");
+                    sys::exit(report.current_context().exit_code());
+                }
             }
-        },
+        }
         Some(pidfd) => {
             crate::job_control::give_the_group(cell, &child_pid, &child_pid);
             Ok(LaunchOutcome {
