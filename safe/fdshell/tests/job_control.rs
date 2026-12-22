@@ -41,9 +41,11 @@
 //! pids are not deterministic, so the rows pin the *relations* between the ids they parsed,
 //! never an id. `ps` is not provisioned in the test environment, and the prompt session's
 //! echo means nothing here is compared byte for byte. The five group rows also **retry** their
-//! own input a bounded number of times (the file's own `GROUP_ATTEMPTS`), because the group a
-//! run carries is the parent's best-effort `setpgid`, which the kernel refuses once the child
-//! has exec'd.
+//! own input a bounded number of times (the file's own `GROUP_ATTEMPTS`): the group a run
+//! carries used to be the parent's best-effort `setpgid` alone, which the kernel refuses once
+//! the child has exec'd. Since task #781 the job's first process takes the group for itself
+//! **before** it execs, so the group is deterministic and the retries are a safety net rather
+//! than the thing that carries the rows.
 
 mod common;
 
@@ -112,18 +114,18 @@ fn shell_pid(out: &str) -> i64 {
         .unwrap()
 }
 
-/// The group a run ends up with is the parent's best-effort `setpgid` (task #18's
-/// `job_control.rs`), and `setpgid(2)` refuses that call once the child has exec'd
-/// (`EACCES`): a run that exec's, reports and exits inside the fork's own window keeps the
-/// group it was born into, and a loaded host lets the child win that window. Measured
+/// The group a run ends up with is the job's first process taking it for itself **before**
+/// it execs (task #781's child-side half), with the parent's `setpgid` as a best-effort
+/// backstop. The backstop alone was racy — `setpgid(2)` refuses it once the child has exec'd
+/// (`EACCES`), so a run that exec's, reports and exits inside the fork's own window kept the
+/// group it was born into, and a loaded host let the child win that window. Measured
 /// 2026-12-02: one loss in 25 quiet runs of `a_command_substitution_owns_its_group`, and one
-/// in the pinned sandbox's coverage run. The group rows therefore re-run their own input a
-/// bounded number of times before failing — the race is the only thing a re-run can change,
-/// and it is the retry the LESSONS entry for load-dependent observations prescribes
-/// ("e2e tests that assert `rc == errno` must *retry* the load-dependent errnos, never skip
-/// them"). A group the shell stopped giving loses **every** attempt, so nothing a real
-/// regression would have caught is paid for here; the in-process pins of
-/// `job_control/tests.rs` stay deterministic.
+/// in the pinned sandbox's coverage run. The child-side half removes the race, and the rows
+/// still re-run their own input a bounded number of times before failing — the retry the
+/// LESSONS entry for load-dependent observations prescribes ("e2e tests that assert
+/// `rc == errno` must *retry* the load-dependent errnos, never skip them") now costs nothing
+/// and keeps failing when a real regression stops the shell giving groups at all, so no false
+/// green is bought; the in-process pins of `job_control/tests.rs` stay deterministic.
 const GROUP_ATTEMPTS: usize = 9;
 
 /// `owns`'s two answers, as predicates, so the rows keep their own messages: the single-command

@@ -535,12 +535,23 @@ off, interactive included (both measured). What the bit does **not** move is the
 own startup group and the terminal: the startup step stays behind the interactive seed, as
 bash's leaves a non-interactive shell's group alone (both measured).
 
-- **One job, one process group**, its leader the job's first process — the parent sets the
-  group after the fork, so no stage can exec before it is set. A pipeline is **one** job, so
-  all its stages land in the first stage's group; a single-command job is a one-member group.
-  A **backgrounded** job is a subshell plus the command it runs, and the subshell is the
-  leader. Pins: `safe/fdshell/tests/job_control.rs::a_single_command_owns_its_group`,
-  `::pipeline_stages_share_the_first_stages_group`, `::a_background_job_owns_its_group`.
+- **One job, one process group**, its leader the job's first process. The arrangement is
+  **two halves** (task **#781**), and bash runs both: the job's first process takes the
+  group for itself **before** it execs — the half that cannot lose, since a freshly forked
+  child is never a session or group leader — and the parent's `setpgid` after the fork is a
+  best-effort **backstop**, because the kernel refuses it once the child has exec'd
+  (`EACCES`). A parent-only shape leaves a job whose first process execs inside the fork's
+  window with **no group at all**, and `fg`/`bg` then signal a group that was never created
+  (`task management failed`, `unknown (errno 3)`). A pipeline is **one** job, so all its
+  stages land in the first stage's group; a stage whose join lands before the leader's group
+  exists keeps the group it was born into — best-effort, and bash's own residual. A
+  single-command job is a one-member group. A **backgrounded** job is a subshell plus the
+  command it runs, and the subshell is the leader. Pins:
+  `safe/fdshell/tests/job_control.rs::a_single_command_owns_its_group`,
+  `::pipeline_stages_share_the_first_stages_group`, `::a_background_job_owns_its_group`,
+  and in-process
+  `safe/fdshell/src/job_control/tests.rs::the_first_process_of_a_job_takes_its_own_group`,
+  `::a_later_stage_joins_the_leaders_group`.
 - **A command substitution gets its own group**, which bash does not give it: bash leaves a
   substitution's processes in the shell's group (measured), because fdshell runs a
   substitution's command through its ordinary launch path. Pin:

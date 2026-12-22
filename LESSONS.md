@@ -1047,6 +1047,36 @@ their exact inputs, and a sleep inside a row is the thing
 LESSONS: "A mutant "caught" by a flaky test is a false kill — re-run the gate honestly after fixing the test"
 refuses as an event.
 
+The race has a **production** face, and it is the one that costs (task #781):
+when the parent's call loses, the job's group was not merely left un-moved — it
+was **never created**, because no member ever joined one. `fg`'s group
+`kill(-row.pid, SIGCONT)` and `bg`'s resume then answer **ESRCH**:
+`task management failed` / `unknown (errno 3)`. Measured 1/60 at loadavg 67 on
+this host, and causally — `strace -e inject=setpgid:error=EACCES` reproduces it
+**deterministically at zero load**. The announcement `fg` prints lands before
+the kill, so a row keyed on the announcement passes over the wrong answer.
+
+The fix is bash's shape, **both halves** (bash 5.3.20, `strace -f -e
+trace=setpgid` over a pipeline under `set -m`: a parent *and* a child call per
+stage, the child's before its `execve`). The child's half is the race-free one —
+a freshly forked child is never a session or group leader, so its own `setpgid`
+into the group it owns has no failure path — and the parent's stays as a
+best-effort backstop, harmless when the child won (it answers `0` once the child
+is in the target group). One residual survives, and it is bash's own: a stage
+whose join lands before the leader's group exists answers `EPERM` and keeps the
+group it was born into. Both halves stay silent: with the child's half in place
+the parent's `EACCES` is the *expected* answer of a won race on every loaded
+launch, so reporting it would put a line on stderr for every successful job.
+
+The pins move with it: the decision is data (`job_control.rs::job_controlled`),
+and the effect is measured where a process-global fact can be — a forked child
+runs `take_the_job_group` and reports its own `getpgrp()` over a pipe
+(`job_control/tests.rs`), the `child_reports` shape LESSONS: "A real signal
+handler relies on glibc's `sigaction` to fill the restorer" owns. That row is
+what kills `replace take_the_job_group with ()` on a quiet host; the pty rows
+cannot, because the backstop wins there and hides a no-op'd child half. Their
+bounded retries stay, now a safety net rather than the carrier.
+
 ## `cargo mutants` runs only the mutated package's own tests unless `--test-workspace true`
 By default cargo-mutants runs only the test targets of the package being
 mutated. This repo's `unsafe/sys` wrappers are exercised mostly through
