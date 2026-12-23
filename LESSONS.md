@@ -16524,9 +16524,11 @@ Pins: `safe/fdshell/src/tests/run.rs::make_cell` (the scrub),
 and `export_name_only_lists_the_attribute_form`, which stays a membership pin
 for its own row-format reason (task #768). Two consequences to remember: the
 integration twin — the `tests/pipestatus.rs` `grep -c` rows, where an
-unanchored count sees the `export _=<last argument>` row — belongs to the
-`export` listing's parity decision, not here; and while a group holds a red
-row its mutants baseline is dishonest, so run that gate `env -u _`.
+unanchored count sees the `export _=<last argument>` row — is scrubbed at the
+harness level in `safe/fdshell/tests/pipestatus.rs::run` (task #857), while
+the `export` listing's inherited-name parity itself remains task #769's;
+and while a group holds a red row its mutants baseline is dishonest, so run
+that gate `env -u _`.
 
 ## A name the parameter layer claims is a variable for `unset`'s Auto rule even when no store holds it (task #789)
 

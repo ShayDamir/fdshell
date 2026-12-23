@@ -23,9 +23,19 @@ use std::str;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
+/// Runs `script` with the inherited `_` scrubbed: bash sets `_` in every
+/// spawned command's environment, and the sync
+/// (`state/setters/vars.rs::sync_exported_row`, task #594) gives the inherited
+/// `_` the export attribute, so `$_` bookkeeping then writes the script's
+/// last word into it (`export _=PIPESTATUS`, `export _=FOO=bar`) and the
+/// unanchored `grep -c` rows count a phantom row (task #793; LESSONS: "The
+/// harness environment's `_` rides into `exports` through the sync, so an
+/// exact-count unit row scrubs it (task #793)"). bash lists no `_` row, and
+/// the nix sandbox carries none, so the scrubbed child is the parity shape.
 fn run(script: &str) -> (String, String, i32) {
     let output = Command::new(BIN)
         .args(["-c", script])
+        .env_remove("_")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()
