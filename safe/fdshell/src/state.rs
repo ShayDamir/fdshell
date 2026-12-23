@@ -11,6 +11,7 @@ use sys::ShortCStr;
 use sys::siginfo::WaitStatus;
 
 use crate::envfilter::EnvFilter;
+use crate::repl::line::keymap::Keymap;
 use frames::VarFrame;
 use jobs::Jobs;
 use read_pending::ReadKey;
@@ -190,6 +191,11 @@ pub struct ShellState {
     /// The names carrying the **readonly** attribute (`-r`), global and never
     /// frame-scoped: [`readonly`] owns the accessors and the violation lines.
     pub(crate) readonly: HashMap<ShortCStr, ()>,
+    /// The editing mode (#775): session state, read into each prompt's editor and
+    /// written back on every transition, so it persists across prompts (bash's
+    /// `set -o vi` rule). The per-prompt editor resets by construction, so this
+    /// field — not the editor — is its home. Seeded `Insert` (`Keymap::default()`).
+    pub(crate) keymap: Keymap,
 }
 
 mod arrays;

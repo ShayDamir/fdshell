@@ -12,8 +12,8 @@
 //! one key per byte, and an unbound byte inserts). The exceptions are the keys whose
 //! owners bind them — Ctrl+`D`, Ctrl+`L` and Ctrl+`C` (#645) — and the decoder's other
 //! named keys (PageUp, PageDown, a lone ESC): the three #645 keys answer their own
-//! action, and PageUp/PageDown/lone-`ESC` do nothing here, their rows pinning "the owner
-//! binds it", not support. Ctrl+`C` is bound here although bash's `bind -p` lists no
+//! action, PageUp/PageDown do nothing here, their rows pinning "the owner binds it",
+//! not support, and a lone `ESC` is the mode key (#775). Ctrl+`C` is bound here although bash's `bind -p` lists no
 //! `"\C-c"` keymap entry at all — readline handles the interrupt key itself — which is
 //! exactly why the binding lives on the byte value: the byte arrives, and the action says
 //! the answer is not the editor's ([`crate::repl::line::editor::policy`]).
@@ -23,6 +23,7 @@
 //! Ctrl+I, Enter is Ctrl+M, Backspace is DEL on most terminals and Ctrl+H on others
 //! — the decoder's doc, and the reason the map binds values).
 
+use crate::repl::line::keymap::Keymap;
 use crate::repl::line::keys::Key;
 
 /// What one key does.
@@ -78,6 +79,17 @@ pub(crate) enum Action {
     HistoryNext,
     /// Not bound in #642: its owner binds it, and nothing happens until it does.
     Unbound,
+    /// A lone `ESC` (#775): insert → normal. In normal it is already normal, so
+    /// the policy answers no change.
+    ToNormal,
+    /// Normal's `i`: enter insert at the cursor, which stays on its unit.
+    InsertEntry,
+    /// Normal's `a`: enter insert one unit forward, past the unit under the cursor.
+    Append,
+    /// Normal's `A`: enter insert at the end of the line.
+    AppendEnd,
+    /// Normal's `I`: enter insert at the start of the line.
+    InsertAtHome,
 }
 
 /// The binding of one key, for the keys task #642 names (Ctrl+A is the start of the
@@ -85,8 +97,20 @@ pub(crate) enum Action {
 /// moves). The decoder's codepoint and byte-fallback keys need no arm: the default is
 /// insert, so the catch-all below is their rule, and an arm that restates it is a
 /// duplicate (CATCHING_MUTANTS rule 6/11) — the arms that are NOT the default are the
-/// ones that belong here.
-pub(crate) fn action_for(key: Key) -> Action {
+/// ones that belong here. In the normal mode (#775) the printable keys are the mode
+/// keys `i`/`a`/`A`/`I` and every other printable key inserts nothing; the control
+/// and named keys keep their insert-mode bindings.
+pub(crate) fn action_for(key: Key, mode: Keymap) -> Action {
+    if let Keymap::Normal = mode {
+        match key {
+            Key::Char('i') => return Action::InsertEntry,
+            Key::Char('a') => return Action::Append,
+            Key::Char('A') => return Action::AppendEnd,
+            Key::Char('I') => return Action::InsertAtHome,
+            Key::Char(_) | Key::Byte(_) => return Action::Unbound,
+            _ => {}
+        }
+    }
     match key {
         Key::Control(0x08) | Key::Control(0x7f) => Action::Rubout,
         Key::Control(0x01) | Key::Home => Action::Home,
@@ -105,7 +129,8 @@ pub(crate) fn action_for(key: Key) -> Action {
         Key::Control(0x03) => Action::Interrupt,
         Key::Up => Action::HistoryPrevious,
         Key::Down => Action::HistoryNext,
-        Key::PageUp | Key::PageDown | Key::Escape => Action::Unbound,
+        Key::Escape => Action::ToNormal,
+        Key::PageUp | Key::PageDown => Action::Unbound,
         _ => Action::Insert,
     }
 }

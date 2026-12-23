@@ -2,7 +2,7 @@
 
 mod complete;
 mod control;
-mod line;
+pub(crate) mod line;
 pub(crate) mod prompt;
 pub(crate) mod run;
 mod trailing;

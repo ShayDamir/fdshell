@@ -19,6 +19,7 @@ use sys::ShortCStr;
 
 use crate::app::AppError;
 use crate::interrupt::Decision;
+use crate::repl::line::keymap::Keymap;
 
 /// The poll's answer when nothing is ready: a `poll(…, 0)` that saw no source. Read
 /// as a pattern, because a comparison over a two-value domain is a mutant no row can
@@ -44,6 +45,7 @@ type Writer<'a> = dyn FnMut(&[u8]) -> Result<(), Report<AppError>> + 'a;
 type TermiosPolicy<'a> = dyn FnMut(TermiosOp) -> Result<(), Report<AppError>> + 'a;
 type Poller<'a> = dyn FnMut() -> Result<usize, Report<AppError>> + 'a;
 type InterruptPolicy<'a> = dyn FnMut(Decision) -> Result<(), Report<AppError>> + 'a;
+type ModePolicy<'a> = dyn FnMut(Keymap) -> Result<(), Report<AppError>> + 'a;
 
 /// The session's whole world, injected.
 pub(crate) struct Seams<'a> {
@@ -77,4 +79,12 @@ pub(crate) struct Seams<'a> {
     /// before raw mode is entered, so the session decides on data alone (task #645). A trap typed
     /// at the prompt takes effect from the next prompt on, which is when the table is read again.
     pub(crate) decision: Decision,
+    /// The editing mode this prompt starts in (#775), read from `ShellState` by
+    /// `tty.rs` before the editor is built: the mode's home is the state, not the
+    /// per-prompt editor, so a prompt starts in the mode the last prompt ended in.
+    pub(crate) mode: Keymap,
+    /// The write-back of a mode change (#775): `deliver` calls it when an outcome
+    /// reports a new mode, before the outcome's bytes go out. `tty.rs` wires it to
+    /// `ShellState::keymap`.
+    pub(crate) set_mode: &'a mut ModePolicy<'a>,
 }

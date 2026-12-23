@@ -10,11 +10,19 @@
 //! nothing else. `redraw::step` reports the delete for free (the plan's rule: an edit adds
 //! no bytes of its own, the redraw reports it), so only the clear adds any — the clear
 //! primitives and the full repaint the completion list arm already composes.
+//!
+//! The mode transitions (#775) are decided here too, on the same shape: the arm sets
+//! the mode, moves the cursor as bash measures (lone `ESC` one unit back onto the last
+//! unit, `a` one forward, `A` to the end, `I` to the start, `i` no move — measured
+//! 2026-12-23), and reports the change on the outcome; the redraw reports the move, so
+//! the arm adds no bytes of its own. A lone `ESC` already in normal mode changes
+//! nothing, and reports no change.
 
 use alloc::vec::Vec;
 
 use crate::repl::line::editor::map::Action;
 use crate::repl::line::editor::{Outcome, redraw};
+use crate::repl::line::keymap::Keymap;
 use crate::repl::line::keys::Key;
 
 use super::Editor;
@@ -27,10 +35,10 @@ impl Editor {
         match action {
             Action::DeleteCharOrEof => {
                 if self.buffer.len() == 0 {
-                    return answer(Vec::new(), true, false);
+                    return answer(Vec::new(), true, false, None);
                 }
                 self.buffer.delete_char();
-                answer(Vec::new(), false, false)
+                answer(Vec::new(), false, false, None)
             }
             Action::ClearScreen => {
                 let mut bytes = redraw::push::CLEAR.to_vec();
@@ -41,9 +49,36 @@ impl Editor {
                     &self.buffer,
                     self.screen_width,
                 ));
-                answer(bytes, false, false)
+                answer(bytes, false, false, None)
             }
-            Action::Interrupt => answer(Vec::new(), false, true),
+            Action::Interrupt => answer(Vec::new(), false, true, None),
+            Action::ToNormal => {
+                if self.mode == Keymap::Normal {
+                    return answer(Vec::new(), false, false, None);
+                }
+                self.mode = Keymap::Normal;
+                self.buffer.backward();
+                answer(Vec::new(), false, false, Some(Keymap::Normal))
+            }
+            Action::InsertEntry => {
+                self.mode = Keymap::Insert;
+                answer(Vec::new(), false, false, Some(Keymap::Insert))
+            }
+            Action::Append => {
+                self.mode = Keymap::Insert;
+                self.buffer.forward();
+                answer(Vec::new(), false, false, Some(Keymap::Insert))
+            }
+            Action::AppendEnd => {
+                self.mode = Keymap::Insert;
+                self.buffer.end();
+                answer(Vec::new(), false, false, Some(Keymap::Insert))
+            }
+            Action::InsertAtHome => {
+                self.mode = Keymap::Insert;
+                self.buffer.home();
+                answer(Vec::new(), false, false, Some(Keymap::Insert))
+            }
             action => {
                 let (bytes, accepted, eof) = self.apply(action, key);
                 Outcome {
@@ -51,19 +86,22 @@ impl Editor {
                     accepted,
                     eof,
                     interrupted: false,
+                    mode: None,
                 }
             }
         }
     }
 }
 
-/// An answer with no line on the way out: the bytes the key adds itself, and the two flags
-/// its owner acts on — the caller's end of input (#643) and the interrupt (#645).
-fn answer(bytes: Vec<u8>, eof: bool, interrupted: bool) -> Outcome {
+/// An answer with no line on the way out: the bytes the key adds itself, and the flags
+/// its owner acts on — the caller's end of input (#643), the interrupt (#645) and the
+/// mode change (#775), `Some(new)` only when the mode actually changed.
+fn answer(bytes: Vec<u8>, eof: bool, interrupted: bool, mode: Option<Keymap>) -> Outcome {
     Outcome {
         bytes,
         accepted: None,
         eof,
         interrupted,
+        mode,
     }
 }

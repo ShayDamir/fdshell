@@ -20,6 +20,7 @@ use error_stack::{Report, ResultExt};
 
 use crate::app::AppError;
 use crate::repl::line::LineReader;
+use crate::repl::line::keymap::Keymap;
 use crate::repl::line::reader::shared::put_back_shared;
 use crate::repl::line::session::read_line;
 use crate::repl::line::session::seams::{Seams, TermiosOp};
@@ -50,6 +51,12 @@ pub(crate) fn prompt_session(
     let mut poll = || poll_now();
     let mut interrupt = |decision| crate::interrupt::strike(cell, decision);
     let decision = crate::interrupt::decision(cell);
+    let mode = cell.borrow().change_context(AppError::Borrow)?.keymap;
+    let mut set_mode = |mode: Keymap| {
+        let mut state = cell.borrow_mut().change_context(AppError::Borrow)?;
+        state.keymap = mode;
+        Ok(())
+    };
     let seams = Seams {
         read: &mut read,
         put_back: &mut put_back,
@@ -60,6 +67,8 @@ pub(crate) fn prompt_session(
         columns,
         history: crate::history::snapshot(cell),
         decision,
+        mode,
+        set_mode: &mut set_mode,
     };
     read_line(prompt, prompt_width, buf, limit, seams)
 }

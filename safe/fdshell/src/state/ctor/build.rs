@@ -80,5 +80,6 @@ pub(crate) fn build() -> ShellState {
         read_pending: HashMap::new(),
         report: None,
         procsub: ProcSubst::default(),
+        keymap: crate::repl::line::keymap::Keymap::default(),
     }
 }

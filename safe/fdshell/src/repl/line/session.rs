@@ -84,6 +84,7 @@ pub(crate) fn read_line<'a>(
             screen::usable_width(seams.columns),
             Box::new(NoWords),
             seams.history.clone(),
+            seams.mode,
         ),
         buf,
         limit,

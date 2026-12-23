@@ -24,6 +24,7 @@ use error_stack::Report;
 use super::seams::{Seams, TermiosOp};
 use crate::app::AppError;
 use crate::interrupt::Decision;
+use crate::repl::line::keymap::Keymap;
 use sys::dup::close;
 use sys::localfd::LocalFd;
 use sys::pipe::pipe2;
@@ -47,6 +48,9 @@ struct Script {
     /// `crate::interrupt::decision` before the prompt starts, so the rows decide it as data
     /// (task #645).
     decision: Decision,
+    /// The editing mode this prompt starts in (#775): the real wiring reads it from
+    /// `ShellState`, so the rows decide it as data.
+    mode: Keymap,
 }
 
 /// What one run left behind: the answer, the buffer, and the seam calls in the order
@@ -78,6 +82,7 @@ impl Script {
             fails_at,
             termios_calls: Cell::new(0),
             decision: Decision::Struck,
+            mode: Keymap::Insert,
         }
     }
 
@@ -85,6 +90,12 @@ impl Script {
     /// registered; the silence is what `trap '' INT` measures (task #645).
     fn decided(mut self, decision: Decision) -> Self {
         self.decision = decision;
+        self
+    }
+
+    /// The editing mode this prompt starts in (#775); the default is insert.
+    fn starting(mut self, mode: Keymap) -> Self {
+        self.mode = mode;
         self
     }
 
@@ -139,6 +150,10 @@ fn run(script: &Script, prompt: &[u8], prompt_width: usize, columns: u16) -> Obs
         script.note(format!("policy({decision:?})"));
         Ok(())
     };
+    let mut set_mode = |mode: Keymap| -> Result<(), Report<AppError>> {
+        script.note(format!("mode({mode:?})"));
+        Ok(())
+    };
     let mut buf = Vec::new();
     let seams = Seams {
         read: &mut read,
@@ -150,6 +165,8 @@ fn run(script: &Script, prompt: &[u8], prompt_width: usize, columns: u16) -> Obs
         columns,
         history: Vec::new(),
         decision: script.decision,
+        mode: script.mode,
+        set_mode: &mut set_mode,
     };
     let result = super::read_line(prompt, prompt_width, &mut buf, usize::MAX, seams);
     Obs {
@@ -296,10 +313,43 @@ fn the_shared_buffer_answers_before_any_syscall() {
 
 /// The poll is asked only at the decoder's undecided moment, and its answer decides:
 /// nothing is ready, so the lone `ESC` is decided from the bytes at hand and the loop
-/// moves to the next read.
+/// moves to the next read. The `ESC` is the mode key (#775): the write-back lands
+/// before the put-back, and the prompt keeps sourcing — a mode change ends nothing.
 #[test]
 fn a_lone_escape_is_decided_when_the_poll_says_nothing_is_ready() {
     let script = Script::new(vec![Some(vec![0x1b]), None], vec![0], b"");
+    let obs = run(&script, b"", 0, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write(),read:syscall,poll,mode(Normal),put_back(),read:syscall,restore,put_back()"
+    );
+    assert!(!obs.result.unwrap());
+}
+
+/// A prompt started in normal mode (#775): letters insert nothing until `i` enters
+/// insert, and the `i` write-back lands before the accept's newline.
+#[test]
+fn a_prompt_started_in_normal_keeps_letters_noop_until_i() {
+    let script = Script::new(
+        vec![Some(b"x".to_vec()), Some(b"i\r".to_vec())],
+        vec![],
+        b"",
+    )
+    .starting(Keymap::Normal);
+    let obs = run(&script, b"$ ", 2, 80);
+    assert_eq!(
+        obs.order,
+        "save,enter,write($ ),read:syscall,read:syscall,mode(Insert),write(\n),restore,put_back(),put_back()"
+    );
+    assert!(obs.buf.is_empty(), "no letter joined the line");
+    assert!(obs.result.unwrap());
+}
+
+/// `ESC` in normal mode writes no second mode (#775): the editor reports no change,
+/// so the order is the lone-`ESC` one without the write-back.
+#[test]
+fn escape_in_normal_writes_no_second_mode() {
+    let script = Script::new(vec![Some(vec![0x1b]), None], vec![0], b"").starting(Keymap::Normal);
     let obs = run(&script, b"", 0, 80);
     assert_eq!(
         obs.order,

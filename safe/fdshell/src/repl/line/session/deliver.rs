@@ -18,7 +18,10 @@
 //! (`C-m`/`C-j`, #642), Ctrl+`D` on an **empty** line (#643) and Ctrl+`C` (#645) — the editor
 //! decides the emptiness and the flag, the session decides the EOF and the interrupt (in
 //! [`crate::repl::line::session::eof`] and [`crate::repl::line::session::interrupt`]). Everything
-//! else the map leaves unbound inserts or does nothing, and the loop keeps sourcing.
+//! else the map leaves unbound inserts or does nothing, and the loop keeps sourcing. A mode
+//! change (#775) ends nothing: the editor reports it on the outcome and `deliver` writes it
+//! back through the `set_mode` seam before the outcome's bytes go out, so the next prompt
+//! starts in the mode this one ended in.
 
 use alloc::slice;
 
@@ -79,6 +82,9 @@ impl Run<'_> {
 pub(crate) fn deliver(run: &mut Run<'_>) -> Result<Ended, Report<AppError>> {
     for key in core::mem::take(&mut run.keys) {
         let outcome = run.editor.handle(key);
+        if let Some(mode) = outcome.mode {
+            (run.seams.set_mode)(mode)?;
+        }
         if !outcome.bytes.is_empty() {
             (run.seams.write)(&outcome.bytes)?;
         }

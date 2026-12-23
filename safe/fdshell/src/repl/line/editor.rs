@@ -35,8 +35,11 @@
 //! editor names only the trait and runs the policy the module documents.
 //!
 //! Out of scope here, and pinned as "the owner binds it" rather than as support:
-//! bracketed paste and mouse reporting (epic decision 9), and the decoder's PageUp,
-//! PageDown and lone-`ESC`. Task #646 contributes the
+//! bracketed paste and mouse reporting (epic decision 9), and the decoder's PageUp
+//! and PageDown. The lone `ESC` is the mode key (#775): the editor holds the mode
+//! the session seeded from `ShellState`, transitions it on the mode keys, and
+//! reports every change on the outcome, so the session writes it back.
+//! Task #646 contributes the
 //! repaint on a width change — the width still arrives as data, never as a syscall
 //! here — and nothing else. Raw mode, the read loop and the poll policy are #643's;
 //! the accept-line newline is the session's, which is why accept-line itself
@@ -54,6 +57,7 @@ mod complete;
 mod edit;
 mod kill;
 mod map;
+mod mode;
 mod policy;
 mod recall;
 mod redraw;
@@ -63,6 +67,7 @@ use alloc::{boxed::Box, vec::Vec};
 use sys::ShortCStr;
 
 use crate::completion::Provider;
+use crate::repl::line::keymap::Keymap;
 use crate::repl::line::keys::Key;
 
 use buffer::Buffer;
@@ -91,6 +96,9 @@ pub(crate) struct Editor {
     /// The recall's own state, per prompt: a new prompt builds a new editor, so the walk
     /// starts over by construction and needs no reset code.
     recall: Recall,
+    /// The editing mode (#775): seeded from `ShellState` by the session, transitioned
+    /// by the mode keys, and reported on the outcome so the session writes it back.
+    mode: Keymap,
 }
 
 /// What one key leaves behind: the bytes the terminal needs — empty when nothing
@@ -99,41 +107,20 @@ pub(crate) struct Editor {
 /// decides the EOF). An empty line accepts as an empty line, which is how an empty
 /// Enter returns nothing. The interrupt flag (#645) is the editor's whole answer to
 /// Ctrl+`C`: it owns the buffer and the map, the trap table owns the decision, and the
-/// session owns the bytes — so the flag is the only thing the editor can say.
+/// session owns the bytes — so the flag is the only thing the editor can say. The
+/// mode flag (#775) is the same shape: the editor owns the mode and reports the
+/// change, the session writes it back to `ShellState`.
 pub(crate) struct Outcome {
     pub(crate) bytes: Vec<u8>,
     pub(crate) accepted: Option<Vec<u8>>,
     pub(crate) eof: bool,
     pub(crate) interrupted: bool,
+    /// The mode the key selected (#775): `Some(new)` only when the mode actually
+    /// changed, `None` otherwise — the `eof`/`interrupted` flag precedent.
+    pub(crate) mode: Option<Keymap>,
 }
 
 impl Editor {
-    /// An editor that draws `prompt` — whose display width `prompt_width` is
-    /// #640's answer for the rendered record — on a screen `screen_width` columns
-    /// wide, which #639's `TIOCGWINSZ` answers through [`screen`]'s rule, and asks
-    /// `provider` about the word under the cursor when Tab is pressed. The editor
-    /// names only the trait; which provider answers is the seam's choice.
-    pub(crate) fn new(
-        prompt: Vec<u8>,
-        prompt_width: usize,
-        screen_width: usize,
-        provider: Box<dyn Provider>,
-        history: Vec<ShortCStr>,
-    ) -> Self {
-        Self {
-            prompt,
-            prompt_width,
-            screen_width,
-            buffer: Buffer::new(),
-            ring: KillRing::new(),
-            shown: Shown::new(prompt_width, screen_width),
-            provider,
-            last_word: None,
-            history,
-            recall: Recall::new(),
-        }
-    }
-
     /// The prompt changed — its bytes, and with them the display width the line
     /// was laid out against: the next redraw repaints.
     pub(crate) fn set_prompt(&mut self, prompt: Vec<u8>, prompt_width: usize) {
@@ -168,7 +155,7 @@ impl Editor {
     /// redraw: an insert needs none of its own, because the redraw already reports it,
     /// and only the completion's list arm and the clear leave any.
     pub(crate) fn handle(&mut self, key: Key) -> Outcome {
-        let mut outcome = self.policy(map::action_for(key), key);
+        let mut outcome = self.policy(map::action_for(key, self.mode), key);
         outcome.bytes.extend(redraw::step(
             &mut self.shown,
             &self.prompt,

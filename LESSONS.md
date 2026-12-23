@@ -15980,10 +15980,12 @@ boundary and is then repopulated, and `unset` is repopulated the same way.
 
 The line editor is **not** that state's home. A prompt session builds a new editor
 per prompt, so anything that must outlive one prompt belongs to `ShellState` and
-the editor only transitions it. The keymap's default is reported honestly today
-because no key selects another mode; when the mode keys land (#775) the mode's
-home moves to `ShellState`, while the write site and the reported vocabulary stay
-where they are.
+the editor only transitions it. The keymap's home is `ShellState` (#775): the
+session seeds each prompt's editor from it and writes every mode change back, so
+the mode persists across prompts (bash's `set -o vi` rule). A lone `ESC` selects
+normal (cursor one unit back onto the last unit, measured 2026-12-23) and
+`i`/`a`/`A`/`I` select insert; the transition adds no bytes of its own — the
+ordinary redraw reports the cursor move, so no repaint is owed on a mode change.
 
 The second half is a pinning rule. A value the decorator renders **identically for
 every input** has no render difference to assert: starship collapses
@@ -15998,7 +16000,15 @@ Pins: `safe/fdshell/src/repl/line/keymap/tests.rs`
 (`the_reported_values_are_the_keymap_spellings`,
 `the_write_lands_in_the_store_not_the_export`,
 `a_user_assignment_is_repopulated_by_the_next_boundary`,
-`unset_then_a_boundary_restores_the_row`),
+`unset_then_a_boundary_restores_the_row`,
+`the_write_reports_the_current_mode`),
+`safe/fdshell/src/repl/line/editor/tests.rs`
+(`escape_switches_to_normal_and_moves_the_cursor_onto_the_last_unit`,
+`escape_twice_is_idempotent`, `i_enters_insert_at_the_cursor_and_the_next_letter_inserts_there`,
+`capital_i_enters_insert_at_the_start_of_the_line`),
+`safe/fdshell/src/repl/line/session/tests.rs`
+(`a_prompt_started_in_normal_keeps_letters_noop_until_i`,
+`escape_in_normal_writes_no_second_mode`),
 `safe/fdshell/tests/starship_init.rs::the_prompt_holds_the_decorator_call`,
 `safe/fdshell/tests/starship_pty.rs::the_keymap_reaches_the_decorator_as_an_argument`.
 

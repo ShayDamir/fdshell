@@ -17,6 +17,7 @@ use crate::completion::{NoWords, Provider};
 use crate::repl::line::editor::Editor;
 use crate::repl::line::editor::map::{Action, action_for};
 use crate::repl::line::editor::screen::usable_width;
+use crate::repl::line::keymap::Keymap;
 use crate::repl::line::keys::{Decoder, Key};
 
 /// The measurement prompt: three columns, no escapes.
@@ -124,7 +125,19 @@ fn editor_with(
     provider: Box<dyn Provider>,
     history: Vec<ShortCStr>,
 ) -> Editor {
-    Editor::new(PROMPT.to_vec(), prompt_width, cols, provider, history)
+    editor_with_mode(prompt_width, cols, provider, history, Keymap::Insert)
+}
+
+/// The same, starting in `mode` (#775): the prompt the session seeds from
+/// `ShellState` when the previous prompt ended in the normal mode.
+fn editor_with_mode(
+    prompt_width: usize,
+    cols: usize,
+    provider: Box<dyn Provider>,
+    history: Vec<ShortCStr>,
+    mode: Keymap,
+) -> Editor {
+    Editor::new(PROMPT.to_vec(), prompt_width, cols, provider, history, mode)
 }
 
 /// The stub the completion rows use: it answers a fixed list, so a row pins the editor's
@@ -166,6 +179,20 @@ fn run_at(prompt_width: usize, cols: usize, spec: &str) -> (Vec<u8>, Vec<Option<
         accepted.push(outcome.accepted);
     }
     (bytes, accepted)
+}
+
+/// One key sequence starting in `mode` (#775): the bytes from the first draw on,
+/// and the mode each key reported.
+fn run_with_mode(spec: &str, mode: Keymap) -> (Vec<u8>, Vec<Option<Keymap>>) {
+    let mut editor = editor_with_mode(WIDTH, COLS, Box::new(NoWords), Vec::new(), mode);
+    let mut bytes = editor.first_draw();
+    let mut modes = Vec::new();
+    for key in script(spec) {
+        let outcome = editor.handle(key);
+        bytes.extend(outcome.bytes);
+        modes.push(outcome.mode);
+    }
+    (bytes, modes)
 }
 
 /// The bytes only.
@@ -899,7 +926,11 @@ fn the_map_names_the_keys_its_owners_bind() {
         (Key::Control(0x0c), Action::ClearScreen),
         (Key::Control(0x03), Action::Interrupt),
     ] {
-        assert_eq!(action_for(key), action, "{key:?} is bound by its owner");
+        assert_eq!(
+            action_for(key, Keymap::Insert),
+            action,
+            "{key:?} is bound by its owner"
+        );
     }
 }
 
@@ -949,14 +980,151 @@ fn the_map_names_the_keys_the_owner_binds() {
     // its own, so both answers draw the same stream. The arm is the map's own statement
     // of who owns the key, so it is pinned at the map — as is its Ctrl binding. Ctrl+D
     // left this list for #643 and Ctrl+`L` for #645 (whose row is above); Up/Down left
-    // for #644, whose rows are at the end of this file.
-    for key in [Key::PageUp, Key::PageDown, Key::Escape] {
-        assert_eq!(
-            action_for(key),
-            Action::Unbound,
-            "{key:?} is its owner's to bind"
-        );
+    // for #644, whose rows are at the end of this file. Lone `ESC` left for #775, whose
+    // rows are below; PageUp/PageDown still stay unbound in both modes.
+    for key in [Key::PageUp, Key::PageDown] {
+        for mode in [Keymap::Insert, Keymap::Normal] {
+            assert_eq!(
+                action_for(key, mode),
+                Action::Unbound,
+                "{key:?} in {mode:?} is its owner's to bind"
+            );
+        }
     }
+}
+
+// The mode keys (#775). bash 5.3.9 measured on a real pty 2026-12-23 (`set -o vi`):
+// lone `ESC` emits `\x08` (cursor onto the last unit, no repaint), `i` emits
+// nothing, `a`/`A` emit `\x1b[C`, `I` emits `\x08` per unit back to the start,
+// and the typed letter then inserts at the cursor. The streams here are
+// fdshell's — the ordinary redraw reports the cursor move, so a rightward move
+// is `\r` + the rights, the established no-optimizer shape.
+
+#[test]
+fn escape_switches_to_normal_and_moves_the_cursor_onto_the_last_unit() {
+    let (bytes, modes) = run_with_mode("a b Esc", Keymap::Insert);
+    assert_eq!(bytes, b"p> ab\x08");
+    assert_eq!(modes, vec![None, None, Some(Keymap::Normal)]);
+}
+
+#[test]
+fn escape_twice_is_idempotent() {
+    // The second `ESC` is already normal: no second move, no second mode report.
+    let (bytes, modes) = run_with_mode("a b Esc Esc", Keymap::Insert);
+    assert_eq!(bytes, b"p> ab\x08");
+    assert_eq!(modes, vec![None, None, Some(Keymap::Normal), None]);
+}
+
+#[test]
+fn escape_on_an_empty_line_changes_the_mode_and_moves_nothing() {
+    let (bytes, modes) = run_with_mode("Esc", Keymap::Insert);
+    assert_eq!(bytes, b"p> ");
+    assert_eq!(modes, vec![Some(Keymap::Normal)]);
+}
+
+#[test]
+fn i_enters_insert_at_the_cursor_and_the_next_letter_inserts_there() {
+    // bash: `ESC` then `i` then `c` gives `cb\x08` — the letter lands before the
+    // unit the cursor sits on, and the redraw reprints the tail.
+    let (bytes, modes) = run_with_mode("a b Esc i c", Keymap::Insert);
+    assert_eq!(bytes, b"p> ab\x08cb\x08");
+    assert_eq!(
+        modes,
+        vec![None, None, Some(Keymap::Normal), Some(Keymap::Insert), None]
+    );
+}
+
+#[test]
+fn a_enters_insert_past_the_unit_under_the_cursor() {
+    let (bytes, modes) = run_with_mode("a b Esc a y", Keymap::Insert);
+    assert_eq!(bytes, stream(&[b"p> ab", b"\x08", b"\r", &rights(5), b"y"]));
+    assert_eq!(
+        modes,
+        vec![None, None, Some(Keymap::Normal), Some(Keymap::Insert), None]
+    );
+}
+
+#[test]
+fn a_at_the_end_of_the_line_still_enters_insert() {
+    // The forward move has nowhere to go (the buffer's own no-op), but the mode
+    // still changes, as bash measures.
+    let (bytes, modes) = run_with_mode("a", Keymap::Normal);
+    assert_eq!(bytes, b"p> ");
+    assert_eq!(modes, vec![Some(Keymap::Insert)]);
+}
+
+#[test]
+fn capital_a_enters_insert_at_the_end_of_the_line() {
+    let (bytes, modes) = run_with_mode("a b Esc A z", Keymap::Insert);
+    assert_eq!(bytes, stream(&[b"p> ab", b"\x08", b"\r", &rights(5), b"z"]));
+    assert_eq!(
+        modes,
+        vec![None, None, Some(Keymap::Normal), Some(Keymap::Insert), None]
+    );
+}
+
+#[test]
+fn capital_i_enters_insert_at_the_start_of_the_line() {
+    let (bytes, modes) = run_with_mode("a b Esc I w", Keymap::Insert);
+    assert_eq!(bytes, b"p> ab\x08\x08wab\x08\x08");
+    assert_eq!(
+        modes,
+        vec![None, None, Some(Keymap::Normal), Some(Keymap::Insert), None]
+    );
+}
+
+#[test]
+fn other_letters_in_normal_insert_nothing() {
+    // The full command set is a follow-up: `x`, `h`, `j`, `k`, `l`, `w`, `b`
+    // and the rest insert nothing until it lands.
+    let (bytes, modes) = run_with_mode("x h j k l w b Esc x", Keymap::Normal);
+    assert_eq!(bytes, b"p> ");
+    assert_eq!(
+        modes,
+        vec![None, None, None, None, None, None, None, None, None]
+    );
+}
+
+#[test]
+fn i_in_insert_still_inserts_the_letter() {
+    let (bytes, modes) = run_with_mode("i", Keymap::Insert);
+    assert_eq!(bytes, b"p> i");
+    assert_eq!(modes, vec![None]);
+}
+
+#[test]
+fn raw_bytes_through_the_decoder_finish_into_a_mode_change() {
+    // The lone `ESC` the feed cut short: `finish()` decides it as `Key::Escape`,
+    // and the editor answers the transition, not an inserted byte.
+    assert_eq!(fed(b"a\x1b", COLS), b"p> a\x08");
+}
+
+#[test]
+fn an_escape_cut_short_by_a_following_byte_still_inserts_the_byte() {
+    // `C-[` is `Key::Control(0x1b)`: the decoder's cut-short answer, not a lone
+    // `ESC`, so it keeps its insert-byte behaviour in insert mode.
+    assert_eq!(draw("C-["), b"p> \x1b");
+}
+
+#[test]
+fn the_map_names_the_mode_keys_in_each_mode() {
+    assert_eq!(action_for(Key::Escape, Keymap::Insert), Action::ToNormal);
+    assert_eq!(action_for(Key::Escape, Keymap::Normal), Action::ToNormal);
+    assert_eq!(
+        action_for(Key::Char('i'), Keymap::Normal),
+        Action::InsertEntry
+    );
+    assert_eq!(action_for(Key::Char('a'), Keymap::Normal), Action::Append);
+    assert_eq!(
+        action_for(Key::Char('A'), Keymap::Normal),
+        Action::AppendEnd
+    );
+    assert_eq!(
+        action_for(Key::Char('I'), Keymap::Normal),
+        Action::InsertAtHome
+    );
+    assert_eq!(action_for(Key::Char('x'), Keymap::Normal), Action::Unbound);
+    assert_eq!(action_for(Key::Char('i'), Keymap::Insert), Action::Insert);
 }
 
 // The recall rows (task #644). The index rules these rows walk are pinned where they live,

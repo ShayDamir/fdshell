@@ -4908,17 +4908,25 @@ render-visible only when upstream adds `Shell::Fdshell`
 ([STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.1); the proof of delivery is the
 **argument** reaching the decorator, not a difference on the wire.
 
-The scope is honest too: **no key changes the mode**, so every prompt reports the default
-`viins` — the editor's documented default and starship's own clap default, so passing it
-explicitly changes no render. The mode keys, the transitions and the mode's cross-prompt
-home are task #775; when they land the mode persists across prompts (bash's `set -o vi`
-rule), so its home moves to the shell state and the editor transitions it, while the
-write site and the reported vocabulary stay where they are.
+The mode is live (#775): a lone `ESC` selects the normal mode and the insert-entry
+keys `i`/`a`/`A`/`I` select insert (with `a`/`A`/`I`'s cursor placement), so the
+write reports the **current** mode — `vicmd` when normal. The mode persists across
+prompts (bash's `set -o vi` rule): its home is the shell state, read into each
+prompt's editor and written back on every transition, while the write site and the
+reported vocabulary stay where they were. The mode keys are live unconditionally —
+there is no `set -o vi` gate. In normal mode other printable keys insert nothing;
+the full vi command set is a follow-up.
 
 Pins: `src/repl/line/keymap/tests.rs` (`the_reported_values_are_the_keymap_spellings`,
 `the_write_lands_in_the_store_not_the_export`,
 `a_user_assignment_is_repopulated_by_the_next_boundary`,
-`unset_then_a_boundary_restores_the_row`), `tests/starship_init.rs`
+`unset_then_a_boundary_restores_the_row`, `the_write_reports_the_current_mode`),
+`src/repl/line/editor/tests.rs` (the mode-key rows: `escape_switches_to_normal…`,
+`i_enters_insert_at_the_cursor…`, `a_enters_insert_past_the_unit…`,
+`capital_a_enters_insert_at_the_end…`, `capital_i_enters_insert_at_the_start…`),
+`src/repl/line/session/tests.rs` (`a_lone_escape_is_decided…`,
+`a_prompt_started_in_normal_keeps_letters_noop_until_i`,
+`escape_in_normal_writes_no_second_mode`), `tests/starship_init.rs`
 (`the_prompt_holds_the_decorator_call`) and `tests/starship_pty.rs`
 (`the_keymap_reaches_the_decorator_as_an_argument`).
 
@@ -5067,7 +5075,7 @@ its owner rather than re-arguing.
 | `add_newline` | works (pure config) | — |
 | right prompt | **partial / not targeted today** — the flag works standalone, the redraw exists (#642), the init script installs no `RPROMPT`; the documented shell list is a sign-off item | [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.5, task #634's decision item 3 |
 | continuation prompt | **works** — `PS2` from `starship prompt --continuation` | `tests/starship_pty.rs::the_continuation_prompt_renders_for_a_wrapped_line`, #197, #635 |
-| `--keymap` | works — fdshell reports its editing mode as `$KEYMAP` (`viins`, the insert default) and the script passes `--keymap=$KEYMAP`; the value is invisible in today's render (upstream collapses the shell name to `Shell::Unknown`) and no key changes the mode yet (#775) | [Keymap: `$KEYMAP`](#keymap-keymap) (#673), [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.5 |
+| `--keymap` | works — fdshell reports its editing mode as `$KEYMAP` (`viins` insert, `vicmd` normal; a lone `ESC` selects normal, `i`/`a`/`A`/`I` select insert) and the script passes `--keymap=$KEYMAP`; the value is invisible in today's render (upstream collapses the shell name to `Shell::Unknown`) | [Keymap: `$KEYMAP`](#keymap-keymap) (#673, #775), [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.5 |
 
 The module breadth behind the table — the ~104-106 callable modules, both
 counts, that [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §3 quotes — is the

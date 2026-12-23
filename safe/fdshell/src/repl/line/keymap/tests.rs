@@ -1,9 +1,9 @@
 #![allow(clippy::unwrap_used)]
 
 //! The rule table of [`super`], row by row, in-process — the `cmd_duration/tests.rs`
-//! shape. The mode has no key that changes it today (#775), so every row is about
-//! the vocabulary, the default, and where the write lands. The delivery to a
-//! decorator is `safe/fdshell/tests/starship_pty.rs`'s stub row.
+//! shape. The mode is live (#775), so the rows pin the vocabulary, the default,
+//! where the write lands, and that the write reports the current mode. The
+//! delivery to a decorator is `safe/fdshell/tests/starship_pty.rs`'s stub row.
 
 use super::*;
 use alloc::string::String;
@@ -67,6 +67,31 @@ fn a_user_assignment_is_repopulated_by_the_next_boundary() {
     write(&live).unwrap();
     let state = live.borrow().unwrap();
     assert_eq!(stored_row(&state).as_deref(), Some("viins"));
+}
+
+/// The write reports the **current** mode (#775): a state whose mode a mode key
+/// moved to normal writes `vicmd`, and repeated boundaries keep reporting it —
+/// the mode persists across prompts because its home is the state.
+#[test]
+fn the_write_reports_the_current_mode() {
+    let live = cell();
+    live.borrow_mut().unwrap().keymap = Keymap::Normal;
+    write(&live).unwrap();
+    assert_eq!(
+        stored_row(&live.borrow().unwrap()).as_deref(),
+        Some("vicmd")
+    );
+    write(&live).unwrap();
+    assert_eq!(
+        stored_row(&live.borrow().unwrap()).as_deref(),
+        Some("vicmd")
+    );
+    live.borrow_mut().unwrap().keymap = Keymap::Insert;
+    write(&live).unwrap();
+    assert_eq!(
+        stored_row(&live.borrow().unwrap()).as_deref(),
+        Some("viins")
+    );
 }
 
 /// `unset KEYMAP` takes the name away and the next boundary puts it back, so the

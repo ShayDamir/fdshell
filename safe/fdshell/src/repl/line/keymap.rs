@@ -20,13 +20,12 @@
 //! default for a key nothing is bound to) and starship's own clap default, so
 //! passing it explicitly changes no render. The flag keeps its honest default.
 //!
-//! **No key changes the mode today.** The decoder names `Key::Escape` and the
-//! map binds it to `Action::Unbound` ("the owner binds it"), so every prompt
-//! answers the default. The mode keys, the transitions and the mode's
-//! cross-prompt home are task #775; when they land the mode must persist across
-//! prompts (bash's `set -o vi` rule), so its home moves to `ShellState` and the
-//! editor transitions it — the write site here and the reported vocabulary do
-//! not change.
+//! **The mode is live (#775).** A lone `ESC` selects the normal mode and the
+//! insert-entry keys `i`/`a`/`A`/`I` select insert, so the write reports the
+//! *current* mode — `vicmd` when normal — read from `ShellState`, the mode's
+//! home: the per-prompt editor resets by construction, so the mode persists
+//! across prompts (bash's `set -o vi` rule) and the write site and the reported
+//! vocabulary stay where they were.
 //!
 //! The **write is the store row only** — no export row (the `$CMD_DURATION` and
 //! `PIPESTATUS` precedent): the consumer is the prompt layer's expansion, and
@@ -48,13 +47,13 @@ use crate::app::AppError;
 use crate::state::ShellState;
 
 /// The editing mode, in the `$KEYMAP` vocabulary: the insert mode every shell
-/// starts in, and the normal mode a mode key would select (#775).
+/// starts in, and the normal mode a lone `ESC` selects (#775).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum Keymap {
-    /// The mode the editor starts in, and the one nothing changes it out of yet.
+    /// The mode the editor starts in; `i`/`a`/`A`/`I` select it from normal.
     #[default]
     Insert,
-    /// The normal mode: reachable only once a key selects it (#775).
+    /// The normal mode: a lone `ESC` selects it from insert.
     Normal,
 }
 
@@ -76,7 +75,7 @@ impl Keymap {
 /// syscall here, so nothing is held across one.
 pub(crate) fn write(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
     let mut state = cell.borrow_mut().change_context(AppError::Borrow)?;
-    let value = ImportedStr::shell(Keymap::default().reported());
+    let value = ImportedStr::shell(state.keymap.reported());
     state.set_var(c"KEYMAP".into(), value);
     Ok(())
 }

@@ -11,6 +11,7 @@ use sys::ShortCStr;
 use crate::completion::NoWords;
 use crate::history::policy::Direction;
 use crate::repl::line::editor::Editor;
+use crate::repl::line::keymap::Keymap;
 
 /// Down from an entry is the one after it, or the bottom slot when there is none. On a
 /// one-entry list whose entry the buffer is showing, `Down` has nowhere forward left, so
@@ -34,5 +35,6 @@ fn editor_with(list: &[&'static CStr]) -> Editor {
         40,
         Box::new(NoWords),
         list.iter().map(|w| ShortCStr::from(*w)).collect(),
+        Keymap::Insert,
     )
 }
