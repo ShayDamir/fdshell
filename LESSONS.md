@@ -16002,6 +16002,27 @@ Pins: `safe/fdshell/src/repl/line/keymap/tests.rs`
 `safe/fdshell/tests/starship_init.rs::the_prompt_holds_the_decorator_call`,
 `safe/fdshell/tests/starship_pty.rs::the_keymap_reaches_the_decorator_as_an_argument`.
 
+## A decorator's job count is the recorded tables, not a live probe (task #774)
+
+`$JOBS` — the `--jobs` supplier, written at the prompt boundary by
+`safe/fdshell/src/job_count.rs::write` — is `named_len() + anon_len()` on
+`safe/fdshell/src/state/jobs.rs`: the jobs still **recorded** in the two
+tables, a pure length computation with no syscall. The write sits after
+`safe/fdshell/src/job_control/notify.rs::before_prompt`, which in monitor
+mode reaps terminated jobs first, so a default interactive prompt counts
+live jobs, stopped jobs included. Filtering `Jobs::list()` by state would
+be a live probe instead, and its stop probe consumes changes — a second
+probe at the same boundary would duplicate the reap and risk
+double-consumption. The pinned divergence is the monitor-off case: with
+`set +m` the reap does not happen, so a finished-but-unreported job still
+counts until `jobs` or `wait` reports it, exactly what the `jobs` listing
+shows. The supplier is therefore consistent with the shell's own model of
+"recorded", not with liveness.
+
+Pins: `safe/fdshell/src/job_count/tests.rs::both_tables_count_and_a_removal_moves_the_next_boundary`,
+`safe/fdshell/src/job_count/tests.rs::an_empty_shell_writes_zero_in_the_store_only`,
+`safe/fdshell/tests/starship_pty.rs::the_jobs_count_reaches_the_decorator_as_an_argument`.
+
 ## A docs trim drops the README half of an accepted divergence while every pin stays green (task #685)
 
 The README trim (25832511) deleted the per-section deviation lists, and six live

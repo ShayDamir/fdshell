@@ -4922,6 +4922,40 @@ Pins: `src/repl/line/keymap/tests.rs` (`the_reported_values_are_the_keymap_spell
 (`the_prompt_holds_the_decorator_call`) and `tests/starship_pty.rs`
 (`the_keymap_reaches_the_decorator_as_an_argument`).
 
+### Jobs: `$JOBS`
+
+The background-job count the decorator's `--jobs` flag reports (task #774)
+is the number of jobs the shell still **records**, written at the prompt
+boundary as the store row `$JOBS` and handed to `starship prompt` as
+`--jobs=$JOBS` (`safe/fdshell/init/starship.fdshell:50`). The mechanism is
+the [`$KEYMAP`](#keymap-keymap) one exactly — a per-boundary write that is
+complete before `PS1` expands and before `PROMPT_COMMAND` runs, the store
+row only (no `export -p` row, no child row), a user assignment winning
+until the next boundary and `unset` repopulated the same way — and unlike
+`$CMD_DURATION` there is **no first-prompt gap**: the write precedes the
+first expansion, so `set -u` never sees the name unset. Non-interactive
+runs (`-c`, script files) never enter the read loop and never write it.
+The value is a plain decimal count — no sign, no unit.
+
+The count is the number of jobs **recorded** in the two tables, named plus
+anonymous (`named_len() + anon_len()`): a pure length computation, no
+syscall and no pidfd probe. The write sits after the prompt-boundary
+job-status reap, so in monitor mode — the interactive default — a prompt
+counts live jobs, stopped jobs included. With `set +m` the reap does not
+happen, so a finished-but-unreported job still counts until `jobs` or
+`wait` reports it — exactly what the `jobs` listing shows, so the supplier
+is consistent with the shell's own model of "recorded". Bash has no
+`$JOBS`; fish's `STARSHIP_JOBS` is hook-local, computed by the init script,
+because neither shell maintains the count — fdshell does, so this is a
+shell-maintained supplier like `$CMD_DURATION` and `$KEYMAP`.
+
+Pins: `src/job_count/tests.rs` (`an_empty_shell_writes_zero_in_the_store_only`,
+`both_tables_count_and_a_removal_moves_the_next_boundary`,
+`a_user_assignment_is_repopulated_by_the_next_boundary`,
+`unset_then_a_boundary_restores_the_row`), `tests/starship_init.rs`
+(`the_prompt_holds_the_decorator_call`) and `tests/starship_pty.rs`
+(`the_jobs_count_reaches_the_decorator_as_an_argument`).
+
 ## Starship integration
 
 Path 1, as delivered: a hand-written init script in fdshell syntax,
@@ -5025,7 +5059,7 @@ its owner rather than re-arguing.
 | `git_branch` / `git_status` | works, path-based end to end (`command_timeout` bounds the external command) | [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.4, #200 |
 | `cmd_duration` | works — fdshell computes the span in-process and the script passes `--cmd-duration` through `$CMD_DURATION`; the divergences belong to the owning subsection | [Command duration: `$CMD_DURATION`](#command-duration-cmd_duration) (#199) |
 | `status` / pipestatus | works — the hook saves `$?` and `${PIPESTATUS[*}]` first, because fdshell lets the hook keep what it changed | `tests/starship_pty.rs::the_status_and_pipestatus_survive_the_pre_prompt_hook`, [The pre-prompt hook: `PROMPT_COMMAND`](#the-pre-prompt-hook-prompt_command) |
-| `jobs` | **partial** — the task map exists, but no supplier is wired: the script feeds no `--jobs`, so the module renders its default | init script #635, #199 |
+| `jobs` | works — fdshell reports its recorded background-job count as `$JOBS` and the script passes `--jobs=$JOBS`; the count is the recorded tables, so with `set +m` a finished-but-unreported job still counts until reported | [Jobs: `$JOBS`](#jobs-jobs) (#774) |
 | `shell` | **divergent** — the name is exported, upstream collapses it to `Shell::Unknown`, and the module renders nothing | [STARSHIP_UPSTREAM.md](STARSHIP_UPSTREAM.md) §2.1, #634 |
 | `character` | works (`--status` green/red) | #199, #634 |
 | `shlvl` | works (module disabled by default; `SHLVL` maintained by the startup rule) | [Variables](#variables), #199 |
