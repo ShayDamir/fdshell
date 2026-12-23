@@ -13,6 +13,8 @@
 //! A named operand no store holds is reported (`declare: <name>: not found`) and
 //! the call's status moves to 1; the other operands still render, in order.
 
+mod mode;
+
 use alloc::vec::Vec;
 
 use error_stack::{Report, ResultExt};
@@ -25,29 +27,7 @@ use crate::state::ShellState;
 
 use super::specs::Surface;
 
-/// How the listing renders: the prefix and the letters that filter it.
-pub(super) struct Mode {
-    pub(super) prefixed: bool,
-    pub(super) arrays: bool,
-    pub(super) exports: bool,
-    pub(super) readonly: bool,
-}
-
-impl Mode {
-    /// The display form is the prefixed one whenever an attribute letter is given
-    /// (`declare -a`/`-x`/`-r` all list `declare <attrs> NAME=value`, measured) and
-    /// for `readonly`, which is prefixed whatever it is given and forces the
-    /// readonly filter (`readonly` with no operands lists `declare -r NAME=…`).
-    pub(super) fn of(surface: &Surface, letters: &[u8]) -> Mode {
-        let attribute = letters.iter().any(|l| matches!(l, b'a' | b'r' | b'x'));
-        Mode {
-            prefixed: letters.contains(&b'p') || attribute || surface.name == "readonly",
-            arrays: letters.contains(&b'a'),
-            exports: letters.contains(&b'x'),
-            readonly: letters.contains(&b'r') || surface.name == "readonly",
-        }
-    }
-}
+pub(super) use mode::Mode;
 
 /// The listing the call prints. The answer is whether an operand was missing.
 pub(super) fn list(
