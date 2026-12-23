@@ -734,3 +734,45 @@ fn quoted_pattern_byte_in_an_assignment_value_stays_literal() {
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "[a[b]", "bash: [a[b]");
 }
+
+// Task #777: an unquoted `${ … }` region is opaque to the byte scanner, so a
+// `;`, `|`, `&` or newline written inside it does not split the statement one
+// layer before the tokenizer runs. All rows measured against bash 5.3.20:
+// the pattern never matches, so the value prints whole at rc 0.
+#[test]
+fn unquoted_brace_region_metacharacters_do_not_split() {
+    for script in [
+        r#"v=abcabc; printf "[%s]" ${v#;}"#,
+        r#"v=abcabc; printf "[%s]" ${v#*|x}"#,
+        r#"v=abcabc; printf "[%s]" ${v#&x}"#,
+        "v=abcabc; printf \"[%s]\" ${v#a\nb}",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?}: stderr={err}");
+        assert_eq!(out, "[abcabc]", "{script:?}");
+    }
+    // The statement after the region still runs, as one statement.
+    let (out, err, code) = run(r#"v=abcabc; printf "[%s]" ${v#;}; echo done"#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[abcabc]done\n");
+    // An unterminated region still falls back byte-at-a-time: the `;` inside
+    // it splits, exactly as before task #777.
+    let (out, err, code) = run("v=abcabc; printf \"[%s]\" ${v#a;b");
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "[${v#a]");
+}
+
+// Quoted controls for task #777: the quoted `${ … }` path was already opaque
+// (task #130), so these rows are unchanged.
+#[test]
+fn quoted_brace_region_metacharacters_stay_quoted() {
+    for (script, want) in [
+        ("v=abcabc; printf \"[%s]\" \"${v#;}\"", "[abcabc]"),
+        ("v=abcabc; printf \"[%s]\" \"${v#*|x}\"", "[abcabc]"),
+        ("v=abcabc; printf \"[%s]\" \"${v/a/X;}\"", "[X;bcabc]"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?}: stderr={err}");
+        assert_eq!(out, want, "{script:?}");
+    }
+}

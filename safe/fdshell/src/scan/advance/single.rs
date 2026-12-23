@@ -1,6 +1,7 @@
 // mutants: -C --lib -- -E 'test(/^scan::/)'
 
 use crate::bytes::{SQUOTE, escape_applies};
+use crate::region_scan::scan_brace_at;
 use crate::scan::ScanState;
 
 /// Fold one byte of an open `'…'` span into the scan state and return the next
@@ -32,9 +33,15 @@ pub(super) fn advance_single(state: &mut ScanState, line: &[u8], i: usize) -> us
 /// The `$` arm of the scan: `$( … )` is consumed as a pair (it opens a region),
 /// `$'…'` likewise — the pair is the ANSI-C span's opener, so the scanner stands
 /// inside the span two bytes later, exactly where the tokenizer stands
-/// (task #156) — and a plain `$` is one word byte.
+/// (task #156) — an unquoted `${ … }` region is consumed whole, like a
+/// quoted one (task #777), and a plain `$` is one word byte.
 pub(super) fn advance_dollar(state: &mut ScanState, line: &[u8], i: usize) -> usize {
     state.word_active = true;
+    if line.get(i + 1) == Some(&b'{')
+        && let Some(resume) = scan_brace_at(line, i)
+    {
+        return resume;
+    }
     if line.get(i + 1) == Some(&b'(') || line.get(i + 1) == Some(&SQUOTE) {
         if line.get(i + 1) == Some(&SQUOTE) {
             state.in_single = true;

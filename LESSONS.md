@@ -15084,16 +15084,19 @@ tokenized byte by byte and only the **boundary** decision moves
 (LESSONS: "`pos` counts raw bytes, `cur`/`mask` count token bytes"), so the
 substitute layer's mask-driven body scanner sees exactly what it saw before.
 
-**Two layers, one rule, and only one half landed.** The tokenizer's quoted path
+**Two layers, one rule, both halves landed.** The tokenizer's quoted path
 and `scan::advance` already make a region a unit
 (LESSONS: "A quoted region is a unit for *every* byte scanner, not just the
-tokenizer"), and `advance_dollar` consumes `$(` and `$'` but **not** `${` — so the
-byte scanners stay blind to an unquoted region and a `;`, `&` or newline inside it
-is still split one layer earlier (`${v#;}` is a stray-`}` parse error,
-`${v#*|x}` splits a pipeline stage), which is task #777's gap. A fix in one layer
-leaves the other blind, in both directions. The `|`, `&`, `<`, `>` and `(` arms
-deliberately keep their own reading: reaching them with the depth would be a *new*
-divergence class against the segment layer's own reading of the same bytes.
+tokenizer"). Task #777 closed the unquoted gap on both layers: the byte
+scanner's `advance_dollar` consumes an unquoted `${ … }` whole via
+`region_scan::scan_brace_at` (an unbalanced region falls back byte-at-a-time,
+as before), and the tokenizer defers the `|` and `<(`/`>(` arms to the
+`brace_depth` counter (task #707). The predicates still differ — a plain
+`{`/`(` counts as nesting in `region_scan`, not in `brace_depth` — so the
+fallback asymmetry stays. The `&`, bare `<`/`>`, and `(` arms need no guard:
+inside a region the word is already started and never a reserved word, so
+each answers as a word byte. A fix in one layer still leaves the other
+blind, in both directions.
 
 The unterminated region is a measured divergence, not a new error class: bash bails
 at rc 2 (`unexpected EOF while looking for matching '}'`), fdshell keeps the region

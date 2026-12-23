@@ -872,6 +872,79 @@ fn quoted_and_command_regions_keep_their_tokens() {
     );
 }
 
+// --- The `|` and procsub arms defer to the region too (task #777). Bash
+// rejects these shapes at expansion (`bad substitution`), not at the
+// word boundary, so the region stays one word; a `|` outside it still
+// emits the pipeline separator.
+
+// A `|` inside the region is a word byte, every byte unquoted.
+#[test]
+fn a_pipe_inside_a_braced_region_is_a_word_byte() {
+    assert_eq!(
+        text(b"echo ${a|b}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${a|b}")]
+    );
+    let w = full(b"echo ${a|b}");
+    assert_eq!(
+        w[1].mask,
+        vec![Unquoted; 6],
+        "every region byte keeps its unquoted bit"
+    );
+}
+
+// A `<(`/`>(` pair inside the region is word bytes, not a process
+// substitution; outside the region the pair still opens one.
+#[test]
+fn a_procsub_pair_inside_a_braced_region_is_word_bytes() {
+    assert_eq!(
+        text(b"echo ${a<(x)}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${a<(x)}")]
+    );
+    assert_eq!(
+        text(b"echo ${a>(x)}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${a>(x)}")]
+    );
+    assert_eq!(
+        text(b"echo <(x)"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"<(x)")],
+        "the outside-region procsub control is unchanged"
+    );
+}
+
+// The closing `}` drops the depth before the next byte, so a `|` after
+// the region is the pipeline separator again.
+#[test]
+fn a_brace_closes_before_a_pipe() {
+    assert_eq!(
+        text(b"echo ${a}|b"),
+        vec![
+            ShortCStr::from(c"echo"),
+            ShortCStr::from(c"${a}"),
+            ShortCStr::from(c"|"),
+            ShortCStr::from(c"b"),
+        ]
+    );
+}
+
+// Audit pins (task #777): the `&`, bare `<`, bare `>` and `(` arms need
+// no `brace_depth` guard — the word is already started, so each is a
+// word byte inside a region. Locked here so the audit is visible.
+#[test]
+fn metacharacters_inside_a_braced_region_are_word_bytes() {
+    for (line, want) in [
+        (b"echo ${a&b}".as_slice(), c"${a&b}"),
+        (b"echo ${a<b}".as_slice(), c"${a<b}"),
+        (b"echo ${a>b}".as_slice(), c"${a>b}"),
+        (b"echo ${a(b}".as_slice(), c"${a(b}"),
+    ] {
+        assert_eq!(
+            text(line),
+            vec![ShortCStr::from(c"echo"), ShortCStr::from(want)],
+            "{line:?}"
+        );
+    }
+}
+
 // --- The `(` operator token (task #750). A `(` at a **word start** that is not
 // the `((` pair ends the word and emits `(` as a separator token — the `)`
 // twin — so the glued `(echo hi)` is the token stream the spaced spelling

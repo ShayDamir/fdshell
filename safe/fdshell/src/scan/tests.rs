@@ -312,6 +312,82 @@ fn quoted_backtick_region_is_skipped_whole() {
     assert!(!s.in_quote);
 }
 
+// An unquoted `${ … }` region is consumed whole too (task #777): its `;`,
+// `|`, `&` and newline are word content, never separators, and the region
+// does not nest — `paren_depth` is untouched.
+#[test]
+fn unquoted_brace_region_is_skipped_whole() {
+    let mut s = ScanState::new();
+    assert_eq!(s.advance(b"printf ${v#;}", 7), 13, "past the closing brace");
+    assert_eq!(s.paren_depth, 0, "the region is consumed, not nested");
+    assert!(s.word_active, "the region is word content");
+    // A nested region is one jump, not one level per `${`.
+    let mut s = ScanState::new();
+    assert_eq!(
+        s.advance(b"${${a}#;}", 0),
+        9,
+        "nested brace region is one unit"
+    );
+    // A full walk of each evidence line ends balanced, like the quoted rows.
+    for line in [
+        b"printf \"[%s]\" ${v#;}".as_slice(),
+        b"printf \"[%s]\" ${v#*|x}".as_slice(),
+        b"printf \"[%s]\" ${v#&x}".as_slice(),
+        b"printf \"[%s]\" ${v#a\nb}".as_slice(),
+    ] {
+        let mut s = ScanState::new();
+        let mut i = 0usize;
+        while i < line.len() {
+            i = s.advance(line, i);
+        }
+        assert!(!s.in_quote, "{line:?}: the quote closes");
+        assert!(!s.in_backtick, "{line:?}: no backtick is left open");
+        assert_eq!(s.paren_depth, 0, "{line:?}: no substitution is left open");
+    }
+}
+
+// A `${ … }` inside an enclosing `$( … )`, `[[ … ]]` or `(( … ))` body is
+// also consumed whole, so an inner `)` / `]]` never closes the enclosing
+// region through the shared `paren_depth` counter.
+#[test]
+fn unquoted_brace_region_preserves_enclosing_depth() {
+    let mut s = ScanState::new();
+    assert_eq!(s.advance(b"$( ${v#)} )", 0), 2);
+    assert_eq!(s.paren_depth, 1);
+    assert_eq!(s.advance(b"$( ${v#)} )", 3), 9, "past the closing brace");
+    assert_eq!(s.paren_depth, 1, "the inner `)` is data, not a closer");
+    assert_eq!(s.advance(b"$( ${v#)} )", 10), 11);
+    assert_eq!(s.paren_depth, 0, "the enclosing `)` closes as before");
+
+    let mut s = ScanState::new();
+    assert_eq!(s.advance(b"[[ ${v#]]} ]]", 0), 2);
+    assert_eq!(s.paren_depth, 1);
+    assert_eq!(s.advance(b"[[ ${v#]]} ]]", 3), 10, "past the closing brace");
+    assert_eq!(s.paren_depth, 1, "the inner `]]` is data, not a closer");
+    assert_eq!(s.advance(b"[[ ${v#]]} ]]", 11), 13);
+    assert_eq!(s.paren_depth, 0, "the enclosing `]]` closes as before");
+
+    let mut s = ScanState::new();
+    assert_eq!(s.advance(b"(( ${v#)} ))", 0), 2);
+    assert_eq!(s.paren_depth, 1);
+    assert_eq!(s.advance(b"(( ${v#)} ))", 3), 9, "past the closing brace");
+    assert_eq!(s.paren_depth, 1, "the inner `)` is data, not a closer");
+}
+
+// An unbalanced unquoted region is not a skip: the scanner falls back to the
+// byte-at-a-time path, exactly as before task #777.
+#[test]
+fn unbalanced_unquoted_brace_falls_back_to_byte_scanning() {
+    let mut s = ScanState::new();
+    assert_eq!(s.advance(b"echo ${x", 5), 6, "unclosed brace expansion");
+    assert_eq!(s.paren_depth, 0);
+    // A plain `(` / `{` counts as nesting in `scan_brace_at`, so
+    // `${v#(}` does not close either: byte-at-a-time, as before.
+    let mut s = ScanState::new();
+    assert_eq!(s.advance(b"${v#(}", 0), 1);
+    assert_eq!(s.paren_depth, 0);
+}
+
 // An unbalanced region is not a skip: the scanner falls back to the
 // byte-at-a-time path, exactly as before task #130.
 #[test]

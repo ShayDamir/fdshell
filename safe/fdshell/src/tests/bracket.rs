@@ -446,6 +446,12 @@ fn regex_quoted_rhs_is_literal() {
     assert_eq!(script_rc(b"v='a)b'; [[ \"a)b\" =~ $v ]]"), 0);
     assert_eq!(rematch(b"v='a)b'; [[ \"a)b\" =~ $v ]]"), words(&[b"a)b"]));
     assert_eq!(script_rc(b"v='a)b'; [[ \"ab\" =~ $v ]]"), 1);
+    // Task #777: a `${ … }` inside a `[[ … ]]` body is consumed whole by the
+    // byte scanner, so an inner `\|` or `(` never reaches the statement
+    // splitter through the shared depth counter. Both rows are rc 1 silent
+    // on bash 5.3.20, as before the fix — these pins guard the interaction.
+    assert_eq!(script_rc(br#"v=x; [[ "a\|b" == ${v%\|} ]]"#), 1);
+    assert_eq!(script_rc(br#"v=x; [[ "a(b" == ${v#(} ]]"#), 1);
 }
 
 /// A `[[ … ]]` body is not brace-expanded (bash brace-expands nothing inside a

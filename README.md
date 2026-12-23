@@ -2210,11 +2210,11 @@ empty quote pair is a word that is present and empty, so the unquoted `${u:?""}`
 reports the empty message. The body scanner (task #174) keeps nested `${…}`,
 `$( … )` and backtick spans, escape pairs and mask-quoted bytes whole, and the
 tokenizer keeps an unquoted `${ … }` region whole too (task #707), so an
-unquoted space inside the braces is word content and `${v:1 :2}` slices. Two gaps
-stay: the **byte scanner** is still blind to the region, so a `;`, `&` or newline
-written inside it splits the statement one layer before the tokenizer runs
-(task #777), and an unterminated region prints verbatim at rc 0 where bash bails
-at rc 2. The **quoted** `"${u:?""}"` keeps the default message, because the parser
+unquoted space inside the braces is word content and `${v:1 :2}` slices. The
+byte scanner keeps an unquoted `${ … }` region whole too (task #777), so a
+`;`, `&`, `|` or newline written inside it does not split the statement one
+layer before the tokenizer runs. One gap stays: an unterminated region prints
+verbatim at rc 0 where bash bails at rc 2. The **quoted** `"${u:?""}"` keeps the default message, because the parser
 strips the empty pair without recording the span (task #571) that would tell it
 apart from `${u:?}`; the same loss affects a quoted message written `~""`, while
 every other spelling matches bash. An operator byte at **index 0** opens

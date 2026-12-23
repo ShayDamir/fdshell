@@ -18,9 +18,13 @@
 //! `start` **and** the word flags, so `word_reset` clears it with the flags and
 //! the region's own bytes never reset it (LESSONS: "Token spans are the contract
 //! of the pre-parse rewrites: every word boundary must move `start` as well as
-//! the word flags"). The byte scanners stay blind to the region — a `;`, `&` or
-//! newline inside it is split one layer earlier — so this is a boundary rule,
-//! not a third scanner.
+//! the word flags"). Both layers now defer to the region: the byte scanner
+//! consumes an unquoted `${ … }` whole via `region_scan::scan_brace_at`
+//! (task #777), and the tokenizer defers the `|` and `<(`/`>(` arms to
+//! `brace_depth` here. The two predicates still differ — a plain `{`/`(`
+//! counts as nesting in `region_scan`, not in `brace_depth` — so the byte
+//! scanner's fallback asymmetry stays, even though the boundary rule is
+//! shared.
 
 use super::State;
 use crate::error::parse::ParseError;

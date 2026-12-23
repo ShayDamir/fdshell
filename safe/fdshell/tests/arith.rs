@@ -1245,3 +1245,26 @@ fn arith_pair_in_tokenized_data_stays_literal() {
     assert!(!output.status.success());
     assert!(str::from_utf8(&output.stdout).unwrap().is_empty());
 }
+
+/// Task #777: an unquoted `${ … }` inside `(( … ))` is one unit for the
+/// byte scanner, so a `;` or `(` inside it never closes the arithmetic
+/// body early. Both rows measured against bash 5.3.20.
+#[test]
+fn brace_region_metacharacters_inside_arith_command() {
+    for (script, want) in [
+        ("a=5; (( x = ${a#;} + 1 )); echo x=$x", "x=6"),
+        ("a=5; (( x = ${a#(x)} )); echo x=$x", "x=5"),
+    ] {
+        let output = run(script);
+        assert!(
+            output.status.success(),
+            "{script:?} stderr={}",
+            str::from_utf8(&output.stderr).unwrap()
+        );
+        assert_eq!(
+            str::from_utf8(&output.stdout).unwrap().trim(),
+            want,
+            "{script:?}"
+        );
+    }
+}

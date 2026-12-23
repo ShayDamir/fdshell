@@ -23,12 +23,15 @@ impl State {
         match b {
             // An unquoted `${ … }` region is one word: the separator bytes it
             // would split at are word bytes until its `}` closes the level
-            // (`region.rs`, task #707). The `|`, `&`, `<`, `>` and `(` arms stay
-            // as they are — those shapes are split one layer earlier by the byte
-            // scanners, which stay blind to the region.
+            // (`region.rs`, task #707). The `|` arm defers to the depth too
+            // (task #777), and the `<(`/`>(` procsub pair only opens outside
+            // a region; the `&`, bare `<`/`>` and `(` arms answer as word
+            // bytes inside a region because the word is already started
+            // (and never a reserved word).
             b' ' | b'\t' | b';' | b'\n' | b')' if self.brace_depth > 0 => self.region_byte(b)?,
             b' ' | b'\t' | b';' | b'\n' | b')' => self.separator(b),
             b'}' => self.close_brace()?,
+            b'|' if self.brace_depth > 0 => self.region_byte(b)?,
             b'|' => {
                 if self.pipe_token()? {
                     self.word_reset();
@@ -98,7 +101,7 @@ impl State {
             // word, and the substitution pass performs it (task #19). Both
             // bytes are unquoted and adjacent here; `\<(` is the escape pair's
             // and `"<(` the quote's, so neither reaches this arm.
-            b'<' | b'>' if bytes.peek() == Some(&b'(') => {
+            b'<' | b'>' if bytes.peek() == Some(&b'(') && self.brace_depth == 0 => {
                 self.word_start();
                 self.read_proc_subst(bytes, line, b)?;
             }
