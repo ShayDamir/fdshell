@@ -1775,6 +1775,17 @@ A bare `export NAME` on an unset name marks the attribute only, keeping bash's
 `EMPTY=`) and the `export` listing prints `export NAME` with no `=`. Pinned in
 `tests/envvars.rs` (`a_bare_export_of_an_unset_name_ships_no_child_row`).
 
+With no operands, `export` lists **every** exported variable, sorted by name —
+the inherited environment rows included, because an environment-initialized
+variable is marked for export immediately (XCU 2.5.3), and an assignment to
+such a name lists its current value. The row is `export NAME=value` (or
+`export NAME` for an attribute-only name), XCU 2.14's `-p` format — deliberately
+not bash's `declare -x NAME="value"`, which lives on `declare -p` instead.
+Pinned in `tests/envvars.rs` (`the_export_listing_shows_an_inherited_name`,
+`the_export_listing_shows_the_assigned_inherited_value`,
+`the_export_listing_drops_an_unset_inherited_name`,
+`the_export_listing_is_sorted`).
+
 `declare`, `readonly` and `typeset` are three names for one builtin (task
 #732): they declare variables and give them attributes, and each operand's
 **value** expands exactly like an `export` operand above. `-r` marks a name

@@ -15759,7 +15759,7 @@ row it builds.
 
 The `export` listing follows the same store: a carried name's row is its current
 value (bash `declare -x FOO="bar"`, fdshell `export FOO=bar` — the row format is
-the pre-existing listing divergence). `run_env/shell_local.rs::was_visible`
+decided, not open: XCU 2.14's `-p` format, task #769). `run_env/shell_local.rs::was_visible`
 keeps its own filter check: its question is "was it visible to the child", not
 "does it carry the attribute", so the two predicates must not merge.
 
@@ -15792,6 +15792,31 @@ declare siblings), `safe/fdshell/tests/set_cmd.rs`
 `safe/fdshell/src/exports/store/tests.rs` (the store's own forms) and the two
 epic rows of
 `safe/fdshell/tests/getopts.rs::an_exported_getopts_name_reaches_the_child_with_the_scans_value`.
+
+## The export attribute has two carriers, and the listing reads both (task #769)
+
+An inherited environment row carries the export attribute (XCU 2.5.3: a
+variable initialized from the environment is marked for export immediately),
+so `export` with no operands lists it — the listing was the one surface left
+reading only the `exports` store, which #594's assignment sync pushes into
+but startup never seeds. `safe/fdshell/src/exports/store.rs::list_exports`
+therefore reads both carriers: `exports` wins over an `environ` row of the
+same name (the current value after an assignment), a repeated `environ` name
+keeps its first row, rows are sorted by name bytes, and the `envfilter` is
+deliberately not consulted — the listing answers "does the name carry the
+attribute", not "what does a child get" (`exec/environ.rs::get_environ`
+applies the filter downstream). The row stays `export NAME=value` /
+`export NAME`: XCU 2.14's `-p` format, not bash's `declare -x NAME="value"`
+(that row lives on `declare -p`).
+
+Pins: `safe/fdshell/src/exports/store/tests.rs`
+(`list_exports_shows_an_inherited_name`, `list_exports_prefers_the_exports_value`,
+`list_exports_is_sorted_and_deduped`), `safe/fdshell/tests/envvars.rs`
+(`the_export_listing_shows_an_inherited_name`,
+`the_export_listing_shows_the_assigned_inherited_value`,
+`the_export_listing_drops_an_unset_inherited_name`,
+`the_export_listing_is_sorted`) and `safe/fdshell/src/tests/run.rs::export_list_writes_entries`
+(membership, not exact bytes, since the listing now reads the carriers).
 
 ## A frame converts the call's own open, never the body's abort (task #631)
 
