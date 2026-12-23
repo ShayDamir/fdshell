@@ -869,8 +869,8 @@ fn an_assignment_to_a_plain_name_exports_no_row() {
 }
 
 /// The `export` listing shows the assigned value: the name carries the attribute, so
-/// the listing carries its current value (task #594). The `declare -x NAME="value"`
-/// row format is the pre-existing listing divergence, not this row's subject.
+/// the listing carries its current value (task #594). The row format stays
+/// `export NAME=value` (task #769's decision: XCU 2.14's `-p` format).
 #[test]
 fn the_export_listing_shows_the_assigned_value() {
     let dir = scratch("envvars-export-list");
@@ -880,6 +880,69 @@ fn the_export_listing_shows_the_assigned_value() {
         out.lines().any(|line| line == "export FOO=bar"),
         "the listing carries the assigned value: {out:?}"
     );
+}
+
+/// The listing reads the inherited carriers too (task #769, XCU 2.5.3): an
+/// environment-initialized name carries the export attribute, so `export`
+/// shows it with its inherited value.
+#[test]
+fn the_export_listing_shows_an_inherited_name() {
+    let dir = scratch("envvars-export-list-inherited");
+    let (out, err, code) = run(&dir, &[("FOO", "inherited")], "export");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "export FOO=inherited"),
+        "the inherited row is listed: {out:?}"
+    );
+}
+
+/// An assignment to an inherited name updates the listed row (task #594's
+/// sync, task #769's listing): the current value, not the inherited one.
+#[test]
+fn the_export_listing_shows_the_assigned_inherited_value() {
+    let dir = scratch("envvars-export-list-inherited-assign");
+    let (out, err, code) = run(&dir, &[("FOO", "inherited")], "FOO=NEW; export");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "export FOO=NEW"),
+        "the assigned value is listed: {out:?}"
+    );
+    assert!(
+        !out.lines().any(|line| line == "export FOO=inherited"),
+        "the stale inherited value is gone: {out:?}"
+    );
+}
+
+/// `unset` of an inherited name removes the listed row: `unset_var` reaches
+/// both carriers, so neither can resurrect it (task #769).
+#[test]
+fn the_export_listing_drops_an_unset_inherited_name() {
+    let dir = scratch("envvars-export-list-inherited-unset");
+    let (out, err, code) = run(&dir, &[("FOO", "inherited")], "unset FOO; export");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        !out.lines().any(|line| line.starts_with("export FOO")),
+        "no row for the unset name: {out:?}"
+    );
+}
+
+/// The listing is sorted by name (task #769): the controlled names come out
+/// in byte order, whatever the harness's other rows do around them.
+#[test]
+fn the_export_listing_is_sorted() {
+    let dir = scratch("envvars-export-list-sorted");
+    let rows = [("ZZZ", "z"), ("AAA", "a")];
+    let (out, err, code) = run(&dir, &rows, "export");
+    assert_eq!(code, 0, "stderr={err:?}");
+    let a = out
+        .lines()
+        .position(|line| line == "export AAA=a")
+        .unwrap_or_else(|| panic!("export AAA=a missing in {out:?}"));
+    let z = out
+        .lines()
+        .position(|line| line == "export ZZZ=z")
+        .unwrap_or_else(|| panic!("export ZZZ=z missing in {out:?}"));
+    assert!(a < z, "rows sorted by name: {out:?}");
 }
 
 /// bash distinguishes **exported, unset** from **exported, empty** (task #768):
@@ -911,8 +974,7 @@ fn a_bare_export_of_an_unset_name_ships_no_child_row() {
 
 /// The `export` listing separates the two states (task #768): the attribute-only
 /// name prints `export FOO` — no `=` — and the valued control keeps the `=`
-/// form. Membership, not exact bytes: the harness's `_` carry is #793's, and the
-/// `declare -x NAME="value"` format of valued rows is #769's subject.
+/// form. Membership, not exact bytes: the harness's `_` carry is #793's.
 #[test]
 fn the_export_listing_separates_the_attribute_from_the_value() {
     let dir = scratch("envvars-export-attribute-form");

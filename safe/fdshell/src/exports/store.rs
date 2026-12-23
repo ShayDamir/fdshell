@@ -4,6 +4,8 @@
 //! builtin makes into it (list, assign, mark). The name rule that decides whether
 //! a write happens at all is [`super`]'s.
 
+use alloc::vec::Vec;
+
 use crate::error::exports::ExportError;
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt};
@@ -11,25 +13,57 @@ use error_stack::{Report, ResultExt};
 use sys::{ImportedStr, Origin, ShortCStr, Trace};
 
 impl ShellState {
-    /// One line per export: `export NAME=value` for a valued row, and the
-    /// attribute form `export NAME` (no `=`) for an attribute-only row — bash's
-    /// `export FOO; export` answers `declare -x FOO`, the exported-unset row
-    /// carries no value to print (task #768).
+    /// One line per exported name, sorted by name bytes: `export NAME=value`
+    /// for a valued row, and the attribute form `export NAME` (no `=`) for an
+    /// attribute-only row — bash's `export FOO; export` answers `declare -x
+    /// FOO`, the exported-unset row carries no value to print (task #768).
+    ///
+    /// The export attribute has two carriers — an `exports` entry and an
+    /// inherited `environ` row (XCU 2.5.3 marks an environment-initialized
+    /// variable for export immediately) — so the listing reads both, the way
+    /// [`crate::exec::environ::get_environ`] does: an `exports` entry wins
+    /// over an `environ` row of the same name (the current value after an
+    /// assignment, task #594), and a repeated `environ` name keeps its first
+    /// row. The `envfilter` is deliberately not consulted: this answers
+    /// "does the name carry the attribute", not "what does a child get".
+    /// The row is XCU 2.14's `-p` format (`"export %s=%s\n"` / `"export
+    /// %s\n"`), not bash's `declare -x NAME="value"` (task #769).
     pub(super) fn list_exports(&self) -> Result<(), Report<ExportError>> {
-        for (k, v) in &self.exports {
+        for (k, v) in self.export_rows() {
             let line = match v {
-                Some(v) => ShortCStr::concat(&[
-                    &c"export ".into(),
-                    k,
-                    &c"=".into(),
-                    &v.value,
-                    &c"\n".into(),
-                ]),
-                None => ShortCStr::concat(&[&c"export ".into(), k, &c"\n".into()]),
+                Some(v) => {
+                    ShortCStr::concat(&[&c"export ".into(), &k, &c"=".into(), &v, &c"\n".into()])
+                }
+                None => ShortCStr::concat(&[&c"export ".into(), &k, &c"\n".into()]),
             };
             sys::OUT.write_str(&line).change_context(ExportError::Io)?;
         }
         Ok(())
+    }
+
+    /// Every exported name with its value, sorted by name bytes. `exports`
+    /// rows go first, then the `environ` names the store does not hold, so
+    /// the stable sort plus the adjacent dedup keeps the `exports` value
+    /// (and the first `environ` row of a repeated name).
+    fn export_rows(&self) -> Vec<(ShortCStr, Option<ShortCStr>)> {
+        let mut rows: Vec<(ShortCStr, Option<ShortCStr>)> = self
+            .exports
+            .iter()
+            .map(|(k, v)| (k.clone(), v.as_ref().map(|v| v.value.clone())))
+            .collect();
+        rows.extend(
+            self.environ
+                .iter()
+                .filter(|(k, _)| !self.exports.contains_key(k))
+                .map(|(k, v)| (k.clone(), Some(v.clone()))),
+        );
+        rows.sort_by(|a, b| {
+            a.0.as_bytes()
+                .unwrap_or(&[])
+                .cmp(b.0.as_bytes().unwrap_or(&[]))
+        });
+        rows.dedup_by(|next, prev| next.0 == prev.0);
+        rows
     }
 
     /// Store one accepted `NAME=value` operand: the traced value the intercept's

@@ -1569,10 +1569,18 @@ fn builtin_output(name: &[u8]) -> Vec<u8> {
     })
 }
 
+/// Membership, not exact bytes: the listing now reads the inherited
+/// `environ` carriers too (task #769), so the harness's environment adds
+/// rows around the one this row pins — the `export_name_only_lists_the_attribute_form`
+/// shape.
 #[test]
 fn export_list_writes_entries() {
     let out = export_output(b"export FOO=bar");
-    assert_eq!(out, b"export FOO=bar\n");
+    let text = std::str::from_utf8(&out).unwrap();
+    assert!(
+        text.lines().any(|l| l == "export FOO=bar"),
+        "the entry is listed: {out:?}"
+    );
 }
 
 /// A bare `export NAME` on an unset name lists the **attribute form** — no `=`
