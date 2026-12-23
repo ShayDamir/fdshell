@@ -379,6 +379,69 @@ pub fn run_pty_after_pace(
     (observed, code, alive)
 }
 
+/// The quiet window [`run_pty_chunks`]' settle waits for.
+///
+/// "The stream grew" is not "the shell answered this chunk": the prompt is a subprocess,
+/// so its bytes land async and satisfy a growth settle before the shell has read
+/// anything. The settle therefore waits for the growth to **stop** — the only observable
+/// of "it is back at its read", which is what a chunk that has to be its own read needs.
+const QUIET: Duration = Duration::from_millis(200);
+
+/// The paced run: [`run_pty`]'s shape with the input written in **chunks**, one chunk per
+/// write and the shell's own answer waited for between them, so a byte that has to be
+/// **its own read** arrives alone. The single-write shape cannot carry one — a lone `ESC`
+/// sent with the next byte decodes as `Control(0x1b)`, the cut-short lead, not the mode
+/// key — which is why every editor row lives in process and this is the one pty shape
+/// that pays for pacing (task #775's `vicmd` row).
+///
+/// The event is the child's exit, so the row's **last chunk has to end the shell**:
+/// closing the harness's stdin does not (`script` keeps the pty open, measured). The
+/// drain is therefore **bounded** and a live child is killed, so a row whose last chunk
+/// did not end the shell fails at its own assertion — with its stream — instead of
+/// burning nextest's bound. Each settle is bounded by [`SETTLE`] too, and a chunk that
+/// answers with nothing spends the bound, so a row's chunks answer.
+pub fn run_pty_chunks(mut cmd: Command, chunks: &[&str]) -> (Vec<u8>, Option<i32>) {
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    let mut paced: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut paced);
+    let mut observed: Vec<u8> = Vec::new();
+    for (index, chunk) in chunks.iter().enumerate() {
+        let stdin = child.stdin.as_mut().unwrap();
+        stdin.write_all(chunk.as_bytes()).unwrap();
+        stdin.flush().unwrap();
+        if index + 1 == chunks.len() {
+            break;
+        }
+        let deadline = Instant::now() + SETTLE;
+        let mut last = observed.len();
+        let mut quiet = Instant::now();
+        while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            poll_into(&mut child, &mut observed);
+            if observed.len() != last {
+                last = observed.len();
+                quiet = Instant::now();
+            } else if quiet.elapsed() >= QUIET {
+                break;
+            }
+        }
+    }
+    drop(child.stdin.take().unwrap());
+    let deadline = Instant::now() + SETTLE;
+    while Instant::now() < deadline && child.try_wait().unwrap().is_none() {
+        poll_into(&mut child, &mut observed);
+    }
+    if child.try_wait().unwrap().is_none() {
+        let _ = child.kill();
+    }
+    let output = child.wait_with_output().unwrap();
+    observed.extend_from_slice(&output.stdout);
+    paced.extend_from_slice(&observed);
+    (paced, output.status.code())
+}
+
 /// Apply a row's environment: a `Some` value sets the name, a `None` removes it.
 pub fn apply_env(cmd: &mut Command, envs: &[(&str, Option<&str>)]) {
     for (name, value) in envs {

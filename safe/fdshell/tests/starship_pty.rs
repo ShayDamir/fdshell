@@ -237,6 +237,21 @@ fn have_starship() -> bool {
     answered
 }
 
+/// `script -qec <command> /dev/null` with the row's environment applied: the shape every
+/// pty row here runs on. `script` is resolved from the inherited `PATH`, because two rows
+/// name their own.
+fn pty_command(command: &str, env: &[(String, Option<String>)]) -> Command {
+    let script = tool("script").unwrap_or_else(|| PathBuf::from("script"));
+    let mut cmd = Command::new(script);
+    cmd.args(["-qec", command, "/dev/null"]);
+    let owned: Vec<(&str, Option<&str>)> = env
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_deref()))
+        .collect();
+    common::apply_env(&mut cmd, &owned);
+    cmd
+}
+
 /// The pty run every row shares, over the harness's pacing and event loop
 /// ([`common::run_pty`]): `script` — resolved from the inherited `PATH`, because two rows
 /// name their own — runs `command`; the row's event is its own `exit`, whose exit closes
@@ -249,18 +264,24 @@ fn run_tty(
     cwd: Option<&Path>,
     env: &[(String, Option<String>)],
 ) -> (String, Option<i32>) {
-    let script = tool("script").unwrap_or_else(|| PathBuf::from("script"));
-    let mut cmd = Command::new(script);
-    cmd.args(["-qec", command, "/dev/null"]);
+    let mut cmd = pty_command(command, env);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
-    let owned: Vec<(&str, Option<&str>)> = env
-        .iter()
-        .map(|(key, value)| (key.as_str(), value.as_deref()))
-        .collect();
-    common::apply_env(&mut cmd, &owned);
     let (bytes, code, _) = run_pty(cmd, input, Event::Exit, SETTLE);
+    (String::from_utf8_lossy(&bytes).to_string(), code)
+}
+
+/// [`run_tty`]'s paced sibling ([`common::run_pty_chunks`]): the chunks go one per write
+/// with the shell's answer waited for between them, so a byte that has to be **its own
+/// read** arrives alone — the single write would deliver it with the next byte, and the
+/// decoder answers the cut-short lead instead.
+fn run_tty_chunks(
+    command: &str,
+    chunks: &[&str],
+    env: &[(String, Option<String>)],
+) -> (String, Option<i32>) {
+    let (bytes, code) = common::run_pty_chunks(pty_command(command, env), chunks);
     (String::from_utf8_lossy(&bytes).to_string(), code)
 }
 
@@ -443,6 +464,48 @@ fn the_keymap_reaches_the_decorator_as_an_argument() {
         out.matches("--keymap=viins").count(),
         1,
         "the mode the editor reports, once, on the prompt before `exit`: {out:?}"
+    );
+}
+
+/// The `--keymap` delivery of the mode the editor moves **to** (#775), end to end: a lone
+/// `ESC` selects normal and the prompt boundary after it reports `vicmd` to the decorator.
+/// The chain this pins is the whole one — the transition writes back through the session's
+/// `set_mode` seam into `ShellState`, and the next boundary reads it back, which is the
+/// mode's home being the state and not the per-prompt editor.
+///
+/// The pacing is the row's whole cost ([`common::run_pty_chunks`]): the `ESC` has to be
+/// its own read, because written with the next byte it decodes as `Control(0x1b)`, the
+/// cut-short lead, and the shell would insert it instead of changing mode. `x` goes first
+/// so the transition has a unit to move the cursor back onto — an empty buffer's `ESC`
+/// moves nothing and writes no byte — and the Enter that follows accepts that line, which
+/// is what buys the prompt that reports the new mode.
+///
+/// The row ends on `i` then `exit`, not on `exit` alone: normal mode is still on, and
+/// `exit` typed there is `e`, `x`, `i` (which enters insert), `t` — a mangled line, not a
+/// command. The `i` re-enters insert first. (The end-of-input **key** would not do it
+/// either: this shell seeds `ignoreeof`, so `C-d` prints the hint and stays — measured.)
+/// [`common::run_pty_chunks`] bounds the drain and kills a live child, so a regression
+/// that left the editor in normal fails this row at its assertion rather than at a hang.
+#[test]
+fn a_lone_escape_reaches_the_decorator_as_vicmd() {
+    let dir = scratch("starship-pty-keymap-vicmd");
+    write_exec(&dir, "starship", ARGV_STUB);
+    let env = control(&[
+        ("PATH", Some(dir.to_str().unwrap())),
+        ("SHELL", Some("/bin/sh")),
+    ]);
+    let sourced = format!("{}\n", source_line());
+    let (out, code) = run_tty_chunks(BIN, &[&sourced, "x", "\u{1b}", "\n", "i", "exit\n"], &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    assert_eq!(
+        out.matches("--keymap=viins").count(),
+        1,
+        "the prompt before the transition: {out:?}"
+    );
+    assert_eq!(
+        out.matches("--keymap=vicmd").count(),
+        1,
+        "the prompt after the transition: {out:?}"
     );
 }
 
