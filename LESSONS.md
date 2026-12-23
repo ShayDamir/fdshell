@@ -15991,10 +15991,11 @@ The second half is a pinning rule. A value the decorator renders **identically f
 every input** has no render difference to assert: starship collapses
 `STARSHIP_SHELL=fdshell` to `Shell::Unknown` and its `character` module answers
 Insert for any keymap value (measured 1.28.0, 2026-12-16 — `STARSHIP_SHELL=zsh`
-with `--keymap=vicmd` does draw the normal symbol, so the vocabulary is real and
-only unreachable through fdshell). Pinning a render would therefore pin nothing:
-the delivery is pinned as the **argument** reaching the decorator, through the
-argv-echoing stub.
+with `--keymap=vicmd` does draw the normal symbol, so the vocabulary is real; #775
+made it reachable through fdshell too, `$KEYMAP` answering `vicmd` in normal mode,
+and only the render stays collapsed upstream). Pinning a render would therefore pin
+nothing: the delivery is pinned as the **argument** reaching the decorator, through
+the argv-echoing stub.
 
 Pins: `safe/fdshell/src/repl/line/keymap/tests.rs`
 (`the_reported_values_are_the_keymap_spellings`,
@@ -16010,7 +16011,8 @@ Pins: `safe/fdshell/src/repl/line/keymap/tests.rs`
 (`a_prompt_started_in_normal_keeps_letters_noop_until_i`,
 `escape_in_normal_writes_no_second_mode`),
 `safe/fdshell/tests/starship_init.rs::the_prompt_holds_the_decorator_call`,
-`safe/fdshell/tests/starship_pty.rs::the_keymap_reaches_the_decorator_as_an_argument`.
+`safe/fdshell/tests/starship_pty.rs::the_keymap_reaches_the_decorator_as_an_argument`,
+`safe/fdshell/tests/starship_pty.rs::a_lone_escape_reaches_the_decorator_as_vicmd`.
 
 ## A decorator's job count is the recorded tables, not a live probe (task #774)
 

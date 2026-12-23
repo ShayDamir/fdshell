@@ -4928,7 +4928,8 @@ Pins: `src/repl/line/keymap/tests.rs` (`the_reported_values_are_the_keymap_spell
 `a_prompt_started_in_normal_keeps_letters_noop_until_i`,
 `escape_in_normal_writes_no_second_mode`), `tests/starship_init.rs`
 (`the_prompt_holds_the_decorator_call`) and `tests/starship_pty.rs`
-(`the_keymap_reaches_the_decorator_as_an_argument`).
+(`the_keymap_reaches_the_decorator_as_an_argument`, and — the paced row, whose `ESC`
+is its own read — `a_lone_escape_reaches_the_decorator_as_vicmd`).
 
 ### Jobs: `$JOBS`
 
