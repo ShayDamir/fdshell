@@ -1125,6 +1125,15 @@ fn the_map_names_the_mode_keys_in_each_mode() {
     );
     assert_eq!(action_for(Key::Char('x'), Keymap::Normal), Action::Unbound);
     assert_eq!(action_for(Key::Char('i'), Keymap::Insert), Action::Insert);
+    // The control and named keys keep their insert bindings in normal (plan §1's pinned
+    // scope decision): only the printable keys are the mode keys. cargo-mutants deletes
+    // arms and never adds one, so no mutant would catch a `Key::_ => Unbound`
+    // catch-all — a row has to.
+    assert_eq!(
+        action_for(Key::Control(0x04), Keymap::Normal),
+        Action::DeleteCharOrEof
+    );
+    assert_eq!(action_for(Key::Up, Keymap::Normal), Action::HistoryPrevious);
 }
 
 // The recall rows (task #644). The index rules these rows walk are pinned where they live,

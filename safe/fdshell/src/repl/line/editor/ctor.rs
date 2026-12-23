@@ -1,4 +1,8 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+//! The editor's constructor, split out of [`super`] because adding it there would have
+//! crossed STYLE.md §2.2's 90-LoC ceiling. The seed it takes is the one fact #775 adds
+//! to the build — the editing mode the session read from `ShellState`. It carries no
+//! `// mutants:` map because `cargo mutants --list` reports no mutant for it (a pure
+//! constructor: no operators, and `Editor` has no `Default`).
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;

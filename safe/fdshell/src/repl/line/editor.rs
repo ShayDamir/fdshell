@@ -54,10 +54,10 @@ pub(crate) mod screen;
 
 mod buffer;
 mod complete;
+mod ctor;
 mod edit;
 mod kill;
 mod map;
-mod mode;
 mod policy;
 mod recall;
 mod redraw;

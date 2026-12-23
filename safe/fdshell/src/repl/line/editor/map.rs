@@ -13,10 +13,11 @@
 //! owners bind them — Ctrl+`D`, Ctrl+`L` and Ctrl+`C` (#645) — and the decoder's other
 //! named keys (PageUp, PageDown, a lone ESC): the three #645 keys answer their own
 //! action, PageUp/PageDown do nothing here, their rows pinning "the owner binds it",
-//! not support, and a lone `ESC` is the mode key (#775). Ctrl+`C` is bound here although bash's `bind -p` lists no
-//! `"\C-c"` keymap entry at all — readline handles the interrupt key itself — which is
-//! exactly why the binding lives on the byte value: the byte arrives, and the action says
-//! the answer is not the editor's ([`crate::repl::line::editor::policy`]).
+//! not support, and a lone `ESC` is the mode key (#775). Ctrl+`C` is bound here
+//! although bash's `bind -p` lists no `"\C-c"` keymap entry at all — readline handles
+//! the interrupt key itself — which is exactly why the binding lives on the byte value:
+//! the byte arrives, and the action says the answer is not the editor's
+//! ([`crate::repl::line::editor::policy`]).
 //!
 //! The byte values are the decoder's own names: the C0 band and DEL are reported as
 //! the byte, because the bytes cannot tell which key the user pressed (Tab is
