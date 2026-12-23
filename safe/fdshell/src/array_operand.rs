@@ -35,8 +35,9 @@ use expand::scalar;
 
 /// One operand of a declaration surface's list.
 pub(crate) enum Operand {
-    /// A plain `NAME[=value]` word: the expanded name and its expanded value.
-    Word(ShortCStr, Option<ImportedStr>),
+    /// A plain `NAME[=value]` word: the expanded name and its expanded value,
+    /// plus whether a trailing `+` marked the append form `NAME+=value`.
+    Word(ShortCStr, Option<ImportedStr>, bool),
     /// A `NAME=(…)` region: the name and its expanded elements, in order (R1/R2).
     Array {
         name: ShortCStr,
@@ -48,7 +49,7 @@ impl Operand {
     /// The operand's name: the word's lhs, or the region's `NAME`.
     pub(crate) fn name(&self) -> &ShortCStr {
         match self {
-            Self::Word(name, _) => name,
+            Self::Word(name, ..) => name,
             Self::Array { name, .. } => name,
         }
     }
@@ -60,7 +61,7 @@ impl Operand {
 /// scalar keeps the `NAME=value` convention of #166/#632/#699.
 pub(crate) fn consumed_word(operand: &Operand) -> ShortCStr {
     match operand {
-        Operand::Word(name, value) => crate::exports::named(name, value.as_ref()),
+        Operand::Word(name, value, append) => crate::exports::named(name, value.as_ref(), *append),
         Operand::Array { name, .. } => name.clone(),
     }
 }
@@ -79,8 +80,9 @@ pub(crate) fn walk(
     let mut i = from;
     while let Some(word) = view(cmdline, i) {
         // R4: a name ending in `+` does not open a claim — `declare -a a+=(7)`
-        // keeps today's words until #776 lands the operator. R5: a region with
-        // no closing `)` word in the list is not claimed either.
+        // keeps today's words; #776 lands the scalar `+=` operator only, the
+        // region-append claim stays deferred. R5: a region with no closing
+        // `)` word in the list is not claimed either.
         let claimed = opens(&word)
             .filter(|assign| !assign.append)
             .and_then(|mut assign| close(cmdline, i + 1, &mut assign).map(|next| (assign, next)));

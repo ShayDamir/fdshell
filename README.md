@@ -1844,9 +1844,7 @@ only a name carrying an expansion (`a$b()`). Left to their own older rules: `uns
 validates nothing; `export`'s option words `-p`, `-n` and `--` (task #578); the `%` fd namespace
 ("File descriptor variables"); `read`'s `$name` targets; `local`'s empty, `%` and leading-`-`
 names, which keep the house report (`local: '%x' is not a valid variable name`, rc 1, the
-report converts, task #771); and the byte-level definer scan (task #368). `local`'s `+=` append form is an open gap
-(task #776): bash appends to the frame's current value where fdshell rejects the `a+` name, as the
-export surface's `a+=x` already answers.
+report converts, task #771); and the byte-level definer scan (task #368).
 
 `$RANDOM` is the one name this layer answers with a pseudo-random number: bash's
 measured range `0..=32767`, decimal, no leading zeros, one fresh number per
@@ -1968,7 +1966,12 @@ name is one namespace: a plain write to a name the store holds replaces element
 the two writers cannot drift. `local name` scopes the store with the string and
 the call's return puts the caller's array back. A scalar's
 `name+=value` appends (`a=hello; a+=x` is `hellox`) while `a+=(words)` appends
-elements. The `%` namespace stays fdshell's fd form (`echo "[%a]"` prints `%a`,
+elements. The declaration surfaces `local` and `export` take the scalar
+append too (task #776): `export a+=x` appends to the current value, and a
+first-touch `local a+=x` starts from nothing, appending onto the frame's
+value on a repeat touch and to element 0 when the frame holds an array.
+`declare`/`typeset`/`readonly` still reject the append form. The `%`
+namespace stays fdshell's fd form (`echo "[%a]"` prints `%a`,
 never the array). Pinned in `tests/arrays.rs`.
 
 `getopts` keeps two of these names as ordinary variables (epic #148): `OPTIND`

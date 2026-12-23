@@ -146,6 +146,62 @@ fn bad_names_are_rejected() {
     assert!(state.local_names().is_empty());
 }
 
+/// Task #776: a first-touch `local NAME+=…` starts from nothing — the
+/// caller's value is not the append base — and the frame's return restores
+/// it. A repeat touch appends onto the frame's own value.
+#[test]
+fn an_append_first_touch_starts_from_nothing_and_restores() {
+    let cell = make_cell();
+    set_caller_var(&cell, &s(b"v"), &s(b"pre"));
+    assert!(run(&["v+=1"], &cell).unwrap().is_some());
+    assert_eq!(stored(&cell, &s(b"v")), Some(s(b"1")));
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 0);
+    pop_frame(&cell).unwrap();
+    assert_eq!(stored(&cell, &s(b"v")), Some(s(b"pre")));
+}
+
+#[test]
+fn a_second_append_appends_onto_the_frame_value() {
+    let cell = make_cell();
+    assert!(run(&["v=x", "v+=y"], &cell).unwrap().is_some());
+    assert_eq!(stored(&cell, &s(b"v")), Some(s(b"xy")));
+    let cell = make_cell();
+    assert!(run(&["v+=x"], &cell).unwrap().is_some());
+    assert!(run(&["v+=y"], &cell).unwrap().is_some());
+    assert_eq!(stored(&cell, &s(b"v")), Some(s(b"xy")));
+}
+
+#[test]
+fn an_append_over_a_caller_array_stores_a_scalar_and_restores_the_array() {
+    let cell = make_cell();
+    cell.borrow_mut().unwrap().set_str_array(
+        &s(b"a"),
+        vec![ImportedStr::shell(s(b"1")), ImportedStr::shell(s(b"2"))],
+    );
+    assert!(run(&["a+=x"], &cell).unwrap().is_some());
+    {
+        let state = cell.borrow().unwrap();
+        assert_eq!(state.elements_of(&s(b"a")), vec![s(b"x")]);
+        assert!(!state.holds_str_array(&s(b"a")));
+    }
+    pop_frame(&cell).unwrap();
+    assert_eq!(
+        cell.borrow().unwrap().elements_of(&s(b"a")),
+        vec![s(b"1"), s(b"2")]
+    );
+}
+
+#[test]
+fn an_append_onto_a_frame_array_appends_to_element_zero() {
+    let cell = make_cell();
+    assert!(run(&["a=(1", "2", ")"], &cell).unwrap().is_some());
+    assert!(run(&["a+=x"], &cell).unwrap().is_some());
+    assert_eq!(
+        cell.borrow().unwrap().elements_of(&s(b"a")),
+        vec![s(b"1x"), s(b"2")]
+    );
+}
+
 /// Task #699: a name the identifier rule rejects prints bash's line (pinned at
 /// the integration layer), leaves nothing behind — no shadow, no store — and
 /// moves the call's status to 1 while the script keeps running.

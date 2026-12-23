@@ -67,6 +67,16 @@ fn first_touch_keeps_the_caller_value() {
 }
 
 #[test]
+fn shadow_answers_first_touch_only() {
+    // Task #776: `local NAME+=…` reads the first-touch answer to tell a
+    // fresh local (append to nothing) from an already-shadowed one.
+    let mut state = ShellState::new();
+    state.begin_frame();
+    assert!(state.shadow(&s(b"v")).unwrap());
+    assert!(!state.shadow(&s(b"v")).unwrap());
+}
+
+#[test]
 fn declare_form_removes_the_value_and_restores_it() {
     let mut state = ShellState::new();
     set(&mut state, &s(b"v"), &s(b"pre"));
@@ -188,7 +198,7 @@ fn end_frame_without_frame_is_a_noop() {
 fn shadow_without_frame_is_never() {
     let mut state = ShellState::new();
     match state.shadow(&s(b"v")) {
-        Ok(()) => panic!("shadow outside a frame must fail"),
+        Ok(_) => panic!("shadow outside a frame must fail"),
         Err(report) => assert!(matches!(report.current_context(), CmdError::Never)),
     }
 }

@@ -43,6 +43,23 @@ pub(super) fn accepts(
     false
 }
 
+/// The `NAME+=value` append form on these surfaces (task #776: `local` and
+/// `export` adopt it, these do not): the identifier line, naming the whole
+/// word with its `+`, as it did when the base still carried the suffix into
+/// the name rule. Always a rejection.
+pub(super) fn append_rejection(
+    state: &ShellState,
+    surface: &Surface,
+    name: &ShortCStr,
+    value: Option<&ImportedStr>,
+) {
+    ident::print(&ident::diagnostic(
+        &state.program_name.value,
+        surface.label,
+        &crate::exports::named(name, value, true),
+    ));
+}
+
 /// The `NAME=value` form: the store the letters choose, and the surface's
 /// violation line when the door refuses it. `-a` writes one element (bash's
 /// `declare -a a=1` answers `declare -a a=([0]="1")`), `-x` the export table.

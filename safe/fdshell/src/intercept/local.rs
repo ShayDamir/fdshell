@@ -14,22 +14,23 @@
 //! (task #699): a rejected name prints bash's line, leaves no shadow and no
 //! store behind, the call's other operands are still applied in order, and the
 //! status becomes 1 while the script keeps running. The empty / `%` /
-//! leading-`-` names keep the house report of `expand.rs::bad_name`, and the
-//! `+=` append form is task #776's.
+//! leading-`-` names keep the house report of `expand.rs::bad_name`. The
+//! `+=` append form is task #776's: a first touch starts from nothing, a
+//! repeat touch appends onto the frame's value.
 
+mod apply;
 mod expand;
 mod list;
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, ensure};
 use sys::fork_cell::ForkCell;
-use sys::{ImportedStr, ScriptText, ShortCStr};
+use sys::{ScriptText, ShortCStr};
 
-use crate::array_operand::{Operand, consumed_word};
+use crate::array_operand::consumed_word;
 use crate::error::cmd::CmdError;
-use crate::ident;
 use crate::parse::CommandLine;
-use crate::state::{ShellState, readonly};
+use crate::state::ShellState;
 
 pub(crate) fn run_local(
     line: &[u8],
@@ -52,60 +53,10 @@ pub(crate) fn run_local(
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let mut rejected = false;
     for operand in &operands {
-        rejected |= apply(&mut state, operand)?;
+        rejected |= apply::apply(&mut state, operand)?;
     }
     state.set_last_exit(if rejected { 1 } else { 0 });
     Ok(Some(consumed))
-}
-
-/// One operand, applied in order. The readonly check runs **before** `shadow` and
-/// before the name rule: a refused `local` takes no shadow, so the outer value
-/// stays visible inside the call (measured `local: x: readonly variable`, `[1]`).
-/// A rejected name leaves nothing behind, and bash prints one line per rejected
-/// operand while the call keeps going.
-fn apply(state: &mut ShellState, operand: &Operand) -> Result<bool, Report<CmdError>> {
-    let name = operand.name();
-    if state.is_readonly(name) {
-        readonly::report_labelled(state, c"local", name);
-        return Ok(true);
-    }
-    if !ident::is_valid_identifier(name.as_bytes().unwrap_or(&[])) {
-        ident::print(&ident::diagnostic(
-            &state.program_name.value,
-            c"local",
-            &consumed_word(operand),
-        ));
-        return Ok(true);
-    }
-    state.shadow(name)?;
-    // Both shapes take the **array store** entry away as well (task #532): bash's
-    // `local a` over `a=(1 2)` answers `[]` inside and `1 2` outside, and
-    // `local a=zz` answers `zz` inside — the store is shadowed with the word's
-    // own shape, and `state/frames.rs` puts it back at the call's return.
-    state.remove_str_array(name);
-    match operand {
-        Operand::Array { elements, .. } => {
-            state.set_str_array(name, elements.clone());
-        }
-        Operand::Word(_, value) => store(state, name, value.clone()),
-    }
-    Ok(false)
-}
-
-/// Store one shadowed word: `Some` assigns and exports it (so children forked
-/// inside the call see it, as bash), `None` — the declare form `local NAME` —
-/// leaves the name unset. The export attribute stays global in bash, so the
-/// declare form leaves `exports` untouched.
-fn store(state: &mut ShellState, name: &ShortCStr, value: Option<ImportedStr>) {
-    match value {
-        Some(v) => {
-            state.set_var(name.clone(), v.clone());
-            let _ = state.exports.insert(name.clone(), Some(v));
-        }
-        None => {
-            let _ = state.strings.remove(name);
-        }
-    }
 }
 
 #[cfg(test)]

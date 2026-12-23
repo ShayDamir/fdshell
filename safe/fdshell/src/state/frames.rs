@@ -71,11 +71,12 @@ impl ShellState {
     /// Record `name`'s current values as the restore target. First touch only,
     /// so `local x=1; local x=2` restores the caller's value, not `1`. The
     /// mirror fields ride along on the same first touch: `IFS` saves `old_ifs`,
-    /// `OPTIND` saves `old_optind`.
-    pub fn shadow(&mut self, name: &ShortCStr) -> Result<(), Report<CmdError>> {
+    /// `OPTIND` saves `old_optind`. Answers whether this call was the first
+    /// touch, so `local NAME+=…` can tell a fresh local from a shadowed one.
+    pub fn shadow(&mut self, name: &ShortCStr) -> Result<bool, Report<CmdError>> {
         let frame = self.frames.last_mut().ok_or(CmdError::Never)?;
         if frame.entries.contains_key(name) {
-            return Ok(());
+            return Ok(false);
         }
         let old_strings = self.strings.get(name).cloned();
         let old_exports = self.exports.get(name).cloned();
@@ -90,7 +91,7 @@ impl ShellState {
             .entries
             .insert(name.clone(), (old_strings, old_exports));
         frame.arrays.insert(name.clone(), old_arrays);
-        Ok(())
+        Ok(true)
     }
 
     /// True inside a function call: `local` is legal only there.

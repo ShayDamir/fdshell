@@ -395,16 +395,6 @@ fn pinned_as_measured() {
     // negative subscript has no slot, so bash refuses it outright — unlike the
     // read above, which drops only the report at rc 0.
     check(r#"a=(1 2); : "${a[-3]:=z}"; echo "[${a[@]}]";"#, "[1 2]\n");
-    // bash `[x]` rc 0 — the trailing-`+` append form (owner #776). fdshell
-    // judges `a+` by the identifier rule, as the export surface already does
-    // for `a+=x` (task #699): the operand is rejected, nothing is stored, and
-    // the array stays `(1 2)` — the trailing `echo` resets the status.
-    check_report(
-        r#"a=(1 2); f(){ local a+=x; echo "[$a]"; }; f"#,
-        "[1]\n",
-        0,
-        "not a valid identifier",
-    );
 }
 
 /// Scalar `+=` (task #532): a trailing `+` appends to the name's scalar, and an
@@ -421,6 +411,54 @@ fn scalar_append_concatenates() {
     for (script, want) in cases {
         check(script, want);
     }
+}
+
+/// Task #776: the declaration surfaces' scalar `+=` appends to element 0
+/// when the name holds an array, and a first-touch `local` starts from
+/// nothing instead of the caller's array (bash 5.3.20 measured on this host).
+#[test]
+fn declaration_append_appends_to_element_zero() {
+    for (script, want) in [
+        (
+            r#"a=(1 2); export a+=x; echo "[${a[@]}] ${a[0]} ${a[1]} ${#a[@]}";"#,
+            "[1x 2] 1x 2 2\n",
+        ),
+        (
+            r#"a=(1 2); f(){ local a=(1 2); local a+=x; echo "${a[0]} ${a[1]} ${#a[@]}"; }; f"#,
+            "1x 2 2\n",
+        ),
+        // The first touch ignores the caller's array entirely.
+        (
+            r#"a=(1 2); f(){ local a+=x; echo "[$a] ${a[0]} ${#a[@]}"; }; f; echo "caller:${a[0]} ${#a[@]}""#,
+            "[x] x 1\ncaller:1 2\n",
+        ),
+        (
+            r#"a=(); export a+=x; echo "[${a[@]}] ${#a[@]}";"#,
+            "[x] 1\n",
+        ),
+    ] {
+        check(script, want);
+    }
+}
+
+/// Task #776, out of scope by design: the `NAME+=(…)` **region** append on
+/// the declaration surfaces is still not claimed — bash appends the element
+/// (`a=[9]` rc 0), fdshell falls to the scalar word path and rejects the
+/// `a+` name (and the `)` word), storing nothing.
+#[test]
+fn declaration_region_append_still_rejects_the_plus_name() {
+    check_report(
+        r#"f(){ local a+=(9); echo "in rc=$? a=[$a]"; }; f"#,
+        "in rc=1 a=[]\n",
+        0,
+        "not a valid identifier",
+    );
+    check_report(
+        r#"export a+=(9); echo "after rc=$? a=[$a]""#,
+        "after rc=1 a=[]\n",
+        0,
+        "not a valid identifier",
+    );
 }
 
 /// The operator arms on an array-shaped name (task #532): `[@]`/`[*]` slice the

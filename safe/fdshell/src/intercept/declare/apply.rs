@@ -46,7 +46,9 @@ pub(super) fn all(
     let mut rejected = false;
     for operand in operands {
         rejected |= match operand {
-            Operand::Word(name, value) => plain(surface, letters, name, value.clone(), &mut state),
+            Operand::Word(name, value, append) => {
+                plain(surface, letters, name, value.clone(), *append, &mut state)
+            }
             Operand::Array { name, elements } => {
                 region(surface, letters, name, elements, &mut state)
             }
@@ -62,13 +64,18 @@ fn plain(
     letters: &[u8],
     name: &ShortCStr,
     value: Option<ImportedStr>,
+    append: bool,
     state: &mut ShellState,
 ) -> bool {
+    if append {
+        doors::append_rejection(state, surface, name, value.as_ref());
+        return true;
+    }
     if !doors::accepts(
         state,
         surface,
         name,
-        &crate::exports::named(name, value.as_ref()),
+        &crate::exports::named(name, value.as_ref(), false),
     ) {
         return true;
     }

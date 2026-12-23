@@ -495,6 +495,41 @@ fn the_rejected_option_and_name_move_the_status() {
     );
 }
 
+/// Task #776: the append form stays a rejection on `declare`/`typeset`/
+/// `readonly` (only `local` and `export` adopt it) — the identifier line,
+/// naming the whole word with its `+`, rc 1, and no store, byte-identical to
+/// the `a+`-name rejection this surface had before. Bash appends there
+/// (`declare a+=x` → `a=[x]`); this pin records the divergence.
+#[test]
+fn an_append_operand_stays_a_rejection() {
+    reports(
+        "declare a+=x; echo \"rc=$? a=[$a]\";",
+        "rc=1 a=[]\n",
+        "declare: `a+=x': not a valid identifier",
+    );
+    reports(
+        "typeset a+=x; echo \"rc=$? a=[$a]\";",
+        "rc=1 a=[]\n",
+        "typeset: `a+=x': not a valid identifier",
+    );
+    reports(
+        "readonly a+=x; echo \"rc=$? a=[$a]\";",
+        "rc=1 a=[]\n",
+        "readonly: `a+=x': not a valid identifier",
+    );
+    reports(
+        "readonly x=1; declare x+=y; echo \"rc=$? x=$x\";",
+        "rc=1 x=1\n",
+        "declare: `x+=y': not a valid identifier",
+    );
+    // A valid operand still applies in order.
+    reports(
+        "declare a+=x z=1; echo \"rc=$? z=$z\";",
+        "rc=1 z=1\n",
+        "declare: `a+=x': not a valid identifier",
+    );
+}
+
 /// `$_` is the last **expanded** operand (task #712's rule, which declare lands
 /// on from day one), and the invalid-option row leaves the command word.
 #[test]

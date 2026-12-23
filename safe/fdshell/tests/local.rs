@@ -284,6 +284,94 @@ fn the_consumed_words_include_the_rejected_operand() {
     assert_eq!((out.as_str(), code), ("x-y\n", 0), "bash: same");
 }
 
+/// Task #776, measured on bash 5.3.20: `local NAME+=value` appends to the
+/// frame's current value — a first touch starts from nothing (the caller's
+/// value is not the base), a repeat touch appends onto the shadowed one —
+/// and the caller's value comes back at the return.
+#[test]
+fn a_local_append_starts_fresh_and_appends_on_a_repeat() {
+    for (script, want) in [
+        ("a=(1 2); f(){ local a+=x; echo \"[$a]\"; }; f", "[x]\n"),
+        ("v=pre; f(){ local v+=1; echo \"$v\"; }; f", "1\n"),
+        ("f(){ local v=x; local v+=y; echo \"$v\"; }; f", "xy\n"),
+        ("f(){ local v+=x; local v+=y; echo \"$v\"; }; f", "xy\n"),
+        (
+            "a=orig; f(){ local a+=x; echo \"in [$a]\"; }; f; echo \"caller [$a]\"",
+            "in [x]\ncaller [orig]\n",
+        ),
+        ("f(){ local a+=; echo \"[$a]\"; }; f", "[]\n"),
+        // A frame array appends to element 0; a first touch over a caller
+        // array leaves no array behind.
+        (
+            "f(){ local a=(1 2); local a+=x; echo \"${a[0]} ${a[1]} ${#a[@]}\"; }; f",
+            "1x 2 2\n",
+        ),
+        (
+            "a=(1 2); f(){ local a; local a+=x; echo \"[$a] ${#a[@]}\"; }; f; echo \"caller ${a[0]}\"",
+            "[x] 1\ncaller 1\n",
+        ),
+        // The environ fallback is not the fresh local's base.
+        ("f(){ local HOME+=x; echo \"[$HOME]\"; }; f", "[x]\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), (want, 0), "{script:?} stderr={err:?}");
+        assert_eq!(err, "", "{script:?}: bash is silent");
+    }
+    // The environ-backed row, with the variable actually inherited.
+    let (out, _err, code) = {
+        use std::process::{Command, Stdio};
+        let output = Command::new(BIN)
+            .args(["-c", "f(){ local FOO+=x; echo \"[$FOO]\"; }; f"])
+            .env("FOO", "envval")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        (
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::new(),
+            output.status.code().unwrap_or(-1),
+        )
+    };
+    assert_eq!((out.as_str(), code), ("[x]\n", 0));
+}
+
+#[test]
+fn a_local_append_rejects_an_invalid_base_and_keeps_going() {
+    let (out, err, code) = run("f(){ local x-y+=1; echo \"in rc=$?\"; }; f; echo \"after rc=$?\"");
+    assert_eq!(err, "sh: local: `x-y+=1': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("in rc=1\nafter rc=0\n", 0));
+
+    let (out, err, code) = run("f(){ local a++=x; echo \"in rc=$?\"; }; f; echo \"after rc=$?\"");
+    assert_eq!(err, "sh: local: `a++=x': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("in rc=1\nafter rc=0\n", 0));
+
+    // The bare `+` name and the empty base are rejected too.
+    let (_out, err, code) = run("f(){ local a+; echo rc=$?; }; f");
+    assert_eq!(err, "sh: local: `a+': not a valid identifier\n");
+    assert_eq!(code, 0);
+    let (_out, err, code) = run("f(){ local +=x; echo rc=$?; }; f");
+    assert_eq!(err, "sh: local: `+=x': not a valid identifier\n");
+    assert_eq!(code, 0);
+
+    // A bad operand does not stop a valid append, in order.
+    let (out, err, code) = run("f(){ local 1bad=1 v+=2; echo \"in rc=$? v=$v\"; }; f");
+    assert_eq!(err, "sh: local: `1bad=1': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("in rc=1 v=2\n", 0));
+
+    // `$_` keeps the `+` spelling.
+    let (out, _err, code) = run("f(){ local a+=x; echo \"[$_] [$a]\"; }; f");
+    assert_eq!((out.as_str(), code), ("[a+=x] [x]\n", 0));
+}
+
+#[test]
+fn a_local_append_over_a_readonly_name_is_refused() {
+    // bash's line names the base, not the whole word, as the plain form's.
+    let (out, err, code) = run("readonly x=1; f(){ local x+=y; echo \"rc=$? val=$x\"; }; f");
+    assert_eq!(err, "sh: local: x: readonly variable\n");
+    assert_eq!((out.as_str(), code), ("rc=1 val=1\n", 0));
+}
+
 #[test]
 fn restore_is_visible_in_the_set_listing() {
     let (out, err, code) = run("v=pre; f(){ local v=1; }; f; set");

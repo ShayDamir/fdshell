@@ -60,7 +60,7 @@ fn shape(operands: &[Operand]) -> Vec<(ShortCStr, Vec<ShortCStr>)> {
     operands
         .iter()
         .map(|operand| match operand {
-            Operand::Word(name, value) => (
+            Operand::Word(name, value, _) => (
                 name.clone(),
                 value.iter().map(|v| v.value.clone()).collect(),
             ),
@@ -134,8 +134,8 @@ fn an_empty_region_is_one_operand_with_no_elements() {
 
 #[test]
 fn an_append_name_never_claims() {
-    // R4: `declare -a a+=(7)` keeps today's words until #776 lands the operator —
-    // the predicate still answers the append flag, the claim does not take it.
+    // R4: `declare -a a+=(7)` keeps today's words — #776 lands the scalar
+    // `+=` operator only, the region-append claim still does not take it.
     let operands = walk_of(&[("a+=(7", false), (")", false)]);
     assert!(
         !operands.iter().any(|o| matches!(o, Operand::Array { .. })),
@@ -187,6 +187,88 @@ fn a_scalar_word_keeps_its_two_halves() {
             (s(b"x"), vec![s(b"1")]),
             (s(b"bare"), Vec::<ShortCStr>::new())
         ]
+    );
+}
+
+/// One word operand as `(name, value, append)` — the shape the surfaces judge.
+fn word(operand: &Operand) -> (ShortCStr, Option<ShortCStr>, bool) {
+    match operand {
+        Operand::Word(name, value, append) => (
+            name.clone(),
+            value.as_ref().map(|v| v.value.clone()),
+            *append,
+        ),
+        Operand::Array { .. } => panic!("expected a word operand"),
+    }
+}
+
+/// Task #776: the `+=` append flag rides the operand — stripped on the
+/// expanded name, only with an `=` and a non-empty base.
+#[test]
+fn an_append_word_strips_one_plus_and_flags_it() {
+    assert_eq!(
+        word(walk_of(&[("a+=x", false)]).first().unwrap()),
+        (s(b"a"), Some(s(b"x")), true)
+    );
+    assert_eq!(
+        word(walk_of(&[("a+=", false)]).first().unwrap()),
+        (s(b"a"), Some(s(b"")), true),
+        "an empty value is still the append form"
+    );
+    assert_eq!(
+        word(walk_of(&[("a++=x", false)]).first().unwrap()),
+        (s(b"a+"), Some(s(b"x")), true),
+        "one `+` is the operator, the base keeps the other"
+    );
+    // The `$_` word and the diagnostic keep the `+`.
+    let operands = walk_of(&[("a+=x", false)]);
+    assert_eq!(consumed_word(operands.first().unwrap()), s(b"a+=x"));
+}
+
+#[test]
+fn a_bare_plus_and_an_empty_base_keep_the_plus() {
+    assert_eq!(
+        word(walk_of(&[("a+", false)]).first().unwrap()),
+        (s(b"a+"), None, false)
+    );
+    assert_eq!(
+        word(walk_of(&[("+=x", false)]).first().unwrap()),
+        (s(b"+"), Some(s(b"x")), false)
+    );
+}
+
+#[test]
+fn a_quoted_open_paren_is_not_a_region_opener() {
+    // Only the `(` byte is quoted: the region-open gate must read the mask
+    // at `name.len() + 1` (the `(`), not at a neighbour byte.
+    let cell = ForkCell::new(ShellState::new());
+    let mut cmdline = cmdline(&[("a+=(9", false)]);
+    cmdline.args_mask[0] = vec![
+        MaskBit::Unquoted,
+        MaskBit::Unquoted,
+        MaskBit::Unquoted,
+        MaskBit::Quoted,
+        MaskBit::Unquoted,
+    ];
+    let operands = walk(&cmdline, 0, &text(b"declare"), &cell).unwrap();
+    assert_eq!(
+        word(operands.first().unwrap()),
+        (s(b"a"), Some(s(b"(9")), true)
+    );
+}
+
+#[test]
+fn a_region_opener_keeps_the_plus_for_the_identifier_rule() {
+    // R4 stays: `a+=(7` is not claimed, and the scalar path must not turn
+    // it into an append of `(7` — the name keeps its `+`.
+    assert_eq!(
+        word(walk_of(&[("a+=(7", false)]).first().unwrap()),
+        (s(b"a+"), Some(s(b"(7")), false)
+    );
+    // A quoted `(` is value data, not a region opener (the `opens` mask gate).
+    assert_eq!(
+        word(walk_of(&[("a+=(9", true)]).first().unwrap()),
+        (s(b"a"), Some(s(b"(9")), true)
     );
 }
 

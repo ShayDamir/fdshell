@@ -16659,9 +16659,9 @@ proof: the gate flipped `a=(1 ")")` from a `")" not found` report to two
 elements, which is the measurement and not a regression.
 
 Three refusals keep the claim honest, each measured. A name ending in `+` does
-**not** open one (`declare -a a+=(7)` keeps today's words until the append
-operator lands, #776) — the predicate still answers the append flag, the claim
-does not take it. A region with **no** closing `)` word in the list is not
+**not** open one (`declare -a a+=(7)` keeps today's words: the scalar `+=`
+operator landed in #776, the region-append claim stays deferred) — the
+predicate still answers the append flag, the claim does not take it. A region with **no** closing `)` word in the list is not
 claimed either: bash's row is a parse-time syntax error at rc 2 and these
 surfaces run after parsing succeeded, so raising one from a builtin handler
 would add a new abort-channel report, the opposite of what #771 and #809 do to

@@ -4,6 +4,7 @@
 //! ([`store`]). The value the operands carry arrives already expanded by the
 //! intercept's substitution pass; the **name** is judged as written.
 
+mod append;
 mod store;
 
 use crate::array_operand::{Operand, consumed_word};
@@ -60,7 +61,12 @@ fn apply(operand: &Operand, state: &mut ShellState) -> bool {
         return true;
     }
     match operand {
-        Operand::Word(_, value) => scalar(name, value.as_ref(), state),
+        Operand::Word(_, value, append) => {
+            if *append && let Some(value) = value {
+                return append::append_scalar(name, value, state);
+            }
+            scalar(name, value.as_ref(), state)
+        }
         Operand::Array { elements, .. } => array(name, elements, state),
     }
 }
@@ -69,7 +75,11 @@ fn apply(operand: &Operand, state: &mut ShellState) -> bool {
 /// and a refusal still lands the attribute with the value the name already carries
 /// — bash measures `readonly x=1; export x=2` handing the child `1` (task #732),
 /// which is exactly [`ShellState::mark_exported`].
-fn scalar(name: &ShortCStr, value: Option<&ImportedStr>, state: &mut ShellState) -> bool {
+pub(super) fn scalar(
+    name: &ShortCStr,
+    value: Option<&ImportedStr>,
+    state: &mut ShellState,
+) -> bool {
     match value {
         Some(v) => {
             if !state.set_export(name.clone(), v.clone()) {
@@ -100,10 +110,12 @@ fn array(name: &ShortCStr, elements: &[ImportedStr], state: &mut ShellState) -> 
 /// The whole word: the name and the value it would have stored, `=`-joined.
 /// The name rule's diagnostic names it, and so does `$_` — bash reports the
 /// **expanded** word (task #712), which is this same word. A bare operand is the
-/// name alone.
-pub(crate) fn named(name: &ShortCStr, value: Option<&ImportedStr>) -> ShortCStr {
+/// name alone; an append operand keeps its `+` between name and `=`.
+pub(crate) fn named(name: &ShortCStr, value: Option<&ImportedStr>, append: bool) -> ShortCStr {
     let eq: ShortCStr = c"=".into();
+    let plus: ShortCStr = c"+".into();
     match value {
+        Some(v) if append => ShortCStr::concat(&[name, &plus, &eq, &v.value]),
         Some(v) => ShortCStr::concat(&[name, &eq, &v.value]),
         None => name.clone(),
     }

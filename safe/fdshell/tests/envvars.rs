@@ -1377,3 +1377,75 @@ fn an_export_region_is_one_operand_and_ships_no_child_row() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(child_row(&out, "m"), None, "stdout={out:?}");
 }
+
+/// Task #776, measured on bash 5.3.20: `export NAME+=value` appends to the
+/// name's current value — the value alone when unset, the inherited
+/// environment row included — and the appended value is what a child sees.
+/// An array-held name appends to element 0 and ships no child row, as the
+/// region form does.
+#[test]
+fn an_export_append_appends_to_the_current_value() {
+    let dir = scratch("envvars-export-append");
+    for (script, wanted) in [
+        ("unset a; export a+=x; echo \"[$a]\"", "[x]\n"),
+        ("a=pre; export a+=x; echo \"[$a]\"", "[prex]\n"),
+        (
+            "a=pre; export a+=1; export a+=2; echo \"[$a]\"",
+            "[pre12]\n",
+        ),
+        ("unset a; export a+=; echo \"[$a]\"", "[]\n"),
+        ("a=pre; export a+=; echo \"[$a]\"", "[pre]\n"),
+        ("export a+=x; echo \"[$_] [$a]\"", "[a+=x] [x]\n"),
+        // An expanded name ending in `+` is the append form too.
+        (
+            "n=a+; export \"$n=x\"; echo \"rc=$? a=[$a]\"",
+            "rc=0 a=[x]\n",
+        ),
+    ] {
+        let (out, err, code) = run(&dir, &[], script);
+        assert_eq!(
+            (out.as_str(), code),
+            (wanted, 0),
+            "{script:?} stderr={err:?}"
+        );
+        assert_eq!(err, "", "{script:?}: bash is silent");
+    }
+    // The child receives the appended value.
+    let (out, err, code) = run(&dir, &[], "export a+=x; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(child_row(&out, "a").as_deref(), Some("a=x"));
+    // And an inherited row is the base.
+    let (out, err, code) = run(&dir, &[("FOO", "envval")], "export FOO+=x; env_print");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(child_row(&out, "FOO").as_deref(), Some("FOO=envvalx"));
+    // An array-held append: element 0, no child row.
+    let (out, err, code) = run(
+        &dir,
+        &[],
+        "a=(1 2); export a+=x; echo \"${a[0]} ${a[1]}\"; env_print",
+    );
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out.lines().next(), Some("1x 2"));
+    assert_eq!(child_row(&out, "a"), None, "stdout={out:?}");
+}
+
+#[test]
+fn an_export_append_rejects_an_invalid_base_and_readonly() {
+    let dir = scratch("envvars-export-append-reject");
+    let (out, err, code) = run(&dir, &[], "export 1abc+=x; echo \"after rc=$?\"");
+    assert_eq!(err, "sh: export: `1abc+=x': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("after rc=1\n", 0));
+    let (out, err, code) = run(&dir, &[], "export x-y+=1; echo \"rc=$? _=[$_]\"");
+    assert_eq!(err, "sh: export: `x-y+=1': not a valid identifier\n");
+    assert_eq!((out.as_str(), code), ("rc=1 _=[x-y+=1]\n", 0));
+    let (out, err, code) = run(&dir, &[], "readonly x=1; export x+=y; echo \"rc=$? x=$x\"");
+    assert_eq!(err, "sh: x: readonly variable\n");
+    assert_eq!((out.as_str(), code), ("rc=1 x=1\n", 0));
+    let (out, err, code) = run(
+        &dir,
+        &[],
+        "readonly a=(1 2); export a+=x; echo \"rc=$? ${a[0]}\"",
+    );
+    assert_eq!(err, "sh: a: readonly variable\n");
+    assert_eq!((out.as_str(), code), ("rc=1 1\n", 0));
+}

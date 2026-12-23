@@ -1376,8 +1376,9 @@ Retained divergences, each with its own owner:
 - `local` runs the same rule on its own surface (task #699, landed): one line per rejected
   operand, every valid operand applied in order, status 1, the script continues, and the
   assignment form is named whole with its expanded value. Its empty / `%` / leading-`-` names
-  keep the house report (`LocalBadName`, rc 1, the report converts, task #771), and the `+=` append form is an
-  open gap (task #776). `declare`/`typeset`/`readonly` land as intercepts on task #732 (one
+  keep the house report (`LocalBadName`, rc 1, the report converts, task #771). The `+=` append form
+  appends to the frame's current value (task #776: a first touch starts from nothing), as
+  `export`'s does. `declare`/`typeset`/`readonly` land as intercepts on task #732 (one
   handler, three surfaces, this rule's operand shape); `printf -v` lands on task #721 with the
   same operand shape — the runtime layer judges the **expanded** operand, the rejection is
   bash's line at rc 2 and the script continues — and `select` alone still has no fdshell

@@ -40,6 +40,13 @@ pub(super) fn scalar(
 ) -> Result<Operand, Report<CmdError>> {
     let split = word.text.split_once_byte(b'=').map(|(n, v)| (n, Some(v)));
     let (name, raw) = split.unwrap_or_else(|| (word.text.clone(), None));
+    // A value opening with an unquoted `(` is a region opener (`a+=(…)`,
+    // R4): the walk did not claim it, and it must keep falling to the
+    // identifier rule on the `a+` name, not become a scalar append.
+    let region_open = raw.as_ref().is_some_and(|raw| {
+        raw.starts_with(b"(") && !crate::mask::quoted_at(word.mask, name.len() + 1)
+    });
+    let carries_value = raw.is_some() && !region_open;
     let expanded = expand_name(
         &name,
         name_mask(word.mask, name.len()),
@@ -55,7 +62,19 @@ pub(super) fn scalar(
         cache,
         cell,
     )?;
-    Ok(Operand::Word(expanded, value))
+    // The `NAME+=value` append form (task #776): a trailing `+` on an
+    // `=`-carrying expanded name is the operator, not the name — strip one
+    // and flag it. Bare `a+`, `+=x` (empty base) and a region opener keep
+    // the `+` and fall to the identifier rule.
+    let (expanded, append) = if carries_value {
+        match expanded.strip_suffix(b"+") {
+            Some(base) if !base.is_empty() => (base, true),
+            _ => (expanded, false),
+        }
+    } else {
+        (expanded, false)
+    };
+    Ok(Operand::Word(expanded, value, append))
 }
 
 /// One region's elements, in the order the words were written, each with the

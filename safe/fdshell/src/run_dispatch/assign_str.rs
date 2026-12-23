@@ -51,7 +51,8 @@ pub(crate) fn set(
     // `a+=x` (task #532): a trailing `+` **appends** when the base holds no
     // array — bash's `a=hello; a+=x` → `hellox`, and `a+=x` on an unset name is
     // the value alone. The `+=(…)` array append is `parse/array_literal`'s, and
-    // `a[0]+=x` / `local a+=x` stay the ordinary name (pinned as measured).
+    // `a[0]+=x` stays the ordinary name (pinned as measured); the declaration
+    // surfaces own their `+=` in the operand walk (task #776).
     //
     // The trailing-`+` test has a **second** owner: `parse/array_literal/words.rs`
     // recognises the same suffix with `ends_with` when it opens the `name+=(…)`
