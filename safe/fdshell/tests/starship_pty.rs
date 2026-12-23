@@ -446,6 +446,50 @@ fn the_keymap_reaches_the_decorator_as_an_argument() {
     );
 }
 
+/// The `--jobs` delivery, end to end: the recorded background-job count the shell
+/// writes at its own prompt boundary reaches the decorator as an argument. The pin
+/// is the **argument**, not a render difference — the stub echoes argv, so no real
+/// starship render is required (the #673 rule). `sleep`/`kill` are external, so
+/// they are resolved with [`tool`] and typed as absolute paths; the row's `PATH`
+/// stays the scratch dir alone, so the `ARGV_STUB` is the only `starship`. The
+/// The `kill $!; wait` line guarantees no orphaned `sleep` outlives the row
+/// and reaps it before the next prompt, so `--jobs=1` appears exactly once —
+/// on the prompt after the launch — and `--jobs=0` on the prompt after the
+/// kill/wait. (Separate `kill` and `wait` lines would leave an intermediate
+/// prompt whose count depends on whether the kill had been reaped yet.)
+/// The stored text is `tests/starship_init.rs`'s and the write's own rows are
+/// `src/job_count/tests.rs`.
+#[test]
+fn the_jobs_count_reaches_the_decorator_as_an_argument() {
+    let (Some(sleep), Some(kill)) = (tool("sleep"), tool("kill")) else {
+        eprintln!("skipped: no coreutils sleep/kill on the inherited PATH");
+        return;
+    };
+    let dir = scratch("starship-pty-jobs");
+    write_exec(&dir, "starship", ARGV_STUB);
+    let env = control(&[
+        ("PATH", Some(dir.to_str().unwrap())),
+        ("SHELL", Some("/bin/sh")),
+    ]);
+    let input = typed(&[
+        &source_line(),
+        &format!("{} 30 &", sleep.display()),
+        &format!("{} $!; wait", kill.display()),
+        "exit",
+    ]);
+    let (out, code) = run_tty(BIN, &input, None, &env);
+    assert_eq!(code, Some(0), "pty: {out:?}");
+    assert_eq!(
+        out.matches("--jobs=1").count(),
+        1,
+        "the one recorded job, on the prompt after the launch: {out:?}"
+    );
+    assert!(
+        out.contains("--jobs=0"),
+        "no recorded job left, on the prompt after the kill/wait: {out:?}"
+    );
+}
+
 /// `TERM=dumb` leaves the decorator's own answer: the shell's only part is to deliver the
 /// value untouched (README envvars section; `tests/envvars.rs::
 /// the_filter_is_per_name_so_term_dumb_arrives_untouched` pins the delivery in-process), and

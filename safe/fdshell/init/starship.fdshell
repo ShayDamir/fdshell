@@ -6,12 +6,13 @@
 #
 # The prompt arrives as raw ANSI, so nothing here wraps or rewrites it — the
 # zero-width rule for every CSI/OSC belongs to fdshell's own width computation.
-# `PWD`, `SHLVL` and `CMD_DURATION` are names the shell already maintains, and
-# `$?`/`${PIPESTATUS[*]}` are the caller's values on a function's first line,
-# which is exactly why the hook saves them first. `--keymap` is fed by the line
-# editor's editing mode through `$KEYMAP` (the insert default is `viins`);
-# `--jobs` still has no fdshell supplier, so it stays omitted — starship's
-# defaults render nothing for the flags the shell does not feed.
+# `PWD`, `SHLVL`, `CMD_DURATION`, `KEYMAP` and `JOBS` are names the shell
+# already maintains, and `$?`/`${PIPESTATUS[*]}` are the caller's values on a
+# function's first line, which is exactly why the hook saves them first.
+# `--keymap` is fed by the line editor's editing mode through `$KEYMAP` (the
+# insert default is `viins`), and `--jobs` by the recorded background-job
+# count through `$JOBS`; starship's defaults render nothing for the flags the
+# shell does not feed.
 
 # No decorator to talk to: leave the shell exactly as it was.
 if hash starship >/dev/null 2>&1; then
@@ -47,6 +48,6 @@ if hash starship >/dev/null 2>&1; then
     # One fork per draw. The bound is policy, not measurement: 2 s is ~100x the
     # measured p95 (18-20 ms) and keeps a hung decorator off the prompt. It stays
     # a single literal in both places.
-    PS1='$(timeout 2 starship prompt --terminal-width=$COLUMNS --status=$STARSHIP_CMD_STATUS --pipestatus="$STARSHIP_PIPE_STATUS" --shlvl=$SHLVL --keymap=$KEYMAP $STARSHIP_CD)'
+    PS1='$(timeout 2 starship prompt --terminal-width=$COLUMNS --status=$STARSHIP_CMD_STATUS --pipestatus="$STARSHIP_PIPE_STATUS" --shlvl=$SHLVL --keymap=$KEYMAP --jobs=$JOBS $STARSHIP_CD)'
     PS2='$(timeout 2 starship prompt --continuation)'
 fi

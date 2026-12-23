@@ -42,6 +42,7 @@ mod intercept;
 mod interrupt;
 mod io;
 mod job_control;
+mod job_count;
 mod keywords;
 mod last_arg;
 mod launch;

@@ -89,9 +89,10 @@ fn read_input(
             let _ = writeln!(crate::io::Stderr, "{err:?}");
         }
         let mut buf = Vec::new();
-        // The mode row is written at this boundary, before `PS1` expands and before the
-        // hook runs, so `--keymap=$KEYMAP` is readable by the decorator (task #673).
-        line::keymap::write(cell)?;
+        // The prompt-boundary writes precede `PS1` expansion and the hook, so
+        // `--keymap=$KEYMAP` (#673) and `--jobs=$JOBS` (#774) are readable by
+        // the decorator.
+        line::keymap::write(cell).and_then(|_| crate::job_count::write(cell))?;
         let prompt = prompt::primary(cell, PRIMARY_PROMPT)?;
         let read = line::read_line(
             cell,
