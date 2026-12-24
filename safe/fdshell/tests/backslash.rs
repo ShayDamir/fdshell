@@ -734,3 +734,27 @@ fn an_end_of_line_pair_is_joined_in_the_deferred_background_word() {
     let (out, err, code) = run("true && echo a\\\n&\n");
     assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
 }
+
+/// Task #818: an escaped whitespace byte at the end of a line is word
+/// content, not padding. The trim that hands a unit's text to the
+/// tokenizer kept only the `\<newline>` pair's tail; an escaped space or
+/// tab was eaten, leaving a bare `\` that printed literally. Measured
+/// against bash 5.3.20 on this host.
+#[test]
+fn an_escaped_whitespace_byte_at_end_of_line_is_word_content() {
+    let (out, err, code) = run("echo a\\ \n");
+    assert_eq!((out.as_str(), code), ("a \n", 0), "{err}");
+    let (out, err, code) = run("echo a\\\t\n");
+    assert_eq!((out.as_str(), code), ("a\t\n", 0), "{err}");
+    let (out, err, code) = run("printf '[%s]\\n' a\\ \n");
+    assert_eq!((out.as_str(), code), ("[a ]\n", 0), "{err}");
+    let (out, err, code) = run("echo b a\\ \n");
+    assert_eq!((out.as_str(), code), ("b a \n", 0), "{err}");
+    // Controls: mid-word escapes, a quoted span, and an even `\` run.
+    let (out, err, code) = run("echo a\\ b\n");
+    assert_eq!((out.as_str(), code), ("a b\n", 0), "{err}");
+    let (out, err, code) = run("printf '[%s]\\n' 'a\\ '\n");
+    assert_eq!((out.as_str(), code), ("[a\\ ]\n", 0), "{err}");
+    let (out, err, code) = run("echo a\\\\ \n");
+    assert_eq!((out.as_str(), code), ("a\\\n", 0), "{err}");
+}

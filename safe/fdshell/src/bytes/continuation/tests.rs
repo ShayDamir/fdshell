@@ -298,12 +298,49 @@ fn a_backslash_with_no_break_behind_it_is_no_pair() {
     assert_eq!(trim_pair_aware(b"echo a\\"), b"echo a\\", "end of input");
     assert_eq!(
         trim_pair_aware(b"echo a\\ "),
-        b"echo a\\",
-        "an escaped space"
+        b"echo a\\ ",
+        "an escaped space is word content, not padding (task #818)"
     );
     assert_eq!(
         trim_pair_aware(b"a\\\nb"),
         b"a\\\nb",
         "an interior pair is not the tail"
+    );
+}
+
+#[test]
+fn an_escaped_whitespace_byte_at_the_tail_survives_the_trim() {
+    // The escaped byte is word content (task #818): an odd `\` run keeps
+    // exactly one whitespace byte, whatever its kind, and padding behind
+    // it still goes. An even run is an escaped backslash plus padding.
+    assert_eq!(
+        trim_pair_aware(b"echo a\\\t"),
+        b"echo a\\\t",
+        "an escaped tab"
+    );
+    assert_eq!(
+        trim_pair_aware(b"echo a\\  "),
+        b"echo a\\ ",
+        "one escaped space, the second is padding"
+    );
+    assert_eq!(
+        trim_pair_aware(b"echo a\\\n  "),
+        b"echo a\\\n",
+        "the pair's newline, padding behind it"
+    );
+    assert_eq!(
+        trim_pair_aware(b"echo a\\\\ "),
+        b"echo a\\\\",
+        "an even run is padding"
+    );
+    assert_eq!(
+        trim_pair_aware(b"echo a\\\\\\\t"),
+        b"echo a\\\\\\\t",
+        "an odd run of three escapes the tab"
+    );
+    assert_eq!(
+        trim_pair_aware(b"echo a\\\\"),
+        b"echo a\\\\",
+        "an escaped backslash at end of input"
     );
 }
