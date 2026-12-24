@@ -4804,28 +4804,24 @@ fn an_escaped_delimiter_word_at_the_line_end_keeps_its_owners() {
             word => assert!(err.contains(word), "script {script:?}: stderr={err:?}"),
         }
     }
+    // Task #818 closed the first row below: the trim now keeps the
+    // escaped trailing space, so the delimiter word is `a `, line 2 is
+    // the terminator and both shells are silent — full parity.
+    {
+        let (out, err, code) = run("cat <<a\\ \na ");
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "", ""), "task #818");
+    }
     // #489's rows, pinned as measured 2026-10-29, re-measured 2026-11-11 and
     // re-pinned when #555's fold arm landed: the trailing `\` joins the word
-    // with the next line in **both** shells now — fdshell's word is `aa`, `aa`
-    // and `Ezzz` — but the rows stay measured-as-divergent where the fold does
-    // not decide alone. The first row: bash's word is `a ` and **bash is
-    // silent** (line 2 is the terminator) because fdshell's escaped trailing
-    // space is gone from the word text **before** the fold (owner: the pass
-    // that drops a trailing space before a newline, not the fold — #555's plan
-    // says to pin the measured value, not to force the row by touching the
-    // walk), so fdshell's joined word is `aa`, the delimiter line never
-    // matches and fdshell's run carries the end-of-file warning (task #364).
-    // The second row: bash's word is `aa\` (the pinned script's last line has
+    // with the next line in **both** shells now — fdshell's word is `aa`
+    // and `Ezzz` — but the rows stay measured-as-divergent where the fold
+    // does not decide alone. The second row: bash's word is `aa\` (the pinned script's last line has
     // no newline, so bash's trailing lone `\` escapes nothing; give that line
     // a newline and the pair joins and the word is `aa` — which is what
     // fdshell answers, its word text ending in the pair the arm drops). The
     // third row is full parity bar the message format: both shells warn the
     // joined word `Ezzz`, stdout `EOF\n`, rc 0. All rows run at rc 0.
-    for (script, want_out) in [
-        ("cat <<a\\ \na ", ""),
-        ("cat <<a\\\na\\", ""),
-        ("cat <<E\\\nzzz\nEOF", "EOF\n"),
-    ] {
+    for (script, want_out) in [("cat <<a\\\na\\", ""), ("cat <<E\\\nzzz\nEOF", "EOF\n")] {
         let (out, err, code) = run(script);
         assert_eq!(
             (code, out.as_str()),
