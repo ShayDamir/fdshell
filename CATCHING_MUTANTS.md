@@ -337,3 +337,18 @@ keeps the reusable proof. A "registry" below means that allowlist.
     test is its own process), and the pipe must outlive the poll — a closed fd answers through
     `POLLNVAL`, not the pipe. Measured on task #664 (`repl/line/session/tests.rs`'s two `poll_now`
     rows), which retired both tty.rs records with it.
+
+33. **Program-level equivalence does not bind a helper-level probe.** A mutant
+    measured identical end-to-end — a dispatch adapter whose `false` arm no
+    handler reaches, a pair guard whose half-written state no NFA path seats,
+    a cached flag whose `Ok(true)` road degrades identically, a rank order
+    whose sort the construction order already equals — still has an answer
+    observable by a direct call of the helper itself. Pin that answer
+    (`rank`'s preorder vector, `handled`'s `false`, `is_tty`'s cached flag,
+    `answer`'s half-written pair) in the helper's own tests file and the
+    mutant dies there, while the program-level measurement stays true and
+    stands. The pin protects the helper's contract; it does not claim the
+    end-to-end behaviour differed. Measured on task #799 across
+    `safe/fdshell/src/intercept/dispatch.rs`,
+    `safe/fdshell/src/regex/vm.rs`, `safe/fdshell/src/repl/line.rs` and
+    `safe/fdshell/src/regex/nfa/rank.rs`.
