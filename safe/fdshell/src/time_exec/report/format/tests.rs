@@ -4,13 +4,19 @@ use crate::time_exec::report::Start;
 use sys::ShortCStr;
 
 #[test]
-fn centis_truncates_to_hundredths() {
-    // fdshell keeps `times` on its own truncating conversion (task #727):
-    // bash's `times` rounds through `print_timeval`, a different renderer.
-    assert_eq!(centis(0), "0.00");
-    assert_eq!(centis(9_999), "0.99");
-    assert_eq!(centis(10_000), "1.00");
-    assert_eq!(centis(123_456), "12.34");
+fn minutes_is_the_times_builtin_layout() {
+    // bash's `times` `print_timeval`/`timeval_to_secs(..., 1000)`: half-up
+    // to milliseconds, carrying into the seconds (and minutes) — unlike the
+    // `mkfmt` port, which does not carry.
+    assert_eq!(minutes(0), "0m0.000s");
+    assert_eq!(minutes(104_499), "0m0.104s");
+    assert_eq!(minutes(104_500), "0m0.105s");
+    assert_eq!(minutes(999_499), "0m0.999s");
+    assert_eq!(minutes(999_500), "0m1.000s");
+    assert_eq!(minutes(999_999), "0m1.000s");
+    assert_eq!(minutes(59_999_500), "1m0.000s");
+    assert_eq!(minutes(61_234_567), "1m1.235s");
+    assert_eq!(minutes(60_000_000), "1m0.000s");
 }
 
 #[test]

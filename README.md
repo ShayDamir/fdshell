@@ -3810,9 +3810,12 @@ prints nothing, and a trailing newline is always appended. The default and
 `-p` layouts round half-up like bash's `mkfmt` (task #727), including the
 no-carry edge `0m0.:00s` (bash 5.3 bug #68745, fixed only in bash devel;
 pinned in `format/tests.rs` and `format/timespec/tests.rs`). The `times`
-builtin keeps its own truncating centisecond conversion: bash's `times` is a
-different renderer (`print_timeval`, rounded with carry), and its layout
-parity is #780. An invalid format
+builtin follows bash's `times` layout instead: two bare, space-separated
+minutes-form lines — the shell's user then system time, then the reaped
+children's — rendered by bash's different `print_timeval`/`timeval_to_secs`
+renderer, half-up to milliseconds *with carry* (so `0m0.999s` at 999.5 ms
+prints `0m1.000s`, unlike the `time` report's no-carry `mkfmt` quirk).
+An invalid format
 character prints a `time: TIMEFORMAT: …: invalid format character` diagnostic
 and **no report at all** (bash's `internal_error` + `return`), rc unchanged.
 The specifier set is exactly bash's: bash has no `%p` (processor) and no

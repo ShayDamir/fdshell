@@ -5,11 +5,12 @@ use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
-use crate::time_exec::report::centis;
+use crate::time_exec::report::minutes;
 use sys::fork_cell::ForkCell;
 
 /// `times` — the shell's and the reaped children's accumulated user/sys CPU
-/// times, in bash's layout (tabs separate the columns).
+/// times, in bash's layout: two space-separated minutes-form lines, self
+/// user/sys then children user/sys, no labels.
 pub(crate) fn run_times(
     line: &[u8],
     cmdline: &crate::parse::CommandLine,
@@ -19,11 +20,11 @@ pub(crate) fn run_times(
     let self_t = sys::getrusage::self_usage().change_context(CmdError::TimesUsage)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let out = format!(
-        "\tUser time\tSystem time\n\t{}\t{}\n\tChildren user time\tChildren system time\n\t{}\t{}\n",
-        centis(self_t.utime),
-        centis(self_t.stime),
-        centis(state.child_utime),
-        centis(state.child_stime),
+        "{} {}\n{} {}\n",
+        minutes(self_t.utime),
+        minutes(self_t.stime),
+        minutes(state.child_utime),
+        minutes(state.child_stime),
     );
     sys::OUT
         .write_all(out.as_bytes())

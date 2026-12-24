@@ -60,12 +60,20 @@ pub(in crate::time_exec::report) fn report(
     )
 }
 
-/// Microseconds as the `times` builtin's `N.NN` centiseconds, truncating.
-/// fdshell keeps `times` on this own conversion (task #727): bash's `times`
-/// rounds through `print_timeval` (lib/sh/timeval.c) — a different renderer,
-/// rounded with carry — and its layout parity is task #780.
-pub(crate) fn centis(us: u64) -> String {
-    format!("{}.{:02}", us / 10_000, (us / 100) % 100)
+/// Microseconds as bash's `times` `N m N.NNN s` minutes form:
+/// `print_timeval` through `timeval_to_secs(..., 1000)` — half-up rounding
+/// to milliseconds, carrying into the seconds (and minutes) when the rounded
+/// fraction reaches 1000. A different renderer from the `mkfmt` port in
+/// `timespec`: that one does not carry. The decimal point is a fixed `.`
+/// (no locale in this crate; matches C-locale bash).
+pub(crate) fn minutes(us: u64) -> String {
+    let mut sec = us / 1_000_000;
+    let mut ms = (us % 1_000_000 + 500) / 1000;
+    if ms == 1_000 {
+        ms = 0;
+        sec += 1;
+    }
+    format!("{}m{}.{:03}s", sec / 60, sec % 60, ms)
 }
 
 /// Microseconds as the POSIX `time -p` unit: bash's `%2R` through the shared

@@ -13,7 +13,7 @@ use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 
 pub(crate) use emit::emit;
-pub(crate) use format::centis;
+pub(crate) use format::minutes;
 
 /// A snapshot of the clock and the CPU times a `time` report measures, in
 /// microseconds: monotonic real time, plus user/sys as the shell's own rusage
