@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^keywords::function::/) | test(/^segment::/) | binary(function_keyword)'
+
 //! The definer-word walk that mirrors the tokenizer: the word split the byte
 //! rule is stated over, and the `$( … )` jump the tokenizer takes (LESSONS
 //! "Byte-level definer words must be the tokenizer's tokens", task #277).
