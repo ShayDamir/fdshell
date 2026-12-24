@@ -90,3 +90,6 @@ pub(crate) fn eof_continues(cell: &ForkCell<ShellState>) -> Result<bool, Report<
         .change_context(AppError::Read)?;
     Ok(interactive)
 }
+
+#[cfg(test)]
+mod tests;

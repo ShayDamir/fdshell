@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -C --test -C alias -C --test -C bg -C --test -C cd_expand -C --test -C colon -C --test -C fg -C --test -C history -C --test -C group -C --test -C hash -C --test -C help -C --test -C heredoc -C --test -C jobs -C --test -C last_arg -C --test -C loops -C --test -C pipeline -C --test -C positional -C --test -C read -C --test -C recvmsg -C --test -C redirect_scope -C --test -C sendmsg -C --test -C set_cmd -C --test -C set_opts -C --test -C shopt -C --test -C signalfd -C --test -C source -C --test -C strict -C --test -C test -C --test -C timeout -C --test -C times -C --test -C trap -C --test -C ulimit -C --test -C unset -C --test -C wait -C --test -C wordsplit -C --test -C xtrace -- -E 'test(/^intercept::tests::/) | binary(alias) | binary(bg) | binary(cd_expand) | binary(colon) | binary(declare) | binary(fg) | binary(history) | binary(group) | binary(hash) | binary(help) | binary(heredoc) | binary(jobs) | binary(last_arg) | binary(loops) | binary(pipeline) | binary(positional) | binary(read) | binary(recvmsg) | binary(redirect_scope) | binary(sendmsg) | binary(set_cmd) | binary(set_opts) | binary(shopt) | binary(signalfd) | binary(source) | binary(strict) | binary(test) | binary(timeout) | binary(times) | binary(trap) | binary(ulimit) | binary(unset) | binary(wait) | binary(wordsplit) | binary(xtrace)'
+// mutants: -C --lib -C --test -C declare -C --test -C alias -C --test -C bg -C --test -C cd_expand -C --test -C colon -C --test -C fg -C --test -C history -C --test -C group -C --test -C hash -C --test -C help -C --test -C heredoc -C --test -C jobs -C --test -C last_arg -C --test -C loops -C --test -C pipeline -C --test -C positional -C --test -C read -C --test -C recvmsg -C --test -C redirect_scope -C --test -C sendmsg -C --test -C set_cmd -C --test -C set_opts -C --test -C shopt -C --test -C signalfd -C --test -C source -C --test -C strict -C --test -C test -C --test -C timeout -C --test -C times -C --test -C trap -C --test -C ulimit -C --test -C unset -C --test -C wait -C --test -C wordsplit -C --test -C xtrace -- -E 'test(/^intercept::tests::/) | test(/^intercept::dispatch::/) | binary(alias) | binary(bg) | binary(cd_expand) | binary(colon) | binary(declare) | binary(fg) | binary(history) | binary(group) | binary(hash) | binary(help) | binary(heredoc) | binary(jobs) | binary(last_arg) | binary(loops) | binary(pipeline) | binary(positional) | binary(read) | binary(recvmsg) | binary(redirect_scope) | binary(sendmsg) | binary(set_cmd) | binary(set_opts) | binary(shopt) | binary(signalfd) | binary(source) | binary(strict) | binary(test) | binary(timeout) | binary(times) | binary(trap) | binary(ulimit) | binary(unset) | binary(wait) | binary(wordsplit) | binary(xtrace)'
 
 //! The intercepted-command dispatch table.
 
@@ -13,7 +13,9 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 /// The table's adapter for handlers that consume raw words: no field list, so
-/// `$_` follows the raw rule.
+/// `$_` follows the raw rule. The `false` row is pinned directly
+/// (`tests.rs`): no current handler answers it, but the adapter's spec is
+/// the `ran` flag itself (CATCHING_MUTANTS rule 33).
 fn handled(ran: bool) -> Option<Handled> {
     if ran { Some((None, None)) } else { None }
 }
@@ -90,3 +92,6 @@ pub(crate) fn dispatch(
         _ => Ok(None),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -47,3 +47,6 @@ fn steps(insts: &[Inst], at: usize) -> Vec<usize> {
         _ => vec![at + 1],
     }
 }
+
+#[cfg(test)]
+mod tests;

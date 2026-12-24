@@ -118,3 +118,6 @@ impl Run<'_> {
         Some(out)
     }
 }
+
+#[cfg(test)]
+mod tests;
