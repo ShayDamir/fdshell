@@ -6,6 +6,7 @@
 //! sides — what stands behind the word, and whether a run is nothing but the
 //! head — so they share this one byte rule.
 
+use crate::bytes::continuation::pair_head;
 use crate::paren_scan;
 use crate::scan::{Boundary, ScanState, boundary, comment_end};
 use crate::segment::group::opens_at;
@@ -36,9 +37,26 @@ fn region_end(text: &[u8]) -> Option<usize> {
     })?
 }
 
-/// The length of the whitespace run at the start of `text`.
+/// The length of the gap run at the start of `text`: whitespace, with a
+/// `\<newline>` pair reading as whitespace — bash removed every pair
+/// before tokenizing, so a pair in a gap is no more a word byte than a
+/// space is (task #815: `\<NL>for ((…))` behind a cond operator).
 fn ws_len(text: &[u8]) -> usize {
-    text.iter().take_while(|b| b.is_ascii_whitespace()).count()
+    let mut i = 0;
+    loop {
+        let head = pair_head(text.get(i..).unwrap_or(b""));
+        i += head;
+        let ws = text
+            .get(i..)
+            .unwrap_or(b"")
+            .iter()
+            .take_while(|b| b.is_ascii_whitespace())
+            .count();
+        i += ws;
+        if head == 0 && ws == 0 {
+            return i;
+        }
+    }
 }
 
 /// The recognition table's row: the text behind the `for` word is a closed region
@@ -136,7 +154,13 @@ fn comment_rows(text: &[u8], mut at: usize) -> usize {
 /// statement, and the block branch that opens it is `segment::block`'s arm, never
 /// the `opener_closer` fallback (task #394).
 pub(crate) fn is_run_head(text: &[u8]) -> bool {
-    let Some(rest) = text.strip_prefix(FOR) else {
+    // A pair ahead of the `for` word is no word byte (task #815): the
+    // cond-arm callers hand over the tail after the last `&&`/`||` raw,
+    // so the head's pair rides in front of the keyword here.
+    let Some(rest) = text
+        .get(pair_head(text)..)
+        .and_then(|t| t.strip_prefix(FOR))
+    else {
         return false;
     };
     region_end(rest).is_some_and(|past| gap_end(rest, past) == rest.len())

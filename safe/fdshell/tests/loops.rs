@@ -2842,6 +2842,22 @@ fn c_style_for_a_brace_body_nests_like_a_group() {
     }
 }
 
+/// Task #815: a pair ahead of the cond-arm arith-`for` head is no word
+/// byte, so the `{ … }` body still owns the loop. Measured bash parity.
+#[test]
+fn c_style_for_a_brace_body_behind_a_pair_in_a_cond() {
+    for script in [
+        "true && \\\nfor ((i=0;i<2;i++)) ; { echo a; }",
+        "true && \\\nfor((i=0;i<2;i++)) ; { echo a; }",
+        "true && \\\nfor ((i=0;i<2;i++)) { echo a; }",
+        "true && \\\nfor ((i=0;i<2;i++)); do echo a; done",
+        "\\\nfor ((i=0;i<2;i++)) ; { echo a; }",
+    ] {
+        let (out, err, rc) = run(script);
+        assert_eq!((out.as_str(), rc), ("a\na\n", 0), "{script}: {err}");
+    }
+}
+
 /// The shapes bash rejects with a syntax error (rc 2) fdshell rejects with its own
 /// parse error (rc 1): the two-separator pair after the region, an opener glued to a
 /// word, a plain word / subshell / `if` behind the region, a group with no `;` before

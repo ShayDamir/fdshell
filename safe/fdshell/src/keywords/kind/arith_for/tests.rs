@@ -192,6 +192,22 @@ fn the_run_gate_takes_only_a_head_whose_body_is_a_group() {
         b"true && for((i=0;i<2;i++)) ;\n# c\n{ echo a; }",
         0
     ));
+    // Task #815: a pair ahead of the cond-arm head is no word byte, so
+    // the head still owns the group behind the run.
+    assert!(opens_a_block(
+        b"true && \\\nfor ((i=0;i<2;i++)) ;",
+        b"true && \\\nfor ((i=0;i<2;i++)) ;\n{ echo a; }",
+        0
+    ));
+    assert!(opens_a_block(
+        b"true && \\\nfor((i=0;i<2;i++)) ;",
+        b"true && \\\nfor((i=0;i<2;i++)) ;\n{ echo a; }",
+        0
+    ));
+    assert!(is_run_head(b"\\\nfor ((i=0;i<2;i++))"));
+    assert!(is_run_head(b"\\\nfor((i=0;i<2;i++)) ;"));
+    // A pair in the gap before the region is whitespace, too.
+    assert!(opens_a_group(b"for \\\n((i=0;i<2;i++)) { echo a; }", 3));
     // The rc-2 family in cond position answers `false` at the arm — the negative
     // twins of every positive row above (the comment **before** the `;`, quoted,
     // escaped and glued-`#` rows, the comment that swallows the brace, `; ;`,
