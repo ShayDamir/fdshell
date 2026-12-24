@@ -276,6 +276,11 @@ fn word_end_skips_bare_pairs_and_keeps_quoted_ones() {
         9,
         "a `\"` inside a plain span is word text"
     );
+    assert_eq!(
+        word_end(b"a'b\\\nc"),
+        4,
+        "an ordinary byte opens no span: the `'` behind it starts the plain span"
+    );
 }
 
 #[test]
