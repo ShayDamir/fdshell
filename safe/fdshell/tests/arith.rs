@@ -1167,3 +1167,37 @@ fn arith_paren_nesting_is_capped() {
         }
     }
 }
+
+/// A `\<newline>` pair inside an arithmetic body folds before lexing: bash
+/// removes every pair before tokenizing, so a pair between operands, inside a
+/// number or a name, or after a `;` in an arith-`for` head joins the text
+/// rather than erroring. Measured on bash 5.3.20.
+#[test]
+fn arith_pair_inside_body_folds_before_lexing() {
+    let cases = [
+        ("echo $((1+\\\n2))", "3"),
+        ("echo $((1\\\n+2))", "3"),
+        ("echo $((1\\\n2))", "12"),
+        ("xy=42; echo $((x\\\ny))", "42"),
+        ("echo \"$((1+\\\n2))\"", "3"),
+        ("((x=1+\\\n2)); echo $x", "3"),
+        ("for ((i=0; i<2;\\\ni++)); do echo $i; done", "0\n1"),
+    ];
+    for (script, expected) in cases {
+        let output = run(script);
+        assert!(
+            output.status.success(),
+            "{script:?} stderr={}",
+            str::from_utf8(&output.stderr).unwrap()
+        );
+        assert_eq!(
+            str::from_utf8(&output.stdout).unwrap().trim(),
+            expected,
+            "script: {script:?}"
+        );
+    }
+    // A lone backslash (not a pair) stays a syntax error, as in bash.
+    let output = run(r"echo $((1\2))");
+    assert!(!output.status.success());
+    assert!(str::from_utf8(&output.stdout).unwrap().is_empty());
+}
