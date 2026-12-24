@@ -60,6 +60,31 @@ impl Cx {
         self.insts.push(inst);
         Ok(())
     }
+
+    /// One node's instructions.
+    pub(super) fn one(&mut self, node: &Node) -> Result<(), Report<CmdError>> {
+        match node {
+            Node::Lit(b) => self.push(Inst::Char(*b)),
+            Node::Any => self.push(Inst::Any),
+            Node::Class(class) => {
+                let id = u32::try_from(self.classes.len())
+                    .map_err(|_overflow| Report::new(CmdError::Never))?;
+                self.classes.push(class.clone());
+                self.push(Inst::Class(id))
+            }
+            Node::Start => self.push(Inst::Start),
+            Node::End => self.push(Inst::End),
+            Node::Seq(nodes) => nodes.iter().try_for_each(|n| self.one(n)),
+            Node::Alt(arms) => self.alt(arms),
+            Node::Rep { node, min, max } => self.rep(node, *min, *max),
+            Node::Group { index, node } => {
+                let slot = 2 * (*index as usize);
+                self.push(Inst::Save(slot))?;
+                self.one(node)?;
+                self.push(Inst::Save(slot + 1))
+            }
+        }
+    }
 }
 
 /// Build the whole pattern's instructions and its class table.
@@ -68,32 +93,7 @@ pub(super) fn build(node: &Node) -> Result<(Vec<Inst>, Vec<Class>), Report<CmdEr
         insts: Vec::new(),
         classes: Vec::new(),
     };
-    one(&mut cx, node)?;
+    cx.one(node)?;
     cx.push(Inst::Match)?;
     Ok((cx.insts, cx.classes))
-}
-
-/// One node's instructions.
-pub(super) fn one(cx: &mut Cx, node: &Node) -> Result<(), Report<CmdError>> {
-    match node {
-        Node::Lit(b) => cx.push(Inst::Char(*b)),
-        Node::Any => cx.push(Inst::Any),
-        Node::Class(class) => {
-            let id = u32::try_from(cx.classes.len())
-                .map_err(|_overflow| Report::new(CmdError::Never))?;
-            cx.classes.push(class.clone());
-            cx.push(Inst::Class(id))
-        }
-        Node::Start => cx.push(Inst::Start),
-        Node::End => cx.push(Inst::End),
-        Node::Seq(nodes) => nodes.iter().try_for_each(|n| one(cx, n)),
-        Node::Alt(arms) => super::shapes::alt(cx, arms),
-        Node::Rep { node, min, max } => super::shapes::rep(cx, node, *min, *max),
-        Node::Group { index, node } => {
-            let slot = 2 * (*index as usize);
-            cx.push(Inst::Save(slot))?;
-            one(cx, node)?;
-            cx.push(Inst::Save(slot + 1))
-        }
-    }
 }
