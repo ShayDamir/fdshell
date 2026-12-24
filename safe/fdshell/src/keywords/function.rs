@@ -23,27 +23,35 @@ use walk::{region_end, skip_word};
 /// `(` is never the word's last byte ([`walk::word_end`] hands such a word over whole,
 /// task #277).
 pub(crate) fn name_len(word: &[u8]) -> Option<usize> {
-    let mut pair_start: Option<usize> = None;
+    let mut first_pair: Option<usize> = None;
+    let mut clean_run = true;
     let mut i = 0;
     while let Some(&b) = word.get(i) {
         if b == b'\\' && word.get(i + 1) == Some(&b'\n') {
-            pair_start = Some(i);
+            // The first pair of a run: the name is the clean prefix
+            // before it. A run of consecutive pairs before the `(` is
+            // one joined word (task #816); the first offset is the one
+            // that matters, not the last pair's.
+            first_pair.get_or_insert(i);
             i += 2;
             continue;
         }
         if b == b'(' {
-            // A pair immediately before the `(` is no word byte (task
-            // #816): the name is the clean prefix before it. A pair
-            // anywhere else leaves pair bytes in the slice, so reject.
-            return (i > 0 && word.get(i + 1).is_none() && pair_start.is_none_or(|p| i == p + 2))
-                .then_some(pair_start.unwrap_or(i));
+            // A pair run immediately before the `(` is no word byte:
+            // the name is the clean prefix before it. Any byte between
+            // a pair and the `(` breaks the run, so reject.
+            return (i > 0 && word.get(i + 1).is_none() && (first_pair.is_none() || clean_run))
+                .then_some(first_pair.unwrap_or(i));
         }
         if b.is_ascii_whitespace() || matches!(b, b'{' | b'}' | b')' | b'=') {
             return None;
         }
+        if first_pair.is_some() {
+            clean_run = false;
+        }
         i += 1;
     }
-    (pair_start.is_none() && i > 0).then_some(i)
+    (first_pair.is_none() && i > 0).then_some(i)
 }
 
 /// `word` opens a function block: the POSIX `name() {` form, or the bash/ksh

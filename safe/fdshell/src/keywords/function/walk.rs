@@ -52,6 +52,23 @@ pub(super) fn word_end(body: &[u8]) -> usize {
             i += region_end(region).unwrap_or(region.len());
             continue;
         }
+        // An escaped quote (or an escaped `\`) is word content, not a
+        // span opener: consume the pair together, as `pairs_dropped`
+        // does outside a `'…'` span, so its quote byte cannot toggle
+        // a span. Inside a `'…'` span the `\` is literal, so the pair
+        // falls through and the quote toggles as before.
+        if !single
+            && b == crate::bytes::ESCAPE
+            && matches!(
+                body.get(i + 1),
+                Some(&crate::bytes::SQUOTE)
+                    | Some(&crate::bytes::QUOTE)
+                    | Some(&crate::bytes::ESCAPE)
+            )
+        {
+            i += 2;
+            continue;
+        }
         if b == crate::bytes::SQUOTE && !double {
             single = !single;
         } else if b == crate::bytes::QUOTE && !single {

@@ -745,6 +745,7 @@ fn a_pair_with_no_command_behind_it_is_empty() {
         "\\\n  # c",
         "\\\n\t# c",
         "\\\n#",
+        "\\\n# c\\\n# d",
         "\\\n",
         "echo x; \\\n# c",
     ] {
@@ -775,10 +776,15 @@ fn a_pair_behind_whitespace_inside_a_run_is_no_word_byte() {
         "\\\n  if true; then echo a; fi",
         "true && \\\n  \\\nif true; then echo a; fi",
         "f\\\n() { echo a; }; f",
+        "f\\\n\\\n() { echo a; }; f",
     ] {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), ("a\n", 0), "{script}: {err}");
     }
+    // The `wait` twin: a pair behind whitespace opens the builtin's
+    // first word the same way — rc 0, no output.
+    let (out, err, code) = run("\\\n  \\\nwait");
+    assert_eq!((out.as_str(), code), ("", 0), "{err}");
 }
 
 /// Task #818: an escaped whitespace byte at the end of a line is word

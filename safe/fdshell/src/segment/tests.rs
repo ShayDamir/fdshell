@@ -10,7 +10,12 @@ use alloc::vec;
 /// runner never dispatches a command named `\`.
 #[test]
 fn a_fold_empty_run_yields_no_segment() {
-    for line in [b"\\\n".as_slice(), b"\\\n# c\n", b"\\\n  # c\n"] {
+    for line in [
+        b"\\\n".as_slice(),
+        b"\\\n# c\n",
+        b"\\\n  # c\n",
+        b"\\\n# c\\\n# d\n",
+    ] {
         assert!(
             scan_segments(line, false)
                 .iter()
