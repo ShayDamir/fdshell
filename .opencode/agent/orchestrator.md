@@ -21,8 +21,16 @@ changes task state), until there is nothing left to do.
 
 ### 1. Find the next actionable task
 
-Call `yask_get_next_task(project)` each iteration (project name from
-`AGENTS.md`'s `## Project` section). It returns
+**Rework first.** If the previous Judge dispatch sent a task back to
+`In progress` (it attached `verdict.md`), that task must be dispatched
+**next**, before calling `yask_get_next_task` and before any other `Review`
+or `In progress` task. Do not let it sink to the end of the `In progress`
+lane: its branch is still fresh and the verdict is actionable now. Keep
+dispatching it while it remains `In progress` (so a crashed dispatch is
+retried); drop the override as soon as the task leaves `In progress`.
+
+Otherwise, call `yask_get_next_task(project)` each iteration (project name
+from `AGENTS.md`'s `## Project` section). It returns
 `{number, title, state}` — the next task needing work (priority: Review >
 In progress > Planning > Todo, following prerequisites) — or `null` if
 nothing is actionable. It already follows prerequisites: if a candidate has
@@ -45,6 +53,10 @@ Use the task's `state`, `yask_get_task` for `type`/`is_epic`, and — for
 | `Review` | last attachment is `review.md` | Judge |
 | `Review` | otherwise / no attachment | Reviewer |
 
+For a rework task (sent back by the Judge), the Judge's `verdict.md` is the
+last attachment, so the `In progress` rows above apply — most often
+Executor. Dispatch it immediately per step 1.
+
 ### 3. Dispatch
 
 Call the Task tool with `subagent_type` set to the role above (one of
@@ -53,6 +65,11 @@ The prompt is `Task #<n> in project fdshell` — nothing else; the subagent
 fetches everything itself. Wait for its final message (outcome, state change,
 or blocking situation). If it reports the task/project missing, re-verify
 with `yask_get_task`/`yask_get_project` and dispatch again.
+
+After a **Judge** dispatch, confirm the task's resulting state with
+`yask_get_task`. If it moved back to `In progress` (a verdict), it is the
+rework override for the next iteration (step 1); if it moved to `Done`, there
+is none.
 
 **If a dispatch fails, is cancelled, or returns an empty result** (a crashed
 model), do not treat it as a blocking situation and do not move the task to
@@ -83,3 +100,5 @@ user. If nothing is actionable, that is a valid end state.
 - Only spawn the six roles above.
 - One dispatch per loop iteration; let one task advance fully before the scan
   picks up the next.
+- A task returned to `In progress` with a Judge `verdict.md` is dispatched
+  next, ahead of `get_next_task`, so rework never waits at the lane's tail.
