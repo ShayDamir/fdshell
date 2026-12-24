@@ -201,6 +201,27 @@ fn glued_redirect_after_brace_is_a_redirect() {
     );
 }
 
+/// Task #819: a pair glued to the closing brace is no word byte, so
+/// `}\<newline>` leaves no tail word and `}\<newline>>out` hands the
+/// tail the `>out` redirect.
+#[test]
+fn a_pair_glued_to_the_closing_brace_is_no_tail_word() {
+    assert_eq!(
+        tail_redirects(b"{ echo a; }\\\n"),
+        Vec::<RedirectDef>::new()
+    );
+    assert_eq!(
+        shape(&tail_redirects(b"{ echo a; }\\\n>out")),
+        vec![(1, RedirectDirection::Write, b"out".to_vec())]
+    );
+    assert!(tail_bg(b"{ echo a; }\\\n &"));
+    // A lone `\` at end of input is no pair and keeps its refusal.
+    assert_eq!(
+        tail_err(b"{ echo a; }\\"),
+        "group: unexpected word after '}'"
+    );
+}
+
 /// A trailing word, a pipe and a background `&` after `}` — the **builder's**
 /// answers. Task
 /// #186 moved only the parse entry: a top-level group with the tokenizer's pipe behind

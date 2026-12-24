@@ -801,6 +801,21 @@ fn glued_redirect_after_the_brace_writes_the_file() {
     assert_eq!(body(&q), "a\n");
 }
 
+/// Task #819: a pair glued to the closing brace is no word byte, so
+/// `{ echo a; }\<newline>` runs the group (measured bash parity).
+#[test]
+fn a_pair_glued_to_the_closing_brace_runs_the_group() {
+    let (out, err, rc) = run("{ echo a; }\\\n");
+    assert_eq!((out.as_str(), rc), ("a\n", 0), "{err}");
+    let (a, _sa) = temp_path("pair-glued");
+    let mut script = String::from("{ echo a; }\\");
+    script.push('\n');
+    script.push_str(&format!(">{a}"));
+    let (out, err, rc) = run(&script);
+    assert_eq!((out.as_str(), rc), ("", 0), "{err}");
+    assert_eq!(body(&a), "a\n");
+}
+
 /// A brace-shaped word at top level stays a word: `echo {}` prints the braces
 /// (brace expansion leaves `{}` literal), as bash prints `{}`.
 #[test]

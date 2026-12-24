@@ -113,13 +113,20 @@ fn split_close(tokens: &[Token], close: usize) -> Vec<Token> {
     let Some(rest) = t.get(1..) else {
         return tail;
     };
+    // A pair glued to the brace (`}\<newline>`, task #819) is no word
+    // byte: strip every leading pair from the rest, so `}\<newline>>out`
+    // hands the tail the `>out` token and a lone pair hands it nothing.
+    let pairs = crate::bytes::continuation::pair_head(rest.as_bytes().unwrap_or(b""));
+    let Some(rest) = rest.get(pairs..).filter(|r| !r.is_empty()) else {
+        return tail;
+    };
     let mut out = vec![Token {
         word: rest,
-        start: start + 1,
+        start: start + 1 + pairs,
         end,
         fully_quoted: fq,
-        mask: mask.get(1..).unwrap_or(&[]).to_vec(),
-        spans: value_spans(&spans, 0),
+        mask: mask.get(1 + pairs..).unwrap_or(&[]).to_vec(),
+        spans: value_spans(&spans, pairs),
     }];
     out.extend_from_slice(&tail);
     out
