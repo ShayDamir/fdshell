@@ -96,7 +96,12 @@ pub(crate) fn scan_segments(line: &[u8], in_block: bool) -> Vec<Segment<'_>> {
         if !in_block && block::opener::opens_run(line, raw, book.start, book.state.quotes()) {
             block::open(line, raw, &mut book);
         } else {
-            if !part.is_empty() {
+            // A run whose fold is empty is no word at all (task #817):
+            // a lone pair (its tail a comment or end of input) is
+            // bash's empty script, not a command named `\`.
+            if !part.is_empty()
+                && !crate::bytes::continuation::continuations_folded(part, None).is_empty()
+            {
                 book.runs.push(Run {
                     bytes: part,
                     off: book.start + lead,

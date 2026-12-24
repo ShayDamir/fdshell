@@ -735,6 +735,35 @@ fn an_end_of_line_pair_is_joined_in_the_deferred_background_word() {
     assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
 }
 
+/// Task #817: a pair whose tail holds no command — a comment-only tail
+/// or end of input — is bash's empty script, not a command named `\`.
+/// Measured bash parity.
+#[test]
+fn a_pair_with_no_command_behind_it_is_empty() {
+    for script in [
+        "\\\n# c",
+        "\\\n  # c",
+        "\\\n\t# c",
+        "\\\n#",
+        "\\\n",
+        "echo x; \\\n# c",
+    ] {
+        let (out, err, code) = run(script);
+        let want = if script.starts_with("echo") {
+            "x\n"
+        } else {
+            ""
+        };
+        assert_eq!((out.as_str(), code), (want, 0), "{script}: {err}");
+    }
+    // Controls: a command behind the pair still runs, behind a comment
+    // line too.
+    let (out, err, code) = run("\\\necho a");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+    let (out, err, code) = run("\\\n# c\necho a");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+}
+
 /// Task #816: a pair behind whitespace inside a run is no word byte,
 /// so the first word starts behind every pair. Measured bash parity.
 #[test]
