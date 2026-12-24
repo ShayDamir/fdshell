@@ -15,6 +15,16 @@ fn name_len_of_definer_words() {
     assert_eq!(name_len(b"f"), Some(1));
     assert_eq!(name_len(b"-a"), Some(2));
     assert_eq!(name_len(b"_a1"), Some(3));
+    // Task #816: a pair immediately before the `(` is no word byte, so
+    // the name is the clean prefix before it; a pair inside the name
+    // stays a rejection.
+    assert_eq!(name_len(b"f\\\n("), Some(1));
+    assert_eq!(name_len(b"f\\\no("), None);
+    assert_eq!(name_len(b"f\\\n"), None);
+    // A `\` before a non-newline byte and a newline before a name byte
+    // are not pairs: the pair test needs both bytes.
+    assert_eq!(name_len(b"f\\x("), Some(3));
+    assert_eq!(name_len(b"f\n("), None);
 }
 
 #[test]
@@ -236,6 +246,38 @@ fn substitution_region_does_not_move_the_word_boundaries() {
 /// region's own `(` (a `+` → `*` mutant of the start offset) re-enters the region
 /// and claims the text behind it — invisible through `name_len`'s strictness
 /// today, a live divergence from the tokenizer as soon as #166 loosens it.
+/// Task #816: the word walk skips a bare pair without ending the word,
+/// and a pair inside a `'…'` span stays literal. The quote toggles are
+/// load-bearing: a pair behind a `"` or `'` that opened a span must read
+/// the span's own state, exactly as the fold's quote walk does.
+#[test]
+fn word_end_skips_bare_pairs_and_keeps_quoted_ones() {
+    assert_eq!(word_end(b"f\\\n()"), 4, "a pair before the `(`");
+    assert_eq!(word_end(b"\\\nf()"), 4, "a pair at the word start");
+    assert_eq!(word_end(b"f\\ x"), 2, "a `\\ ` is no pair");
+    assert_eq!(word_end(b"f\ny"), 1, "a newline is a break, not a pair");
+    assert_eq!(
+        word_end(b"'f\\\n' x"),
+        3,
+        "a pair inside a `'…'` span is literal"
+    );
+    assert_eq!(
+        word_end(b"\"f\\\n\" x"),
+        5,
+        "a pair inside a `\"…\"` span folds"
+    );
+    assert_eq!(
+        word_end(b"\"a'b\\\nc\""),
+        8,
+        "a `'` inside a double span is word text"
+    );
+    assert_eq!(
+        word_end(b"'a\"b'c\\\nd"),
+        9,
+        "a `\"` inside a plain span is word text"
+    );
+}
+
 #[test]
 fn word_end_region_offsets() {
     assert_eq!(word_end(b"$(echo a))x"), 9);

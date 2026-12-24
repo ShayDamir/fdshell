@@ -5,6 +5,23 @@ use crate::keywords::{Closer, Place};
 use crate::scan::Quotes;
 use alloc::vec;
 
+/// Task #817: a run whose fold is empty is not a word — a lone pair
+/// whose tail is a comment or end of input yields no segment, so the
+/// runner never dispatches a command named `\`.
+#[test]
+fn a_fold_empty_run_yields_no_segment() {
+    for line in [b"\\\n".as_slice(), b"\\\n# c\n", b"\\\n  # c\n"] {
+        assert!(
+            scan_segments(line, false)
+                .iter()
+                .all(|seg| !matches!(seg, Segment::Statement { .. })),
+            "{line:?}"
+        );
+    }
+    // A pair glued to a real word still scans as that word.
+    assert_eq!(scan_segments(b"\\\necho a\n", false).len(), 1);
+}
+
 /// A `time [-p]` prefix keeps a keyword block one segment, spanning the prefix
 /// too, so the `time` parse hook sees the whole block (`time while … done`).
 #[test]
