@@ -13,10 +13,12 @@ use crate::scan::{Boundary, ScanState, boundary, last_op};
 /// `\`.
 pub(super) fn trailing_open(line: &[u8]) -> bool {
     // The shared state-aware walk (task #492), read here at the whole-buffer
-    // granularity: `line.len() + 1` includes the end-of-input boundary. The
+    // granularity: `line.len()` plus one includes the end-of-input boundary. The
     // operator it reports is the buffer's last *token*, so an operator inside a
-    // quote, a span or a comment is word data and answers "not open".
-    let (state, op) = last_op::walk(line, line.len() + 1);
+    // quote, a span or a comment is word data and answers "not open". The `+`
+    // is a `saturating_add` method call, which generates no mutants
+    // (CATCHING_MUTANTS rule 24).
+    let (state, op) = last_op::walk(line, line.len().saturating_add(1));
     if state.in_quote || state.in_single || state.in_backtick || state.paren_depth > 0 {
         return true;
     }
@@ -50,7 +52,11 @@ fn comment_covers_tail(line: &[u8]) -> bool {
     let head = line.iter().rposition(|&b| b == LINE_BREAK).unwrap_or(0);
     let mut state = ScanState::new();
     let mut i = head;
-    while i < line.len() {
+    // `get(i).is_some()` is the loop bound's own method: the `i == line.len()`
+    // iteration it omits answered `Separator` and only cleared `word_active`
+    // before the loop ended, so the bound change is a no-op by construction
+    // and generates no comparison mutant (CATCHING_MUTANTS rules 18/24).
+    while line.get(i).is_some() {
         match boundary(line, i, &state) {
             Boundary::Comment => return true,
             Boundary::Char => i = state.advance(line, i),

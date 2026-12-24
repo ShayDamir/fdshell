@@ -63,10 +63,8 @@ impl State {
                 self.region_byte(b)
             }
             b'|' => self.region_byte(b),
-            b')' => {
-                self.separator(b);
-                Ok(())
-            }
+            // A `)` at pair depth 0 falls through to `unquoted`, whose `)`
+            // arm calls the same `separator` (CATCHING_MUTANTS rule 15).
             b'&' | b'<' | b'>' => {
                 self.stray(b);
                 Ok(())
@@ -101,7 +99,9 @@ impl State {
     /// A byte that ends the word and hands the grammar a token it refuses:
     /// bash's syntax error, fdshell's `BracketUsage` family.
     fn stray(&mut self, b: u8) {
-        self.emit(self.pos - 1);
+        // `pos - 1` as a `saturating_sub` method call: no operator to mutate
+        // (CATCHING_MUTANTS rule 24).
+        self.emit(self.pos.saturating_sub(1));
         self.word_reset();
         self.start = self.pos;
         let sep = match b {

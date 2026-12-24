@@ -1056,6 +1056,12 @@ fn a_region_owns_its_bytes_on_the_right_hand_side() {
         cond(b" x =~ ${v;} "),
         vec![c"x".into(), c"=~".into(), c"${v;}".into()]
     );
+    // A bare `&` inside a `${ … }` region is a word byte, not a stray
+    // separator: the region owns its bytes ahead of the stray rule.
+    assert_eq!(
+        cond(b" x =~ ${v&a} "),
+        vec![c"x".into(), c"=~".into(), c"${v&a}".into()]
+    );
     assert_eq!(
         cond(b" x =~ ${v} "),
         vec![c"x".into(), c"=~".into(), c"${v}".into()]

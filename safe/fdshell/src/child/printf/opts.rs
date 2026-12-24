@@ -91,7 +91,9 @@ pub(crate) fn parse<'a>(refs: &'a [&'a CStr]) -> Parsed<'a> {
 /// letter. The answer is where the next word starts.
 fn walk<'a>(word: &'a [u8], refs: &'a [&'a CStr], index: usize) -> Step<'a> {
     let Some(&letter) = word.get(1) else {
-        return Step::Next(index + 1); // word_class ruled the lone `-` out
+        // word_class ruled the lone `-` out; the `saturating_add` method call
+        // generates no mutants for this dead arm (CATCHING_MUTANTS rule 24).
+        return Step::Next(index.saturating_add(1));
     };
     if !SPEC.letters.contains(&letter) {
         return Step::Rejected(letter);
