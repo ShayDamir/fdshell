@@ -12418,7 +12418,7 @@ stripped-body offset (`region_scan/brace.rs::scan_brace_spans`), so the
 quoted `"?""` rows print bash's empty message and the quoted `?~""` row keeps
 the tilde literal.
 
-## A `\`+newline pair is joined before tokenization (#570 word start, #573 keyword edges, #765 recognition surfaces, #766 unit trims)
+## A `\`+newline pair is joined before tokenization (#570 word start, #573 keyword edges, #765 recognition surfaces, #766 unit trims, #806 residual five)
 
 bash removes every `\<newline>` pair *before* tokenization, so a pair can
 never be word bytes. fdshell keeps a pair in the word text (see
@@ -12491,6 +12491,36 @@ quote walk of its own: the scan stops at a plain break, so a break sitting behin
 the tail's `\` is always a pair's tail, while whitespace **behind** the pair is
 still padding. A second trim (`cond/units.rs::unit_text`) was measured and is
 **not** reachable with a trailing pair, so it was left alone.
+
+Task #806 closed the residual five read sites the same way — route the
+read through the one owner, extending the owner where it was too narrow,
+rather than adding a new fold. The trim generalized from "keep the
+newline closing a trailing pair" to "keep the byte closing a trailing
+escape pair when that byte is whitespace and the `\` run before it is
+odd" (`bytes/continuation/trim.rs::trim_pair_aware`): an escaped space
+or tab at end of line is word content the tokenizer keeps, an even run
+is an escaped backslash plus padding. The first-word reads gained a
+leading gap of whitespace and pairs interleaved
+(`bytes/continuation/head.rs::leading_gap` for trimmed runs,
+`bytes/continuation/head.rs::leading_pair_gap` at a cursor, where a
+whitespace run counts only when a pair follows it), so a pair behind
+whitespace inside a run (`\<NL>  \<NL>f() { … }`) starts the first word
+behind every pair; the definer walk skips bare pairs without ending the
+word (`keywords/function/walk.rs::word_end`), and the arith-`for` run
+head reads its gap the same way (`keywords/kind/arith_for.rs::is_run_head`).
+A run whose fold is empty is not a word at the segment flush either
+(`segment.rs::scan_segments`), so a pair whose tail is only a comment
+or end of input is an empty script, and the group closer split strips
+leading pairs from the rest after `}` (`parse/group_block.rs::split_close`).
+Pins: `bytes/continuation/tests.rs::an_escaped_whitespace_byte_at_the_tail_survives_the_trim`,
+`bytes/continuation/tests.rs::the_leading_gap_counts_pairs_behind_whitespace`,
+`keywords/function/tests.rs::name_len_of_definer_words`,
+`tests/loops.rs::c_style_for_a_brace_body_behind_a_pair_in_a_cond`,
+`tests/backslash.rs::a_pair_behind_whitespace_inside_a_run_is_no_word_byte`,
+`tests/backslash.rs::a_pair_with_no_command_behind_it_is_empty`,
+`tests/backslash.rs::an_escaped_whitespace_byte_at_end_of_line_is_word_content`,
+`parse/group_block/tail/tests.rs::a_pair_glued_to_the_closing_brace_is_no_tail_word`
+and `tests/group.rs::a_pair_glued_to_the_closing_brace_runs_the_group`.
 
 The REPL needed the rule's other half, and it is a prompt fact, not just a stdout
 one. `read_line` strips the break, so a buffer ending in `\` holds the pair's head
