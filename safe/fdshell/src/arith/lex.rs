@@ -2,7 +2,6 @@
 //! Lexer for `$((…))` bodies: whitespace, numbers, names, `$$`/`$!`, `$name`,
 //! parens and operators.
 
-use alloc::borrow::Cow;
 use alloc::vec::Vec;
 use error_stack::{Report, bail};
 use sys::ShortCStr;
@@ -26,35 +25,12 @@ pub(crate) enum Tok {
 }
 
 pub(crate) fn lex(body: &[u8]) -> Result<Vec<Tok>, Report<ResolveError>> {
-    let body = fold_pairs(body);
     let mut toks = Vec::new();
     let mut i = 0usize;
     while let Some(&c) = body.get(i) {
-        i = lex_one(c, &body, i, &mut toks)?;
+        i = lex_one(c, body, i, &mut toks)?;
     }
     Ok(toks)
-}
-
-/// Drop every `\<newline>` pair from the body: bash removes pairs before
-/// tokenizing, so a pair inside an arithmetic body joins the text (`1\<NL>2`
-/// is the number 12, `x\<NL>y` the name `xy`) instead of reaching the lexer
-/// as a stray backslash. A `\` not followed by a newline stays word bytes
-/// and errors as before. Bodies without a `\` are borrowed untouched.
-fn fold_pairs<'a>(body: &'a [u8]) -> Cow<'a, [u8]> {
-    if !body.contains(&b'\\') {
-        return Cow::Borrowed(body);
-    }
-    let mut out = Vec::with_capacity(body.len());
-    let mut i = 0usize;
-    while let Some(&c) = body.get(i) {
-        if c == b'\\' && body.get(i + 1) == Some(&b'\n') {
-            i += 2;
-            continue;
-        }
-        out.push(c);
-        i += 1;
-    }
-    Cow::Owned(out)
 }
 
 /// Lex one token starting at `i` (where `body.get(i) == c`); returns the next index.

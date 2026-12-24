@@ -53,7 +53,10 @@ pub(crate) fn run_let(
     let mut status = 0;
     for word in &words {
         let bytes = word.as_bytes().change_context(CmdError::Resolve)?;
-        let value = crate::arith::eval(bytes, cell).change_context(CmdError::Resolve)?;
+        // No-fold entry: the words arrive already substituted, so a
+        // `\<newline>` pair surviving in one (e.g. a single-quoted word) is
+        // literal bytes and a syntax error, as in bash.
+        let value = crate::arith::eval_no_fold(bytes, cell).change_context(CmdError::Resolve)?;
         status = i32::from(value == 0);
     }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;

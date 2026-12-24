@@ -1168,10 +1168,10 @@ fn arith_paren_nesting_is_capped() {
     }
 }
 
-/// A `\<newline>` pair inside an arithmetic body folds before lexing: bash
-/// removes every pair before tokenizing, so a pair between operands, inside a
-/// number or a name, or after a `;` in an arith-`for` head joins the text
-/// rather than erroring. Measured on bash 5.3.20.
+/// A `\<newline>` pair inside a raw arithmetic body folds before expansion
+/// and lexing: bash removes every pair before tokenizing, so a pair between
+/// operands, inside a number or a name, or after a `;` in an arith-`for`
+/// head joins the text rather than erroring. Measured on bash 5.3.20.
 #[test]
 fn arith_pair_inside_body_folds_before_lexing() {
     let cases = [
@@ -1198,6 +1198,41 @@ fn arith_pair_inside_body_folds_before_lexing() {
     }
     // A lone backslash (not a pair) stays a syntax error, as in bash.
     let output = run(r"echo $((1\2))");
+    assert!(!output.status.success());
+    assert!(str::from_utf8(&output.stdout).unwrap().is_empty());
+}
+
+/// The fold is a raw-text rule only: a `\<newline>` pair that bash has
+/// already tokenized — inside a single-quoted `let` word, a variable's
+/// value re-evaluated by `eval_var`, an already-expanded `[[ … ]]`
+/// operand, or output spliced in from a `$(…)` — is literal bytes and
+/// stays a syntax error (bash 5.3.20). Error wording is unasserted: the
+/// rc-1/error-shape family is the accepted divergence.
+#[test]
+fn arith_pair_in_tokenized_data_stays_literal() {
+    // Single-quoted `let` word: `let` fails, `a` stays unset.
+    let output = run("let 'a=1+\\\n2'; echo \"rc=$? a=$a\"");
+    assert_eq!(
+        str::from_utf8(&output.stdout).unwrap().trim(),
+        "rc=1 a=",
+        "stderr={}",
+        str::from_utf8(&output.stderr).unwrap()
+    );
+    // A variable's value carrying a pair is not an integer expression.
+    let output = run("x='1+\\\n2'; echo $((x))");
+    assert!(!output.status.success());
+    assert!(str::from_utf8(&output.stdout).unwrap().is_empty());
+    // An expanded `[[ … ]]` operand carrying a pair reads as false.
+    let output = run("x='1+\\\n2'; if [[ $x -eq 3 ]]; then echo yes; else echo no; fi");
+    assert!(
+        output.status.success(),
+        "stderr={}",
+        str::from_utf8(&output.stderr).unwrap()
+    );
+    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "no");
+    // Command-substitution output spliced into a `$(( ))` body stays
+    // literal: the pair inside the single quotes survives `echo`.
+    let output = run("echo $(( $(echo '1+\\\n2') ))");
     assert!(!output.status.success());
     assert!(str::from_utf8(&output.stdout).unwrap().is_empty());
 }

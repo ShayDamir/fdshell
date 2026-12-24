@@ -9,6 +9,7 @@ mod expand;
 mod expand_brace;
 mod expand_special;
 mod expr;
+mod fold;
 mod lex;
 mod lex_name;
 mod lex_num;
@@ -29,7 +30,24 @@ use crate::state::ShellState;
 
 /// Evaluate the body of a `$((…))` word, replacing it with the decimal result.
 /// `$(…)` and nested `$((…))` in the body are expanded first (bash's model).
+/// This is the raw-text entry: a `\<newline>` pair is folded **before**
+/// `expand_body`, so a pair in the script text joins (`1\<NL>2` is 12) while
+/// a pair spliced in by a substitution afterwards stays literal bytes.
 pub(crate) fn eval(body: &[u8], cell: &ForkCell<ShellState>) -> Result<i64, Report<ResolveError>> {
+    let folded = fold::fold_pairs(body);
+    eval_no_fold(&folded, cell)
+}
+
+/// The no-fold entry for already-substituted words (`let`): `$(…)` and
+/// nested `$((…))` are expanded first, but a `\<newline>` pair is **not**
+/// folded — in data bash has already tokenized (a single-quoted `let` word,
+/// a variable's value) a surviving pair is literal bytes and must stay a
+/// syntax error. `eval_body` below is the same pipeline without the
+/// expansion, for the recursive `eval_var` and `[[ … ]]` intcmp paths.
+pub(crate) fn eval_no_fold(
+    body: &[u8],
+    cell: &ForkCell<ShellState>,
+) -> Result<i64, Report<ResolveError>> {
     let expanded = expand::expand_body(body, cell)?;
     eval_body(&expanded, cell, 0)
 }
