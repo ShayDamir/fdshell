@@ -25,17 +25,20 @@ use crate::state::ShellState;
 /// expansions and the unbraced positional/special parameters in a `$((…))`
 /// body, splicing each result in place. The remaining `$` forms (`$$`, `$!`,
 /// `$name`, `$)`, `$ x`, a trailing `$`) are copied verbatim and reach the
-/// lexer, which owns the two Toks and the syntax error.
+/// lexer, which owns the two Toks and the syntax error. `fold` says
+/// whether a nested `$((…))` re-enters the folding `eval` (raw-text entry)
+/// or the no-fold entry (`let`).
 pub(super) fn expand_body(
     body: &[u8],
     cell: &ForkCell<ShellState>,
+    fold: bool,
 ) -> Result<Vec<u8>, Report<ResolveError>> {
     let mut out = Vec::new();
     let mut i = 0;
     while let Some(&c) = body.get(i) {
         i += 1;
         if c == b'$' && body.get(i) == Some(&b'(') {
-            i = splice_dollar_paren(body, i, cell, &mut out)?;
+            i = splice_dollar_paren(body, i, cell, fold, &mut out)?;
             continue;
         }
         if c == b'$' && body.get(i) == Some(&b'{') {
@@ -59,10 +62,11 @@ fn splice_dollar_paren(
     body: &[u8],
     open: usize,
     cell: &ForkCell<ShellState>,
+    fold: bool,
     out: &mut Vec<u8>,
 ) -> Result<usize, Report<ResolveError>> {
     if body.get(open + 1) == Some(&b'(') {
-        return splice_arith(body, open + 2, cell, out);
+        return splice_arith(body, open + 2, cell, fold, out);
     }
     let Some((inner, close)) = scan_at(body, open + 1, 1) else {
         bail!(ResolveError::UnclosedParen);
@@ -85,6 +89,7 @@ fn splice_arith(
     body: &[u8],
     start: usize,
     cell: &ForkCell<ShellState>,
+    fold: bool,
     out: &mut Vec<u8>,
 ) -> Result<usize, Report<ResolveError>> {
     let Some((inner, close)) = scan_at(body, start, 2) else {
@@ -94,7 +99,11 @@ fn splice_arith(
     // else the `$((` is not fully closed.
     ensure!(body.get(close) == Some(&b')'), ResolveError::UnclosedParen);
     let value = crate::nest::deeper(cell, ResolveError::ArithTooDeep, || {
-        super::eval(&inner, cell)
+        if fold {
+            super::eval(&inner, cell)
+        } else {
+            super::eval_no_fold(&inner, cell)
+        }
     })?;
     let text = super::render(value)?;
     let bytes = text.as_bytes().change_context(ResolveError::Never)?;

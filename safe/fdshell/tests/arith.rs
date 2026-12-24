@@ -1218,6 +1218,15 @@ fn arith_pair_in_tokenized_data_stays_literal() {
         "stderr={}",
         str::from_utf8(&output.stderr).unwrap()
     );
+    // A pair inside a nested `$((…))` of a single-quoted `let` word is
+    // literal too: the nested expansion re-enters the no-fold entry.
+    let output = run("let 'a=$((1+\\\n2))'; echo \"rc=$? a=$a\"");
+    assert_eq!(
+        str::from_utf8(&output.stdout).unwrap().trim(),
+        "rc=1 a=",
+        "stderr={}",
+        str::from_utf8(&output.stderr).unwrap()
+    );
     // A variable's value carrying a pair is not an integer expression.
     let output = run("x='1+\\\n2'; echo $((x))");
     assert!(!output.status.success());
