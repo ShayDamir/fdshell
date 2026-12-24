@@ -22,6 +22,8 @@ pub(crate) enum ParseError {
     UnexpectedSemiSemi,
     /// array assignment is missing its closing ')'
     ArrayLiteralMissingCloseParen,
+    /// redirection inside an array assignment
+    ArrayLiteralRedirect,
     /// internal invariant violated
     // Truly never: the parse layer's words are NUL-free — every point that ingests
     // outside bytes owns its own variant — so no `from_vec`/`as_bytes` arm can fire,

@@ -27,6 +27,7 @@
 
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -59,6 +60,23 @@ fn check_report(script: &str, want: &str, rc: i32, err_part: &str) {
     assert_eq!(code, rc, "{script:?} stderr={err:?}");
     assert_eq!(out, want, "{script:?}");
     assert!(err.contains(err_part), "{script:?} stderr={err:?}");
+}
+
+/// Run `script` with the child's cwd set to `dir` (the `tests/redirect.rs`
+/// `run_cwd` pattern), so a redirect target would land in the scratch dir.
+fn run_cwd(dir: &str, script: &str) -> (String, String, i32) {
+    let output = Command::new(BIN)
+        .args(["-c", script])
+        .current_dir(dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    (
+        str::from_utf8(&output.stdout).unwrap().to_string(),
+        str::from_utf8(&output.stderr).unwrap().to_string(),
+        output.status.code().unwrap_or(-1),
+    )
 }
 
 /// The task's symptom: `m=(1)` used to run the tokenizer's `)` as a command
@@ -799,4 +817,39 @@ fn the_indirect_shape_answers_the_indices() {
     for (script, want) in cases {
         check(script, want);
     }
+}
+
+/// A redirect word **inside** a region is a parse error, not an element
+/// (task #778): bash 5.3.20 answers `syntax error near unexpected token
+/// '>'` at rc 1 for `a=(1 >f 2)`, and the same for `>>` and `<`; fdshell
+/// reports `redirection inside an array assignment` at rc 1. The trailing
+/// `a=(1) >f` stays the statement's own redirection (task #612, pinned in
+/// `parse/array_literal/tests.rs`), and a quoted `'>f'` stays an element
+/// in both shells.
+#[test]
+fn a_redirect_word_inside_a_region_is_a_parse_error() {
+    for script in [
+        r#"a=(1 >f 2); echo "[${a[@]}] rc=$?""#,
+        r#"a=(1 >>f 2); echo "[${a[@]}] rc=$?""#,
+        r#"a=(1 <f 2); echo "[${a[@]}] rc=$?""#,
+    ] {
+        check_report(script, "", 1, "redirection inside an array assignment");
+    }
+    check(r#"a=(1 '>f' 2); echo "[${a[@]}]""#, "[1 >f 2]\n");
+}
+
+/// The in-region parse error fires before any assignment or open, so no
+/// target file is created (bash creates none either).
+#[test]
+fn an_in_region_redirect_creates_no_file() {
+    let guard: Scratch = testutil::scratch("arrays-in-region-redirect");
+    let dir = guard.to_str().unwrap().to_string();
+    let (out, err, code) = run_cwd(&dir, r#"a=(1 >f 2); echo "[${a[@]}] rc=$?""#);
+    assert_eq!(code, 1, "{err:?}");
+    assert_eq!(out, "");
+    assert!(
+        err.contains("redirection inside an array assignment"),
+        "{err:?}"
+    );
+    assert!(!guard.join("f").exists(), "no file must be created");
 }

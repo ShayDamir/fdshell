@@ -181,6 +181,66 @@ fn an_unclosed_region_is_the_arm_s_own_report() {
 }
 
 #[test]
+fn a_redirect_word_inside_a_region_is_the_arm_s_own_report() {
+    // bash 5.3.20 answers every spaced in-region redirect word with
+    // `syntax error near unexpected token` at rc 1 (`a=(1 >f 2)` et al.);
+    // the owners' `def_at` classifies the word, so `absorb` bails instead
+    // of pushing it as an element (task #778).
+    for line in [
+        &b"a=(1 >f 2)"[..],
+        &b"a=(1 >>f 2)"[..],
+        &b"a=(1 <f 2)"[..],
+        &b"a=(1 > f 2)"[..],
+        &b"a=(1 &>f 2)"[..],
+        &b"a=(1 <<<x 2)"[..],
+        // `def_at` takes `)` as the bare operator's path operand, so this
+        // is a `Some` answer — the same variant, never an element.
+        &b"a=(1 >)"[..],
+        // A standalone attached-dup token: `def_at` classifies it in place,
+        // so it errors too — unlike the glued `1>f` control below, whose
+        // operator never becomes a standalone token.
+        &b"a=(1 2>&1)"[..],
+    ] {
+        let err = parse(&stext(line)).err().unwrap();
+        assert!(
+            matches!(err.current_context(), ParseError::ArrayLiteralRedirect),
+            "{line:?}: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_quoted_or_glued_in_region_word_stays_an_element() {
+    // The mask gate: a quoted operator word is word data in both shells
+    // (bash `a=(1 '>f' 2)` → `[1 >f 2]`). The glued spellings never split
+    // a word at an operator byte (POSIX_COMPATIBILITY "Operators are
+    // recognized at word starts"), so `def_at` never sees a standalone
+    // operator token for them — bash rejects them, fdshell keeps them.
+    assert_eq!(
+        shape(b"a=(1 '>f' 2)"),
+        vec![(s(b"a"), false, vec![s(b"1"), s(b">f"), s(b"2")])]
+    );
+    assert_eq!(
+        shape(b"a=(1 \">\" 2)"),
+        vec![(s(b"a"), false, vec![s(b"1"), s(b">"), s(b"2")])]
+    );
+    assert_eq!(
+        shape(b"a=(>f 2)"),
+        vec![(s(b"a"), false, vec![s(b">f"), s(b"2")])]
+    );
+    assert_eq!(
+        shape(b"a=(1>f 2)"),
+        vec![(s(b"a"), false, vec![s(b"1>f"), s(b"2")])]
+    );
+    // `<<` is not on `def_at`'s arm list (here-doc layout is not computed
+    // at detector time), so it stays an element as measured; bash is rc 1.
+    assert_eq!(
+        shape(b"a=(1 <<EOF 2)"),
+        vec![(s(b"a"), false, vec![s(b"1"), s(b"<<EOF"), s(b"2")])]
+    );
+}
+
+#[test]
 fn a_trailing_redirect_is_the_arm_s_own() {
     // `a=(1) >f` is an assignment statement carrying a redirection (POSIX #2.4):
     // the owners classify the operator word, so it no longer ends the arm's claim

@@ -57,7 +57,9 @@ pub(crate) struct ArrayAssign {
 /// `None` as soon as a word is neither — a mixed statement is `envassign`'s, and
 /// so is a scoped prefix (`a=(1 2) echo hi`, pinned as measured). Outside a
 /// region the shared owners decide first (task #612), so `a=(1) >f` is this arm's
-/// with one redirect; inside a region every word stays an element.
+/// with one redirect; inside a region every word stays an element **except**
+/// a word the redirect owners classify, which is this arm's parse error
+/// (task #778).
 pub(crate) fn detect(
     tokens: &[Token],
     line: &[u8],
@@ -72,7 +74,7 @@ pub(crate) fn detect(
             break;
         }
         if let Some(assign) = open.as_mut() {
-            if absorb(assign, tok) {
+            if absorb(assign, tokens, i, line)? {
                 assigns.push(open.take().ok_or(ParseError::Never)?);
             }
             i += 1;
@@ -106,13 +108,24 @@ pub(crate) fn detect(
 /// was pushed as an element. The end test is [`closes`] — the word's own `)`
 /// bytes **and** an unquoted mask bit, so a quoted or escaped `)` is word data
 /// (the byte/token agreement task #300 pinned, extended by task #800 R6).
-fn absorb(open: &mut ArrayAssign, tok: &Token) -> bool {
+/// A word the redirect owners classify is neither: nothing inside a region
+/// is a statement redirection, so it is this arm's parse error (task #778).
+fn absorb(
+    open: &mut ArrayAssign,
+    tokens: &[Token],
+    i: usize,
+    line: &[u8],
+) -> Result<bool, Report<ParseError>> {
+    let tok = tokens.get(i).ok_or(ParseError::Never)?;
     let word = WordRef::of_token(tok);
     if closes(&word) {
-        return true;
+        return Ok(true);
+    }
+    if statement_redirect::def_at(tokens, i, line)?.is_some() {
+        bail!(ParseError::ArrayLiteralRedirect);
     }
     push(open, &word);
-    false
+    Ok(false)
 }
 
 #[cfg(test)]

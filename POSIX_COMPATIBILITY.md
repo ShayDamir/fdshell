@@ -276,6 +276,14 @@ echo hi >file       # both: write `hi` to `file`
 
 Write a space (or a quote) between a word and an operator that follows it.
 
+Inside an array literal's parentheses, a **spaced** redirect word is the one
+exception: it is a parse error at rc 1, not an element — `a=(1 >f 2)` is
+`redirection inside an array assignment`, matching bash's rejection, while a
+quoted `'>f'` stays an element and a glued `1>f` stays word data by the
+word-start rule above. A redirect word on a declaration surface
+(`declare -a m=(1 2 >f)`) still stays the command's, because its position
+inside the region is stripped before the operand walk sees it (task #778).
+
 The **process substitution's pair** is the one byte pair that never becomes an
 operator: an unquoted `<`/`>` immediately followed by an unquoted `(` opens a
 region, and the region is one ordinary word — the substitution pass renders its

@@ -19,6 +19,7 @@
 
 use std::process::{Command, Stdio};
 use std::str;
+use testutil::Scratch;
 
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
@@ -57,6 +58,23 @@ fn check_report(script: &str, want: &str, rc: i32, err_part: &str) {
 /// "rc=$?"`, which is part of `want`.
 fn reports(script: &str, want: &str, err_part: &str) {
     check_report(script, want, 0, err_part);
+}
+
+/// Run `script` with the child's cwd set to `dir` (the `tests/redirect.rs`
+/// `run_cwd` pattern), so a redirect target would land in the scratch dir.
+fn run_cwd(dir: &str, script: &str) -> (String, String, i32) {
+    let output = Command::new(BIN)
+        .args(["-c", script])
+        .current_dir(dir)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    (
+        str::from_utf8(&output.stdout).unwrap().to_string(),
+        str::from_utf8(&output.stderr).unwrap().to_string(),
+        output.status.code().unwrap_or(-1),
+    )
 }
 
 /// The three declaration forms (row A): the variable is set at rc 0 and **not**
@@ -626,6 +644,25 @@ fn a_glued_array_region_is_one_operand() {
         "rc=1\n1\n",
         "declare: `2': not a valid identifier",
     );
+}
+
+/// A redirect word inside a declaration-surface region stays the command's
+/// redirection, not a parse error (task #778's residual): bash 5.3.20 rejects
+/// `declare -a m=(1 2 >f)` as a syntax error at rc 1, but `collect_tail`
+/// strips the redirect into `CommandLine.redirects` before any intercept
+/// sees the operands, so the in-region position is already lost here — the
+/// region claims `1 2`, `f` is opened, rc 0. The bare statement arm
+/// (`a=(1 >f 2)`, `tests/arrays.rs`) does reject it. All five declaration
+/// surfaces share the stripping, so one row pins the family.
+#[test]
+fn an_in_region_redirect_on_a_declaration_surface_stays_the_commands() {
+    let guard: Scratch = testutil::scratch("declare-in-region-redirect");
+    let dir = guard.to_str().unwrap().to_string();
+    let (out, err, code) = run_cwd(&dir, r#"declare -a m=(1 2 >f); echo "[${m[@]}] rc=$?""#);
+    assert_eq!(code, 0, "{err:?}");
+    assert_eq!(err, "");
+    assert_eq!(out, "[1 2] rc=0\n");
+    assert!(guard.join("f").exists(), "the redirect is the command's");
 }
 
 /// Pinned **as measured** (fdshell's answer; bash's in the comment, so the

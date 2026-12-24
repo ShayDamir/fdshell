@@ -1972,7 +1972,12 @@ first-touch `local a+=x` starts from nothing, appending onto the frame's
 value on a repeat touch and to element 0 when the frame holds an array.
 `declare`/`typeset`/`readonly` still reject the append form. The `%`
 namespace stays fdshell's fd form (`echo "[%a]"` prints `%a`,
-never the array). Pinned in `tests/arrays.rs`.
+never the array). A redirect word **inside** the parentheses is a parse
+error at rc 1 (`a=(1 >f 2)`), where the trailing `a=(1) >f` is the
+statement's own redirection and a quoted `'>f'` stays an element; on the
+declaration surfaces (`declare -a m=(1 2 >f)`) the redirect stays the
+command's and the file is opened instead (task #778). Pinned in
+`tests/arrays.rs`.
 
 `getopts` keeps two of these names as ordinary variables (epic #148): `OPTIND`
 is seeded to **1** at invocation, reads and writes like any other name (`set`

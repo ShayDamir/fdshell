@@ -10107,9 +10107,15 @@ the ordering `run/cmd/gate.rs::run_name_omitted` already gives the scalar arm.
 The block executors open **first** and the body runs inside — their body needs
 the scope, an assignment needs nothing from it — so the two orders are not a
 contradiction, and the conversion stays in `run/failing.rs::pass` because a bare
-assignment is not special. The in-region `>` stays an element (`A=(1 >f 2)`), and
-a here-doc tail is not on the classifier's arm list, so both keep their measured
-readings.
+assignment is not special. A here-doc tail is not on the classifier's arm list, so it keeps its
+measured reading. The in-region `>` no longer stays an element (task #778):
+`absorb` now asks `def_at` before pushing, and a `Some` answer is
+`ArrayLiteralRedirect` at rc 1 — the same parse-error class as the
+unclosed region — while the declaration surfaces keep the element-or-
+redirect divergence, because `collect_tail` strips redirects into
+`CommandLine.redirects` positionally before any intercept sees the
+operands, so an in-region `>` there is indistinguishable from a legitimate
+trailing `declare -a m=(1 2) >f`.
 
 **The `%`-namespace assignment forms are such a parser too, and they take the
 block executors' order (task #709).** `%v=%x`, `%v=%arr[N]`, `%v=[]` and
@@ -10141,8 +10147,14 @@ rows: `tests/redirect_scope.rs`, `tests/umask.rs`, `tests/unset.rs`,
 `tests/env_assign.rs`. The array arm's rows:
 `parse/array_literal/tests.rs` (`a_trailing_redirect_is_the_arm_s_own`,
 `a_spaced_operator_takes_its_operand`, `a_dup_operator_keeps_its_target`,
-`a_quoted_operator_word_stays_word_data`) and
-`tests/redirect.rs::failing_open_fails_the_command_and_continues`. The `%`-fd
+`a_quoted_operator_word_stays_word_data`,
+`a_redirect_word_inside_a_region_is_the_arm_s_own_report`,
+`a_quoted_or_glued_in_region_word_stays_an_element`) and
+`tests/redirect.rs::failing_open_fails_the_command_and_continues`. The
+in-region rows end-to-end: `tests/arrays.rs`
+(`a_redirect_word_inside_a_region_is_a_parse_error`,
+`an_in_region_redirect_creates_no_file`) and the declaration-surface
+divergence, `tests/declare.rs::an_in_region_redirect_on_a_declaration_surface_stays_the_commands`. The `%`-fd
 forms' rows: `parse/tests.rs`
 (`test_assign_fd_carries_a_trailing_redirect`,
 `test_assign_fd_spaced_operator_takes_its_operand`,
