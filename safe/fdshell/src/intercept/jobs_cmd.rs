@@ -50,12 +50,12 @@ pub(crate) fn run_jobs(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept_no_builtin(line, "jobs", cmdline)?;
+    super::validation::validate_intercept_no_builtin_traced(line, "jobs", cmdline, cell)?;
     // The operands are the job spec words, expanded before the resolver reads
     // them (task #632 R1); the `%` arm is **off** — `%name` here is a job spec, not
     // an fd variable (R2).
-    // them (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"jobs", &fields, cell);
     let (format, specs) = format::words::parse(&fields, "jobs")?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let rows = state.jobs.list()?;

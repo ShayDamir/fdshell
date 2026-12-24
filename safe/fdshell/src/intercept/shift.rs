@@ -18,6 +18,7 @@ pub(crate) fn run_shift(
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     // The count word is expanded before the grammar reads it (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
+    crate::xtrace::trace(b"shift", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let n = match fields.first() {
         None => 1,

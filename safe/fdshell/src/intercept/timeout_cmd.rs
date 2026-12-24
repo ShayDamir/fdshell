@@ -33,7 +33,7 @@ pub(crate) fn run_timeout(
     // same two messages, so the conversion is per-variant (STYLE §4.5). A variant
     // the shared validator does not produce today is an invariant violation here,
     // so the fallback maps to `Never` (§4.10) rather than borrowing another's word.
-    super::validation::validate_intercept(line, "timeout", cmdline).map_err(
+    super::validation::validate_intercept_traced(line, "timeout", cmdline, cell).map_err(
         |report| match *report.current_context() {
             CmdError::BuiltinKeywordNotSupported { command } => {
                 report.change_context(TimeoutError::BuiltinKeywordNotSupported { command })
@@ -49,6 +49,7 @@ pub(crate) fn run_timeout(
     // caller's — the command and its arguments are expanded by the launch.
     let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)
         .map_err(|report| report.change_context(TimeoutError::Resolve))?;
+    crate::xtrace::trace(b"timeout", &fields, cell);
     let cfg = parse::parse(
         &fields,
         &cmdline.args_mask,

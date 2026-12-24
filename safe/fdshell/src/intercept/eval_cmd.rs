@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C xtrace -- -E 'test(/^intercept::eval_cmd::/) | binary(xtrace)'
+
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt};
@@ -14,7 +16,7 @@ pub(crate) fn run_eval(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<super::Handled, Report<CmdError>> {
-    super::validation::validate_intercept(line, "eval", cmdline)?;
+    super::validation::validate_intercept_traced(line, "eval", cmdline, cell)?;
     let substituted = crate::substitute::substitute_args(
         &cmdline.args,
         &cmdline.args_mask,
@@ -23,6 +25,11 @@ pub(crate) fn run_eval(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    crate::xtrace::trace(
+        cmdline.command.as_bytes().unwrap_or(&[]),
+        &substituted,
+        cell,
+    );
     let script = join_space(&substituted);
     if script.is_empty() {
         let mut state = cell.borrow_mut().change_context(CmdError::Never)?;

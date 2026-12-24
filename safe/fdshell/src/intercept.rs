@@ -20,9 +20,10 @@ pub(crate) fn try_intercept(
 ) -> Result<Option<Option<LoopControl>>, Report<CmdError>> {
     let line = text.as_bytes().change_context(CmdError::Never)?;
     let cmd = cmdline.command.as_bytes().change_context(CmdError::Never)?;
-    // `set` traces itself once it has decided which form ran, and every form is
-    // intercepted (task #249), so there is no fall-through `set` to trace here.
-    if !cmd.eq(b"set") {
+    // Only the raw trio is traced here: `become`/`exec` replace the process
+    // image (never returning) and `times` consumes no operand. Every expanding
+    // handler traces its expanded fields itself, after its expansion (task #782).
+    if matches!(cmd, b"become" | b"exec" | b"times") {
         crate::xtrace::trace_cmd(cmd, cmdline, cell);
     }
     let result = dispatch::dispatch(cmd, line, cmdline, text, cell)?;

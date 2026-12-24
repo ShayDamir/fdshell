@@ -23,10 +23,11 @@ pub(crate) fn run_signalfd(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "signalfd", cmdline)?;
+    super::validation::validate_intercept_traced(line, "signalfd", cmdline, cell)?;
     // The words expand before the grammar reads them (task #632 R1); the `%`
     // arm is off — `%var` is an fd-variable word (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"signalfd", &fields, cell);
     let parsed = parse::parse(&fields)?;
     let name = parsed
         .var

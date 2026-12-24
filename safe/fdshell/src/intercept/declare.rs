@@ -44,7 +44,7 @@ pub(crate) fn run(
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
     let command = cmdline.command.as_bytes().change_context(CmdError::Never)?;
     let surface = specs::of(command).ok_or(Report::new(CmdError::Never))?;
-    super::validation::validate_intercept(line, surface.name, cmdline)?;
+    super::validation::validate_intercept_traced(line, surface.name, cmdline, cell)?;
     let raw: Vec<&[u8]> = cmdline
         .args
         .iter()
@@ -52,6 +52,7 @@ pub(crate) fn run(
         .collect();
     let (letters, from) = match optparse::scan(&raw, surface.spec) {
         Outcome::Rejected { letter } => {
+            crate::xtrace::trace_cmd(command, cmdline, cell);
             sys::ERR
                 .write_all(&optparse::rejected_message(surface.spec, letter))
                 .ok();
@@ -60,6 +61,7 @@ pub(crate) fn run(
             return Ok(Some(Vec::new()));
         }
         Outcome::Help => {
+            crate::xtrace::trace_cmd(command, cmdline, cell);
             let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
             state.set_last_exit(USAGE_STATUS);
             return Ok(Some(Vec::new()));
@@ -72,6 +74,12 @@ pub(crate) fn run(
     // The expansion re-borrows the `ForkCell`, so it runs before the borrow.
     let operands = crate::array_operand::walk(cmdline, from, text, cell)?;
     let consumed: Vec<ShortCStr> = operands.iter().map(consumed_word).collect();
+    // The option words the scan accepted are literal (a substituted flag
+    // word is rejected before expansion), so the trace keeps them as
+    // written ahead of the expanded consumed operands (task #782).
+    let mut traced: Vec<ShortCStr> = cmdline.args.get(..from).unwrap_or(&[]).to_vec();
+    traced.extend(consumed.iter().cloned());
+    crate::xtrace::trace(command, &traced, cell);
     let rejected = if operands.is_empty() {
         listing(surface, &letters, cell)?
     } else {

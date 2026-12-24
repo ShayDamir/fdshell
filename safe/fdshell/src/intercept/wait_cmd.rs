@@ -17,7 +17,7 @@ pub(crate) fn run_wait(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    super::validation::validate_intercept_no_builtin(line, "wait", cmdline)?;
+    super::validation::validate_intercept_no_builtin_traced(line, "wait", cmdline, cell)?;
     // Expand the args so `wait $!` sees the pid, not the literal `$!`.
     let substituted = crate::substitute::substitute_args(
         &cmdline.args,
@@ -27,6 +27,7 @@ pub(crate) fn run_wait(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    crate::xtrace::trace(b"wait", &substituted, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let status =
         crate::task::posix_wait(&substituted, &mut state).change_context(CmdError::Task)?;

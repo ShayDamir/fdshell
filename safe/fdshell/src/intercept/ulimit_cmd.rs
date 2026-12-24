@@ -24,9 +24,10 @@ pub(crate) fn run_ulimit(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "ulimit", cmdline)?;
+    super::validation::validate_intercept_traced(line, "ulimit", cmdline, cell)?;
     // The limit value is expanded before the grammar reads it (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
+    crate::xtrace::trace(b"ulimit", &fields, cell);
     let parsed = parse::parse(&fields)?;
     if parsed.list {
         let out = list::list(parsed.hard)?;

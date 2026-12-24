@@ -30,7 +30,7 @@ pub(crate) fn run_colon(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    super::validation::check_captures_not_supported(line, ":", &cmdline.captures)?;
+    super::validation::check_captures_traced(line, ":", &cmdline.captures, cmdline, cell)?;
     // The expansion re-borrows the `ForkCell` (`$( … )` forks, IFS, `%fd`), so it
     // runs **before** the state borrow, never across it.
     let fields = crate::substitute::substitute_args(
@@ -41,6 +41,7 @@ pub(crate) fn run_colon(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    crate::xtrace::trace(b":", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.set_last_exit(0);
     Ok(Some(fields))

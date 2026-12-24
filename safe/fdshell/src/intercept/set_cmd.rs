@@ -12,7 +12,9 @@
 //! through to external lookup.
 //!
 //! The parse is [`super::set_scan`], the byte semantics [`super::set_short`],
-//! and this file is the driver: validate, trace, assign, apply.
+//! and this file is the driver: validate, assign, trace, apply — the trace
+//! reads the expanded operands but still gates on the option state in force
+//! before the actions apply (task #782).
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
@@ -34,15 +36,18 @@ pub(crate) fn run_set(
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
     let Some(first) = cmdline.args.first() else {
-        super::validation::validate_intercept(line, "set", cmdline)?;
+        super::validation::validate_intercept_traced(line, "set", cmdline, cell)?;
         crate::xtrace::trace_cmd(b"set", cmdline, cell);
         super::set_list::list_vars(cell)?;
         return Ok(None);
     };
-    let scan = super::set_scan::scan(cmdline)?;
-    super::validation::validate_intercept(line, "set", cmdline)?;
-    trace_set(first, cmdline, cell);
+    // A scan or validation failure is a pre-expansion bail: one raw trace.
+    let scan = super::set_scan::scan(cmdline).inspect_err(|_report| {
+        crate::xtrace::trace_cmd(b"set", cmdline, cell);
+    })?;
+    super::validation::validate_intercept_traced(line, "set", cmdline, cell)?;
     let consumed = super::set_positional::assign(cmdline, scan.assign_from, text, cell)?;
+    trace_set(first, consumed.as_deref().unwrap_or(&cmdline.args), cell);
     for action in &scan.actions {
         apply(action, cell)?;
     }
@@ -55,11 +60,11 @@ pub(crate) fn run_set(
 /// `set -x` and `set +x` print themselves in both directions — measured bash
 /// prints only the `+x` one, the divergence `tests/xtrace.rs` pins — and every
 /// other form is traced only when xtrace is already on (`set -xf` does not).
-fn trace_set(first: &ShortCStr, cmdline: &crate::parse::CommandLine, cell: &ForkCell<ShellState>) {
+fn trace_set(first: &ShortCStr, args: &[ShortCStr], cell: &ForkCell<ShellState>) {
     if first.eq_bytes(b"-x") || first.eq_bytes(b"+x") {
-        crate::xtrace::trace_unconditional(b"set", &cmdline.args, cell);
+        crate::xtrace::trace_unconditional(b"set", args, cell);
     } else {
-        crate::xtrace::trace_cmd(b"set", cmdline, cell);
+        crate::xtrace::trace(b"set", args, cell);
     }
 }
 

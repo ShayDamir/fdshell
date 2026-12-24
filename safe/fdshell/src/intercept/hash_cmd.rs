@@ -34,8 +34,7 @@ pub(crate) fn run_hash(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "hash", cmdline)?;
-    crate::xtrace::trace_cmd(b"hash", cmdline, cell);
+    super::validation::validate_intercept_traced(line, "hash", cmdline, cell)?;
     // The expansion re-borrows the `ForkCell` (IFS, `dotglob`, `%fd`), so it
     // runs **before** the state borrow — never across it (LESSONS "Never hold
     // a ForkCell borrow across a recursive call that re-borrows").
@@ -47,6 +46,7 @@ pub(crate) fn run_hash(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    crate::xtrace::trace(b"hash", &words, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let exit = dispatch(&words, &mut state)?;
     state.set_last_exit(exit);

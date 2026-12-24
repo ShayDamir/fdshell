@@ -1736,8 +1736,17 @@ already makes:
   globbing — on the name and on the value, because `NAME=value` is one word
   whose halves are not fields.
 
-One row stays as it was: an intercept's `xtrace` line prints the raw words. Pinned
-per family in `safe/fdshell/tests/` (`read.rs::a_name_word_expands_to_the_name_it_names`,
+An intercept's `xtrace` line prints the field list the handler actually
+consumed, traced by the handler after its expansion and before its body —
+`read -p "P[$v]"` traces `+ read -p P[V] x` and `exit $c` traces `+ exit 7`,
+where bash 5.3.20 agrees on the expansion (its `P[V]` is quoted, fdshell's
+`format_trace` still joins words unquoted). Raw words are printed only for
+`become`/`exec`/`times`, the `cd %name` path, and pre-expansion bails (a bad
+option, a validation failure); an expansion failure traces nothing. The one
+remaining divergence in this shape is the array declaration: `declare -a
+m=(1 2)` traces the single consumed-word line `+ declare -a m`, dropping
+bash's `+ m=('1' '2')` assignment line. Pinned per family in
+`safe/fdshell/tests/` (`read.rs::a_name_word_expands_to_the_name_it_names`,
 `shopt.rs::the_option_word_is_expanded_before_the_grammar_runs`,
 `envvars.rs::the_name_word_expands_like_the_value`,
 `positional.rs::the_shift_count_word_expands_before_the_grammar_reads_it`,
@@ -1745,7 +1754,11 @@ per family in `safe/fdshell/tests/` (`read.rs::a_name_word_expands_to_the_name_i
 `jobs.rs::the_job_spec_word_expands_before_the_resolver_reads_it`,
 `alias.rs::the_definition_word_expands_before_the_grammar_reads_it`,
 `getopts.rs::the_optstring_word_expands_before_the_scan_reads_it`,
-`signalfd.rs::the_signal_name_expands_before_the_grammar_reads_it`).
+`signalfd.rs::the_signal_name_expands_before_the_grammar_reads_it`) and for the
+trace shape itself in `safe/fdshell/tests/xtrace.rs`
+(`intercept_traces_the_expanded_fields`,
+`declare_array_traces_one_consumed_word_line`,
+`expansion_failure_traces_nothing_but_grammar_failure_traces`).
 
 ### Variables
 

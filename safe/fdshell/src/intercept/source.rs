@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C source -C --test -C xtrace -- -E 'test(/^intercept::source::/) | binary(source) | binary(xtrace)'
+
 mod file;
 
 use crate::error::cmd::CmdError;
@@ -26,7 +28,7 @@ pub(crate) fn run_source(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<super::Handled, Report<CmdError>> {
-    super::validation::validate_intercept(line, "source", cmdline)?;
+    super::validation::validate_intercept_traced(line, "source", cmdline, cell)?;
     let substituted = crate::substitute::substitute_args(
         &cmdline.args,
         &cmdline.args_mask,
@@ -35,6 +37,11 @@ pub(crate) fn run_source(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    crate::xtrace::trace(
+        cmdline.command.as_bytes().unwrap_or(&[]),
+        &substituted,
+        cell,
+    );
     let path = substituted.first().ok_or(CmdError::SourceNoFile)?;
     let extra = substituted.get(1..).unwrap_or(&[]);
     let saved = swap_positional(cell, extra, text)?;

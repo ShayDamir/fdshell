@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C cd_expand -C --test -C xtrace -- -E 'test(/^intercept::cd::/) | binary(cd_expand) | binary(xtrace)'
+
 //! `cd [dir]` — move the shell's base directory (the open `%CWD` fd).
 //!
 //! The operand is an ordinary **word**: it goes through the argument pipeline
@@ -54,7 +56,7 @@ pub(crate) fn run_cd(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "cd", cmdline)?;
+    super::validation::validate_intercept_traced(line, "cd", cmdline, cell)?;
     // The expansion re-borrows the `ForkCell` (IFS, `dotglob`, `%fd`, and a
     // `$( … )` forks), so it runs **before** the state borrow, never across it
     // (LESSONS "A parent-side intercept's words are a substitution surface").
@@ -76,6 +78,11 @@ pub(crate) fn run_cd(
         )
         .change_context(CmdError::Resolve)?,
     };
+    if var.is_some() {
+        crate::xtrace::trace_cmd(b"cd", cmdline, cell);
+    } else {
+        crate::xtrace::trace(b"cd", &fields, cell);
+    }
     let expanded = var.is_none();
     let target = target(var, &fields)?;
     // Bound before `target` moves into `cd` (the enum is not `Copy`): the print is

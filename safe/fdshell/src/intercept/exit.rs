@@ -17,9 +17,10 @@ pub(crate) fn run_exit(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "exit", cmdline)?;
+    super::validation::validate_intercept_traced(line, "exit", cmdline, cell)?;
     // The code word is expanded before the grammar reads it (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
+    crate::xtrace::trace(cmdline.command.as_bytes().unwrap_or(&[]), &fields, cell);
 
     let code = match fields.first() {
         Some(arg) => {

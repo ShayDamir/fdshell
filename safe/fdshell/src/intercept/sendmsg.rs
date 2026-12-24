@@ -27,7 +27,7 @@ pub(crate) fn run_sendmsg(
     // same two messages, so the conversion is per-variant (STYLE §4.5). A variant
     // the shared validator does not produce today is an invariant violation here,
     // so the fallback maps to `Never` (§4.10) rather than borrowing another's word.
-    super::validation::validate_intercept(line, "sendmsg", cmdline).map_err(
+    super::validation::validate_intercept_traced(line, "sendmsg", cmdline, cell).map_err(
         |report| match *report.current_context() {
             CmdError::BuiltinKeywordNotSupported { command } => {
                 report.change_context(SendmsgError::BuiltinKeywordNotSupported { command })
@@ -44,6 +44,7 @@ pub(crate) fn run_sendmsg(
     // report's word, so the conversion is one variant (STYLE §4.5).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)
         .map_err(|report| report.change_context(SendmsgError::SendmsgResolve))?;
+    crate::xtrace::trace(b"sendmsg", &fields, cell);
     let parsed = parse::parse(&fields)?;
 
     let sock = resolve_socket(&parsed.sock, cell)?;

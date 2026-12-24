@@ -28,7 +28,7 @@ pub(crate) fn run_export(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "export", cmdline)?;
+    super::validation::validate_intercept_traced(line, "export", cmdline, cell)?;
     // The expansion re-borrows the `ForkCell` — the substitution forks, and
     // `assign_origin` reads state — so it runs **before** the state borrow, never
     // across it (LESSONS: "Never hold a ForkCell borrow across a recursive call
@@ -37,6 +37,7 @@ pub(crate) fn run_export(
     // bash's `$_` is the last argument **after** expansion (task #712): the
     // consumed words rebuilt from their expanded values.
     let consumed: Vec<ShortCStr> = operands.iter().map(consumed_word).collect();
+    crate::xtrace::trace(b"export", &consumed, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let rejected = crate::exports::handle_export(&operands, &mut state)
         .change_context(CmdError::ExportName)?;

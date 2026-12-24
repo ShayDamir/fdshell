@@ -46,11 +46,12 @@ pub(crate) fn run_read(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "read", cmdline)?;
+    super::validation::validate_intercept_traced(line, "read", cmdline, cell)?;
     // The expansion re-borrows the `ForkCell` (IFS, `%fd`, a `$( … )` forks), so
     // it runs **before** any state borrow, never across one (LESSONS: "Never hold
     // a ForkCell borrow across a recursive call that re-borrows").
     let fields = expand(cmdline, cell)?;
+    crate::xtrace::trace(b"read", &fields, cell);
 
     match parse_flags(&fields)? {
         Parsed::Rejected { letter } => {

@@ -14,10 +14,11 @@ pub(crate) fn run_export_fd(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept_no_builtin(line, "export_fd", cmdline)?;
+    super::validation::validate_intercept_no_builtin_traced(line, "export_fd", cmdline, cell)?;
     // The words expand before the grammar reads them (task #632 R1); the `%`
     // arm is off — `%var` is an fd-variable word (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"export_fd", &fields, cell);
 
     let state = cell.borrow().change_context(CmdError::Never)?;
     let status = match crate::child::fdpass::export_fd(&fields, &state) {

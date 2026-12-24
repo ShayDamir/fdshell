@@ -265,3 +265,164 @@ fn a_failing_expansion_in_ps4_is_reported_and_the_shell_continues() {
     assert!(err.contains("nope: unbound variable"), "stderr={err:?}");
     assert!(err.contains("[$nope] echo hi"), "stderr={err:?}");
 }
+
+/// Task #782: an expanding intercept traces the field list the handler
+/// consumed, not the words as written (bash 5.3.20: `+ read -p 'P[V]' x` —
+/// fdshell joins the expanded fields unquoted, so the pin is `P[V]`).
+#[test]
+fn intercept_traces_the_expanded_read_prompt() {
+    let (_out, err, code) = run("v=V; set -x; read -p \"P[$v]\" x <<< hi; builtin echo \"got $x\"");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ read -p P[V] x"), "stderr={err:?}");
+    assert!(!err.contains("P[$v]"), "stderr={err:?}");
+    assert!(
+        err.find("+ read -p P[V] x")
+            .is_some_and(|i| i < err.find("+ echo got hi").unwrap_or(usize::MAX)),
+        "the trace precedes the command's output: {err:?}"
+    );
+}
+
+#[test]
+fn intercept_traces_the_expanded_exit_code() {
+    let (_out, err, code) = run("c=7; set -x; exit $c");
+    assert_eq!(code, 7, "stderr={err:?}");
+    assert!(err.contains("+ exit 7"), "stderr={err:?}");
+    assert!(!err.contains("exit $c"), "stderr={err:?}");
+}
+
+/// One expanded row per family from the README expansion list (task #782).
+#[test]
+fn intercepts_trace_the_expanded_fields() {
+    for (script, trace) in [
+        ("d=/tmp; set -x; cd $d", "+ cd /tmp"),
+        (
+            "opt=histexpand; set -x; shopt -s $opt",
+            "+ shopt -s histexpand",
+        ),
+        ("v=hi; set -x; export x=$v", "+ export x=hi"),
+        ("n=1; set -- a b; set -x; shift $n", "+ shift 1"),
+        ("u=1024; set -x; ulimit -n $u", "+ ulimit -n 1024"),
+        ("f=echo; set -x; alias v=$f", "+ alias v=echo"),
+        (
+            "set -- -a; opts=ab; set -x; getopts $opts nm",
+            "+ getopts ab nm",
+        ),
+        ("n=ls; set -x; hash $n", "+ hash ls"),
+        ("v=hi; set -x; declare x=$v", "+ declare x=hi"),
+        ("e='x=2'; set -x; let $e", "+ let x=2"),
+        ("v=hi; set -x; : $v", "+ : hi"),
+        (
+            "set -x; trap 'builtin echo t' EXIT",
+            "+ trap builtin echo t EXIT",
+        ),
+        ("f(){ set -x; local x=1; }; f", "+ local x=1"),
+    ] {
+        let (_out, err, code) = run(script);
+        assert_eq!(code, 0, "{script}: stderr={err:?}");
+        assert!(err.contains(trace), "{script}: want {trace:?} in {err:?}");
+    }
+    // `jobs %$n`: the `$` part expands, the `%` stays (PercentArm::Off).
+    let (_out, err, code) = run("builtin echo hi & n=1; set -x; jobs %$n; wait");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ jobs %1"), "stderr={err:?}");
+    // `wait $!` traces the pid it consumed.
+    let (_out, err, code) = run("builtin echo hi & set -x; wait $!; builtin echo done");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        err.contains("+ wait ") && !err.contains("+ wait $!"),
+        "stderr={err:?}"
+    );
+}
+
+/// The outer line precedes the inner run for `eval` and `timeout` (task #782).
+#[test]
+fn eval_and_timeout_trace_the_outer_line_first() {
+    let (_out, err, code) = run("set -x; eval 'builtin echo inner'");
+    assert_eq!(code, 0, "stderr={err:?}");
+    let (outer, inner) = ("+ eval builtin echo inner", "+ echo inner");
+    assert!(
+        err.contains(outer)
+            && err.contains(inner)
+            && err
+                .find(outer)
+                .is_some_and(|i| i < err.find(inner).unwrap_or(usize::MAX)),
+        "stderr={err:?}"
+    );
+    let (_out, err, code) = run("set -x; timeout 5 echo hi");
+    assert_eq!(code, 0, "stderr={err:?}");
+    let (outer, inner) = ("+ timeout 5 echo hi", "+ echo hi");
+    assert!(
+        err.contains(outer)
+            && err.contains(inner)
+            && err
+                .find(outer)
+                .is_some_and(|i| i < err.find(inner).unwrap_or(usize::MAX)),
+        "stderr={err:?}"
+    );
+}
+
+/// `declare -a m=(…)` traces the single consumed-word line (task #782): the
+/// flag words plus the array name, and no raw `m=(1 2 )` line and no bash
+/// assignment line.
+#[test]
+fn declare_array_traces_one_consumed_word_line() {
+    let (_out, err, code) = run("set -x; declare -a m=(1 2)");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ declare -a m\n"), "stderr={err:?}");
+    assert!(!err.contains("m=(1 2"), "stderr={err:?}");
+}
+
+/// `set` traces the expanded operands, but still gates on the option state
+/// in force before the actions apply (task #782).
+#[test]
+fn set_traces_expanded_operands_before_applying() {
+    let (_out, err, code) = run("v=world; set -x; set -e hello $v; builtin echo \"$1 $2\"");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ set -e hello world"), "stderr={err:?}");
+    let (_out, err, code) = run("set -xf; builtin echo hi");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(!err.contains("+ set -xf"), "stderr={err:?}");
+    assert!(err.contains("+ echo hi"), "stderr={err:?}");
+}
+
+/// The raw trio and the `cd %name` path keep the raw-words trace (task #782).
+#[test]
+fn raw_intercepts_trace_the_words_as_written() {
+    let (_out, err, code) = run("set -x; times");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ times"), "stderr={err:?}");
+    let (_out, err, code) = run("set -x; become true");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ become true"), "stderr={err:?}");
+    let (_out, err, _code) = run("builtin memfd %>%d; set -x; cd %d");
+    assert!(err.contains("+ cd %d"), "stderr={err:?}");
+}
+
+/// Expansion failure traces nothing; a grammar failure traces the expanded
+/// words (both measured against bash 5.3.20, task #782).
+#[test]
+fn expansion_failure_traces_nothing_but_grammar_failure_traces() {
+    let (_out, err, code) = run("set -u; set -x; shift $unset; builtin echo after");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("unbound variable"), "stderr={err:?}");
+    assert!(!err.contains("+ shift"), "stderr={err:?}");
+    assert!(err.contains("+ echo after"), "stderr={err:?}");
+    let (_out, err, code) = run("set -x; shift abc; builtin echo after");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ shift abc"), "stderr={err:?}");
+}
+
+/// Pre-expansion bails trace the raw words (task #782): a bad option, a
+/// validation failure and the `local` frame gate all bail before expansion.
+#[test]
+fn pre_expansion_bails_trace_the_raw_words() {
+    for (script, trace) in [
+        ("set -x; declare -z x", "+ declare -z x"),
+        ("set -x; set -z", "+ set -z"),
+        ("v=1; set -x; local x=$v", "+ local x=$v"),
+        ("set -x; builtin cd /tmp", "+ cd /tmp"),
+    ] {
+        let (_out, err, _code) = run(script);
+        assert!(err.contains(trace), "{script}: want {trace:?} in {err:?}");
+    }
+}

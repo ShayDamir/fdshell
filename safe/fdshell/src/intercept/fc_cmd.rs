@@ -37,9 +37,10 @@ pub(crate) fn run_fc(
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<FcError>> {
-    validate(line, "fc", cmdline)?;
+    validate(line, "fc", cmdline, cell)?;
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)
         .map_err(|report| report.change_context(FcError::Resolve))?;
+    crate::xtrace::trace(b"fc", &fields, cell);
     let cfg = parse::parse(&fields)?;
     let list = history::snapshot(cell);
     let indices = select::select(&list, &cfg)?;
@@ -58,15 +59,16 @@ fn validate(
     line: &[u8],
     command: &'static str,
     cmdline: &CommandLine,
+    cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<FcError>> {
-    super::validation::validate_intercept_no_builtin(line, command, cmdline).map_err(|report| {
-        match *report.current_context() {
+    super::validation::validate_intercept_no_builtin_traced(line, command, cmdline, cell).map_err(
+        |report| match *report.current_context() {
             CmdError::CapturesNotSupported { command } => {
                 report.change_context(FcError::CapturesNotSupported { command })
             }
             _ => report.change_context(FcError::Never),
-        }
-    })
+        },
+    )
 }
 
 /// The edit half: the command's own entry leaves the list, the selection goes to the file,

@@ -16,10 +16,11 @@ pub(crate) fn run_send_fd(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "send_fd", cmdline)?;
+    super::validation::validate_intercept_traced(line, "send_fd", cmdline, cell)?;
     // The words expand before the grammar reads them (task #632 R1); the `%`
     // arm is off — `%var` is an fd-variable word (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"send_fd", &fields, cell);
     let (tag, vname) = parse_args(&fields)?;
     {
         let state = cell.borrow().change_context(CmdError::Never)?;

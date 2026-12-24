@@ -673,8 +673,8 @@ fn the_job_spec_word_expands_before_the_resolver_reads_it() {
 /// name here is bound to a real descriptor — `echo` renders its number for a word that
 /// goes through the substitution pipeline — yet `jobs %sleep` still answers the
 /// **job** whose command begins with `sleep`, exactly as the unbound control does.
-/// `jobs` is one of the intercepts that consume raw words (`intercept.rs::handled`),
-/// so a bound fd variable cannot steal a job-spec word and quoting is not needed.
+/// `jobs` expands its job-spec words with the `%` arm off, so a bound fd
+/// variable cannot steal a job-spec word and quoting is not needed.
 /// bash has no such substitution at all, so this row pins fdshell's own rule and
 /// LESSONS records it; `wait;` reaps the sleeps.
 #[test]

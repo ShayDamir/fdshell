@@ -11068,6 +11068,19 @@ is the word they processed, and each surface rebuilds it with its own copy of th
 builder (task #692): `export`'s copy is `exports.rs::named`, the same builder the
 name rule's diagnostic names.
 
+**The same list now feeds `xtrace` (task #782):** each expanding handler
+traces it once, immediately after its expansion and before its body
+(`xtrace::trace` in the handler, not a deferred central trace in
+`intercept.rs::try_intercept`), because a deferred trace would reorder
+`eval`/`source`/`timeout` lines behind their inner commands, judge
+`shopt -s xtrace` / `set -x` by the new option value, and never print at
+all for `exec`/`become`, which replace the process. The raw trio
+(`become`/`exec`/`times`), `cd %name` and pre-expansion bails keep the
+central raw `trace_cmd`; an expansion failure traces nothing, as bash
+measures. `declare` prefixes the scan-accepted literal option words ahead
+of its consumed operands, so `declare -a m=(…)` traces `+ declare -a m`
+(its assignment line stays the documented divergence).
+
 `eval`/`source` land their value *after* their run returns, which is exactly
 bash's timing: the `with_eval_frame` rule suppresses inner updates, so the
 command's own field is what survives. `set --` hands the shared rule its

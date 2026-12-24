@@ -53,11 +53,12 @@ pub(super) fn run(
         _ => None,
     };
     let intercepts = child::intercepted::answers(&cmd.name, builtin, stage, &fn_body);
-    // The intercept arm owns its trace: `intercept::try_intercept` prints the
-    // raw arguments (and `set` traces itself), which is what the plain path does
-    // for the same command — one line per command, on both paths. The trace takes
-    // the cell, never a borrow held across it: its `PS4` prefix re-borrows and can
-    // fork for a `$( … )` (LESSONS).
+    // The intercept arm owns its trace: each expanding handler prints the
+    // expanded fields after its expansion (the raw trio, `become`/`exec`/
+    // `times`, prints the raw words from `intercept::try_intercept`), which is
+    // what the plain path does for the same command — one line per command, on
+    // both paths. The trace takes the cell, never a borrow held across it: its
+    // `PS4` prefix re-borrows and can fork for a `$( … )` (LESSONS).
     if !intercepts {
         crate::xtrace::trace(cmd.name.as_bytes().unwrap_or(&[]), resolved, cell);
     }

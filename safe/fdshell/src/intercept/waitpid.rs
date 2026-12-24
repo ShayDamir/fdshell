@@ -13,9 +13,10 @@ pub(crate) fn run_waitpid(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "waitpid", cmdline)?;
+    super::validation::validate_intercept_traced(line, "waitpid", cmdline, cell)?;
     // The key word expands before the lookup reads it (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
+    crate::xtrace::trace(b"waitpid", &fields, cell);
 
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let status = crate::task::try_wait(&fields, &mut state).change_context(CmdError::Task)?;

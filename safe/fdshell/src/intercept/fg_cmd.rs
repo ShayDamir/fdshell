@@ -43,9 +43,10 @@ pub(crate) fn run_fg(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept_no_builtin(line, "fg", cmdline)?;
+    super::validation::validate_intercept_no_builtin_traced(line, "fg", cmdline, cell)?;
     // The job spec word expands before the resolver reads it (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"fg", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     if !state.job_control(&sys::env::getpid()) {
         bail!(CmdError::NoJobControl("fg"));

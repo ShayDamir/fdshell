@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C cd_expand -C --test -C read -C --test -C xtrace -- -E 'test(/^intercept::validation::/) | binary(cd_expand) | binary(read) | binary(xtrace)'
+
 use error_stack::Report;
 
 use crate::capture::Capture;
@@ -72,3 +74,13 @@ pub(crate) fn validate_intercept_no_builtin(
 ) -> Result<(), Report<CmdError>> {
     check_captures_not_supported(line, command, &cmdline.captures)
 }
+
+mod traced;
+
+pub(crate) use traced::{
+    check_captures_traced, validate_intercept_no_builtin_traced, validate_intercept_traced,
+};
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests;

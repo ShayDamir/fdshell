@@ -22,10 +22,11 @@ pub(crate) fn run_envfilter(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "envfilter", cmdline)?;
+    super::validation::validate_intercept_traced(line, "envfilter", cmdline, cell)?;
     // The patterns expand before the grammar reads them (task #632 R1); the `%`
     // arm is off — no envfilter operand is an fd variable (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"envfilter", &fields, cell);
 
     if fields.is_empty() {
         return Err(

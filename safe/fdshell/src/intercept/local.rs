@@ -23,7 +23,7 @@ mod expand;
 mod list;
 
 use alloc::vec::Vec;
-use error_stack::{Report, ResultExt, ensure};
+use error_stack::{Report, ResultExt, bail};
 use sys::fork_cell::ForkCell;
 use sys::{ScriptText, ShortCStr};
 
@@ -38,18 +38,23 @@ pub(crate) fn run_local(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    super::validation::validate_intercept_no_builtin(line, "local", cmdline)?;
+    super::validation::validate_intercept_no_builtin_traced(line, "local", cmdline, cell)?;
     {
         // A shared borrow, scoped so it is dropped before any later borrow.
         let state = cell.borrow().change_context(CmdError::Never)?;
-        ensure!(state.in_frame(), CmdError::LocalOutsideFunction);
+        if !state.in_frame() {
+            crate::xtrace::trace_cmd(b"local", cmdline, cell);
+            bail!(CmdError::LocalOutsideFunction);
+        }
     }
     if cmdline.args.is_empty() {
+        crate::xtrace::trace_cmd(b"local", cmdline, cell);
         list::list_locals(cell)?;
         return Ok(Some(Vec::new()));
     }
     let operands = expand::operands(cmdline, text, cell)?;
     let consumed: Vec<ShortCStr> = operands.iter().map(consumed_word).collect();
+    crate::xtrace::trace(b"local", &consumed, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let mut rejected = false;
     for operand in &operands {

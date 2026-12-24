@@ -19,11 +19,12 @@ pub(crate) fn run_alias(
     _text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "alias", cmdline)?;
+    super::validation::validate_intercept_traced(line, "alias", cmdline, cell)?;
     // The definition words expand before the grammar reads them (task #632 R1):
     // `alias v=$f$g` defines `echohi`, as bash does. The `%` arm is off — an
     // alias name is never an fd variable (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"alias", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     if fields.is_empty() {
         state.list_aliases()?;
@@ -47,9 +48,10 @@ pub(crate) fn run_unalias(
     _text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "unalias", cmdline)?;
+    super::validation::validate_intercept_traced(line, "unalias", cmdline, cell)?;
     // The names expand before the lookup reads them (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"unalias", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     for name in fields.iter() {
         if state.aliases.remove(name).is_none() {

@@ -28,10 +28,11 @@ pub(crate) fn run_let(
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    super::validation::validate_intercept_no_builtin(line, "let", cmdline)?;
+    super::validation::validate_intercept_no_builtin_traced(line, "let", cmdline, cell)?;
     // `CommandLine.args` excludes the command word, so every entry is an
     // expression; bare `let` has none and bash answers `expression expected`.
     if cmdline.args.is_empty() {
+        crate::xtrace::trace_cmd(b"let", cmdline, cell);
         bail!(CmdError::LetExpressionExpected);
     }
     // The expansion re-borrows the `ForkCell` (IFS, `%fd`, the glob options), so
@@ -45,6 +46,7 @@ pub(crate) fn run_let(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    crate::xtrace::trace(b"let", &words, cell);
     // bash's `expression expected` (measured `set --; let "$@"`): nothing to
     // evaluate is a usage error, not an empty expression.
     if words.is_empty() {

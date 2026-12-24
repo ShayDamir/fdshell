@@ -29,10 +29,11 @@ pub(crate) fn run_recvmsg(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "recvmsg", cmdline)?;
+    super::validation::validate_intercept_traced(line, "recvmsg", cmdline, cell)?;
     // The words expand before the grammar reads them (task #632 R1); the `%`
     // arm is off — `%sock` and the `%fdvar` slots are fd-variable words (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"recvmsg", &fields, cell);
     let parsed = parse::parse(&fields)?;
 
     let sock = io::resolve_socket(&parsed.sock, cell)?;

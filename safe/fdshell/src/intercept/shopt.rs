@@ -29,7 +29,7 @@ pub(crate) fn run_shopt(
     _text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "shopt", cmdline)?;
+    super::validation::validate_intercept_traced(line, "shopt", cmdline, cell)?;
     // The expansion re-borrows the `ForkCell` (`IFS`, a `$( … )` forks), so it
     // runs before the state borrow, never across one.
     let fields = crate::substitute::substitute_args_percent(
@@ -41,6 +41,7 @@ pub(crate) fn run_shopt(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    crate::xtrace::trace(b"shopt", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let (args, pin) = extract_dirfd(&fields, &state)?;
     let pinned = pin.is_some();

@@ -34,9 +34,10 @@ pub(crate) fn run_history(
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<HistoryError>> {
-    validate(line, "history", cmdline)?;
+    validate(line, "history", cmdline, cell)?;
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)
         .map_err(|report| report.change_context(HistoryError::Resolve))?;
+    crate::xtrace::trace(b"history", &fields, cell);
     let action = parse::parse(&fields)?;
     apply(&action, cell)?;
     cell.borrow_mut()
@@ -51,15 +52,16 @@ fn validate(
     line: &[u8],
     command: &'static str,
     cmdline: &CommandLine,
+    cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<HistoryError>> {
-    super::validation::validate_intercept_no_builtin(line, command, cmdline).map_err(|report| {
-        match *report.current_context() {
+    super::validation::validate_intercept_no_builtin_traced(line, command, cmdline, cell).map_err(
+        |report| match *report.current_context() {
             CmdError::CapturesNotSupported { command } => {
                 report.change_context(HistoryError::CapturesNotSupported { command })
             }
             _ => report.change_context(HistoryError::Never),
-        }
-    })
+        },
+    )
 }
 
 /// One action against the list; every arm answers rc 0 unless it failed.

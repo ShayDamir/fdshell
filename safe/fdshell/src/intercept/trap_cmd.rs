@@ -40,7 +40,7 @@ pub(crate) fn run_trap(
     _text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    super::validation::validate_intercept(line, "trap", cmdline)?;
+    super::validation::validate_intercept_traced(line, "trap", cmdline, cell)?;
     // The expansion re-borrows the `ForkCell` (IFS, `dotglob`, `%fd`), so it runs
     // **before** the state borrow (LESSONS "Never hold a ForkCell borrow across a
     // recursive call that re-borrows").
@@ -52,6 +52,7 @@ pub(crate) fn run_trap(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    crate::xtrace::trace(b"trap", &words, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let status = match run(&words, &mut state) {
         Ok(status) => status,

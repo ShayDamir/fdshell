@@ -13,9 +13,8 @@ use error_stack::{Report, ResultExt};
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use crate::substitute::PercentArm;
-use sys::ShortCStr;
-use sys::UintParse;
 use sys::fork_cell::ForkCell;
+use sys::{ShortCStr, UintParse};
 
 /// The counter's default: `getopts` starts at argument **1**, and bash 5.3.9
 /// measures the seed as a visible variable (`set` answers `OPTIND=1`) that is
@@ -43,11 +42,12 @@ pub(crate) fn run_getopts(
     cmdline: &crate::parse::CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    super::validation::validate_intercept_no_builtin(line, "getopts", cmdline)?;
+    super::validation::validate_intercept_no_builtin_traced(line, "getopts", cmdline, cell)?;
     // The operands expand before the scan reads them (task #632 R1): the optstring
     // and the name are ordinary words, so `getopts $opts nm` scans what `opts`
     // names. The `%` arm is off — neither operand is an fd variable (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    crate::xtrace::trace(b"getopts", &fields, cell);
     if fields
         .first()
         .is_some_and(|first| first.as_bytes().unwrap_or(&[]) == b"--help" as &[u8])

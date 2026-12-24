@@ -13,8 +13,10 @@
 //! variables for fdshell — bash maintains their values per trace line, the
 //! divergence the README records for task #621.
 //!
-//! Child dispatch prints substituted (expanded) arguments; intercepts print the
-//! raw arguments.
+//! Child dispatch prints substituted (expanded) arguments. Expanding
+//! intercepts print the expanded field list, traced by the handler after its
+//! expansion and before its body; raw words are printed only for `become`/
+//! `exec`/`times`, the `cd %name` path, and pre-expansion bails (task #782).
 //!
 //! Security note: expanded values can carry secrets into stderr.
 
