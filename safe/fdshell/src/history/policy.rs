@@ -44,14 +44,16 @@ pub(crate) fn bound(value: Option<&ShortCStr>, unset: Bound, zero: Bound) -> Bou
     }
 }
 
-/// Keep the last `bound` entries, dropping the oldest (measured: `HISTSIZE=3` with
-/// six commands leaves the last three).
-pub(crate) fn trim(bound: &Bound, list: &mut Vec<ShortCStr>) {
-    let Bound::Keep(keep) = bound else {
-        return;
-    };
-    let dropped = list.len().saturating_sub(*keep);
-    list.drain(..dropped);
+impl Bound {
+    /// Keep the last `bound` entries, dropping the oldest (measured: `HISTSIZE=3` with
+    /// six commands leaves the last three).
+    pub(crate) fn trim(&self, list: &mut Vec<ShortCStr>) {
+        let Bound::Keep(keep) = self else {
+            return;
+        };
+        let dropped = list.len().saturating_sub(*keep);
+        list.drain(..dropped);
+    }
 }
 
 /// The `HISTCONTROL` table, measured: `ignoredups` and `ignorespace` are separate

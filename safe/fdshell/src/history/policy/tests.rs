@@ -5,7 +5,7 @@ use core::ffi::CStr;
 
 use sys::ShortCStr;
 
-use super::{Bound, bound, control, recall, record, trim};
+use super::{Bound, bound, control, recall, record};
 use crate::history::policy::Direction;
 
 /// The two answers the caller passes for `HISTSIZE`: the measured default when the name is
@@ -66,22 +66,22 @@ fn the_two_names_differ_when_unset_and_at_zero() {
 #[test]
 fn a_bound_keeps_the_newest_end_and_an_assignment_trims_what_is_there() {
     let mut entries = words_of(&[c"one", c"two", c"three", c"four"]);
-    trim(&Bound::Keep(3), &mut entries);
+    Bound::Keep(3).trim(&mut entries);
     assert_eq!(
         bytes_of(&entries),
         vec![b"two".to_vec(), b"three".to_vec(), b"four".to_vec()]
     );
-    trim(&Bound::Keep(2), &mut entries);
+    Bound::Keep(2).trim(&mut entries);
     assert_eq!(
         bytes_of(&entries),
         vec![b"three".to_vec(), b"four".to_vec()]
     );
-    trim(&Bound::All, &mut entries);
+    Bound::All.trim(&mut entries);
     assert_eq!(
         bytes_of(&entries),
         vec![b"three".to_vec(), b"four".to_vec()]
     );
-    trim(&Bound::Keep(0), &mut entries);
+    Bound::Keep(0).trim(&mut entries);
     assert_eq!(bytes_of(&entries), Vec::<Vec<u8>>::new());
 }
 

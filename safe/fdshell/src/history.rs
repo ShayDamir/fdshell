@@ -44,7 +44,7 @@ use sys::ScriptText;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-use crate::history::policy::{record as policy_record, trim};
+use crate::history::policy::record as policy_record;
 use crate::state::ShellState;
 
 /// Record one submitted input, at the REPL's per-input point — the same site where the
@@ -68,7 +68,7 @@ pub(crate) fn record(cell: &ForkCell<ShellState>, input: &ScriptText) {
     }
     let before = state.history.len() + 1;
     state.history.push(stored);
-    trim(&bound, &mut state.history);
+    bound.trim(&mut state.history);
     state.history_read = shift_boundary(state.history_read, before, state.history.len());
 }
 
@@ -88,7 +88,7 @@ pub(crate) fn snapshot(cell: &ForkCell<ShellState>) -> Vec<ShortCStr> {
 pub(crate) fn sync_bound(state: &mut ShellState) {
     let bound = vars::histsize(state);
     let before = state.history.len();
-    policy::trim(&bound, &mut state.history);
+    bound.trim(&mut state.history);
     state.history_read = shift_boundary(state.history_read, before, state.history.len());
 }
 

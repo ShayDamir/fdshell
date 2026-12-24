@@ -33,7 +33,7 @@ use sys::fcntl::{O_APPEND, O_CLOEXEC, O_CREAT, O_TRUNC, O_WRONLY};
 use sys::openat2::{OpenHow, open, openat2};
 use sys::{AtFd, ExportedCStr, ShortCStr, SyscallError};
 
-use crate::history::policy::{Bound, trim};
+use crate::history::policy::Bound;
 
 /// The mode bash gives a `HISTFILE` it creates.
 const MODE: u64 = 0o600;
@@ -59,7 +59,7 @@ pub(crate) fn entries(text: &[u8], bound: &Bound) -> Vec<ShortCStr> {
         .filter(|line| !line.is_empty())
         .filter_map(|line| ShortCStr::from_slice(line).ok())
         .collect::<Vec<_>>();
-    trim(bound, &mut list);
+    bound.trim(&mut list);
     list
 }
 

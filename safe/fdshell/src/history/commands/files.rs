@@ -111,7 +111,7 @@ fn absorb(
     };
     let before = state.history.len();
     state.history.extend_from_slice(lines);
-    policy::trim(bound, &mut state.history);
+    bound.trim(&mut state.history);
     let after = state.history.len();
     state.history_read = history::shift_boundary(state.history_read, before, after);
     Ok(())
