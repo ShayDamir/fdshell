@@ -601,3 +601,33 @@ fn optargs_are_set_only_when_an_option_argument_was_found() {
         "the continuation is fdshell's documented nounset layer; bash measures 127"
     );
 }
+
+// ---- `--help` long documentation (task #779): stdout, rc 2, script runs on ----
+
+/// The help text is pinned by its first line, a distinctive middle line, its
+/// last line and its exact byte length (1907, bash 5.3.20); the first-field
+/// check leaves the counters untouched.
+#[test]
+fn help_prints_bashs_long_documentation() {
+    let (out, err, code) = run("getopts --help; echo rc=$?");
+    assert_eq!((err.as_str(), code), ("", 0));
+    assert_eq!(out.len(), 1907 + 5, "help plus `rc=2`");
+    assert!(out.starts_with("getopts: getopts optstring name [arg ...]\n"));
+    assert!(out.contains("Getopts is used by shell procedures to parse positional parameters\n"));
+    assert!(out.ends_with("    encountered or an error occurs.\nrc=2\n"));
+    // The first field decides alone, and the counters survive it.
+    let (out, err, code) =
+        run("OPTIND=7; OPTARG=z; getopts --help abc; echo rc=$? OPTIND=$OPTIND OPTARG=$OPTARG");
+    assert!(out.ends_with("rc=2 OPTIND=7 OPTARG=z\n"), "stdout={out:?}");
+    assert_eq!((err.as_str(), code), ("", 0));
+    // `--help` as the name scans as before: an identifier error at rc 1.
+    let (out, err, _code) = run("getopts abc --help; echo rc=$?");
+    assert_eq!(out, "rc=1\n", "stderr={err}");
+    assert!(
+        err.contains("`--help': not a valid identifier"),
+        "stderr={err}"
+    );
+    // A full destination keeps rc 2 and prints nothing on stderr.
+    let (out, err, code) = run("getopts --help >/dev/full; echo rc=$?");
+    assert_eq!((out.as_str(), err.as_str(), code), ("rc=2\n", "", 0));
+}

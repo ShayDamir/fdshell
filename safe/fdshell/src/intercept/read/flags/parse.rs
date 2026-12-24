@@ -15,23 +15,13 @@
 //! grammars live in [`super::values`].
 
 use crate::error::cmd::CmdError;
-use crate::optparse::{self, Boundary, Spec};
+use crate::optparse::{self, Boundary};
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
 use super::ReadFlags;
+use super::spec::SPEC;
 use super::values::apply_value;
-
-/// bash's `read` optstring as data: the letters it accepts, the name in front of
-/// both of its message lines, and the usage line bash renders from that same
-/// optstring, so the table and the message cannot drift. The `:` markers are not
-/// letters — bash measures `read -e:` as `-:: invalid option`.
-pub(crate) static SPEC: Spec = Spec {
-    letters: b"EersadinpNtu",
-    name: b"read",
-    usage: b"read [-Eers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] \
-            [-p prompt] [-t timeout] [-u fd] [name ...]",
-};
 
 /// The optstring's `:` entries: the letters that take an operand.
 static VALUE_LETTERS: &[u8] = b"adinpNtu";
@@ -47,6 +37,8 @@ pub(crate) enum Parsed<'a> {
     MissingOperand {
         letter: u8,
     },
+    /// A `--help` word at a word start, before any value letter consumed it.
+    Help,
     Accepted {
         flags: ReadFlags<'a>,
         operands: &'a [ShortCStr],
@@ -75,11 +67,16 @@ pub(crate) fn parse_flags<'a>(args: &'a [ShortCStr]) -> Result<Parsed<'a>, Repor
                 break;
             }
             Boundary::Data => break,
-            Boundary::OptionWord => match walk(word, args, index, &mut flags)? {
-                Step::Next(next) => index = next,
-                Step::Rejected(letter) => return Ok(Parsed::Rejected { letter }),
-                Step::Missing(letter) => return Ok(Parsed::MissingOperand { letter }),
-            },
+            Boundary::OptionWord => {
+                if bytes == b"--help" as &[u8] {
+                    return Ok(Parsed::Help);
+                }
+                match walk(word, args, index, &mut flags)? {
+                    Step::Next(next) => index = next,
+                    Step::Rejected(letter) => return Ok(Parsed::Rejected { letter }),
+                    Step::Missing(letter) => return Ok(Parsed::MissingOperand { letter }),
+                }
+            }
         }
     }
 

@@ -333,3 +333,49 @@ fn a_lone_dash_is_data_and_the_options_need_a_name() {
     assert_eq!((out.as_str(), code), ("", 1), "stderr={err}");
     assert!(err.contains("missing argument"), "stderr={err}");
 }
+
+// ---- `--help` long documentation (task #779): stdout, rc 2, script runs on ----
+
+const TYPE_HELP: &str = "type: type [-afptP] name [name ...]\n    Display information about command type.\n    \n    For each NAME, indicate how it would be interpreted if used as a\n    command name.\n    \n    Options:\n      -a\tdisplay all locations containing an executable named NAME;\n    \t\tincludes aliases, builtins, and functions, if and only if\n    \t\tthe `-p' option is not also used\n      -f\tsuppress shell function lookup\n      -P\tforce a PATH search for each NAME, even if it is an alias,\n    \t\tbuiltin, or function, and returns the name of the disk file\n    \t\tthat would be executed\n      -p\treturns either the name of the disk file that would be executed,\n    \t\tor nothing if `type -t NAME' would not return `file'\n      -t\toutput a single word which is one of `alias', `keyword',\n    \t\t`function', `builtin', `file' or `', if NAME is an alias,\n    \t\tshell reserved word, shell function, shell builtin, disk file,\n    \t\tor not found, respectively\n    \n    Arguments:\n      NAME\tCommand name to be interpreted.\n    \n    Exit Status:\n    Returns success if all of the NAMEs are found; fails if any are not found.\n";
+
+#[test]
+fn help_prints_bashs_long_documentation() {
+    let (out, err, code) = run("type --help");
+    assert_eq!((out.as_str(), err.as_str(), code), (TYPE_HELP, "", 2));
+    let (out, err, code) = run("type --help; echo rc=$?");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        (format!("{TYPE_HELP}rc=2\n").as_str(), "", 0)
+    );
+    // After an accepted flag, and on the expanded spelling.
+    for script in ["type -a --help", r#"type --he"lp""#] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), err.as_str(), code),
+            (TYPE_HELP, "", 2),
+            "{script}"
+        );
+    }
+    // A rejected letter before it wins, and `-h` is not a help word.
+    let (out, err, code) = run("type -x --help");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        (
+            "",
+            "type: -x: invalid option\ntype: usage: type [-afptP] name [name ...]\n",
+            2
+        )
+    );
+    let (_out, err, code) = run("type -h");
+    assert_eq!(code, 2, "stderr={err:?}");
+    assert!(err.contains("type: -h: invalid option"), "stderr={err:?}");
+    // After `--`, `--help` is a name.
+    let (out, err, code) = run("type -- --help");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        ("", "type: --help: not found\n", 1)
+    );
+    // A full destination keeps rc 2 and prints nothing on stderr.
+    let (out, err, code) = run("type --help >/dev/full; echo rc=$?");
+    assert_eq!((out.as_str(), err.as_str(), code), ("rc=2\n", "", 0));
+}

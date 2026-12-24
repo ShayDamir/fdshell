@@ -1858,3 +1858,58 @@ fn the_a_option_reaches_a_scalar_named_variable_through_the_bridge() {
     assert_eq!(stderr(&out), "", "script={script}");
     assert_eq!(out.status.code(), Some(0), "script={script}");
 }
+
+// ---- `--help` long documentation (task #779): stdout, rc 2, script runs on ----
+
+/// The help text is pinned by its first line, a distinctive tabbed middle
+/// line, its last line and its exact byte length (2526, bash 5.3.20).
+#[test]
+fn help_prints_bashs_long_documentation() {
+    let dir = scratch("read");
+    let out = run(&dir, "read --help; echo rc=$?");
+    let text = stdout(&out);
+    assert_eq!(stderr(&out), "");
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(text.len(), 2526 + 5, "help plus `rc=2`");
+    assert!(text.starts_with("read: read [-Eers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]\n"));
+    assert!(text.contains("      -r\tdo not allow backslashes to escape any characters\n"));
+    assert!(
+        text.ends_with(
+            "    or an invalid file descriptor is supplied as the argument to -u.\nrc=2\n"
+        )
+    );
+    let out = run(&dir, "read -r --help");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stdout(&out).starts_with("read: read [-Eers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] [-p prompt] [-t timeout] [-u fd] [name ...]\n"));
+    assert_eq!(stderr(&out), "");
+    // A value letter consumes `--help` as its prompt, not as help.
+    let out = run_with_piped_stdin(&dir, "read -p --help; echo rc=$?", "hello\n");
+    assert_eq!(
+        (stdout(&out).as_str(), stderr(&out).as_str()),
+        ("rc=0\n", "")
+    );
+    // A rejected letter before it wins, and `-h` is not a help word.
+    let out = run(&dir, "read -x --help");
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        stderr(&out),
+        format!("read: -x: invalid option\n{USAGE_PAIR}")
+    );
+    let out = run(&dir, "read -h");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(stderr(&out).starts_with("read: -h: invalid option\n"));
+    // After `--`, `--help` is a name.
+    let out = run_with_piped_stdin(&dir, "read -- --help; echo rc=$?", "hello\n");
+    assert_eq!(stdout(&out), "rc=1\n");
+    assert!(
+        stderr(&out).contains("`--help': not a valid identifier"),
+        "stderr={}",
+        stderr(&out)
+    );
+    // A full destination keeps rc 2 and prints nothing on stderr.
+    let out = run(&dir, "read --help >/dev/full; echo rc=$?");
+    assert_eq!(
+        (stdout(&out).as_str(), stderr(&out).as_str()),
+        ("rc=2\n", "")
+    );
+}

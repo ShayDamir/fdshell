@@ -450,6 +450,35 @@ fn test_parse_flags_colon_is_not_a_letter() {
     ));
 }
 
+/// Task #779: `--help` at a word start answers `Help` before any value letter
+/// consumed it; after a rejected letter the rejection wins, and `--` or a
+/// data word makes it a name.
+#[test]
+fn test_parse_flags_help_at_a_word_start() {
+    let args = vec![c"--help".into()];
+    assert!(matches!(parse_flags(&args).unwrap(), Parsed::Help));
+    let args = vec![c"-r".into(), c"--help".into()];
+    assert!(matches!(parse_flags(&args).unwrap(), Parsed::Help));
+    let args = vec![c"-x".into(), c"--help".into()];
+    assert!(matches!(
+        parse_flags(&args).unwrap(),
+        Parsed::Rejected { letter: b'x' }
+    ));
+    let args = vec![c"--".into(), c"--help".into()];
+    let want: Vec<ShortCStr> = vec![c"--help".into()];
+    assert_eq!(operands_of(&args), want.as_slice());
+}
+
+/// A value letter consumes `--help` as its operand: `-p --help` is a prompt,
+/// not a help word.
+#[test]
+fn test_parse_flags_value_letter_consumes_help() {
+    let args = vec![c"-p".into(), c"--help".into()];
+    let flags = flags_of(&args);
+    assert!(flags.prompt.is_some());
+    assert!(operands_of(&args).is_empty());
+}
+
 /// `--` ends the options and is consumed, so the operands start after it; a lone
 /// `-` is a name and stays one.
 #[test]

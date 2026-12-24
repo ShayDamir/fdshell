@@ -43,6 +43,7 @@ fn scan(line: &[u8]) -> (Vec<u8>, usize) {
             operands_from,
         } => (letters, operands_from),
         Outcome::Rejected { letter } => panic!("line {line:?} rejected at -{letter:?}"),
+        Outcome::Help => panic!("line {line:?} answered help"),
     }
 }
 

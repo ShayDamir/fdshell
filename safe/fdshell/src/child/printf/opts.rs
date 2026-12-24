@@ -27,6 +27,7 @@ pub(crate) static SPEC: Spec = Spec {
     letters: b"v",
     name: b"printf",
     usage: b"printf [-v var] format [arguments]",
+    help: None,
 };
 
 /// What `parse` answers. The complaints are outcomes, not errors: bash writes

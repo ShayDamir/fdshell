@@ -15034,6 +15034,16 @@ message skeleton stays in the grammar layer (`rejected_message`,
 layer owns the wording, per LESSONS: "The shared lookup chain takes its arm set
 as data; each surface keeps its own wording, status rule and divergences".
 
+The `--help` word is the same word-start rule at the letter layer (task
+#779): bash's `internal_getopt` answers it only at a word start (`sp == 1`),
+before any letter walk, after accepted option words alone. The grammar
+therefore returns `Outcome::Help` from the option-word arm before judging
+letters, gated by a `help` body on the spec, so a rejected letter, a data
+word, `--`, or a value letter that consumed the word all keep it from being
+help; `getopts` has no optstring of its own and checks its first field only.
+The first line is assembled from the spec's name and usage, so it cannot
+drift from the pair's usage line.
+
 Pins: `safe/fdshell/src/optparse/tests.rs::the_missing_operand_message_shares_the_pair`,
 `safe/fdshell/src/intercept/read/tests.rs::test_parse_flags_glued_values` and
 `safe/fdshell/tests/read.rs::glued_short_options_are_parsed`.

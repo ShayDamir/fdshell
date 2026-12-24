@@ -34,6 +34,7 @@ pub(crate) static SPEC: Spec = Spec {
     letters: b"fvn",
     name: b"unset",
     usage: b"unset [-f] [-v] [-n] [name ...]",
+    help: None,
 };
 
 /// Parse `unset`'s statement, token 0 being the keyword itself. The option scan

@@ -849,6 +849,13 @@ same usage line. The value grammars report on the converted channel:
 `read -n abc` reports `read: abc: invalid number` at rc 1 and the run continues
 (task #771's decision).
 
+A whole `--help` word at a word start prints bash's long documentation to
+stdout at status 2, best-effort, and the script runs on — for `read`, `command`,
+`type` and `getopts` (task #779); `getopts` checks its first field only, and a
+rejected letter, a value letter's consumed operand, `--` or a data word before
+it keeps `--help` from being a help word. The first line is the spec's own name
+and usage line, so it cannot drift from the pair's.
+
 `-a array` fills the array with **all** the line's fields — IFS-split, replacing
 the store from index 0, so there is no pad and no head-and-tail — and the names
 are **never assigned**, because bash's array branch returns before its name loop.
@@ -872,8 +879,7 @@ and `$a`.
 Accepted divergences, each measured: the `-p` operand's **glued** value is raw —
 `read -p$v` draws the literal `$v` where bash draws the expanded first field
 (the expansion-policy task owns operand expansion) — `-N` shares `-n`'s
-`max_bytes` without bash's `ignore_delim`, `read --help` answers the
-invalid-option pair where bash prints its long documentation (#779), `read -a arr
+`max_bytes` without bash's `ignore_delim`, `read -a arr
 -t 0` with data ready assigns the array where bash's readiness probe assigns
 nothing, and under `-a` an invalid first name is reported after the line is
 consumed where bash's early check precedes the read — and the array is written
@@ -890,6 +896,7 @@ Pinned in `safe/fdshell/tests/read.rs`
 `the_a_option_clears_the_array_at_eof_and_on_an_empty_line`,
 `the_a_option_honours_a_cap_and_leaves_the_name_alone`,
 `the_readline_letters_are_accepted_no_ops`,
+`help_prints_bashs_long_documentation`,
 `the_word_boundary_rows_end_in_the_name_rule`,
 `the_a_option_reaches_a_scalar_named_variable_through_the_bridge`) and in
 `safe/fdshell/src/intercept/read/tests.rs` and

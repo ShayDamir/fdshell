@@ -630,3 +630,40 @@ fn the_verbose_diagnostic_reaches_the_redirected_stderr() {
         b"fdshell: illegal option -- x\n"
     );
 }
+
+/// Task #779: the first-field `--help` answers the long documentation at
+/// status 2 with no scan, so the counters stay untouched; `--help` as the
+/// name still scans (and fails the identifier rule, like any bad name).
+#[test]
+fn first_field_help_leaves_the_counters_untouched() {
+    let cell = seeded(&[b"-a"]);
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.set_var(c"OPTIND".into(), ImportedStr::shell(c"7".into()));
+        state.set_var(c"OPTARG".into(), ImportedStr::shell(c"z".into()));
+    }
+    let cmdline = cmdline_with(&[b"--help"]);
+    assert!(run_getopts(b"getopts --help", &cmdline, &cell).is_ok());
+    let state = cell.borrow().unwrap();
+    assert_eq!(state.last_status.exit_code(), 2);
+    assert_eq!(state.optind, 7, "no scan ran");
+    let row = state
+        .strings
+        .get(&ShortCStr::from(c"OPTARG"))
+        .map(store_bytes)
+        .unwrap();
+    assert_eq!(row, b"z", "OPTARG untouched");
+    drop(state);
+    // The trailing words do not matter: the first field decides alone.
+    let cell = seeded(&[b"-a"]);
+    assert_eq!(
+        called(&cell, &[b"--help", b"abc"], b"abc"),
+        (None, None, 1, 0, 2)
+    );
+    // `--help` behind a real optstring is the name, and the scan runs.
+    let cell = seeded(&[b"-a"]);
+    assert_eq!(
+        called(&cell, &[b"abc", b"--help"], b"--help"),
+        (None, None, 2, 0, 1)
+    );
+}

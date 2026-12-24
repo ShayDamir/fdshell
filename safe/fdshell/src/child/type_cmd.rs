@@ -18,6 +18,7 @@
 //! for every shape: 0 when every name was found, 1 when any was not; a rejected
 //! letter is bash's pair of lines at status 2 and the script continues.
 
+mod help;
 pub(crate) mod lookup;
 mod mode;
 mod render;
@@ -41,11 +42,13 @@ static SPEC: Spec = Spec {
     letters: b"afptP",
     name: b"type",
     usage: b"type [-afptP] name [name ...]",
+    help: Some(help::HELP),
 };
 
 pub(super) fn handle_type(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     match optparse::scan(&expanded(ctx.refs), &SPEC) {
         Outcome::Rejected { letter } => render::reject(&SPEC, letter),
+        Outcome::Help => render::help(&SPEC),
         Outcome::Accepted {
             letters,
             operands_from,

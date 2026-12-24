@@ -26,6 +26,7 @@ pub(super) fn apply(options: &Outcome, targets: &[UnsetTarget], state: &mut Shel
                 .ok();
             2
         }
+        Outcome::Help => 2,
         Outcome::Accepted { letters, .. } => {
             if letters.contains(&b'f') && letters.contains(&b'v') {
                 sys::ERR.write_all(CONFLICT).ok();

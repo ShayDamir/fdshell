@@ -35,6 +35,9 @@ pub(crate) struct Spec {
     pub(crate) letters: &'static [u8],
     pub(crate) name: &'static [u8],
     pub(crate) usage: &'static [u8],
+    /// The long-documentation body after the first line, already indented,
+    /// for a `--help` word at a word start; `None` keeps the pair answer.
+    pub(crate) help: Option<&'static [u8]>,
 }
 
 /// Which side of the option boundary a word sits on, in the spelling the caller
@@ -75,6 +78,9 @@ pub(crate) enum Outcome {
     Rejected {
         letter: u8,
     },
+    /// A `--help` word at a word start on a surface whose spec carries a
+    /// long-documentation body.
+    Help,
 }
 
 /// Scan `words` against `spec`. Only the leading words are options: the first
@@ -86,6 +92,9 @@ pub(crate) fn scan(words: &[&[u8]], spec: &Spec) -> Outcome {
             Boundary::Data => return accepted(letters, index),
             Boundary::Terminator => return accepted(letters, index + 1),
             Boundary::OptionWord => {
+                if spec.help.is_some() && *word == b"--help" as &[u8] {
+                    return Outcome::Help;
+                }
                 for byte in word.iter().skip(1) {
                     if !spec.letters.contains(byte) {
                         return Outcome::Rejected { letter: *byte };
@@ -119,6 +128,14 @@ pub(crate) fn rejected_message(spec: &Spec, letter: u8) -> Vec<u8> {
 /// shares the pair's skeleton and its status.
 pub(crate) fn missing_operand_message(spec: &Spec, letter: u8) -> Vec<u8> {
     pair(spec, letter, b": option requires an argument\n")
+}
+
+/// bash's long documentation for `--help`, assembled from the spec's own name
+/// and usage line so the first line cannot drift from the pair's usage line,
+/// then the body; `None` when the surface carries no help arm.
+pub(crate) fn help_message(spec: &Spec) -> Option<Vec<u8>> {
+    let body = spec.help?;
+    Some([spec.name, b": ", spec.usage, b"\n", body].concat())
 }
 
 /// The two lines both complaints share: `<name>: -<letter>: <complaint>`, then

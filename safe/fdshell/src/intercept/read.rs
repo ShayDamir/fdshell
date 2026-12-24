@@ -61,11 +61,28 @@ pub(crate) fn run_read(
             cell,
             fields,
         ),
+        Parsed::Help => report_help(cell, fields),
         Parsed::Accepted { flags, operands } => {
             accepted::run(&fields, operands, &flags, text, cell)?;
             Ok(fields)
         }
     }
+}
+
+/// bash's long documentation for `--help`: written best-effort to stdout
+/// (a full destination keeps bash's status 2, measured), status 2, and the
+/// fields travel back unchanged so `$_` stays the last field.
+fn report_help(
+    cell: &ForkCell<ShellState>,
+    fields: Vec<ShortCStr>,
+) -> Result<Vec<ShortCStr>, Report<CmdError>> {
+    if let Some(message) = optparse::help_message(&SPEC) {
+        sys::OUT.write_all(&message).ok();
+    }
+    cell.borrow_mut()
+        .change_context(CmdError::Read)?
+        .set_last_exit(2);
+    Ok(fields)
 }
 
 /// bash's pair of lines for a getopt complaint: written best-effort like every

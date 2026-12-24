@@ -59,6 +59,11 @@ pub(crate) fn run(
             state.set_last_exit(USAGE_STATUS);
             return Ok(Some(Vec::new()));
         }
+        Outcome::Help => {
+            let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+            state.set_last_exit(USAGE_STATUS);
+            return Ok(Some(Vec::new()));
+        }
         Outcome::Accepted {
             letters,
             operands_from,

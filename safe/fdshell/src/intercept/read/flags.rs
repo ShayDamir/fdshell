@@ -47,9 +47,9 @@ impl<'a> ReadFlags<'a> {
 }
 
 pub(crate) use parse::Parsed;
-pub(crate) use parse::SPEC;
 pub(crate) use parse::parse_flags;
 pub(crate) use source::SourceFd;
+pub(crate) use spec::SPEC;
 
 /// True when the fd `read` reads from — stdin, `-u <rawfd>`, or a resolved fd
 /// var — is a terminal: bash writes the `-p` prompt only when it is, and the fd
@@ -75,4 +75,5 @@ pub(crate) fn source_is_tty(
 
 mod parse;
 mod source;
+mod spec;
 mod values;

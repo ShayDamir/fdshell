@@ -655,3 +655,55 @@ fn the_name_and_its_operands_reach_the_table_as_two_lists() {
         "stderr={err}"
     );
 }
+
+// ---- `--help` long documentation (task #779): stdout, rc 2, script runs on ----
+
+const COMMAND_HELP: &str = "command: command [-pVv] command [arg ...]\n    Execute a simple command or display information about commands.\n    \n    Runs COMMAND with ARGS suppressing  shell function lookup, or display\n    information about the specified COMMANDs.  Can be used to invoke commands\n    on disk when a function with the same name exists.\n    \n    Options:\n      -p    use a default value for PATH that is guaranteed to find all of\n            the standard utilities\n      -v    print a single word indicating the command or filename that\n            invokes COMMAND\n      -V    print a more verbose description of each COMMAND\n    \n    Exit Status:\n    Returns exit status of COMMAND, or failure if COMMAND is not found.\n";
+
+#[test]
+fn help_prints_bashs_long_documentation() {
+    let (out, err, code) = run("command --help");
+    assert_eq!((out.as_str(), err.as_str(), code), (COMMAND_HELP, "", 2));
+    let (out, err, code) = run("command --help; echo rc=$?");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        (format!("{COMMAND_HELP}rc=2\n").as_str(), "", 0)
+    );
+    // After an accepted option word, and on the as-written spelling.
+    for script in [
+        "command -p --help",
+        "command '--help'",
+        r#"command --he"lp""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), err.as_str(), code),
+            (COMMAND_HELP, "", 2),
+            "{script}"
+        );
+    }
+    // A rejected letter before it wins, and `-h` is not a help word.
+    let (out, err, code) = run("command -x --help");
+    assert_eq!(
+        (out.as_str(), err.as_str(), code),
+        (
+            "",
+            "command: -x: invalid option\ncommand: usage: command [-pVv] command [arg ...]\n",
+            2
+        )
+    );
+    let (_out, err, code) = run("command -h");
+    assert_eq!(code, 2, "stderr={err:?}");
+    assert!(
+        err.contains("command: -h: invalid option"),
+        "stderr={err:?}"
+    );
+    // After `--` and after a data word, `--help` is an operand, not help.
+    let (out, err, code) = run("command echo --help");
+    assert_eq!((out.as_str(), code), ("--help\n", 0), "stderr={err}");
+    let (out, _err, code) = run("command -- --help; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=1\n", 0));
+    // A full destination keeps rc 2 and prints nothing on stderr.
+    let (out, err, code) = run("command --help >/dev/full; echo rc=$?");
+    assert_eq!((out.as_str(), err.as_str(), code), ("rc=2\n", "", 0));
+}

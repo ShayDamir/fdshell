@@ -48,6 +48,18 @@ pub(crate) fn run_getopts(
     // and the name are ordinary words, so `getopts $opts nm` scans what `opts`
     // names. The `%` arm is off — neither operand is an fd variable (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    if fields
+        .first()
+        .is_some_and(|first| first.as_bytes().unwrap_or(&[]) == b"--help" as &[u8])
+    {
+        // The first-field check only: `--help` as a name is an identifier
+        // error, and no scan runs, so the counters stay untouched.
+        sys::OUT.write_all(help::HELP).ok();
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(vars::USAGE_STATUS);
+        return Ok(fields);
+    }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let (Some(optstring), Some(name)) = (fields.first(), fields.get(1)) else {
         // A missing operand is a fact about the line the user typed, so it is a
@@ -111,6 +123,7 @@ fn commit(
 }
 
 mod diagnostic;
+mod help;
 mod optstring;
 mod scan;
 mod vars;

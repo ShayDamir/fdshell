@@ -33,18 +33,21 @@ static DECLARE_SPEC: Spec = Spec {
     letters: b"aAfFgiIlnrtuxp",
     name: b"declare",
     usage: b"declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]",
+    help: None,
 };
 
 static READONLY_SPEC: Spec = Spec {
     letters: b"aAafnp",
     name: b"readonly",
     usage: b"readonly [-aAf] [name[=value] ...] or readonly -p",
+    help: None,
 };
 
 static TYPESET_SPEC: Spec = Spec {
     letters: b"aAfFgiIlnrtuxp",
     name: b"typeset",
     usage: b"typeset [-aAfFgiIlnrtux] name[=value] ... or typeset -p [-aAfFilnrtux] [name ...]",
+    help: None,
 };
 
 const DECLARE: Surface = Surface {

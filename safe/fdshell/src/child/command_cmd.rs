@@ -33,15 +33,37 @@ use super::Ctx;
 /// What this surface accepts: bash's optstring `pvV`, the name its message
 /// carries, and the usage line bash renders from that same optstring — so the
 /// table and the message cannot drift.
+/// The long-documentation body after the first line, verbatim from bash
+/// 5.3.20 (`command --help`, measured 2026-12-24); the first line is the
+/// spec's own name and usage, so it cannot drift.
+static HELP: &[u8] = b"    Execute a simple command or display information about commands.
+    
+    Runs COMMAND with ARGS suppressing  shell function lookup, or display
+    information about the specified COMMANDs.  Can be used to invoke commands
+    on disk when a function with the same name exists.
+    
+    Options:
+      -p    use a default value for PATH that is guaranteed to find all of
+            the standard utilities
+      -v    print a single word indicating the command or filename that
+            invokes COMMAND
+      -V    print a more verbose description of each COMMAND
+    
+    Exit Status:
+    Returns exit status of COMMAND, or failure if COMMAND is not found.
+";
+
 static SPEC: Spec = Spec {
     letters: b"pvV",
     name: b"command",
     usage: b"command [-pVv] command [arg ...]",
+    help: Some(HELP),
 };
 
 pub(super) fn handle_command(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     match optparse::scan(&written(ctx.args), &SPEC) {
         Outcome::Rejected { letter } => reject(letter),
+        Outcome::Help => help(),
         Outcome::Accepted {
             letters,
             operands_from,
@@ -72,6 +94,16 @@ fn answer(ctx: &mut Ctx, letters: &[u8], from: usize) -> Result<i32, Report<Buil
         return stdpath::run(ctx, from);
     }
     run(ctx, from)
+}
+
+/// bash's long documentation for `--help`, written best-effort to stdout
+/// (a full destination keeps bash's status 2, measured) and the script
+/// continues.
+fn help() -> Result<i32, Report<BuiltinError>> {
+    if let Some(message) = optparse::help_message(&SPEC) {
+        sys::OUT.write_all(&message).ok();
+    }
+    Ok(2)
 }
 
 /// bash's pair of lines for a rejected letter and bash's status 2; the script

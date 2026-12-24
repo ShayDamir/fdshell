@@ -8,12 +8,21 @@ static COMMAND: Spec = Spec {
     letters: b"pvV",
     name: b"command",
     usage: b"command [-pVv] command [arg ...]",
+    help: Some(b"    command help\n"),
 };
 
 static TYPE: Spec = Spec {
     letters: b"afptP",
     name: b"type",
     usage: b"type [-afptP] name [name ...]",
+    help: Some(b"    type help\n"),
+};
+
+static NOHELP: Spec = Spec {
+    letters: b"pvV",
+    name: b"command",
+    usage: b"command [-pVv] command [arg ...]",
+    help: None,
 };
 
 fn ok(letters: &[u8], operands_from: usize) -> Outcome {
@@ -159,6 +168,7 @@ fn the_missing_operand_message_shares_the_pair() {
         name: b"read",
         usage: b"read [-Eers] [-a array] [-d delim] [-i text] [-n nchars] [-N nchars] \
                 [-p prompt] [-t timeout] [-u fd] [name ...]",
+        help: None,
     };
     assert_eq!(
         missing_operand_message(&READ, b'p'),
@@ -170,4 +180,41 @@ fn the_missing_operand_message_shares_the_pair() {
         missing_operand_message(&TYPE, b'P'),
         b"type: -P: option requires an argument\ntype: usage: type [-afptP] name [name ...]\n"
     );
+}
+
+/// `--help` at a word start answers `Help` on a surface carrying a body, after
+/// any accepted option word; a rejected letter before it wins, and `--` or a
+/// data word ends the options before it can be seen (bash 5.3.20, task #779).
+#[test]
+fn help_is_a_word_start_answer_on_help_surfaces() {
+    assert_eq!(scan(&[b"--help"], &COMMAND), Outcome::Help);
+    assert_eq!(scan(&[b"-p", b"--help"], &COMMAND), Outcome::Help);
+    assert_eq!(scan(&[b"-a", b"--help"], &TYPE), Outcome::Help);
+    assert_eq!(scan(&[b"-x", b"--help"], &COMMAND), rejected(b'x'));
+    assert_eq!(scan(&[b"-p--help"], &COMMAND), rejected(b'-'));
+    assert_eq!(scan(&[b"-h"], &COMMAND), rejected(b'h'));
+    assert_eq!(scan(&[b"--", b"--help"], &COMMAND), ok(b"", 1));
+    assert_eq!(scan(&[b"echo", b"--help"], &COMMAND), ok(b"", 0));
+}
+
+/// A surface with `help: None` keeps the pair answer for `--help` (its first
+/// letter is `-`), byte for byte with the other rejected letters.
+#[test]
+fn help_is_rejected_on_surfaces_without_a_body() {
+    assert_eq!(scan(&[b"--help"], &NOHELP), rejected(b'-'));
+}
+
+/// The long documentation is assembled from the spec's own name and usage,
+/// then the body; `None` when the surface carries no body.
+#[test]
+fn help_message_derives_the_first_line_from_the_spec() {
+    assert_eq!(
+        help_message(&COMMAND),
+        Some(b"command: command [-pVv] command [arg ...]\n    command help\n".to_vec())
+    );
+    assert_eq!(
+        help_message(&TYPE),
+        Some(b"type: type [-afptP] name [name ...]\n    type help\n".to_vec())
+    );
+    assert_eq!(help_message(&NOHELP), None);
 }

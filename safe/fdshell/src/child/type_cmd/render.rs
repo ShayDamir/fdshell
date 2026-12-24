@@ -75,6 +75,16 @@ pub(super) fn not_found(name: &CStr) -> Result<(), Report<BuiltinError>> {
     Ok(())
 }
 
+/// bash's long documentation for `--help`, written best-effort to stdout
+/// (a full destination keeps bash's status 2, measured); the script
+/// continues.
+pub(super) fn help(spec: &Spec) -> Result<i32, Report<BuiltinError>> {
+    if let Some(message) = optparse::help_message(spec) {
+        sys::OUT.write_all(&message).ok();
+    }
+    Ok(2)
+}
+
 /// bash's pair of lines for a rejected letter, assembled from the spec's own name
 /// and usage line, and bash's status 2; the script continues (the house rule for
 /// runtime reports, and the message's name and usage are the surface's data).
