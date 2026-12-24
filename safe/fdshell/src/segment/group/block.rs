@@ -4,7 +4,6 @@
 //! with its span, resume and floor. Extracted from `segment/group.rs` for the
 //! line budget (task #456); the scan-branch bookkeeping stays in the parent.
 
-use crate::brace::scan_brace_block;
 use crate::scan::Quotes;
 use crate::scan::heredoc;
 use crate::segment::Segment;
@@ -56,7 +55,7 @@ pub(super) fn group_block<'a>(
     line_start: usize,
 ) -> (Segment<'a>, usize, usize) {
     let mut quotes = quotes;
-    let (close, closed) = scan_brace_block(line, start + 1, &mut quotes);
+    let (close, closed) = quotes.scan_brace_block(line, start + 1);
     // A group that never closes: `scan_brace_block`'s walk ran to the end of the
     // text, so `close` **is** the line length here and the span is the rest of the
     // input (the REPL keeps reading continuation lines) — nothing for `min` to

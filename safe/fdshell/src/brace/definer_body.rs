@@ -16,7 +16,6 @@
 //! [`crate::brace::scan_function_block`] turns into today's unclosed-brace claim —
 //! what makes `f()` alone answer `'f()' is missing its closing '}'`.
 
-use super::{scan_brace_block, scan_paren_block};
 use crate::keywords::{definer_len, filler_paren};
 use crate::scan::{Boundary, Quotes, boundary, skip_comment};
 
@@ -29,7 +28,7 @@ enum Opener {
 
 /// The body span behind the definer words of `part`, whose first byte sits at
 /// `start` in `line` (the definer gate's contract), updated in place through
-/// `quotes` exactly as [`scan_brace_block`] does. `None` = the run holds **no
+/// `quotes` exactly as [`Quotes::scan_brace_block`] does. `None` = the run holds **no
 /// body opener** (the caller's own definer gate already answered the word test),
 /// which is [`crate::brace::scan_definer_body`]'s answer and
 /// [`crate::brace::scan_function_block`]'s cue for its unclosed fallback.
@@ -44,8 +43,8 @@ pub(super) fn span(
     // filler with) — is what the search walks from.
     let seed = start.checked_add(definer_len(part, line, start)?)?;
     let (close, closed) = match opener(line, seed, *quotes)? {
-        (Opener::Brace, at) => scan_brace_block(line, at + 1, quotes),
-        (Opener::Paren, at) => scan_paren_block(line, at + 1, quotes),
+        (Opener::Brace, at) => quotes.scan_brace_block(line, at + 1),
+        (Opener::Paren, at) => quotes.scan_paren_block(line, at + 1),
     };
     // The span ends at the closer **plus the redirect words behind it**
     // (task #180), the claim the arithmetic-`for` arm shares

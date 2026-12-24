@@ -7,7 +7,6 @@
 //! The shared predicates are what the cond layer (`cond/boundary.rs`) and the
 //! group's tail walk (`segment/group/span.rs`) read.
 
-use crate::brace::scan_paren_block;
 use crate::bytes::continuation::continuation_free;
 use crate::scan::ScanState;
 use crate::scan::heredoc;
@@ -94,7 +93,7 @@ pub(super) fn open<'a>(line: &'a [u8], book: &mut Book<'a>) {
 /// resumes just past its closing paren (or at the end of input if unclosed).
 pub(crate) fn skip_paren(line: &[u8], i: usize, state: &mut ScanState) -> (usize, bool) {
     let mut quotes = state.quotes();
-    let (close, closed) = scan_paren_block(line, i + 1, &mut quotes);
+    let (close, closed) = quotes.scan_paren_block(line, i + 1);
     state.set_quotes(quotes);
     state.word_active = false;
     let resume = if closed { close + 1 } else { line.len() };

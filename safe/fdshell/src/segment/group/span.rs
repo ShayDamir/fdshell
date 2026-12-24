@@ -5,7 +5,6 @@
 //! Extracted from `segment/group.rs` for the line budget (task #315); the
 //! branch that pushes the segment stays with the resume/floor rule.
 
-use crate::brace::scan_brace_block;
 use crate::scan::{Boundary, Quotes, ScanState, boundary, skip_comment};
 use crate::segment::subshell;
 
@@ -97,7 +96,7 @@ pub(crate) fn statement_end(
 /// opener, so its caller records that for the REPL (task #294).
 pub(crate) fn skip_group(line: &[u8], i: usize, state: &mut ScanState) -> (usize, bool) {
     let mut quotes = state.quotes();
-    let (close, closed) = scan_brace_block(line, i + 1, &mut quotes);
+    let (close, closed) = quotes.scan_brace_block(line, i + 1);
     state.set_quotes(quotes);
     state.word_active = false;
     let resume = if closed { close + 1 } else { line.len() };

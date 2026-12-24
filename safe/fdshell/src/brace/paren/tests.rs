@@ -1,5 +1,4 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
-use super::*;
 use crate::scan::Quotes;
 
 /// The walk closes at the subshell's own `)`, skipping the bytes that are not
@@ -25,7 +24,7 @@ fn scan_closes_at_the_subshells_own_paren() {
         (b"( ( echo n", 10, false),
     ] {
         let mut quotes = Quotes::new();
-        let (close, got) = scan_paren_block(line, 1, &mut quotes);
+        let (close, got) = quotes.scan_paren_block(line, 1);
         assert_eq!((close, got), (want, closed), "{line:?}");
     }
 }
@@ -36,7 +35,7 @@ fn scan_closes_at_the_subshells_own_paren() {
 #[test]
 fn heredoc_body_is_opaque() {
     let mut quotes = Quotes::new();
-    let (close, closed) = scan_paren_block(b"( cat <<T\n)\nT\n)", 1, &mut quotes);
+    let (close, closed) = quotes.scan_paren_block(b"( cat <<T\n)\nT\n)", 1);
     assert_eq!((close, closed), (14, true));
 }
 
@@ -45,7 +44,7 @@ fn heredoc_body_is_opaque() {
 #[test]
 fn quoted_paren_is_word_data() {
     let mut quotes = Quotes::new();
-    let (close, closed) = scan_paren_block(b"( echo \"(a\" )", 1, &mut quotes);
+    let (close, closed) = quotes.scan_paren_block(b"( echo \"(a\" )", 1);
     assert_eq!((close, closed), (12, true));
 }
 
@@ -58,11 +57,11 @@ fn glued_paren_is_word_data() {
     let mut quotes = Quotes::new();
     // `(cat` behind a word: its `(` is no opener (the run is not empty) and its
     // `)` is no closer (the word is still active), so the last `)` closes.
-    let (close, closed) = scan_paren_block(b"( echo (cat) )", 1, &mut quotes);
+    let (close, closed) = quotes.scan_paren_block(b"( echo (cat) )", 1);
     assert_eq!((close, closed), (13, true), "( echo (cat) )");
     // `m=(1` inside a subshell: the `(` sits in `m=`'s run — word data.
     let mut quotes = Quotes::new();
-    let (close, closed) = scan_paren_block(b"( m=(1) ; echo a )", 1, &mut quotes);
+    let (close, closed) = quotes.scan_paren_block(b"( m=(1) ; echo a )", 1);
     assert_eq!((close, closed), (17, true), "( m=(1) ; echo a )");
 }
 
@@ -71,7 +70,7 @@ fn glued_paren_is_word_data() {
 #[test]
 fn arith_paren_region_is_consumed_whole() {
     let mut quotes = Quotes::new();
-    let (close, closed) = scan_paren_block(b"( ((1)) ; echo a )", 1, &mut quotes);
+    let (close, closed) = quotes.scan_paren_block(b"( ((1)) ; echo a )", 1);
     assert_eq!((close, closed), (17, true), "( ((1)) ; echo a )");
 }
 
@@ -81,7 +80,7 @@ fn arith_paren_region_is_consumed_whole() {
 #[test]
 fn comment_text_holds_no_closer() {
     let mut quotes = Quotes::new();
-    let (close, closed) = scan_paren_block(b"( echo a # c )", 1, &mut quotes);
+    let (close, closed) = quotes.scan_paren_block(b"( echo a # c )", 1);
     assert_eq!((close, closed), (14, false), "( echo a # c )");
 }
 
@@ -111,7 +110,7 @@ fn the_glued_closer_closes_and_the_nesting_does_not() {
         (b"(echo a { :; })", 14, true),
     ] {
         let mut quotes = Quotes::new();
-        let (close, got) = scan_paren_block(line, 1, &mut quotes);
+        let (close, got) = quotes.scan_paren_block(line, 1);
         assert_eq!((close, got), (want, closed), "{line:?}");
     }
 }
@@ -134,7 +133,7 @@ fn an_in_block_opener_nests_so_the_outer_paren_closes() {
         (b"( for j in 1; do ( echo a ); done )", 34, true),
     ] {
         let mut quotes = Quotes::new();
-        let (close, got) = scan_paren_block(line, 1, &mut quotes);
+        let (close, got) = quotes.scan_paren_block(line, 1);
         assert_eq!((close, got), (want, closed), "{line:?}");
     }
 }

@@ -4,9 +4,6 @@ mod block;
 mod definer_body;
 mod paren;
 
-pub(crate) use block::scan_brace_block;
-pub(crate) use paren::scan_paren_block;
-
 use crate::keywords::{claimed_tail_len, function_def_name, opens_a_block};
 use crate::scan::{Boundary, Quotes, boundary, skip_comment};
 
@@ -66,7 +63,7 @@ pub(crate) fn scan_arith_for_block(
 }
 
 /// The `{ …; }` block written behind a head word, at or after the byte its own
-/// text starts at ([`scan_brace_block`]'s scan) — the arithmetic-`for` arm's body,
+/// text starts at ([`Quotes::scan_brace_block`]'s scan) — the arithmetic-`for` arm's body,
 /// and the definer arm's fallback when its body search finds no opener.
 ///
 /// The span ends at the closing brace **plus the redirect words behind it**
@@ -77,7 +74,7 @@ pub(crate) fn scan_arith_for_block(
 /// outside, and the define-and-call idiom keeps its pin.
 fn brace_block_behind_a_head(line: &[u8], start: usize, quotes: &mut Quotes) -> (usize, bool) {
     let brace = brace_opener(line, start, *quotes);
-    let (close_pos, closed) = scan_brace_block(line, brace + 1, quotes);
+    let (close_pos, closed) = quotes.scan_brace_block(line, brace + 1);
     (span_end(line, close_pos, *quotes), closed)
 }
 

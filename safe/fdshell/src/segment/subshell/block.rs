@@ -15,7 +15,6 @@
 //! `time [-p]` **statement prefix** stays the group's stage arm's shape
 //! (task #749) — `time ( … )` rides #749's path, not this one.
 
-use crate::brace::scan_paren_block;
 use crate::scan::Quotes;
 use crate::scan::heredoc;
 use crate::segment::Segment;
@@ -41,7 +40,7 @@ pub(super) fn subshell_block<'a>(
     line_start: usize,
 ) -> (Segment<'a>, usize, usize) {
     let mut quotes = quotes;
-    let (close, closed) = scan_paren_block(line, start + 1, &mut quotes);
+    let (close, closed) = quotes.scan_paren_block(line, start + 1);
     // An unclosed subshell: `scan_paren_block`'s walk ran to the end of the
     // text, so `close` **is** the line length and the span is the rest of the
     // input — the group builder's rule, task #401.
