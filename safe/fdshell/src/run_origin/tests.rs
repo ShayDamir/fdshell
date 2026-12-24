@@ -82,6 +82,14 @@ fn program_name_is_shell_origin() {
 }
 
 #[test]
+fn bare_dollar_keeps_line_origin() {
+    // `$` alone is neither a name nor an index — in particular not `$0`.
+    let cell = cell();
+    let origin = assign_origin(&from("$"), Origin::Stdin, &cell).unwrap();
+    assert_eq!(origin, Origin::Stdin);
+}
+
+#[test]
 fn status_is_shell() {
     let cell = cell();
     let origin = assign_origin(&from("$?"), Origin::Stdin, &cell).unwrap();

@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+
 //! Numeric argument parsing for the `printf` conversions, with bash error
 //! reporting. Failures report to the `Sink` and fall back to 0 / the clamp.
 
@@ -89,10 +91,10 @@ fn num_reason(bytes: &[u8]) -> &'static str {
 }
 
 /// Wrap `bytes` as a `ShortCStr`. The bytes are a `CStr` payload (NUL-free),
-/// so `from_vec` is `Ok`; the empty fallback keeps this total without an
+/// so `from_slice` is `Ok`; the empty fallback keeps this total without an
 /// `unwrap` (the `Err` arm is unreachable).
 fn to_shortcstr(bytes: &[u8]) -> ShortCStr {
-    match ShortCStr::from_vec(bytes.to_vec()) {
+    match ShortCStr::from_slice(bytes) {
         Ok(s) => s,
         Err(_) => ShortCStr::new(),
     }

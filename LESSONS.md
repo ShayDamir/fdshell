@@ -16484,6 +16484,15 @@ slice *before* appending, its error path leaves the value untouched, so an
 `unwrap_or_default()` there still answers the empty string exactly as the old
 `from_vec(...).unwrap_or_default()` did.
 
+A borrowed `&[u8]` (or `CStr::to_bytes()`) has its own constructor:
+`ShortCStr::from_slice` (task #852, `unsafe/sys/src/shortcstr/from.rs`)
+reuses the inline/Arc split without materialising a `Vec` — zero heap
+allocations at or below 30 bytes, one `Arc` allocation above (was `Vec`
+plus `Arc`) — and keeps the same NUL check, so call sites swap
+`from_vec(slice.to_vec())` for `from_slice(slice)` with their error
+handling unchanged. Do not fold `from_vec` into it: the owned-`Vec` move
+for > 30 bytes is the point of the existing constructor.
+
 The one site that is **not** a free win is a shared borrow whose failure
 semantics differ: handing one `ShortCStr` to many readers instead of per-reader
 copies changes what a single bad byte does (one NUL would drop every line, not

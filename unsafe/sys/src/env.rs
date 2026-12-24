@@ -36,7 +36,7 @@ pub fn getenv(name: &CStr) -> Option<ShortCStr> {
     }
     // SAFETY: `ptr` points to a NUL-terminated C string (the environment).
     let cstr = unsafe { CStr::from_ptr(ptr) };
-    ShortCStr::from_vec(cstr.to_bytes().to_vec()).ok()
+    ShortCStr::from_slice(cstr.to_bytes()).ok()
 }
 
 /// The system's default path — POSIX `CS_PATH`, `confstr(_CS_PATH)` — the
@@ -52,7 +52,7 @@ pub fn cs_path() -> Option<ShortCStr> {
     // before it; a failed call (zero) and an over-long one fall out of the slice.
     // SAFETY: `confstr` NUL-terminated what it wrote inside `buf`, so every byte
     // before that terminator is data and the prefix is NUL-free.
-    ShortCStr::from_vec(buf.get(..written.checked_sub(1)?)?.to_vec()).ok()
+    ShortCStr::from_slice(buf.get(..written.checked_sub(1)?)?).ok()
 }
 
 /// Parse the C `environ` array into a `Vec` of `(key, value)` pairs.

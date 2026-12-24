@@ -63,7 +63,7 @@ pub(crate) fn run_recvmsg(
         return Err(CmdError::RecvmsgFdCountMismatch.into());
     }
 
-    let payload = ShortCStr::from_vec(buf.get(..msg.payload_len).ok_or(CmdError::Never)?.to_vec())
+    let payload = ShortCStr::from_slice(buf.get(..msg.payload_len).ok_or(CmdError::Never)?)
         .change_context(CmdError::RecvmsgPayloadNul)?;
 
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;

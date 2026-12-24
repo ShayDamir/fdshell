@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^run_origin::/)'
+
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
@@ -62,7 +64,7 @@ fn single_var_name(rest: &[u8]) -> Option<ShortCStr> {
     } else {
         rest
     };
-    is_var_name(name).then(|| ShortCStr::from_vec(name.to_vec()).ok().unwrap_or_default())
+    is_var_name(name).then(|| ShortCStr::from_slice(name).ok().unwrap_or_default())
 }
 
 fn is_var_name(name: &[u8]) -> bool {

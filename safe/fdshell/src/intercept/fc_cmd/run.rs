@@ -65,7 +65,7 @@ fn one(line: &[u8], cell: &ForkCell<ShellState>) {
 
 /// The line as the text the expansion step and the run take.
 fn text_of(line: &[u8]) -> Result<ScriptText, ShortCStrError> {
-    let data = ShortCStr::from_vec(line.to_vec())?;
+    let data = ShortCStr::from_slice(line)?;
     Ok(ScriptText::new(data, Position::new(1, 1), Origin::Stdin))
 }
 

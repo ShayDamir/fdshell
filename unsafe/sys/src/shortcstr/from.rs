@@ -1,3 +1,5 @@
+// mutants: -C --test -C shortcstr -- -E 'binary(shortcstr)'
+
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ffi::CStr;
@@ -25,6 +27,18 @@ impl ShortCStr {
         let length = bytes.len();
         Ok(from_inline(&bytes).unwrap_or_else(|_| ShortCStr::Arc {
             arc: Arc::new(bytes),
+            offset: 0,
+            length,
+        }))
+    }
+
+    pub fn from_slice(bytes: &[u8]) -> Result<Self, ShortCStrError> {
+        if bytes.contains(&0) {
+            return Err(ShortCStrError::NulByte);
+        }
+        let length = bytes.len();
+        Ok(from_inline(bytes).unwrap_or_else(|_| ShortCStr::Arc {
+            arc: Arc::new(bytes.to_vec()),
             offset: 0,
             length,
         }))

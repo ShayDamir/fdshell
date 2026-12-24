@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^child::netaddr::/)'
+
 //! ADDRESS resolution and value helpers for the netaddr parsers.
 
 use core::ffi::CStr;
@@ -61,9 +63,9 @@ pub(super) fn uds_address(a: &CStr) -> Result<Address, Report<BuiltinError>> {
 }
 
 /// The input comes from a `CStr`, which carries no inner NULs, so
-/// `from_vec` cannot fail.
+/// `from_slice` cannot fail.
 fn to_short<P: AsRef<[u8]>>(s: P) -> Result<ShortCStr, Report<BuiltinError>> {
-    ShortCStr::from_vec(s.as_ref().to_vec()).change_context(BuiltinError::Never)
+    ShortCStr::from_slice(s.as_ref()).change_context(BuiltinError::Never)
 }
 
 /// Port number, `0..=65535` (`0` lets the kernel pick one).

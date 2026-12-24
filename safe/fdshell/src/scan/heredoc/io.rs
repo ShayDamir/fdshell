@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^scan::heredoc::/)'
+
 //! The raw-byte shape rules the `<<` and `<<<` operators share between the two
 //! levels: the byte scan (`scan::heredoc::operator_delims`) and the token
 //! parser (`parse::heredoc::is_operator`, `parse::here_string`). The io-number
@@ -90,7 +92,7 @@ pub(crate) fn span_operator(line: &[u8], start: usize, end: usize) -> Option<(us
 /// scan has no error channel and counts the operator either way; the parse site
 /// reports the failure.
 pub(crate) fn io_fd(digits: &[u8]) -> Option<i32> {
-    ShortCStr::from_vec(digits.to_vec())
+    ShortCStr::from_slice(digits)
         .ok()
         .and_then(|prefix| parse_fd(&prefix, b'<'))
 }

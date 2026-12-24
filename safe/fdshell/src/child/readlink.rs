@@ -30,7 +30,7 @@ pub(super) fn handle_readlink(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>
     };
     let mut buf = [0u8; BUF];
     let n = sys::statx::readlinkat(dirfd, path, &mut buf).change_context(BuiltinError::Syscall)?;
-    let mut line = ShortCStr::from_vec(buf.get(..n).ok_or(BuiltinError::Never)?.to_vec())
+    let mut line = ShortCStr::from_slice(buf.get(..n).ok_or(BuiltinError::Never)?)
         .change_context(BuiltinError::Never)?;
     line.push_byte(b'\n').change_context(BuiltinError::Never)?;
     sys::OUT.write_str(&line).change_context(BuiltinError::Io)?;

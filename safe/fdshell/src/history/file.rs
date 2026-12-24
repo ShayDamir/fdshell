@@ -57,7 +57,7 @@ pub(crate) fn entries(text: &[u8], bound: &Bound) -> Vec<ShortCStr> {
     let mut list = text
         .split(|byte| *byte == b'\n')
         .filter(|line| !line.is_empty())
-        .filter_map(|line| ShortCStr::from_vec(line.to_vec()).ok())
+        .filter_map(|line| ShortCStr::from_slice(line).ok())
         .collect::<Vec<_>>();
     trim(bound, &mut list);
     list

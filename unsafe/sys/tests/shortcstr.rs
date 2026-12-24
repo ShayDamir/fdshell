@@ -40,6 +40,36 @@ fn from_vec_interior_nul() {
     assert!(result.is_err());
 }
 
+// --- from_slice boundaries ---
+
+#[test]
+fn from_slice_empty() {
+    let s = ShortCStr::from_slice(b"").unwrap();
+    assert!(s.is_empty());
+}
+
+#[test]
+fn from_slice_inline_max() {
+    let bytes = b"123456789012345678901234567890"; // 30 bytes
+    assert_eq!(bytes.len(), 30);
+    let s = ShortCStr::from_slice(bytes).unwrap();
+    assert_eq!(s.as_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn from_slice_first_rc() {
+    let bytes = b"1234567890123456789012345678901"; // 31 bytes
+    assert_eq!(bytes.len(), 31);
+    let s = ShortCStr::from_slice(bytes).unwrap();
+    assert_eq!(s.as_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn from_slice_interior_nul() {
+    let result = ShortCStr::from_slice(b"ab\0cd");
+    assert!(matches!(result, Err(ShortCStrError::NulByte)));
+}
+
 // --- from_static ---
 
 #[test]

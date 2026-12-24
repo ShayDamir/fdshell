@@ -41,7 +41,7 @@ pub(super) fn guard(tokens: &[Token], i: usize, span: &[u8]) -> Result<(), Repor
     if non_empty == 1 {
         return Ok(());
     }
-    let name = ShortCStr::from_vec(region.to_vec()).change_context(CmdError::Never)?;
+    let name = ShortCStr::from_slice(region).change_context(CmdError::Never)?;
     bail!(CmdError::AmbiguousRedirect { name });
 }
 

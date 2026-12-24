@@ -36,7 +36,7 @@ pub(crate) fn run_and_capture(
                 // Inner scripts run standalone: state changes die with the child,
                 // so provenance here is unobservable — position/origin are nominal.
                 let text = sys::ScriptText::new(
-                    sys::ShortCStr::from_vec(cmd.to_vec()).unwrap_or_default(),
+                    sys::ShortCStr::from_slice(cmd).unwrap_or_default(),
                     sys::Position::new(1, 1),
                     sys::Origin::Shell,
                 );

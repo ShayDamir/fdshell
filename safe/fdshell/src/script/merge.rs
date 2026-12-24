@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^script::/)'
+
 //! The runner's join of a cond list that a here-doc region splits (task #492).
 //!
 //! POSIX #2.9 reads `&&`/`||` plus its newline as one token, so the list
@@ -89,7 +91,7 @@ pub(crate) fn text_at(
     text: &ScriptText,
 ) -> Result<ScriptText, Report<CmdError>> {
     let view = text.subslice(off, 1).ok_or(CmdError::Never)?;
-    let data = ShortCStr::from_vec(bytes.to_vec()).change_context(CmdError::Never)?;
+    let data = ShortCStr::from_slice(bytes).change_context(CmdError::Never)?;
     Ok(ScriptText::new(data, view.start, view.origin.clone()))
 }
 

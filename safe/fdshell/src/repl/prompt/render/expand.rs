@@ -120,7 +120,7 @@ fn expand_piece(
     piece: &[u8],
     cell: &ForkCell<ShellState>,
 ) -> Result<ShortCStr, Report<ResolveError>> {
-    let run = ShortCStr::from_vec(piece.to_vec()).change_context(ResolveError::NulByte)?;
+    let run = ShortCStr::from_slice(piece).change_context(ResolveError::NulByte)?;
     substitute_prompt_run(&run, &mask(piece), cell)
 }
 

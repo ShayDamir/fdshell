@@ -57,7 +57,7 @@ pub(crate) fn dir_var(v: &[u8]) -> Result<ShortCStr, Report<BuiltinError>> {
         !name.is_empty() && !name.contains(&b'%'),
         BuiltinError::InvalidArgument("dir var")
     );
-    ShortCStr::from_vec(name.to_vec()).change_context(BuiltinError::Never)
+    ShortCStr::from_slice(name).change_context(BuiltinError::Never)
 }
 
 #[cfg(test)]

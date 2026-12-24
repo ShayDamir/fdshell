@@ -63,7 +63,7 @@ fn check_name_slot(tok: &Token, line: &[u8], name: &ShortCStr) -> Result<(), Rep
 fn written_as_it_stands(tok: &Token, line: &[u8]) -> Result<ShortCStr, Report<ParseError>> {
     let Token { start, end, .. } = tok;
     let span = line.get(*start..*end).ok_or(ParseError::Never)?;
-    ShortCStr::from_vec(span.to_vec()).change_context(ParseError::Never)
+    ShortCStr::from_slice(span).change_context(ParseError::Never)
 }
 
 /// The `for` head: check the `for` keyword, take the variable name, and find

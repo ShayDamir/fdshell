@@ -32,8 +32,7 @@ pub(super) fn parse_error(line: &[u8], start: usize) -> Report<ParseError> {
     // (task #275): a NUL in the opener word, and an opener offset past the
     // line. An invariant violation is never relabeled as a domain error the
     // user can fix (STYLE §4.17) — the shape of `parse/heredoc::unterminated`.
-    let (Ok(opener), Some(pos)) = (ShortCStr::from_vec(word.to_vec()), start.checked_add(off))
-    else {
+    let (Ok(opener), Some(pos)) = (ShortCStr::from_slice(word), start.checked_add(off)) else {
         return Report::new(ParseError::Never);
     };
     Report::new(ParseError::MissingBlockCloser {

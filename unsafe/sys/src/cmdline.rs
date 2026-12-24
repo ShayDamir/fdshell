@@ -1,3 +1,5 @@
+// mutants: -C --test -C cmdline -- -E 'binary(cmdline)'
+
 //! `/proc/self/cmdline` reader.
 
 use alloc::vec::Vec;
@@ -45,7 +47,7 @@ pub fn read_cmdline() -> Result<Vec<ShortCStr>, Report<ReadCmdlineError>> {
     ensure!(!buf.is_empty(), ReadCmdlineError::EmptyCmdline);
     let mut parts: Vec<ShortCStr> = buf
         .split(|&b| b == b'\0')
-        .map(|f| ShortCStr::from_vec(f.to_vec()))
+        .map(ShortCStr::from_slice)
         .collect::<Result<Vec<_>, _>>()
         .change_context(ReadCmdlineError::InvalidArg)?;
     if parts.last().is_some_and(|p| p.is_empty()) {

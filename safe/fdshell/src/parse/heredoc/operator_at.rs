@@ -38,7 +38,7 @@ pub(super) fn operator_at(
     let (op, _prefix) = span_operator(line, *start, *end).ok_or(ParseError::Never)?;
     let digits = line.get(*start..op).ok_or(ParseError::Never)?;
     let Some(fd) = io_fd(digits) else {
-        let prefix = ShortCStr::from_vec(digits.to_vec()).change_context(ParseError::Never)?;
+        let prefix = ShortCStr::from_slice(digits).change_context(ParseError::Never)?;
         bail!(ParseError::InvalidRedirFdWord { prefix });
     };
     let (strip, delim) = operator_delim(line, op, *end);

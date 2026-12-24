@@ -97,8 +97,8 @@ fn payload(name: &ShortCStr, value: &ShortCStr) -> Result<Vec<u8>, Report<ChildP
 /// The payload's two halves; `None` when the wire holds no separator.
 fn decode(wire: &[u8]) -> Option<(ShortCStr, ShortCStr)> {
     let sep = wire.iter().position(|byte| *byte == 0)?;
-    let name = ShortCStr::from_vec(wire.get(..sep)?.to_vec()).ok()?;
-    let value = ShortCStr::from_vec(wire.get(sep + 1..)?.to_vec()).ok()?;
+    let name = ShortCStr::from_slice(wire.get(..sep)?).ok()?;
+    let value = ShortCStr::from_slice(wire.get(sep + 1..)?).ok()?;
     Some((name, value))
 }
 

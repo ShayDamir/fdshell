@@ -75,8 +75,7 @@ pub(crate) fn record(
 /// `printf -v v '%c'` → `${#v}` = 0), so the rendered bytes stop there.
 fn truncate(value: &[u8]) -> Result<ShortCStr, Report<BuiltinError>> {
     let end = value.iter().position(|&b| b == 0).unwrap_or(value.len());
-    ShortCStr::from_vec(value.get(..end).unwrap_or(&[]).to_vec())
-        .change_context(BuiltinError::Never)
+    ShortCStr::from_slice(value.get(..end).unwrap_or(&[])).change_context(BuiltinError::Never)
 }
 
 /// The `-v` path end to end: the name rule at status 2, the missing format at
@@ -87,7 +86,7 @@ pub(crate) fn run(
     name: &[u8],
     operands: &[&CStr],
 ) -> Result<i32, Report<BuiltinError>> {
-    let name = ShortCStr::from_vec(name.to_vec()).change_context(BuiltinError::Never)?;
+    let name = ShortCStr::from_slice(name).change_context(BuiltinError::Never)?;
     if !check(ctx.state, &name) {
         return Ok(2);
     }

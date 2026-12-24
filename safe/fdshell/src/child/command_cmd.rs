@@ -90,8 +90,7 @@ fn run(ctx: &mut Ctx, from: usize) -> Result<i32, Report<BuiltinError>> {
     let Some(first) = ctx.refs.get(from) else {
         return Ok(0);
     };
-    let name =
-        ShortCStr::from_vec(first.to_bytes().to_vec()).change_context(BuiltinError::Never)?;
+    let name = ShortCStr::from_slice(first.to_bytes()).change_context(BuiltinError::Never)?;
     super::dispatch::dispatch_builtin(
         name,
         ctx.refs.get(from + 1..).unwrap_or(&[]),

@@ -76,7 +76,7 @@ fn seconds(bytes: &[u8]) -> Result<u64, Report<CmdError>> {
 }
 
 fn owned(bytes: &[u8]) -> Result<ShortCStr, Report<CmdError>> {
-    ShortCStr::from_vec(bytes.to_vec()).change_context(CmdError::Read)
+    ShortCStr::from_slice(bytes).change_context(CmdError::Read)
 }
 
 /// The flag's rejection report; the value grammars live in `crate::numarg`

@@ -45,7 +45,7 @@ pub(crate) fn what_runs(
     state: &ShellState,
     arms: &[Arm],
 ) -> Result<Option<Answer>, Report<BuiltinError>> {
-    let key = ShortCStr::from_vec(name.to_bytes().to_vec()).change_context(BuiltinError::Never)?;
+    let key = ShortCStr::from_slice(name.to_bytes()).change_context(BuiltinError::Never)?;
     for arm in arms {
         match arm {
             Arm::Alias => {

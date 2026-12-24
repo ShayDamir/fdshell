@@ -63,7 +63,7 @@ pub(crate) fn report_stray_closer(line: &[u8], pos: usize) -> Report<ParseError>
     let word = rest.get(..keyword_len(rest)).unwrap_or(b"");
     // The word is the closer itself; the **one** recognition table names the
     // blocks it serves, so the suggestion cannot drift from the pairing.
-    let Ok(closer) = ShortCStr::from_vec(word.to_vec()) else {
+    let Ok(closer) = ShortCStr::from_slice(word) else {
         return Report::new(ParseError::Never);
     };
     let suggestion = match keyword_kind(word, line, pos + skip + word.len()) {

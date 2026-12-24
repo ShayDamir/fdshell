@@ -35,7 +35,7 @@ use crate::scan::heredoc::body_regions;
 
 /// The bytes a failure message names, as typed (both failure messages quote what was typed).
 pub(crate) fn as_typed(bytes: &[u8]) -> Result<ShortCStr, Report<CmdError>> {
-    ShortCStr::from_vec(bytes.to_vec()).change_context(CmdError::Never)
+    ShortCStr::from_slice(bytes).change_context(CmdError::Never)
 }
 
 /// Expand one logical input. `Ok(None)` means nothing expanded — the caller keeps its input and

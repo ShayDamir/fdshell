@@ -29,5 +29,5 @@ pub(crate) fn invalid_name(tokens: &[Token], line: &[u8]) -> Option<ShortCStr> {
     if ident::is_valid_definer_name(written) {
         return None;
     }
-    ShortCStr::from_vec(written.to_vec()).ok()
+    ShortCStr::from_slice(written).ok()
 }
