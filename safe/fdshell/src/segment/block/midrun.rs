@@ -9,7 +9,7 @@
 //! rule (`cond/boundary/block.rs`).
 
 use super::length::{list_seed, opener_closer, opener_len};
-use crate::bytes::continuation::pair_head;
+use crate::bytes::continuation::leading_pair_gap;
 use crate::comment::scan_block;
 use crate::keywords::{keyword_delta, time_prefix_len};
 use crate::scan::Quotes;
@@ -88,7 +88,7 @@ pub(super) fn span_end(
     // bash removed every `\<newline>` pair **before tokenizing**, so the head
     // word starts behind them and the seed counts their bytes (task #765) — the
     // same arithmetic [`super::keyword::keyword_block`] gives the run-start span.
-    let head = pair_head(tail);
+    let head = leading_pair_gap(tail);
     let prefix = time_prefix_len(tail.get(head..).unwrap_or(b"")).unwrap_or(0);
     let keyword = tail.get(head + prefix..).unwrap_or(b"");
     // The seed — the keyword's own end in `line` — is read **once** (CATCHING_

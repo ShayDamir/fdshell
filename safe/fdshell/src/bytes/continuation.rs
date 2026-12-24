@@ -11,8 +11,10 @@ use alloc::vec::Vec;
 
 use super::{ESCAPE, LINE_BREAK, QUOTE, SQUOTE};
 
+mod head;
 mod trim;
 
+pub(crate) use head::{leading_gap, leading_pair_gap, pair_head};
 pub(crate) use trim::trim_pair_aware;
 
 /// The pair itself.
@@ -71,22 +73,6 @@ pub(crate) fn continuation_free_run(run: &[u8], at: usize, after: Option<u8>) ->
         head += CONTINUATION.len();
     }
     (continuation_free(rest, after), head)
-}
-
-/// The length of the `\<newline>` pairs at the very start of `part` — the bytes
-/// bash removed before tokenizing, so a run's **first word** starts behind them
-/// and every seed offset a caller measures counts them (task #765).
-///
-/// Whitespace is **not** skipped: the callers that hand an untrimmed tail own
-/// that, and a word that opens with whitespace has no pair to skip. `ScanState`'s
-/// pair arm ([`crate::scan::advance`]) already keeps the word state neutral
-/// across the pair, so this is the read-side twin of that rule.
-pub(crate) fn pair_head(part: &[u8]) -> usize {
-    let mut head = 0;
-    while part.get(head..head + CONTINUATION.len()) == Some(CONTINUATION) {
-        head += CONTINUATION.len();
-    }
-    head
 }
 
 /// The **full** fold (task #765): every bare `\<newline>` pair in the word

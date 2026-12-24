@@ -23,19 +23,27 @@ use walk::{region_end, skip_word};
 /// `(` is never the word's last byte ([`walk::word_end`] hands such a word over whole,
 /// task #277).
 pub(crate) fn name_len(word: &[u8]) -> Option<usize> {
-    let open = word.iter().position(|&b| b == b'(');
-    if open.is_some_and(|i| word.get(i + 1).is_some()) {
-        return None;
+    let mut pair_start: Option<usize> = None;
+    let mut i = 0;
+    while let Some(&b) = word.get(i) {
+        if b == b'\\' && word.get(i + 1) == Some(&b'\n') {
+            pair_start = Some(i);
+            i += 2;
+            continue;
+        }
+        if b == b'(' {
+            // A pair immediately before the `(` is no word byte (task
+            // #816): the name is the clean prefix before it. A pair
+            // anywhere else leaves pair bytes in the slice, so reject.
+            return (i > 0 && word.get(i + 1).is_none() && pair_start.is_none_or(|p| i == p + 2))
+                .then_some(pair_start.unwrap_or(i));
+        }
+        if b.is_ascii_whitespace() || matches!(b, b'{' | b'}' | b')' | b'=') {
+            return None;
+        }
+        i += 1;
     }
-    let len = open.unwrap_or(word.len());
-    if len == 0
-        || word
-            .iter()
-            .any(|&b| b.is_ascii_whitespace() || matches!(b, b'{' | b'}' | b')' | b'='))
-    {
-        return None;
-    }
-    Some(len)
+    (pair_start.is_none() && i > 0).then_some(i)
 }
 
 /// `word` opens a function block: the POSIX `name() {` form, or the bash/ksh

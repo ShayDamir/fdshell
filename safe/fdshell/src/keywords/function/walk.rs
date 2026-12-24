@@ -43,10 +43,27 @@ pub(super) fn region_end(body: &[u8]) -> Option<usize> {
 /// input with `unexpected end of input`, so the byte scan must never pair a word
 /// behind it with a `{`, and the walk stays terminating.
 pub(super) fn word_end(body: &[u8]) -> usize {
+    let (mut single, mut double) = (false, false);
     let mut i = 0;
     while let Some(&b) = body.get(i) {
         if let Some(region) = body.get(i..).filter(|r| r.starts_with(b"$(")) {
             i += region_end(region).unwrap_or(region.len());
+            continue;
+        }
+        if b == crate::bytes::SQUOTE && !double {
+            single = !single;
+        } else if b == crate::bytes::QUOTE && !single {
+            double = !double;
+        }
+        // A bare `\<newline>` pair is no word byte (bash removed it
+        // before tokenizing, task #816): skip both bytes without ending
+        // the word. A pair inside a `'…'` span is literal and falls
+        // through to the whitespace break on its newline, as before.
+        if !single
+            && b == crate::bytes::ESCAPE
+            && body.get(i + 1) == Some(&crate::bytes::LINE_BREAK)
+        {
+            i += 2;
             continue;
         }
         if b.is_ascii_whitespace() || b == b')' {

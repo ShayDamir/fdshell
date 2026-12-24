@@ -10,7 +10,7 @@
 
 use super::{midrun, stage};
 use crate::brace::{scan_arith_for_block, scan_function_block};
-use crate::bytes::continuation::pair_head;
+use crate::bytes::continuation::leading_gap;
 use crate::keywords::{first_word_end, keyword_delta, leading_ws};
 use crate::scan::Quotes;
 use crate::segment::bg;
@@ -33,7 +33,7 @@ pub(in crate::segment) fn opens_run(line: &[u8], raw: &[u8], start: usize, quote
     // removed every `\<newline>` pair **before tokenizing**, so the run's first
     // word — the keyword, the definer head, the arithmetic-`for` head — starts
     // behind them and every seed counts their bytes (task #765).
-    let head = pair_head(part);
+    let head = leading_gap(part);
     let def_start = start + leading_ws(raw) + head;
     let word = part.get(head..).unwrap_or(b"");
     // The two span owners hand their quote state back through `&mut`, and the

@@ -9,7 +9,7 @@ pub(super) mod midrun;
 pub(super) mod opener;
 pub(super) mod stage;
 use crate::brace::{scan_arith_for_block, scan_function_block};
-use crate::bytes::continuation::pair_head;
+use crate::bytes::continuation::leading_gap;
 use crate::keywords::leading_ws;
 use crate::scan::ScanState;
 use crate::scan::heredoc;
@@ -70,7 +70,7 @@ pub(super) fn open_block<'a>(
     // The definer gate walks `line` from `part`'s own first byte, not the run's.
     // bash removed every `\<newline>` pair **before tokenizing**, so the head
     // word starts behind them and the seed counts their bytes (task #765).
-    let head = pair_head(part);
+    let head = leading_gap(part);
     let def_start = start + leading_ws(raw) + head;
     let word = part.get(head..).unwrap_or(b"");
     let mut quotes = state.quotes();

@@ -8,7 +8,7 @@
 use super::Segment;
 use super::claim;
 use super::length::{list_seed, opener_closer, opener_len};
-use crate::bytes::continuation::pair_head;
+use crate::bytes::continuation::leading_gap;
 use crate::comment::scan_block;
 use crate::keywords::time_prefix_len;
 use crate::scan::ScanState;
@@ -59,7 +59,7 @@ pub(super) fn keyword_block<'a>(
     // bash removed every `\<newline>` pair **before tokenizing**, so the run's
     // first word starts behind them and the seed counts their bytes (task #765):
     // `\<newline>if …` seeds at `if`, never on the pair's `\`.
-    let head = pair_head(part);
+    let head = leading_gap(part);
     let prefix = time_prefix_len(part.get(head..).unwrap_or(b"")).unwrap_or(0);
     let keyword = part.get(head + prefix..).unwrap_or(b"");
     let kw_len = opener_len(keyword).unwrap_or(0);

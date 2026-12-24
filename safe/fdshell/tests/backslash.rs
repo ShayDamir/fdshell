@@ -735,6 +735,23 @@ fn an_end_of_line_pair_is_joined_in_the_deferred_background_word() {
     assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
 }
 
+/// Task #816: a pair behind whitespace inside a run is no word byte,
+/// so the first word starts behind every pair. Measured bash parity.
+#[test]
+fn a_pair_behind_whitespace_inside_a_run_is_no_word_byte() {
+    for script in [
+        "\\\n  \\\nf() { echo a; }; f",
+        "\\\n  \\\nif true; then echo a; fi",
+        "\\\n  \\\nfunction f() { echo a; }; f",
+        "\\\n  if true; then echo a; fi",
+        "true && \\\n  \\\nif true; then echo a; fi",
+        "f\\\n() { echo a; }; f",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("a\n", 0), "{script}: {err}");
+    }
+}
+
 /// Task #818: an escaped whitespace byte at the end of a line is word
 /// content, not padding. The trim that hands a unit's text to the
 /// tokenizer kept only the `\<newline>` pair's tail; an escaped space or

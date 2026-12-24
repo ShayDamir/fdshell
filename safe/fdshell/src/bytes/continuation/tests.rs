@@ -200,6 +200,23 @@ fn pair_head_counts_the_pairs_at_the_runs_front() {
 }
 
 #[test]
+fn the_leading_gap_counts_pairs_behind_whitespace() {
+    // Task #816: a pair behind whitespace inside a run is no word byte,
+    // so the first word starts behind both.
+    assert_eq!(leading_gap(b"\\\n  \\\nf()"), 6);
+    assert_eq!(leading_gap(b"  \\\nif"), 4);
+    assert_eq!(leading_gap(b"\\\n  if"), 4);
+    assert_eq!(leading_gap(b"if"), 0);
+    assert_eq!(leading_gap(b"  if"), 2);
+    // The cursor form skips a whitespace run only when a pair follows
+    // it, so a bare leading whitespace run stays the caller's.
+    assert_eq!(leading_pair_gap(b" while"), 0);
+    assert_eq!(leading_pair_gap(b"  \\\nwhile"), 4);
+    assert_eq!(leading_pair_gap(b"\\\n  \\\nwhile"), 6);
+    assert_eq!(leading_pair_gap(b"\\\n  while"), 2);
+}
+
+#[test]
 fn the_token_reader_folds_the_pair_head_only() {
     // The **token** reader's word carries the pair verbatim and its span ends on
     // the pair's `\`, the line break sitting outside the span — so that `\` is the
