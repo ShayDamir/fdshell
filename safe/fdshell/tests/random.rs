@@ -26,6 +26,9 @@ const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 /// Seed 5's first three draws, fdshell's own.
 const SEED5: [&str; 3] = ["14187", "32549", "29024"];
 
+/// Seed 7's first three draws, fdshell's own.
+const SEED7: [&str; 3] = ["31261", "19291", "31120"];
+
 fn run(script: &str) -> (String, String, i32) {
     let output = Command::new(BIN)
         .args(["-c", script])
@@ -204,12 +207,21 @@ fn every_write_path_seeds_through_the_setter() {
     for script in [
         "let RANDOM=12345; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"",
         "((RANDOM=12345)); printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"",
-        "export RANDOM=12345; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"",
     ] {
         let got = run(script);
         assert_eq!(got.1, "", "stderr={:?}", got.1);
         assert_eq!(got, plain, "{script}");
     }
+    // The `export` assignment form is an assignment **and** a read (task
+    // #790): it seeds, then draws once, so its two printed draws are the
+    // plain run's draws two and three.
+    let three = run("RANDOM=12345; printf \"%s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"");
+    let mut draws = three.0.split_whitespace();
+    let _ = draws.next();
+    let expected = format!("{} {}\n", draws.next().unwrap(), draws.next().unwrap());
+    let got = run("export RANDOM=12345; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"");
+    assert_eq!(got.1, "", "stderr={:?}", got.1);
+    assert_eq!(got.0, expected, "the export's own draw shifts the sequence");
     // A different seed answers a different sequence (fdshell's own numbers).
     assert_ne!(
         plain.0,
@@ -384,10 +396,48 @@ fn an_explicit_export_exports_the_draw() {
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, format!("{}\n", SEED5[0]));
 
-    // `export RANDOM=7` is the assignment form: the value is the operand's own
-    // bytes (bash exports its own draw here — a divergence the module doc names).
+    // `export RANDOM=7` is the assignment form: bash's assignment-and-read
+    // seeds from the operand, then draws, and exports the draw (task #790).
     let (out, _, _) = run("RANDOM=5; export RANDOM=7; printenv RANDOM");
+    assert_eq!(out, format!("{}\n", SEED7[0]));
+}
+
+#[test]
+fn an_export_assignment_draws_after_seeding() {
+    // The `set` listing shows the export's recorded draw, and a second
+    // listing repeats it — the listing never draws.
+    let (out, err, code) = run("RANDOM=5; export RANDOM=7; set | grep \"^RANDOM=\"");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, format!("RANDOM={}\n", SEED7[0]));
+    let (out, _, _) =
+        run("RANDOM=5; export RANDOM=7; set | grep \"^RANDOM=\"; set | grep \"^RANDOM=\"");
+    assert_eq!(
+        out,
+        format!("RANDOM={}\nRANDOM={}\n", SEED7[0], SEED7[0]),
+        "the recorded draw repeats, not a new draw"
+    );
+
+    // The next read answers the draw after the export's own.
+    let (out, _, _) = run("RANDOM=5; export RANDOM=7; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(out, format!("[{}]\n", SEED7[1]));
+
+    // Unregistered, the name is an ordinary literal (bash agrees).
+    let (out, _, _) = run("unset RANDOM; export RANDOM=7; printenv RANDOM");
     assert_eq!(out, "7\n");
+
+    // `declare -x` exports the operand and consumes no draw — the guard
+    // that the draw lives in the `export` door, not in `set_export`.
+    let (out, _, _) =
+        run("RANDOM=5; declare -x RANDOM=7; printenv RANDOM; printf \"[%s]\\n\" \"$RANDOM\"");
+    assert_eq!(out, format!("7\n[{}]\n", SEED7[0]));
+
+    // A non-numeric operand seeds 0, like a plain assignment — and the
+    // export's own draw consumes the first seed-0 draw, so the next read
+    // answers the second.
+    let (out, _, _) = run("RANDOM=5; export RANDOM=abc; printf \"[%s]\\n\" \"$RANDOM\"");
+    let (zero, _, _) = run("RANDOM=0; printf \"%s %s\\n\" \"$RANDOM\" \"$RANDOM\"");
+    let second = zero.split_whitespace().nth(1).unwrap();
+    assert_eq!(out, format!("[{second}]\n"));
 }
 
 // --- the arms that read the store: they answer the parameter layer (task #659) ---

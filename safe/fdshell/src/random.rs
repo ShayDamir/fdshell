@@ -36,7 +36,10 @@
 //! * Every reference **records** its draw ([`ShellState::random_value`]), and the
 //!   readers that reach the store show that record: the `set` listing lists the
 //!   drawn value and never draws (measured), and `export NAME` is itself a
-//!   reference, so it draws and exports the draw (measured). `${#RANDOM}` and
+//!   reference, so it draws and exports the draw (measured); the assignment
+//!   form `export NAME=value` seeds from the operand and then draws, so the
+//!   exported and listed value is the draw, not the operand (task #790).
+//!   `${#RANDOM}` and
 //!   `$((RANDOM))` reach the parameter layer through `resolve.rs::var_value` and
 //!   answer the draw too (task #659) — bash agrees on all four rows.
 

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -C --test -C envvars -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus) | binary(envvars)'
+// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -C --test -C envvars -C --test -C random -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus) | binary(envvars) | binary(random)'
 
 //! `export`: the operand rule, and the store the accepted operands write
 //! ([`store`]). The value the operands carry arrives already expanded by the
@@ -82,7 +82,7 @@ pub(super) fn scalar(
 ) -> bool {
     match value {
         Some(v) => {
-            if !state.set_export(name.clone(), v.clone()) {
+            if !state.export_assignment(name.clone(), v.clone()) {
                 state.mark_exported(name);
                 readonly::report(state, name);
                 return true;

@@ -55,6 +55,41 @@ fn set_export_stores_a_valued_row() {
     );
 }
 
+/// The `export` assignment door on a gate-claimed name is an assignment
+/// **and** a read: seeding from `7` then drawing replaces the export row
+/// with the first draw of fdshell's seed-7 sequence (`31261`), while
+/// `strings` keeps the operand — and the next reference answers the
+/// second draw (`19291`), proving the export consumed one (task #790).
+/// A plain name stores the operand unchanged.
+#[test]
+fn export_assignment_draws_for_a_claimed_name() {
+    let mut state = ShellState::new();
+    assert!(state.set_var(s(b"RANDOM"), ImportedStr::shell(s(b"5"))));
+    assert!(state.export_assignment(s(b"RANDOM"), ImportedStr::shell(s(b"7"))));
+    assert_eq!(
+        state.exports.get(&s(b"RANDOM")).and_then(Option::as_ref),
+        Some(&ImportedStr::shell(s(b"31261")))
+    );
+    assert_eq!(
+        state.strings.get(&s(b"RANDOM")),
+        Some(&ImportedStr::shell(s(b"7"))),
+        "strings keeps the operand, as the bare form does"
+    );
+    assert_eq!(
+        crate::random::reference(&state).unwrap(),
+        s(b"19291"),
+        "the export's draw was consumed"
+    );
+
+    let mut state = ShellState::new();
+    assert!(state.export_assignment(s(b"FOO"), ImportedStr::shell(s(b"bar"))));
+    assert_eq!(
+        state.exports.get(&s(b"FOO")).and_then(Option::as_ref),
+        Some(&ImportedStr::shell(s(b"bar"))),
+        "a plain name stores the operand unchanged"
+    );
+}
+
 /// An inherited `environ` row carries the export attribute (XCU 2.5.3), so
 /// the listing shows it with its inherited value (task #769).
 #[test]

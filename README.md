@@ -1881,7 +1881,10 @@ reseeds each of its subshells, and the parent's sequence continues unaffected. E
 arm answers the parameter layer (task #659): `${#RANDOM}` measures the drawn
 number, `$((RANDOM))` is the draw, the `set` listing shows the **recorded** draw
 (the listing never draws — bash's rows measured), and `export RANDOM` is itself a
-reference, so it draws and exports the draw. bash's numbers on those rows come from
+reference, so it draws and exports the draw. The assignment form
+`export RANDOM=…` is an assignment **and** a read: it seeds from the operand,
+then draws, so the exported and listed value is the draw, not the operand
+(task #790). bash's numbers on those rows come from
 its own generator, so only the seeded rows are comparable. The indirect arm
 `${!n}` resolves its target through the parameter layer (task #260), so
 `n=RANDOM; ${!n}` answers the draw too. Pinned in `tests/random.rs`

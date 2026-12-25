@@ -13781,15 +13781,17 @@ meet, consults the gate first. `${#RANDOM}` measures the drawn number and
 `$((RANDOM))` is the draw. The two rows the lookup cannot reach — the `set`
 listing and `export NAME` — read the **record** the draw leaves behind, which is
 what bash shows there (LESSONS: "A rendered value has no borrowable home, so the
-record is the observable").
+record is the observable"). The assignment form `export RANDOM=value` is the
+same shape one step earlier (task #790): the setter seeds from the operand,
+then the export door draws and the row records the draw, not the operand —
+`declare -x` keeps the operand, so the draw lives in the `export` door only.
 
 The divergence this entry used to record was the shape of the two lookups, not
 drift: the shared one returns owned values because a rendered value has no home
 to borrow from, and `var_value`'s borrow is exactly what kept the store arms
 answering the store. Task #651 left those arms on the store deliberately and
 pinned them; task #659 moved them, and the measurement moved them too (bash
-5.3.20 on this host, 2026-12-16, four rows: `${#RANDOM}`, `$((RANDOM))`, the
-listing after a read, `export RANDOM`). The shape lesson survives for the next
+5.3.20, 2026-12-16). The shape lesson survives for the next
 name added to the gate: audit **which** arms read which layer, because an arm
 that reaches a name through the store still answers the store, and the pin moves
 with the arm. A rendered special name (`PIPESTATUS`, task #652) is the standing
@@ -13797,8 +13799,7 @@ case: the store holds nothing for it, so its store-reading arms answer `0`.
 
 Consequence for the next name added to the gate: every arm answers the draw, so
 its tests pin the draw on all of them and the README says which number is whose —
-bash agrees with the draw on none of the numbers, since its numbers come from its
-own generator. Cross-reference the
+bash's numbers come from its own generator. Cross-reference the
 mechanism entries:
 LESSONS: "Special parameters render values, so the shared lookup returns owned `ShortCStr`s"
 and
@@ -13823,6 +13824,8 @@ Pins:
 `tests/random.rs::the_indirect_arm_answers_the_draw`,
 `tests/random.rs::the_set_listing_answers_the_recorded_draw`,
 `tests/random.rs::an_explicit_export_exports_the_draw`,
+`tests/random.rs::an_export_assignment_draws_after_seeding`,
+`src/exports/store/tests.rs::export_assignment_draws_for_a_claimed_name`,
 `tests/unset_expand.rs::an_invalid_length_name_bails_where_bash_rejects_it`,
 `tests/unset_expand.rs::an_invalid_length_name_bails_under_nounset`,
 `tests/unset_expand.rs::special_parameter_lengths_answer_the_parameter`,

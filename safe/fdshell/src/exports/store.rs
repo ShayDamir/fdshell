@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -C --test -C envvars -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus) | binary(envvars)'
+// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -C --test -C envvars -C --test -C random -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus) | binary(envvars) | binary(random)'
 
 //! The **store** half of `export`: the export table and the three writes the
 //! builtin makes into it (list, assign, mark). The name rule that decides whether
@@ -74,6 +74,23 @@ impl ShellState {
             return false;
         }
         self.exports.insert(name, Some(value));
+        true
+    }
+
+    /// The `export` (not `declare -x`) assignment door: `set_export` seeds
+    /// and stores the operand, then a gate-claimed name draws and the draw
+    /// replaces the export row (bash's assignment-and-read, task #790). The
+    /// draw is recorded like any reference, so the `set` listing shows it;
+    /// `strings` keeps the operand, as the bare form's `mark_exported` does.
+    pub(crate) fn export_assignment(&mut self, name: ShortCStr, value: ImportedStr) -> bool {
+        if !self.set_export(name.clone(), value) {
+            return false;
+        }
+        if self.random_claimed(&name) {
+            // The render is a number, so `Never` is the only failure it can carry.
+            let drawn = crate::random::reference(self).unwrap_or_default();
+            self.exports.insert(name, Some(ImportedStr::shell(drawn)));
+        }
         true
     }
 
