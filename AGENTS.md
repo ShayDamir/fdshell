@@ -19,8 +19,12 @@ Deny: `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `undocumented_un
 
 `python3 tools/mutants_gate.py --check --changed master` validates the
 `// mutants:` maps of changed files; `--run --changed master` runs the
-changed-file mutation gate (`--no-suite-baseline` is safe after a clean full
-nextest run). Accepted equivalents live in `tools/mutants_allowlist.toml`.
+changed-file mutation gate. `--no-suite-baseline` only skips the full-suite
+baseline: each group is still run unmutated first under its union `-E`
+filter, and a red row aborts that group loudly, naming the failing tests —
+a red baseline never reports clean (a red row under `--baseline skip`
+would otherwise auto-catch every mutant). Accepted equivalents live in
+`tools/mutants_allowlist.toml`.
 The gate is not part of `nix flake check`; it runs in the task pipeline.
 A raw `cargo mutants` run is a legitimate entry point beside the gate: it
 holds its output files on fd 5-9 and leaks the jobserver pipe into every test

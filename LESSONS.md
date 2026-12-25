@@ -505,6 +505,23 @@ closed; the remaining red is #793's environment-dependent rows (the harness's
 entry point; when a new harness-sensitive row appears, make the row
 harness-safe rather than rely on `--baseline skip`.
 
+## `--baseline skip` inverts on a red baseline: gate each group's filter unmutated (task #821)
+
+`cargo mutants --baseline skip` marks a mutant **caught** when the test
+command fails, so one red row inside a group's `-E` filter makes the
+filtered command fail for *every* mutant and the group reports clean while
+nothing was measured (measured on task #771: three environment-dependent
+rows masked three `test(/^tests::run::/)` groups and hid three real
+misses). The gate's documented precondition — `--no-suite-baseline` only
+after a clean full nextest run — enforced nothing, so the false green was
+the default failure mode. Rule: the flag may skip only the full-suite
+baseline; `tools/mutants_gate.py` runs each group unmutated first under
+its own union `-E` filter (with `--no-fail-fast`, so the red-row list is
+complete) and aborts the group loudly, naming the failing tests, instead
+of proceeding. A red baseline is a baseline failure, never a clean
+report and never a missed mutant; a non-zero baseline with no parseable
+red rows aborts too, since an unparseable baseline is not a green one.
+
 ## A block-keyword scan seed must measure the keyword, not the prefix
 **The premise is "the length measures the keyword".** Score `kw_len` on the
 *prefix-stripped* word: with a `time [-p]` prefix in front of the keyword,

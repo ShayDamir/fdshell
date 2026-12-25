@@ -53,8 +53,10 @@ access to inspect the change; you never edit inside the repository.
    `cargo nextest run --status-level fail
    --show-progress none` — **never `cargo test`** (its shared harness breaks
    `fork()`-based tests); then `python3 tools/mutants_gate.py --run --changed
-   master --no-suite-baseline` (the full nextest run above is the baseline;
-   every changed mutated file must be mapped and clean); then `python3
+   master --no-suite-baseline` (the flag skips only the full-suite baseline:
+   the gate re-checks each group's union filter unmutated, and a red row
+   aborts that group loudly; every changed mutated file must be mapped and
+   clean); then `python3
    tools/lessons_check.py --check` when the diff touches `LESSONS.md` or any
    `*.rs` (a dangling citation, an unresolved `*.rs` reference or a dangling
    `path.rs::ident` reference in a comment is a finding on this

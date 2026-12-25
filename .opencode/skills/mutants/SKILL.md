@@ -49,7 +49,8 @@ not a licence.
 # changed-file gate (ordinary task)
 python3 tools/mutants_gate.py --check --changed master  # validate maps only
 python3 tools/mutants_gate.py --run --changed master    # run the gate
-# add --no-suite-baseline after a clean full nextest run
+# add --no-suite-baseline to skip the full-suite baseline; each group is
+# still run unmutated under its union filter and aborts loudly if red
 
 # full sweep (Chore)
 python3 tools/mutants_gate.py --run --all  # once every mutated file has a map
@@ -69,7 +70,11 @@ mutants — use it to speed up raw check runs after fixing some mutants (e.g.
 
 Run `python3 tools/mutants_gate.py --run --changed master`. A missing
 `// mutants:` map is a failure; add it when the task first touches the file,
-and do not bulk-annotate unrelated files. For each miss:
+and do not bulk-annotate unrelated files. With `--no-suite-baseline` the
+full-suite baseline is skipped, but each group is still run unmutated under
+its union `-E` filter first and aborts loudly (naming the red rows) if any
+selected test fails — never proceed on a red baseline, since under
+`--baseline skip` it would auto-catch every mutant. For each miss:
 
 1. Read the row and the source.
 2. Kill it with a test (tests live in separate `<module>/tests.rs` files per

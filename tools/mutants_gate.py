@@ -17,6 +17,14 @@ by cargo-target set and runs one cargo-mutants invocation per group. Grouping
 is important: a per-file invocation pays a clean build per worker, which
 dominates small files.
 
+Every mutation run uses `--baseline skip`, which is only safe when the
+selected tests are green on the unmutated tree: a red row makes the filtered
+command fail for every mutant, so cargo-mutants reports all of them caught.
+Without `--no-suite-baseline` the full suite is run first. With it, only
+the full-suite baseline is skipped — each group is still run unmutated once
+under its own union `-E` filter, and a red row aborts that group loudly
+(naming the failing tests) instead of reporting it clean.
+
 Equivalent mutants that no test can kill live in a separate allowlist file
 (default: `tools/mutants_allowlist.toml`). An allowlist entry names the source
 file and the exact cargo-mutants description; the gate reports it but does not
@@ -52,6 +60,9 @@ COMMENT_RE = re.compile(r"^[ \t]*//[ \t]*mutants:[ \t]*(.*?)[ \t]*$")
 BINARY_RE = re.compile(r"binary\(([^)]+)\)")
 TEST_RE = re.compile(r"test\(")
 MISSED_RE = re.compile(r"^(?P<file>.+):(?P<line>\d+):(?P<column>\d+): (?P<mutant>.*)$")
+# Nextest summary line, e.g. `FAIL [   0.004s] fdshell tests::run::umask_x`
+# or `FAIL [   0.004s] fdshell::arrays a_bracket_read_is_an_element`.
+FAIL_RE = re.compile(r"^\s*FAIL\s+\[[^\]]*\]\s+(?P<test_id>.+?)\s*$")
 DEFAULT_ALLOWLIST = "tools/mutants_allowlist.toml"
 
 
@@ -399,6 +410,61 @@ def suite_baseline(root: Path) -> None:
         raise GateError(f"full test suite failed with status {proc.returncode}")
 
 
+def parse_nextest_failures(text: str) -> list[str]:
+    """Return the deduplicated test ids from nextest `FAIL` summary lines."""
+    failures: list[str] = []
+    for line in text.splitlines():
+        match = FAIL_RE.match(line)
+        if match and match.group("test_id") not in failures:
+            failures.append(match.group("test_id"))
+    return failures
+
+
+def group_baseline_argv(
+    packages: list[str], cargo_args: tuple[str, ...], filter_expr: str
+) -> list[str]:
+    """Build the unmutated `cargo nextest run` argv for one group."""
+    argv = ["cargo", "nextest", "run"]
+    for package in sorted(set(packages)):
+        argv.extend(["-p", package])
+    argv.extend(
+        [
+            *cargo_args,
+            "--status-level",
+            "fail",
+            "--show-progress",
+            "none",
+            "--no-fail-fast",
+            "-E",
+            filter_expr,
+        ]
+    )
+    return argv
+
+
+def check_group_baseline(
+    group: list[Mapping], cargo_args: tuple[str, ...], filter_expr: str, root: Path
+) -> list[str]:
+    """Run `group` unmutated under its union filter; return the red rows.
+
+    An empty list means green. A non-zero exit with no parseable `FAIL`
+    lines (build error, kill, ...) still aborts the group, reported as a
+    single synthetic entry naming the status — never proceed on an
+    unparseable baseline.
+    """
+    argv = group_baseline_argv(
+        [mapping.package for mapping in group], cargo_args, filter_expr
+    )
+    print(f"$ {shlex.join(argv)}")
+    proc = run(argv, root, capture=True)
+    if proc.returncode == 0:
+        return []
+    failures = parse_nextest_failures(proc.stdout + "\n" + proc.stderr)
+    if failures:
+        return failures
+    return [f"baseline failed with status {proc.returncode} (no failing test ids parsed)"]
+
+
 def union_filter(mappings: list[Mapping]) -> str:
     """Combine per-file filters with OR, parenthesising each one."""
     filters = [mapping.filter_expr for mapping in mappings]
@@ -439,9 +505,32 @@ def run_gate(
             return 2
 
     failures = 0
+    baseline_aborts = 0
     for index, (cargo_args, group) in enumerate(sorted(groups.items())):
         files = sorted(mapping.path for mapping in group)
         filter_expr = union_filter(group)
+        if args.no_suite_baseline:
+            if args.dry_run:
+                print(
+                    f"$ {shlex.join(group_baseline_argv([mapping.package for mapping in group], cargo_args, filter_expr))}"
+                )
+            else:
+                try:
+                    red_rows = check_group_baseline(group, cargo_args, filter_expr, root)
+                except GateError as err:
+                    print(f"error: {err}", file=sys.stderr)
+                    return 2
+                if red_rows:
+                    print(
+                        f"error: group {index:02d} aborted on a red baseline "
+                        f"({', '.join(str(file) for file in files)}); "
+                        "no mutants run for this group:",
+                        file=sys.stderr,
+                    )
+                    for row in red_rows:
+                        print(f"  {row}", file=sys.stderr)
+                    baseline_aborts += 1
+                    continue
         output = args.output / f"group-{index:02d}"
         argv = ["cargo", "mutants"]
         for file in files:
@@ -516,8 +605,14 @@ def run_gate(
     if args.dry_run:
         print(f"dry run: {len(groups)} group(s)")
         return 0
+    if baseline_aborts:
+        print(
+            f"error: {baseline_aborts} group(s) aborted on a red baseline",
+            file=sys.stderr,
+        )
     if failures:
         print(f"error: {failures} mutation failure(s)", file=sys.stderr)
+    if baseline_aborts or failures:
         return 1
     print("mutation gate clean")
     return 0
@@ -575,7 +670,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--no-suite-baseline",
         action="store_true",
-        help="skip the full nextest baseline before the mutation runs",
+        help="skip the full nextest baseline before the mutation runs; "
+        "each group is still run unmutated under its union filter and "
+        "aborts loudly if any selected test is red",
     )
     parser.add_argument(
         "--no-test-validation",
