@@ -2310,11 +2310,14 @@ fn case_clause_pattern_of_a_body_heredoc_is_protected_from_brace_expansion() {
 
 /// Task #273's second measured divergence, reshaped by task **#309**'s pairing:
 /// a `; done` inside a clause body is a word (an `if`/`while` closer, not a
-/// `case`'s), so it no longer ends the block — the clause keeps its region, its
-/// body heredoc prints, and the clause's own statement then runs `done`, which
-/// is no command: rc 1 with the resolve error, where bash is rc 2 (the rc-1-vs-2
-/// family of `midrun_adjacent_shapes_stay_measured_divergences`). `master` read
-/// the `done` as the block's closer and reported `missing 'esac'`, rc 1.
+/// `case`'s), so it no longer ends the block — the clause keeps its region.
+/// Running it is the **#436** preflight half: the `done` behind the `;` closes
+/// no open block, so the preflight refuses the whole input — rc 1, nothing
+/// runs, `stray 'done' — it closes no open block`, where bash is rc 2 (the
+/// rc-1-vs-2 family of `midrun_adjacent_shapes_stay_measured_divergences`).
+/// `master` read the `done` as the block's closer and reported `missing 'esac'`,
+/// rc 1. The `_runs_the_body` suffix is historical: the body no longer runs
+/// since #436, and the name is kept for the `parse/tests.rs` citation.
 #[test]
 fn case_body_heredoc_of_a_clause_terminated_by_done_runs_the_body() {
     let (out, err, code) = run("case x in x) cat <<T; done;; esac\nbodyT\nT");
