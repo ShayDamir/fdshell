@@ -44,3 +44,53 @@
 # `get(i).is_some()` bound, printf `walk`'s dead arm, and the `)` fold and
 # `saturating_sub` in `regex_word`). CATCHING_MUTANTS rule 33 records the
 # synthesis: program-level equivalence does not bind a helper-level probe.
+
+# Task #139: the six `flush_coverage` mutants in `unsafe/sys/src/exit.rs` are
+# `#[cfg(coverage)]`-only: the gate builds without `--cfg coverage`, so the
+# function is not compiled at all (every run above measures 0s of testing),
+# and no test can observe a difference. Their behaviour is proven instead by
+# the coverage build itself: `nix build .#coverage` runs the full suite with
+# the flush live, including the `ulimit -f` and `umask` integration tests
+# that exercise both guards.
+
+[[allow]]
+file = "unsafe/sys/src/exit.rs"
+line = 35
+column = 5
+mutant = "replace flush_coverage with ()"
+reason = "`#[cfg(coverage)]`-only code: the mutants gate builds without `--cfg coverage`, so `flush_coverage` is not compiled and no test can observe the mutant; proven by `nix build .#coverage` (task #139), which runs the full suite with the flush live."
+
+[[allow]]
+file = "unsafe/sys/src/exit.rs"
+line = 37
+column = 41
+mutant = "replace && with || in flush_coverage"
+reason = "`#[cfg(coverage)]`-only code: the mutants gate builds without `--cfg coverage`, so `flush_coverage` is not compiled and no test can observe the mutant; proven by `nix build .#coverage` (task #139), which runs the full suite with the flush live."
+
+[[allow]]
+file = "unsafe/sys/src/exit.rs"
+line = 37
+column = 13
+mutant = "replace != with == in flush_coverage"
+reason = "`#[cfg(coverage)]`-only code: the mutants gate builds without `--cfg coverage`, so `flush_coverage` is not compiled and no test can observe the mutant; proven by `nix build .#coverage` (task #139), which runs the full suite with the flush live."
+
+[[allow]]
+file = "unsafe/sys/src/exit.rs"
+line = 37
+column = 49
+mutant = "replace < with == in flush_coverage"
+reason = "`#[cfg(coverage)]`-only code: the mutants gate builds without `--cfg coverage`, so `flush_coverage` is not compiled and no test can observe the mutant; proven by `nix build .#coverage` (task #139), which runs the full suite with the flush live."
+
+[[allow]]
+file = "unsafe/sys/src/exit.rs"
+line = 37
+column = 49
+mutant = "replace < with > in flush_coverage"
+reason = "`#[cfg(coverage)]`-only code: the mutants gate builds without `--cfg coverage`, so `flush_coverage` is not compiled and no test can observe the mutant; proven by `nix build .#coverage` (task #139), which runs the full suite with the flush live."
+
+[[allow]]
+file = "unsafe/sys/src/exit.rs"
+line = 37
+column = 49
+mutant = "replace < with <= in flush_coverage"
+reason = "`#[cfg(coverage)]`-only code: the mutants gate builds without `--cfg coverage`, so `flush_coverage` is not compiled and no test can observe the mutant; proven by `nix build .#coverage` (task #139), which runs the full suite with the flush live."

@@ -1,14 +1,10 @@
+// mutants: -C --test -C execveat -- -E 'binary(execveat)'
 use alloc::vec::Vec;
 use core::convert::AsRef;
 use core::ffi::CStr;
 use core::ptr;
 
 use crate::AtFd;
-
-#[cfg(coverage)]
-unsafe extern "C" {
-    fn __llvm_profile_write_file() -> i32;
-}
 
 pub use libc::AT_EMPTY_PATH;
 pub use libc::AT_SYMLINK_NOFOLLOW;
@@ -32,11 +28,9 @@ pub fn execveat(
         .chain(core::iter::once(ptr::null()))
         .collect();
     #[cfg(coverage)]
-    // SAFETY: single-threaded child after fork; LLVM's compiler-rt
-    // provides __llvm_profile_write_file when -C instrument-coverage is used.
-    unsafe {
-        __llvm_profile_write_file();
-    };
+    // Best-effort and `SIGXFSZ`-guarded: the flush cannot change what the
+    // exec reports.
+    crate::exit::flush_coverage();
     // SAFETY: SYS_execveat (322) is valid on Linux ≥3.19 x86_64.
     // pathname, argv_ptrs, envp_ptrs point to valid memory. argv/envp
     // are NULL-terminated. dirfd is a valid fd or AT_FDCWD.
