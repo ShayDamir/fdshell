@@ -15818,7 +15818,7 @@ rows: `safe/fdshell/src/substitute/param_op/subst/scan/tests.rs` (the effective
 mask's two halves),
 `safe/fdshell/src/substitute/param_op/subst/replace/tests.rs` (the `&` bit's
 two answers),
-`safe/fdshell/src/substitute/param_op/subst/tests.rs` (the two sides' surface
+`safe/fdshell/src/substitute/param_op/subst/body/tests.rs` (the two sides' surface
 policies).
 ## The anchored `${name/#pat/rep}` forms: the anchor byte is syntax behind one `/`, and only where it is unquoted
 
