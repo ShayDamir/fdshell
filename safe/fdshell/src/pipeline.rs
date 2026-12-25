@@ -3,7 +3,6 @@
 mod child;
 mod reap;
 use alloc::vec::Vec;
-use core::fmt::Write;
 use core::iter::Iterator;
 
 use crate::capture::Capture;
@@ -67,10 +66,7 @@ pub fn launch_pipeline(
                 match child::run_child(i, &pipes, &mut capture_pairs, &children, stages, envs, cell)
                 {
                     Ok(code) => sys::exit(code),
-                    Err(report) => {
-                        let _ = writeln!(crate::io::Stderr, "{report:?}");
-                        sys::exit(report.current_context().exit_code());
-                    }
+                    Err(report) => child::report_and_exit(report),
                 }
             }
             Some(pidfd) => {

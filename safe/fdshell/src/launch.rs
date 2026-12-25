@@ -28,16 +28,12 @@ pub fn launch(
 
     prehash(&cmd, cell);
 
-    // Foreground commands always get a capture socket so the child can report
-    // its last expanded word for `$_`; background commands only need one for
-    // captures (bash does not update `$_` for background commands).
-    let (capture_fd, child_fd) = if cmdline.captures.is_empty() && cmdline.pidvar.is_some() {
-        (None, None)
-    } else {
-        let (cap, ch) = sys::net::socketpair_with_passcred()
-            .change_context(crate::error::launch::LaunchError::CaptureSocket)?;
-        (Some(cap), Some(ch))
-    };
+    // Every launch gets a capture socket: `$_` for foreground commands, and
+    // the fatal-expansion tag (task #798) for any launch whose substitution
+    // fails fatally, including a named pidvar job.
+    let (cap, ch) = sys::net::socketpair_with_passcred()
+        .change_context(crate::error::launch::LaunchError::CaptureSocket)?;
+    let (capture_fd, child_fd) = (Some(cap), Some(ch));
     // The group decision crosses the fork as a value: the child takes the group for
     // itself before it execs, the parent's call below is the backstop (task #781).
     let controlled = crate::job_control::job_controlled(cell);

@@ -146,14 +146,14 @@ fn nounset_out_of_range_positional_fails() {
 
 #[test]
 fn nounset_arith_read_bails() {
-    // The arithmetic lookup obeys `set -u` too (task #170). The `$((…))`
-    // failure is the forked child's, so `echo` prints nothing and the run
-    // goes on at rc 0; bash 5.3.20 prints the same report and its `-c`
+    // The arithmetic lookup obeys `set -u` too (task #170), and the
+    // failure is fatal (task #798): the forked child's report ends the run
+    // at rc 1 with no tail; bash 5.3.20 prints the same report and its `-c`
     // exits 127 (the accepted `-c` quirk, LESSONS).
     let (out, err, code) = run("set -u; echo $((unsetv+1)); echo after");
     assert!(err.contains("unsetv: unbound variable"), "stderr={err:?}");
-    assert_eq!(out, "after\n");
-    assert_eq!(code, 0, "out={out:?}");
+    assert_eq!(out, "");
+    assert_eq!(code, 1, "out={out:?}");
 }
 
 // --- -f / +f (noglob) ---
@@ -690,4 +690,90 @@ fn set_option_listing_write_failure_is_reported() {
         err.contains("set: failed to write to standard output"),
         "the variant's own text: {err:?}"
     );
+}
+
+/// A nounset failure is fatal in `-c` mode (task #798): the report ends the
+/// run at rc 1 with no tail, for a word, an assignment and a function body.
+#[test]
+fn nounset_failure_is_fatal() {
+    for script in [
+        r#"set -u; echo "$undef"; echo after"#,
+        r#"set -u; x=$undef; echo after"#,
+        r#"set -u; f() { echo $undef; }; f; echo after"#,
+        r#"set -u; echo ${undef:?m}; echo after"#,
+        r#"set -u; echo $undef && echo after"#,
+        r#"set -u; x=$undef echo hi; echo after"#,
+        r#"set -u; $undef; echo after"#,
+        r#"set -u; echo hi > $undef; echo after"#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script}: {err:?} {out:?}");
+        assert_eq!(out, "", "{script}: {out:?}");
+        assert!(
+            err.contains("unbound variable") || err.contains("undef: m"),
+            "{script}: {err:?}"
+        );
+    }
+}
+
+/// A fatal expansion inside a pipeline stage or a subshell dies with the
+/// child; the parent continues (task #798, bash-measured).
+#[test]
+fn nounset_failure_in_a_stage_or_subshell_dies_with_the_child() {
+    let (out, err, code) = run("set -u; echo $undef | cat; echo after");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "after\n");
+    assert!(err.contains("unbound variable"), "stderr={err:?}");
+
+    let (out, err, code) = run("( set -u; echo $undef; echo inner ); echo outer");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "outer\n");
+    assert!(err.contains("unbound variable"), "stderr={err:?}");
+}
+
+/// A fatal expansion in a background job dies with the child: the parent
+/// continues and the report prints exactly once (task #798).
+#[test]
+fn nounset_failure_in_a_background_job_dies_with_the_child() {
+    let (out, err, code) = run("set -u; echo $undef & wait; echo after");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "after\n");
+    assert_eq!(
+        err.matches("unbound variable").count(),
+        1,
+        "the fatal frame must not print a second time: {err:?}"
+    );
+}
+
+/// In script-file mode a fatal expansion prints the report once and exits
+/// 1, with no tail (task #798).
+#[test]
+fn nounset_failure_in_a_script_file_prints_once_and_exits_one() {
+    let dir = testutil::scratch("setopts-fatal");
+    let path = dir.join("fatal.sh");
+    std::fs::write(&path, "set -u\necho $undef\necho after\n").unwrap();
+    let output = std::process::Command::new(BIN)
+        .arg(&path)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "");
+    let err = str::from_utf8(&output.stderr).unwrap();
+    assert_eq!(err.matches("unbound variable").count(), 1, "stderr={err:?}");
+    assert!(!err.contains("already reported once"), "stderr={err:?}");
+}
+
+/// A nounset failure in a redirect target is fatal for a forked builtin
+/// but dies with the child for an external command (task #798).
+#[test]
+fn nounset_failure_in_a_redirect_target_depends_on_the_command() {
+    let (out, err, code) = run("set -u; echo hi > $undef; echo after");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert_eq!(out, "");
+    assert!(err.contains("unbound variable"), "stderr={err:?}");
+    let (out, err, code) = run("set -u; cat < $undef; echo after");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "after\n");
 }

@@ -73,7 +73,8 @@ pub(crate) fn dispatch(
         b"shift" => super::shift::run_shift(line, cmdline, cell).map(handled_words),
         b"hash" => super::hash_cmd::run_hash(line, cmdline, cell).map(handled_fields),
         b"let" => super::let_cmd::run_let(line, cmdline, cell).map(handled_fields),
-        b"local" => super::local::run_local(line, cmdline, text, cell).map(handled_fields),
+        b"local" => bridge::bridge_local(super::local::run_local(line, cmdline, text, cell))
+            .map(handled_fields),
         b"set" => super::set_cmd::run_set(line, cmdline, text, cell).map(handled_fields),
         b"shopt" => super::shopt::run_shopt(line, cmdline, text, cell).map(handled_words),
         b"read" => super::read::run_read(line, cmdline, text, cell).map(handled_words),

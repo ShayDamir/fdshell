@@ -15,6 +15,16 @@ use crate::state::ShellState;
 mod block;
 mod close_inherited;
 
+/// Print a stage child's report and exit with its code; a fatal expansion
+/// was already printed by the site that raised it (task #798).
+pub(super) fn report_and_exit(report: Report<ChildProcessError>) -> ! {
+    if !matches!(*report.current_context(), ChildProcessError::FatalExpansion) {
+        let _ =
+            core::fmt::Write::write_fmt(&mut crate::io::Stderr, core::format_args!("{report:?}\n"));
+    }
+    sys::exit(report.current_context().exit_code())
+}
+
 pub fn run_child(
     i: usize,
     pipes: &[(LocalFd, LocalFd)],

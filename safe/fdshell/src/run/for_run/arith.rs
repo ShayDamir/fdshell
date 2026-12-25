@@ -94,7 +94,8 @@ fn eval(
         return Ok(None);
     };
     let bytes = clause.as_bytes().change_context(CmdError::Resolve)?;
-    crate::arith::eval(bytes, cell)
-        .change_context(CmdError::Resolve)
-        .map(Some)
+    Ok(Some(failing::gate(
+        crate::arith::eval(bytes, cell).change_context(CmdError::Resolve),
+        cell,
+    )?))
 }

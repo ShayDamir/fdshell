@@ -814,20 +814,15 @@ fn a_word_that_expands_to_no_fields_is_not_a_name() {
 /// Task #623 (bash 5.3.9 measured 2026-11-20: `nope: unbound variable`, and the
 /// builtin does not run): a failing operand expansion is reported and the
 /// builtin runs nothing. The report names the variable bash names; its wording is
-/// fdshell's own (the README's failing-expansion paragraph), and the report
-/// converts (task #771) at the shell-wide 1 rather than bash's 127 — the
-/// documented family; the fatality side is #798's.
+/// fdshell's own (the README's failing-expansion paragraph), and the failure is
+/// fatal (task #798) at the shell-wide 1 rather than bash's 127.
 #[test]
 fn a_nounset_operand_is_reported_and_runs_nothing() {
     let dir = scratch("read");
     let script = r#"set -u; read -p "P[$nope]" x; echo ran rc=$?"#;
     let out = run(&dir, script);
-    assert_eq!(out.status.code(), Some(0), "script={script}");
-    assert_eq!(
-        stdout(&out),
-        "ran rc=1\n",
-        "the builtin never runs: script={script}"
-    );
+    assert_eq!(out.status.code(), Some(1), "script={script}");
+    assert_eq!(stdout(&out), "", "the fatal report ends the run");
     assert!(
         stderr(&out).contains("nope: unbound variable"),
         "the report names the variable: {}",

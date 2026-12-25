@@ -7,7 +7,7 @@ use error_stack::Report;
 use sys::{ImportedStr, ShortCStr};
 
 use crate::array_operand::{Operand, consumed_word};
-use crate::error::cmd::CmdError;
+use crate::error::cmd::local::LocalError;
 use crate::ident;
 use crate::state::{ShellState, readonly};
 
@@ -18,7 +18,7 @@ use crate::state::{ShellState, readonly};
 /// one line per rejected operand while the call keeps going. The name judged
 /// is the **base** of a `NAME+=value` append (task #776), whose first touch
 /// starts from nothing.
-pub(super) fn apply(state: &mut ShellState, operand: &Operand) -> Result<bool, Report<CmdError>> {
+pub(super) fn apply(state: &mut ShellState, operand: &Operand) -> Result<bool, Report<LocalError>> {
     let name = operand.name();
     if state.is_readonly(name) {
         readonly::report_labelled(state, c"local", name);
@@ -32,7 +32,9 @@ pub(super) fn apply(state: &mut ShellState, operand: &Operand) -> Result<bool, R
         ));
         return Ok(true);
     }
-    let first = state.shadow(name)?;
+    let first = state
+        .shadow(name)
+        .map_err(|report| report.change_context(LocalError::Never))?;
     match operand {
         Operand::Array { elements, .. } => {
             // The array shape takes the **array store** entry away as well

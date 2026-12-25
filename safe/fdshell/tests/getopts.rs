@@ -592,14 +592,8 @@ fn optargs_are_set_only_when_an_option_argument_was_found() {
         err.contains("OPTARG: unbound variable"),
         "bash reports bash: line 1: OPTARG: unbound variable and aborts at rc 127"
     );
-    assert_eq!(
-        out, "reached\n",
-        "fdshell reports and continues; bash aborts, printing nothing"
-    );
-    assert_eq!(
-        code, 0,
-        "the continuation is fdshell's documented nounset layer; bash measures 127"
-    );
+    assert_eq!(out, "", "the fatal report ends the run; bash aborts too");
+    assert_eq!(code, 1, "bash measures 127, fdshell keeps the rc-1 quirk");
 }
 
 // ---- `--help` long documentation (task #779): stdout, rc 2, script runs on ----

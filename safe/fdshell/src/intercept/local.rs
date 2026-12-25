@@ -29,6 +29,7 @@ use sys::{ScriptText, ShortCStr};
 
 use crate::array_operand::consumed_word;
 use crate::error::cmd::CmdError;
+use crate::error::cmd::local::LocalError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 
@@ -37,14 +38,16 @@ pub(crate) fn run_local(
     cmdline: &CommandLine,
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
-) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    super::validation::validate_intercept_no_builtin_traced(line, "local", cmdline, cell)?;
+) -> Result<Option<Vec<ShortCStr>>, Report<LocalError>> {
+    to_local(super::validation::validate_intercept_no_builtin_traced(
+        line, "local", cmdline, cell,
+    ))?;
     {
         // A shared borrow, scoped so it is dropped before any later borrow.
-        let state = cell.borrow().change_context(CmdError::Never)?;
+        let state = cell.borrow().change_context(LocalError::Never)?;
         if !state.in_frame() {
             crate::xtrace::trace_cmd(b"local", cmdline, cell);
-            bail!(CmdError::LocalOutsideFunction);
+            bail!(LocalError::OutsideFunction);
         }
     }
     if cmdline.args.is_empty() {
@@ -55,13 +58,33 @@ pub(crate) fn run_local(
     let operands = expand::operands(cmdline, text, cell)?;
     let consumed: Vec<ShortCStr> = operands.iter().map(consumed_word).collect();
     crate::xtrace::trace(b"local", &consumed, cell);
-    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+    let mut state = cell.borrow_mut().change_context(LocalError::Never)?;
     let mut rejected = false;
     for operand in &operands {
         rejected |= apply::apply(&mut state, operand)?;
     }
     state.set_last_exit(if rejected { 1 } else { 0 });
     Ok(Some(consumed))
+}
+
+/// Map a `CmdError` report from a shared helper to this handler's own
+/// error type, preserving the frames the bridge names back.
+fn to_local<T>(result: Result<T, Report<CmdError>>) -> Result<T, Report<LocalError>> {
+    result.map_err(|report| {
+        let next = match report.current_context() {
+            CmdError::Never => LocalError::Never,
+            CmdError::Resolve => LocalError::Resolve,
+            CmdError::BuiltinKeywordNotSupported { command } => {
+                LocalError::BuiltinKeywordNotSupported { command }
+            }
+            CmdError::CapturesNotSupported { command } => {
+                LocalError::CapturesNotSupported { command }
+            }
+            CmdError::ListingWriteFailed(_) => LocalError::WriteFailed,
+            _ => LocalError::Failed,
+        };
+        report.change_context(next)
+    })
 }
 
 #[cfg(test)]

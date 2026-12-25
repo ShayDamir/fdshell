@@ -18,7 +18,9 @@ use crate::error::launch::LaunchError;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
+mod fatal;
 mod special;
+pub(crate) use fatal::{fatal as land_fatal, gate, is_fatal, is_fatal_expansion, is_fatal_resolve};
 use special::is_special;
 
 /// Classification: the abort channel's membership is the **parse layer's**
@@ -82,6 +84,9 @@ pub(crate) fn convert(
     report: Report<CmdError>,
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
+    if fatal::is_fatal(&report) {
+        return fatal::fatal(&report, cell);
+    }
     if !classifies(&report) {
         return Err(report);
     }
@@ -99,6 +104,10 @@ pub(crate) fn pass<T>(
 ) -> Result<Option<T>, Report<CmdError>> {
     match result {
         Ok(value) => Ok(Some(value)),
+        Err(report) if fatal::is_fatal(&report) => {
+            fatal::fatal(&report, cell)?;
+            Ok(None)
+        }
         Err(report) if !keeps_abort(name, cell) && classifies(&report) => {
             fail(&report, cell)?;
             Ok(None)

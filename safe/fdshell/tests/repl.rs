@@ -1694,6 +1694,34 @@ fn nounset_in_a_prompt_reports_and_keeps_the_shell() {
     );
 }
 
+/// A nounset failure in the REPL is a failed command, not a fatal one
+/// (task #798): the report prints once, `$?` is 1, and the prompt
+/// continues.
+/// A nounset failure in word 0 / an env prefix is also a failed command in
+/// the REPL: status 1, the prompt continues (task #798).
+#[test]
+fn nounset_in_word_zero_and_env_prefix_reports_and_keeps_the_shell() {
+    let (tty, code, _) = run_tty(
+        "set -u\n$undef\necho rc=$?\nx=$undef echo hi\necho rc=$?\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "the REPL must keep prompting: {tty:?}");
+    assert_eq!(
+        tty.matches("unbound variable").count(),
+        2,
+        "one report per failing line: {tty:?}"
+    );
+    assert_eq!(tty.matches("rc=1").count(), 2, "pty: {tty:?}");
+}
+
+#[test]
+fn nounset_in_a_command_reports_and_keeps_the_shell() {
+    let (tty, code, _) = run_tty("set -u\necho $undef\necho rc=$?\nexit\n", Event::Exit);
+    assert_eq!(code, Some(0), "the REPL must keep prompting: {tty:?}");
+    assert!(tty.contains("undef: unbound variable"), "pty: {tty:?}");
+    assert!(tty.contains("rc=1"), "pty: {tty:?}");
+}
+
 /// The `%fd` arm is live on this surface (D-620-5): a bound name draws its fd
 /// number, where bash draws `%CWD` literally — fdshell's own answer, pinned by
 /// its shape, since the number is the shell's own bookkeeping.
@@ -3255,4 +3283,18 @@ fn an_end_of_line_pair_buffers_until_the_pair_forms() {
     let (tty, code, _) = run_tty("echo a#\\\necho b\nexit\n", Event::Exit);
     assert_eq!(code, Some(0), "pty: {tty:?}");
     assert_eq!(tally(&tty), (2, 1), "prompts: {tty:?}");
+}
+
+/// A non-fatal env-prefix or word-0 expansion error is not fatal
+/// (task #798): the report prints and the prompt continues, leaving
+/// `$?` untouched.
+#[test]
+fn a_non_fatal_word_zero_error_continues_in_the_repl() {
+    let (tty, code, _) = run_tty(
+        "$((1/0))\necho rc=$?\nx=$((1/0)) echo hi\necho rc=$?\nexit\n",
+        Event::Exit,
+    );
+    assert_eq!(code, Some(0), "the REPL must keep prompting: {tty:?}");
+    assert!(tty.contains("division or modulo by zero"), "pty: {tty:?}");
+    assert_eq!(tty.matches("rc=0").count(), 2, "pty: {tty:?}");
 }

@@ -20,7 +20,7 @@ use crate::error::child_process::ChildProcessError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 use crate::state::functions::StoredFunction;
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 use sys::fork_cell::ForkCell;
 use sys::{ScriptText, ShortCStr};
 
@@ -57,9 +57,13 @@ pub(super) fn run(
     // ForkCell borrow across a recursive call that re-borrows). The handler gets
     // the **raw** `cmdline` — it runs its own substitution — so the `resolved`
     // list `child_main` built for the exec path is not used here.
-    crate::intercept::try_intercept(text, cmdline, cell)
-        .map(|_| last_status_code(cell))
-        .change_context(ChildProcessError::StageFailed)
+    match crate::intercept::try_intercept(text, cmdline, cell) {
+        Ok(_) => Ok(last_status_code(cell)),
+        Err(report) if crate::run::failing::is_fatal_expansion(&report) => {
+            Err(Report::new(ChildProcessError::FatalExpansion))
+        }
+        Err(report) => Err(report.change_context(ChildProcessError::StageFailed)),
+    }
 }
 
 /// The child's own last status, the code `sys::exit` carries

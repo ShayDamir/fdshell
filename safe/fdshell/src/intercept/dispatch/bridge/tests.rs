@@ -4,6 +4,7 @@
 //! domain message still in the chain, and a `Never` stays `Never`.
 
 use alloc::format;
+use alloc::vec;
 use error_stack::Report;
 
 use super::*;
@@ -73,4 +74,40 @@ fn bridge_sendmsg_passes_ok_and_maps_runtime_and_never() {
     );
     let report = super::bridge_sendmsg(Err(Report::new(SendmsgError::Never))).unwrap_err();
     assert!(matches!(report.current_context(), CmdError::Never));
+}
+
+/// `bridge_local` names each `LocalError` frame back (task #798): a deleted
+/// arm would ride under `BuiltinFailed` instead.
+#[test]
+#[allow(clippy::type_complexity)]
+fn bridge_local_names_each_frame_back() {
+    use crate::error::cmd::local::LocalError;
+    let cases: Vec<(LocalError, fn(&CmdError) -> bool)> = vec![
+        (LocalError::Never, |c| matches!(c, CmdError::Never)),
+        (LocalError::Resolve, |c| matches!(c, CmdError::Resolve)),
+        (
+            LocalError::BuiltinKeywordNotSupported { command: "local" },
+            |c| matches!(c, CmdError::BuiltinKeywordNotSupported { command } if *command == "local"),
+        ),
+        (
+            LocalError::CapturesNotSupported { command: "local" },
+            |c| matches!(c, CmdError::CapturesNotSupported { command } if *command == "local"),
+        ),
+        (LocalError::WriteFailed, |c| {
+            matches!(c, CmdError::ListingWriteFailed("local"))
+        }),
+        (LocalError::OutsideFunction, |c| {
+            matches!(c, CmdError::BuiltinFailed)
+        }),
+        (
+            LocalError::BadName {
+                name: sys::ShortCStr::from(c"x"),
+            },
+            |c| matches!(c, CmdError::BuiltinFailed),
+        ),
+    ];
+    for (local, expect) in cases {
+        let report = super::bridge_local(Err::<_, _>(Report::new(local))).unwrap_err();
+        assert!(expect(report.current_context()), "for {report:?}");
+    }
 }

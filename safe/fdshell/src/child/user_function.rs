@@ -10,7 +10,7 @@ use crate::error::child_process::ChildProcessError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 use crate::state::functions::StoredFunction;
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 use sys::ScriptText;
 use sys::fork_cell::ForkCell;
 
@@ -27,9 +27,13 @@ pub(super) fn run(
     def: &StoredFunction,
     cell: &ForkCell<ShellState>,
 ) -> Result<i32, Report<ChildProcessError>> {
-    crate::function_call::call(text, cmdline, def, cell)
-        .map(|_| last_status_code(cell))
-        .change_context(ChildProcessError::UserFunctionFailed)
+    match crate::function_call::call(text, cmdline, def, cell) {
+        Ok(_) => Ok(last_status_code(cell)),
+        Err(report) if crate::run::failing::is_fatal_expansion(&report) => {
+            Err(Report::new(ChildProcessError::FatalExpansion))
+        }
+        Err(report) => Err(report.change_context(ChildProcessError::UserFunctionFailed)),
+    }
 }
 
 /// The child's own last status, the code `sys::exit` carries

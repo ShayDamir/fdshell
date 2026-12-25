@@ -15,7 +15,7 @@ use sys::fork_cell::ForkCell;
 use sys::{ScriptText, ShortCStr};
 
 use crate::array_operand::{self, Operand};
-use crate::error::cmd::CmdError;
+use crate::error::cmd::local::LocalError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 
@@ -26,13 +26,13 @@ pub(super) fn operands(
     cmdline: &CommandLine,
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
-) -> Result<Vec<Operand>, Report<CmdError>> {
+) -> Result<Vec<Operand>, Report<LocalError>> {
     for word in &cmdline.args {
         if let Some(name) = bad_name(word) {
-            bail!(CmdError::LocalBadName { name });
+            bail!(LocalError::BadName { name });
         }
     }
-    array_operand::walk(cmdline, 0, text, cell)
+    super::to_local(array_operand::walk(cmdline, 0, text, cell))
 }
 
 /// The house gate: a name is non-empty, outside the `%` fd-var namespace (fd

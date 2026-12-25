@@ -2091,7 +2091,7 @@ fn case_pattern_substitution_bails() {
             &cell,
         )
         .unwrap_err();
-        assert!(matches!(err.current_context(), CmdError::Resolve));
+        assert!(matches!(err.current_context(), CmdError::FatalExpansion));
         assert_eq!(sys::umask::get(), 0o022, "no clause body ran");
     });
 }

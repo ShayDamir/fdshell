@@ -22,14 +22,17 @@ pub(crate) fn call(
     def: &StoredFunction,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
-    let substituted = crate::substitute::substitute_args(
-        &cmdline.args,
-        &cmdline.args_mask,
-        &cmdline.args_span,
-        &cmdline.args_quoted,
+    let substituted = crate::run::failing::gate(
+        crate::substitute::substitute_args(
+            &cmdline.args,
+            &cmdline.args_mask,
+            &cmdline.args_span,
+            &cmdline.args_quoted,
+            cell,
+        )
+        .change_context(CmdError::Resolve),
         cell,
-    )
-    .change_context(CmdError::Resolve)?;
+    )?;
     let saved = swap_positional(cell, &substituted, text)?;
     crate::state::frames::cell::push_frame(cell)?;
     let script = ScriptText::new(def.body.clone(), text.start, text.origin.clone());

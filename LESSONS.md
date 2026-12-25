@@ -3106,6 +3106,26 @@ file exit **1**. fdshell's `-c` mode reports the child's substitution failure
 and exits **1** (the script-mode status) — the plan pinned 1 after probing; do
 not "fix" the integration tests toward 127 to match the `-c` quirk.
 
+## A nounset or `${v:?}` expansion failure is fatal in script mode; the REPL absorbs the same error
+Task #798 completes the 127-quirk lesson above: bash ends a non-interactive
+run at a `set -u` unbound read or a `:?`/`?` report (status 1 in script
+mode), while fdshell's per-command conversion continued. The fatal family
+is exactly the `ResolveError::UnboundVariable` / `ParamNullOrNotSet` leaves
+(`run/failing/fatal.rs` reads the leaf with `downcast_ref`, so a
+`change_context(CmdError::Resolve)` on the way up does not bury it); every
+other leaf still converts. A fatal landing prints the report once, sets
+status 1, and returns the silent `CmdError::FatalExpansion` frame — the
+REPL's loop absorbs that `Err` and prompts again, `main_cli` exits 1
+without re-printing, and the `Err` unwinds through `cond`/`if`/`loop`/
+`group`/`function_call` untouched. A forked launch child cannot tell its
+parent with an exit code — `sys::exit` is `_exit`, truncated to 0..=255,
+all legitimate statuses — so the child sends a `fatal` tag over the
+capture socket (`src/fatal.rs`) instead of `$_`; pipeline stages, subshells
+and `$(…)` need no tag because the fatal `Err` dies with the forked child
+and the parent continues. Pins:
+`tests/set_opts.rs::nounset_failure_is_fatal`,
+`tests/repl.rs::nounset_in_a_command_reports_and_keeps_the_shell`.
+
 ## A bare redirect operator token takes the next token as its operand; "bare" is a suffix test, not an emptiness test
 A token whose suffix from the first `>`/`<` byte is exactly `>`, `>>`, `<`,
 `<>` (an optional all-digit fd prefix precedes it) consumes the **next** token

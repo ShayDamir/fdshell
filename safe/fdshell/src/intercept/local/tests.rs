@@ -60,7 +60,7 @@ fn make_cell() -> ForkCell<ShellState> {
 fn run(
     args: &[&str],
     cell: &ForkCell<ShellState>,
-) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
+) -> Result<Option<Vec<ShortCStr>>, Report<crate::error::cmd::local::LocalError>> {
     run_local(&make_line(args), &make_cmdline(args), &text(b"local"), cell)
 }
 
@@ -89,7 +89,7 @@ fn local_outside_a_frame_is_rejected() {
     let report = run(&["v=1"], &cell).unwrap_err();
     assert!(matches!(
         report.current_context(),
-        CmdError::LocalOutsideFunction
+        crate::error::cmd::local::LocalError::OutsideFunction
     ));
 }
 
@@ -137,7 +137,10 @@ fn bad_names_are_rejected() {
     for word in ["%x=1", "=1", "-x", "-r=v"] {
         let report = run(&[word], &cell).unwrap_err();
         assert!(
-            matches!(report.current_context(), CmdError::LocalBadName { .. }),
+            matches!(
+                report.current_context(),
+                crate::error::cmd::local::LocalError::BadName { .. }
+            ),
             "{word} must be rejected"
         );
     }
@@ -267,7 +270,7 @@ fn captures_are_rejected() {
     let report = run_local(&make_line(&["v=1"]), &cmdline, &text(b"local v=1"), &cell).unwrap_err();
     assert!(matches!(
         report.current_context(),
-        CmdError::CapturesNotSupported { .. }
+        crate::error::cmd::local::LocalError::CapturesNotSupported { .. }
     ));
 }
 

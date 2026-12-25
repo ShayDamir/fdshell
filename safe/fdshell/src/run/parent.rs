@@ -33,6 +33,10 @@ pub(crate) fn run_parent(
     let scope = if body.is_some() || crate::intercept::commands::is_in_process(name) {
         match crate::redirect::Scope::open(&cmdline.redirects, cell) {
             Ok(scope) => Some(scope),
+            Err(report) if failing::is_fatal(&report) => {
+                failing::land_fatal(&report, cell)?;
+                return Ok(Some(None));
+            }
             Err(report) if failing::converts(name, body.is_some(), &report, cell) => {
                 failing::fail(&report, cell)?;
                 return Ok(Some(None));
@@ -63,6 +67,14 @@ pub(crate) fn run_parent(
         Err(report) => {
             if let Some(scope) = scope {
                 let _ = scope.restore();
+            }
+            if failing::is_fatal_expansion(&report) {
+                // Already printed by the inner run (eval/source); propagate.
+                return Err(report);
+            }
+            if failing::is_fatal(&report) {
+                failing::land_fatal(&report, cell)?;
+                return Ok(Some(None));
             }
             if body.is_none() && failing::converts(name, false, &report, cell) {
                 failing::fail(&report, cell)?;

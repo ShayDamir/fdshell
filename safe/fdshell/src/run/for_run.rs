@@ -56,15 +56,18 @@ fn run_for_body(
     let words = if forblock.words_default_to_positional {
         positional_words(cell)?
     } else {
-        crate::expand::expand_for_words(
-            &forblock.words,
-            &forblock.words_mask,
-            &forblock.words_span,
-            &forblock.words_quoted,
-            text,
+        failing::gate(
+            crate::expand::expand_for_words(
+                &forblock.words,
+                &forblock.words_mask,
+                &forblock.words_span,
+                &forblock.words_quoted,
+                text,
+                cell,
+            )
+            .change_context(CmdError::Resolve),
             cell,
-        )
-        .change_context(CmdError::Resolve)?
+        )?
     };
     let mut refused = false;
     for word in &words {

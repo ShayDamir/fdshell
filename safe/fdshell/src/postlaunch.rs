@@ -48,11 +48,18 @@ pub fn finish_cmd(
                 job_control::finish_the_wait(cmdline, text, outcome, state)
                     .change_context(CmdError::Launch)?;
             state.add_child_times(times);
-            if let Some(capture_fd) = &capture_fd
-                && let Some(arg) =
-                    crate::last_arg::recv(capture_fd, child_pid).change_context(CmdError::Launch)?
-            {
-                state.set_last_arg(arg);
+            // The first message is `$_` — or the fatal tag (task #798): a
+            // nounset / `:?` failure in the child already printed its report,
+            // so the run ends here with status 1 and no second print.
+            if let Some(capture_fd) = &capture_fd {
+                match crate::fatal::first(capture_fd, child_pid).change_context(CmdError::Launch)? {
+                    Some(crate::fatal::First::Fatal) => {
+                        state.set_last_exit(1);
+                        return Err(Report::new(CmdError::FatalExpansion));
+                    }
+                    Some(crate::fatal::First::Word(arg)) => state.set_last_arg(arg),
+                    None => {}
+                }
             }
             // The child's `:=` writes, committed here because the child made them
             // in its own copy of the state (task #153). The child reports after its

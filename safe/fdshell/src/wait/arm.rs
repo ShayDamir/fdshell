@@ -24,6 +24,12 @@ pub(crate) fn dispatch(
     finished: bool,
     cell: &ForkCell<ShellState>,
 ) -> Result<i32, Report<WaitError>> {
+    // Dup the raw fd first: reaping the task below drops its pidfd, and
+    // the arm child binds the dup, not a number the reap closes.
+    let raw_dup = match raw {
+        Some(r) => Some(sys::dup::dup_cloexec(r).change_context(WaitError::ArmFork)?),
+        None => None,
+    };
     if let ReleaseKey::Task(name) = release {
         reap_task(name, cell)?;
     }
@@ -37,7 +43,8 @@ pub(crate) fn dispatch(
         None => {
             // bash reseeds its subshells; this fork does too (task #651).
             crate::random::reseed_after_fork(cell);
-            let code = reap::child_main(arm, raw, child_end, cell);
+            let raw_num = raw_dup.as_ref().map(|fd| fd.as_raw());
+            let code = reap::child_main(arm, raw_num, child_end, cell);
             match code {
                 Ok(c) => sys::exit(c),
                 Err(report) => {
@@ -48,6 +55,7 @@ pub(crate) fn dispatch(
         }
         Some(pidfd) => {
             drop(child_end);
+            drop(raw_dup);
             reap::parent_reap(arm, release, finished, parent_end, child_pid, pidfd, cell)
         }
     }

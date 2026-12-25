@@ -57,7 +57,9 @@ pub fn run(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
         cell.borrow_mut()
             .change_context(AppError::Borrow)?
             .command_number += 1;
-        if let Err(err) = handle(&text, cell) {
+        if let Err(err) = handle(&text, cell)
+            && !crate::run::failing::is_fatal_expansion(&err)
+        {
             let _ = writeln!(crate::io::Stderr, "{err:?}");
         }
     }

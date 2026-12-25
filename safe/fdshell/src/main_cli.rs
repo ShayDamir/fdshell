@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cli_args -C --test -C trap -- -E 'binary(cli_args) | binary(trap)'
+// mutants: -C --lib -C --test -C cli_args -C --test -C trap -C --test -C set_opts -- -E 'binary(cli_args) | binary(trap) | binary(set_opts)'
 
 use crate::api::{AppError, ShellState, exec_cmd};
 use alloc::collections::VecDeque;
@@ -50,7 +50,9 @@ pub fn run_cmd_mode(
     match exec_cmd(&text, state) {
         Ok(code) => exit_with_trap(code, state),
         Err(info) => {
-            let _ = writeln!(crate::io::Stderr, "{info:?}");
+            if !crate::run::failing::is_fatal_expansion(&info) {
+                let _ = writeln!(crate::io::Stderr, "{info:?}");
+            }
             sys::exit(1);
         }
     }
@@ -69,7 +71,9 @@ pub fn execute_script(
     match exec_cmd(&text, state) {
         Ok(code) => exit_with_trap(code, state),
         Err(info) => {
-            let _ = writeln!(crate::io::Stderr, "{info:?}");
+            if !crate::run::failing::is_fatal_expansion(&info) {
+                let _ = writeln!(crate::io::Stderr, "{info:?}");
+            }
             sys::exit(1);
         }
     }

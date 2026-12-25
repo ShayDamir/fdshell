@@ -1,11 +1,13 @@
-// mutants: -C --lib -C --test -C history -C --test -C timeout -C --test -C sendmsg -- -E 'test(/^intercept::dispatch::/) | binary(history) | binary(timeout) | binary(sendmsg)'
+// mutants: -C --lib -C --test -C history -C --test -C timeout -C --test -C sendmsg -C --test -C local -- -E 'test(/^intercept::dispatch::/) | binary(history) | binary(timeout) | binary(sendmsg) | binary(local)'
 
+use alloc::vec::Vec;
 use error_stack::Report;
 
 use super::super::Handled;
 use crate::error::cmd::CmdError;
 use crate::error::cmd::fc::FcError;
 use crate::error::cmd::history::HistoryError;
+use crate::error::cmd::local::LocalError;
 use crate::error::cmd::sendmsg::SendmsgError;
 use crate::error::cmd::timeout::TimeoutError;
 
@@ -52,6 +54,29 @@ pub(super) fn bridge_timeout(
 }
 
 /// The `sendmsg` bridge, as [`bridge_fc`].
+/// Bridge a `local` report: preserve the `Never`/`Resolve`/capture and
+/// builtin-keyword frames, name the write failure back, and ride the rest
+/// under `BuiltinFailed` like every sibling builtin.
+pub(super) fn bridge_local(
+    result: Result<Option<Vec<sys::ShortCStr>>, Report<LocalError>>,
+) -> Result<Option<Vec<sys::ShortCStr>>, Report<CmdError>> {
+    result.map_err(|report| {
+        let next = match report.current_context() {
+            LocalError::Never => CmdError::Never,
+            LocalError::Resolve => CmdError::Resolve,
+            LocalError::BuiltinKeywordNotSupported { command } => {
+                CmdError::BuiltinKeywordNotSupported { command }
+            }
+            LocalError::CapturesNotSupported { command } => {
+                CmdError::CapturesNotSupported { command }
+            }
+            LocalError::WriteFailed => CmdError::ListingWriteFailed("local"),
+            _ => CmdError::BuiltinFailed,
+        };
+        report.change_context(next)
+    })
+}
+
 pub(super) fn bridge_sendmsg(
     result: Result<Option<Handled>, Report<SendmsgError>>,
 ) -> Result<Option<Handled>, Report<CmdError>> {

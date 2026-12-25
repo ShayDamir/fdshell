@@ -32,6 +32,7 @@ mod error;
 mod exec;
 mod expand;
 mod exports;
+mod fatal;
 mod fd_read;
 mod function_call;
 mod glob;

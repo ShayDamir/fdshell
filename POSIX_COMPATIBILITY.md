@@ -1226,9 +1226,13 @@ Three parts of the surface stay out, each a measured decision, not an omission:
   - bash's posix mode aborts on `source /nope/f`, a `readonly` violation and
     `trap BADSIG`, while fdshell's `SPECIAL` carries only `.` and those three
     report through run-arm writes no frame gate sees — three named divergences;
-  - bash truncates the line remainder on a readonly violation and on a nounset
-    failure (`readonly x=1; x=2; echo b` prints no `b`); fdshell continues the
-    whole line — a third channel;
+  - bash truncates the line remainder on a readonly violation
+    (`readonly x=1; x=2; echo b` prints no `b`); fdshell continues the whole
+    line. A nounset / `${v:?}` failure is fatal in `-c` and script-file mode
+    (task #798: the run ends at the failing statement with status 1, the
+    REPL continues), except that a forked external command's redirect-target
+    expansion dies with the child as bash's does; the `-c` rc stays 1, not
+    bash's 127;
   - `LaunchError`'s non-redirect frames still abort (`run/cmd.rs`'s
     `classifies_launch` gate); no measured row exercises them;
   - the EXIT trap does not run on a genuine abort — the residual shapes are the

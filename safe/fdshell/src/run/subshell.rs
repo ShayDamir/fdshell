@@ -50,7 +50,9 @@ fn run_and_exit(sub: &SubshellBlock, cell: &ForkCell<ShellState>) -> ! {
     let scope = match crate::redirect::Scope::open(&sub.redirects, cell) {
         Ok(scope) => scope,
         Err(report) => {
-            let _ = writeln!(crate::io::Stderr, "{report:?}");
+            if !crate::run::failing::is_fatal_expansion(&report) {
+                let _ = writeln!(crate::io::Stderr, "{report:?}");
+            }
             sys::exit(1);
         }
     };
@@ -62,7 +64,9 @@ fn run_and_exit(sub: &SubshellBlock, cell: &ForkCell<ShellState>) -> ! {
     match result {
         Ok(_) => sys::exit(last_status_code(cell)),
         Err(report) => {
-            let _ = writeln!(crate::io::Stderr, "{report:?}");
+            if !crate::run::failing::is_fatal_expansion(&report) {
+                let _ = writeln!(crate::io::Stderr, "{report:?}");
+            }
             sys::exit(1);
         }
     }

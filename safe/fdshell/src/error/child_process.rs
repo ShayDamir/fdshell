@@ -44,6 +44,8 @@ pub(crate) enum ChildProcessError {
     StageFailed,
     /// user function in a pipeline stage failed
     UserFunctionFailed,
+    /// a nounset or parameter-error expansion failure already reported once in this child
+    FatalExpansion,
     /// impossible error state (should never occur)
     // Truly never: `replacer.rs` folds word text that the parser keeps NUL-free, and
     // `child/error.rs`'s §4.17 arm only relabels `BuiltinError::Never`, whose sites all
@@ -72,6 +74,7 @@ impl ChildProcessError {
             | Self::InheritedFdClose
             | Self::StageFailed
             | Self::UserFunctionFailed
+            | Self::FatalExpansion
             | Self::Never => 1,
         }
     }

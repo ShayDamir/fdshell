@@ -38,9 +38,11 @@ pub(super) fn matches(
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
     for pattern in &clause.patterns {
-        let (pat, pat_mask) =
+        let (pat, pat_mask) = crate::run::failing::gate(
             pattern_word(&pattern.text, &pattern.mask, &pattern.spans, cache, cell)
-                .change_context(CmdError::Resolve)?;
+                .change_context(CmdError::Resolve),
+            cell,
+        )?;
         let pattern_bytes = pat.as_bytes().change_context(CmdError::Never)?;
         if match_component(pattern_bytes, &pat_mask, word_bytes, true) {
             return Ok(true);

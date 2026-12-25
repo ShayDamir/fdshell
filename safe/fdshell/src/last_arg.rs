@@ -16,7 +16,8 @@ use crate::fd_read::Decision;
 use sys::Pid;
 use sys::ShortCStr;
 
-const TAG: &[u8] = b"$_";
+pub(crate) const TAG_BYTES: &[u8] = b"$_";
+const TAG: &[u8] = TAG_BYTES;
 
 /// THE rule: the last word the command consumed; `fallback` (the command word)
 /// only when it consumed no operand words at all. A fully quoted word that

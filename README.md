@@ -1774,7 +1774,13 @@ unset greeting         # remove
 ```
 
 An unset variable expands to the empty string; `set -u` makes that an error
-instead. `local name=value` (inside a function) scopes a variable to the
+instead, and the error is **fatal** in `-c` and script-file mode (task #798):
+the report prints, the run ends at the failing statement with status 1, and
+no later statement runs — a failure inside a pipeline stage, subshell,
+`$(…)` or background job dies with that child and the parent continues. In
+the interactive REPL a failed command is reported, `$?` is 1, and the prompt
+continues. The same fatality applies to a `${name:?word}` / `${name?word}`
+report. `local name=value` (inside a function) scopes a variable to the
 current call. `read name` reads a line from stdin into a variable.
 
 `export NAME=value` expands its **value** exactly like the assignment does:
@@ -3054,8 +3060,8 @@ at rc 0, and `((0x))`/`let 0x` are silent with status 1 and run on. Pin:
 Under `set -u` a variable read in arithmetic bails like the parameter
 substitutions do: `set -u; echo $((unsetv+1))` reports
 `unsetv: unbound variable` — the failure is the forked child's, so `echo`
-prints nothing and the run goes on at rc 0, where bash 5.3.20 prints the same
-report and its `-c` exits 127 (the accepted `-c` quirk). The rule covers
+prints nothing and the fatal tag ends the run at rc 1, where bash 5.3.20
+prints the same report and its `-c` exits 127 (the accepted `-c` quirk). The rule covers
 compound-assignment targets, `++`/`--` operands and names reached through a
 value re-evaluated as an expression; a pure assignment does not read its
 target and is exempt (`set -u; (( q = 5 ))` is rc 0, like bash). An empty

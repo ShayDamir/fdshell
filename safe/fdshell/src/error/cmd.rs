@@ -2,6 +2,7 @@
 
 pub(crate) mod fc;
 pub(crate) mod history;
+pub(crate) mod local;
 pub(crate) mod sendmsg;
 pub(crate) mod timeout;
 
@@ -28,6 +29,8 @@ pub enum CmdError {
     Redirect,
     /// resolution error
     Resolve,
+    /// nounset or parameter-error expansion failure, already reported once (task #798)
+    FatalExpansion,
     /// cd failed
     Cd,
     /// cd: too many arguments
@@ -139,10 +142,6 @@ pub enum CmdError {
     /// [[ ]]: malformed ERE pattern (the `=~` right-hand side is not a valid
     /// extended regular expression)
     BracketRegexSyntax,
-    /// local: can only be used in a function
-    LocalOutsideFunction,
-    /// local: '{name}' is not a valid variable name
-    LocalBadName { name: sys::ShortCStr },
     /// ulimit: invalid option -{flag}
     UlimitInvalidOption { flag: char },
     /// ulimit: '{value}' is not a limit value

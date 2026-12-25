@@ -595,22 +595,17 @@ fn cd_fd_variable_is_the_raw_word() {
     );
 }
 
-/// `set -u` fails inside the pipeline: the unbound report is a Resolve frame and
-/// converts (task #771), so the run continues. bash aborts at rc 127 (the `-c`
-/// quirk of LESSONS #424) — the fatality side is #798's, and this row is the
-/// measured convert-side divergence it will close.
+/// `set -u` in `cd`'s operand is fatal (task #798): the report ends the
+/// run at rc 1 with no tail, as bash aborts at rc 127 (the `-c` quirk of
+/// LESSONS #424).
 #[test]
-fn cd_nounset_report_converts() {
+fn cd_nounset_report_is_fatal() {
     let work = workdir("nounset");
     let home = scratch("cd-expand-nounset-home");
     let (out, err, code) = run_in(&work, &home, "set -u; cd $zz; builtin echo after");
-    assert_eq!(code, 0);
+    assert_eq!(code, 1);
     assert!(err.contains("unbound"), "stderr={err:?}");
-    assert_eq!(
-        out.trim(),
-        "after",
-        "the converted report lets the run continue"
-    );
+    assert_eq!(out, "", "the fatal report ends the run");
 }
 
 /// `cd ""` is one field naming the empty path: the open failure on `""`, where

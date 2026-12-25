@@ -83,11 +83,11 @@ fn arith_unset_variable_is_zero() {
 }
 
 /// Under `set -u` an unbound variable read bails on every arithmetic
-/// surface (task #170). The in-shell surfaces — the `((…))` command and
-/// `let` — report and convert (task #771), so the run continues; bash 5.3.20
-/// prints the same report and its `-c` exits 127 without the tail (the
-/// accepted `-c` quirk, LESSONS) — the fatality side is #798's. Compound ops
-/// read their target, and so do `++`/`--` operands.
+/// surface (task #170) and is fatal (task #798): the run ends at the
+/// failing statement with status 1 and no tail; bash 5.3.20 prints the
+/// same report and its `-c` exits 127 without the tail (the accepted `-c`
+/// quirk, LESSONS). Compound ops read their target, and so do `++`/`--`
+/// operands.
 #[test]
 fn arith_nounset_bails_unbound_reads_in_shell() {
     for script in [
@@ -107,10 +107,11 @@ fn arith_nounset_bails_unbound_reads_in_shell() {
             stderr.contains(&format!("{name}: unbound variable")),
             "{script:?} stderr={stderr}"
         );
-        assert_eq!(output.status.code(), Some(0), "{script:?} stderr={stderr}");
-        assert!(
-            str::from_utf8(&output.stdout).unwrap().contains("after"),
-            "{script:?}: the converted report lets the run continue, stdout={}",
+        assert_eq!(output.status.code(), Some(1), "{script:?} stderr={stderr}");
+        assert_eq!(
+            str::from_utf8(&output.stdout).unwrap(),
+            "",
+            "{script:?}: the fatal report ends the run, stdout={}",
             str::from_utf8(&output.stdout).unwrap()
         );
     }
@@ -140,8 +141,8 @@ fn arith_nounset_exempts_pure_assignment() {
 /// A name reached through a variable whose value is re-evaluated as an
 /// expression: the shared lookup bails the *inner* name, as bash does
 /// (measured 2026-12-07). On the `$((…))`-inside-`echo` surface the failure
-/// is the forked child's, so the command prints nothing and the run goes on
-/// at rc 0; bash reports and its `-c` exits 127.
+/// is the forked child's, so the command prints nothing and the fatal tag
+/// ends the run at rc 1; bash reports and its `-c` exits 127.
 #[test]
 fn arith_nounset_names_the_inner_name() {
     let output = run("v2=unsetinner; set -u; echo $((v2)); echo after");
@@ -152,8 +153,8 @@ fn arith_nounset_names_the_inner_name() {
         "stderr={}",
         str::from_utf8(&output.stderr).unwrap()
     );
-    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "after\n");
-    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "");
+    assert_eq!(output.status.code(), Some(1));
 }
 
 /// Array subscripts stay fdshell's syntax error under `set -u` (the lexer

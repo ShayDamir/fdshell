@@ -17,8 +17,10 @@ pub(crate) fn run_pipeline(
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     // Word 0 first, with the shell's own `IFS`: a stage's scoped `IFS` applies
     // in its child, after its args were split (as in the simple-command path).
-    let stages = crate::command_word::expand_pipeline(pipeline, cell)?;
-    let envs = crate::run_env::expand_pipeline(&stages, text, cell)?;
+    let stages =
+        crate::run::failing::gate(crate::command_word::expand_pipeline(pipeline, cell), cell)?;
+    let envs =
+        crate::run::failing::gate(crate::run_env::expand_pipeline(&stages, text, cell), cell)?;
     // `run_pipeline` owns the pipeline frame, so a failed capture reports the
     // `CaptureError` itself (STYLE §4.7, §4.16; task #528).
     let statuses = crate::postlaunch::run_pipeline(&stages, cell, &envs)?;

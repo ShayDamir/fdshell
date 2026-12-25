@@ -58,14 +58,27 @@ pub fn child_main(
     if plain_launch {
         crate::state::report::arm(cell)?;
     }
-    let resolved = substitute_args(
+    let resolved = match substitute_args(
         args,
         &cmdline.args_mask,
         &cmdline.args_span,
         &cmdline.args_quoted,
         cell,
-    )
-    .change_context(ChildProcessError::SubstituteFailed)?;
+    ) {
+        Ok(resolved) => resolved,
+        Err(report) => {
+            // A nounset / `:?` leaf is fatal to the run (task #798): tag the
+            // capture socket so the parent aborts instead of continuing on
+            // the bare exit code. The report still returns as today, so the
+            // launch prints it exactly once.
+            if crate::run::failing::is_fatal_resolve(&report)
+                && let Some(sock) = &child_sock
+            {
+                let _ = crate::fatal::send(sock);
+            }
+            return Err(report.change_context(ChildProcessError::SubstituteFailed));
+        }
+    };
     if let Some(sock) = &child_sock {
         let last = crate::last_arg::last_word(&resolved, &cmd.name);
         crate::last_arg::send(sock, &last).change_context(ChildProcessError::LastArgSend)?;

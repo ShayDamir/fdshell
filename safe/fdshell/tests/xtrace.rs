@@ -452,10 +452,10 @@ fn export_fd_traces_the_expanded_fields_before_the_body() {
 #[test]
 fn expansion_failure_traces_nothing_but_grammar_failure_traces() {
     let (_out, err, code) = run("set -u; set -x; shift $unset; builtin echo after");
-    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(code, 1, "stderr={err:?}");
     assert!(err.contains("unbound variable"), "stderr={err:?}");
     assert!(!err.contains("+ shift"), "stderr={err:?}");
-    assert!(err.contains("+ echo after"), "stderr={err:?}");
+    assert!(!err.contains("+ echo after"), "stderr={err:?}");
     let (_out, err, code) = run("set -x; shift abc; builtin echo after");
     assert_eq!(code, 0, "stderr={err:?}");
     assert!(err.contains("+ shift abc"), "stderr={err:?}");

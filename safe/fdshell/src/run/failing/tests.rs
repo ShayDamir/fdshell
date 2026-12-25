@@ -198,3 +198,57 @@ fn pass_routes_the_result_shapes() {
     assert!(matches!(aborted.current_context(), CmdError::Cd));
     assert_eq!(status(&on), 0);
 }
+
+/// The fatal leaf (task #798): both `ResolveError` leaves read through the
+/// frame, every other leaf converts as before.
+#[test]
+fn the_fatal_leaf_names_unbound_and_param_null_or_not_set_only() {
+    use crate::error::resolve::ResolveError;
+    let unbound = Report::new(ResolveError::UnboundVariable {
+        var: ShortCStr::from(c"nope"),
+    })
+    .change_context(CmdError::Resolve);
+    assert!(is_fatal(&unbound));
+    let param = Report::new(ResolveError::ParamNullOrNotSet {
+        var: ShortCStr::from(c"v"),
+        word: ShortCStr::from(c"m"),
+    })
+    .change_context(CmdError::Resolve);
+    assert!(is_fatal(&param));
+    let div_zero = Report::new(ResolveError::ArithDivZero).change_context(CmdError::Resolve);
+    assert!(!is_fatal(&div_zero));
+    assert!(!is_fatal(&Report::new(CmdError::Resolve)));
+    assert!(is_fatal_resolve(&Report::new(
+        ResolveError::UnboundVariable {
+            var: ShortCStr::from(c"nope"),
+        }
+    )));
+    assert!(!is_fatal_resolve(&Report::new(ResolveError::ArithDivZero)));
+    assert!(is_fatal_expansion(&Report::new(CmdError::FatalExpansion)));
+    assert!(!is_fatal_expansion(&Report::new(CmdError::Resolve)));
+}
+
+/// `convert` and `pass` end the run on a fatal leaf: status 1 and the
+/// silent `FatalExpansion` frame, not a conversion to `Ok`.
+#[test]
+fn fatal_leaves_end_the_run_in_convert_and_pass() {
+    use crate::error::resolve::ResolveError;
+    let cell = new_cell();
+    let report = Report::new(ResolveError::UnboundVariable {
+        var: ShortCStr::from(c"nope"),
+    })
+    .change_context(CmdError::Resolve);
+    let err = convert(report, &cell).unwrap_err();
+    assert!(matches!(err.current_context(), CmdError::FatalExpansion));
+    assert_eq!(status(&cell), 1);
+
+    let fresh = new_cell();
+    let report = Report::new(ResolveError::ParamNullOrNotSet {
+        var: ShortCStr::from(c"v"),
+        word: ShortCStr::from(c"m"),
+    })
+    .change_context(CmdError::Resolve);
+    let err = pass::<()>(b"", Err(report), &fresh).unwrap_err();
+    assert!(matches!(err.current_context(), CmdError::FatalExpansion));
+    assert_eq!(status(&fresh), 1);
+}

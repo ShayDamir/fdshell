@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -C --test -C heredoc -C --test -C env_assign -- -E 'test(/^run::cmd::/) | binary(redirect) | binary(heredoc) | binary(env_assign)'
+// mutants: -C --lib -C --test -C redirect -C --test -C heredoc -C --test -C env_assign -C --test -C set_opts -C --test -C repl -- -E 'test(/^run::cmd::/) | binary(redirect) | binary(heredoc) | binary(env_assign) | binary(set_opts) | binary(repl)'
 //! The simple-command path: expand word 0, run the parent-side handlers, then
 //! launch the forked child — all of it inside the scoped `NAME=value` prefix.
 //! The omitted-name arm lives in [`gate`].
@@ -25,13 +25,27 @@ pub(crate) fn run_cmd(
     // A scoped `NAME=value` prefix: expanded once, applied around the
     // parent-side handlers, and handed to the forked child (which applies it
     // itself after arg substitution).
-    let env = crate::run_env::expand(cmdline, text, cell)?;
+    let env = match crate::run_env::expand(cmdline, text, cell) {
+        Ok(env) => env,
+        Err(report) if failing::is_fatal(&report) => {
+            failing::land_fatal(&report, cell)?;
+            return Ok(None);
+        }
+        Err(report) => return Err(report),
+    };
     let save = crate::run_env::apply(&env, cell)?;
     // Word 0 is expanded with the prefix applied, so the command name sees the
     // scoped values (`E=echo; $(echo $E) hi` runs `echo`), as bash expands it.
     // The prefix is restored before the launch: the child applies it itself,
     // after substituting its args (`IFS=: echo a:b` splits in the parent).
-    let cmdline = crate::command_word::expand(cmdline, cell)?;
+    let cmdline = match crate::command_word::expand(cmdline, cell) {
+        Ok(cmdline) => cmdline,
+        Err(report) if failing::is_fatal(&report) => {
+            failing::land_fatal(&report, cell)?;
+            return Ok(None);
+        }
+        Err(report) => return Err(report),
+    };
     // POSIX #2.9 and #2.9.1: an empty command word is [`gate`]'s concern.
     if gate::omits_the_name(&cmdline, cell)? {
         gate::run_name_omitted(&cmdline, save, cell)?;
@@ -53,6 +67,14 @@ pub(crate) fn run_cmd(
         // and both answers stay, pinned by `run/failing/tests.rs` and
         // `tests/redirect.rs`.
         Err(report) => {
+            // A nounset / `:?` failure while expanding a redirect target is
+            // fatal for a forked builtin (bash expands it in-process); an
+            // external command's expansion dies with its child instead, so
+            // the launch converts as before (task #798).
+            if failing::is_fatal(&report) && is_forked_builtin(&cmdline) {
+                failing::land_fatal(&report.change_context(CmdError::Launch), cell)?;
+                return Ok(None);
+            }
             if failing::classifies_launch(&report) {
                 failing::fail(&report, cell)?;
                 return Ok(None);
@@ -87,4 +109,10 @@ fn with_env<T>(
     }
     crate::run_env::restore(save, cell)?;
     result
+}
+
+/// Whether this launch answers as a forked builtin (in the child's dispatch
+/// table), as opposed to an external program bash expands in the child.
+fn is_forked_builtin(cmdline: &crate::parse::CommandLine) -> bool {
+    crate::child::dispatch::is_dispatched(&crate::child::Command::from(cmdline).name)
 }

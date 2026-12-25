@@ -48,14 +48,17 @@ fn run_case_body(
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     let mut cache: HashMap<ShortCStr, ExportedFd> = HashMap::new();
-    let (word, _) = substitute_arg(
-        &caseblock.word,
-        &caseblock.word_mask,
-        &caseblock.word_span,
-        &mut cache,
+    let (word, _) = failing::gate(
+        substitute_arg(
+            &caseblock.word,
+            &caseblock.word_mask,
+            &caseblock.word_span,
+            &mut cache,
+            cell,
+        )
+        .change_context(CmdError::Resolve),
         cell,
-    )
-    .change_context(CmdError::Resolve)?;
+    )?;
     let word_bytes = word.as_bytes().change_context(CmdError::Never)?;
 
     // `force` is the `;&` of the clause that ran last: it runs this clause's body
