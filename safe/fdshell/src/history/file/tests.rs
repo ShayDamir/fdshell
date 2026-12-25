@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use alloc::sync::Arc;
 use alloc::{vec, vec::Vec};
 
 use sys::ShortCStr;
@@ -12,10 +13,14 @@ use crate::history::policy::{control, record};
 /// entry per line, in the order the file holds them (the order they were submitted), a line
 /// the file left empty is no entry, and the bound drops the oldest end. All measured
 /// (bash 5.3.9, this host, 2026-11-25).
+fn entries_of(text: &[u8], bound: &Bound) -> Vec<ShortCStr> {
+    super::entries(Arc::new(text.to_vec()), bound)
+}
+
 #[test]
 fn one_entry_per_line_oldest_first() {
     let text = b"echo one\necho two\necho three\n";
-    let seeded = super::entries(text, &Bound::All);
+    let seeded = entries_of(text, &Bound::All);
     assert_eq!(
         bytes_of(&seeded),
         vec![
@@ -24,16 +29,49 @@ fn one_entry_per_line_oldest_first() {
             b"echo three".to_vec()
         ]
     );
-    let bounded = super::entries(text, &Bound::Keep(2));
+    let bounded = entries_of(text, &Bound::Keep(2));
     assert_eq!(
         bytes_of(&bounded),
         vec![b"echo two".to_vec(), b"echo three".to_vec()]
     );
     assert_eq!(
-        bytes_of(&super::entries(b"a\n\n\nb\n", &Bound::All)),
+        bytes_of(&entries_of(b"a\n\n\nb\n", &Bound::All)),
         vec![b"a".to_vec(), b"b".to_vec()]
     );
-    assert!(super::entries(b"", &Bound::All).is_empty());
+    assert!(entries_of(b"", &Bound::All).is_empty());
+    // A final line with no newline is still an entry.
+    assert_eq!(
+        bytes_of(&entries_of(b"a\nb", &Bound::All)),
+        vec![b"a".to_vec(), b"b".to_vec()]
+    );
+}
+
+#[test]
+fn a_long_line_does_not_swallow_the_next_one() {
+    let long = b"1234567890123456789012345678901"; // 31 bytes
+    let mut text = long.to_vec();
+    text.extend_from_slice(b"\nshort\n");
+    assert_eq!(
+        bytes_of(&entries_of(&text, &Bound::All)),
+        vec![long.to_vec(), b"short".to_vec()]
+    );
+    // The bound still drops the oldest end over a long line.
+    assert_eq!(
+        bytes_of(&entries_of(&text, &Bound::Keep(1))),
+        vec![b"short".to_vec()]
+    );
+}
+
+#[test]
+fn a_nul_in_one_line_drops_only_that_line() {
+    assert_eq!(
+        bytes_of(&entries_of(b"bad\0line\ngood\n", &Bound::All)),
+        vec![b"good".to_vec()]
+    );
+    assert_eq!(
+        bytes_of(&entries_of(b"good\nbad\0line\n", &Bound::All)),
+        vec![b"good".to_vec()]
+    );
 }
 
 /// The default (`histappend` off) **replaces** the file's content with the whole list —

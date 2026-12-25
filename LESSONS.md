@@ -16707,6 +16707,16 @@ semantics differ: handing one `ShortCStr` to many readers instead of per-reader
 copies changes what a single bad byte does (one NUL would drop every line, not
 just its own), so that trade is a semantics decision, not an allocation one.
 
+A shared owned buffer can now back many views without that trade:
+`ShortCStr::from_arc_range` (task #825,
+`shortcstr/from.rs::from_arc_range`) checks only the view's bytes for NUL, so
+one `Arc<Vec<u8>>` wrapped once serves every view of a buffer — short views
+still go inline, longer ones keep the shared `Arc` with the range's
+offset/length instead of a per-view copy. `history/file.rs::entries` shares
+one `Arc` across all the file's lines and `state/report/socket.rs::decode`
+shares one across the two halves of a `NAME\0VALUE` wire, so a NUL drops
+only its own line or half, not its neighbours.
+
 Pins: the suites of every touched site — `safe/fdshell/src/alias_expand.rs`
 (expansion), `safe/fdshell/src/history.rs::record` (the recorded line),
 `safe/fdshell/src/substitute/proc_subst.rs::run_body` (the body child),
@@ -16715,7 +16725,11 @@ Pins: the suites of every touched site — `safe/fdshell/src/alias_expand.rs`
 `safe/fdshell/src/repl/run.rs` (the REPL's blank and continuation rows),
 `safe/fdshell/src/intercept/history_cmd/act.rs` (the out-of-range message),
 `safe/fdshell/src/parse/block_tail/word.rs` (the closer's trailing word) and
-`safe/fdshell/src/shellnames.rs` (`BASH_VERSINFO`).
+`safe/fdshell/src/shellnames.rs` (`BASH_VERSINFO`); the shared-buffer rows are
+`tests/shortcstr.rs::from_arc_range_inline_max_from_middle_with_nuls_outside`
+and `tests/shortcstr.rs::from_arc_range_nul_inside_view`,
+`history/file/tests.rs::a_nul_in_one_line_drops_only_that_line`, and
+`socket/tests.rs::decode_round_trips_long_halves`.
 
 ## The harness environment's `_` rides into `exports` through the sync, so an exact-count unit row scrubs it (task #793)
 

@@ -3,6 +3,7 @@
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ffi::CStr;
+use core::ops::Range;
 
 use crate::shortcstr::{INLINE_CAP, INLINE_MAX, InlineSize, ShortCStr, ShortCStrError};
 
@@ -42,6 +43,33 @@ impl ShortCStr {
             offset: 0,
             length,
         }))
+    }
+
+    /// A view of `range` within a shared owned buffer: only the view's
+    /// bytes are checked for NUL, so a NUL outside the range poisons
+    /// neither this view nor its neighbours. Short views go inline and
+    /// drop the `Arc`; longer views share it with the range's offset.
+    pub fn from_arc_range(arc: Arc<Vec<u8>>, range: Range<usize>) -> Result<Self, ShortCStrError> {
+        let Some(view) = arc.get(range.clone()) else {
+            return Err(ShortCStrError::BadState);
+        };
+        if view.contains(&0) {
+            return Err(ShortCStrError::NulByte);
+        }
+        let (offset, length) = (range.start, view.len());
+        match from_inline(view) {
+            Ok(inline) => Ok(inline),
+            Err(_) => Ok(ShortCStr::Arc {
+                arc,
+                offset,
+                length,
+            }),
+        }
+    }
+
+    /// [`from_arc_range`] over a buffer just wrapped in an `Arc`.
+    pub fn from_vec_range(bytes: Vec<u8>, range: Range<usize>) -> Result<Self, ShortCStrError> {
+        Self::from_arc_range(Arc::new(bytes), range)
     }
 }
 

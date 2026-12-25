@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^history::commands::files::/) | binary(history)'
+// mutants: -C --lib -C --test -C history -- -E 'test(/^history::commands::/) | binary(history)'
 
 //! The list's **file flags** (task #649): the writes and reads `history -w`/`-a`/`-r`/`-n`
 //! make, and the boundary bookkeeping each owes. The entry policy stays in
@@ -21,6 +21,7 @@
 //! * The read paths leave the boundary where the startup read left it (measured: `-r` then
 //!   `-a` appended from there).
 
+use alloc::sync::Arc;
 use error_stack::{Report, ResultExt, bail};
 
 use sys::ShortCStr;
@@ -87,7 +88,7 @@ pub(crate) fn read_from(
             bail!(HistoryError::Read { path: path.clone() });
         };
         (
-            file::entries(&bytes, &policy::Bound::All),
+            file::entries(Arc::new(bytes), &policy::Bound::All),
             state.history_read,
             vars::histsize(&state),
         )

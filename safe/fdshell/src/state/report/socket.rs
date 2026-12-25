@@ -6,6 +6,7 @@
 
 // mutants: -C --lib -- -E 'test(/^state::/)'
 
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
@@ -76,7 +77,7 @@ pub(crate) fn read(fd: &sys::LocalFd) -> Result<Write, Report<LaunchError>> {
         &|err| Decision::Report(Report::new(*err).change_context(LaunchError::ReportRecv)),
         &|| Decision::Report(Report::new(LaunchError::ReportRecv)),
     )?;
-    decode(&data).ok_or(Report::new(LaunchError::ReportRecv))
+    decode(&Arc::new(data)).ok_or(Report::new(LaunchError::ReportRecv))
 }
 
 /// The wire form of one write: the name, the separator, the value.
@@ -95,10 +96,10 @@ fn payload(name: &ShortCStr, value: &ShortCStr) -> Result<Vec<u8>, Report<ChildP
 }
 
 /// The payload's two halves; `None` when the wire holds no separator.
-fn decode(wire: &[u8]) -> Option<(ShortCStr, ShortCStr)> {
+fn decode(wire: &Arc<Vec<u8>>) -> Option<(ShortCStr, ShortCStr)> {
     let sep = wire.iter().position(|byte| *byte == 0)?;
-    let name = ShortCStr::from_slice(wire.get(..sep)?).ok()?;
-    let value = ShortCStr::from_slice(wire.get(sep + 1..)?).ok()?;
+    let name = ShortCStr::from_arc_range(Arc::clone(wire), 0..sep).ok()?;
+    let value = ShortCStr::from_arc_range(Arc::clone(wire), sep + 1..wire.len()).ok()?;
     Some((name, value))
 }
 

@@ -1,6 +1,13 @@
 #![allow(clippy::unwrap_used)]
 
+use std::sync::Arc;
+use std::vec::Vec;
+
 use sys::ShortCStr;
+
+fn wire(bytes: &[u8]) -> Arc<Vec<u8>> {
+    Arc::new(bytes.to_vec())
+}
 
 fn word(bytes: &[u8]) -> ShortCStr {
     ShortCStr::from_vec(bytes.to_vec()).unwrap()
@@ -66,14 +73,31 @@ fn a_closed_peer_ends_the_drain() {
 
 #[test]
 fn decode_splits_at_the_separator() {
-    let (name, value) = super::decode(b"x\0d").unwrap();
+    let (name, value) = super::decode(&wire(b"x\0d")).unwrap();
     assert_eq!(name.as_bytes().unwrap(), b"x");
     assert_eq!(value.as_bytes().unwrap(), b"d");
-    let (name, value) = super::decode(b"\0d").unwrap();
+    let (name, value) = super::decode(&wire(b"\0d")).unwrap();
     assert_eq!(name.as_bytes().unwrap(), b"");
     assert_eq!(value.as_bytes().unwrap(), b"d");
     // No separator, no pair: the drain's reader has nothing to commit.
-    assert!(super::decode(b"no separator here").is_none());
+    assert!(super::decode(&wire(b"no separator here")).is_none());
+}
+
+#[test]
+fn decode_round_trips_long_halves() {
+    let name = b"1234567890123456789012345678901"; // 31 bytes
+    let value = b"abcdefghijklmnopqrstuvwxyz0123456789"; // 36 bytes
+    let mut wire_bytes = name.to_vec();
+    wire_bytes.push(0);
+    wire_bytes.extend_from_slice(value);
+    let (got_name, got_value) = super::decode(&Arc::new(wire_bytes)).unwrap();
+    assert_eq!(got_name.as_bytes().unwrap(), name);
+    assert_eq!(got_value.as_bytes().unwrap(), value);
+}
+
+#[test]
+fn decode_rejects_a_nul_inside_the_value_half() {
+    assert!(super::decode(&wire(b"x\0a\0b")).is_none());
 }
 
 /// The guard reads only a closed peer; any other receive failure is the caller's

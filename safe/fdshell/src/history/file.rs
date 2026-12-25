@@ -27,6 +27,7 @@
 //! * The cap counts **entries**; bash counts file **lines**, and the two differ only for
 //!   an entry that holds a newline — which fdshell stores verbatim (README).
 
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use sys::fcntl::{O_APPEND, O_CLOEXEC, O_CREAT, O_TRUNC, O_WRONLY};
@@ -48,17 +49,24 @@ pub(crate) fn read_lines(path: &ExportedCStr, bound: &Bound) -> Vec<ShortCStr> {
     let Some(text) = read_all(path) else {
         return Vec::new();
     };
-    entries(&text, bound)
+    entries(Arc::new(text), bound)
 }
 
 /// The reading's rules, kept separate from the syscall so they stay pinnable in-process: one entry per line, a line the
-/// file left empty is no entry, and the bound drops the oldest end (measured, `file`).
-pub(crate) fn entries(text: &[u8], bound: &Bound) -> Vec<ShortCStr> {
-    let mut list = text
-        .split(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-        .filter_map(|line| ShortCStr::from_slice(line).ok())
-        .collect::<Vec<_>>();
+/// file left empty is no entry, and the bound drops the oldest end (measured, `file`). Each line is a view of the
+/// shared buffer, so a NUL drops only its own line.
+pub(crate) fn entries(arc: Arc<Vec<u8>>, bound: &Bound) -> Vec<ShortCStr> {
+    let mut list = Vec::new();
+    let mut offset = 0;
+    for line in arc.split(|byte| *byte == b'\n') {
+        let range = offset..offset + line.len();
+        offset += line.len() + 1;
+        if !line.is_empty()
+            && let Ok(entry) = ShortCStr::from_arc_range(Arc::clone(&arc), range)
+        {
+            list.push(entry);
+        }
+    }
     bound.trim(&mut list);
     list
 }

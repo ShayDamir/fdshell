@@ -3,6 +3,7 @@
 
 use core::ffi::CStr;
 use std::sync::Arc;
+use std::vec::Vec;
 use sys::{ShortCStr, ShortCStrError};
 
 /// A long (≥100 byte) static CStr for subslicing tests.
@@ -68,6 +69,92 @@ fn from_slice_first_rc() {
 fn from_slice_interior_nul() {
     let result = ShortCStr::from_slice(b"ab\0cd");
     assert!(matches!(result, Err(ShortCStrError::NulByte)));
+}
+
+// --- from_arc_range ---
+
+#[test]
+fn from_arc_range_empty() {
+    let s = ShortCStr::from_arc_range(Arc::new(b"ab".to_vec()), 1..1).unwrap();
+    assert!(s.is_empty());
+    let s = ShortCStr::from_arc_range(Arc::new(Vec::new()), 0..0).unwrap();
+    assert!(s.is_empty());
+}
+
+#[test]
+fn from_arc_range_inline_max_from_middle_with_nuls_outside() {
+    // 30 bytes from the middle; NULs before and after the view do not poison it.
+    let mut buf = b"\0xx".to_vec();
+    buf.extend_from_slice(b"123456789012345678901234567890");
+    buf.extend_from_slice(b"\0yy\0");
+    let s = ShortCStr::from_arc_range(Arc::new(buf), 3..33).unwrap();
+    assert_eq!(s.as_bytes().unwrap(), b"123456789012345678901234567890");
+}
+
+#[test]
+fn from_arc_range_first_rc() {
+    let bytes = b"1234567890123456789012345678901"; // 31 bytes
+    assert_eq!(bytes.len(), 31);
+    let s = ShortCStr::from_arc_range(Arc::new(bytes.to_vec()), 0..31).unwrap();
+    assert_eq!(s.as_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn from_arc_range_middle_of_long_buffer() {
+    let raw = b"hello world this is a long string over thirty bytes, for sure";
+    let s = ShortCStr::from_arc_range(Arc::new(raw.to_vec()), 6..40).unwrap();
+    assert_eq!(s.as_bytes().unwrap(), &raw[6..40]);
+}
+
+#[test]
+fn from_arc_range_nul_inside_view() {
+    let result = ShortCStr::from_arc_range(Arc::new(b"ab\0cd".to_vec()), 0..5);
+    assert!(matches!(result, Err(ShortCStrError::NulByte)));
+    // A NUL just outside the view leaves it intact.
+    let s = ShortCStr::from_arc_range(Arc::new(b"ab\0cd".to_vec()), 0..2).unwrap();
+    assert_eq!(s.as_bytes().unwrap(), b"ab");
+}
+
+#[test]
+fn from_arc_range_out_of_bounds() {
+    assert!(matches!(
+        ShortCStr::from_arc_range(Arc::new(b"ab".to_vec()), 0..3),
+        Err(ShortCStrError::BadState)
+    ));
+    assert!(matches!(
+        ShortCStr::from_arc_range(Arc::new(b"ab".to_vec()), 3..3),
+        Err(ShortCStrError::BadState)
+    ));
+    assert!(matches!(
+        ShortCStr::from_arc_range(
+            Arc::new(b"ab".to_vec()),
+            core::ops::Range { start: 2, end: 1 }
+        ),
+        Err(ShortCStrError::BadState)
+    ));
+}
+
+// --- from_vec_range ---
+
+#[test]
+fn from_vec_range_inline_and_long() {
+    let s = ShortCStr::from_vec_range(b"hello".to_vec(), 0..5).unwrap();
+    assert_eq!(s.as_bytes().unwrap(), b"hello");
+    let raw = b"hello world this is more than thirty bytes total";
+    let s = ShortCStr::from_vec_range(raw.to_vec(), 0..raw.len()).unwrap();
+    assert_eq!(s.as_bytes().unwrap(), raw);
+}
+
+#[test]
+fn from_vec_range_nul_and_out_of_bounds() {
+    assert!(matches!(
+        ShortCStr::from_vec_range(b"ab\0cd".to_vec(), 0..5),
+        Err(ShortCStrError::NulByte)
+    ));
+    assert!(matches!(
+        ShortCStr::from_vec_range(b"ab".to_vec(), 0..3),
+        Err(ShortCStrError::BadState)
+    ));
 }
 
 // --- from_static ---
