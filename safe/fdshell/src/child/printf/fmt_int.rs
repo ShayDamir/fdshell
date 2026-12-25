@@ -1,47 +1,26 @@
+// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+
 //! Integer conversion rendering (`d i` signed, `u o x X` unsigned).
 
+mod digits;
 mod radix;
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::fmt_field::pad;
 use super::spec::Fmt;
+use digits::{decimal, precision, slice};
 
 /// Render a signed integer conversion (`d`/`i`, the value already parsed).
 pub(super) fn render_signed(value: i64, fmt: &Fmt, out: &mut Vec<u8>) {
-    let (sign, digits) = signed(value, fmt);
-    padded(sign.as_bytes(), digits.as_bytes(), fmt, out);
-}
-
-/// Render an unsigned integer conversion (`u`/`o`/`x`/`X`, the value parsed as
-/// a full `u64`). The decimal digits are this file's, the radix ones are
-/// `fmt_int/radix.rs`.
-pub(super) fn render_unsigned(value: u64, fmt: &Fmt, out: &mut Vec<u8>) {
-    let digits = match fmt.conv {
-        b'u' => unsigned(value, fmt),
-        b'o' => radix::octal(value, fmt),
-        b'x' => radix::hex(value, false, fmt),
-        b'X' => radix::hex(value, true, fmt),
-        // The dispatcher only calls this for unsigned conversions.
-        _ => String::new(),
-    };
-    padded(b"", digits.as_bytes(), fmt, out);
-}
-
-/// Pad the rendered field to the specifier: the two renderers share the rule
-/// that the `0` flag only pads when no precision was given, and an unset width
-/// is 0.
-fn padded(sign: &[u8], digits: &[u8], fmt: &Fmt, out: &mut Vec<u8>) {
-    let zero = fmt.zero && fmt.precision.is_none();
-    pad(fmt.left, zero, fmt.width.unwrap_or(0), sign, digits, out);
-}
-
-/// The sign string and the precision-applied magnitude digits.
-fn signed(value: i64, fmt: &Fmt) -> (&'static str, String) {
-    let mag = value.unsigned_abs();
-    let mut digits = alloc::format!("{mag}");
-    min_digits(&mut digits, mag, fmt);
+    let (buf, start) = decimal(value.unsigned_abs());
+    let (count, fill) = precision(
+        buf.len() - start,
+        buf.len() - start,
+        value.unsigned_abs(),
+        fmt,
+    );
+    let digits = slice(&buf, start, count);
     let sign = if value < 0 {
         "-"
     } else if fmt.plus {
@@ -51,34 +30,53 @@ fn signed(value: i64, fmt: &Fmt) -> (&'static str, String) {
     } else {
         ""
     };
-    (sign, digits)
+    field(sign.as_bytes(), &[], digits, fill, fmt, out);
 }
 
-fn unsigned(value: u64, fmt: &Fmt) -> String {
-    let mut digits = alloc::format!("{value}");
-    min_digits(&mut digits, value, fmt);
-    digits
-}
-
-/// Apply the precision as a minimum digit count (zero-padded on the left).
-/// A zero value with an explicit precision of `0` renders no digits. Owned by
-/// the decimal renderers and shared with the radix ones (`fmt_int/radix.rs`),
-/// so the precision rule has exactly one owner.
-pub(super) fn min_digits(digits: &mut String, value: u64, fmt: &Fmt) {
-    let Some(p) = fmt.precision else {
-        return;
-    };
-    if value == 0 && p == 0 {
-        digits.clear();
-    } else {
-        // The padding amount is a value, not a boundary: `digits.len() < p`
-        // mutates to `<= p`, and the extra equality case pads
-        // `"0".repeat(0)` — unobservable. `saturating_sub` makes the equality
-        // case `fill == 0`, and the `!= 0` test plus the exact padding pins
-        // kill the `saturating_sub` and `fill` mutants.
-        let fill = p.saturating_sub(digits.len());
-        if fill != 0 {
-            digits.insert_str(0, &"0".repeat(fill));
+/// Render an unsigned integer conversion (`u`/`o`/`x`/`X`, the value parsed as
+/// a full `u64`). The decimal digits are this file's, the radix ones are
+/// `fmt_int/radix.rs`.
+pub(super) fn render_unsigned(value: u64, fmt: &Fmt, out: &mut Vec<u8>) {
+    match fmt.conv {
+        b'u' => {
+            let (buf, start) = decimal(value);
+            let (count, fill) = precision(buf.len() - start, buf.len() - start, value, fmt);
+            field(b"", &[], slice(&buf, start, count), fill, fmt, out);
         }
+        b'o' => radix::octal(value, fmt, out),
+        b'x' => radix::hex(value, false, fmt, out),
+        b'X' => radix::hex(value, true, fmt, out),
+        // The dispatcher only calls this for unsigned conversions.
+        _ => {}
     }
+}
+
+/// Pad the rendered field to the specifier: the `0` flag only pads when no
+/// precision was given, and an unset width is 0. `extra` (a radix prefix
+/// such as `0x`) is written before the precision fill, then `fill` zeros,
+/// then `digits`.
+pub(super) fn field(
+    sign: &[u8],
+    extra: &[u8],
+    digits: &[u8],
+    fill: usize,
+    fmt: &Fmt,
+    out: &mut Vec<u8>,
+) {
+    let core_len = extra.len() + fill + digits.len();
+    pad(
+        fmt.left,
+        fmt.zero && fmt.precision.is_none(),
+        fmt.width.unwrap_or(0),
+        sign,
+        core_len,
+        |out| {
+            out.extend_from_slice(extra);
+            for _ in 0..fill {
+                out.push(b'0');
+            }
+            out.extend_from_slice(digits);
+        },
+        out,
+    );
 }

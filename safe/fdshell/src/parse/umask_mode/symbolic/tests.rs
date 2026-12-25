@@ -173,7 +173,11 @@ fn applying_the_mode_answers_bash_measured_mask() {
 #[test]
 fn the_report_line_lists_the_bits_the_mask_leaves_clear() {
     for (mask, want) in SYMBOLIC_TEXT {
-        assert_eq!(symbolic_text(*mask), *want, "mask {mask:04o}");
+        assert_eq!(
+            symbolic_text(*mask),
+            want.as_bytes().to_vec(),
+            "mask {mask:04o}"
+        );
     }
 }
 

@@ -20,8 +20,6 @@
 //!
 //! Security note: expanded values can carry secrets into stderr.
 
-use alloc::vec::Vec;
-
 use crate::options::XTRACE;
 use crate::repl::prompt::resolve_ps4;
 use crate::state::ShellState;
@@ -71,17 +69,11 @@ fn traced(cell: &ForkCell<ShellState>) -> bool {
 /// write's own error was already ignored.
 fn emit(name: &[u8], args: &[ShortCStr], cell: &ForkCell<ShellState>) {
     let prefix = resolve_ps4(cell, DEFAULT_PS4).unwrap_or_else(|_| DEFAULT_PS4.to_vec());
-    let _ = sys::ERR.write_all(&format_trace(name, args, &prefix));
-}
-
-fn format_trace(name: &[u8], args: &[ShortCStr], prefix: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(prefix);
-    out.extend_from_slice(name);
+    let _ = sys::ERR.write_all(&prefix);
+    let _ = sys::ERR.write_all(name);
     for arg in args {
-        out.push(b' ');
-        out.extend_from_slice(arg.as_bytes().unwrap_or(&[]));
+        let _ = sys::ERR.write_all(b" ");
+        let _ = sys::ERR.write_all(arg.as_bytes().unwrap_or(&[]));
     }
-    out.push(b'\n');
-    out
+    let _ = sys::ERR.write_all(b"\n");
 }

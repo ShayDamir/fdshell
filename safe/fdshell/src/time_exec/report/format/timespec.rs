@@ -6,7 +6,6 @@
 //! reproduced: 999_999 µs at prec 3 prints `0.:00` (the digit slot holds 10,
 //! `'0' + 10` is `:`).
 
-use alloc::format;
 use alloc::vec::Vec;
 
 /// One value in microseconds at `prec` decimal places, in the minutes form
@@ -35,11 +34,11 @@ pub(super) fn percent(user: u64, sys: u64, real: u64, out: &mut Vec<u8>) {
 /// minutes suffix.
 fn render(sec: u64, mut frac: u64, prec: u8, lng: bool, out: &mut Vec<u8>) {
     if lng {
-        out.extend_from_slice(format!("{}", sec / 60).as_bytes());
+        push_decimal(out, sec / 60);
         out.push(b'm');
-        out.extend_from_slice(format!("{}", sec % 60).as_bytes());
+        push_decimal(out, sec % 60);
     } else {
-        out.extend_from_slice(format!("{}", sec).as_bytes());
+        push_decimal(out, sec);
     }
     if prec == 0 {
         if lng {
@@ -69,6 +68,23 @@ fn render(sec: u64, mut frac: u64, prec: u8, lng: bool, out: &mut Vec<u8>) {
     if lng {
         out.push(b's');
     }
+}
+
+/// The decimal digits of `v` (most significant first), pushed directly.
+fn push_decimal(out: &mut Vec<u8>, mut v: u64) {
+    let mut buf = [0u8; 20];
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        if let Some(slot) = buf.get_mut(i) {
+            *slot = b'0' + (v % 10) as u8;
+        }
+        v /= 10;
+        if v == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(buf.get(i..).unwrap_or(&[]));
 }
 
 #[cfg(test)]

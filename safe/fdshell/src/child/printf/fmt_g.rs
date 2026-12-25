@@ -1,24 +1,26 @@
+// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+
 //! `g`/`G` conversion rendering: `f` or `e` form chosen by the exponent.
 
-use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write as _;
 
-use super::fmt_exp::{exponent, split_e};
-use super::fmt_field::{pad, split_sign};
+use super::fmt_exp::{exp10, exponent};
+use super::fmt_field::{VecWriter, pad};
 use super::fmt_float::{nonfinite, sign_prefix};
 use super::spec::Fmt;
 
 /// Render a `g`/`G` conversion (the value is already parsed) into `out`.
 pub(super) fn render(v: f64, fmt: &Fmt, out: &mut Vec<u8>) {
     let upper = fmt.conv == b'G';
-    if let Some(word) = nonfinite(v, upper) {
-        let (prefix, core) = split_sign(&word);
+    if let Some((sign, word)) = nonfinite(v, upper) {
         pad(
             fmt.left,
             fmt.zero,
             fmt.width.unwrap_or(0),
-            prefix,
-            core,
+            sign.as_bytes(),
+            word.len(),
+            |out| out.extend_from_slice(word.as_bytes()),
             out,
         );
         return;
@@ -29,59 +31,60 @@ pub(super) fn render(v: f64, fmt: &Fmt, out: &mut Vec<u8>) {
         Some(p) => p,
     };
     let e = exp10(v);
-    let body = if (p as i64) > e as i64 && e >= -4 {
+    let mut body = Vec::new();
+    if (p as i64) > e as i64 && e >= -4 {
         let prec = ((p as i64) - 1 - e as i64) as usize;
-        fixed_with(v, prec)
+        let _ = write!(&mut VecWriter::new(&mut body), "{:.prec$}", v.abs());
     } else {
-        exponent(v, p - 1, upper)
-    };
-    let body = if fmt.alt { body } else { strip_trailing(&body) };
-    let prefix = sign_prefix(v, fmt);
-    pad(
-        fmt.left,
-        fmt.zero,
-        fmt.width.unwrap_or(0),
-        prefix.as_bytes(),
-        body.as_bytes(),
-        out,
-    );
-}
-
-fn fixed_with(v: f64, prec: usize) -> String {
-    alloc::format!("{:.prec$}", v.abs())
-}
-
-/// The base-10 exponent of `v` (the `E` in `d.ddd × 10^E`), from a full-
-/// precision `%e` rendering so the mantissa cannot round across a power of 10.
-fn exp10(v: f64) -> i32 {
-    if v == 0.0 {
-        return 0;
+        exponent(v, p - 1, upper, &mut body);
     }
-    let s = alloc::format!("{:.17e}", v.abs());
-    split_e(&s).map(|(_, e)| e).unwrap_or(0)
+    let prefix = sign_prefix(v, fmt);
+    if fmt.alt {
+        let core_len = body.len();
+        pad(
+            fmt.left,
+            fmt.zero,
+            fmt.width.unwrap_or(0),
+            prefix.as_bytes(),
+            core_len,
+            |out| out.extend_from_slice(&body),
+            out,
+        );
+    } else {
+        let (head, tail) = strip_trailing(&body);
+        let core_len = head.len() + tail.len();
+        pad(
+            fmt.left,
+            fmt.zero,
+            fmt.width.unwrap_or(0),
+            prefix.as_bytes(),
+            core_len,
+            |out| {
+                out.extend_from_slice(head);
+                out.extend_from_slice(tail);
+            },
+            out,
+        );
+    }
 }
 
 /// Strip trailing zeros (and a trailing dot) from the fractional part, which
-/// ends at the first `e`/`E` or at the end of the string.
-fn strip_trailing(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let Some(dot) = bytes.iter().position(|&c| c == b'.') else {
-        return String::from(s);
+/// ends at the first `e`/`E` or at the end of the string. Returns the head
+/// and exponent tail as slices of `s` (the exponent part keeps its `e`).
+fn strip_trailing(s: &[u8]) -> (&[u8], &[u8]) {
+    let Some(dot) = s.iter().position(|&c| c == b'.') else {
+        return (s, &[]);
     };
-    let end = bytes
+    let end = s
         .iter()
         .position(|&c| c == b'e' || c == b'E')
-        .unwrap_or(bytes.len());
+        .unwrap_or(s.len());
     let mut last = None;
     for i in (dot + 1)..end {
-        if bytes.get(i) != Some(&b'0') {
+        if s.get(i) != Some(&b'0') {
             last = Some(i);
         }
     }
     let keep = last.map(|i| i + 1).unwrap_or(dot);
-    let mut out = bytes.get(..keep).unwrap_or(&[]).to_vec();
-    if let Some(exp) = bytes.get(end..) {
-        out.extend_from_slice(exp);
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    (s.get(..keep).unwrap_or(&[]), s.get(end..).unwrap_or(&[]))
 }

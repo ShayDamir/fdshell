@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+
 //! `a`/`A` conversion rendering: the glibc `[8,16)` hex-float form.
 //!
 //! The value is f64-based, so the mantissa carries at most 15 fractional hex
@@ -7,22 +9,22 @@
 
 use alloc::vec::Vec;
 
-use super::fmt_field::{pad, split_sign};
+use super::fmt_field::pad;
 use super::fmt_float::{nonfinite, sign_prefix};
-use super::fmt_hexfloat_prec::{apply_precision, format_mantissa};
+use super::fmt_hexfloat_prec::{apply_precision, format_mantissa, mantissa_len};
 use super::spec::Fmt;
 
 /// Render an `a`/`A` conversion (the value is already parsed) into `out`.
 pub(super) fn render(v: f64, fmt: &Fmt, out: &mut Vec<u8>) {
     let upper = fmt.conv == b'A';
-    if let Some(word) = nonfinite(v, upper) {
-        let (prefix, core) = split_sign(&word);
+    if let Some((sign, word)) = nonfinite(v, upper) {
         pad(
             fmt.left,
             fmt.zero,
             fmt.width.unwrap_or(0),
-            prefix,
-            core,
+            sign.as_bytes(),
+            word.len(),
+            |out| out.extend_from_slice(word.as_bytes()),
             out,
         );
         return;
@@ -36,21 +38,23 @@ pub(super) fn render(v: f64, fmt: &Fmt, out: &mut Vec<u8>) {
             fmt.zero,
             fmt.width.unwrap_or(0),
             prefix.as_bytes(),
-            body.as_bytes(),
+            body.len(),
+            |out| out.extend_from_slice(body.as_bytes()),
             out,
         );
         return;
     }
     let (h, frac60, exp2) = mantissa(v);
     let (h, digits, exp2) = apply_precision(h, frac60, exp2, fmt.precision);
-    let body = format_mantissa(h, &digits, exp2, upper);
     let prefix = sign_prefix(v, fmt);
+    let core_len = mantissa_len(h, &digits, exp2, upper);
     pad(
         fmt.left,
         fmt.zero,
         fmt.width.unwrap_or(0),
         prefix.as_bytes(),
-        body.as_bytes(),
+        core_len,
+        |out| format_mantissa(h, &digits, exp2, upper, out),
         out,
     );
 }

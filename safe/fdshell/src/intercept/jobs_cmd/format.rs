@@ -53,7 +53,7 @@ impl JobRow {
         let word = self.state.word();
         let mut out = self.head(marker)?;
         if pgid_column {
-            out.extend_from_slice(&pid_bytes(self.pid));
+            push_pid(&mut out, self.pid);
             out.push(b' ');
         }
         out.extend_from_slice(word);
@@ -67,13 +67,14 @@ impl JobRow {
     /// named job, the pid of a nameless one) and the marker the whole snapshot gives it.
     /// `bg`'s report line starts the same way (task #18), so the rules live here.
     pub(crate) fn head(&self, marker: &str) -> Result<Vec<u8>, Report<CmdError>> {
-        let slot: Vec<u8> = match &self.name {
-            Some(name) => name.as_bytes().change_context(CmdError::Never)?.to_vec(),
-            None => pid_bytes(self.pid),
-        };
         let mut out: Vec<u8> = Vec::new();
         out.push(b'[');
-        out.extend_from_slice(&slot);
+        match &self.name {
+            Some(name) => {
+                out.extend_from_slice(name.as_bytes().change_context(CmdError::Never)?);
+            }
+            None => push_pid(&mut out, self.pid),
+        }
         out.extend_from_slice(b"] ");
         out.extend_from_slice(marker.as_bytes());
         out.push(b' ');
@@ -94,7 +95,8 @@ impl JobRow {
 /// multi-file criterion is not met (LESSONS: "A predicate whose only data is the
 /// domain type's state is a method").
 pub(crate) fn pid_line(row: &JobRow) -> Vec<u8> {
-    let mut out = pid_bytes(row.pid);
+    let mut out = Vec::new();
+    push_pid(&mut out, row.pid);
     out.push(b'\n');
     out
 }
@@ -112,17 +114,38 @@ pub(crate) fn pid_line(row: &JobRow) -> Vec<u8> {
 pub(crate) fn launch_line(launch_seq: u64, pid: sys::Pid) -> Vec<u8> {
     let mut out = Vec::new();
     out.push(b'[');
-    out.extend_from_slice(&alloc::format!("{}", launch_seq + 1).into_bytes());
+    push_decimal(&mut out, launch_seq + 1);
     out.extend_from_slice(b"] ");
-    out.extend_from_slice(&pid_bytes(pid));
+    push_pid(&mut out, pid);
     out.push(b'\n');
     out
 }
 
-/// The pid as bytes: the slot of a nameless job, the `-l` column, the `-p` line and
-/// the launch line all print it.
-fn pid_bytes(pid: sys::Pid) -> Vec<u8> {
-    alloc::format!("{}", pid).into_bytes()
+/// The pid as bytes, appended to `out`: the slot of a nameless job, the `-l`
+/// column, the `-p` line and the launch line all print it.
+fn push_pid(out: &mut Vec<u8>, pid: sys::Pid) {
+    let raw = i64::from(pid.as_raw());
+    if raw < 0 {
+        out.push(b'-');
+    }
+    push_decimal(out, raw.unsigned_abs());
+}
+
+/// The decimal digits of `value` (most significant first), pushed directly.
+fn push_decimal(out: &mut Vec<u8>, mut value: u64) {
+    let mut buf = [0u8; 20];
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        if let Some(slot) = buf.get_mut(i) {
+            *slot = b'0' + (value % 10) as u8;
+        }
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(buf.get(i..).unwrap_or(&[]));
 }
 
 #[cfg(test)]

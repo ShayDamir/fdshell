@@ -21,9 +21,15 @@ pub(crate) fn list(
     count: Option<usize>,
 ) -> Result<(), Report<HistoryError>> {
     let list = history::snapshot(cell);
-    for line in display::listing(&list, count)? {
+    let start = match count {
+        None => 0,
+        Some(count) => list.len().saturating_sub(count),
+    };
+    let mut buf = alloc::vec::Vec::new();
+    for (n, entry) in list.iter().enumerate().skip(start) {
+        display::line(n + 1, entry, &mut buf)?;
         sys::OUT
-            .write_all(&line)
+            .write_all(&buf)
             .change_context(HistoryError::WriteOut)?;
     }
     Ok(())

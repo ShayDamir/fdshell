@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+
 //! The `$'…'` quoting form: named/octal escapes for control and special bytes,
 //! valid multi-byte UTF-8 kept raw.
 
@@ -48,5 +50,8 @@ fn named_escape(b: u8) -> Option<&'static str> {
 }
 
 fn octal3(out: &mut Vec<u8>, b: u8) {
-    out.extend_from_slice(alloc::format!("\\{b:03o}").as_bytes());
+    out.push(b'\\');
+    out.push(b'0' + (b >> 6));
+    out.push(b'0' + ((b >> 3) & 7));
+    out.push(b'0' + (b & 7));
 }

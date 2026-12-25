@@ -1,6 +1,6 @@
 // mutants: -C --lib -C --test -C times -- -E 'test(/^intercept::times/) | binary(times)'
 
-use alloc::format;
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
@@ -19,15 +19,17 @@ pub(crate) fn run_times(
     super::validation::validate_intercept_no_builtin(line, "times", cmdline)?;
     let self_t = sys::getrusage::self_usage().change_context(CmdError::TimesUsage)?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let out = format!(
-        "{} {}\n{} {}\n",
-        minutes(self_t.utime),
-        minutes(self_t.stime),
-        minutes(state.child_utime),
-        minutes(state.child_stime),
-    );
+    let mut out = Vec::new();
+    minutes(self_t.utime, &mut out);
+    out.push(b' ');
+    minutes(self_t.stime, &mut out);
+    out.push(b'\n');
+    minutes(state.child_utime, &mut out);
+    out.push(b' ');
+    minutes(state.child_stime, &mut out);
+    out.push(b'\n');
     sys::OUT
-        .write_all(out.as_bytes())
+        .write_all(&out)
         .change_context(CmdError::ListingWriteFailed("times"))?;
     state.set_last_exit(0);
     Ok(true)

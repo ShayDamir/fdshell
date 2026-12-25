@@ -1,7 +1,9 @@
+// mutants: -C --lib -C --test -C verity -- -E 'test(/^child::verity::/) | binary(verity)'
+
 //! Output for the `verity` builtin: the query-mode line and the `--dump`
 //! hex rows.
 
-use alloc::string::String;
+use alloc::vec::Vec;
 use builtins::error::BuiltinError;
 use error_stack::{Report, ResultExt};
 use sys::fsverity::FsverityDigest;
@@ -16,12 +18,18 @@ pub(crate) fn algo_name(code: u16) -> &'static str {
 }
 
 /// Lowercase hex encoding of `b` (two chars per byte).
-pub(crate) fn to_hex(b: &[u8]) -> String {
-    let mut s = String::with_capacity(b.len() * 2);
-    for x in b {
-        s.push_str(&alloc::format!("{x:02x}"));
+pub(crate) fn to_hex(b: &[u8]) -> Vec<u8> {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = Vec::with_capacity(b.len() * 2);
+    for &x in b {
+        if let Some(d) = HEX.get(usize::from(x >> 4)) {
+            out.push(*d);
+        }
+        if let Some(d) = HEX.get(usize::from(x & 0xF)) {
+            out.push(*d);
+        }
     }
-    s
+    out
 }
 
 /// `hexdump`-style rows over `data`, starting at the absolute byte `offset`:
@@ -67,12 +75,17 @@ pub(crate) fn line(d: Option<&FsverityDigest>) -> Result<sys::ShortCStr, Report<
     let out = match d {
         None => "enabled=no\n",
         Some(digest) => {
-            return sys::format!(
-                "enabled=yes algo={} digest={}\n",
-                algo_name(digest.algorithm),
-                to_hex(&digest.digest)
+            let mut out = sys::ShortCStr::new();
+            sys::write!(
+                &mut out,
+                "enabled=yes algo={} digest=",
+                algo_name(digest.algorithm)
             )
-            .change_context(BuiltinError::Io);
+            .change_context(BuiltinError::Io)?;
+            out.push_checked(&to_hex(&digest.digest))
+                .change_context(BuiltinError::Io)?;
+            sys::write!(&mut out, "\n").change_context(BuiltinError::Io)?;
+            return Ok(out);
         }
     };
     sys::format!("{out}").change_context(BuiltinError::Io)

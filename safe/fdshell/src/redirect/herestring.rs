@@ -1,5 +1,6 @@
+// mutants: -C --lib -C --test -C redirect -- -E 'test(/^redirect::/) | binary(redirect)'
+
 use crate::error::redirect::OpenRedirectError;
-use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use hashbrown::HashMap;
 use sys::ExportedFd;
@@ -25,10 +26,9 @@ pub fn here_string(
     let (data, _) = crate::substitute::substitute_arg(word, mask, spans, cache, cell)
         .change_context(OpenRedirectError::HereStringExpand)?;
     let fd = sys::memfd::memfd_create().change_context(OpenRedirectError::HereStringCreate)?;
-    let mut payload = Vec::with_capacity(data.len() + 1);
-    payload.extend_from_slice(data.as_bytes().change_context(OpenRedirectError::Never)?);
-    payload.push(b'\n');
-    fd.write_all(&payload)
+    fd.write_all(data.as_bytes().change_context(OpenRedirectError::Never)?)
+        .change_context(OpenRedirectError::HereStringCreate)?;
+    fd.write_all(b"\n")
         .change_context(OpenRedirectError::HereStringCreate)?;
     // The re-open carries the export mode: a fresh, read-only description at
     // offset 0, so the memfd needs no `lseek` and the writable fd dies here

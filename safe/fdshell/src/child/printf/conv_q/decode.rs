@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+
 //! The `%q` unit decoder: the argument split into the longest valid UTF-8
 //! characters at each step, each invalid byte kept as a unit of its own.
 

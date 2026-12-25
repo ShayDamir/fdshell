@@ -347,6 +347,8 @@ fn float_exponent_form() {
 #[test]
 fn float_g_form_switches() {
     assert_eq!(rendered("%g %g", &["100000", "1.5e-5"]), "100000 1.5e-05");
+    // A stripped exponent form is head + tail; its width fill needs both.
+    assert_eq!(rendered("%12g", &["1000000"]), "       1e+06");
 }
 
 #[test]
@@ -357,6 +359,15 @@ fn float_inf_nan() {
 #[test]
 fn hex_float_form() {
     assert_eq!(rendered("%a", &["1.5"]), "0xcp-3");
+    // The field width fill needs the mantissa length, exponent digits included.
+    assert_eq!(rendered("%12a", &["1.5"]), "      0xcp-3");
+    assert_eq!(rendered("%012a", &["1.5"]), "0000000xcp-3");
+    assert_eq!(rendered("%12a", &["131072"]), "     0x8p+14");
+    assert_eq!(rendered("%12.1a", &["1.5"]), "    0xc.0p-3");
+    assert_eq!(
+        rendered("%30a", &["1e308"]),
+        "         0x8.e679c2f5e45p+1020"
+    );
 }
 
 #[test]
@@ -391,6 +402,7 @@ fn int_width_precision_flags() {
         rendered("%08.5d %5d %-5d %+d % d", &["42", "5", "5", "5", "5"]),
         "   00042     5 5     +5  5"
     );
+    assert_eq!(rendered("%08.5u", &["42"]), "   00042");
 }
 
 #[test]
@@ -399,6 +411,10 @@ fn octal_hex_alt_flag() {
         rendered("%#o %#x %#X", &["255", "255", "255"]),
         "0377 0xff 0XFF"
     );
+    // The `#` zero counts toward the precision for octal, but the `0x`
+    // prefix does not for hex.
+    assert_eq!(rendered("%#.3o", &["8"]), "010");
+    assert_eq!(rendered("%#.3x", &["1"]), "0x001");
 }
 
 #[test]
@@ -675,6 +691,11 @@ fn width_precision_and_left_justify() {
     assert_eq!(rendered("%06.2f", &["3.14159"]), "003.14");
     assert_eq!(rendered("%10.2f", &["-3.14159"]), "     -3.14");
     assert_eq!(rendered("%#.0f", &["5"]), "5.");
+    // The kept dot counts toward the field length only at precision 0 with
+    // `#`: width pins separate the three conditions.
+    assert_eq!(rendered("%#10.0f", &["5"]), "        5.");
+    assert_eq!(rendered("%10.0f", &["5"]), "         5");
+    assert_eq!(rendered("%#10.2f", &["5"]), "      5.00");
     assert_eq!(rendered("%5s", &["hi"]), "   hi");
 }
 
@@ -817,6 +838,19 @@ fn f_zero_fill_nonfinite_splits_sign() {
 fn exponent_zero_is_positive() {
     // A zero exponent is `+00`, not `-00`.
     assert_eq!(rendered("%e", &["1.0"]), "1.000000e+00");
+}
+
+#[test]
+fn exponent_two_digits_get_no_leading_zero() {
+    assert_eq!(rendered("%e", &["10000000000"]), "1.000000e+10");
+    assert_eq!(rendered("%e", &["0.000001"]), "1.000000e-06");
+}
+
+#[test]
+fn exponent_width_fills_from_its_own_length() {
+    // The `%e` body is measured from where it was appended, not from the
+    // start of the whole output: prior output must not shrink the fill.
+    assert_eq!(rendered("x%016e", &["1.0"]), "x00001.000000e+00");
 }
 
 #[test]

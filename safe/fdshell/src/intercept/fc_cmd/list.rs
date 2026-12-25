@@ -5,6 +5,7 @@
 //! The numbers are the list's own (#644's numbering); bash carries a `history_base` that
 //! grows with the trimmed entries, which is the divergence README owns.
 
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::fc::FcError;
@@ -18,17 +19,17 @@ pub(crate) fn lines(
     indices: &[usize],
     cfg: &Fc,
 ) -> Result<(), Report<FcError>> {
+    let mut line = Vec::new();
     for index in indices {
         let Some(entry) = list.get(*index) else {
             continue;
         };
         let bytes = entry.as_bytes().change_context(FcError::Never)?;
-        let head = if cfg.numbering {
-            alloc::format!("{}\t ", index + 1).into_bytes()
-        } else {
-            b"\t ".to_vec()
-        };
-        let mut line = head;
+        line.clear();
+        if cfg.numbering {
+            push_decimal(&mut line, index + 1);
+        }
+        line.extend_from_slice(b"\t ");
         line.extend_from_slice(bytes);
         line.push(b'\n');
         sys::OUT
@@ -36,4 +37,21 @@ pub(crate) fn lines(
             .change_context(FcError::WriteOut)?;
     }
     Ok(())
+}
+
+/// The decimal digits of `value` (most significant first), pushed directly.
+fn push_decimal(out: &mut Vec<u8>, mut value: usize) {
+    let mut buf = [0u8; 20];
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        if let Some(slot) = buf.get_mut(i) {
+            *slot = b'0' + (value % 10) as u8;
+        }
+        value /= 10;
+        if value == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(buf.get(i..).unwrap_or(&[]));
 }

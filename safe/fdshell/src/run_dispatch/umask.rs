@@ -16,8 +16,7 @@
 use crate::error::cmd::CmdError;
 use crate::parse::umask_mode::UmaskMode;
 use crate::state::ShellState;
-use alloc::format;
-use alloc::string::String;
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 
@@ -36,7 +35,7 @@ pub(super) fn run(
     }
     if let Some(text) = report(mode.is_some(), dash_p, dash_s, sys::umask::get()) {
         sys::OUT
-            .write_all(text.as_bytes())
+            .write_all(&text)
             .change_context(CmdError::ListingWriteFailed("umask"))?;
     }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
@@ -62,30 +61,39 @@ fn apply(mode: &UmaskMode) {
 /// Without an operand the mask is reported in octal, or symbolically under `-S`,
 /// and `-p` puts the reusable `umask …` prefix in front of either (bash 5.3.9,
 /// measured: `-p -S` prints `umask -S u=rwx,g=rx,o=rx`).
-fn report(applied: bool, dash_p: bool, dash_s: bool, mask: u32) -> Option<String> {
-    if applied {
-        return dash_s.then(|| with_newline(&symbolic_text(mask)));
+fn report(applied: bool, dash_p: bool, dash_s: bool, mask: u32) -> Option<Vec<u8>> {
+    if applied && !dash_s {
+        return None;
     }
-    let body = if dash_s {
-        symbolic_text(mask)
+    let mut out = Vec::new();
+    if dash_p && !applied {
+        out.extend_from_slice(if dash_s { b"umask -S " } else { b"umask " });
+    }
+    if dash_s {
+        out.extend_from_slice(&symbolic_text(mask));
     } else {
-        format!("{mask:04o}")
-    };
-    let line = if dash_p {
-        let prefix = if dash_s { "umask -S " } else { "umask " };
-        format!("{prefix}{body}")
-    } else {
-        body
-    };
-    Some(with_newline(&line))
+        push_octal04(&mut out, mask);
+    }
+    out.push(b'\n');
+    Some(out)
 }
 
-/// The report's trailing newline is script-visible (task #472). A write failure is
-/// not: it is a fact about the user's destination, so the caller propagates it.
-fn with_newline(text: &str) -> String {
-    let mut text = String::from(text);
-    text.push('\n');
-    text
+/// Octal digits, zero-padded to at least four (`{mask:04o}`), most
+/// significant first.
+fn push_octal04(out: &mut Vec<u8>, mut mask: u32) {
+    let mut buf = [0u8; 11];
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        if let Some(slot) = buf.get_mut(i) {
+            *slot = b'0' + (mask % 8) as u8;
+        }
+        mask /= 8;
+        if mask == 0 && buf.len() - i >= 4 {
+            break;
+        }
+    }
+    out.extend_from_slice(buf.get(i..).unwrap_or(&[]));
 }
 
 #[cfg(test)]

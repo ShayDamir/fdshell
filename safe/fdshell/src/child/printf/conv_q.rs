@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+
 //! `%q`: shell-quoting of an argument — the shortest form that re-reads as the
 //! same word: unquoted, backslash-escaped, or the `$'…'` form. The UTF-8 unit
 //! the rules are written over is decoded in `decode`.
@@ -11,14 +13,13 @@ use decode::decode;
 
 /// Shell-quote `bytes` (already precision-truncated) for re-use as one word.
 pub(super) fn render(bytes: &[u8]) -> Vec<u8> {
-    let units = decode(bytes);
-    if units.is_empty() {
+    if bytes.is_empty() {
         return b"''".to_vec();
     }
-    match style(&units) {
+    match classify(bytes) {
         Style::Unquoted => bytes.to_vec(),
-        Style::Escaped => escape_form(&units),
-        Style::Dollar => dollar::dollar_form(&units),
+        Style::Escaped => escape_form(&decode(bytes)),
+        Style::Dollar => dollar::dollar_form(&decode(bytes)),
     }
 }
 
@@ -31,17 +32,28 @@ enum Style {
     Dollar,
 }
 
-/// The strongest form any unit requires: a control byte, DEL, or invalid UTF-8
-/// forces `$'…'`; any escapable character forces backslash-escaping.
-fn style(units: &[Unit]) -> Style {
+/// The quoting form the bytes need, without building the decoded units:
+/// an invalid byte forces `$'…'`, a control char or DEL forces `$'…'`, and
+/// any escapable char forces backslash-escaping. This is the one owner of
+/// the quoting decision: `render` trusts it, decoding only for the forms
+/// that need the units.
+fn classify(bytes: &[u8]) -> Style {
     let mut s = Style::Unquoted;
-    for (i, u) in units.iter().enumerate() {
-        match u {
-            Unit::Byte(_) => s = Style::Dollar,
-            Unit::Char(c) if c.is_control() || *c as u32 == 0x7f => s = Style::Dollar,
-            Unit::Char(c) if needs_escape(*c, i == 0) && s < Style::Dollar => s = Style::Escaped,
-            _ => {}
+    let mut i = 0;
+    while i < bytes.len() {
+        let Some(c) = core::str::from_utf8(bytes.get(i..).unwrap_or(&[]))
+            .ok()
+            .and_then(|text| text.chars().next())
+        else {
+            return Style::Dollar;
+        };
+        if c.is_control() || c as u32 == 0x7f {
+            return Style::Dollar;
         }
+        if needs_escape(c, i == 0) {
+            s = Style::Escaped;
+        }
+        i += c.len_utf8();
     }
     s
 }

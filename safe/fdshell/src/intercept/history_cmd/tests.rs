@@ -96,29 +96,21 @@ fn message(words: &[ShortCStr]) -> String {
 
 /// The line's shape, measured: `%5d` right-aligned, two spaces, the entry's bytes. A
 /// non-UTF-8 entry stays byte-exact (STYLE §6.7), so the row is built from raw bytes.
-#[test]
-fn the_line_is_the_measured_shape() {
-    let line = display::line(1, &word("echo one")).unwrap();
-    assert_eq!(line, b"    1  echo one\n".to_vec());
-    let wide = display::line(12345, &word("x")).unwrap();
-    assert_eq!(wide, b"12345  x\n".to_vec());
-    let raw = ShortCStr::from_vec(vec![b'e', b'x', 0xff]).unwrap();
-    assert_eq!(display::line(1, &raw).unwrap(), b"    1  ex\xFF\n".to_vec());
+fn rendered_line(number: usize, entry: &ShortCStr) -> Vec<u8> {
+    let mut buf = Vec::new();
+    display::line(number, entry, &mut buf).unwrap();
+    buf
 }
 
-/// `history n` prints the **last** `n` entries with their own numbers, and a count past the
-/// list's length prints all of them (both measured).
 #[test]
-fn the_listing_takes_the_newest_end() {
-    let list = [word("a"), word("b"), word("c")];
-    let last_two = display::listing(&list, Some(2)).unwrap();
+fn the_line_is_the_measured_shape() {
     assert_eq!(
-        last_two,
-        vec![b"    2  b\n".to_vec(), b"    3  c\n".to_vec()]
+        rendered_line(1, &word("echo one")),
+        b"    1  echo one\n".to_vec()
     );
-    let all = display::listing(&list, Some(9)).unwrap();
-    assert_eq!(all.len(), 3, "a count past the list is every entry");
-    assert_eq!(display::listing(&[], None).unwrap(), Vec::<Vec<u8>>::new());
+    assert_eq!(rendered_line(12345, &word("x")), b"12345  x\n".to_vec());
+    let raw = ShortCStr::from_vec(vec![b'e', b'x', 0xff]).unwrap();
+    assert_eq!(rendered_line(1, &raw), b"    1  ex\xFF\n".to_vec());
 }
 
 /// The command's own rows, driven through the handler: the capture is rejected, `-d N`

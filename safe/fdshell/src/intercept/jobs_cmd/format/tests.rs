@@ -90,6 +90,18 @@ fn the_pid_line_names_nothing_but_the_pid() {
     assert_eq!(pid_line(&named), pid_line(&nameless));
 }
 
+/// A negative pid keeps its sign (the `format!("{}", pid)` shape): only a
+/// real pid is ever printed, but the sign rule is pinned so it cannot drift.
+#[test]
+fn push_pid_keeps_a_negative_sign() {
+    let mut out = Vec::new();
+    push_pid(&mut out, sys::Pid::from_raw(-1));
+    assert_eq!(out, b"-1".to_vec());
+    let mut out = Vec::new();
+    push_pid(&mut out, sys::Pid::from_raw(0));
+    assert_eq!(out, b"0".to_vec());
+}
+
 /// The `Stopped` word in both report shapes: the plain line, and the line with the
 /// process-group column, where the column prints the pid — in job-control mode the group
 /// id, because every job owns a group named by its first process (task #18).

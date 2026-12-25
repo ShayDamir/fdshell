@@ -20,28 +20,33 @@ use sys::ShortCStr;
 /// The two spaces between the number column and the entry text.
 const GAP: &[u8] = b"  ";
 
-/// The listing's lines: the last `count` entries when one was given, all of them
-/// otherwise, each in the measured shape.
-pub(crate) fn listing(
-    list: &[ShortCStr],
-    count: Option<usize>,
-) -> Result<Vec<Vec<u8>>, Report<HistoryError>> {
-    let start = match count {
-        None => 0,
-        Some(count) => list.len().saturating_sub(count),
-    };
-    list.iter()
-        .enumerate()
-        .skip(start)
-        .map(|(n, entry)| line(n + 1, entry))
-        .collect()
-}
-
-/// One entry's line: `%5d`, the gap, the entry's bytes, a newline.
-pub(crate) fn line(number: usize, entry: &ShortCStr) -> Result<Vec<u8>, Report<HistoryError>> {
-    let mut out = alloc::format!("{number:>5}").into_bytes();
-    out.extend_from_slice(GAP);
-    out.extend_from_slice(entry.as_bytes().change_context(HistoryError::Never)?);
-    out.push(b'\n');
-    Ok(out)
+/// One entry's line, written into the reused `buf`: `%5d`, the gap, the entry's
+/// bytes, a newline. The caller writes `buf` before the next call.
+pub(crate) fn line(
+    number: usize,
+    entry: &ShortCStr,
+    buf: &mut Vec<u8>,
+) -> Result<(), Report<HistoryError>> {
+    buf.clear();
+    let mut digits = [0u8; 20];
+    let mut i = digits.len();
+    let mut n = number;
+    loop {
+        i -= 1;
+        if let Some(slot) = digits.get_mut(i) {
+            *slot = b'0' + (n % 10) as u8;
+        }
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    for _ in 0..5usize.saturating_sub(digits.len() - i) {
+        buf.push(b' ');
+    }
+    buf.extend_from_slice(digits.get(i..).unwrap_or(&[]));
+    buf.extend_from_slice(GAP);
+    buf.extend_from_slice(entry.as_bytes().change_context(HistoryError::Never)?);
+    buf.push(b'\n');
+    Ok(())
 }

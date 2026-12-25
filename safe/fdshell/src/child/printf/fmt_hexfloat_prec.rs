@@ -1,6 +1,7 @@
+// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+
 //! Fractional-digit selection and formatting for the `a`/`A` hex-float form.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 /// Choose the printed fractional digits: with no precision, the exact digits
@@ -78,25 +79,6 @@ fn hexdigit(d: u8, upper: bool) -> Option<char> {
     Some(if upper { c.to_ascii_uppercase() } else { c })
 }
 
-/// Assemble `0xH.fracp±exp` (uppercase for `A`) from the significand parts.
-pub(super) fn format_mantissa(h: u8, digits: &[u8], exp2: i32, upper: bool) -> String {
-    let mut s = String::new();
-    s.push_str(if upper { "0X" } else { "0x" });
-    if let Some(c) = hexdigit(h, upper) {
-        s.push(c);
-    }
-    if !digits.is_empty() {
-        s.push('.');
-        for &d in digits {
-            if let Some(c) = hexdigit(d, upper) {
-                s.push(c);
-            }
-        }
-    }
-    s.push(if upper { 'P' } else { 'p' });
-    if exp2 >= 0 {
-        s.push('+');
-    }
-    s.push_str(&alloc::format!("{exp2}"));
-    s
-}
+mod render;
+
+pub(super) use render::{format_mantissa, mantissa_len};

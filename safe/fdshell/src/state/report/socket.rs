@@ -23,15 +23,26 @@ use super::{TAG, Write};
 /// operator whose assignment a message carries.
 const TAG_CSTR: &CStr = c":=";
 
-/// Send one recorded write as its own message: the pair, encoded by [`payload`],
-/// in a memfd, tagged [`TAG`].
+/// Send one recorded write as its own message: the `NAME\0VALUE` pair in a
+/// memfd, tagged [`TAG`], written piece by piece (name, separator, value).
 pub(crate) fn send(
     sock: &sys::LocalFd,
     (name, value): &Write,
 ) -> Result<(), Report<ChildProcessError>> {
     let mem = sys::memfd::memfd_create().change_context(ChildProcessError::ReportSend)?;
-    mem.write_all(&payload(name, value)?)
+    mem.write_all(
+        name.as_bytes()
+            .change_context(ChildProcessError::ReportSend)?,
+    )
+    .change_context(ChildProcessError::ReportSend)?;
+    mem.write_all(&[0])
         .change_context(ChildProcessError::ReportSend)?;
+    mem.write_all(
+        value
+            .as_bytes()
+            .change_context(ChildProcessError::ReportSend)?,
+    )
+    .change_context(ChildProcessError::ReportSend)?;
     sock.send_fd(&mem, TAG_CSTR)
         .change_context(ChildProcessError::ReportSend)?;
     Ok(())
@@ -78,21 +89,6 @@ pub(crate) fn read(fd: &sys::LocalFd) -> Result<Write, Report<LaunchError>> {
         &|| Decision::Report(Report::new(LaunchError::ReportRecv)),
     )?;
     decode(&Arc::new(data)).ok_or(Report::new(LaunchError::ReportRecv))
-}
-
-/// The wire form of one write: the name, the separator, the value.
-fn payload(name: &ShortCStr, value: &ShortCStr) -> Result<Vec<u8>, Report<ChildProcessError>> {
-    let mut wire = name
-        .as_bytes()
-        .change_context(ChildProcessError::ReportSend)?
-        .to_vec();
-    wire.push(0);
-    wire.extend_from_slice(
-        value
-            .as_bytes()
-            .change_context(ChildProcessError::ReportSend)?,
-    );
-    Ok(wire)
 }
 
 /// The payload's two halves; `None` when the wire holds no separator.

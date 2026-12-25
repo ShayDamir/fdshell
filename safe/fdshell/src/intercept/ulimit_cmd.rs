@@ -41,7 +41,8 @@ pub(crate) fn run_ulimit(
             None => {
                 let lim = sys::rlimit::get(res.id).change_context(CmdError::UlimitGet)?;
                 let raw = if parsed.hard { lim.hard } else { lim.soft };
-                let mut out = list::value_bytes(raw, res).into_bytes();
+                let mut out = Vec::new();
+                list::value_bytes(raw, res, &mut out);
                 out.push(b'\n');
                 sys::OUT
                     .write_all(&out)

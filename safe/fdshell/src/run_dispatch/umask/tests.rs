@@ -67,7 +67,7 @@ fn the_report_line_is_the_one_bash_prints() {
     ] {
         assert_eq!(
             report(applied, dash_p, dash_s, mask).as_deref(),
-            want,
+            want.map(str::as_bytes),
             "{applied} {dash_p} {dash_s} {mask:04o}"
         );
     }

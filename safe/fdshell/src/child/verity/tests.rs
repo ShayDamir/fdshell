@@ -338,7 +338,7 @@ fn emit_algo_name() {
 
 #[test]
 fn emit_to_hex_lowercases() {
-    assert_eq!(to_hex(&[0x0a, 0xff, 0x1b]), "0aff1b");
+    assert_eq!(to_hex(&[0x0a, 0xff, 0x1b]), b"0aff1b".to_vec());
 }
 
 #[test]

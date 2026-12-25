@@ -26,7 +26,15 @@ pub(super) fn string_conv(rest: &mut &[&CStr], fmt: &Fmt, out: &mut Vec<u8>) {
     if let Some(p) = fmt.precision {
         b.truncate(p);
     }
-    pad(fmt.left, false, fmt.width.unwrap_or(0), b"", &b, out);
+    pad(
+        fmt.left,
+        false,
+        fmt.width.unwrap_or(0),
+        b"",
+        b.len(),
+        |out| out.extend_from_slice(&b),
+        out,
+    );
 }
 
 /// `%c`: the argument's first byte (NUL when empty or exhausted), padded.
@@ -38,7 +46,8 @@ pub(super) fn char_conv(rest: &mut &[&CStr], fmt: &Fmt, out: &mut Vec<u8>) {
         false,
         fmt.width.unwrap_or(0),
         b"",
-        core::slice::from_ref(&c),
+        1,
+        |out| out.push(c),
         out,
     );
 }
@@ -60,7 +69,15 @@ pub(super) fn byte_conv(
     if let Some(p) = fmt.precision {
         core.truncate(p);
     }
-    pad(fmt.left, false, fmt.width.unwrap_or(0), b"", &core, out);
+    pad(
+        fmt.left,
+        false,
+        fmt.width.unwrap_or(0),
+        b"",
+        core.len(),
+        |out| out.extend_from_slice(&core),
+        out,
+    );
 }
 
 /// `%q`: the argument shell-quoted (the precision truncates the raw bytes
@@ -71,5 +88,13 @@ pub(super) fn quote_conv(rest: &mut &[&CStr], fmt: &Fmt, out: &mut Vec<u8>) {
         b.truncate(p);
     }
     let core = quote(&b);
-    pad(fmt.left, false, fmt.width.unwrap_or(0), b"", &core, out);
+    pad(
+        fmt.left,
+        false,
+        fmt.width.unwrap_or(0),
+        b"",
+        core.len(),
+        |out| out.extend_from_slice(&core),
+        out,
+    );
 }
