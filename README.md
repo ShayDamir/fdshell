@@ -4447,7 +4447,7 @@ session decides the EOF), and the other half deletes the unit under the cursor â
 of a line with text there is nothing under it, so the key is silent, the editor's bell being off,
 and the line runs
 (`src/repl/line/editor/tests.rs::ctrl_d_on_an_empty_line_is_the_callers_eof`,
-`src/repl/line/editor/tests.rs::ctrl_d_on_a_line_with_text_is_still_a_noop`,
+`src/repl/line/session/tests.rs::ctrl_d_on_a_line_with_text_is_still_a_noop`,
 `src/repl/line/editor/tests.rs::ctrl_d_deletes_the_unit_under_the_cursor`,
 `tests/repl.rs::ctrl_d_deletes_the_unit_under_the_cursor_and_nothing_at_the_end`). Ctrl+`L` clears
 with this box's terminfo `clear` â€” `\E[H\E[2J`, both ANSI-standard, so members of the hardcoded
