@@ -85,9 +85,9 @@ fn set_lists_variables_in_sorted_order() {
     // IFS's default value is " \t\n", so its line is followed by a blank one.
     // The other startup seed, `OPTIND=1`, is listed too (task #589), and so are
     // the two names the shell maintains (task #656) — bash lists both as well,
-    // in these same sorted places — and the three shell-state names of task #772,
-    // which bash lists too (`set` shows `SHELLOPTS`, `BASHOPTS` and
-    // `BASH_VERSINFO` in the same sorted places).
+    // in these same sorted places — and the four shell-state names of tasks
+    // #772 and #810, which bash lists too (`set` shows `SHELLOPTS`, `BASHOPTS`,
+    // `BASH_VERSINFO` and `BASH_VERSION` in the same sorted places).
     let (pwd, shlvl) = seed_rows();
     assert_eq!(
         out.lines().collect::<Vec<_>>(),
@@ -95,6 +95,7 @@ fn set_lists_variables_in_sorted_order() {
             "ALPHA=2",
             "BASHOPTS=expand_aliases:promptvars:checkwinsize",
             "BASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")",
+            "BASH_VERSION=0.1.0",
             "IFS= \t",
             "",
             "MID=9",
@@ -118,6 +119,7 @@ fn set_lists_ifs_exactly_once() {
         [
             "BASHOPTS=expand_aliases:promptvars:checkwinsize",
             "BASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")",
+            "BASH_VERSION=0.1.0",
             "IFS= \t",
             "",
             "OPTIND=1",
@@ -134,6 +136,7 @@ fn set_lists_ifs_exactly_once() {
         [
             "BASHOPTS=expand_aliases:promptvars:checkwinsize",
             "BASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")",
+            "BASH_VERSION=0.1.0",
             "IFS=z",
             "OPTIND=1",
             pwd.as_str(),
@@ -147,14 +150,14 @@ fn set_lists_ifs_exactly_once() {
     // bash 5.3.9 measures the same (measured 2026-11-12 on this branch:
     // `env -u IFS bash -c 'unset IFS; set'` prints no `IFS=` row and the `_`
     // row `_=IFS`, the tracker left by the `unset` command). What is left to
-    // list is the `OPTIND` seed, the three shell-state names (task #772), the two
-    // maintained names, then the tracker row.
+    // list is the `OPTIND` seed, the four shell-state names (tasks #772 and
+    // #810), the two maintained names, then the tracker row.
     let (out, err, code) = run("unset IFS; set");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         out,
         format!(
-            "BASHOPTS=expand_aliases:promptvars:checkwinsize\nBASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")\nOPTIND=1\n{pwd}\nSHELLOPTS=expand_aliases:promptvars:checkwinsize\n{shlvl}\n_=IFS\n"
+            "BASHOPTS=expand_aliases:promptvars:checkwinsize\nBASH_VERSINFO=([0]=\"0\" [1]=\"1\" [2]=\"0\")\nBASH_VERSION=0.1.0\nOPTIND=1\n{pwd}\nSHELLOPTS=expand_aliases:promptvars:checkwinsize\n{shlvl}\n_=IFS\n"
         ),
         "bash measures the same"
     );

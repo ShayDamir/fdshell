@@ -1298,6 +1298,33 @@ Two divergences, both pinned rather than fixed:
   `machine`, so a wrapper in `unsafe/sys` would not buy parity either. Pinned by
   `tests/shellnames.rs::bash_versinfo_is_an_array`.
 
+## `BASH_VERSION` is carried, bare and writable (task #810)
+
+bash reports its own version string in `BASH_VERSION` (`5.3.20(1)-release` on
+bash 5.3.20, measured on this host 2026-12-18 and re-verified 2026-12-24) and
+it is **writable**: `BASH_VERSION=x` answers rc 0 and the value sticks, and
+`unset BASH_VERSION` answers rc 0 and then `[]` — unlike the three names above,
+which are readonly. fdshell carries the name as a shell-maintained startup
+seed beside them, with three divergences, all pinned rather than fixed:
+
+- **Bare, not a release string.** The value is `CARGO_PKG_VERSION` alone
+  (`0.1.0`); fdshell has no patchlevel or release-status concept behind bash's
+  `(1)-release` suffix. Pinned by `tests/shellnames.rs::bash_version_carries_the_bare_version`
+  (`declare -p` shows `declare -- BASH_VERSION="0.1.0"` — no `-r`, no `-x`).
+- **Writable and unsettable.** The seed adds no readonly mark and the
+  option-bit refresh never rewrites the name, so an assignment survives a
+  toggle and `local` shadows it inside a function with the outer value
+  preserved. Pinned by `tests/shellnames.rs::bash_version_is_writable_and_unsettable`
+  and `src/shellnames/tests.rs::a_toggle_does_not_clobber_a_bash_version_assignment`.
+- **Not exported by default, inherited value overwritten.** A clean startup
+  ships no row, and an explicit `export BASH_VERSION` ships the current value.
+  An inherited row keeps its export-ness but its value is overwritten by the
+  seed — the `IFS` precedent — so `env BASH_VERSION=zzz fdshell -c …` answers
+  `0.1.0` in-shell and in the child. Pinned by
+  `tests/shellnames.rs::an_explicit_export_of_bash_version_carries_the_current_value`,
+  `tests/shellnames.rs::an_inherited_bash_version_is_overwritten_by_the_seed`
+  and `src/shellnames/tests.rs::an_inherited_bash_version_row_is_rewritten_not_kept`.
+
 ## The `fg`/`bg` jobspec surface (audit #6.9, task #683)
 
 `fg` and `bg` take the job-spec words XBD 3.182 lists — `%%`, `%+`, `%-`, `%n`,

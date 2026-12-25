@@ -2058,27 +2058,36 @@ row. Pinned in `tests/envvars.rs`
 `a_nested_shell_adds_one_and_a_command_substitution_does_not`) and
 `src/envvars/tests.rs`.
 
-Three more names are **maintained by the shell** and are **not exported** —
-`SHELLOPTS`, `BASHOPTS` and `BASH_VERSINFO` (task #772), bash's three
-shell-state names. The two derived ones carry the enabled option names of
-fdshell's own table, `:`-joined in the table's order, so `set -o posix` appends
-`posix` and `shopt -s nullglob` inserts `nullglob`; the refresh hangs off the
-**one door that writes an option bit** (`ShellState::set_option`), which is every
-toggle site, so no site can leave a stale copy. `BASH_VERSINFO` is an array of
-fdshell's own version split on `.`. All three are **readonly** (`SHELLOPTS=x`
-reports `readonly variable`, `unset SHELLOPTS` reports
-`cannot unset: readonly variable`, both at rc 1) and **not exported** — a child
-environment carries nothing, and an explicit `export SHELLOPTS` is the only
-exporter, carrying the current value with later toggles updating that row. Two
-divergences from bash, both pinned in `POSIX_COMPATIBILITY.md`: fdshell's **one**
-option table answers **both** derived names (bash splits it into a `set` family
-and a `shopt` family), and the array carries **three** fields, not six. Pinned in
+Four more names are **maintained by the shell** and are **not exported** —
+`SHELLOPTS`, `BASHOPTS`, `BASH_VERSINFO` and `BASH_VERSION` (tasks #772 and
+#810), bash's shell-state names. The two derived ones carry the enabled option
+names of fdshell's own table, `:`-joined in the table's order, so `set -o posix`
+appends `posix` and `shopt -s nullglob` inserts `nullglob`; the refresh hangs off
+the **one door that writes an option bit** (`ShellState::set_option`), which is
+every toggle site, so no site can leave a stale copy. `BASH_VERSINFO` is an
+array of fdshell's own version split on `.`, and `BASH_VERSION` is the bare
+version alone (`0.1.0`), seeded once and never refreshed. The first three are
+**readonly** (`SHELLOPTS=x` reports `readonly variable`, `unset SHELLOPTS`
+reports `cannot unset: readonly variable`, both at rc 1); `BASH_VERSION` is
+**writable**, like bash's — an assignment sticks and `unset` takes the name
+away. None is exported by default — a child environment carries nothing, and an
+explicit `export SHELLOPTS` (or `export BASH_VERSION`) is the exporter, carrying
+the current value with later toggles updating that row; an inherited
+`BASH_VERSION` row keeps its export-ness but its value is overwritten by the
+seed. Three divergences from bash, all pinned in `POSIX_COMPATIBILITY.md`:
+fdshell's **one** option table answers **both** derived names (bash splits it
+into a `set` family and a `shopt` family), the array carries **three** fields,
+not six, and `BASH_VERSION` is bare, not bash's `(1)-release` string. Pinned in
 `tests/shellnames.rs` (`the_startup_rows_carry_the_default_options`,
 `set_o_posix_appends_to_shell_opts`, `shopt_nullglob_reaches_both_names`,
 `the_set_short_flag_refreshes_the_names`, `shell_opts_is_readonly`,
 `the_names_are_not_exported`, `bash_versinfo_is_an_array`,
+`bash_version_carries_the_bare_version`,
+`bash_version_is_writable_and_unsettable`,
+`an_explicit_export_of_bash_version_carries_the_current_value`,
+`an_inherited_bash_version_is_overwritten_by_the_seed`,
 `a_subshells_toggle_does_not_reach_the_parent`,
-`set_lists_the_three_names`) and `src/shellnames/tests.rs`.
+`set_lists_the_four_names`) and `src/shellnames/tests.rs`.
 
 The names a decorator reads reach the child through the existing per-name filter:
 with no rules `PWD`, `TERM`, `HOME` and the decorator's own namespace

@@ -111,6 +111,53 @@ fn the_seed_marks_all_three_names_readonly() {
 }
 
 #[test]
+fn the_seed_carries_bash_version_writable_and_unexported() {
+    // Task #810: bash's `BASH_VERSION` is writable where the other three are
+    // readonly, and none of the four is exported at startup.
+    let mut state = ShellState::new();
+    seed(&mut state);
+    assert_eq!(
+        stored(&state, &name("BASH_VERSION")).as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert!(!state.is_readonly(&name("BASH_VERSION")));
+    assert!(!state.exports.contains_key(&name("BASH_VERSION")));
+}
+
+#[test]
+fn a_toggle_does_not_clobber_a_bash_version_assignment() {
+    // `refresh` rewrites only the two derived names: a user assignment to the
+    // writable `BASH_VERSION` survives a toggle.
+    let mut state = ShellState::new();
+    seed(&mut state);
+    assert!(state.set_var(
+        name("BASH_VERSION"),
+        ImportedStr::shell(ShortCStr::from(c"x"))
+    ));
+    state.set_option(POSIX, true);
+    assert_eq!(stored(&state, &name("BASH_VERSION")).as_deref(), Some("x"));
+}
+
+#[test]
+fn an_inherited_bash_version_row_is_rewritten_not_kept() {
+    // The `IFS` precedent: the inherited `environ` row keeps its export-ness
+    // but its value is the seed's, in both stores.
+    let mut state = ShellState::new();
+    state.environ.push((name("BASH_VERSION"), name("zzz")));
+    seed(&mut state);
+    assert_eq!(
+        stored(&state, &name("BASH_VERSION")).as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    let row = state
+        .environ
+        .iter()
+        .find(|(k, _)| k.eq_bytes(b"BASH_VERSION"))
+        .map(|(_, v)| v.to_string());
+    assert_eq!(row.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+}
+
+#[test]
 fn a_toggle_refreshes_both_names_at_the_one_door() {
     let mut state = ShellState::new();
     seed(&mut state);

@@ -21,10 +21,10 @@ impl ShellState {
         }
     }
 
-    /// Pin `%CWD` to the startup fd — and with it the five names the shell
+    /// Pin `%CWD` to the startup fd — and with it the six names the shell
     /// maintains: `crate::envvars`'s seed (`PWD` from `getcwd`, `SHLVL` from the
-    /// inherited row) and `crate::shellnames`' (the two derived option names and
-    /// `BASH_VERSINFO`). `main.rs` calls this for every entry path before the mode
+    /// inherited row) and `crate::shellnames`' (the two derived option names,
+    /// `BASH_VERSINFO` and `BASH_VERSION`). `main.rs` calls this for every entry path before the mode
     /// split, so this is the one startup site and the seeds ride the fd it already
     /// pins; busybox mode exits with no shell state and needs no seed.
     pub fn insert_cwd(&mut self, cwd: LocalFd) {
