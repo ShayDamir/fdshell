@@ -439,8 +439,10 @@ fn a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so() {
         .unwrap();
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
-    type_into(&mut child, "cat &\n");
-    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "cat & a=$!\n");
+    // The kernel's stop, not a settle: once `/proc` reads `T` the boundary
+    // preceding `jobs` is the first look and says the stop (task #812).
+    type_into(&mut child, &format!("{}\n", until_stopped("a")));
     type_into(&mut child, "jobs\n");
     wait_for(&mut child, &mut observed, "] + Stopped cat", 1);
     type_into(&mut child, "echo MARK1\n");
@@ -484,10 +486,13 @@ fn the_markers_stay_with_the_launch_order_across_a_stop() {
         .unwrap();
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
-    type_into(&mut child, "cat &\n");
+    type_into(&mut child, "cat & a=$!\n");
     settle(&mut child, &mut observed, 700);
     type_into(&mut child, "sleep 2 &\n");
-    settle(&mut child, &mut observed, 500);
+    // The kernel's stop, waited after the second launch so the boundary that
+    // follows still carries the `-` marker for `cat` (task #812): a settle
+    // before `jobs` lets the stop land between that boundary and the listing.
+    type_into(&mut child, &format!("{}\n", until_stopped("a")));
     type_into(&mut child, "jobs\n");
     wait_for(&mut child, &mut observed, "] - Stopped cat", 1);
     type_into(&mut child, "echo MARK1\n");
@@ -1076,27 +1081,59 @@ fn with_no_jobs_and_the_mode_on_both_answer_the_current_job_over_a_pipe() {
 // the child's exit is the event, no sleep and no kill past it.
 
 /// One step of a pty row: the row's own bounded **event**, then the line it types —
-/// `Settle` drains for `ms` (zero types at once), `Until` waits for the row's own token.
+/// `Settle` drains for `ms` (zero types at once), `Until` waits for the row's own token
+/// on the pty, and `UntilErrLaunch` waits for the row's own launch line in the
+/// **stderr file** (the split-stream rows read that file once, at the end, so a
+/// launch line that lands after the final read is invisible to a pty-only wait).
 #[derive(Clone, Copy)]
 enum Step<'a> {
     Settle(u64, &'a str),
     Until(&'a str, &'a str),
+    UntilErrLaunch(usize, &'a str),
 }
 
 impl Step<'_> {
-    /// The step's event: the settle's drain, or the token `wait_for` waits for.
-    fn event(&self, child: &mut Child, observed: &mut Vec<u8>) {
+    /// The step's event: the settle's drain, the token `wait_for` waits for, or
+    /// the launch line `wait_for_launch` waits for in the stderr file.
+    fn event(&self, child: &mut Child, observed: &mut Vec<u8>, errfile: Option<&str>) {
         match *self {
             Step::Settle(ms, _) => settle(child, observed, ms),
             Step::Until(token, _) => wait_for(child, observed, token, 1),
+            Step::UntilErrLaunch(number, _) => match errfile {
+                Some(path) => wait_for_launch(child, observed, path, number),
+                None => panic!("`UntilErrLaunch` needs a split stderr file"),
+            },
         }
     }
 
     /// The line this step types after its event.
     fn line(&self) -> &str {
         match *self {
-            Step::Settle(_, line) | Step::Until(_, line) => line,
+            Step::Settle(_, line) | Step::Until(_, line) | Step::UntilErrLaunch(_, line) => line,
         }
+    }
+}
+
+/// Wait, bounded like [`wait_for`], until the stderr file carries a launch line
+/// for job `number` — [`has_launch_line`], not a bare substring, so a torn read
+/// cannot satisfy the wait. A missing file reads as empty and keeps polling.
+/// On expiry the panic names the number, the file's contents and the pty
+/// stream, so a load-window loss says what landed where.
+fn wait_for_launch(child: &mut Child, observed: &mut Vec<u8>, errfile: &str, number: usize) {
+    let until = Instant::now() + Duration::from_secs(4);
+    loop {
+        let err = std::fs::read_to_string(errfile).unwrap_or_default();
+        if has_launch_line(&err, number) {
+            return;
+        }
+        if Instant::now() > until {
+            panic!(
+                "launch line `[{number}] <pid>` never landed in the stderr file: {err:?} \
+                 (pty: {})",
+                lossy(observed)
+            );
+        }
+        poll_into(child, observed);
     }
 }
 
@@ -1130,7 +1167,7 @@ fn run_tty_steps_code(
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     for step in steps {
-        step.event(&mut child, &mut observed);
+        step.event(&mut child, &mut observed, errfile);
         if step.line().is_empty() {
             continue;
         }
@@ -1180,8 +1217,11 @@ fn the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running() {
     let (stream, _err) = run_tty_steps(
         BIN,
         &[
-            Step::Settle(0, "cat &"),
-            Step::Settle(700, "echo MARK1"),
+            Step::Settle(0, "cat & a=$!"),
+            // Same kernel-state wait as the split-stream twin: the boundary
+            // following the fragment is the first look after the stop lands.
+            Step::Settle(0, &until_stopped("a")),
+            Step::Settle(0, "echo MARK1"),
             Step::Settle(0, "jobs"),
             Step::Settle(0, "exit"),
         ],
@@ -1331,8 +1371,13 @@ fn the_status_message_is_stderr_and_the_listing_is_stdout() {
     let (stream, err) = run_tty_steps(
         &format!("{BIN} 2>{file}"),
         &[
-            Step::Settle(0, "cat &"),
-            Step::Settle(700, "echo MARK1"),
+            Step::Settle(0, "cat & a=$!"),
+            // The kernel's stop, not a settle: a `Settle(700)` lets the stop land
+            // after the boundary that precedes `jobs` but before `jobs` itself,
+            // and `jobs`' probe then consumes it (task #812). Once `/proc` reads
+            // `T` the boundary following this fragment is the first look.
+            Step::Settle(0, &until_stopped("a")),
+            Step::Settle(0, "echo MARK1"),
             Step::Settle(0, "jobs"),
             Step::Settle(0, "exit"),
         ],
@@ -1688,7 +1733,10 @@ fn a_background_launch_says_its_number_and_pid_on_stderr() {
         &format!("{BIN} 2>{file}"),
         &[
             Step::Settle(0, "sleep 0.3 &"),
-            Step::Settle(0, "sleep 1"),
+            // Wait on the stderr file itself: `sleep 1` is typed only once the
+            // launch line has landed, so the final asserts pin the finished
+            // file and this step pins the moment (task #812).
+            Step::UntilErrLaunch(1, "sleep 1"),
             Step::Settle(0, "exit"),
         ],
         Some(&file),
@@ -1714,8 +1762,8 @@ fn the_launch_number_counts_launches() {
         &format!("{BIN} 2>{file}"),
         &[
             Step::Settle(0, "sleep 0.3 &"),
-            Step::Settle(0, "sleep 0.4 &"),
-            Step::Settle(0, "sleep 1"),
+            Step::UntilErrLaunch(1, "sleep 0.4 &"),
+            Step::UntilErrLaunch(2, "sleep 1"),
             Step::Settle(0, "exit"),
         ],
         Some(&file),
@@ -1742,7 +1790,7 @@ fn set_plus_m_keeps_the_launch_line() {
         &[
             Step::Settle(0, "set +m"),
             Step::Settle(0, "sleep 0.3 &"),
-            Step::Settle(0, "sleep 1"),
+            Step::UntilErrLaunch(1, "sleep 1"),
             Step::Settle(0, "exit"),
         ],
         Some(&file),
@@ -1762,7 +1810,7 @@ fn a_named_jobs_launch_is_said_too() {
         &format!("{BIN} 2>{file}"),
         &[
             Step::Settle(0, "sleep 0.3 &>&j"),
-            Step::Settle(0, "sleep 1"),
+            Step::UntilErrLaunch(1, "sleep 1"),
             Step::Settle(0, "exit"),
         ],
         Some(&file),

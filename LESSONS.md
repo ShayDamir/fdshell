@@ -16218,6 +16218,25 @@ bounded settle, `occurrences`/`contains` pins, the row named after itself. Pins:
 `::the_launch_number_counts_launches`, `::set_plus_m_keeps_the_launch_line`,
 `::a_named_jobs_launch_is_said_too` and `::a_subshells_async_list_says_nothing`.
 
+## A split-stream row waits on the stderr file, and a `Settle` before a consuming look is a race (task #812)
+
+The split-stream pty harness (`BIN 2>errfile`, task #695's shape) reads the
+stderr file **once**, at the end, after `exit` — so a launch line written
+only after the shell processes `exit` is lost to the assertion even though
+the launch itself happened. The fix is an event on the file, not a wider
+settle: `safe/fdshell/tests/job_control.rs::Step::UntilErrLaunch` polls
+`std::fs::read_to_string` for [`has_launch_line`] (`::wait_for_launch`) and
+types the next line only once the line has landed, turning a silent
+end-state loss into a bounded panic that names the number, the file and
+the pty stream. Likewise a `Settle(ms)` before a first look that
+**consumes** a stop (`jobs`/`bg`/`fg`, via the `waitid(WUNTRACED|WNOHANG)`
+probe) is a consumption race a wider settle only lowers the probability
+of: wait for the kernel's `T` state with `::until_stopped` first, so the
+boundary following the fragment is guaranteed to be the first look.
+Pins: `safe/fdshell/tests/job_control.rs::the_status_message_is_stderr_and_the_listing_is_stdout`,
+`::the_launch_number_counts_launches`, `::a_background_launch_says_its_number_and_pid_on_stderr`
+and `::the_prompt_boundary_says_a_stop_and_the_listing_then_reads_running`.
+
 ## The letters' meanings are the surfaces'; the exclusive pair is a flag machine and the arm set is data (task #704)
 
 The grammar decides which leading words are options and never what a letter
