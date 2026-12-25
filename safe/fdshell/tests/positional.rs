@@ -318,6 +318,35 @@ fn braced_dollar_at_on_text_surfaces_joins_like_the_unbraced_spelling() {
     assert_eq!(out, "rc=1 x=0\n");
 }
 
+/// Task #854: the braced whole-word spellings take the same fast path as the
+/// bare ones, so the empty-deque contract (task #219) holds for them: a
+/// fully quoted `"${@}"` with no positionals yields **no** words, `"${*}"`
+/// its single empty word, an empty positional is kept, and glued or
+/// partially quoted spellings stay on the generic path. Every row is bash
+/// 5.3.20 measured. The redirect rows pin the shared `word_fields` seam:
+/// bash reports `"${@}"` as an ambiguous redirect and `"${*}"` as the empty
+/// path — both rc 1, as fdshell now does.
+#[test]
+fn braced_whole_word_empty_deque_matches_the_bare_spelling() {
+    for (script, want) in [
+        (r#"set --; printf "[%s]" "${@}" "${*}" "#, "[]"),
+        (r#"set --; set -- "${@}"; echo $#"#, "0\n"),
+        (r#"set --; set -- "${*}"; echo $#"#, "1\n"),
+        (r#"set -- a ""; printf "[%s]" "${@}""#, "[a][]"),
+        (r#"set --; printf "[%s]" x"${@}""#, "[x]"),
+        (r#"set --; printf "[%s]" ""${@}"#, "[]"),
+        (r#"set --; set -u; printf "[%s]" "${@}""#, "[]"),
+        (r#"set --; set -- ${@}; echo $#"#, "0\n"),
+        (r#"set --; set -- ${*}; echo $#"#, "0\n"),
+        (r#"set --; >"${@}"; echo rc=$?"#, "rc=1\n"),
+        (r#"set --; >"${*}"; echo rc=$?"#, "rc=1\n"),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
+        assert_eq!(out, want, "{script:?}");
+    }
+}
+
 /// Task #223: the digit run of a positional parameter ends at the closing
 /// quote of its trigger byte's region, exactly as a variable name does —
 /// `"$1"2` is `$1` plus the literal `2` (bash `[A2]`), never positional 12,

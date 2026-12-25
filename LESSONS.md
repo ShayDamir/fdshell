@@ -7433,6 +7433,20 @@ no splitter consumes its text, so a boundary there is inert provenance (task
 **same** word list (task #795 — `braced_arm` routes them to the `Join::Args`
 arm, so `let "x = ${@}"` over `3 4` is `x = 3`, where the D1 join's one word
 `x = 3 4` was a syntax error).
+**The braced spelling is the same arm at the scalar and whole-word seams
+too (tasks #853, #854).** A nested `:=` / `:?` operator word is a scalar
+surface: `:=` space-joins `${@}` and joins `${*}` on the first `IFS` byte
+(concatenating on an empty `IFS`), while `:?` space-joins both whatever the
+`IFS` is — so a braced `${u:=${@}}` over `IFS=,` is `a b`, not the IFS join
+`a,b`, and `${u:=${*}}` over an empty `IFS` is `ab`, not `a b`. The braced
+spelling fell through to the resolve path's IFS join until
+`at_star::braced_arm` routed `Join::Assign` / `Join::Message` to the same
+arms as the unbraced ones. Likewise a whole-word `"${@}"` takes the
+`positional::whole_word` detector and the `positional_fields` empty-deque
+contract of `"$@"`: with no positionals it yields **no** words, where the
+generic field pipeline restored one empty word (pinned in
+`tests/positional.rs::braced_whole_word_empty_deque_matches_the_bare_spelling`
+and `tests/unset_expand.rs::colon_word_positional_join_rows`).
 **A `case` pattern adds a third shape, and it is a *word* rule (task #319).**
 bash expands a pattern word and keeps only its **first expanded word**
 (`execute_case_command`, `es->word->word`), never one pattern per positional —

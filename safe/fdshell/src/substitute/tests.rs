@@ -3054,6 +3054,96 @@ fn fully_quoted_dollar_at_keeps_empty_positional_words() {
     assert_eq!(result[2].as_bytes().unwrap(), b"b");
 }
 
+/// Task #854: the braced whole-word spellings take the same fast path as the
+/// bare ones, so the empty-deque contract holds for them too — `"${@}"` with
+/// no positionals is no word at all, `"${*}"` its single empty word, and an
+/// empty positional is kept by the braced `[@]` form.
+#[test]
+fn fully_quoted_braced_dollar_at_with_no_positionals_is_no_words() {
+    let cell = ForkCell::new(ShellState::new());
+    let args = alloc::vec![ShortCStr::from(c"${@}")];
+    let args_mask = alloc::vec![alloc::vec![Quoted; 4]];
+    let args_quoted = alloc::vec![true];
+    let result = super::substitute_args(&args, &args_mask, &[], &args_quoted, &cell).unwrap();
+    assert!(result.is_empty(), "an empty deque yields no words");
+}
+
+#[test]
+fn fully_quoted_braced_dollar_star_with_no_positionals_is_one_empty_word() {
+    let cell = ForkCell::new(ShellState::new());
+    let args = alloc::vec![ShortCStr::from(c"${*}")];
+    let args_mask = alloc::vec![alloc::vec![Quoted; 4]];
+    let args_quoted = alloc::vec![true];
+    let result = super::substitute_args(&args, &args_mask, &[], &args_quoted, &cell).unwrap();
+    assert_eq!(result.len(), 1);
+    assert!(result[0].is_empty());
+}
+
+#[test]
+fn fully_quoted_braced_dollar_at_keeps_empty_positional_words() {
+    let cell = empty_masked_positional_cell();
+    let args = alloc::vec![ShortCStr::from(c"${@}")];
+    let args_mask = alloc::vec![alloc::vec![Quoted; 4]];
+    let args_quoted = alloc::vec![true];
+    let result = super::substitute_args(&args, &args_mask, &[], &args_quoted, &cell).unwrap();
+    assert_eq!(result.len(), 3);
+    assert_eq!(result[0].as_bytes().unwrap(), b"a");
+    assert!(result[1].is_empty());
+    assert_eq!(result[2].as_bytes().unwrap(), b"b");
+}
+
+#[test]
+fn partially_quoted_braced_dollar_at_with_no_positionals_is_one_empty_word() {
+    // `""${@}`: the word carried quotes but `fq` is false (all-Unquoted
+    // mask), so the quoted-empty rule still fires — exactly as for `""$@`.
+    let cell = ForkCell::new(ShellState::new());
+    let args = alloc::vec![ShortCStr::from(c"${@}")];
+    let args_mask = alloc::vec![alloc::vec![Unquoted; 4]];
+    let args_quoted = alloc::vec![true];
+    let result = super::substitute_args(&args, &args_mask, &[], &args_quoted, &cell).unwrap();
+    assert_eq!(result.len(), 1);
+    assert!(result[0].is_empty());
+}
+
+/// Task #854's detector: the bare spelling keeps its `>= 2` region guard and
+/// the braced one needs the whole word in one region — a break after the `$`
+/// (`"$"@`) or inside `${…}` falls through to the generic path — and only
+/// exact `@`/`*` contents qualify.
+#[test]
+fn whole_word_detects_only_bare_and_braced_positionals_in_one_region() {
+    use crate::mask::MaskBit::QuotedStart;
+    let w = super::positional::whole_word;
+    let word = |s: &'static core::ffi::CStr| ShortCStr::from(s);
+    assert_eq!(w(&word(c"$@"), &[QuotedStart, Quoted]), Some(false));
+    assert_eq!(w(&word(c"$*"), &[QuotedStart, Quoted]), Some(true));
+    assert_eq!(w(&word(c"$@"), &[QuotedStart, Unquoted]), None);
+    assert_eq!(
+        w(&word(c"${@}"), &[QuotedStart, Quoted, Quoted, Quoted]),
+        Some(false)
+    );
+    assert_eq!(
+        w(&word(c"${*}"), &[QuotedStart, Quoted, Quoted, Quoted]),
+        Some(true)
+    );
+    assert_eq!(w(&word(c"${@}"), &[Unquoted; 4]), Some(false));
+    // A region break after the `$` or inside the braces falls through.
+    assert_eq!(
+        w(&word(c"${@}"), &[QuotedStart, Unquoted, Unquoted, Unquoted]),
+        None
+    );
+    assert_eq!(
+        w(&word(c"${@}"), &[QuotedStart, Quoted, QuotedStart, Quoted]),
+        None
+    );
+    // Glued or other contents are not whole-word positionals.
+    assert_eq!(w(&word(c"x${@}"), &[Quoted; 5]), None);
+    assert_eq!(w(&word(c"${#@}"), &[Quoted; 5]), None);
+    assert_eq!(w(&word(c"${@#pat}"), &[Quoted; 8]), None);
+    // An empty mask carries no region information, so the run is unbounded
+    // (the mask-independent padding rule) and the braced word qualifies.
+    assert_eq!(w(&word(c"${@}"), &[]), Some(false));
+}
+
 #[test]
 fn quoted_whitespace_only_expansion_is_one_empty_word() {
     // `""$(echo "  ")` with the default IFS: two spaces split to zero fields,
@@ -5130,6 +5220,45 @@ fn colon_word_positional_joins_match_bash() {
     assert_eq!(
         colon_question_word(&cell, c"${u:?x$*}", &[], &[5]),
         b"xarg1 arg2"
+    );
+    // The braced spellings take the same scalar arms (task #853): the `:=`
+    // join ignores a non-default `IFS` for `${@}` and joins `${*}` on its
+    // first byte — concatenating on an empty one — and the `:?` message
+    // space-joins both whatever the `IFS` is. Before the fix the braced
+    // spellings fell through to the IFS join (`arg1,arg2` / `arg1 arg2`).
+    let cell = positional_cell_with_n(3);
+    assert_eq!(expand(&cell, c"${u:=${@}}", &[]), b"arg1 arg2");
+    let cell = positional_cell_with_n(3);
+    assert_eq!(expand(&cell, c"${u:=${*}}", &[]), b"arg1 arg2");
+    let cell = positional_cell_with_n(3);
+    cell.borrow_mut().unwrap().ifs = ShortCStr::from(c",");
+    assert_eq!(expand(&cell, c"${u:=${@}}", &[]), b"arg1 arg2");
+    let cell = positional_cell_with_n(3);
+    cell.borrow_mut().unwrap().ifs = ShortCStr::from(c",");
+    assert_eq!(expand(&cell, c"${u:=${*}}", &[]), b"arg1,arg2");
+    let cell = positional_cell_with_n(3);
+    cell.borrow_mut().unwrap().ifs = ShortCStr::from(c"");
+    assert_eq!(expand(&cell, c"${u:=${*}}", &[]), b"arg1arg2");
+    let cell = positional_cell_with_n(3);
+    cell.borrow_mut().unwrap().ifs = ShortCStr::from(c"");
+    assert_eq!(expand(&cell, c"${u:=${@}}", &[]), b"arg1 arg2");
+    let cell = positional_cell_with_n(3);
+    cell.borrow_mut().unwrap().ifs = ShortCStr::from(c",");
+    assert_eq!(
+        colon_question_word(&cell, c"${u:?${@}}", &[], &[]),
+        b"arg1 arg2"
+    );
+    let cell = positional_cell_with_n(3);
+    cell.borrow_mut().unwrap().ifs = ShortCStr::from(c",");
+    assert_eq!(
+        colon_question_word(&cell, c"${u:?${*}}", &[], &[]),
+        b"arg1 arg2"
+    );
+    let cell = positional_cell_with_n(3);
+    cell.borrow_mut().unwrap().ifs = ShortCStr::from(c"");
+    assert_eq!(
+        colon_question_word(&cell, c"${u:?${*}}", &[], &[]),
+        b"arg1 arg2"
     );
 }
 

@@ -961,13 +961,15 @@ fn braced_positional_family_nounset() {
 /// renders its own option flags, empty by default — divergence D2).
 #[test]
 fn braced_specials_are_never_unbound() {
+    // Task #854: `"${@}"` with no positionals yields no word at all, so the
+    // first row has four fields, not five; `"${*}"` keeps its one empty word.
     let (out, err, code) = run(r#"set --; printf "[%s]" "${0}" "${?}" "${@}" "${*}" "${-}""#);
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[sh][0][][][]");
+    assert_eq!(out, "[sh][0][][]");
     let (out, err, code) =
         run(r#"set --; set -u; printf "[%s]" "${0}" "${?}" "${@}" "${*}" "${-}""#);
     assert_eq!(code, 0, "stderr={err}");
-    assert_eq!(out, "[sh][0][][][u]");
+    assert_eq!(out, "[sh][0][][u]");
     // Divergence D2's `:?` face: fdshell's flag bytes are empty by default, so
     // `${-}` is an empty parameter and `:?` bails at rc 1 where bash (whose
     // `$-` is `hBc`) prints its flags at rc 0.
@@ -1177,7 +1179,9 @@ fn colon_word_command_substitution_updates_dollar_question() {
 /// `set -- a b` in bash. `:-` keeps the argument join, so a quoted word still
 /// cuts two words and an unquoted one splits after the IFS join; `:=` joins into
 /// the one scalar it stores; the `:?` message space-joins whatever the `IFS` is.
-/// Every row matches bash.
+/// The braced rows (task #853) take the same scalar arms as the unbraced ones:
+/// `${@}` space-joins whatever the `IFS` is and `${*}` joins on its first byte,
+/// concatenating on an empty one. Every row matches bash.
 #[test]
 fn colon_word_positional_join_rows() {
     for (script, want) in [
@@ -1200,6 +1204,29 @@ fn colon_word_positional_join_rows() {
         (r#"set -- a b; u=; printf "<%s>" "${u:-$*}""#, "<a b>"),
         (r#"set -- a ""; u=; printf "<%s>" "${u:-$@}""#, "<a><>"),
         (r#"set -- a ""; u=; printf "<%s>" "${u:=$@}""#, "<a >"),
+        // Braced `:=` (task #853): `${@}` space-joins whatever the `IFS` is,
+        // quoted or not, and `${*}` joins on its first byte, concatenating
+        // on an empty `IFS`.
+        (r#"set -- a b; u=; printf "<%s>" "${u:=${@}}""#, "<a b>"),
+        (r#"set -- a b; u=; printf "<%s>" ${u:=${@}}"#, "<a><b>"),
+        (
+            r#"set -- a b; IFS=,; u=; printf "<%s>" "${u:=${@}}""#,
+            "<a b>",
+        ),
+        (
+            r#"set -- a b; IFS=,; u=; printf "<%s>" "${u:=${*}}""#,
+            "<a,b>",
+        ),
+        (
+            r#"set -- a b; IFS=,; u=; printf "<%s>" ${u:=${*}}"#,
+            "<a><b>",
+        ),
+        (r#"set -- a b; IFS=; u=; printf "<%s>" ${u:=${*}}"#, "<ab>"),
+        (
+            r#"set -- a b; IFS=; u=; printf "<%s>" "${u:=${*}}""#,
+            "<ab>",
+        ),
+        (r#"set -- a b; IFS=; u=; printf "<%s>" ${u:=${@}}"#, "<a b>"),
     ] {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), (want, 0), "{script:?}: stderr={err}");
@@ -1207,6 +1234,21 @@ fn colon_word_positional_join_rows() {
     for (script, want) in [
         (r#"set -- a b; u=; printf "%s" "${u:?$@}""#, "u: a b"),
         (r#"set -- a b; IFS=,; u=; printf "%s" "${u:?$*}""#, "u: a b"),
+        // Braced `:?` (task #853): both spellings space-join the message
+        // whatever the `IFS` is.
+        (r#"set -- a b; u=; printf "%s" "${u:?${@}}""#, "u: a b"),
+        (
+            r#"set -- a b; IFS=,; u=; printf "%s" "${u:?${@}}""#,
+            "u: a b",
+        ),
+        (
+            r#"set -- a b; IFS=,; u=; printf "%s" "${u:?${*}}""#,
+            "u: a b",
+        ),
+        (
+            r#"set -- a b; IFS=; u=; printf "%s" "${u:?${*}}""#,
+            "u: a b",
+        ),
     ] {
         let (out, err, code) = run(script);
         assert_eq!(code, 1, "{script:?} must bail, stderr={err}");

@@ -28,8 +28,8 @@
 //! The braced `${@}`/`${*}` spellings route here too (`substitute/brace.rs`):
 //! bash's braced spelling equals the unbraced one, so each reaches the same arm
 //! as its bare spelling — the pattern matrix (task #452), the text join
-//! (task #743) and the argument word list (task #795) all go through
-//! [`braced_arm`], and the two spellings cannot drift.
+//! (task #743), the argument word list (task #795) and the scalar joins
+//! (task #853) all go through [`braced_arm`], and the two spellings cannot drift.
 //!
 //! The **non-splitting text surfaces** (`Join::Text`, task #288) are a third
 //! matrix: the stored text keeps bash's join — `$@` space-joins whatever the
@@ -61,19 +61,8 @@ pub(super) fn expand(
     let is_star = peek.next() == Some(b'*');
     let state = borrow_state(cell)?;
     match mode {
-        // The `:=` word becomes the parameter's one scalar text: `$@`
-        // space-joins, `$*` joins on the first `IFS` byte (both measured).
-        Join::Assign => {
-            let sep = if is_star {
-                state.ifs.first_byte()
-            } else {
-                Some(b' ')
-            };
-            joined(&state.positional, sep, out, origin)
-        }
-        // The `:?` message is one text: both spellings space-join, whatever
-        // the `IFS` is (measured `IFS=,` keeps the space).
-        Join::Message => joined(&state.positional, Some(b' '), out, origin),
+        Join::Assign => assign_arm(is_star, &state, out, origin),
+        Join::Message => message_arm(&state, out, origin),
         Join::Pattern => pattern_arm(is_star, quoted, &state, out, origin),
         Join::Args => modes::args_arm(is_star, quoted, &state, out, origin),
         // The text surfaces store one joined text: the quote bit is irrelevant
@@ -85,11 +74,11 @@ pub(super) fn expand(
 /// The braced `${@}`/`${*}` routing of `substitute/brace.rs`: the exact
 /// `@`/`*` content reaches the surface's own arm — the pattern matrix
 /// (task #452) on `Join::Pattern`, the text join (task #743) on `Join::Text`,
-/// the argument word list (task #795) on `Join::Args` — while every other
-/// content keeps the resolve path, which now answers only the nested `:=`/`:?`
-/// operator-word face (task #853 owns it). The pattern-op face (`${@#pat}`, a
-/// `param_op` name mechanism, pinned in `tests/pattern.rs`) is the other
-/// survivor of the one-string join. The variants are enumerated so a future
+/// the argument word list (task #795) on `Join::Args`, and the scalar joins
+/// (task #853) on `Join::Assign` / `Join::Message` — while every other
+/// content keeps the resolve path. The pattern-op face (`${@#pat}`, a
+/// `param_op` name mechanism, pinned in `tests/pattern.rs`) never reaches
+/// this arm with bare content. The variants are enumerated so a future
 /// `Join` addition cannot drift silently.
 pub(crate) fn braced_arm(
     content: &ShortCStr,
@@ -107,8 +96,38 @@ pub(crate) fn braced_arm(
         Join::Pattern => Some(pattern_arm(is_star, quoted, state, out, origin)),
         Join::Text => Some(modes::text_arm(is_star, state, out, origin)),
         Join::Args => Some(modes::args_arm(is_star, quoted, state, out, origin)),
-        Join::Assign | Join::Message => None,
+        Join::Assign => Some(assign_arm(is_star, state, out, origin)),
+        Join::Message => Some(message_arm(state, out, origin)),
     }
+}
+
+/// The `:=` word's scalar join (task #853): the parameter's one scalar text
+/// is `$@` space-joined, `$*` joined on the first `IFS` byte — concatenating
+/// on an empty `IFS` (both measured). Shared by the unbraced `expand` arm and
+/// the braced `braced_arm`, so the two spellings cannot drift.
+fn assign_arm(
+    is_star: bool,
+    state: &ShellState,
+    out: &mut ShortCStr,
+    origin: &mut Origin,
+) -> Result<(), Report<ResolveError>> {
+    let sep = if is_star {
+        state.ifs.first_byte()
+    } else {
+        Some(b' ')
+    };
+    joined(&state.positional, sep, out, origin)
+}
+
+/// The `:?` message's scalar join (task #853): one text, both spellings
+/// space-join, whatever the `IFS` is (measured `IFS=,` keeps the space).
+/// Shared by the unbraced `expand` arm and the braced `braced_arm`.
+fn message_arm(
+    state: &ShellState,
+    out: &mut ShortCStr,
+    origin: &mut Origin,
+) -> Result<(), Report<ResolveError>> {
+    joined(&state.positional, Some(b' '), out, origin)
 }
 
 /// The pattern arm's matrix (all rows measured in bash 5.3.9, task #319), shared

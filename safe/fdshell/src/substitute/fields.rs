@@ -14,14 +14,14 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use crate::error::resolve::ResolveError;
-use crate::mask::{MaskBit, region_len};
+use crate::mask::MaskBit;
 use crate::state::ShellState;
 
 use super::Join;
 use super::arg::substitute_arg_marked;
 use super::array_fields;
 use super::borrow_state;
-use super::positional::expand_positional_word;
+use super::positional::{self, expand_positional_word};
 use super::split::split_word;
 use super::surface::{EscapeArm, PercentArm, TildeArm};
 
@@ -48,13 +48,12 @@ pub(crate) fn word_fields(
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<(ShortCStr, Vec<MaskBit>)>, Report<ResolveError>> {
     let fq = super::surface::fully_quoted(mask);
-    if word.eq_bytes(b"$@") || word.eq_bytes(b"$*") {
-        // The fast path is the loop's own shape, so it takes the same cap: a
-        // `$` whose quote region ends at the `$` starts no reference — bash
-        // prints `"$"@` as the literal `$@` — and the loop below must get it.
-        if region_len(mask, 0) >= 2 {
-            return positional_fields(word.eq_bytes(b"$*"), fq, quoted, cell);
-        }
+    if let Some(is_star) = positional::whole_word(word, mask) {
+        // The bare and braced spellings share one detector and one arm
+        // (task #854): the braced whole word takes the same region cap, so a
+        // `$` whose region ends at the `$` starts no reference — bash prints
+        // `"$"@` as the literal `$@` — and the loop below must get it.
+        return positional_fields(is_star, fq, quoted, cell);
     }
     if let Some((name, is_star)) = array_fields::whole_word(word, mask) {
         // The whole-word array arm (task #422), the positional one's twin: it
@@ -94,11 +93,12 @@ pub(crate) fn word_fields(
     Ok(fields)
 }
 
-/// The whole-word `$@` / `$*` arm: bash's `"$@"` **is** the positional words,
-/// not a word that expanded to nothing — with no positionals it yields no
-/// field at all, so the quoted-empty rule must not fire on it (task #219).
-/// `$*` keeps its single joined word (one empty word when there are none), and
-/// a partially quoted `""$@` (mask all-`false`, so `fq` false) keeps the rule.
+/// The whole-word `$@` / `$*` arm (bare and braced spellings alike, task #854):
+/// bash's `"$@"` **is** the positional words, not a word that expanded to
+/// nothing — with no positionals it yields no field at all, so the quoted-empty
+/// rule must not fire on it (task #219). `$*` keeps its single joined word
+/// (one empty word when there are none), and a partially quoted `""$@` (mask
+/// all-`false`, so `fq` false) keeps the rule.
 fn positional_fields(
     is_star: bool,
     fq: bool,

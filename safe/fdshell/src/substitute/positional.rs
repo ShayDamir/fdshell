@@ -8,12 +8,37 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use crate::error::resolve::ResolveError;
-use crate::mask::MaskBit;
+use crate::mask::{MaskBit, region_len};
 use crate::state::ShellState;
 
 use super::borrow_state;
 use super::origin::Origin;
 use super::split::split_word;
+
+/// Is `word` exactly `$@` / `$*` or its braced `${@}` / `${*}` spelling,
+/// returning `is_star` — the `fields.rs` fast-path detector (task #854), the
+/// twin of `array_fields/fields_word.rs::whole_word`. The bare spelling keeps
+/// the region guard (`region_len(mask, 0) >= 2`: a `$` whose region ends at
+/// the `$`, as in `"$"@`, starts no reference and falls through to the loop);
+/// the braced spelling requires the whole word inside one quote region, so a
+/// region break inside `${…}` falls through too. No other content qualifies —
+/// `${#@}`, `${!@}`, `${@#pat}` and `${@[@]}` are not whole-word positionals.
+pub(super) fn whole_word(word: &ShortCStr, mask: &[MaskBit]) -> Option<bool> {
+    if word.eq_bytes(b"$@") || word.eq_bytes(b"$*") {
+        return (region_len(mask, 0) >= 2).then_some(word.eq_bytes(b"$*"));
+    }
+    if region_len(mask, 0) < word.len() {
+        return None;
+    }
+    let content = word.strip_prefix(b"${")?.strip_suffix(b"}")?;
+    if content.eq_bytes(b"@") {
+        Some(false)
+    } else if content.eq_bytes(b"*") {
+        Some(true)
+    } else {
+        None
+    }
+}
 
 /// Expands a word that is exactly `$@` or `$*` (unlike `$var`, the two differ).
 ///
