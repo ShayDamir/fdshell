@@ -27,3 +27,6 @@ pub(crate) fn append_capped(
     buf.extend_from_slice(take);
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
