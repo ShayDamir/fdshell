@@ -1782,10 +1782,13 @@ parameter expansion, command substitution in both spellings, arithmetic
 `export x=~` expands. The value is stored **whole**: no field splitting and no
 pathname expansion, and bash does not split or glob an `export` operand either
 (measured against bash 5.3.20 with files present: `export E=*` stores `*` in
-both shells, `export E=$(echo a b)` stores `a b` whole in both). The **name**
-stays as written — `export "$n"` names `$n` — the identifier rule below judges
-it. Pinned in `tests/envvars.rs`
-(`an_export_declaration_expands_its_value_like_an_assignment`) beside LESSONS:
+both shells, `export E=$(echo a b)` stores `a b` whole in both). The **name** expands too, through the same assignment substitution
+pass on its own mask prefix (task #632 R3): `export "$n"` names what
+`$n` expands to — `n=x` exports `x`, and `n=x-y` is judged and named
+as `x-y`. The identifier rule below judges the expanded name. Pinned in
+`tests/envvars.rs` (`an_export_declaration_expands_its_value_like_an_assignment`,
+`the_name_word_expands_like_the_value`,
+`a_rejected_export_name_prints_bashs_line_and_moves_the_status`) beside LESSONS:
 "`export` expands the declaration's value through the assignment substitution
 pass".
 
