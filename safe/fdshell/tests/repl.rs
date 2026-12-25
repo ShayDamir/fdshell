@@ -113,9 +113,9 @@ fn run_tty_ps1_bytes(ps1: &str, input: &str) -> (Vec<u8>, Option<i32>) {
     (bytes, code)
 }
 
-/// [`run_tty_ps1`]'s shape with an explicit event, for the row whose event is an
-/// ignored EOF landing (the `ignoreeof` hint) rather than its own `exit` — the shape
-/// `run_tty` uses for its `Event::Seen` rows. Decoded lossily, like `run_tty`.
+/// [`run_tty_ps1`]'s shape with an explicit event, for the row whose event is a
+/// needle landing rather than its own `exit` — the shape `run_tty` uses for its
+/// `Event::Seen` rows. Decoded lossily, like `run_tty`.
 fn run_tty_ps1_event(ps1: &str, input: &str, event: Event) -> (String, Option<i32>, bool) {
     let (bytes, code, alive) = run_script(&format!("env PS1='{ps1}' {BIN}"), input, event);
     (String::from_utf8_lossy(&bytes).to_string(), code, alive)
@@ -2591,14 +2591,23 @@ fn termios_is_the_baseline_after_a_ps2_continuation() {
 /// answered one hint, the nix sandbox two (the byte eaten by a cooked line discipline, then
 /// the close) — and a harness that writes nothing at all may deliver no EOF to a raw reader
 /// and block (`script -qec "bash -c 'stty raw; cat'"` on an empty input, measured).
+///
+/// The event is the post-EOF prompt's snapshot — the **second** draw — not the hint: the
+/// shell prints the hint before drawing the next prompt, so a snapshot match in the
+/// harness's post-input stream implies the hint has landed, and waiting for the draw
+/// itself keeps the snapshot pin sound when the prompt subprocess is slow. The first
+/// draw cannot trigger it, because the pacing step consumes it into the paced bytes
+/// before the input is written, leaving only post-input bytes to be searched. Deciding
+/// on the hint instead left one 50 ms post-event read to catch the draw, which failed
+/// 2 of 8 runs at loadavg > 100 (task #814), even though the hint arrived promptly.
 #[test]
 fn termios_is_the_baseline_after_an_eof_with_ignoreeof() {
     let snap = snapshot();
-    let (tty, code, alive) = run_tty_ps1_event(SNAPSHOT_PS1, "\x04", Event::Seen(HINT));
+    let (tty, code, alive) = run_tty_ps1_event(SNAPSHOT_PS1, "\x04", Event::Seen(&snap));
     assert!(alive, "the tty default is `ignoreeof`: {tty:?}");
     assert_eq!(
         code, None,
-        "the row's event is the hint, not an exit: {tty:?}"
+        "the row's event is the post-EOF prompt, not an exit: {tty:?}"
     );
     assert!(
         tty.matches(HINT).count() >= 1,

@@ -946,7 +946,12 @@ the bytes a shell writes **after** its needle (the prompt that follows an ignore
 EOF) belong to the row too, so the event ends the wait and not the stream, and
 one more poll-guarded read runs after it (without that read
 `safe/fdshell/tests/repl.rs::termios_is_the_baseline_after_an_eof_with_ignoreeof`
-counted the post-hint prompt and failed 5 of 10 under load).
+counted the post-hint prompt and failed 5 of 10 under load). That one
+post-needle read is not a general post-event guarantee, though: a row that pins
+a *post-event draw* must make that draw itself the `Seen` needle, because a
+fixed grace fails at loadavg > 100 even when the event arrives promptly (task
+#814: the snapshot row failed 2 of 8 runs deciding on the hint, the draw landing
+after the grace).
 A non-interactive shell drops `PS1` from its child's environment, so a row that
 pins an **inherited** variable sets it after the shell:
 `safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` runs

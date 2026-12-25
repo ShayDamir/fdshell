@@ -159,12 +159,12 @@ pub fn until_stopped(var: &str) -> String {
 }
 
 /// The bounded event a pty row decides on.
-pub enum Event {
+pub enum Event<'a> {
     /// The row ends with `exit` (or its line replaces the shell): the child's exit
     /// closes the pty's pipes, so the drain itself is the event.
     Exit,
     /// The row's event is `needle` landing on stdout while the shell is alive.
-    Seen(&'static str),
+    Seen(&'a str),
     /// The row's event is the child's exit, bounded by the budget: a child still
     /// alive at the bound is killed and reported as alive (a row about a **key** —
     /// the shell blocks, and the row pins that it is alive).
