@@ -94,7 +94,7 @@ fn timeout_returns_child_exit_code() {
 }
 
 /// `timeout` with no seconds is a clean error (exit 1). The print is the
-/// statement layer's `parse error` frame with the actionable message as its
+/// dispatch boundary's `builtin failed` frame with the actionable message as its
 /// source — the accepted shape of the `timeout` family (task #526, LESSONS
 /// "`.change_context()` with same-message variants causes duplicate Display
 /// output"); the rc alone cannot tell these paths apart, every one exits 1.
@@ -104,37 +104,37 @@ fn timeout_missing_seconds_errors() {
     assert_eq!(out.status.code(), Some(1));
     let err = str::from_utf8(&out.stderr).unwrap();
     assert!(err.contains("timeout"), "stderr={err}");
-    assert!(err.contains("parse error"), "stderr={err}");
+    assert!(err.contains("builtin failed"), "stderr={err}");
     assert!(err.contains("missing seconds argument"), "stderr={err}");
 }
 
 /// `timeout 5` with no command is a clean error (exit 1); the actionable message
-/// survives under the statement layer's `parse error` headline.
+/// survives under the dispatch boundary's `builtin failed` headline.
 #[test]
 fn timeout_missing_command_errors() {
     let out = run("timeout 5");
     assert_eq!(out.status.code(), Some(1));
     let err = str::from_utf8(&out.stderr).unwrap();
     assert!(err.contains("timeout"), "stderr={err}");
-    assert!(err.contains("parse error"), "stderr={err}");
+    assert!(err.contains("builtin failed"), "stderr={err}");
     assert!(err.contains("missing command argument"), "stderr={err}");
 }
 
 /// `timeout abc true` with a bad seconds value is a clean error (exit 1); the
-/// actionable message survives under the statement layer's `parse error`
+/// actionable message survives under the dispatch boundary's `builtin failed`
 /// headline.
 #[test]
 fn timeout_bad_seconds_errors() {
     let out = run("timeout abc true");
     assert_eq!(out.status.code(), Some(1));
     let err = str::from_utf8(&out.stderr).unwrap();
-    assert!(err.contains("parse error"), "stderr={err}");
+    assert!(err.contains("builtin failed"), "stderr={err}");
     assert!(err.contains("'abc' is not a seconds value"), "stderr={err}");
     assert!(err.contains("seconds"), "stderr={err}");
 }
 
 /// `builtin timeout 1 ls` answers with the message **twice** — once as the
-/// source of the statement layer's `parse error` frame, once as its own
+/// source of the dispatch boundary's `builtin failed` frame, once as its own
 /// caret-framed print. The count is the pin: the duplicate is the accepted
 /// shape of a split error type bridged by one `.change_context()` at the
 /// dispatch boundary (task #526, LESSONS "`.change_context()` with
@@ -174,4 +174,42 @@ fn timeout_folds_the_target_command_word() {
     let (_out, err, code) = run_with_path(&bin, "timeout 1 \"e\\cho\" hi");
     assert_eq!(code, 1, "the quoted pair is not folded, stderr={err:?}");
     assert!(err.contains("e\\cho"), "stderr={err:?}");
+}
+
+/// A bad `timeout` option is a runtime report, not a parse error (task #809):
+/// the `builtin failed` frame converts — the command's status is 1, the next
+/// statement runs, and the run ends rc 0, as bash 5.3.20 measures it (its own
+/// rc is 2 for the usage error; the conversion rule owns fdshell's 1).
+#[test]
+fn timeout_bad_option_converts_and_continues() {
+    let out = run("timeout -Z; echo rc=$?; echo after");
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = str::from_utf8(&out.stdout).unwrap();
+    assert!(stdout.contains("rc=1"), "stdout={stdout}");
+    assert!(stdout.contains("after"), "stdout={stdout}");
+    let err = str::from_utf8(&out.stderr).unwrap();
+    assert!(err.contains("builtin failed"), "stderr={err}");
+    assert!(err.contains("'-Z' is not a seconds value"), "stderr={err}");
+}
+
+/// `timeout` is not a special builtin, so its report converts under
+/// `set -o posix` too (task #809): only the `SPECIAL` gate keeps the abort.
+#[test]
+fn timeout_bad_option_converts_under_posix() {
+    let out = run("set -o posix; timeout -Z; echo after");
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = str::from_utf8(&out.stdout).unwrap();
+    assert!(stdout.contains("after"), "stdout={stdout}");
+    let err = str::from_utf8(&out.stderr).unwrap();
+    assert!(err.contains("'-Z' is not a seconds value"), "stderr={err}");
+}
+
+/// The conversion lands in the status channel, so `set -e` exits on it exactly
+/// as it does on the sibling `hash -Z` (measured, task #809).
+#[test]
+fn timeout_bad_option_exits_under_errexit() {
+    let out = run("set -e; timeout -Z; echo after");
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = str::from_utf8(&out.stdout).unwrap();
+    assert!(!stdout.contains("after"), "stdout={stdout}");
 }

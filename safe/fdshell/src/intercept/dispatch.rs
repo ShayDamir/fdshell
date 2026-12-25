@@ -7,10 +7,12 @@ use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 use alloc::vec::Vec;
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 use sys::ScriptText;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
+
+mod bridge;
 
 /// The table's adapter for handlers that consume raw words: no field list, so
 /// `$_` follows the raw rule. The `false` row is pinned directly
@@ -59,12 +61,10 @@ pub(crate) fn dispatch(
         b"jobs" => super::jobs_cmd::run_jobs(line, cmdline, cell).map(handled_words),
         b"bg" => super::bg_cmd::run_bg(line, cmdline, cell).map(handled_words),
         b"fg" => super::fg_cmd::run_fg(line, cmdline, cell).map(handled_words),
-        b"fc" => super::fc_cmd::run_fc(line, cmdline, cell)
-            .map(handled_words)
-            .change_context(CmdError::Parse),
-        b"history" => super::history_cmd::run_history(line, cmdline, cell)
-            .map(handled_words)
-            .change_context(CmdError::Parse),
+        b"fc" => bridge::bridge_fc(super::fc_cmd::run_fc(line, cmdline, cell).map(handled_words)),
+        b"history" => bridge::bridge_history(
+            super::history_cmd::run_history(line, cmdline, cell).map(handled_words),
+        ),
         b"times" => super::times::run_times(line, cmdline, cell).map(handled),
         b"export" => super::exports::run_export(line, cmdline, text, cell).map(handled_fields),
         b"eval" => super::eval_cmd::run_eval(line, cmdline, text, cell).map(Some),
@@ -79,14 +79,14 @@ pub(crate) fn dispatch(
         b"read" => super::read::run_read(line, cmdline, text, cell).map(handled_words),
         b"ulimit" => super::ulimit_cmd::run_ulimit(line, cmdline, cell).map(handled_words),
         b"signalfd" => super::signalfd_cmd::run_signalfd(line, cmdline, cell).map(handled_words),
-        b"timeout" => super::timeout_cmd::run_timeout(line, cmdline, cell)
-            .map(handled_words)
-            .change_context(CmdError::Parse),
+        b"timeout" => bridge::bridge_timeout(
+            super::timeout_cmd::run_timeout(line, cmdline, cell).map(handled_words),
+        ),
         b"trap" => super::trap_cmd::run_trap(line, cmdline, text, cell).map(handled_fields),
         b"send_fd" => super::send_fd::run_send_fd(line, cmdline, cell).map(handled_words),
-        b"sendmsg" => super::sendmsg::run_sendmsg(line, cmdline, cell)
-            .map(handled_words)
-            .change_context(CmdError::Parse),
+        b"sendmsg" => bridge::bridge_sendmsg(
+            super::sendmsg::run_sendmsg(line, cmdline, cell).map(handled_words),
+        ),
         b"recvmsg" => super::recvmsg::run_recvmsg(line, cmdline, text, cell).map(handled_words),
         b"getopts" => super::getopts::run_getopts(line, cmdline, cell).map(handled_words),
         _ => Ok(None),

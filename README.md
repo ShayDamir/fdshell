@@ -1296,7 +1296,9 @@ wins.
 carrying **no `$-` byte** (bash's own `$-` is unchanged by it), and the one bit
 it turns on is the special-builtin abort scope — of a failing redirection
 (["Redirection"](#redirection) above) and of every other runtime report (task
-#771) — and
+#771) — intercepted-builtin runtime/usage reports, including `fc`/`history`/
+`timeout`/`sendmsg`, convert in the default mode and are not special-builtin
+aborts — and
 [POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md#set--o-posix-is-fdshells-option-table-too-posix-mode-task-631)
 for what stays out of scope.
 

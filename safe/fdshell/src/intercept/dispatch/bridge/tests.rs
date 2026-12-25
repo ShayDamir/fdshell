@@ -1,0 +1,76 @@
+#![allow(clippy::unwrap_used)]
+//! The four split-enum bridges' contract (task #809): `Ok` passes through
+//! untouched, a runtime report lands on `CmdError::BuiltinFailed` with its
+//! domain message still in the chain, and a `Never` stays `Never`.
+
+use alloc::format;
+use error_stack::Report;
+
+use super::*;
+use crate::error::cmd::CmdError;
+
+#[test]
+fn bridge_fc_passes_ok_and_maps_runtime_and_never() {
+    assert!(matches!(
+        super::bridge_fc(Ok(Some((None, None)))),
+        Ok(Some((None, None)))
+    ));
+    let report = super::bridge_fc(Err(Report::new(FcError::NoCommand))).unwrap_err();
+    assert!(matches!(report.current_context(), CmdError::BuiltinFailed));
+    assert!(
+        format!("{report:?}").contains("fc: no command found"),
+        "the domain message must stay in the chain: {report:?}"
+    );
+    let report = super::bridge_fc(Err(Report::new(FcError::Never))).unwrap_err();
+    assert!(matches!(report.current_context(), CmdError::Never));
+}
+
+#[test]
+fn bridge_history_passes_ok_and_maps_runtime_and_never() {
+    assert!(matches!(
+        super::bridge_history(Ok(Some((None, None)))),
+        Ok(Some((None, None)))
+    ));
+    let report = super::bridge_history(Err(Report::new(HistoryError::AnrwExclusive))).unwrap_err();
+    assert!(matches!(report.current_context(), CmdError::BuiltinFailed));
+    assert!(
+        format!("{report:?}").contains("history: cannot use more than one of -anrw"),
+        "the domain message must stay in the chain: {report:?}"
+    );
+    let report = super::bridge_history(Err(Report::new(HistoryError::Never))).unwrap_err();
+    assert!(matches!(report.current_context(), CmdError::Never));
+}
+
+#[test]
+fn bridge_timeout_passes_ok_and_maps_runtime_and_never() {
+    assert!(matches!(
+        super::bridge_timeout(Ok(Some((None, None)))),
+        Ok(Some((None, None)))
+    ));
+    let report =
+        super::bridge_timeout(Err(Report::new(TimeoutError::TimeoutMissingSeconds))).unwrap_err();
+    assert!(matches!(report.current_context(), CmdError::BuiltinFailed));
+    assert!(
+        format!("{report:?}").contains("timeout: missing seconds argument"),
+        "the domain message must stay in the chain: {report:?}"
+    );
+    let report = super::bridge_timeout(Err(Report::new(TimeoutError::Never))).unwrap_err();
+    assert!(matches!(report.current_context(), CmdError::Never));
+}
+
+#[test]
+fn bridge_sendmsg_passes_ok_and_maps_runtime_and_never() {
+    assert!(matches!(
+        super::bridge_sendmsg(Ok(Some((None, None)))),
+        Ok(Some((None, None)))
+    ));
+    let report =
+        super::bridge_sendmsg(Err(Report::new(SendmsgError::SendmsgBadSocket))).unwrap_err();
+    assert!(matches!(report.current_context(), CmdError::BuiltinFailed));
+    assert!(
+        format!("{report:?}").contains("sendmsg: socket must be an fd variable"),
+        "the domain message must stay in the chain: {report:?}"
+    );
+    let report = super::bridge_sendmsg(Err(Report::new(SendmsgError::Never))).unwrap_err();
+    assert!(matches!(report.current_context(), CmdError::Never));
+}

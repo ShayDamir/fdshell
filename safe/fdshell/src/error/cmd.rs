@@ -18,6 +18,8 @@ pub enum CmdError {
     BuiltinKeywordNotSupported { command: &'static str },
     /// parse error
     Parse,
+    /// builtin failed
+    BuiltinFailed,
     /// launch failed
     Launch,
     /// pipeline failed

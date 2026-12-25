@@ -1,8 +1,7 @@
-//! The `history` builtin's own errors (task #649, split from `error/cmd.rs`, which
-//! is at 87 LoC); the intercept dispatch boundary adds the statement layer's
-//! `CmdError::Parse` frame, as the `timeout`/`sendmsg` precedent does (LESSONS:
-//! "`.change_context()` with same-message variants causes duplicate Display
-//! output"). Every message is measured against bash 5.3.20 on this host.
+//! The `history` builtin's own errors (task #649, split from `error/cmd.rs`);
+//! the intercept dispatch boundary adds the `CmdError::BuiltinFailed` frame,
+//! so the report converts like every sibling builtin's (task #809). Every
+//! message is measured against bash 5.3.20 on this host.
 
 /// [HistoryError] `history` builtin errors
 #[derive(displaydoc::Display, Debug)]

@@ -1,7 +1,6 @@
 //! The `timeout` builtin's own errors (task #526, split from `error/cmd.rs`);
-//! the intercept dispatch boundary adds the statement layer's `CmdError::Parse`
-//! frame, as the parse layer's reports do (LESSONS: "An unclosed block is a
-//! statement-layer report, so it must name the construct").
+//! the intercept dispatch boundary adds the `CmdError::BuiltinFailed` frame,
+//! so the report converts like every sibling builtin's (task #809).
 
 /// [TimeoutError] `timeout` builtin errors
 #[derive(displaydoc::Display, Debug)]

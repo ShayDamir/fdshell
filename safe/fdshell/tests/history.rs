@@ -1244,3 +1244,50 @@ fn fc_ln_lists_without_the_number_column() {
         "the listing ran no editor"
     );
 }
+
+/// A plain `-c` run: `history` and `fc` have no interactive gate, so the
+/// conversion rows below need no pty. Returns (stdout, stderr, exit code).
+fn run_c(script: &str) -> (String, String, i32) {
+    let out = Command::new(BIN).args(["-c", script]).output().unwrap();
+    (
+        str::from_utf8(&out.stdout).unwrap().to_string(),
+        str::from_utf8(&out.stderr).unwrap().to_string(),
+        out.status.code().unwrap_or(-1),
+    )
+}
+
+/// `history -Z` is a runtime report, not a parse error (task #809): the
+/// `builtin failed` frame converts — the command's status is 1, the next
+/// statement runs, and the run ends rc 0, as bash 5.3.20 measures it.
+#[test]
+fn history_bad_option_converts_and_continues() {
+    let (out, err, code) = run_c("history -Z; echo rc=$?; echo after");
+    assert_eq!(code, 0, "stderr={err}");
+    assert!(out.contains("rc=1"), "stdout={out}");
+    assert!(out.contains("after"), "stdout={out}");
+    assert!(err.contains("builtin failed"), "stderr={err}");
+    assert!(err.contains("'-Z': invalid option"), "stderr={err}");
+}
+
+/// `history -c -Z` parses before it clears, so the bad option still converts
+/// (task #809) and the next statement runs.
+#[test]
+fn history_clear_bad_option_converts_and_continues() {
+    let (out, err, code) = run_c("history -c -Z; echo rc=$?; echo after");
+    assert_eq!(code, 0, "stderr={err}");
+    assert!(out.contains("rc=1"), "stdout={out}");
+    assert!(out.contains("after"), "stdout={out}");
+    assert!(err.contains("'-Z': invalid option"), "stderr={err}");
+}
+
+/// `fc -Z` converts the same way (task #809): status 1 for the command, the
+/// tail runs, the run ends rc 0.
+#[test]
+fn fc_bad_option_converts_and_continues() {
+    let (out, err, code) = run_c("fc -Z; echo rc=$?; echo after");
+    assert_eq!(code, 0, "stderr={err}");
+    assert!(out.contains("rc=1"), "stdout={out}");
+    assert!(out.contains("after"), "stdout={out}");
+    assert!(err.contains("builtin failed"), "stderr={err}");
+    assert!(err.contains("'-Z': invalid option"), "stderr={err}");
+}

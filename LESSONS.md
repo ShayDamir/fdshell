@@ -108,14 +108,19 @@ move for its file, §4.3 forbids nesting, and `error_stack` 0.7 has no
 `From<Report<A>> for Report<B>`, so `?` cannot bridge two error types — the
 split enum has to be bridged by the one `.change_context()` at the intercept
 dispatch boundary, and a bridge frame heads the print. So `timeout abc true`
-answers the statement layer's `parse error` frame with the actionable
-`TimeoutError` message as its source, and under a `builtin`/`command` prefix
-that message prints twice. Pins pin the printed shape (headline + actionable
-message; the count), so collapsing the chain fails them:
+answers the dispatch boundary's `builtin failed` frame (`CmdError::BuiltinFailed`,
+task #809) with the actionable `TimeoutError` message as its source, and
+under a `builtin`/`command` prefix that message prints twice. Pins pin the
+printed shape (headline + actionable message; the count), so collapsing the
+chain fails them:
 `tests/timeout.rs::timeout_bad_seconds_errors`,
 `tests/timeout.rs::timeout_missing_command_errors`,
 `tests/timeout.rs::timeout_missing_seconds_errors`,
-`tests/timeout.rs::builtin_prefix_on_timeout_prints_the_message_twice`.
+`tests/timeout.rs::builtin_prefix_on_timeout_prints_the_message_twice`,
+`tests/timeout.rs::timeout_bad_option_converts_and_continues`,
+`tests/history.rs::history_bad_option_converts_and_continues`,
+`tests/history.rs::fc_bad_option_converts_and_continues`,
+`tests/sendmsg.rs::sendmsg_bad_socket_converts_and_continues`.
 
 ## A NUL byte is reachable only at the entry points that ingest outside bytes
 
@@ -16521,10 +16526,19 @@ machinery run on it as they do on any status, and there is no second check at
 guard (LESSONS: "Errexit fires on the final part's status, so a skipped `&&`
 tail must be excluded with a `ran` guard").
 
-Pins: `safe/fdshell/src/run/failing/tests.rs` (the negative predicate's rows
+The #809 residual is closed: `fc`, `history`, `timeout` and `sendmsg` no
+longer re-context to `CmdError::Parse` at the dispatch boundary — their
+bridges (`intercept/dispatch/bridge.rs`) frame every non-`Never` report as
+`CmdError::BuiltinFailed`, so the negative predicate converts them in both
+modes, and a `Never` still aborts. Pins:
+`safe/fdshell/src/run/failing/tests.rs` (the negative predicate's rows
 and the composition's two gate arms),
 `safe/fdshell/tests/redirect.rs::the_decision_halves_convert_in_default_and_abort_under_posix`,
-`safe/fdshell/tests/loops.rs::break_2_outside_loop_reports_and_continues`.
+`safe/fdshell/tests/loops.rs::break_2_outside_loop_reports_and_continues`,
+`safe/fdshell/tests/history.rs::history_bad_option_converts_and_continues`,
+`safe/fdshell/tests/history.rs::fc_bad_option_converts_and_continues`,
+`safe/fdshell/tests/timeout.rs::timeout_bad_option_converts_and_continues`,
+`safe/fdshell/tests/sendmsg.rs::sendmsg_bad_socket_converts_and_continues`.
 
 ## A word-boundary rule is a mode flag on the one tokenizer, not a second scanner (task #756)
 

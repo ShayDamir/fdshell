@@ -1,7 +1,8 @@
 //! The `fc` builtin's own errors (task #649, split from `error/cmd.rs`); the
-//! intercept dispatch boundary adds the statement layer's `CmdError::Parse`
-//! frame, as the `timeout`/`sendmsg` precedent does. Measured against bash
-//! 5.3.20 on this host: an unparseable operand is `fc: no command found`.
+//! intercept dispatch boundary adds the `CmdError::BuiltinFailed` frame, so
+//! the report converts like every sibling builtin's (task #809). Measured
+//! against bash 5.3.20 on this host: an unparseable operand is
+//! `fc: no command found`.
 
 /// [FcError] `fc` builtin errors
 #[derive(displaydoc::Display, Debug)]

@@ -1208,10 +1208,17 @@ Three parts of the surface stay out, each a measured decision, not an omission:
   abort (`set -o posix; set -Z; echo after` → no tail, rc 1; `. /nope/f` keeps
   the abort too — `.` is on `SPECIAL`). The one widening produces both halves
   because the gate is name-based (`is_special(name) && posix`), not
-  frame-based. The pins moved with the flip: `tests/hash.rs`,
+  frame-based.   The pins moved with the flip: `tests/hash.rs`,
   `tests/cd_expand.rs` and `tests/ulimit.rs` carry the converted shape, and
   `tests/redirect.rs::the_decision_halves_convert_in_default_and_abort_under_posix`
-  pins one row per half. The residuals are measured, not omitted:
+  pins one row per half. Task #809 closed the last four holdouts the same
+  way — `fc`, `history`, `timeout` and `sendmsg` now ride the runtime
+  channel under `CmdError::BuiltinFailed` (their dispatch bridges in
+  `intercept/dispatch/bridge.rs`): `tests/history.rs::history_bad_option_converts_and_continues`,
+  `tests/history.rs::fc_bad_option_converts_and_continues`,
+  `tests/timeout.rs::timeout_bad_option_converts_and_continues` and
+  `tests/sendmsg.rs::sendmsg_bad_socket_converts_and_continues`. The
+  residuals are measured, not omitted:
   - the rc of a converted usage error is 1 where bash's are 2 (the conversion
     rule of task #179 owns the value);
   - `export -Z` is silent in fdshell — the report is missing, not aborting
@@ -1227,16 +1234,6 @@ Three parts of the surface stay out, each a measured decision, not an omission:
   - the EXIT trap does not run on a genuine abort — the residual shapes are the
     parse error and a posix special builtin's abort (attachment 2232's row,
     closed for the default-mode family by the flip);
-  - four intercepted builtins keep the abort channel through a `Parse`
-    re-context: `fc`, `history`, `timeout` and `sendmsg`
-    (`intercept/dispatch.rs`) re-context their handler's report to
-    `CmdError::Parse`, so their usage errors stay fatal while every sibling
-    converts — measured: `history -Z`, `history -c -Z`, `fc -Z`, `timeout -Z`
-    and `sendmsg -Z` each answer rc 1 with no tail where bash answers rc 0 with
-    the tail, and the family is internally inconsistent (`hash -Z` converts,
-    `history -Z` does not, while bash treats all five alike). The four sites
-    predate #771 and their frame choice was not #771's decision — the parity
-    decision is task #809's, recorded here until it lands;
   - under posix, `return` converts in fdshell where bash's special-builtin rule
     aborts (`set -o posix; return; echo after` → bash rc 2, no tail; fdshell
     rc 0 with the tail): all three raises land namelessly, so the name-based

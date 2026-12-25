@@ -249,7 +249,7 @@ fn send_fd_traces_the_expanded_var() {
 
 /// `builtin sendmsg` is refused: the `builtin`/`command` prefix does not apply to an
 /// intercept. The words are answered **twice** — the runner's own variant above the
-/// dispatch boundary's `parse error` frame, each printing the same message — the accepted
+/// dispatch boundary's `builtin failed` frame, each printing the same message — the accepted
 /// shape of a split error type bridged by one `.change_context()` (task #526, LESSONS:
 /// "`.change_context()` with same-message variants causes duplicate Display output"), and
 /// the count is what keeps the conversion arm (task #662's split).
@@ -283,4 +283,28 @@ fn capture_on_sendmsg_is_refused() {
         "stderr={err:?}"
     );
     assert_eq!(out.status.code(), Some(1));
+}
+
+/// `sendmsg -Z` fails before any send — the bad-socket report precedes the
+/// socket use — so it needs no peer: a plain `-c` run. The report converts
+/// (task #809): the command's status is 1, the next statement runs, and the
+/// run ends rc 0. Bash has no `sendmsg` builtin, so its row is a
+/// command-not-found continuation; the pin asserts fdshell's own bad-socket
+/// message and the family continuation, not bash's wording.
+#[test]
+fn sendmsg_bad_socket_converts_and_continues() {
+    let out = Command::new(BIN)
+        .args(["-c", "sendmsg -Z; echo rc=$?; echo after"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = str::from_utf8(&out.stdout).unwrap().to_string();
+    assert!(stdout.contains("rc=1"), "stdout={stdout:?}");
+    assert!(stdout.contains("after"), "stdout={stdout:?}");
+    let err = str::from_utf8(&out.stderr).unwrap().to_string();
+    assert!(err.contains("builtin failed"), "stderr={err:?}");
+    assert!(
+        err.contains("sendmsg: socket must be an fd variable or a valid fd number"),
+        "stderr={err:?}"
+    );
 }
