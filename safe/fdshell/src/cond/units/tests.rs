@@ -8,6 +8,7 @@
 
 use super::{span, units_of};
 use crate::state::ShellState;
+use crate::tests::run::capture_stdout;
 use alloc::vec;
 use alloc::vec::Vec;
 use sys::fork_cell::ForkCell;
@@ -46,37 +47,6 @@ fn child_test(f: impl FnOnce()) {
                 WaitStatus::Exited(42) => {}
                 other => panic!("unexpected status {}", other.exit_code()),
             }
-        }
-    }
-}
-
-fn capture_stdout(f: impl FnOnce()) -> Vec<u8> {
-    let (out_r, out_w) = sys::pipe::pipe2(0).unwrap();
-    match sys::fork_pidfd::fork_pidfd().unwrap().1 {
-        None => {
-            out_w.export_to(1).unwrap();
-            drop(out_w);
-            f();
-            sys::exit(0);
-        }
-        Some(pidfd) => {
-            drop(out_w);
-            let mut out = Vec::new();
-            let mut chunk = [0u8; 4096];
-            loop {
-                let n = out_r.read(&mut chunk).unwrap();
-                if n == 0 {
-                    break;
-                }
-                if let Some(part) = chunk.get(..n) {
-                    out.extend_from_slice(part);
-                }
-            }
-            match pidfd.wait_pidfd().unwrap() {
-                WaitStatus::Exited(0) => {}
-                other => panic!("child failed: {}", other.exit_code()),
-            }
-            out
         }
     }
 }
