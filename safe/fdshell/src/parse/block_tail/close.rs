@@ -10,14 +10,16 @@
 //! the walk that consumes it.
 
 use crate::parse::Token;
+use alloc::borrow::Cow;
 use alloc::vec;
 use alloc::vec::Vec;
 
 /// The tail tokens, with a glued closer split off: `done>f` contributes the
 /// `>f` token, aligned with its raw range, mask and quote spans — the rule
-/// `group_block::split_close` applies to the group's `}`.
-pub(crate) fn split_close(kw: &[u8], at_closer: &[Token]) -> Vec<Token> {
-    let rest_tokens = at_closer.get(1..).unwrap_or(&[]).to_vec();
+/// `group_block::split_close` applies to the group's `}`. The unglued tail is
+/// borrowed; only the glued split allocates, since its first token is new.
+pub(crate) fn split_close<'a>(kw: &[u8], at_closer: &'a [Token]) -> Cow<'a, [Token]> {
+    let rest = at_closer.get(1..).unwrap_or(&[]);
     let Some(Token {
         word: t,
         start,
@@ -25,27 +27,27 @@ pub(crate) fn split_close(kw: &[u8], at_closer: &[Token]) -> Vec<Token> {
         fully_quoted: fq,
         mask,
         spans,
-    }) = at_closer.first().cloned()
+    }) = at_closer.first()
     else {
-        return rest_tokens;
+        return Cow::Borrowed(rest);
     };
-    let Some(rest) = t
+    let Some(rest_word) = t
         .get(kw.len()..)
         .filter(|r| r.starts_with(b"<") || r.starts_with(b">"))
     else {
-        return rest_tokens;
+        return Cow::Borrowed(rest);
     };
     let off = kw.len();
     let mut tail = vec![Token {
-        word: rest,
+        word: rest_word,
         start: start + off,
-        end,
-        fully_quoted: fq,
+        end: *end,
+        fully_quoted: *fq,
         mask: mask.get(off..).unwrap_or(&[]).to_vec(),
-        spans: shift_spans(&spans, off),
+        spans: shift_spans(spans, off),
     }];
-    tail.extend_from_slice(&rest_tokens);
-    tail
+    tail.extend_from_slice(rest);
+    Cow::Owned(tail)
 }
 
 /// The quote-span indices of the slice of a word that starts at offset `off`:

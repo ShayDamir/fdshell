@@ -24,7 +24,7 @@ pub(crate) mod surface;
 mod tilde;
 mod words;
 
-pub use words::{substitute_args, substitute_args_percent};
+pub use words::{substitute_args, substitute_args_percent, substitute_one};
 
 pub(crate) use fields::word_fields;
 pub(crate) use join::Join;

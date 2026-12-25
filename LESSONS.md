@@ -17047,3 +17047,23 @@ Pins: `safe/fdshell/tests/arrays.rs::an_empty_array_replaces_the_scalar`,
 `safe/fdshell/src/state/shell_arrays/tests.rs` (empty/non-empty over a scalar
 and an `environ` row, the export demotion, the readonly guard) and
 `safe/fdshell/src/state/frames/tests.rs` (the `environ` restore).
+
+## A borrowed `&[Token]` cannot give up its mask/spans
+An owned structure (`CommandLine`, `ArrayWord`, `Assign`, `RedirectDef`)
+materialized from a `&[Token]` slice must clone each word's `mask` and
+`spans`: the slice is borrowed, so nothing can be moved out of it, and
+offset-shifted slices (`value_spans`, `word_spans`, a glued closer's
+`mask.get(off..)`) have no borrowed view at all — the shifted `Vec` is
+the representation. Spend the allocation budget where a borrow *can*
+stand in: the substitution pipeline reads mask/spans as slices
+(`substitute/pipeline.rs::run`, `substitute::substitute_one`) instead
+of cloning them back into owned `Vec`s, and a tail whose closer is
+unglued stays `Cow::Borrowed` (`parse/block_tail/close.rs::split_close`,
+`parse/group_block/tail.rs::command_tail`) — only the glued split,
+which mints a new token, allocates. A crate-wide `Vec<Token>`-ownership
+refactor through `parse::detect` would be needed to go further; do not
+chase the remaining parse-boundary clones one site at a time.
+
+Pins: `safe/fdshell/src/substitute/tests.rs::substitute_one_borrows_mask_and_spans`,
+`safe/fdshell/src/command_word/tests.rs::expand_owned_matches_expand_and_keeps_the_tail`,
+`safe/fdshell/src/parse/block_tail/tests.rs::a_truly_glued_word_splits_on_either_operator_byte`.

@@ -5409,3 +5409,33 @@ fn the_prompt_entry_point_names_the_policies_it_is_called_with() {
     assert_eq!(prompt_run(c"$var", &cell), b"value");
     assert_eq!(prompt_run(c"\"$var\"", &cell), b"\"value\"");
 }
+
+/// The single-word entry (`substitute_one`, task #830): a trigger word
+/// borrows its mask and spans — the `""` span keeps an empty expansion as
+/// one empty field, and an unquoted expansion IFS-splits, exactly as the
+/// quartet path answers.
+#[test]
+fn substitute_one_borrows_mask_and_spans() {
+    let cell = dummy_cell();
+    let quoted_empty = super::substitute_one(
+        &ShortCStr::from(c"$empty"),
+        &[Unquoted; 6],
+        &[0],
+        true,
+        &cell,
+    )
+    .unwrap();
+    assert_eq!(quoted_empty.len(), 1);
+    assert_eq!(quoted_empty[0].as_bytes().unwrap(), b"");
+    let split = super::substitute_one(
+        &ShortCStr::from(c"$multi_word"),
+        &[Unquoted; 12],
+        &[],
+        false,
+        &cell,
+    )
+    .unwrap();
+    assert_eq!(split.len(), 2);
+    assert_eq!(split[0].as_bytes().unwrap(), b"two");
+    assert_eq!(split[1].as_bytes().unwrap(), b"words");
+}

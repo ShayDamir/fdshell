@@ -36,7 +36,7 @@ pub(super) fn passes_through(word: &ShortCStr, mask: &[MaskBit]) -> bool {
 /// leading arguments.
 ///
 /// A word with no trigger keeps today's word-0 path (fold the escape pairs,
-/// then glob); a word with one is handed to `substitute_args`, which folds the
+/// then glob); a word with one is handed to `substitute_one`, which folds the
 /// pairs in its own `\\` arms, so the two paths agree on every spelling
 /// (LESSONS: the escape pair is folded at every word surface).
 pub(crate) fn fields(
@@ -51,16 +51,8 @@ pub(crate) fn fields(
         let (folded, folded_mask) = fold_word(word, mask).change_context(CmdError::Never)?;
         return crate::glob::expand(&folded, &folded_mask, cell).change_context(CmdError::Resolve);
     }
-    let mask = mask.to_vec();
-    let spans = spans.to_vec();
-    crate::substitute::substitute_args(
-        core::slice::from_ref(word),
-        core::slice::from_ref(&mask),
-        core::slice::from_ref(&spans),
-        core::slice::from_ref(&quoted),
-        cell,
-    )
-    .change_context(CmdError::Resolve)
+    crate::substitute::substitute_one(word, mask, spans, quoted, cell)
+        .change_context(CmdError::Resolve)
 }
 
 /// Rebuild the command line from word 0's field list: `fields[0]` is the command
@@ -70,6 +62,24 @@ pub(crate) fn fields(
 /// **No field at all** is the other family: the word vanished, so bash's command
 /// name is *omitted* (POSIX #2.9.1, task #426) and the run side decides;
 /// [`ShellState::word0_vanished`] is the carrier.
+/// The first field is the command name; when word 0 vanished entirely the
+/// name is the empty `ShortCStr` and [`ShellState::word0_vanished`] carries
+/// the omission to the run side (task #426).
+pub(super) fn next_command<I: Iterator<Item = ShortCStr>>(
+    fields: &mut I,
+    cell: &ForkCell<ShellState>,
+) -> Result<ShortCStr, Report<CmdError>> {
+    match fields.next() {
+        Some(field) => Ok(field),
+        None => {
+            cell.borrow_mut()
+                .change_context(CmdError::Never)?
+                .word0_vanished = true;
+            Ok(ShortCStr::new())
+        }
+    }
+}
+
 pub(super) fn with_fields(
     cmdline: &CommandLine,
     fields: Vec<ShortCStr>,
@@ -77,15 +87,7 @@ pub(super) fn with_fields(
 ) -> Result<CommandLine, Report<CmdError>> {
     let (fields, consumed) = consume(cmdline, fields, cell)?;
     let mut fields = fields.into_iter();
-    let command = match fields.next() {
-        Some(field) => field,
-        None => {
-            cell.borrow_mut()
-                .change_context(CmdError::Never)?
-                .word0_vanished = true;
-            ShortCStr::new()
-        }
-    };
+    let command = next_command(&mut fields, cell)?;
     let (args, args_mask, args_span, args_quoted) = leading_args(fields, cmdline, consumed)?;
     Ok(CommandLine {
         prefix: cmdline.prefix,

@@ -25,6 +25,7 @@ use crate::parse::classify::parse_redirect;
 use crate::parse::here_string::parse_here_string;
 use crate::parse::pipe_token_span;
 use crate::redirect::RedirectDef;
+use alloc::borrow::Cow;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
 use sys::ScriptText;
@@ -51,16 +52,22 @@ use sys::ScriptText;
 /// `part_text` input — the two lists coincide whenever the body has the operator,
 /// and only the tail's is left when it does not. `pub(crate)`: the subshell
 /// builder (task #316) rides the same cut with its own closer rule.
-pub(crate) fn command_tail(tail: &[Token], regions: &[(usize, usize)], append: bool) -> Vec<Token> {
+pub(crate) fn command_tail<'a>(
+    tail: &'a [Token],
+    regions: &[(usize, usize)],
+    append: bool,
+) -> Cow<'a, [Token]> {
     let Some(&(first, _)) = regions.first().filter(|(start, end)| append && end > start) else {
-        return tail.to_vec();
+        return Cow::Borrowed(tail);
     };
     // The appended newline is the byte just before the region's first body line.
     let cut = first.saturating_sub(1);
-    tail.iter()
-        .filter(|Token { start, .. }| *start < cut)
-        .cloned()
-        .collect()
+    Cow::Owned(
+        tail.iter()
+            .filter(|Token { start, .. }| *start < cut)
+            .cloned()
+            .collect(),
+    )
 }
 
 /// The redirections written after `}`, in source order, and the group's

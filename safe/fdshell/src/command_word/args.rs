@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C cmd_subst -- -E 'test(/^command_word::/) | binary(cmd_subst)'
+
 //! Word 0's *argument* side: the leading words an empty expansion consumes,
 //! and the encoding that keeps word 0's trailing fields expanded-once when the
 //! child re-runs the argument pipeline on `args`.
@@ -62,24 +64,38 @@ pub(super) fn leading_args(
     cmdline: &CommandLine,
     consumed: usize,
 ) -> Result<LeadingArgs, Report<CmdError>> {
-    let mut args = Vec::new();
-    let mut args_mask = Vec::new();
-    let mut args_span = Vec::new();
-    let mut args_quoted = Vec::new();
+    let mut quartet = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    push_quoted(fields, &mut quartet)?;
+    quartet
+        .0
+        .extend_from_slice(cmdline.args.get(consumed..).unwrap_or(&[]));
+    quartet
+        .1
+        .extend_from_slice(cmdline.args_mask.get(consumed..).unwrap_or(&[]));
+    quartet
+        .2
+        .extend_from_slice(cmdline.args_span.get(consumed..).unwrap_or(&[]));
+    quartet
+        .3
+        .extend_from_slice(cmdline.args_quoted.get(consumed..).unwrap_or(&[]));
+    Ok(quartet)
+}
+
+/// Word 0's trailing fields, quote-encoded onto the argument quartet: a
+/// fully-quoted field carries no zero-byte quote span (task #321, spans
+/// are input-side only).
+pub(super) fn push_quoted<I: Iterator<Item = ShortCStr>>(
+    fields: I,
+    quartet: &mut LeadingArgs,
+) -> Result<(), Report<CmdError>> {
     for field in fields {
         let arg = quote_encode(&field)?;
-        args_mask.push(vec![MaskBit::Quoted; arg.len()]);
-        // A quote-encoded field is fully quoted literal text: it has no
-        // zero-byte quote span (task #321, spans are input-side only).
-        args_span.push(Vec::new());
-        args_quoted.push(true);
-        args.push(arg);
+        quartet.1.push(vec![MaskBit::Quoted; arg.len()]);
+        quartet.2.push(Vec::new());
+        quartet.3.push(true);
+        quartet.0.push(arg);
     }
-    args.extend_from_slice(cmdline.args.get(consumed..).unwrap_or(&[]));
-    args_mask.extend_from_slice(cmdline.args_mask.get(consumed..).unwrap_or(&[]));
-    args_span.extend_from_slice(cmdline.args_span.get(consumed..).unwrap_or(&[]));
-    args_quoted.extend_from_slice(cmdline.args_quoted.get(consumed..).unwrap_or(&[]));
-    Ok((args, args_mask, args_span, args_quoted))
+    Ok(())
 }
 
 /// A word-0 field the child receives as an argument is already expanded, and

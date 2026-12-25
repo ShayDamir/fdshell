@@ -31,13 +31,31 @@ pub(crate) fn run(
     let mut result = Vec::new();
     let mut cache: HashMap<ShortCStr, ExportedFd> = HashMap::new();
     for (i, arg) in args.iter().enumerate() {
-        let mask = args_mask.get(i).cloned().unwrap_or_default();
-        let spans = args_span.get(i).cloned().unwrap_or_default();
+        let mask = args_mask.get(i).map(Vec::as_slice).unwrap_or(&[]);
+        let spans = args_span.get(i).map(Vec::as_slice).unwrap_or(&[]);
         let quoted = args_quoted.get(i).copied().unwrap_or(false);
-        for (word, word_mask) in word_fields(arg, &mask, &spans, quoted, percent, &mut cache, cell)?
-        {
+        for (word, word_mask) in word_fields(arg, mask, spans, quoted, percent, &mut cache, cell)? {
             push_word(&mut result, &word, &word_mask, cell)?;
         }
+    }
+    Ok(result)
+}
+
+/// One word through the same pipeline [`run`] drives per argument: expand,
+/// IFS-split, glob — borrowing its mask and spans, so a single-word caller
+/// (word 0, `command_word::fields`) pays no owned-`Vec` round-trip.
+pub(crate) fn run_one(
+    word: &ShortCStr,
+    mask: &[MaskBit],
+    spans: &[usize],
+    quoted: bool,
+    percent: PercentArm,
+    cell: &ForkCell<ShellState>,
+) -> Result<Vec<ShortCStr>, Report<ResolveError>> {
+    let mut result = Vec::new();
+    let mut cache: HashMap<ShortCStr, ExportedFd> = HashMap::new();
+    for (field, field_mask) in word_fields(word, mask, spans, quoted, percent, &mut cache, cell)? {
+        push_word(&mut result, &field, &field_mask, cell)?;
     }
     Ok(result)
 }

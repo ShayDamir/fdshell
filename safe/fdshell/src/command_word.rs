@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C cmd_subst -- -E 'test(/^command_word::/) | binary(cmd_subst)'
+
 //! Word 0 (the command name) is a word like any other: it goes through the
 //! shared word-expansion pipeline in the parent, before any dispatch sees it.
 //!
@@ -12,6 +14,7 @@
 
 mod args;
 mod fields;
+mod fields_owned;
 
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
@@ -28,18 +31,21 @@ pub(crate) use fields::fields;
 /// Word 0 expanded: `Cow::Borrowed` when the word is its own single field (the
 /// common command line, allocation-free), `Cow::Owned` carrying the expanded
 /// command name and its leading arguments folded into `args` otherwise.
+fn reset_scratch(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
+    // The per-command scratch (task #426): the vanished-word marker and the last
+    // substitution's status are the run side's decision inputs, and each command
+    // — each pipeline stage — answers with what **its own** expansion produced.
+    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+    state.word0_vanished = false;
+    state.last_substitution = None;
+    Ok(())
+}
+
 pub(crate) fn expand<'a>(
     cmdline: &'a CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Cow<'a, CommandLine>, Report<CmdError>> {
-    // The per-command scratch (task #426): the vanished-word marker and the last
-    // substitution's status are the run side's decision inputs, and each command
-    // — each pipeline stage — answers with what **its own** expansion produced.
-    {
-        let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-        state.word0_vanished = false;
-        state.last_substitution = None;
-    }
+    reset_scratch(cell)?;
     if fields::passes_through(&cmdline.command, &cmdline.command_mask) {
         return Ok(Cow::Borrowed(cmdline));
     }
@@ -51,6 +57,27 @@ pub(crate) fn expand<'a>(
         cell,
     )?;
     Ok(Cow::Owned(fields::with_fields(cmdline, word, cell)?))
+}
+
+/// The owned twin of [`expand`] for a caller that already owns its
+/// `CommandLine`: the fast path returns it untouched and the slow path
+/// moves its fields instead of cloning them (task #830).
+pub(crate) fn expand_owned(
+    cmdline: CommandLine,
+    cell: &ForkCell<ShellState>,
+) -> Result<CommandLine, Report<CmdError>> {
+    reset_scratch(cell)?;
+    if fields::passes_through(&cmdline.command, &cmdline.command_mask) {
+        return Ok(cmdline);
+    }
+    let word = fields(
+        &cmdline.command,
+        &cmdline.command_mask,
+        &cmdline.command_span,
+        cmdline.command_quoted,
+        cell,
+    )?;
+    fields_owned::with_fields_owned(cmdline, word, cell)
 }
 
 /// Word 0 of every pipeline stage (a pipeline launches as a whole, so its

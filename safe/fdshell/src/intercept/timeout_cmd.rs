@@ -78,12 +78,12 @@ pub(crate) fn run_timeout(
     // — substitution, IFS splitting, globbing — before the launch (task #268).
     // The shared expansion answers with `CmdError`; the conversion is per-variant
     // so both messages survive verbatim (STYLE §4.5, §4.17).
-    let subcmdline = crate::command_word::expand(&subcmdline, cell)
-        .map_err(|report| match *report.current_context() {
+    let subcmdline = crate::command_word::expand_owned(subcmdline, cell).map_err(|report| {
+        match *report.current_context() {
             CmdError::Never => report.change_context(TimeoutError::Never),
             _ => report.change_context(TimeoutError::Resolve),
-        })?
-        .into_owned();
+        }
+    })?;
     let outcome = crate::launch::launch(cell, &subcmdline, &Vec::new())
         .change_context(TimeoutError::TimeoutLaunch)?;
     let (exit, times) = wait::bounded_wait(&outcome.pidfd, cfg.seconds)?;

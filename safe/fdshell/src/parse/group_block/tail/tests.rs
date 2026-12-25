@@ -16,7 +16,7 @@ use sys::{Origin, Position, ScriptText, ShortCStr};
 fn tail_of(b: &[u8]) -> Vec<Token> {
     let tokens = tokenize_statement(b).unwrap();
     let close = closing_keyword_index(&tokens, b).unwrap();
-    split_close(&tokens, close)
+    split_close(&tokens, close).into_owned()
 }
 
 fn st(b: &[u8]) -> ScriptText {

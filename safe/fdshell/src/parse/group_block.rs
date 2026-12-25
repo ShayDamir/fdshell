@@ -10,6 +10,7 @@ use super::semi::token_range;
 use super::value_spans;
 use crate::error::parse::ParseError;
 use crate::redirect::RedirectDef;
+use alloc::borrow::Cow;
 use alloc::vec;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, ensure};
@@ -82,7 +83,8 @@ pub(crate) fn tokens_to_group(
     // sit behind `}` too, and a stage's head heredoc is written before the slice
     // yet its structure lands behind `}` as well (task #710).
     let tail_regions = all_regions(text, tokens);
-    let tail_tokens = tail::command_tail(&split_close(tokens, close), &tail_regions, !extension);
+    let split = split_close(tokens, close);
+    let tail_tokens = tail::command_tail(&split, &tail_regions, !extension);
     let (redirects, background) = tail::redirects(&tail_tokens, text)?;
     Ok(GroupBlock {
         body,
@@ -93,9 +95,11 @@ pub(crate) fn tokens_to_group(
 
 /// The tokens after the closing brace, with `}` split off the glued form
 /// (`}>out3` gives the `>out3` token, aligned with its raw range and quote
-/// mask), so a glued redirect parses as the group's redirection.
-fn split_close(tokens: &[Token], close: usize) -> Vec<Token> {
-    let tail = tokens.get(close + 1..).unwrap_or(&[]).to_vec();
+/// mask), so a glued redirect parses as the group's redirection. The
+/// unglued tail is borrowed; only the glued split allocates, since its
+/// first token is new.
+fn split_close<'a>(tokens: &'a [Token], close: usize) -> Cow<'a, [Token]> {
+    let tail = tokens.get(close + 1..).unwrap_or(&[]);
     let Some(Token {
         word: t,
         start,
@@ -103,33 +107,30 @@ fn split_close(tokens: &[Token], close: usize) -> Vec<Token> {
         fully_quoted: fq,
         mask,
         spans,
-    }) = tokens.get(close).cloned()
+    }) = tokens.get(close)
     else {
-        return tail;
+        return Cow::Borrowed(tail);
     };
-    if t.eq_bytes(b"}") {
-        return tail;
-    }
-    let Some(rest) = t.get(1..) else {
-        return tail;
+    let Some(rest) = t.get(1..).filter(|_| !t.eq_bytes(b"}")) else {
+        return Cow::Borrowed(tail);
     };
     // A pair glued to the brace (`}\<newline>`, task #819) is no word
     // byte: strip every leading pair from the rest, so `}\<newline>>out`
     // hands the tail the `>out` token and a lone pair hands it nothing.
     let pairs = crate::bytes::continuation::pair_head(rest.as_bytes().unwrap_or(b""));
     let Some(rest) = rest.get(pairs..).filter(|r| !r.is_empty()) else {
-        return tail;
+        return Cow::Borrowed(tail);
     };
     let mut out = vec![Token {
         word: rest,
         start: start + 1 + pairs,
-        end,
-        fully_quoted: fq,
+        end: *end,
+        fully_quoted: *fq,
         mask: mask.get(1 + pairs..).unwrap_or(&[]).to_vec(),
-        spans: value_spans(&spans, pairs),
+        spans: value_spans(spans, pairs),
     }];
-    out.extend_from_slice(&tail);
-    out
+    out.extend_from_slice(tail);
+    Cow::Owned(out)
 }
 
 #[cfg(test)]

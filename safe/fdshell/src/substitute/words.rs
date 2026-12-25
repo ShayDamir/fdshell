@@ -34,6 +34,19 @@ pub fn substitute_args(
     )
 }
 
+/// One word through the pipeline with the `%` arm **firing**, borrowing its
+/// mask and spans instead of the quartet [`substitute_args`] reads: the
+/// single-word caller that has already picked the word out of a `CommandLine`.
+pub fn substitute_one(
+    word: &ShortCStr,
+    mask: &[MaskBit],
+    spans: &[usize],
+    quoted: bool,
+    cell: &ForkCell<ShellState>,
+) -> Result<Vec<ShortCStr>, Report<ResolveError>> {
+    super::pipeline::run_one(word, mask, spans, quoted, PercentArm::Fires, cell)
+}
+
 /// The same pipeline with the `%` arm's policy the caller's surface owns: a
 /// family that reads an fd-variable word keeps `%name` verbatim, so `shopt
 /// --dirfd %name` and `read -u %name` still see the `%` their own grammar strips

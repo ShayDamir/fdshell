@@ -374,3 +374,21 @@ fn fields_are_the_expanded_field_list() {
         [b"echo".to_vec()]
     );
 }
+
+/// The owned twin (`expand_owned`, task #830): same field list as the
+/// borrowed `expand`, and the unconsumed argument quartet rides through
+/// intact — a plain word comes back untouched.
+#[test]
+fn expand_owned_matches_expand_and_keeps_the_tail() {
+    let cell = cell();
+    let out = super::expand_owned(cmdline("$(echo echo hi)", &["x", "y"]), &cell).unwrap();
+    assert_eq!(bytes(&out.command), b"echo");
+    assert_eq!(
+        words(&out.args),
+        [b"hi".to_vec(), b"x".to_vec(), b"y".to_vec()]
+    );
+    assert_eq!(out.args_mask.len(), 3);
+    let plain = super::expand_owned(cmdline("echo", &["hi"]), &cell).unwrap();
+    assert_eq!(bytes(&plain.command), b"echo");
+    assert_eq!(words(&plain.args), [b"hi".to_vec()]);
+}
