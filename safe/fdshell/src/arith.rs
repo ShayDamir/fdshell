@@ -21,7 +21,7 @@ mod primary;
 mod var;
 
 use core::fmt::Write;
-use error_stack::{Report, ResultExt};
+use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -60,7 +60,28 @@ fn eval_expanded(
     fold: bool,
 ) -> Result<i64, Report<ResolveError>> {
     let expanded = expand::expand_body(body, cell, fold)?;
+    // A `$((…))` body arrives wrapped in the paren scan's own pair, so an
+    // empty `$(( ))` (or one spliced to empty) expands to a bare `( )` —
+    // the wrapper, not an empty token list. That is bash's empty-expression
+    // `0`; a user-written `( )` inside the wrapper (`$(( ( ) ))`, expanded
+    // `(( ))`) keeps its syntax error, as does `let "( )"` on `eval_body`.
+    if is_empty_wrapper(&expanded) {
+        return Ok(0);
+    }
     eval_body(&expanded, cell, 0)
+}
+
+/// The expanded body is exactly one `(` … `)` pair with only whitespace
+/// between the parens (the `$((…))` scan's wrapper around an empty body).
+fn is_empty_wrapper(expanded: &[u8]) -> bool {
+    let mut bytes = expanded
+        .iter()
+        .copied()
+        .filter(|c| !matches!(c, b' ' | b'\t' | b'\n' | b'\r'));
+    matches!(
+        (bytes.next(), bytes.next(), bytes.next()),
+        (Some(b'('), Some(b')'), None)
+    )
 }
 
 /// Recursive entry: re-evaluate a variable's value as an expression; `depth`
@@ -72,8 +93,20 @@ pub(crate) fn eval_body(
     depth: u32,
 ) -> Result<i64, Report<ResolveError>> {
     let toks = lex::lex(body)?;
-    let ast = parse::parse(&toks, depth)?;
-    eval::eval_ast(&ast, cell, depth)
+    // An empty token list (a whitespace-only body, or one spliced to
+    // empty) is bash's empty-expression rule: 0, with no report.
+    if toks.is_empty() {
+        return Ok(0);
+    }
+    let (ast, trailing) = parse::parse(&toks, depth)?;
+    // Evaluate the complete prefix first — its side effects stand — and
+    // only then report trailing tokens; an evaluation error (division by
+    // zero, nounset) wins over the trailing check.
+    let value = eval::eval_ast(&ast, cell, depth)?;
+    if trailing {
+        bail!(ResolveError::ArithSyntax);
+    }
+    Ok(value)
 }
 
 /// Render a value as its decimal text.

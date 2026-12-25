@@ -185,15 +185,15 @@ fn body_substitutions_run_before_the_name_lookup() {
     // bash 5.3.20 prints SIDE (the operand's substitution runs), then bails on
     // `undef` under `set -u` (rc 1; bash's `-c` quirk measures 127). fdshell
     // runs the operand first too — SIDE prints — and its operand text splices
-    // to the empty string, which its arith rejects as a syntax error (rc 1)
-    // where bash's arithmetic answers 0 and the nounset name bail follows.
+    // to the empty string, which arith answers `0` on (task #785), so the
+    // nounset name bail follows, as in bash.
     // The **order** is what this pins (LESSONS: "Never hold a ForkCell borrow
     // across a recursive call that re-borrows"); the wording is fdshell's.
     let (out, err, code) = run("set -u; v=abcabc; printf \"[%s]\" \"${undef:$(echo >&2 SIDE)}\"");
     assert_eq!(code, 1, "out={out} err={err}");
     assert_eq!(out, "");
     assert!(err.contains("SIDE"), "err={err}");
-    assert!(err.contains("syntax error"), "err={err}");
+    assert!(err.contains("undef: unbound variable"), "err={err}");
 }
 
 // --- kept divergences (bash values in the comments) ---

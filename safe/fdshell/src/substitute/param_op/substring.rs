@@ -6,7 +6,9 @@
 //! answers 0, as fdshell's arith already answers it). The **first** `:` of the
 //! body is the offset/length separator, which is why `var="${var::-1}"` trims
 //! the last byte: the empty operand text is 0 — the empty side *is* the zero
-//! rule, not an `arith` expression (which rejects an empty body here).
+//! rule, not an `arith` expression — an empty body answers `0` there too
+//! (task #785), but the pre-expansion guard keeps an unexpanded empty
+//! operand from running the expansion pass at all.
 //! A negative offset counts from the end and a negative length trims the end; a
 //! computed end before the start is bash's `substring expression < 0` (rc 1),
 //! while a start off either end of the value is the empty result at rc 0.

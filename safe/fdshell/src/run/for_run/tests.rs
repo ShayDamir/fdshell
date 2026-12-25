@@ -183,6 +183,17 @@ fn condition_arith_error_is_a_resolve_error() {
     assert!(run(&block, &cell).is_err());
 }
 
+/// Trailing tokens in the init evaluate the prefix first (task #785): the
+/// assignment stands before the syntax error aborts the loop.
+#[test]
+fn init_trailing_tokens_evaluate_the_prefix() {
+    let cell = make_cell();
+    let block = arith_block(b"for ((x=1 2;;)); do once=1; done");
+    assert!(run(&block, &cell).is_err());
+    assert!(var(&cell, "x").is_some_and(|v| v.eq_bytes(b"1")));
+    assert!(!is_set(&cell, "once"));
+}
+
 /// A broken **step** is an error too, and it is raised only once the loop got
 /// past the condition (bash's step error also ends the loop with rc 1).
 #[test]

@@ -448,22 +448,24 @@ fn arith_unbraced_specials_match_bash_on_every_surface() {
     }
 }
 
-/// Pinned divergences around the unbraced specials: each lands on fdshell's own
-/// answer at a measured rc, where bash prints `0` at rc 0 or reports a base
-/// error. They are the empty-splice family (the `${x}`-unset row below is the
-/// same rule) plus the `set -- 08` number-lexer row.
+/// The empty-splice rows are bash parity now (task #785): an unset
+/// positional and an empty `$-` splice to a zero-token body, which answers
+/// `0` at rc 0 with no report — bash's empty-expression rule. The
+/// remaining divergences are the `set -- 08` number-lexer row and the
+/// `set -u` nounset row (whose message still names the index verbatim).
 #[test]
-fn arith_unbraced_specials_pinned_divergences() {
+fn arith_unbraced_specials_empty_splice_is_zero() {
+    for script in ["set --; echo $(( $1 ))", "echo $(( $- ))"] {
+        let out = run(script);
+        assert!(
+            out.status.success(),
+            "{script}: stderr={}",
+            str::from_utf8(&out.stderr).unwrap()
+        );
+        assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "0", "{script}");
+        assert!(str::from_utf8(&out.stderr).unwrap().is_empty(), "{script}");
+    }
     for (script, message) in [
-        // bash: `set --; echo $(( $1 ))` → `0` at rc 0. fdshell's empty body is
-        // its own empty-expression syntax error.
-        (
-            "set --; echo $(( $1 ))",
-            "arithmetic expression has a syntax error",
-        ),
-        // bash: `set -- 3 4; echo $(( $- ))` → `0` (its `$-` is `hBc`, a name).
-        // fdshell's `$-` is empty by default, so the body is empty.
-        ("echo $(( $- ))", "arithmetic expression has a syntax error"),
         // bash: `set -- 08; echo $(( $1 ))` → `value too great for base`.
         (
             "set -- 08; echo $(( $1 ))",
@@ -480,18 +482,152 @@ fn arith_unbraced_specials_pinned_divergences() {
     }
 }
 
-/// Pinned divergence of the `${…}` half (the unbraced half flipped to parity in
-/// task #517): an unset variable in a region splices to empty, landing on
-/// fdshell's own empty-expression answer where bash's rule prints `0` at rc 0.
+/// An unset variable in a `${…}` region splices to empty, landing on
+/// bash's empty-expression rule: `0` at rc 0 (task #785).
 #[test]
-fn arith_brace_pinned_divergences() {
+fn arith_brace_unset_var_splices_to_zero() {
     let out = run("echo $(( ${x} ))");
-    let stderr = str::from_utf8(&out.stderr).unwrap();
     assert!(
-        stderr.contains("arithmetic expression has a syntax error"),
-        "stderr={stderr}"
+        out.status.success(),
+        "stderr={}",
+        str::from_utf8(&out.stderr).unwrap()
     );
-    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "0");
+    assert!(str::from_utf8(&out.stderr).unwrap().is_empty());
+}
+
+/// An empty expression is `0` with no report (task #785, bash 5.3.20
+/// measured): `let`/`(( ))` derive status 1 from the value silently, and
+/// `$(( ))` prints `0`.
+#[test]
+fn arith_empty_expression_is_silent_zero() {
+    for script in [
+        r#"let ""; echo "rc=$?""#,
+        r#"let "" ""; echo "rc=$?""#,
+        r#"let " "; echo "rc=$?""#,
+        r#"(( )); echo "rc=$?""#,
+    ] {
+        let out = run(script);
+        assert_eq!(
+            str::from_utf8(&out.stdout).unwrap().trim(),
+            "rc=1",
+            "{script}"
+        );
+        assert!(str::from_utf8(&out.stderr).unwrap().is_empty(), "{script}");
+    }
+    let out = run("echo $(( ))");
+    assert!(out.status.success());
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "0");
+    assert!(str::from_utf8(&out.stderr).unwrap().is_empty());
+    // An empty argument is `0`, so later arguments still run and the
+    // status comes from the last one.
+    let out = run(r#"let "" "x=5"; echo "rc=$? x=$x""#);
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=0 x=5");
+    let out = run(r#"let "x=5" ""; echo "rc=$? x=$x""#);
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=5");
+}
+
+/// Trailing tokens evaluate the complete prefix first: the side effects
+/// stand, then the syntax error is reported (task #785).
+#[test]
+fn arith_trailing_tokens_evaluate_the_prefix() {
+    let out = run(r#"v="1 2"; let "x = $v"; echo "rc=$? x=$x""#);
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=1");
+    assert!(
+        str::from_utf8(&out.stderr)
+            .unwrap()
+            .contains("syntax error")
+    );
+    let out = run(r#"set -- 3 4; let "x = ${*}"; echo "rc=$? x=$x""#);
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=3");
+    assert!(
+        str::from_utf8(&out.stderr)
+            .unwrap()
+            .contains("syntax error")
+    );
+    let out = run(r#"((x = 1 2)); echo "rc=$? x=$x""#);
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=1");
+    assert!(
+        str::from_utf8(&out.stderr)
+            .unwrap()
+            .contains("syntax error")
+    );
+    // The arithmetic `for`'s init prefix stands too, pinned at unit level
+    // (`run/for_run/tests.rs`): a clause error aborts the loop as a resolve
+    // error there, so no following `echo` runs to show it end-to-end.
+    // A parse failure inside the expression leaves nothing to evaluate.
+    let out = run(r#"let "x = 1 +"; echo "rc=$? x=${x-unset}""#);
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=unset");
+}
+
+/// The `parse_ternary` else-descent depth cap bites in a branch `&&`
+/// short-circuits past, where only the parse cap can: 499 nested
+/// else-parens parse and answer `0`, 500 reports `nested too deeply`
+/// (mutation gate: kills the `depth + 1` → `depth * 1` mutant at that
+/// site). The row lives here, not in the unit suite, because 500 paren
+/// levels overflow a test thread's stack.
+#[test]
+fn arith_parse_depth_cap_bites_in_a_short_circuited_branch() {
+    let tern = |n: usize| {
+        let mut s = String::from("2");
+        for _ in 0..n {
+            s = format!("0 ? 1 : ({s})");
+        }
+        format!("let \"0 && ({s})\"; echo rc=$?")
+    };
+    let ok = run(&tern(499));
+    assert_eq!(str::from_utf8(&ok.stdout).unwrap().trim(), "rc=1");
+    assert!(str::from_utf8(&ok.stderr).unwrap().is_empty());
+    let deep = run(&tern(500));
+    assert_eq!(str::from_utf8(&deep.stdout).unwrap().trim(), "rc=1");
+    assert!(
+        str::from_utf8(&deep.stderr)
+            .unwrap()
+            .contains("nested too deeply"),
+        "stderr={}",
+        str::from_utf8(&deep.stderr).unwrap()
+    );
+}
+
+/// The first bad `let` argument stops the rest, but its prefix stands.
+#[test]
+fn arith_let_stops_at_the_first_bad_argument() {
+    let out = run(r#"let "x = 1 2" "y = 9"; echo "rc=$? x=$x y=${y-unset}""#);
+    assert_eq!(
+        str::from_utf8(&out.stdout).unwrap().trim(),
+        "rc=1 x=1 y=unset"
+    );
+    assert!(
+        str::from_utf8(&out.stderr)
+            .unwrap()
+            .contains("syntax error")
+    );
+}
+
+/// A splice to an empty word list piece answers the empty-expression `0`
+/// silently (the `set -- a ""` row): `x = a` is 0 and the empty piece is 0.
+#[test]
+fn arith_empty_positional_word_in_let_is_zero() {
+    for script in [
+        r#"set -- a ""; let "x = $@"; echo "rc=$? x=$x""#,
+        r#"set -- a ""; let "x = ${@}"; echo "rc=$? x=$x""#,
+    ] {
+        let out = run(script);
+        assert_eq!(
+            str::from_utf8(&out.stdout).unwrap().trim(),
+            "rc=1 x=0",
+            "{script}"
+        );
+        assert!(str::from_utf8(&out.stderr).unwrap().is_empty(), "{script}");
+    }
+    // A lone empty piece leaves `x = ` — a parse failure inside, not empty.
+    let out = run(r#"set -- ""; let "x = $@"; echo "rc=$? x=${x-unset}""#);
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=unset");
+    assert!(
+        str::from_utf8(&out.stderr)
+            .unwrap()
+            .contains("syntax error")
+    );
 }
 
 /// Division by zero is a clean error that fails the command.

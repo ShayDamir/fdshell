@@ -564,6 +564,15 @@ fn every_integer_arm_is_pinned_both_ways() {
     assert_eq!(rc(b"[[ 3 -ge 3 ]]"), 0);
 }
 
+/// An empty operand is bash's empty-expression `0` (task #785): the
+/// intcmp path shares `arith::eval_body`'s empty-token rule.
+#[test]
+fn an_empty_operand_is_zero() {
+    assert_eq!(rc(b"[[ \"\" -eq 0 ]]"), 0);
+    assert_eq!(rc(b"[[ 0 -eq \"\" ]]"), 0);
+    assert_eq!(rc(b"[[ \"\" -ne 0 ]]"), 1);
+}
+
 /// The operands are evaluated, not merely read: `i++` compares the
 /// **pre-increment** value and writes the new one back (bash 5.3.20 leaves `i`
 /// at 1 after the first row). The third row is what pins the write-back — the

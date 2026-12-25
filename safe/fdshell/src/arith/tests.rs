@@ -41,6 +41,11 @@ fn var_bytes(cell: &ForkCell<ShellState>, name: &'static CStr) -> Vec<u8> {
     value.as_bytes().unwrap().to_vec()
 }
 
+fn var_is_unset(cell: &ForkCell<ShellState>, name: &'static CStr) -> bool {
+    let state = cell.borrow().unwrap();
+    state.strings.get(&ShortCStr::from(name)).is_none()
+}
+
 /// Build a `ShortCStr` from a runtime string (the `&'static` helpers above
 /// can't name the generated `a1..aN` depth-chain variables).
 fn nm(s: &str) -> ShortCStr {
@@ -781,6 +786,30 @@ fn arith_nested_depth_cap() {
 // only a name (`++(C)` would parse as two unary plus arms), so their chain
 // rides in the variable's value and the boundary sits one level shorter
 // (measured).
+/// The parse depth cap bites in a **non-taken** ternary branch, where the
+/// eval cap cannot: `parse_assign`/`parse_ternary` pass `depth + 1` down
+/// the parse, so a deep assignment chain under `0 ? … : 2` reports
+/// `ArithTooDeep` before any evaluation — the rows that kill the
+/// `depth + 1` → `depth * 1` mutants at those sites (the eval walk skips
+/// the branch and would answer `2`).
+#[test]
+fn arith_parse_depth_cap_bites_in_a_non_taken_branch() {
+    let chain = |n: usize| {
+        let mut s = String::new();
+        for i in 0..n {
+            s.push_str(&format!("a{i}="));
+        }
+        s.push('1');
+        s
+    };
+    // The boundary is measured: 999 assignments parse, 1000 reports.
+    assert_eq!(eval(&cell(), &format!("0 ? {} : 2", chain(999))), 2);
+    assert!(matches!(
+        eval_err(&cell(), &format!("0 ? {} : 2", chain(1000))).current_context(),
+        ResolveError::ArithTooDeep
+    ));
+}
+
 #[test]
 fn arith_depth_cap_bites_below_each_eval_arm() {
     let chain = |n: usize| {
@@ -920,13 +949,9 @@ fn arith_brace_unclosed_region_stays_literal() {
 
 #[test]
 fn arith_brace_unset_var_splices_empty() {
-    // An unset variable in a region splices to empty, landing on the pinned
-    // empty-body answer. bash's empty-expression rule answers `0` at rc 0
-    // (measured) — the README divergence line covers the difference.
-    assert!(matches!(
-        eval_err(&cell(), "${x}").current_context(),
-        ResolveError::ArithSyntax
-    ));
+    // An unset variable in a region splices to empty, landing on bash's
+    // empty-expression rule: `0` at rc 0 (measured bash 5.3.20).
+    assert_eq!(eval(&cell(), "${x}"), 0);
 }
 
 #[test]
@@ -1002,17 +1027,14 @@ fn arith_unbraced_star_and_at_join_with_ifs() {
 
 #[test]
 fn arith_unbraced_special_unset_positional_is_the_empty_body_answer() {
-    // An unset positional splices to empty, landing on fdshell's pinned
-    // empty-expression syntax error; bash's empty-expression rule answers `0`
-    // at rc 0 (`set --; echo $(( $1 ))`). Same family as the `${x}`-unset row
-    // above, and the divergence the README carries.
+    // An unset positional splices to empty, landing on bash's empty-expression
+    // rule: `0` at rc 0 (`set --; echo $(( $1 ))`). Same family as the
+    // `${x}`-unset row above.
     let c = positional_cell(&[]);
-    assert!(matches!(
-        eval_err(&c, "$1").current_context(),
-        ResolveError::ArithSyntax
-    ));
-    // Only `$1` is unset: the body `0 + $2` collapses the same way, which is
-    // what makes the whole expression a syntax error rather than a value.
+    assert_eq!(eval(&c, "$1"), 0);
+    // Only `$2` is unset here, but the body is `0 + ` — a parse failure
+    // *inside* the expression (operand expected after `+`), not an empty
+    // body, so it still reports (bash agrees, measured 5.3.20).
     let one = positional_cell(&[c"3"]);
     assert!(matches!(
         eval_err(&one, "0 + $2").current_context(),
@@ -1358,9 +1380,18 @@ fn arith_comma_left_error_propagates() {
 // --- syntax errors ---
 
 #[test]
-fn arith_empty_body() {
+fn arith_empty_body_is_zero() {
+    // bash's empty-expression rule: a body that lexes to zero tokens answers
+    // `0` with no report (measured bash 5.3.20).
+    assert_eq!(eval(&cell(), ""), 0);
+    assert_eq!(eval(&cell(), "   "), 0);
+    // A `$((…))` body arrives wrapped in the paren scan's own pair, so an
+    // empty `$(( ))` is `( )` here — still `0`. A user-written `( )`
+    // *inside* the wrapper is `(( ))`, which stays a syntax error.
+    assert_eq!(eval(&cell(), "( )"), 0);
+    assert_eq!(eval(&cell(), " ( ) "), 0);
     assert!(matches!(
-        eval_err(&cell(), "").current_context(),
+        eval_err(&cell(), "(( ))").current_context(),
         ResolveError::ArithSyntax
     ));
 }
@@ -1377,6 +1408,66 @@ fn arith_trailing_garbage() {
             "{body:?} should be a syntax error, got {err:?}"
         );
     }
+}
+
+/// A complete expression followed by trailing tokens: the prefix is
+/// evaluated — its side effects stand — and only then the syntax error is
+/// reported (bash's partial-evaluation rule, measured bash 5.3.20).
+#[test]
+fn arith_trailing_tokens_evaluate_the_prefix() {
+    let c = cell();
+    assert!(matches!(
+        eval_err(&c, "x = 1 2").current_context(),
+        ResolveError::ArithSyntax
+    ));
+    assert_eq!(var_bytes(&c, c"x"), b"1");
+    let c = cell();
+    assert!(matches!(
+        eval_err(&c, "x++ 2").current_context(),
+        ResolveError::ArithSyntax
+    ));
+    assert_eq!(var_bytes(&c, c"x"), b"1");
+    let c = cell();
+    assert!(matches!(
+        eval_err(&c, "x = 1, y = 2 3").current_context(),
+        ResolveError::ArithSyntax
+    ));
+    assert_eq!(var_bytes(&c, c"x"), b"1");
+    assert_eq!(var_bytes(&c, c"y"), b"2");
+    let c = cell();
+    assert!(matches!(
+        eval_err(&c, "a=b=c d").current_context(),
+        ResolveError::ArithSyntax
+    ));
+    assert_eq!(var_bytes(&c, c"a"), b"0");
+    assert_eq!(var_bytes(&c, c"b"), b"0");
+    assert!(var_is_unset(&c, c"c"));
+}
+
+/// A parse failure *inside* the expression leaves nothing to evaluate, so
+/// no side effect stands.
+#[test]
+fn arith_parse_failure_inside_leaves_no_side_effect() {
+    for body in ["x = 1 +", "x = "] {
+        let c = cell();
+        assert!(matches!(
+            eval_err(&c, body).current_context(),
+            ResolveError::ArithSyntax
+        ));
+        assert!(var_is_unset(&c, c"x"), "{body:?}");
+    }
+}
+
+/// An evaluation error in the prefix wins over the trailing check.
+#[test]
+fn arith_div_by_zero_in_prefix_wins_over_trailing() {
+    let c = cell();
+    set_var(&c, c"x", c"9");
+    assert!(matches!(
+        eval_err(&c, "x = 1/0 2").current_context(),
+        ResolveError::ArithDivZero
+    ));
+    assert_eq!(var_bytes(&c, c"x"), b"9");
 }
 
 /// `++`/`--` need a variable name next to them, and an operand after them.
@@ -1416,7 +1507,7 @@ fn arith_unsupported_dollar_forms() {
     // left is the byte the lexer genuinely does not know. `$+1` is the pin for
     // `lex_dollar`'s name guard: an operator byte there must bail, not fall
     // through to the name arm (which would splice an empty name and parse).
-    for body in ["$)", "$ x", "$", "${x}", "$+1"] {
+    for body in ["$)", "$ x", "$", "$+1"] {
         let err = eval_err(&cell(), body);
         assert!(
             matches!(err.current_context(), ResolveError::ArithSyntax),

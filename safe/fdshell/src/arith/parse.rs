@@ -4,7 +4,7 @@
 //! operator above them (left-associative, lowest of all).
 
 use alloc::boxed::Box;
-use error_stack::bail;
+use error_stack::{Report, bail};
 
 use super::ast::Ast;
 use super::expr::{self, R};
@@ -12,16 +12,15 @@ use super::lex::Tok;
 use super::op::Op;
 use crate::error::resolve::ResolveError;
 
-pub(crate) fn parse(toks: &[Tok], depth: u32) -> R {
-    if toks.is_empty() {
-        bail!(ResolveError::ArithSyntax);
-    }
+/// Parse a complete expression, returning it with whether trailing tokens
+/// remain. The caller evaluates the expression first and only then reports
+/// the trailing tokens, so the prefix's side effects stand (bash's
+/// partial-evaluation rule; `eval_body` owns the empty-token case, so an
+/// empty slice bails in `parse_comma`).
+pub(crate) fn parse(toks: &[Tok], depth: u32) -> Result<(Ast, bool), Report<ResolveError>> {
     let mut pos = 0usize;
     let ast = parse_comma(toks, &mut pos, depth)?;
-    if pos != toks.len() {
-        bail!(ResolveError::ArithSyntax);
-    }
-    Ok(ast)
+    Ok((ast, pos != toks.len()))
 }
 
 /// The comma operator: the value is the last operand, the earlier ones are

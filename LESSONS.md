@@ -15361,7 +15361,8 @@ byte is the substring marker, one byte wide, and everything behind it is the
 body — so the **next** `:` inside the body is the offset/length separator.
 That is why `var="${var::-1}"` trims the last byte (empty offset, length
 `-1`), why an empty operand text answers `0` — the empty side *is* the zero
-rule, not an `arith` expression, which rejects an empty body here — and why a
+rule, not an `arith` expression — an empty body answers `0` there too, task
+#785 — and why a
 negative length that computes an end before the start is bash's
 `substring expression < 0` (rc 1) while a computed length of exactly `0` is
 not an error. The operands run before the state is borrowed — arithmetic
@@ -17448,3 +17449,24 @@ lowest free fd like the other arms, so a script-closed 0/1/2 is
 consumed by the exec fd before `prepare_envp` dups its env exports. Pins: `safe/fdshell/src/state/hash_pin.rs::HashPin`,
 `safe/fdshell/src/exec/search/pin.rs::pinned_path`,
 `safe/fdshell/src/launch/prehash.rs::prehash`.
+
+## The arithmetic evaluator reports trailing tokens only after evaluating the prefix, and an empty token list is `0` (task #785)
+
+`safe/fdshell/src/arith/parse.rs::parse` returns the complete expression
+with a trailing-token flag instead of bailing on leftover tokens, and
+`safe/fdshell/src/arith.rs::eval_body` evaluates that prefix first — its
+side effects stand (`let "x = 1 2"` leaves `x=1`, `x++ 2` leaves `x=1`) —
+and only then reports `ArithSyntax`; an evaluation error in the prefix
+(division by zero, `set -u`) wins over the trailing check, and a parse
+failure *inside* the expression (`x = 1 +`) still bails before any side
+effect. A body that lexes to zero tokens after expansion is `0` with no
+report — callers derive status from the value, so `let ""` and `(( ))` go
+silent at rc 1 while `$(( ))` prints `0`. Both rules live in the one
+shared entry, so `$((…))`, `((…))`, `let`, the arithmetic `for` and the
+`[[ … ]]` intcmp paths inherit them at once; a bad byte still lex-bails
+before the empty check.
+
+Pins: `safe/fdshell/src/arith/tests.rs` (the trailing-prefix, inside-parse
+and div-by-zero-wins rows) and `safe/fdshell/tests/arith.rs`
+(`arith_empty_expression_is_silent_zero`,
+`arith_trailing_tokens_evaluate_the_prefix`).

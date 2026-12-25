@@ -3114,12 +3114,16 @@ work as bash does; the unbraced spellings take the same entry as a two-byte
 word, which is why `$10` reads `$1` plus a literal `0` (`30` with `set -- 3 4`,
 as in bash — POSIX and bash both allow only `$1`..`$9` unbraced) and `$*` joins
 with the first `IFS` byte before the body is re-parsed (`IFS=,; set -- 3 4;
-echo $(( $* ))` is `4`, the comma operator). v1 decision (task #397): an unset
-name or region inside an expression splices to empty — fdshell reports its own
-syntax error at rc 1 where bash's empty-expression rule prints `0` at rc 0.
-That covers an unset positional (`set --; echo $(( $1 ))`) and an empty `$-`,
-which is empty here by default while bash's carries `hBc`. Pins:
-`safe/fdshell/tests/arith.rs::arith_unbraced_specials_*`.
+echo $(( $* ))` is `4`, the comma operator). An unset name or region inside
+an expression splices to empty, and a body that lexes to zero tokens is
+bash's empty-expression rule: `0` with no report (task #785). That covers an
+unset positional (`set --; echo $(( $1 ))` prints `0`), an unset `${x}` and
+an empty `$-`, which is empty here by default while bash's carries `hBc` —
+both answer `0`. A complete expression followed by trailing tokens likewise
+evaluates the prefix — its side effects stand — before the syntax error is
+reported (`let "x = 1 2"` leaves `x=1` at rc 1). Pins:
+`safe/fdshell/tests/arith.rs::arith_unbraced_specials_*` and
+`safe/fdshell/tests/arith.rs::arith_trailing_tokens_evaluate_the_prefix`.
 
 A NUL byte in a `$( … )` capture inside the body answers `NUL byte in
 command-substitution output` at rc 1 — the producer's bytes are named the way the
