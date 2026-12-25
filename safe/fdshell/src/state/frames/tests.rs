@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 use alloc::vec;
+use alloc::vec::Vec;
 
 use super::cell::{pop_frame, push_frame};
 use sys::fork_cell::ForkCell;
@@ -266,6 +267,52 @@ fn a_name_with_no_array_restores_to_no_array() {
     state.set_str_array(&s(b"v"), vec![shell(b"x")]);
     state.end_frame();
     assert!(!state.holds_str_array(&s(b"v")));
+}
+
+/// The **environ** row rides the same frame (task #792): an array write
+/// retires it inside the call, and `end_frame` puts the inherited row back.
+fn environ_row(state: &ShellState, name: &[u8]) -> Vec<ShortCStr> {
+    state
+        .environ
+        .iter()
+        .filter(|(k, _)| k.eq_bytes(name))
+        .map(|(_, v)| v.clone())
+        .collect()
+}
+
+#[test]
+fn begin_shadow_end_restores_the_environ_row() {
+    let mut state = ShellState::new();
+    state.environ.retain(|(k, _)| !k.eq_bytes(b"FOO"));
+    state.environ.push((s(b"FOO"), s(b"bar")));
+    state.environ.push((s(b"OTHER"), s(b"keep")));
+    state.begin_frame();
+    shadow(&mut state, &s(b"FOO"));
+    state.set_str_array(&s(b"FOO"), Vec::new());
+    assert!(environ_row(&state, b"FOO").is_empty());
+    assert_eq!(state.var_value(&s(b"FOO")), None);
+    state.end_frame();
+    assert_eq!(environ_row(&state, b"FOO"), vec![s(b"bar")]);
+    assert_eq!(state.var_value(&s(b"FOO")), Some(s(b"bar")));
+    assert_eq!(
+        environ_row(&state, b"OTHER"),
+        vec![s(b"keep")],
+        "restore drops only the shadowed name's rows"
+    );
+}
+
+#[test]
+fn a_name_with_no_environ_row_restores_to_no_row() {
+    // The mirror half: a local array write over a name with no inherited
+    // row must not invent one on return.
+    let mut state = ShellState::new();
+    state.environ.retain(|(k, _)| !k.eq_bytes(b"FOO"));
+    state.begin_frame();
+    shadow(&mut state, &s(b"FOO"));
+    state.set_str_array(&s(b"FOO"), vec![shell(b"x")]);
+    state.end_frame();
+    assert!(environ_row(&state, b"FOO").is_empty());
+    assert!(!state.holds_str_array(&s(b"FOO")));
 }
 
 #[test]

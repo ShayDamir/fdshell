@@ -16880,3 +16880,26 @@ line, the joining backslash, the reporting tail, the skipped whitespace tail)
 and `safe/fdshell/tests/ignoreeof.rs::an_unterminated_tail_runs_and_hints_per_eof_read`
 (the two-hint count). The size-cap rows are untouched by construction: a 64 MiB+1
 line bails inside `append_capped` during the read, before the guard is reached.
+
+## An array write retires the scalar in all three carriers; the empty store is a real store (task #792)
+
+`a=5; a=()` answered `[5] [5] [1]` where bash answers `[] [] [0]`: the store
+took the name but the scalar survived in `strings`, and the read bridge
+(`elements_of` / `var_value`) answered it at index 0. The fix is on the one
+write door, not on the reads: `safe/fdshell/src/state/shell_arrays.rs::set_str_array`
+retires the scalar before clearing the store — `strings` removed, the
+inherited `environ` row dropped, and an `exports` row demoted to `None`
+(attribute-only, task #768) — for **every** write, empty or not, after the
+readonly/`PIPESTATUS` guards. A non-empty write shadowed the scalar for reads
+but left it in the carriers, which is why `a=5; a=(1 2); unset "a[0]"` and an
+exported array's child row were wrong too. Keeping the empty store entry is
+what makes `${#a[@]}` answer `0` and `set -u` exempt the length arm, while
+`+`/`:-` see the name as unset. `VarFrame` (`safe/fdshell/src/state/frames.rs`)
+now carries the `environ` half of each shadowed name as well, so `local FOO=()`
+over an inherited `FOO` restores it on return — the frame's shadow/restore
+pair lives in `safe/fdshell/src/state/frames/restore.rs`.
+
+Pins: `safe/fdshell/tests/arrays.rs::an_empty_array_replaces_the_scalar`,
+`safe/fdshell/src/state/shell_arrays/tests.rs` (empty/non-empty over a scalar
+and an `environ` row, the export demotion, the readonly guard) and
+`safe/fdshell/src/state/frames/tests.rs` (the `environ` restore).
