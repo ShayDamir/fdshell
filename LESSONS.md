@@ -4333,20 +4333,39 @@ since task #141 — a `'…'` span strips both quote bytes and masks every byte 
 it, so integration tests may use them freely; `safe/fdshell/tests/quotes.rs`
 is the pinning file. This entry used to be about their absence.)
 
-## Integration tests contribute **no** coverage — the fdshell child exits without flushing gcov data
-`nix build .#coverage` counts in-process hits only. An integration test spawns
-`CARGO_BIN_EXE_fdshell` (instrumented), and that child finishes on
-`exit_group`, not `exit()`/main return, so the gcov runtime never writes its
-`.gcda` file; the child's lines read 0 hits in `coverage-report.txt` no matter
-what the test asserts. The repo's print-path code is therefore covered by
-**unit** tests in the `<module>/tests.rs` file that call the builtin with a
-real cell and assert the state it leaves behind
-(`envfilter/tests.rs::list_prints_rules` is the precedent), while the
-integration file pins the exact bytes on stdout. Rule: when a new builtin
-prints, pin the bytes in `safe/fdshell/tests/<name>.rs` *and* exercise the
-print path from a unit test, otherwise `.#coverage` shows the loop as
-uncovered (the pre-existing 0-hit loops in `set_list.rs::list_fds`, `set -o`
-bare listing and `alias_cmd.rs` are this same effect).
+## Coverage data is flushed at two choke points — `execveat` and `sys::exit`
+`nix build .#coverage` counts a process's hits only if that process writes
+its LLVM profile data before it dies, and the repo has exactly two flushes,
+both calling the one shared `#[cfg(coverage)]` helper `flush_coverage()`
+(crate-internal, in `unsafe/sys/src/exit.rs`): one in `unsafe/sys/src/execveat.rs`
+(forked child, just before exec) and one in `unsafe/sys/src/exit.rs` before
+`_exit`. The second is the one that matters for the binary: `sys::exit`
+calls `_exit`, which deliberately skips every runtime cleanup, and every
+top-level exit converges on it (`main`, `-c`/script modes, the `exit`
+builtin, REPL EOF), so one flush there covers all of them. Only a process
+killed by a signal flushes nothing, so lines executed *only* by a killed
+child keep reading 0. Measured on task #139: the flush moved the report
+from 1382 to 408 zero-hit lines (965 gained, none dropped) and put 3 hits
+on the REPL line-cap bail (`repl/line/reader/cap.rs:25`), which the
+integration test `tests/repl.rs::oversize_single_line_is_capped` exercises
+but previously never counted.
+A flush runs inside the limits the test suite itself sets, so
+`flush_coverage` has to defuse them: `ulimit -f 10` (5 KiB `RLIMIT_FSIZE`)
+makes the profile write deliver `SIGXFSZ`, whose default action kills the
+process — the flush is skipped below an 8 MiB `RLIMIT_FSIZE` and ignores
+`SIGXFSZ` otherwise. A test's `umask 0777` would create the profile file
+with no permission bits, which `llvm-profdata merge` cannot read — so the
+mask is narrowed for the write and restored right after. Rule: a coverage
+flush must be best-effort *and* limit-proof; it may never change the exit
+status nor leave an unreadable file behind.
+The rule this entry used to justify stays, for cheapness and mutation
+killing rather than for coverage: when a new builtin prints, pin the bytes
+in `safe/fdshell/tests/<name>.rs` *and* exercise the print path from a unit
+test in `<module>/tests.rs` (`envfilter/tests.rs::list_prints_rules` is the
+precedent). The same pair applies to a cap/bail reachable from the binary:
+`repl/line/reader/cap.rs::append_capped` has an in-process test
+(`cap/tests.rs::one_byte_over_limit_fails_and_leaves_buf_unchanged`) next
+to the end-to-end `tests/repl.rs::oversize_single_line_is_capped`.
 
 ## The unset-parameter rule is one rule shared by all four arms
 POSIX 2.6.2 makes an unset parameter expand to the empty string, and `set -u`
@@ -11452,8 +11471,7 @@ vs `done 2> g &> f`), because a combined def is indistinguishable from a plain
 (`parse/block_tail/bg/tests.rs`,
 `parse/group_block/tail/tests.rs::the_family_at_the_closer_names_its_extra_to`)
 spell their own shape helper: the existing three-tuple `shape()` cannot see
-the field the family exists for. Integration tests contribute no coverage, so
-those unit rows are the arm's coverage, and the integration matrices
+the field the family exists for. those unit rows are the arm's mutation pins, and the integration matrices
 (`tests/block_redirect.rs::the_combined_redirect_family_on_a_closer`,
 `tests/group.rs::the_combined_redirect_family_on_the_group_closer`) are the
 behavioral proof: a body writing to **both** streams files `a\ne\n` in one
