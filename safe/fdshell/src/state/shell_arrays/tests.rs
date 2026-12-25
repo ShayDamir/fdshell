@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use sys::ImportedStr;
 use sys::ShortCStr;
 
+use crate::parse::array_ref::Subscript;
 use crate::state::ShellState;
 
 fn s(b: &[u8]) -> ShortCStr {
@@ -132,4 +133,70 @@ fn a_stored_name_without_index_zero_falls_back_to_the_scalar() {
     set_scalar(&mut state, b"a", b"hello");
     state.append_str_array(&s(b"a"), vec![shell(b"x")]);
     assert_eq!(state.var_value(&s(b"a")), Some(s(b"hello")));
+}
+
+#[test]
+fn an_empty_array_retires_the_shell_scalar() {
+    // bash: `a=5; a=()` → `[] [] [0]` (task #792): the empty store is a real
+    // store, not a bridge over a surviving scalar.
+    let mut state = ShellState::new();
+    set_scalar(&mut state, b"a", b"5");
+    state.set_str_array(&s(b"a"), Vec::new());
+    assert_eq!(elements(&state, b"a"), Vec::<ShortCStr>::new());
+    assert_eq!(state.var_value(&s(b"a")), None);
+    assert_eq!(state.scalar_value(&s(b"a")), None);
+    assert!(state.holds_str_array(&s(b"a")));
+}
+
+#[test]
+fn an_empty_array_retires_the_environ_scalar() {
+    // bash: inherited `FOO=bar; FOO=()` → `declare -ax FOO=()`, no child row.
+    let mut state = ShellState::new();
+    state.environ.push((s(b"FOO"), s(b"bar")));
+    state.set_str_array(&s(b"FOO"), Vec::new());
+    assert_eq!(elements(&state, b"FOO"), Vec::<ShortCStr>::new());
+    assert_eq!(state.var_value(&s(b"FOO")), None);
+    assert!(!state.environ.iter().any(|(k, _)| k.eq_bytes(b"FOO")));
+    assert!(state.holds_str_array(&s(b"FOO")));
+}
+
+#[test]
+fn a_non_empty_array_also_retires_the_scalar() {
+    // bash: `a=5; a=(1 2); unset "a[0]"` → `[] [2] 1` — taking index 0 must
+    // not resurrect the scalar the whole-list write retired (task #792).
+    let mut state = ShellState::new();
+    set_scalar(&mut state, b"a", b"5");
+    state.set_str_array(&s(b"a"), vec![shell(b"1"), shell(b"2")]);
+    state.remove_str_element(&s(b"a"), Subscript::Pos(0));
+    assert_eq!(elements(&state, b"a"), vec![s(b"2")]);
+    assert_eq!(state.var_value(&s(b"a")), None);
+}
+
+#[test]
+fn an_array_write_demotes_an_export_row_to_attribute_only() {
+    // bash ships no child row for an exported array; the row keeps `-x`
+    // (task #792, task #768's attribute-only shape).
+    let mut state = ShellState::new();
+    state.exports.insert(s(b"a"), Some(shell(b"5")));
+    state.set_str_array(&s(b"a"), vec![shell(b"1")]);
+    assert_eq!(state.exports.get(&s(b"a")), Some(&None));
+    state.set_str_array(&s(b"a"), Vec::new());
+    assert_eq!(state.exports.get(&s(b"a")), Some(&None));
+}
+
+#[test]
+fn a_readonly_array_write_leaves_the_scalar_and_store_untouched() {
+    // The guards run before the retirement, so a refused write retires
+    // nothing (task #792).
+    let mut state = ShellState::new();
+    set_scalar(&mut state, b"a", b"5");
+    state.set_str_array(&s(b"a"), vec![shell(b"1")]);
+    state.readonly.insert(s(b"a"), ());
+    assert!(!state.set_str_array(&s(b"a"), Vec::new()));
+    assert_eq!(elements(&state, b"a"), vec![s(b"1")]);
+    // A scalar-only readonly name keeps its scalar too.
+    set_scalar(&mut state, b"b", b"5");
+    state.readonly.insert(s(b"b"), ());
+    assert!(!state.set_str_array(&s(b"b"), Vec::new()));
+    assert_eq!(state.var_value(&s(b"b")), Some(s(b"5")));
 }

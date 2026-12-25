@@ -853,3 +853,63 @@ fn an_in_region_redirect_creates_no_file() {
     );
     assert!(!guard.join("f").exists(), "no file must be created");
 }
+
+/// An array write retires the scalar in every carrier (task #792, bash
+/// 5.3.20): the empty store is a real store, so `a=5; a=()` answers the
+/// unset name, not the surviving `5` — through the statement arm, `read
+/// -a`, the declaration surfaces and the export attribute alike.
+#[test]
+fn an_empty_array_replaces_the_scalar() {
+    check(
+        r#"a=5; a=(); echo "[$a] [${a[*]}] [${#a[@]}]""#,
+        "[] [] [0]\n",
+    );
+    check(
+        r#"a=5; a=(); printf "[%s][%s][%s]\n" "${a+x}" "${a:-z}" "${a+z}""#,
+        "[][z][]\n",
+    );
+    check(
+        r#"a=5; a=(1 2); unset "a[0]"; echo "[$a] [${a[@]}] ${#a[@]}""#,
+        "[] [2] 1\n",
+    );
+    check(
+        r#"a=5; read -a a <<< ""; echo "rc=$? [$a] [${a[*]}] [${#a[@]}]""#,
+        "rc=0 [] [] [0]\n",
+    );
+    // `check` demands rc 0; the EOF row is rc 1.
+    let (out, err, code) = run(r#"a=5; read -a a < /dev/null; echo "rc=$? [$a] [${#a[@]}]""#);
+    assert_eq!(code, 0, "{err:?}");
+    assert_eq!(out, "rc=1 [] [0]\n");
+    check(
+        r#"m=5; declare -a m=(); echo "[$m] ${#m[@]}"; declare -p m"#,
+        "[] 0\ndeclare -a m=()\n",
+    );
+    check(
+        r#"m=5; f(){ local m=(); echo "in [$m] ${#m[@]}"; }; f; echo "out [$m]""#,
+        "in [] 0\nout [5]\n",
+    );
+    check(
+        r#"export FOO=bar; FOO=(); echo "[$FOO] ${#FOO[@]}""#,
+        "[] 0\n",
+    );
+    check(
+        r#"export FOO=bar; FOO=(); sh -c 'echo "[child $FOO]"'"#,
+        "[child ]\n",
+    );
+    // The export attribute survives as attribute-only: `export FOO`, no `=`.
+    let (out, err, code) = run("export FOO=bar; FOO=(); export");
+    assert_eq!(code, 0, "{err:?}");
+    assert!(
+        out.lines().any(|line| line == "export FOO"),
+        "attribute-only row: {out:?}"
+    );
+    // The `set -u` rows bail one per call, so each gets its own `check`.
+    check(r#"set -u; a=5; a=(); echo "${#a[@]}""#, "0\n");
+    check(r#"set -u; a=5; a=(); echo "[${a[@]}]""#, "[]\n");
+    check_report(
+        r#"set -u; a=5; a=(); echo "[$a]""#,
+        "",
+        1,
+        "a: unbound variable",
+    );
+}

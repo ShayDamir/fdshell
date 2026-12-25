@@ -54,6 +54,9 @@ impl ShellState {
 
     /// `name=(w1 w2 …)`: the store takes the name, one element per expanded
     /// word, indices sequential from 0 (bash measures them in that order).
+    /// An array write retires the scalar in every carrier — empty or not,
+    /// so `a=5; a=()` leaves the name unset to the `+`/`:-` arms and
+    /// `${#a[@]}` answers `0` (task #792).
     pub(crate) fn set_str_array(&mut self, name: &ShortCStr, elements: Vec<ImportedStr>) -> bool {
         if self.readonly.contains_key(name) {
             return false;
@@ -61,12 +64,24 @@ impl ShellState {
         if pipestatus::claims(name) {
             return true;
         }
+        self.retire_scalar(name);
         let store = self.str_arrays.entry(name.clone()).or_default();
         store.clear();
         for (index, element) in elements.into_iter().enumerate() {
             store.insert(index, element);
         }
         true
+    }
+
+    /// Retire `name`'s scalar: the string store, the inherited `environ`
+    /// fallback, and the value half of an `exports` row (demoted to
+    /// attribute-only, never removed, task #768).
+    fn retire_scalar(&mut self, name: &ShortCStr) {
+        let _ = self.strings.remove(name);
+        self.environ.retain(|(k, _)| k != name);
+        if let Some(row) = self.exports.get_mut(name) {
+            *row = None;
+        }
     }
 
     /// `name+=(…)`: the append starts at the next free index, so an append to a
