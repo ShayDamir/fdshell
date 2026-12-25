@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::history_cmd::/) | test(/^history::commands::/) | binary(history)'
+// mutants: -C --lib -C --test -C history -C --test -C xtrace -- -E 'test(/^intercept::history_cmd::/) | test(/^history::commands::/) | binary(history) | binary(xtrace)'
 
 //! `history` — the reader and mutator of the list task #644 owns (task #649), measured
 //! against bash 5.3.20 on this host. It lists the list in the list's own numbering (the

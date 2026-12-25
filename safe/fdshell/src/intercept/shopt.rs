@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C shopt -- -E 'test(/^intercept::shopt::/) | binary(shopt)'
+// mutants: -C --lib -C --test -C shopt -C --test -C xtrace -- -E 'test(/^intercept::shopt::/) | binary(shopt) | binary(xtrace)'
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};

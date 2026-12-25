@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C sendmsg -- -E 'test(/^intercept::sendmsg/) | binary(sendmsg)'
+// mutants: -C --lib -C --test -C sendmsg -C --test -C xtrace -- -E 'test(/^intercept::sendmsg/) | binary(sendmsg) | binary(xtrace)'
 //! `sendmsg %sock [--msg TEXT | --msgfd %var COUNT] [--fd %var]... [--passcred]`
 //!
 //! Runs in-shell: the fds sent are this process' own fd vars and the message

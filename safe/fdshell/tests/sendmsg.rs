@@ -217,6 +217,36 @@ fn send_fd_without_arguments_is_the_intercept() {
     assert_eq!(out.status.code(), Some(1));
 }
 
+/// Task #782: `sendmsg` traces the expanded field list — the payload the
+/// handler consumed — not the `--msg $m` as written. A holds the peer open
+/// while B sends, as in `bare_sendmsg_is_noop`.
+#[test]
+fn sendmsg_traces_the_expanded_payload() {
+    let (a_sock, b_sock) = UnixStream::pair().unwrap();
+    let mut a = spawn(a_sock, "read X");
+    let b = spawn(b_sock, "set -x; m=hello; sendmsg 0 --msg $m");
+    let (_out, err) = output(b);
+    let _ = a.kill();
+    let _ = a.wait();
+    assert!(err.contains("+ sendmsg 0 --msg hello"), "stderr={err:?}");
+    assert!(!err.contains("--msg $m"), "stderr={err:?}");
+}
+
+/// Task #782: `send_fd` traces the expanded field list before its body
+/// answers — here, with no capture socket, the `FdPass` error. The trace
+/// fires regardless of the body's verdict.
+#[test]
+fn send_fd_traces_the_expanded_var() {
+    let out = Command::new(BIN)
+        .args(["-c", "v=%f; set -x; send_fd $v"])
+        .output()
+        .unwrap();
+    let err = str::from_utf8(&out.stderr).unwrap().to_string();
+    assert!(err.contains("+ send_fd %f"), "stderr={err:?}");
+    assert!(!err.contains("send_fd $v"), "stderr={err:?}");
+    assert_eq!(out.status.code(), Some(1));
+}
+
 /// `builtin sendmsg` is refused: the `builtin`/`command` prefix does not apply to an
 /// intercept. The words are answered **twice** — the runner's own variant above the
 /// dispatch boundary's `parse error` frame, each printing the same message — the accepted

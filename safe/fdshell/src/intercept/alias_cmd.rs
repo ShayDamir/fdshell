@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C alias -- -E 'binary(alias)'
+// mutants: -C --lib -C --test -C alias -C --test -C xtrace -- -E 'binary(alias) | binary(xtrace)'
 
 mod args;
 

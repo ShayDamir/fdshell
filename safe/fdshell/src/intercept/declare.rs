@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -C --test -C local -C --test -C unset -- -E 'test(/^intercept::declare::/) | binary(declare) | binary(local) | binary(unset)'
+// mutants: -C --lib -C --test -C declare -C --test -C local -C --test -C unset -C --test -C xtrace -- -E 'test(/^intercept::declare::/) | binary(declare) | binary(local) | binary(unset) | binary(xtrace)'
 
 //! `declare`, `readonly` and `typeset` (task #732) — one handler, three
 //! surfaces ([`specs`]), the operand rule of `export` (#667) and the readonly

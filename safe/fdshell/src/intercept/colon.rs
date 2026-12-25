@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C colon -- -E 'test(/^intercept::colon::/) | binary(colon)'
+// mutants: -C --lib -C --test -C colon -C --test -C xtrace -- -E 'test(/^intercept::colon::/) | binary(colon) | binary(xtrace)'
 
 //! `:` — the null utility: it consumes its arguments and returns 0, so the
 //! `: "${var:=d}"` and `: <<EOF` idioms work.

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -- -E 'test(/^intercept::trap_cmd::/) | binary(trap)'
+// mutants: -C --lib -C --test -C trap -C --test -C xtrace -- -E 'test(/^intercept::trap_cmd::/) | binary(trap) | binary(xtrace)'
 
 //! `trap [action [condition ...]]` — the shell's action table: register a command
 //! string for `EXIT`, `0` (POSIX's spelling of the same condition) or a signal,

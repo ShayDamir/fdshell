@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C bg -C --test -C job_control -- -E 'test(/^intercept::bg_cmd::/) | binary(bg) | binary(job_control)'
+// mutants: -C --lib -C --test -C bg -C --test -C job_control -C --test -C xtrace -- -E 'test(/^intercept::bg_cmd::/) | binary(bg) | binary(job_control) | binary(xtrace)'
 
 //! `bg` — put a job in the background (task #18): the shell resumes the job an operand
 //! named, through the job's own pidfd (the table's handle), and says so in the report

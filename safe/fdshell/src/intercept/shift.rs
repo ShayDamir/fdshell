@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C positional -- -E 'test(/^intercept::tests::/) | binary(positional)'
+// mutants: -C --lib -C --test -C positional -C --test -C xtrace -- -E 'test(/^intercept::tests::/) | binary(positional) | binary(xtrace)'
 use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::parse::numarg::{LEGAL_NUMBER, decimal};

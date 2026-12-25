@@ -64,6 +64,26 @@ fn the_signal_name_expands_before_the_grammar_reads_it() {
     );
 }
 
+/// Task #782: `signalfd` traces the expanded field list — the signal name
+/// the handler consumed — not the `$v` as written.
+#[test]
+fn signalfd_traces_the_expanded_signal_name() {
+    let output = Command::new(BIN)
+        .args(["-c", "v=USR1; set -x; signalfd %s $v; echo rc=$?; unset %s"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(
+        str::from_utf8(&output.stdout).unwrap(),
+        "rc=0\n",
+        "stderr={:?}",
+        str::from_utf8(&output.stderr).unwrap()
+    );
+    let err = str::from_utf8(&output.stderr).unwrap();
+    assert!(err.contains("+ signalfd %s USR1"), "stderr={err}");
+    assert!(!err.contains("signalfd %s $v"), "stderr={err}");
+}
+
 /// `signalfd` with no signals is a clean error (exit 1).
 #[test]
 fn signalfd_no_signals_errors() {

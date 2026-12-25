@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C local -- -E 'test(/^intercept::local::/) | binary(local)'
+// mutants: -C --lib -C --test -C local -C --test -C xtrace -- -E 'test(/^intercept::local::/) | binary(local) | binary(xtrace)'
 //! `local NAME[=value] …` — string variables scoped to the current function
 //! call. A value is expanded with `substitute_arg` and the value word's own
 //! quote mask (no IFS splitting, no globbing — the bare-assignment rule, as

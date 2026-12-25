@@ -7,7 +7,7 @@
 //! `timeout_cmd/parse.rs`, the deadline poll and the terminate sequence in
 //! `timeout_cmd/wait.rs`.
 
-// mutants: -C --lib -C --test -C timeout -- -E 'test(/^intercept::timeout_cmd::tests::/) | binary(timeout)'
+// mutants: -C --lib -C --test -C timeout -C --test -C xtrace -- -E 'test(/^intercept::timeout_cmd::tests::/) | binary(timeout) | binary(xtrace)'
 
 use alloc::vec;
 use alloc::vec::Vec;

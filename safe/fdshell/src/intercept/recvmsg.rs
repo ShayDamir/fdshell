@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C recvmsg -C --test -C sendmsg -- -E 'test(/^intercept::recvmsg/) | binary(recvmsg) | binary(sendmsg)'
+// mutants: -C --lib -C --test -C recvmsg -C --test -C sendmsg -C --test -C xtrace -- -E 'test(/^intercept::recvmsg/) | binary(recvmsg) | binary(sendmsg) | binary(xtrace)'
 //! `recvmsg [--cred VAR] %sock VAR [%fdvar ...]`
 //!
 //! Runs in-shell: it blocks on the socket (the fd stays in this process'

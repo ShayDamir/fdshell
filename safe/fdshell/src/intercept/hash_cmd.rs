@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C hash -- -E 'test(/^intercept::hash_cmd::/) | binary(hash)'
+// mutants: -C --lib -C --test -C hash -C --test -C xtrace -- -E 'test(/^intercept::hash_cmd::/) | binary(hash) | binary(xtrace)'
 
 //! `hash [-l] [-r] [-d] [-t] [-p pathname] [name …]` — the command lookup
 //! table (bash compat).

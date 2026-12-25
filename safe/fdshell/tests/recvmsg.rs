@@ -88,6 +88,22 @@ fn cred_captures_sender_identity() {
     assert!(out.contains("MSG=ping"), "stdout={out:?}");
 }
 
+/// Task #782: `recvmsg` traces the expanded field list — the var name the
+/// handler consumed — not the `recvmsg 0 $v` as written.
+#[test]
+fn recvmsg_traces_the_expanded_var_name() {
+    let (a_sock, b_sock) = UnixStream::pair().unwrap();
+
+    let a = spawn(a_sock, "set -x; v=MSG; recvmsg 0 $v; echo \"$MSG\"");
+    let mut b = spawn(b_sock, "sendmsg 0 --msg ping");
+    let (out, err, _code) = output(a);
+    let _ = b.wait();
+
+    assert_eq!(out, "ping\n", "stderr={err:?}");
+    assert!(err.contains("+ recvmsg 0 MSG"), "stderr={err:?}");
+    assert!(!err.contains("recvmsg 0 $v"), "stderr={err:?}");
+}
+
 /// The headline readiness pattern: `import_fd` brings the inherited socket in
 /// as an fd var, a `wait` readable arm blocks until the peer sends, and the
 /// arm's `recvmsg` delivers payload and fd var together.

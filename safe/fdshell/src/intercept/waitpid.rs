@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -C --test -C pipestatus -- -E 'test(/^intercept::/) | test(/^task::/) | binary(wait) | binary(pipestatus)'
+// mutants: -C --lib -C --test -C wait -C --test -C pipestatus -C --test -C xtrace -- -E 'test(/^intercept::/) | test(/^task::/) | binary(wait) | binary(pipestatus) | binary(xtrace)'
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;

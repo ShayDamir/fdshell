@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^intercept::getopts::/)'
+// mutants: -C --lib -C --test -C xtrace -- -E 'test(/^intercept::getopts::/) | binary(xtrace)'
 
 //! `getopts <opts> name` — the plumbing is task #589 (the dispatch arm, help and
 //! the `OPTIND` store), the parsing core is task #590 (optstring, word list,

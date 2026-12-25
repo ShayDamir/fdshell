@@ -396,6 +396,55 @@ fn raw_intercepts_trace_the_words_as_written() {
     assert!(err.contains("+ become true"), "stderr={err:?}");
     let (_out, err, _code) = run("builtin memfd %>%d; set -x; cd %d");
     assert!(err.contains("+ cd %d"), "stderr={err:?}");
+    // `exec` is raw too: the trace shows `$x` as written, even though the
+    // replacer then runs the expanded `true`.
+    let (_out, err, code) = run("x=true; set -x; exec $x");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ exec $x"), "stderr={err:?}");
+    assert!(!err.contains("+ exec true"), "stderr={err:?}");
+}
+
+/// The remaining expanding families (task #782): each trace shows the
+/// expanded fields, not the words as written. `bg`/`fg` trace before their
+/// no-job-control bail in a non-interactive run, so those rows pin the
+/// trace only, not the exit code.
+#[test]
+fn more_intercepts_trace_the_expanded_fields() {
+    for (script, trace, raw) in [
+        ("s=%1; set -x; bg $s", "+ bg %1", "bg $s"),
+        ("s=%1; set -x; fg $s", "+ fg %1", "fg $s"),
+        ("n=-l; set -x; fc $n", "+ fc -l", "fc $n"),
+        ("n=1; set -x; history $n", "+ history 1", "history $n"),
+        (
+            "pat=TERM; set -x; envfilter --allow $pat; envfilter --clear",
+            "+ envfilter --allow TERM",
+            "envfilter --allow $pat",
+        ),
+        (
+            "alias v=\"echo hi\"; n=v; set -x; unalias $n",
+            "+ unalias v",
+            "unalias $n",
+        ),
+        (
+            "k=&j; builtin true &>&j; set -x; waitpid $k; builtin echo reaped=$?",
+            "+ waitpid &j",
+            "waitpid $k",
+        ),
+    ] {
+        let (_out, err, _code) = run(script);
+        assert!(err.contains(trace), "{script}: want {trace:?} in {err:?}");
+        assert!(!err.contains(raw), "{script}: raw {raw:?} in {err:?}");
+    }
+}
+
+/// `export_fd` traces the expanded fields before its body answers (here,
+/// with no fd to hand off, an error) — the trace fires regardless (task #782).
+#[test]
+fn export_fd_traces_the_expanded_fields_before_the_body() {
+    let (_out, err, code) = run("n=stdin; set -x; export_fd $n");
+    assert_ne!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ export_fd stdin"), "stderr={err:?}");
+    assert!(!err.contains("export_fd $n"), "stderr={err:?}");
 }
 
 /// Expansion failure traces nothing; a grammar failure traces the expanded

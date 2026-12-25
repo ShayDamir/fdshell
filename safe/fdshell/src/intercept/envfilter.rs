@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C envvars -- -E 'test(/^intercept::envfilter/) | binary(envvars)'
+// mutants: -C --lib -C --test -C envvars -C --test -C xtrace -- -E 'test(/^intercept::envfilter/) | binary(envvars) | binary(xtrace)'
 
 use builtins::error::Suggestion;
 use error_stack::{Report, ResultExt};

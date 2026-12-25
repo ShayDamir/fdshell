@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::fc_cmd::/) | test(/^intercept::history_cmd::/) | binary(history)'
+// mutants: -C --lib -C --test -C history -C --test -C xtrace -- -E 'test(/^intercept::fc_cmd::/) | test(/^intercept::history_cmd::/) | binary(history) | binary(xtrace)'
 
 //! `fc` — the edit-then-run loop over the list task #644 owns (task #649), measured
 //! against bash 5.3.20 on this host. It edits the entries the operands name (the newest

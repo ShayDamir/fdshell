@@ -47,6 +47,32 @@ fn source_runs_file_in_current_shell() {
     );
 }
 
+/// Task #782: `source` traces its expanded path, once, before the sourced
+/// run — the outer line precedes the inner command's trace.
+#[test]
+fn source_traces_the_expanded_path_before_the_sourced_run() {
+    let script = TempScript::new("trace", "builtin echo inner\n");
+    let output = Command::new(BIN)
+        .args(["-c", &format!("f={script}; set -x; source $f")])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "inner\n");
+    let err = str::from_utf8(&output.stderr).unwrap();
+    let (outer, inner) = (format!("+ source {script}"), "+ echo inner");
+    assert!(
+        err.contains(&outer)
+            && err.contains(inner)
+            && err
+                .find(&outer)
+                .is_some_and(|i| i < err.find(inner).unwrap_or(usize::MAX)),
+        "stderr={err}"
+    );
+    assert!(!err.contains("source $f"), "stderr={err}");
+}
+
 #[test]
 fn dot_command_sources_file() {
     let script = TempScript::new("dot", "B=world\n");
