@@ -7,6 +7,8 @@
 //! region ended, so a bare name keeps collecting across the boundary (bash ends
 //! it at the closing quote of the region holding the `$`).
 //!
+// mutants: -C --lib -- -E 'test(/^mask::/)'
+
 //! Only the tokenizer emits `QuotedStart` (`parse/token/mask.rs`). A mask
 //! derived from a plain `bool` — expansion output, a folded word, a synthesized
 //! operator word — goes through [`MaskBit::from_quoted`] and never claims a
@@ -23,6 +25,13 @@ pub(crate) enum MaskBit {
     QuotedStart,
     /// A byte continuing the region opened by a `QuotedStart`.
     Quoted,
+    /// The first byte of an enclosing region *resuming* after an inner quote
+    /// pair closed inside a `${ … }` body (task #796): the region opened
+    /// before the braces, so it is quoted for the word surface (splitting,
+    /// globbing, name collection) but reads unquoted to the brace scanners'
+    /// clause-1 rule, which keys on regions opened inside the braces. Only
+    /// the enclosing `${ … }` reader emits it (`parse/token/mask.rs`).
+    QuotedResume,
 }
 
 impl MaskBit {
@@ -46,10 +55,11 @@ pub(crate) fn quoted_at(mask: &[MaskBit], i: usize) -> bool {
 }
 
 /// Bytes a name arm may consume from `from`: the length of the quote region
-/// that byte sits in — the run of `Quoted` after a `QuotedStart`, the run of
-/// `Unquoted` after an unquoted byte. A name cannot cross out of the region its
-/// trigger byte sits in, because the tokenizer's quote regions are what end a
-/// name: bash expands `"$v"bc` as the parameter `v` plus the literal `bc`, and
+/// that byte sits in — the run of `Quoted` after a `QuotedStart` or a
+/// `QuotedResume`, the run of `Unquoted` after an unquoted byte. A name
+/// cannot cross out of the region its trigger byte sits in, because the
+/// tokenizer's quote regions are what end a name: bash expands `"$v"bc` as the
+/// parameter `v` plus the literal `bc`, and
 /// `"$v""b"` as `v` plus `b` — the second `"` opens a **new** region, and its
 /// `QuotedStart` stops the run. A missing bit (a mask shorter than the word
 /// text) carries no information, so the run is unbounded and the collection is

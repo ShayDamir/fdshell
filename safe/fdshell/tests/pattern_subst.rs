@@ -178,6 +178,41 @@ fn a_quoted_or_escaped_ampersand_is_literal() {
     assert_eq!(out, "[X&Ybc]");
 }
 
+/// The enclosed shapes (task #796): the inner quote region inside a
+/// `"${ … }"` keeps its boundary in the mask, so its `&` is inhibited
+/// exactly as in the unenclosed rows above, and the bytes after the inner
+/// pair resume the enclosing region — a trailing `&` there is the matched
+/// text again (bash `X&abc`).
+#[test]
+fn an_enclosed_inner_quote_pair_inhibits_its_ampersand() {
+    let (out, err, code) =
+        run(r#"v=abc; r='&'; printf "[%s]" "${v/a/X'&'Y}" "${v/a/'&'}" "${v/a/X"$r"Y}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[X&Ybc][&bc][X&Ybc]");
+    // The enclosing-quote non-regressions of task #745: an unquoted `&`
+    // and a `&` from a variable still splice inside the enclosing quotes.
+    let (out, err, code) = run(r#"v=abc; r='&'; printf "[%s]" "${v/a/X&Y}" "${v/a/$r}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[XaYbc][abc]");
+    // Trailing-byte probes: the `&` after the inner pair's close is the
+    // matched text; the pair at the body's end keeps its `&` inhibited;
+    // the global spelling gates every match.
+    let (out, err, code) =
+        run(r#"v=abc; printf "[%s]" "${v/a/X'&'&}" "${v/a/X'&'}" "${v//a/X'&'Y}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[X&abc][X&bc][X&Ybc]");
+    // An inner pair in the pattern side, and a quoted `/` in the
+    // replacement, keep the separator scan inside the braces.
+    let (out, err, code) = run(r#"v=abc; printf "[%s]" "${v/'a'/X}" "${v/a/X'/'Y}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[Xbc][X/Ybc]");
+    // Escaped inner quotes open no region: the `&` from `$r` and the
+    // trailing `&` both splice (bash `X"a"abc`, measured separately).
+    let (out, err, code) = run(r#"v=abc; r='&'; printf "[%s]" "${v/a/X\"$r\"&}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, r#"[X"a"abc]"#);
+}
+
 // --- the name, nounset and positionals ---
 
 #[test]

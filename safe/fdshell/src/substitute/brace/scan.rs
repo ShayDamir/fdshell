@@ -12,7 +12,9 @@
 //!    in quotes marks every byte, yet bash expands inside double quotes, so a
 //!    region opened before the `${` must not shield the scanner's machinery
 //!    (`scan/span.rs::Quoter`, the array-boundary pins of
-//!    `array_fields/tests.rs`);
+//!    `array_fields/tests.rs`); an enclosing region resuming after an inner
+//!    pair closed is marked `QuotedResume` and reads unquoted too (task
+//!    #796);
 //! 2. an unquoted escape pair `\X` is skipped whole (LESSONS: "POSIX #4.1
 //!    escapes: the pair must be skipped by every byte-level scanner, and
 //!    folded at every word surface");

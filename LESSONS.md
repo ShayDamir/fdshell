@@ -15600,6 +15600,17 @@ separates an enclosing `"${…}"` region, which reads unquoted, from an inner
 `safe/fdshell/src/substitute/param_op/subst/replace.rs`'s splice gates every
 `&` on its own bit.
 
+The enclosed `"${ … }"` reader reaches the same rule only if the tokenizer
+keeps the body's inner regions: `safe/fdshell/src/region_scan/brace.rs`'s
+`scan_brace_spans` reports every closed inner quote pair's stripped-body
+range, and `safe/fdshell/src/parse/token/mask.rs`'s segment pusher mints a
+`QuotedStart` for each pair and a `QuotedResume` (`safe/fdshell/src/mask.rs`)
+for the first byte after it — quoted on the word surface, but the region it
+belongs to opened before the braces, so `safe/fdshell/src/substitute/brace/scan/span.rs`'s
+`Quoter` reads it (and the `Quoted` bytes that follow) unquoted. Task #796
+is the residual this closes: `"${v/a/X'&'Y}"` → `X&Ybc` while the trailing
+`&` in `"${v/a/X'&'&}"` still splices (bash `X&abc`).
+
 The same layering decides the two sides of the body, which are deliberately
 not the same word: the **separator** scan reads the raw mask through
 `safe/fdshell/src/substitute/brace/scan/span.rs`'s `Quoter` (machinery sees
@@ -15614,7 +15625,8 @@ Pins: `safe/fdshell/tests/pattern_subst.rs::the_ampersand_is_the_matched_text`
 (bare `&`, `&` from a variable, the whole expansion quoted — all at bash's
 value) and `::a_quoted_or_escaped_ampersand_is_literal` (`\&`, `'&'`, `"&"`,
 the quoted `$r`, the global spelling, the enclosed escape — all at bash's
-value); `::the_anchored_forms_replace_at_the_anchor` carries the anchored
+value) and `::an_enclosed_inner_quote_pair_inhibits_its_ampersand` (the three
+enclosed shapes, the trailing-byte and escaped-inner-quote probes); `::the_anchored_forms_replace_at_the_anchor` carries the anchored
 `/#pat/rep` / `/%pat/rep` rows at bash's value, `::pinned_as_measured` keeps the
 nameless `${/a/b}` and the quoted pattern metacharacter. The helper
 rows: `safe/fdshell/src/substitute/param_op/subst/scan/tests.rs` (the effective

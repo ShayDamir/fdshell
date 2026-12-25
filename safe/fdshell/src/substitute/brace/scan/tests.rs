@@ -25,6 +25,7 @@ fn scan_at(text: &[u8], mask: &[MaskBit], body_start: usize) -> (Vec<u8>, bool) 
 const U: MaskBit = MaskBit::Unquoted;
 const Q: MaskBit = MaskBit::Quoted;
 const QS: MaskBit = MaskBit::QuotedStart;
+const QR: MaskBit = MaskBit::QuotedResume;
 
 #[test]
 fn the_first_plain_close_ends_the_body() {
@@ -160,6 +161,24 @@ fn quoting_from_an_enclosing_region_does_not_shield_the_scanner() {
     assert_eq!(
         scan_at(b"v#}b}", &[QS, Q, Q, Q, Q], 0),
         (b"v#}b}".to_vec(), false)
+    );
+}
+
+#[test]
+fn a_resume_byte_reads_as_the_enclosing_region() {
+    // Clause 1 after an inner pair closed (task #796): the `}` after the
+    // resume marker is enclosing-region data for the scanner's own rule —
+    // it closes, exactly as a `}` behind a region opened before `body_start`
+    // does — while a `}` inside the inner region stays data.
+    assert_eq!(
+        scan_at(b"v#X}b}", &[U, U, QS, QR, Q], 0),
+        (b"v#X".to_vec(), true),
+        "the resume at 3 ends the inner region; the `}}` at 3 closes"
+    );
+    assert_eq!(
+        scan_at(b"v#}b}", &[U, U, QS, Q, QR], 0),
+        (b"v#}b".to_vec(), true),
+        "the `}}` inside the inner region is data; the resume at 4 closes"
     );
 }
 

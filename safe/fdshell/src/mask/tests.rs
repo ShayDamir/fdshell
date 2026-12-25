@@ -1,7 +1,8 @@
 //! Unit tests for the quote-mask bit, its reads and the region cap.
 
 use super::{
-    MaskBit, MaskBit::Quoted, MaskBit::QuotedStart, MaskBit::Unquoted, quoted_at, region_len,
+    MaskBit, MaskBit::Quoted, MaskBit::QuotedResume, MaskBit::QuotedStart, MaskBit::Unquoted,
+    quoted_at, region_len,
 };
 use alloc::{vec, vec::Vec};
 
@@ -30,12 +31,18 @@ fn quoted_is_the_bool_reading_of_the_bit() {
     assert!(!Unquoted.quoted());
     assert!(Quoted.quoted());
     assert!(QuotedStart.quoted());
+    // The resume marker is quoted on the word surface (task #796): it only
+    // reads unquoted to the brace scanners' clause-1 rule.
+    assert!(QuotedResume.quoted());
+    assert!(quoted_at(&[QuotedResume], 0));
 }
 
 #[test]
 fn from_quoted_never_claims_a_region_start() {
     assert_eq!(MaskBit::from_quoted(true), Quoted);
     assert_eq!(MaskBit::from_quoted(false), Unquoted);
+    // And never a resume marker: a derived mask has no enclosing region.
+    assert_ne!(MaskBit::from_quoted(true), QuotedResume);
 }
 
 #[test]
@@ -92,6 +99,19 @@ fn region_len_stops_at_the_next_region_start() {
         1,
         "the region start ends the unquoted run"
     );
+}
+
+#[test]
+fn region_len_stops_at_a_resume_and_runs_from_it() {
+    // The enclosed-body shape (task #796): an inner region, then the
+    // enclosing region resuming. A name starting in the inner region ends
+    // at the resume; a name starting at the resume runs over its `Quoted`
+    // bytes only.
+    let mask = [QuotedStart, Quoted, QuotedResume, Quoted];
+    assert_eq!(region_len(&mask, 0), 2);
+    assert_eq!(region_len(&mask, 1), 1);
+    assert_eq!(region_len(&mask, 2), 2);
+    assert_eq!(region_len(&mask, 3), 1);
 }
 
 #[test]

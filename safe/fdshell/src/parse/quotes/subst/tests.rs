@@ -2,6 +2,7 @@
 use super::*;
 use crate::mask::MaskBit;
 use crate::mask::MaskBit::Quoted;
+use crate::mask::MaskBit::QuotedResume;
 use crate::mask::MaskBit::{QuotedStart, Unquoted};
 use crate::parse::token::State;
 use alloc::vec;
@@ -133,6 +134,83 @@ fn a_region_after_word_bytes_keeps_the_mask_parallel() {
     let mut mask = vec![Unquoted, QuotedStart];
     mask.extend(vec![Quoted; 12]);
     assert_eq!(st.mask, mask, "the mask is parallel to the whole word");
+}
+
+/// An enclosed body pushes segment-wise over its inner pairs (task #796):
+/// the inner pair's first byte is a fresh `QuotedStart`, the enclosing run
+/// after it resumes with `QuotedResume`, and a body ending in a pair puts
+/// the closing `}` itself on the resume marker.
+#[test]
+fn an_enclosed_inner_pair_keeps_its_region_boundary() {
+    let line = b"\"${v/a/X'&'Y}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line).unwrap();
+    assert_aligned(&st, b"${v/a/X&Y}", 13);
+    // `${v/a/X` continues the enclosing region, `&` opens the inner one,
+    // `Y` resumes the enclosing, `}` continues it.
+    assert_eq!(
+        st.mask,
+        vec![
+            QuotedStart,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            QuotedStart,
+            QuotedResume,
+            Quoted
+        ],
+        "the inner `'&'` boundary survives in the mask"
+    );
+
+    // The pair at the body's end: `&` starts the inner region and the
+    // closing `}` resumes the enclosing one.
+    let line = b"\"${v/a/'&'}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line).unwrap();
+    assert_aligned(&st, b"${v/a/&}", 11);
+    assert_eq!(
+        st.mask,
+        vec![
+            QuotedStart,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            QuotedStart,
+            QuotedResume
+        ],
+        "the closing brace resumes, it does not continue the inner region"
+    );
+
+    // An inner `"` pair around `$r`: the `$` is the region start, `r`
+    // continues it, and `Y` resumes the enclosing region.
+    let line = b"\"${v/a/X\"$r\"Y}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line).unwrap();
+    assert_aligned(&st, b"${v/a/X$rY}", 14);
+    assert_eq!(
+        st.mask,
+        vec![
+            QuotedStart,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            QuotedStart,
+            Quoted,
+            QuotedResume,
+            Quoted
+        ],
+        "the inner `\"$r\"` boundary, with `Y` on the resume marker"
+    );
+    // Every bit still reads quoted on the word surface.
+    assert!(st.mask.iter().copied().all(MaskBit::quoted));
 }
 
 // The mask bits are `true` for every region byte: the word's expansion must

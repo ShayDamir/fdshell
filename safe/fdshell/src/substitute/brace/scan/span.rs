@@ -30,24 +30,19 @@ impl<'a> Quoter<'a> {
     /// not shield the scanner's machinery — the pinned array-boundary splits
     /// of `substitute/array_fields/tests.rs` (`"x ${a[@]} y"` → `x b c` /
     /// `d y`) demand the raw reading there. Inside the braces the mask decides
-    /// (`scan/tests.rs` aligns it with the given bytes).
+    /// (`scan/tests.rs` aligns it with the given bytes). An enclosing region
+    /// resuming after an inner pair closed is marked `QuotedResume`
+    /// (`parse/token/mask/body.rs`, task #796): it reads unquoted, and so do
+    /// the `Quoted` bytes that follow it until the next region start.
     pub(in crate::substitute) fn quoted(&self, i: usize) -> bool {
-        if self.mask.get(i).copied() == Some(MaskBit::Unquoted) {
-            return false;
-        }
-        self.region_start(i).is_some_and(|s| s >= self.body_start)
-    }
-
-    /// The byte that opened the quote region containing word byte `i`: the
-    /// tokenizer marks the first byte inside an open pair `QuotedStart` and
-    /// closes any region at an unquoted byte (`parse/token/mask.rs`), so the
-    /// start is the last `QuotedStart` of the run. A run whose start lies
-    /// outside the mask (a mask shorter than the word pads unquoted, so this
-    /// is the direct-call-pin shape) reports `None` and reads raw.
-    fn region_start(&self, i: usize) -> Option<usize> {
-        (0..=i)
-            .rev()
-            .find(|&j| self.mask.get(j).copied() == Some(MaskBit::QuotedStart))
+        // The nearest boundary at or before `i` decides: a region start
+        // opened inside the braces shields, a resume or a run with no
+        // in-mask start reads raw.
+        (0..=i).rev().find_map(|j| match self.mask.get(j).copied() {
+            Some(MaskBit::QuotedResume) | Some(MaskBit::Unquoted) | None => Some(false),
+            Some(MaskBit::QuotedStart) => Some(j >= self.body_start),
+            Some(MaskBit::Quoted) => None,
+        }) == Some(true)
     }
 
     /// Clause 3: copy the span until the `)` that brings the paren depth back

@@ -1,3 +1,5 @@
+// mutants: -C --lib -- -E 'test(/^parse::/)'
+
 //! The quote-mask bits and the quote-region bookkeeping of the tokenizer.
 //!
 //! These are the only places a word's mask bit is ever produced, so the rule
@@ -7,6 +9,12 @@
 //! (a `"` or `'` closed), at a word boundary, and at every unquoted byte, so
 //! adjacent regions (`"$v""b"`, `"$v"'x'y`) are distinguishable in the mask
 //! while a single `bool` per byte reads them as one region (task #285).
+//!
+//! [`body`] pushes an enclosed `${ … }` body segment-wise over the inner
+//! quote pairs' ranges, minting the fresh regions and resume markers the
+//! single-run rule would collapse (task #796).
+
+mod body;
 
 use super::State;
 use crate::error::parse::ParseError;

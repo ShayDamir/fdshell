@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use crate::error::parse::ParseError;
 use crate::mask::MaskBit;
+use crate::mask::MaskBit::QuotedResume;
 use crate::mask::MaskBit::{Quoted, QuotedStart, Unquoted};
 use crate::mask::tests::runs;
 use crate::parse::token;
@@ -88,7 +89,23 @@ fn quoted_brace_region_drops_its_inner_quotes() {
     assert_eq!(tokens[0].word.as_bytes().unwrap(), b"${u:-z w}");
     assert_eq!((tokens[0].start, tokens[0].end), (0, 13));
     assert!(tokens[0].fully_quoted);
-    assert_eq!(tokens[0].mask, runs(&[(true, 9)]));
+    // The inner `"z w"` keeps its boundary (task #796): `z` starts a fresh
+    // region and the closing `}` resumes the enclosing one. `runs` would
+    // spell the old single-region mask.
+    assert_eq!(
+        tokens[0].mask,
+        vec![
+            QuotedStart,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            QuotedStart,
+            Quoted,
+            Quoted,
+            QuotedResume
+        ]
+    );
     assert!(
         tokens[0]
             .word

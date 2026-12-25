@@ -132,7 +132,7 @@ fn brace_at_returns_the_index_past_the_close() {
 // `scan_brace` itself answers exactly as before.
 #[test]
 fn brace_spans_report_the_empty_pairs_at_their_stripped_offset() {
-    let (body, consumed, closed, spans) = scan_brace_spans(b"${u:?\"\"}", 0);
+    let (body, consumed, closed, spans, _) = scan_brace_spans(b"${u:?\"\"}", 0);
     assert_eq!(
         (body, consumed, closed),
         (b"u:?".to_vec(), 8, true),
@@ -140,19 +140,62 @@ fn brace_spans_report_the_empty_pairs_at_their_stripped_offset() {
     );
     assert_eq!(spans, vec![3], "the `\"\"` closes at body length 3");
     // `''` is the same rule — the span is opaque since task #156.
-    let (_, _, _, spans) = scan_brace_spans(b"${u:?''}", 0);
+    let (_, _, _, spans, _) = scan_brace_spans(b"${u:?''}", 0);
     assert_eq!(spans, vec![3]);
     // The tilde shape: the pair closes at the body's end (offset 4).
-    let (_, _, _, spans) = scan_brace_spans(b"${u:?~\"\"}", 0);
+    let (_, _, _, spans, _) = scan_brace_spans(b"${u:?~\"\"}", 0);
     assert_eq!(spans, vec![4]);
     // A pair with content grows the body, so it records nothing.
-    let (_, _, _, spans) = scan_brace_spans(b"${u:?\"a\"}", 0);
+    let (_, _, _, spans, _) = scan_brace_spans(b"${u:?\"a\"}", 0);
     assert!(spans.is_empty());
     // Two pairs: both offsets, in close order.
-    let (_, _, _, spans) = scan_brace_spans(b"${u:?\"\"\"\"}", 0);
+    let (_, _, _, spans, _) = scan_brace_spans(b"${u:?\"\"\"\"}", 0);
     assert_eq!(spans, vec![3, 3]);
     // `scan_brace` is untouched: same tuple, the spans dropped.
     assert_eq!(scan_brace(b"${u:?\"\"}", 0), (b"u:?".to_vec(), 8, true));
+}
+
+/// The intervals sibling reports every *closed* inner pair's stripped-body
+/// range (task #796), in close order: the enclosing tokenizer pushes the
+/// body segment-wise over them. Empty pairs record an empty range (their
+/// span above still fires), a `$'…'` span's range starts at the `'` after
+/// the `$`, and an unpaired quote truncates the body with no interval.
+#[test]
+fn brace_intervals_report_the_closed_inner_quote_pairs() {
+    let (_, _, _, _, intervals) = scan_brace_spans(b"${v/a/X'&'Y}", 0);
+    assert_eq!(intervals, vec![(5, 6)], "the `'&'` over body `v/a/X&Y`");
+    // Double quotes are the same range rule.
+    let (_, _, _, _, intervals) = scan_brace_spans(b"${v/a/X\"$r\"Y}", 0);
+    assert_eq!(intervals, vec![(5, 7)]);
+    // Multiple pairs, and a pair at the body's end.
+    let (_, _, _, _, intervals) = scan_brace_spans(b"${v/a/X'&'Y'&'}", 0);
+    assert_eq!(intervals, vec![(5, 6), (7, 8)]);
+    // An empty pair records an empty range, and the span fires as usual.
+    let (_, _, _, spans, intervals) = scan_brace_spans(b"${v/a/X''Y}", 0);
+    assert_eq!(intervals, vec![(5, 5)]);
+    assert_eq!(spans, vec![5]);
+    // The `$'…'` span: the range starts at the `'` (body offset 6), the
+    // `$` at 5 stays outside it.
+    let (_, _, _, _, intervals) = scan_brace_spans(b"${v/a/X$'&'Y}", 0);
+    assert_eq!(intervals, vec![(6, 7)]);
+    // An escape pair inside a pair is inside the interval.
+    let (_, _, _, _, intervals) = scan_brace_spans(b"${v/a/X'\\&'Y}", 0);
+    assert_eq!(intervals, vec![(5, 7)]);
+    // A pair inside a nested `${ … }` is still an interval of the body.
+    let (_, _, _, _, intervals) = scan_brace_spans(b"${v/a/${x/'&'/Y}}", 0);
+    assert_eq!(intervals, vec![(8, 9)]);
+    // An unpaired quote truncates the body and records no interval.
+    let (body, _, closed, _, intervals) = scan_brace_spans(b"${v/a/X'&}", 0);
+    assert_eq!(
+        (body, closed, intervals),
+        (b"v/a/X".to_vec(), false, vec![])
+    );
+    // Non-zero `start`: ranges stay in stripped-body coordinates.
+    let (_, _, _, _, intervals) = scan_brace_spans(b"x\"${v/a/'&'}\"", 2);
+    assert_eq!(intervals, vec![(4, 5)]);
+    // No pair: no interval.
+    let (_, _, _, _, intervals) = scan_brace_spans(b"${v/a/X}", 0);
+    assert!(intervals.is_empty());
 }
 
 // `` ` … ` ``: no nesting, the first unescaped backtick closes.

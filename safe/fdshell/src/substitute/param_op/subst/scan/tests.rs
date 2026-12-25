@@ -16,6 +16,7 @@ use super::{effective, separator};
 const U: MaskBit = MaskBit::Unquoted;
 const Q: MaskBit = MaskBit::Quoted;
 const QS: MaskBit = MaskBit::QuotedStart;
+const QR: MaskBit = MaskBit::QuotedResume;
 
 /// The separator at `body_start` 0 and `start` 0 — the plain shape.
 fn sep(text: &[u8]) -> Option<usize> {
@@ -72,6 +73,25 @@ fn a_region_opened_before_the_braces_does_not_shield() {
 fn the_effective_mask_is_the_region_start_rule() {
     assert_eq!(effective(&[U, QS, Q, Q, U], 0), vec![U, Q, Q, Q, U]);
     assert_eq!(effective(&[QS, Q, Q, Q, Q], 1), vec![U, U, U, U, U]);
+}
+
+/// A resume byte after an inner pair (task #796) reads unquoted again, and so
+/// do the `Quoted` bytes that follow it: the enclosing `"${v/a/X'&'&}"` reads
+/// the inner `&` protected but the trailing one as the matched text (bash
+/// `X&abc`).
+#[test]
+fn the_effective_mask_reads_a_resume_as_enclosing() {
+    // `v/a/X& &` over `[Q, Q, Q, Q, Q, QS, QR, Q]` with the enclosing region
+    // opened before `body_start` 1: the inner region shields only its byte.
+    assert_eq!(
+        effective(&[Q, Q, Q, Q, Q, QS, QR, Q], 1),
+        vec![U, U, U, U, U, Q, U, U]
+    );
+    // The separator scan agrees: a `/` after a resume is the separator, not
+    // inner-region data.
+    assert_eq!(separator(b"a/b", &[QS, QR, Q], 0, 0), Some(1));
+    // And a `/` inside the inner region is still data.
+    assert_eq!(separator(b"a/b", &[QS, Q, QR], 0, 0), None);
 }
 
 /// Clauses 3–5: a `$(`…`)`, a backtick span and a nested `${`…`}` are skipped

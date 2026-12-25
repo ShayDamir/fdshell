@@ -38,27 +38,36 @@ pub(super) fn dollar_paren(
 /// print literally (`${u:-"z w"}` → `z w`, like bash). A quote pair that
 /// contributes no byte records its zero-byte span (task #321's rule) at the
 /// stripped body's offset — the outer tokenizer never sees a nested pair, so
-/// the body scan reports it (task #571). An unterminated region consumes what
-/// it can and returns, leaving the enclosing quote open, so the parse reports
-/// the real unbalanced quote.
+/// the body scan reports it (task #571). The body is pushed segment-wise
+/// over the inner quote pairs' ranges (task #796), so an inner `'&'` keeps
+/// its region boundary in the mask instead of collapsing into the enclosing
+/// region. An unterminated region consumes what it can and returns, leaving
+/// the enclosing quote open, so the parse reports the real unbalanced quote.
 pub(super) fn brace(
     st: &mut State,
     bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
     line: &[u8],
 ) -> Result<(), Report<ParseError>> {
-    let (body, consumed, closed, spans) = scan_brace_spans(line, st.pos - 1);
+    let (body, consumed, closed, spans, intervals) = scan_brace_spans(line, st.pos - 1);
     take(bytes, consumed);
     // `consumed` starts at the `$`, which the token loop already counted.
     st.pos += consumed.saturating_sub(1);
     st.push_masked(b'$', true)?;
     st.push_masked(b'{', true)?;
     let base = st.cur.len();
-    st.push_masked_run(&body, true)?;
+    st.push_masked_body(&body, &intervals)?;
     for &s in &spans {
         st.spans.push(base + s);
     }
     if closed {
-        st.push_masked(b'}', true)?;
+        // A body ending in an inner pair leaves the `}` as the enclosing
+        // region resuming (task #796), so it reads unquoted to the body
+        // scanner instead of as data of the inner region.
+        if intervals.last().is_some_and(|&(_, end)| end == body.len()) {
+            st.push_resume(b'}')?;
+        } else {
+            st.push_masked(b'}', true)?;
+        }
     }
     Ok(())
 }
