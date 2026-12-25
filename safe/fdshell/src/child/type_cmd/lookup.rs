@@ -14,7 +14,7 @@ use crate::exec::resolve_path_str;
 use crate::state::ShellState;
 use builtins::error::BuiltinError;
 use core::ffi::CStr;
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 use sys::ShortCStr;
 
 pub(crate) use types::{Answer, Arm};
@@ -45,7 +45,7 @@ pub(crate) fn what_runs(
     state: &ShellState,
     arms: &[Arm],
 ) -> Result<Option<Answer>, Report<BuiltinError>> {
-    let key = ShortCStr::from_slice(name.to_bytes()).change_context(BuiltinError::Never)?;
+    let key = ShortCStr::from_cstr(name);
     for arm in arms {
         match arm {
             Arm::Alias => {

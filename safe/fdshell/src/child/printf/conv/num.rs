@@ -7,27 +7,27 @@ use core::ffi::CStr;
 use sys::ShortCStr;
 
 use super::super::Sink;
-use super::next_arg_bytes;
+use super::next_arg;
 
 /// The next argument parsed as a base-0 signed integer (for `d`/`i` and `*`
 /// fields), with bash error reporting. A missing argument is `0` with no error.
 pub(super) fn next_int(rest: &mut &[&CStr], sink: &mut Sink) -> i64 {
-    let Some(a) = next_arg_bytes(rest) else {
+    let Some(a) = next_arg(rest) else {
         return 0;
     };
-    match to_shortcstr(&a).parse_base0_int() {
+    match to_shortcstr(a).parse_base0_int() {
         sys::IntParse::Exact(v) => v,
         sys::IntParse::Overflow(v) => {
-            sink.report_num(&a, "Numerical result out of range");
+            sink.report_num(a.to_bytes(), "Numerical result out of range");
             v
         }
         // Bash prints the parsed prefix value (not 0) on a trailing-junk error.
         sys::IntParse::Trailing(v) => {
-            sink.report_num(&a, num_reason(&a));
+            sink.report_num(a.to_bytes(), num_reason(a.to_bytes()));
             v
         }
         sys::IntParse::Nothing => {
-            sink.report_num(&a, num_reason(&a));
+            sink.report_num(a.to_bytes(), num_reason(a.to_bytes()));
             0
         }
     }
@@ -37,21 +37,21 @@ pub(super) fn next_int(rest: &mut &[&CStr], sink: &mut Sink) -> i64 {
 /// with bash error reporting. Values in `(i64::MAX, u64::MAX]` are valid; a
 /// negative input wraps in two's complement. A missing argument is `0`.
 pub(super) fn next_uint(rest: &mut &[&CStr], sink: &mut Sink) -> u64 {
-    let Some(a) = next_arg_bytes(rest) else {
+    let Some(a) = next_arg(rest) else {
         return 0;
     };
-    match to_shortcstr(&a).parse_base0_uint() {
+    match to_shortcstr(a).parse_base0_uint() {
         sys::UintParse::Exact(v) => v,
         sys::UintParse::Overflow(v) => {
-            sink.report_num(&a, "Numerical result out of range");
+            sink.report_num(a.to_bytes(), "Numerical result out of range");
             v
         }
         sys::UintParse::Trailing(v) => {
-            sink.report_num(&a, num_reason(&a));
+            sink.report_num(a.to_bytes(), num_reason(a.to_bytes()));
             v
         }
         sys::UintParse::Nothing => {
-            sink.report_num(&a, num_reason(&a));
+            sink.report_num(a.to_bytes(), num_reason(a.to_bytes()));
             0
         }
     }
@@ -60,17 +60,17 @@ pub(super) fn next_uint(rest: &mut &[&CStr], sink: &mut Sink) -> u64 {
 /// The next argument parsed as a floating-point number, with bash error
 /// reporting. A missing argument is `0.0` with no error.
 pub(super) fn next_float(rest: &mut &[&CStr], sink: &mut Sink) -> f64 {
-    let Some(a) = next_arg_bytes(rest) else {
+    let Some(a) = next_arg(rest) else {
         return 0.0;
     };
-    let p = to_shortcstr(&a).parse_float();
-    if p.consumed == 0 || p.consumed < a.len() {
+    let p = to_shortcstr(a).parse_float();
+    if p.consumed == 0 || p.consumed < a.to_bytes().len() {
         // Bash prints the parsed prefix (0.0 when nothing parsed) on a
         // trailing-junk error, like the integer conversions.
-        sink.report_num(&a, "invalid number");
+        sink.report_num(a.to_bytes(), "invalid number");
         p.value
     } else if p.range {
-        sink.report_num(&a, "Numerical result out of range");
+        sink.report_num(a.to_bytes(), "Numerical result out of range");
         p.value
     } else {
         p.value
@@ -90,12 +90,6 @@ fn num_reason(bytes: &[u8]) -> &'static str {
     }
 }
 
-/// Wrap `bytes` as a `ShortCStr`. The bytes are a `CStr` payload (NUL-free),
-/// so `from_slice` is `Ok`; the empty fallback keeps this total without an
-/// `unwrap` (the `Err` arm is unreachable).
-fn to_shortcstr(bytes: &[u8]) -> ShortCStr {
-    match ShortCStr::from_slice(bytes) {
-        Ok(s) => s,
-        Err(_) => ShortCStr::new(),
-    }
+fn to_shortcstr(a: &CStr) -> ShortCStr {
+    ShortCStr::from_cstr(a)
 }

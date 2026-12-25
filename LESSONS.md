@@ -16700,7 +16700,13 @@ allocations at or below 30 bytes, one `Arc` allocation above (was `Vec`
 plus `Arc`) — and keeps the same NUL check, so call sites swap
 `from_vec(slice.to_vec())` for `from_slice(slice)` with their error
 handling unchanged. Do not fold `from_vec` into it: the owned-`Vec` move
-for > 30 bytes is the point of the existing constructor.
+for > 30 bytes is the point of the existing constructor. A `&CStr` source
+has its own infallible constructor, `ShortCStr::from_cstr` (task #826):
+a `CStr`'s data range is NUL-free by definition, so it copies inline /
+one `Arc` exactly as `from_slice` does but skips the NUL scan and the
+error handling entirely — use it whenever the bytes already come from a
+`CStr`, and keep `from_slice` for a bare `&[u8]` whose NUL-freedom is
+not guaranteed by type.
 
 The one site that is **not** a free win is a shared borrow whose failure
 semantics differ: handing one `ShortCStr` to many readers instead of per-reader

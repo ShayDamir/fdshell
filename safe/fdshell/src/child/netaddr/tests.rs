@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use alloc::ffi::CString;
+use alloc::format;
 use alloc::vec::Vec;
 
 use builtins::error::BuiltinError;
@@ -55,6 +56,19 @@ fn parse_defaults_to_stream_uds_path() {
 fn parse_abstract_address_strips_at() {
     match parsed(&["@my-server"]).addr {
         Address::UdsAbstract(n) => assert_eq!(n.as_bytes().unwrap(), b"my-server"),
+        other => panic!("expected UdsAbstract, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_abstract_address_strips_at_over_inline_max() {
+    // >30 bytes: the `@` strip goes through `get()` on the `Arc` variant.
+    let name = format!("@{}", "a".repeat(40));
+    match parsed(&[&name]).addr {
+        Address::UdsAbstract(n) => assert_eq!(
+            n.as_bytes().unwrap(),
+            b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ),
         other => panic!("expected UdsAbstract, got {other:?}"),
     }
 }

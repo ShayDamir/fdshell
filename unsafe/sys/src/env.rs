@@ -36,7 +36,7 @@ pub fn getenv(name: &CStr) -> Option<ShortCStr> {
     }
     // SAFETY: `ptr` points to a NUL-terminated C string (the environment).
     let cstr = unsafe { CStr::from_ptr(ptr) };
-    ShortCStr::from_slice(cstr.to_bytes()).ok()
+    Some(ShortCStr::from_cstr(cstr))
 }
 
 /// The system's default path — POSIX `CS_PATH`, `confstr(_CS_PATH)` — the

@@ -2,6 +2,7 @@
 #![cfg_attr(test, allow(clippy::indexing_slicing))]
 
 use core::ffi::CStr;
+use std::ffi::CString;
 use std::sync::Arc;
 use std::vec::Vec;
 use sys::{ShortCStr, ShortCStrError};
@@ -69,6 +70,64 @@ fn from_slice_first_rc() {
 fn from_slice_interior_nul() {
     let result = ShortCStr::from_slice(b"ab\0cd");
     assert!(matches!(result, Err(ShortCStrError::NulByte)));
+}
+
+// --- from_cstr (runtime, non-static) ---
+
+#[test]
+fn from_cstr_empty() {
+    let c = CString::new("").unwrap();
+    let s = ShortCStr::from_cstr(c.as_c_str());
+    assert!(s.is_empty());
+}
+
+#[test]
+fn from_cstr_short() {
+    let c = CString::new("hello").unwrap();
+    let s = ShortCStr::from_cstr(c.as_c_str());
+    assert_eq!(s.as_bytes().unwrap(), b"hello");
+}
+
+#[test]
+fn from_cstr_inline_max() {
+    let bytes = b"123456789012345678901234567890"; // 30 bytes
+    assert_eq!(bytes.len(), 30);
+    let c = CString::new(bytes).unwrap();
+    let s = ShortCStr::from_cstr(c.as_c_str());
+    assert_eq!(s.as_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn from_cstr_first_arc() {
+    let bytes = b"1234567890123456789012345678901"; // 31 bytes
+    assert_eq!(bytes.len(), 31);
+    let c = CString::new(bytes).unwrap();
+    let s = ShortCStr::from_cstr(c.as_c_str());
+    assert_eq!(s.as_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn from_cstr_long_roundtrip() {
+    let bytes = b"1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"; // 100 bytes
+    assert_eq!(bytes.len(), 100);
+    let c = CString::new(bytes).unwrap();
+    let s = ShortCStr::from_cstr(c.as_c_str());
+    assert_eq!(s.as_bytes().unwrap(), bytes);
+    assert_eq!(s, ShortCStr::from_slice(bytes).unwrap());
+}
+
+#[test]
+fn from_cstr_copies_source() {
+    // The source `CString` is dropped before the assertion: a borrowed
+    // (`Static`) view would dangle, so this pins the owned copy.
+    let s = {
+        let c = CString::new("hello world this is more than thirty bytes total").unwrap();
+        ShortCStr::from_cstr(c.as_c_str())
+    };
+    assert_eq!(
+        s.as_bytes().unwrap(),
+        b"hello world this is more than thirty bytes total"
+    );
 }
 
 // --- from_arc_range ---

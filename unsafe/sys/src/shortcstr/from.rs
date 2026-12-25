@@ -33,6 +33,20 @@ impl ShortCStr {
         }))
     }
 
+    /// Copy a non-static `CStr`'s bytes, inline when they fit and into a
+    /// single `Arc` otherwise. Infallible: a `CStr`'s data range is
+    /// NUL-free by definition, so unlike `from_slice` no NUL scan is
+    /// needed. Complements `From<&'static CStr>`, which borrows instead.
+    pub fn from_cstr(c: &CStr) -> Self {
+        let bytes = c.to_bytes();
+        let length = bytes.len();
+        from_inline(bytes).unwrap_or_else(|_| ShortCStr::Arc {
+            arc: Arc::new(bytes.to_vec()),
+            offset: 0,
+            length,
+        })
+    }
+
     pub fn from_slice(bytes: &[u8]) -> Result<Self, ShortCStrError> {
         if bytes.contains(&0) {
             return Err(ShortCStrError::NulByte);

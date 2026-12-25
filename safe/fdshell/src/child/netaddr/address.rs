@@ -28,7 +28,7 @@ pub(super) fn make_address(
     match (addr, bind_addr, port) {
         (Some(a), None, None) => uds_address(a),
         (None, Some(a), Some(p)) => Ok(Address::Inet {
-            addr: to_short(a.to_bytes())?,
+            addr: ShortCStr::from_cstr(a),
             port: parse_port(p)?,
         }),
         (None, Some(_), None) => Err(Report::new(BuiltinError::InvalidArgument("port"))
@@ -46,26 +46,22 @@ pub(super) fn make_address(
 /// path (the kernel resolves it against the CWD). Both are capped at
 /// `SUN_PATH_MAX` bytes.
 pub(super) fn uds_address(a: &CStr) -> Result<Address, Report<BuiltinError>> {
-    let abstract_ = a.to_bytes().starts_with(b"@");
-    let name = a.to_bytes().strip_prefix(b"@").unwrap_or(a.to_bytes());
+    let full = ShortCStr::from_cstr(a);
+    let (abstract_, name) = match full.strip_prefix(b"@") {
+        Some(name) => (true, name),
+        None => (false, full),
+    };
     ensure!(!name.is_empty(), BuiltinError::InvalidArgument("address"));
     ensure!(
         name.len() <= SUN_PATH_MAX,
         Report::new(BuiltinError::InvalidArgument("address"))
             .attach_opaque(Suggestion("Address must be at most 107 bytes"))
     );
-    let name = to_short(name)?;
     if abstract_ {
         Ok(Address::UdsAbstract(name))
     } else {
         Ok(Address::UdsPath(name))
     }
-}
-
-/// The input comes from a `CStr`, which carries no inner NULs, so
-/// `from_slice` cannot fail.
-fn to_short<P: AsRef<[u8]>>(s: P) -> Result<ShortCStr, Report<BuiltinError>> {
-    ShortCStr::from_slice(s.as_ref()).change_context(BuiltinError::Never)
 }
 
 /// Port number, `0..=65535` (`0` lets the kernel pick one).

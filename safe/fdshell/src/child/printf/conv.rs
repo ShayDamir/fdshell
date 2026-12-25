@@ -62,6 +62,14 @@ pub(super) fn apply_spec(
     Ok(before != rest.len())
 }
 
+/// The next argument, borrowed from the caller's slice, consumed from
+/// `rest`; `None` when the arguments are exhausted.
+pub(super) fn next_arg<'a>(rest: &mut &[&'a CStr]) -> Option<&'a CStr> {
+    let a = *rest.first()?;
+    *rest = rest.get(1..).unwrap_or(&[]);
+    Some(a)
+}
+
 /// The next argument's bytes (owned), consumed from `rest`; `None` when the
 /// arguments are exhausted.
 pub(super) fn next_arg_bytes(rest: &mut &[&CStr]) -> Option<Vec<u8>> {
