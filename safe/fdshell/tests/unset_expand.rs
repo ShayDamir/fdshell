@@ -354,6 +354,33 @@ fn empty_indirect_name_is_the_last_bg_pid() {
 }
 
 #[test]
+fn nounset_bang_spellings_bail_without_a_job() {
+    // Task #784: `${!}` and `$!` route through `bang_value`, so under `set -u`
+    // with no background job both bail `!: unbound variable` at rc 1 (bash rc
+    // 127 in `-c`, 1 in script mode; the `$!` spelling reports `$!:` in bash —
+    // the accepted `$`-prefix report divergence). With a job both answer the
+    // pid, and the assignment face aborts the same way (measured, not a
+    // #771 conversion).
+    for script in [
+        r#"set -u; printf "[%s]" "${!}""#,
+        r#"set -u; printf "[%s]" "$!""#,
+        r#"set -u; r=${!}; printf "[%s]" "$r""#,
+        r#"set -u; x=$!; printf "[%s]" "$x""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} stderr={err}");
+        assert_eq!(out, "", "{script:?}");
+        assert!(
+            err.contains("!: unbound variable"),
+            "{script:?} stderr={err}"
+        );
+    }
+    let (out, err, code) = run(r#"builtin true & set -u; test "${!}" = "$!" && echo same"#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "same\n");
+}
+
+#[test]
 fn unclosed_brace_stays_literal() {
     // bash is a parse error (rc 2); fdshell keeps the text literal.
     let (out, _err, code) = run(r#"echo "[${x]""#);
@@ -712,55 +739,77 @@ fn degenerate_name_is_the_parameter_with_a_background_job() {
 }
 
 // The pattern family's counterpart of the row above (task #260, measured bash
-// 5.3.20 on 2026-12-11). A `#`, `%` or `?` at index 1 behind the `!` is the
-// indirect name's own byte, so the scan opens no operator and the reference
-// reaches the `!` dispatch: `${!%a}`, `${!%%a}` and `${!#a}` bail rc 1 with a
-// message naming the swallowed body, under `set -u` too — bash answers `[]` rc 0
-// for `%`/`%%` and `bad substitution` rc 1 for `#`, so the rc agrees only for
-// `#` (the #172 class). The doubled spellings reach bash parity: `${!##a}` is
-// `${!#}` (the argc indirection) with the **short** `#` arm, so `set -- p q` →
-// `[q]` and `set -- ax ay` → `[y]`, and with no positional the target is `$0`.
+// 5.3.20 on 2026-12-11; `%` re-measured for task #784). A `#` or `?` at index 1
+// behind the `!` is the indirect name's own byte, so `${!#a}` still reaches the
+// `!` dispatch and bails rc 1 naming the swallowed body — bash rejects it as
+// `bad substitution` at rc 1 (the rc agrees; the wording is the #172 class).
+// The `%` spellings now open the suffix arm on the parameter `!` itself
+// (task #784): with no job the value is empty (`[]` rc 0, and
+// `!: unbound variable` rc 1 under `set -u` — bash rc 127 in `-c`), with a job
+// the pid (the pattern does not match the digits), and the empty word
+// `${!%}` / `${!%%}` leaves the value whole. The doubled spellings reach bash
+// parity: `${!##a}` is `${!#}` (the argc indirection) with the **short** `#`
+// arm, so `set -- p q` → `[q]` and `set -- ax ay` → `[y]`, and with no
+// positional the target is `$0`.
 #[test]
 fn empty_indirect_name_with_a_pattern_operator_rows() {
-    for (script, want) in [
-        (
-            r#"r=${!%a}; printf "[%s]" "$r""#,
-            "%a: invalid indirect expansion",
-        ),
-        (
-            r#"r=${!%%a}; printf "[%s]" "$r""#,
-            "%: invalid indirect expansion",
-        ),
-        (
-            r#"r=${!#a}; printf "[%s]" "$r""#,
-            "#a: invalid indirect expansion",
-        ),
+    // The write face's failure converts (task #771): the printf runs and
+    // `r` stays unset, so the row prints `[]`.
+    let script = r#"r=${!#a}; printf "[%s]" "$r""#;
+    let (out, err, code) = run(script);
+    assert_eq!(code, 0, "{script:?} stderr={err}");
+    assert_eq!(out, "[]", "{script:?}: nothing was assigned");
+    assert!(
+        err.contains("#a: invalid indirect expansion"),
+        "{script:?} stderr={err}"
+    );
+    // The `%`/`%%` no-bg rows now succeed, so they belong in the rc-0 table:
+    // `a` matches no digit, and an empty pattern strips nothing.
+    for script in [
+        r#"printf "[%s]" "${!%a}""#,
+        r#"printf "[%s]" "${!%%a}""#,
+        r#"printf "[%s]" "${!%}""#,
+        r#"printf "[%s]" "${!%%}""#,
     ] {
-        // The write face's failure converts (task #771): the printf runs and
-        // `r` stays unset, so the row prints `[]`.
         let (out, err, code) = run(script);
         assert_eq!(code, 0, "{script:?} stderr={err}");
-        assert_eq!(out, "[]", "{script:?}: nothing was assigned");
-        assert!(err.contains(want), "{script:?} stderr={err}");
+        assert_eq!(out, "[]", "{script:?}");
+        assert_eq!(err, "", "{script:?} stderr={err}");
     }
-    // The `set -u` twins: the converted assignment leaves `r` unset, and the
-    // printf's `$r` read then bails the child's substitution — the nounset
-    // fatality (#798's family), so the run ends at rc 1 with the report above it.
-    for (script, want) in [
-        (
-            r#"set -u; r=${!%a}; printf "[%s]" "$r""#,
-            "%a: invalid indirect expansion",
-        ),
-        (
-            r#"set -u; r=${!#a}; printf "[%s]" "$r""#,
-            "#a: invalid indirect expansion",
-        ),
+    for script in [
+        r#"builtin true & test "${!%a}" = "$!" && echo same"#,
+        r#"builtin true & test "${!%%a}" = "$!" && echo same"#,
+        r#"builtin true & test "${!%}" = "$!" && echo same"#,
+        r#"builtin true & test "${!%%}" = "$!" && echo same"#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} stderr={err}");
+        assert_eq!(out, "same\n", "{script:?}");
+    }
+    for script in [
+        r#"set -u; printf "[%s]" "${!%a}""#,
+        r#"set -u; printf "[%s]" "${!%%a}""#,
+        r#"set -u; printf "[%s]" "${!%}""#,
     ] {
         let (out, err, code) = run(script);
         assert_eq!(code, 1, "{script:?} stderr={err}");
         assert_eq!(out, "", "{script:?}");
-        assert!(err.contains(want), "{script:?} stderr={err}");
+        assert!(
+            err.contains("!: unbound variable"),
+            "{script:?} stderr={err}"
+        );
     }
+    // The `set -u` twin of the `#` bail: the converted assignment leaves `r`
+    // unset, and the printf's `$r` read then bails the child's substitution —
+    // the nounset fatality (#798's family), so the run ends at rc 1 with the
+    // report above it.
+    let (out, err, code) = run(r#"set -u; r=${!#a}; printf "[%s]" "$r""#);
+    assert_eq!(code, 1, "stderr={err}");
+    assert_eq!(out, "");
+    assert!(
+        err.contains("#a: invalid indirect expansion"),
+        "stderr={err}"
+    );
     // The `${!#}` argc indirection rows are bash parity now: `${!#}` is the
     // positional count, so the target is a positional index.
     for (script, want) in [
@@ -773,6 +822,31 @@ fn empty_indirect_name_with_a_pattern_operator_rows() {
         assert_eq!(code, 0, "{script:?} must expand, stderr={err}");
         assert_eq!(&out, want, "{script:?}");
         assert_eq!(err, "", "{script:?} must report nothing");
+    }
+}
+
+#[test]
+fn double_bang_indirect_bails() {
+    // Task #784: `${!!}` is bash's `bad substitution` (rc 1) on every face —
+    // bare, colon, assign and attribute — with or without a job and under
+    // `set -u`; fdshell bails rc 1 with `!: invalid indirect expansion`
+    // (master's wording, the #172 class). The `indirect_target` guard owns it.
+    for script in [
+        r#"printf "[%s]" "${!!}""#,
+        r#"builtin true & printf "[%s]" "${!!}""#,
+        r#"set -u; printf "[%s]" "${!!}""#,
+        r#"builtin true & set -u; printf "[%s]" "${!!}""#,
+        r#"printf "[%s]" "${!!:-z}""#,
+        r#"printf "[%s]" "${!!:=z}""#,
+        r#"printf "[%s]" "${!!@a}""#,
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script:?} stderr={err}");
+        assert_eq!(out, "", "{script:?}");
+        assert!(
+            err.contains("!: invalid indirect expansion"),
+            "{script:?} stderr={err}"
+        );
     }
 }
 

@@ -67,8 +67,13 @@ pub(crate) fn dollar_subst(
         Some(b'!') => {
             peek.next();
             let state = super::borrow_state(cell)?;
-            if let Some(pid) = state.last_bg_pid {
-                core::write!(out, "{pid}").change_context(ResolveError::Never)?;
+            // The parameter `$!` through `bang_value` (task #742, as `${!}`):
+            // the pid with a job, empty with none, and the
+            // `!: unbound variable` bail under `set -u` with no job (bash
+            // reports `$!:` for the bare spelling — the same accepted
+            // report divergence as `$10`'s `1:`, not a new error variant).
+            if let Some(pid) = state.bang_value(state.option_on(crate::options::NOUNSET))? {
+                out.push(&pid);
             }
         }
         Some(b'{') => {

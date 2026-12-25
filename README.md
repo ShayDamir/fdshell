@@ -2329,10 +2329,12 @@ value names, so `set -- a b c; ${!#}` is the argc indirection (`[c]`), `${!?}` i
   `@` into three fields — the join edge, kept. A target that is a valid variable
   name but unset expands to empty, as before.
 - `${!}` is the **last background pid**, empty with none, at rc 0 — bash parity
-  (task #260), the same value `$!` reports; the pinned literal retires. `${}`
-  keeps its literal, and neither rc moves (LESSONS: "A new bail must not steal
+  (task #260), the same value `$!` reports; the pinned literal retires. Under
+  `set -u` with no job it bails `!: unbound variable` at rc 1 (bash rc 127 in
+  `-c`, 1 in script mode), as does the bare `$!`; with a job both answer the
+  pid (task #784). `${}` keeps its literal (LESSONS: "A new bail must not steal
   an accepted literal divergence"). Pinned in `tests/unset_expand.rs`
-  (`empty_indirect_name_is_the_last_bg_pid`).
+  (`empty_indirect_name_is_the_last_bg_pid`, `nounset_bang_spellings_bail_without_a_job`).
 - The degenerate name `!` with an operator is the **parameter `$!`** itself
   (task #742, bash parity): with a background job `${!:-z}`, `${!-q}`,
   `${!=z}` and `${!:=z}` answer the pid (the value wins, no write),
@@ -2341,26 +2343,32 @@ value names, so `set -- a b c; ${!#}` is the argc indirection (`[c]`), `${!?}` i
   the assign spellings bail bash's `$!: cannot assign in this way` at rc 1
   instead of storing a variable named `!`. The pattern and case families bail
   `!: unbound variable` under `set -u` (bash's wording; the rc-1-vs-127 `-c`
-  class is the established #172 family). Pinned in `tests/unset_expand.rs`
-  (`degenerate_name_is_the_parameter_with_a_background_job`) and
+  class is the established #172 family), and the suffix family now includes
+  `${!%a}`/`${!%%a}` (the pid with a job, empty without, the same nounset
+  bail) alongside the case family (task #784). Pinned in `tests/unset_expand.rs`
+  (`degenerate_name_is_the_parameter_with_a_background_job`,
+  `empty_indirect_name_with_a_pattern_operator_rows`) and
   `src/substitute/tests.rs` (`degenerate_name_is_the_parameter_itself`).
-- A `#`, `%` or `?` at index 1 **behind a leading `!`** is the indirect name's
-  own byte, not an operator (task #260): bash reads `${!#}` as the argc
+- A `#` or `?` at index 1 **behind a leading `!`** is the indirect name's own
+  byte, not an operator (task #260): bash reads `${!#}` as the argc
   indirection, `${!?}` as `$?`'s target and `${!##a}` as `${!#}` plus the **short**
   `#` arm (`set -- p q; ${!##a}` → `[q]`, `set -- ax ay` → `[y]`, and with no
   positional the target is `$0`). The word-carrying bytes (`:` `-` `+` `=`) at
   index 1 keep opening with the name `!`, which resolves as the parameter `$!`
-  (task #742) — the scan is unchanged, only the name's resolution moved.
-- **Accepted divergence, kept as measured** (bash 5.3.20, 2026-12-11): the
-  empty indirect name with a pattern operator. `${!%a}`, `${!%%a}` and `${!#a}`
-  bail at rc 1 with a message naming the swallowed body (`%a: …`, `%: …`,
-  `#a: …`) — under `set -u` too — where bash accepts the empty name in
-  `${!%a}`/`${!%%a}` and prints `[]` at rc 0 (reporting `!: unbound variable` at
-  rc 127 in `-c` mode under `set -u`), and rejects `${!#a}` as `bad substitution`
-  at rc 1 (the rc agrees; the wording is the #172 class). The doubled spellings
-  are parity now, so the asymmetry between `%` and `##` is the scan rule's, and
-  task #173 owns `${#!v}`. Pinned in `tests/unset_expand.rs`
+  (task #742) — and so does `%`, the suffix arm on the parameter `!` itself
+  (task #784).
+- **Accepted divergence, kept as measured** (bash 5.3.20, 2026-12-11):
+  `${!#a}` bails at rc 1 with a message naming the swallowed body (`#a: …`) —
+  under `set -u` too — where bash rejects it as `bad substitution` at rc 1
+  (the rc agrees; the wording is the #172 class). The `%`/`%%` spellings are
+  parity now, as are the doubled spellings, and task #173 owns `${#!v}`.
+  Pinned in `tests/unset_expand.rs`
   (`empty_indirect_name_with_a_pattern_operator_rows`).
+- `${!!}` bails at rc 1 with `!: invalid indirect expansion`, on the bare,
+  colon, assign and attribute faces, with or without a background job — bash
+  rejects it as `bad substitution` at rc 1, so the rc agrees and the wording
+  is the #172 class (task #784). Pinned in `tests/unset_expand.rs`
+  (`double_bang_indirect_bails`).
 - A target bound to the empty string is a **value**, not unset: `set -u; x=;
   v=x; "${!v#q}"` prints `[]` at rc 0 in both shells, as does the plain
   `"${!v}"` arm, and the control `x=ab; v=x; "${!v#q}"` prints `[ab]`. The

@@ -4659,13 +4659,18 @@ through every operator with one, and `:=`/`=` retires its rc-0 store to bash's
 LESSONS: "A new bail must not steal an accepted literal divergence". Task #256 measured the pattern side
 (bash 5.3.20, 2026-12-11) and **kept** it; task #260 (bash 5.3.20,
 2026-12-11) moved the **scan**, which is what made the `##` rows reachable: a
-`#`, `%` or `?` at index 1 behind a leading `!` is the indirect name's own byte,
-not an operator, so `${!%a}`/`${!%%a}`/`${!#a}` reach the `!` dispatch and bail
-rc 1 naming the swallowed body (`%a: …`, `%: …`, `#a: …`), `set -u` or not,
-while `${!##a}` is `${!#}` plus the **short** `#` arm and answers at bash parity
-(`set -- p q` → `[q]`, `set -- ax ay` → `[y]`, no positional → `$0`). The
-asymmetry between `%` and `##` is the scan rule's, and task #173 owns
-`${#!v}`; pins
+`#` or `?` at index 1 behind a leading `!` is the indirect name's own byte,
+not an operator, so `${!#a}` reaches the `!` dispatch and bails rc 1 naming
+the swallowed body (`#a: …`), `set -u` or not, while `${!##a}` is `${!#}`
+plus the **short** `#` arm and answers at bash parity
+(`set -- p q` → `[q]`, `set -- ax ay` → `[y]`, no positional → `$0`). Task
+#784 moved `%` out of that name-byte rule — `${!%a}`/`${!%%a}` open the
+suffix arm on the parameter `!` itself, pid with a job and
+`!: unbound variable` under `set -u` without one — and routed the bare
+`${!}`/`$!` faces through the same `bang_value` owner, so the nounset bail
+reaches them too; it also guards the degenerate target `!` in
+`indirect_target` itself (`${!!}` is `bad substitution` rc 1 on every face,
+job or not), rather than patching each face. Task #173 owns `${#!v}`; pins
 `tests/unset_expand.rs::empty_indirect_name_with_a_pattern_operator_rows`.
 The exemption follows from the arm **carrying a word**, not from the spelling:
 the bare family is exempt exactly like the colon family (`set -u; ${undef-x}`

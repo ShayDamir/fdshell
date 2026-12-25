@@ -24,10 +24,12 @@ use ops::{doubled_op, pattern_op, transform_op, word_op};
 /// (task #175), so `${var:x:-w}` is the substring body `x:-w`.
 /// A word-carrying operator needs a name in front of it, so one at index 0 opens
 /// nothing (`${?}`, `${-}` and `${:-x}` keep reading as names/specials) and the
-/// scan moves on; `#`/`%` keep their own index-0 reading. A `#`, `%` or `?` at
+/// scan moves on; `#`/`%` keep their own index-0 reading. A `#` or `?` at
 /// index 1 **behind a leading `!`** is the indirect name's own byte, not an
 /// operator: bash reads `${!#}` as the argc indirection, `${!?}` as `$?`'s
-/// target and `${!##a}` as `${!#}` plus the short `#` arm (task #260).
+/// target and `${!##a}` as `${!#}` plus the short `#` arm (task #260). A `%`
+/// at index 1 behind `!` opens the suffix arm on the parameter `!` itself
+/// (task #784), so `${!%a}` / `${!%%a}` read as name `!` with the pattern.
 ///
 /// `mask` and `body_start` are the braced body's quoting context, read through
 /// [`Quoter`] — the same region rule the body scanner and the separator scan use
@@ -45,7 +47,7 @@ pub(in crate::substitute) fn split_operator(
     loop {
         let b0 = bytes.get(i).copied()?;
         let b1 = bytes.get(i + 1).copied();
-        if i == 1 && bytes.first() == Some(&b'!') && matches!(b0, b'#' | b'%' | b'?') {
+        if i == 1 && bytes.first() == Some(&b'!') && matches!(b0, b'#' | b'?') {
             i += 1;
             continue;
         }

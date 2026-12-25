@@ -691,6 +691,42 @@ fn brace_bang_empty_name_is_the_last_bg_pid() {
     let mut cache = HashMap::new();
     let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
     assert_eq!(res.as_bytes().unwrap(), b"");
+    // Task #784: under `set -u` the guard routes through `bang_value`, so a
+    // job-less `${!}` bails naming `!`, while a pid still answers.
+    let cell = env_cell();
+    cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    cell.borrow_mut().unwrap().last_bg_pid = None;
+    let mut cache = HashMap::new();
+    let e = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap_err();
+    assert!(matches!(
+        e.current_context(),
+        ResolveError::UnboundVariable { var } if var.as_bytes().unwrap() == b"!"
+    ));
+    let cell = env_cell();
+    cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    cell.borrow_mut().unwrap().last_bg_pid = Some(sys::Pid::from_raw(4242));
+    let mut cache = HashMap::new();
+    let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
+    assert_eq!(res.as_bytes().unwrap(), b"4242");
+}
+
+#[test]
+fn double_bang_indirect_bails_naming_bang() {
+    // Task #784: `${!!}` is bash's `bad substitution` (rc 1) on every face,
+    // with or without a job — the `indirect_target` guard bails
+    // `!: invalid indirect expansion` instead of reading `!` as an unset
+    // parameter (the pid digit-run with a job is the same bail).
+    let arg = ShortCStr::from(c"${!!}");
+    for pid in [None, Some(sys::Pid::from_raw(4242))] {
+        let cell = env_cell();
+        cell.borrow_mut().unwrap().last_bg_pid = pid;
+        let mut cache = HashMap::new();
+        let e = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap_err();
+        assert!(matches!(
+            e.current_context(),
+            ResolveError::InvalidIndirect { var } if var.as_bytes().unwrap() == b"!"
+        ));
+    }
 }
 
 #[test]
@@ -1769,6 +1805,16 @@ fn dollar_bang_no_bg_returns_empty() {
     let mut cache = HashMap::new();
     let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &s_cell).unwrap();
     assert_eq!(res.as_bytes().unwrap(), b"");
+    // Task #784: under `set -u` the `$!` arm routes through `bang_value`, so
+    // a job-less `$!` bails naming `!` (bash reports `$!:`; the `$`-prefix
+    // difference is the accepted `$10` report divergence, not a new variant).
+    s_cell.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    let mut cache = HashMap::new();
+    let e = substitute_arg(&arg, &[], &[], &mut cache, &s_cell).unwrap_err();
+    assert!(matches!(
+        e.current_context(),
+        ResolveError::UnboundVariable { var } if var.as_bytes().unwrap() == b"!"
+    ));
 }
 
 #[test]
@@ -3681,28 +3727,33 @@ fn scan_reads_both_spellings_of_the_four_arms() {
     );
 }
 
-/// A `#`, `%` or `?` at index 1 **behind a leading `!`** is the indirect name's
-/// own byte, not an operator (task #260): bash reads `${!#}` as the argc
+/// A `#` or `?` at index 1 **behind a leading `!`** is the indirect name's own
+/// byte, not an operator (task #260): bash reads `${!#}` as the argc
 /// indirection, `${!?}` as `$?`'s target and `${!##a}` as `${!#}` plus the short
 /// `#` arm. The word-carrying bytes at index 1 keep opening with the name `!`,
-/// which is the parameter `$!` itself (task #742) — the scan is unchanged, only
-/// the name's resolution moved to the parameter layer.
+/// which is the parameter `$!` itself (task #742). A `%` at index 1 behind `!`
+/// opens the suffix arm on the parameter `!` itself (task #784), so `${!%a}` /
+/// `${!%%a}` read as name `!` with the pattern — the only index-1 byte the
+/// guard no longer keeps as a name byte.
 #[test]
 fn scan_keeps_the_indirect_name_bytes_behind_a_bang() {
-    use ParamOp::{Default, ShortestPrefix, ShortestSuffix};
+    use ParamOp::{Default, LongestSuffix, ShortestPrefix, ShortestSuffix};
     use Spelling::{Bare, Colon};
     let b = |s: &'static core::ffi::CStr| ShortCStr::from(s).as_bytes().unwrap().to_vec();
     // The byte is the name's: no operator opens, so the content reads as the
     // indirect reference the `!` dispatch resolves.
     assert_eq!(scan(c"!#"), None);
-    assert_eq!(scan(c"!%a"), None);
     assert_eq!(scan(c"!?"), None);
     assert_eq!(scan(c"!#a"), None);
-    // A doubled byte keeps its own reading: `${!##a}` is the name `!#` with the
-    // **short** `#` arm (bash), and `${!%%a}` the name `!%` with the short
-    // suffix arm — the asymmetry the guard leaves behind.
+    // `%` opens the suffix arm on the name `!`: short and long forms, with
+    // and without a word (task #784).
+    assert_eq!(scan(c"!%a"), Some((b(c"!"), ShortestSuffix, b(c"a"))));
+    assert_eq!(scan(c"!%%a"), Some((b(c"!"), LongestSuffix, b(c"a"))));
+    assert_eq!(scan(c"!%"), Some((b(c"!"), ShortestSuffix, b(c""))));
+    assert_eq!(scan(c"!%%"), Some((b(c"!"), LongestSuffix, b(c""))));
+    // A doubled `#` keeps its own reading: `${!##a}` is the name `!#` with the
+    // **short** `#` arm (bash).
     assert_eq!(scan(c"!##a"), Some((b(c"!#"), ShortestPrefix, b(c"a"))));
-    assert_eq!(scan(c"!%%a"), Some((b(c"!%"), ShortestSuffix, b(c"a"))));
     // The word-carrying bytes are untouched: the name `!` still opens them —
     // and the name itself resolves as the parameter `$!` (task #742), the value
     // rows live in `degenerate_name_is_the_parameter_itself`.

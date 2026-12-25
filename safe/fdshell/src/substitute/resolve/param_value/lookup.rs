@@ -100,6 +100,15 @@ impl ShellState {
         &self,
         name: &ShortCStr,
     ) -> Result<Option<ShortCStr>, Report<ResolveError>> {
+        // The target `!` is bash's `bad substitution` on every face
+        // (`${!!}`, `${!!:-z}`, `${!!:=z}`, `${!!@a}` — measured, task #784):
+        // guard it here, the single place the indirect rule lives, so no
+        // face reads `!` as an unset parameter (the pid digit-run with a
+        // job, an out-of-range positional). The wording is master's
+        // `!: invalid indirect expansion`; the rc, 1, agrees with bash.
+        if name.eq_bytes(b"!") {
+            bail!(ResolveError::InvalidIndirect { var: name.clone() });
+        }
         match self.direct_value(name, false)? {
             None if self.is_param_name(name) => Ok(None),
             None => bail!(ResolveError::InvalidIndirect { var: name.clone() }),

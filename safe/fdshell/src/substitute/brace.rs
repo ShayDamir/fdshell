@@ -1,9 +1,6 @@
 // mutants: --include-test fdshell --include-test pattern --include-test colon --include-test unset_expand --include-test positional --include-test arith --include-test quotes
 
-use core::fmt::Write;
-
 use error_stack::Report;
-use error_stack::ResultExt;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -60,14 +57,18 @@ pub(crate) fn handle_brace(
         out.push(c"}");
         return Ok(());
     }
-    // `${!}` is bash's last background pid, empty when there is none (task
-    // #260): the `$!` shape of `dollar.rs`, at the same rc 0 — the pinned
-    // literal retires, while `${}` keeps its (LESSONS: "A new bail must not
-    // steal an accepted literal divergence" — both rcs are unchanged).
+    // `${!}` is the parameter `$!` (task #742), so it routes through
+    // `bang_value` like `$!` and the case family: the pid with a job, empty
+    // with none, and the `!: unbound variable` bail under `set -u` with no
+    // job — rc 0 → 1 there, a parity retirement (bash rc 127 in `-c`, 1 in
+    // script mode). The guard stays: without it the content would fall to
+    // `resolve_indirect` and bail naming an empty name (STYLE §4.7), while
+    // `${}` keeps its literal (LESSONS: "A new bail must not steal an
+    // accepted literal divergence").
     if content.eq_bytes(b"!") {
         let state = super::borrow_state(cell)?;
-        if let Some(pid) = state.last_bg_pid {
-            core::write!(out, "{pid}").change_context(ResolveError::Never)?;
+        if let Some(pid) = state.bang_value(state.option_on(crate::options::NOUNSET))? {
+            out.push(&pid);
         }
         return Ok(());
     }
