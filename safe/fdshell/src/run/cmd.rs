@@ -28,8 +28,7 @@ pub(crate) fn run_cmd(
     let env = match crate::run_env::expand(cmdline, text, cell) {
         Ok(env) => env,
         Err(report) if failing::is_fatal(&report) => {
-            failing::land_fatal(&report, cell)?;
-            return Ok(None);
+            return Err(failing::land_fatal(&report, cell));
         }
         Err(report) => return Err(report),
     };
@@ -41,8 +40,7 @@ pub(crate) fn run_cmd(
     let cmdline = match crate::command_word::expand(cmdline, cell) {
         Ok(cmdline) => cmdline,
         Err(report) if failing::is_fatal(&report) => {
-            failing::land_fatal(&report, cell)?;
-            return Ok(None);
+            return Err(failing::land_fatal(&report, cell));
         }
         Err(report) => return Err(report),
     };
@@ -72,8 +70,10 @@ pub(crate) fn run_cmd(
             // external command's expansion dies with its child instead, so
             // the launch converts as before (task #798).
             if failing::is_fatal(&report) && is_forked_builtin(&cmdline) {
-                failing::land_fatal(&report.change_context(CmdError::Launch), cell)?;
-                return Ok(None);
+                return Err(failing::land_fatal(
+                    &report.change_context(CmdError::Launch),
+                    cell,
+                ));
             }
             if failing::classifies_launch(&report) {
                 failing::fail(&report, cell)?;

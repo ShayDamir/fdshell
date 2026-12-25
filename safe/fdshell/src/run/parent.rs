@@ -34,8 +34,7 @@ pub(crate) fn run_parent(
         match crate::redirect::Scope::open(&cmdline.redirects, cell) {
             Ok(scope) => Some(scope),
             Err(report) if failing::is_fatal(&report) => {
-                failing::land_fatal(&report, cell)?;
-                return Ok(Some(None));
+                return Err(failing::land_fatal(&report, cell));
             }
             Err(report) if failing::converts(name, body.is_some(), &report, cell) => {
                 failing::fail(&report, cell)?;
@@ -73,8 +72,7 @@ pub(crate) fn run_parent(
                 return Err(report);
             }
             if failing::is_fatal(&report) {
-                failing::land_fatal(&report, cell)?;
-                return Ok(Some(None));
+                return Err(failing::land_fatal(&report, cell));
             }
             if body.is_none() && failing::converts(name, false, &report, cell) {
                 failing::fail(&report, cell)?;

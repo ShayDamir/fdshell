@@ -48,14 +48,15 @@ pub(crate) fn is_fatal_expansion(report: &Report<CmdError>) -> bool {
     matches!(report.current_context(), CmdError::FatalExpansion)
 }
 
-/// Print the report once, set status 1, and end the run with the silent
-/// `FatalExpansion` frame (the child or the helper already printed it).
-pub(crate) fn fatal(
-    report: &Report<CmdError>,
-    cell: &ForkCell<ShellState>,
-) -> Result<(), Report<CmdError>> {
-    fail(report, cell)?;
-    Err(Report::new(CmdError::FatalExpansion))
+/// Print the report once, set status 1, and return the silent
+/// `FatalExpansion` frame (the child or the helper already printed it) —
+/// the frame every caller propagates with `Err(...)`, since a fatal
+/// landing never converts to `Ok`.
+pub(crate) fn fatal(report: &Report<CmdError>, cell: &ForkCell<ShellState>) -> Report<CmdError> {
+    match fail(report, cell) {
+        Ok(()) => Report::new(CmdError::FatalExpansion),
+        Err(report) => report,
+    }
 }
 
 /// Land a `CmdError` result at an expansion boundary: a fatal leaf prints
@@ -67,8 +68,7 @@ pub(crate) fn gate<T>(
     if let Err(ref report) = result
         && is_fatal(report)
     {
-        fail(report, cell)?;
-        return Err(Report::new(CmdError::FatalExpansion));
+        return Err(fatal(report, cell));
     }
     result
 }

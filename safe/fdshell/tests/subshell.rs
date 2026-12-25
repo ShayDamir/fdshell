@@ -393,3 +393,39 @@ fn a_group_body_keeps_its_inner_definer() {
     let (out, err, rc) = run("{ f() ( echo x ); }; f");
     assert_eq!((out.as_str(), err.as_str(), rc), ("x\n", "", 0), "{err}");
 }
+
+/// A fatal expansion in a subshell body dies with the child (task #798):
+/// the parent continues, and the already-reported fatal frame is not
+/// printed a second time.
+#[test]
+fn a_fatal_expansion_in_a_subshell_body_prints_once_and_the_parent_continues() {
+    let (out, err, rc) = run("( set -u; echo $undef; echo inner ); echo outer");
+    assert_eq!((out.as_str(), rc), ("outer\n", 0), "{err}");
+    assert_eq!(
+        err.matches("unbound variable").count(),
+        1,
+        "the fatal frame must not print a second time: {err:?}"
+    );
+    assert!(
+        !err.contains("already reported once"),
+        "the fatal frame must not print a second time: {err:?}"
+    );
+}
+
+/// A fatal expansion while opening a subshell's redirect scope dies with
+/// the child too (task #798): the parent continues with the child's
+/// status 1, and the report prints exactly once.
+#[test]
+fn a_fatal_expansion_in_a_subshell_redirect_prints_once_and_the_parent_continues() {
+    let (out, err, rc) = run("set -u; ( echo inner ) > $undef; echo rc=$?");
+    assert_eq!((out.as_str(), rc), ("rc=1\n", 0), "{err}");
+    assert_eq!(
+        err.matches("unbound variable").count(),
+        1,
+        "the fatal frame must not print a second time: {err:?}"
+    );
+    assert!(
+        !err.contains("already reported once"),
+        "the fatal frame must not print a second time: {err:?}"
+    );
+}

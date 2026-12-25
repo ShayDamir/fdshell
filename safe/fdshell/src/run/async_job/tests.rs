@@ -239,6 +239,34 @@ fn spawn_list_records_one_job_for_the_whole_list() {
     assert!(recorded.is_empty());
 }
 
+/// A fatal expansion in a backgrounded group dies with the child (task
+/// #798): the group is the one `spawn` shape (not `spawn_list`), so the
+/// child runs it through `run_and_exit`, which must not print the
+/// already-reported `FatalExpansion` frame a second time. The capture
+/// forks, so the async child's stderr lands in the pipe.
+#[test]
+fn a_fatal_expansion_in_a_backgrounded_group_prints_once() {
+    let err = crate::tests::run::capture_stderr(|| {
+        let cell = cell();
+        crate::run::run_one(&st(b"set -u"), &cell, false).unwrap();
+        crate::run::run_one(&st(b"{ echo $undef; echo inner; } &"), &cell, false).unwrap();
+        let mut state = cell.borrow_mut().unwrap();
+        while !state.jobs.is_empty() {
+            crate::task::posix_wait(&[], &mut state).unwrap();
+        }
+    });
+    let text = core::str::from_utf8(&err).unwrap();
+    assert_eq!(
+        text.matches("unbound variable").count(),
+        1,
+        "the fatal frame must not print a second time: {text:?}"
+    );
+    assert!(
+        !text.contains("already reported once"),
+        "the fatal frame must not print a second time: {text:?}"
+    );
+}
+
 /// The child runs **every** part of the list, in order, and `_exit`s with the
 /// list's own status (task #716): the short-circuited failure is the child's to
 /// carry, and the parent's status stays the async 0 — the job's status is read

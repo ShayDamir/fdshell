@@ -743,6 +743,34 @@ fn nounset_failure_in_a_background_job_dies_with_the_child() {
         1,
         "the fatal frame must not print a second time: {err:?}"
     );
+    assert!(
+        !err.contains("already reported once"),
+        "the fatal frame must not print a second time: {err:?}"
+    );
+}
+
+/// A fatal expansion in a backgrounded cond list dies with the child too
+/// (task #798): the list child runs the same fatal guard, so the parent
+/// continues and the report prints exactly once.
+#[test]
+fn nounset_failure_in_a_background_list_dies_with_the_child() {
+    for script in [
+        "set -u; echo $undef && echo after & wait; echo after",
+        "set -u; echo $undef || echo after & wait; echo after",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script}: stderr={err:?}");
+        assert_eq!(out, "after\n", "{script}");
+        assert_eq!(
+            err.matches("unbound variable").count(),
+            1,
+            "{script}: the fatal frame must not print a second time: {err:?}"
+        );
+        assert!(
+            !err.contains("already reported once"),
+            "{script}: the fatal frame must not print a second time: {err:?}"
+        );
+    }
 }
 
 /// In script-file mode a fatal expansion prints the report once and exits

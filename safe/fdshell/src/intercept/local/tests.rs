@@ -83,6 +83,36 @@ fn exported(cell: &ForkCell<ShellState>, name: &ShortCStr) -> Option<ShortCStr> 
         .map(|v| v.value.clone())
 }
 
+/// `to_local` names each `CmdError` frame back (task #798): a deleted arm
+/// would ride under `Failed` instead, mirroring
+/// `intercept/dispatch/bridge/tests.rs::bridge_local_names_each_frame_back`.
+#[test]
+#[allow(clippy::type_complexity)]
+fn to_local_names_each_frame_back() {
+    assert_eq!(to_local(Ok::<u8, _>(42)).unwrap(), 42);
+    let cases: Vec<(CmdError, fn(&LocalError) -> bool)> = vec![
+        (CmdError::Never, |c| matches!(c, LocalError::Never)),
+        (CmdError::Resolve, |c| matches!(c, LocalError::Resolve)),
+        (
+            CmdError::BuiltinKeywordNotSupported { command: "local" },
+            |c| matches!(c, LocalError::BuiltinKeywordNotSupported { command } if *command == "local"),
+        ),
+        (
+            CmdError::CapturesNotSupported { command: "local" },
+            |c| matches!(c, LocalError::CapturesNotSupported { command } if *command == "local"),
+        ),
+        (CmdError::ListingWriteFailed("local"), |c| {
+            matches!(c, LocalError::WriteFailed)
+        }),
+        (CmdError::BuiltinFailed, |c| matches!(c, LocalError::Failed)),
+        (CmdError::Cd, |c| matches!(c, LocalError::Failed)),
+    ];
+    for (cmd_error, expect) in cases {
+        let report = to_local::<()>(Err(Report::new(cmd_error))).unwrap_err();
+        assert!(expect(report.current_context()), "for {report:?}");
+    }
+}
+
 #[test]
 fn local_outside_a_frame_is_rejected() {
     let cell = ForkCell::new(ShellState::new());

@@ -655,3 +655,56 @@ fn a_paren_body_definer_places_like_its_brace_twin() {
     assert_eq!((out.as_str(), rc), ("", 1), "stderr={err}");
     assert!(err.contains("\"f\" not found"), "stderr={err}");
 }
+
+/// A fatal expansion in a user-function pipeline stage dies with the
+/// stage's child (task #798): the report prints exactly once and the
+/// pipeline's status is 1, while a non-fatal error from the body still
+/// prints the `UserFunctionFailed` chain.
+#[test]
+fn a_fatal_expansion_in_a_function_stage_prints_once() {
+    let (out, err, rc) = run("set -u; f(){ echo $undef; echo inner; }; cat | f; echo rc=$?");
+    assert_eq!((out.as_str(), rc), ("rc=1\n", 0), "stderr={err:?}");
+    assert_eq!(
+        err.matches("unbound variable").count(),
+        1,
+        "the fatal frame must not print a second time: {err:?}"
+    );
+    assert!(
+        !err.contains("already reported once")
+            && !err.contains("user function in a pipeline stage failed"),
+        "the fatal frame must not print a second time: {err:?}"
+    );
+    let (out, err, rc) = run("set -o posix; f(){ set -o nosuchopt; }; cat | f; echo rc=$?");
+    assert_eq!((out.as_str(), rc), ("rc=1\n", 0), "stderr={err:?}");
+    assert!(
+        err.contains("user function in a pipeline stage failed")
+            && err.contains("unknown option 'nosuchopt'"),
+        "a non-fatal body error prints its chain: {err:?}"
+    );
+}
+
+/// A fatal expansion in an intercepted-builtin pipeline stage dies with
+/// the stage's child (task #798): `eval` re-enters the interpreter, so
+/// the fatal frame is already printed when the stage arm answers, while a
+/// non-fatal handler error still prints the `StageFailed` chain.
+#[test]
+fn a_fatal_expansion_in_an_intercepted_stage_prints_once() {
+    let (out, err, rc) = run("set -u; cat | eval 'echo $undef'; echo rc=$?");
+    assert_eq!((out.as_str(), rc), ("rc=1\n", 0), "stderr={err:?}");
+    assert_eq!(
+        err.matches("unbound variable").count(),
+        1,
+        "the fatal frame must not print a second time: {err:?}"
+    );
+    assert!(
+        !err.contains("already reported once")
+            && !err.contains("compound command in a pipeline stage failed"),
+        "the fatal frame must not print a second time: {err:?}"
+    );
+    let (out, err, rc) = run("cat | cd /nonexistent-xyz; echo rc=$?");
+    assert_eq!((out.as_str(), rc), ("rc=1\n", 0), "stderr={err:?}");
+    assert!(
+        err.contains("compound command in a pipeline stage failed") && err.contains("cd failed"),
+        "a non-fatal handler error prints its chain: {err:?}"
+    );
+}

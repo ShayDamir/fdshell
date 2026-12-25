@@ -1694,9 +1694,6 @@ fn nounset_in_a_prompt_reports_and_keeps_the_shell() {
     );
 }
 
-/// A nounset failure in the REPL is a failed command, not a fatal one
-/// (task #798): the report prints once, `$?` is 1, and the prompt
-/// continues.
 /// A nounset failure in word 0 / an env prefix is also a failed command in
 /// the REPL: status 1, the prompt continues (task #798).
 #[test]
@@ -1714,6 +1711,9 @@ fn nounset_in_word_zero_and_env_prefix_reports_and_keeps_the_shell() {
     assert_eq!(tty.matches("rc=1").count(), 2, "pty: {tty:?}");
 }
 
+/// A nounset failure in the REPL is a failed command, not a fatal one
+/// (task #798): the report prints once, `$?` is 1, and the prompt
+/// continues.
 #[test]
 fn nounset_in_a_command_reports_and_keeps_the_shell() {
     let (tty, code, _) = run_tty("set -u\necho $undef\necho rc=$?\nexit\n", Event::Exit);

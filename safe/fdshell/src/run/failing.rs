@@ -85,7 +85,7 @@ pub(crate) fn convert(
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
     if fatal::is_fatal(&report) {
-        return fatal::fatal(&report, cell);
+        return Err(fatal::fatal(&report, cell));
     }
     if !classifies(&report) {
         return Err(report);
@@ -104,10 +104,7 @@ pub(crate) fn pass<T>(
 ) -> Result<Option<T>, Report<CmdError>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(report) if fatal::is_fatal(&report) => {
-            fatal::fatal(&report, cell)?;
-            Ok(None)
-        }
+        Err(report) if fatal::is_fatal(&report) => Err(fatal::fatal(&report, cell)),
         Err(report) if !keeps_abort(name, cell) && classifies(&report) => {
             fail(&report, cell)?;
             Ok(None)

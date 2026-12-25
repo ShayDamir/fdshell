@@ -53,7 +53,6 @@ pub(super) fn bridge_timeout(
     })
 }
 
-/// The `sendmsg` bridge, as [`bridge_fc`].
 /// Bridge a `local` report: preserve the `Never`/`Resolve`/capture and
 /// builtin-keyword frames, name the write failure back, and ride the rest
 /// under `BuiltinFailed` like every sibling builtin.
@@ -77,6 +76,7 @@ pub(super) fn bridge_local(
     })
 }
 
+/// The `sendmsg` bridge, as [`bridge_fc`].
 pub(super) fn bridge_sendmsg(
     result: Result<Option<Handled>, Report<SendmsgError>>,
 ) -> Result<Option<Handled>, Report<CmdError>> {

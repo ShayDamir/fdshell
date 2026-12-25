@@ -1188,3 +1188,47 @@ fn the_control_statements_keep_their_divergent_rows() {
         );
     }
 }
+
+/// A fatal expansion while opening the redirect scope of a parent-side
+/// handler ends the run (task #798): the scope-open arm lands it fatal,
+/// so the tail never runs — for a user function and for an in-process
+/// builtin alike. A non-fatal open failure still converts and the tail
+/// runs.
+#[test]
+fn a_fatal_expansion_in_a_handler_redirect_scope_ends_the_run() {
+    for script in [
+        "set -u; f(){ echo in-f; }; f > $undef; echo after",
+        "set -u; : > $undef; echo after",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
+        assert_eq!(
+            err.matches("unbound variable").count(),
+            1,
+            "{script}: stderr={err:?}"
+        );
+        assert!(
+            !err.contains("already reported once"),
+            "{script}: stderr={err:?}"
+        );
+    }
+    for script in [
+        "f(){ :; }; f > /nonexistent-xyz/f; echo after",
+        ": > /nonexistent-xyz/f; echo after",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), code),
+            ("after\n", 0),
+            "{script}: stderr={err:?}"
+        );
+        assert!(
+            err.contains("redirection failed"),
+            "{script}: stderr={err:?}"
+        );
+        assert!(
+            !err.contains("already reported once"),
+            "{script}: stderr={err:?}"
+        );
+    }
+}

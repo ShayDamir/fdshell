@@ -1158,3 +1158,77 @@ fn a_shell_side_fd_evaluation_is_not_inherited_by_an_exec() {
         "the `%fd` evaluation handed an extra descriptor to the exec'd child"
     );
 }
+
+/// A fatal expansion inside a `{ …; }` stage dies with the stage's child
+/// (task #798): the parent continues, the report prints exactly once, and
+/// a fatal **last** stage leaves the pipeline's status 1.
+#[test]
+fn a_fatal_expansion_in_a_block_stage_prints_once() {
+    let dir = scratch();
+    let out = run_stdin_null(
+        &dir,
+        "set -u; { echo $undef; echo inner; } | cat; echo after",
+    );
+    let err = str::from_utf8(&out.stderr).unwrap().to_string();
+    assert_eq!(
+        (str::from_utf8(&out.stdout).unwrap(), out.status.code()),
+        ("after\n", Some(0)),
+        "stderr={err}"
+    );
+    assert_eq!(
+        err.matches("unbound variable").count(),
+        1,
+        "the fatal frame must not print a second time: {err:?}"
+    );
+    assert!(
+        !err.contains("already reported once"),
+        "the fatal frame must not print a second time: {err:?}"
+    );
+    let out = run_stdin_null(&dir, "set -u; echo x | { echo $undef; }; echo rc=$?");
+    let err = str::from_utf8(&out.stderr).unwrap().to_string();
+    assert_eq!(
+        (str::from_utf8(&out.stdout).unwrap(), out.status.code()),
+        ("rc=1\n", Some(0)),
+        "stderr={err}"
+    );
+    assert_eq!(
+        err.matches("unbound variable").count(),
+        1,
+        "the fatal frame must not print a second time: {err:?}"
+    );
+    assert!(
+        !err.contains("already reported once"),
+        "the fatal frame must not print a second time: {err:?}"
+    );
+}
+
+/// A block stage's own last status is the pipeline's when it is the last
+/// stage (the `run_block` `Ok` arm), and a non-fatal error from the block
+/// still prints the `StageFailed` chain — only a fatal expansion is
+/// suppressed (task #798).
+#[test]
+fn a_block_stage_reports_its_status_and_non_fatal_errors() {
+    let dir = scratch();
+    let out = run_stdin_null(&dir, "echo x | { false; }; echo rc=$?");
+    assert_eq!(
+        (str::from_utf8(&out.stdout).unwrap(), out.status.code()),
+        ("rc=1\n", Some(0)),
+        "stderr={}",
+        str::from_utf8(&out.stderr).unwrap()
+    );
+    let out = run_stdin_null(
+        &dir,
+        "set -o posix; cat | { set -o nosuchopt; }; echo rc=$?",
+    );
+    let err = str::from_utf8(&out.stderr).unwrap().to_string();
+    assert_eq!(
+        (str::from_utf8(&out.stdout).unwrap(), out.status.code()),
+        ("rc=1\n", Some(0)),
+        "stderr={err}"
+    );
+    assert!(
+        err.contains("compound command in a pipeline stage failed")
+            && err.contains("unknown option 'nosuchopt'"),
+        "a non-fatal block error prints its chain: {err:?}"
+    );
+}
