@@ -47,13 +47,13 @@ use crate::error::resolve::ResolveError;
 use crate::state::ShellState;
 use crate::substitute::borrow_state;
 use crate::substitute::origin::Origin;
-use crate::substitute::surface::{EscapeArm, PercentArm, TildeArm};
 
 use super::pattern;
 use super::word::{Word, with_mask};
 use anchor::Anchor;
 
 pub(in crate::substitute) mod anchor;
+mod body;
 mod replace;
 mod scan;
 
@@ -80,11 +80,11 @@ pub(super) fn apply(
         body_start,
         word.start,
     );
-    let (pat, rep) = split(body, sep);
-    let (pat_text, pat_mask) = pattern::pattern_word(&side(word, &pat, word.start, true))?;
+    let (pat, rep) = body::split(body, sep);
+    let (pat_text, pat_mask) = pattern::pattern_word(&body::side(word, &pat, word.start, true))?;
     let rep_at = word.start + sep.map_or(body.len(), |i| i + 1);
     let rep_mask = scan::effective(word.mask, body_start);
-    let rep = with_mask(side(word, &rep, rep_at, false), &rep_mask).expand()?;
+    let rep = with_mask(body::side(word, &rep, rep_at, false), &rep_mask).expand()?;
     let state = borrow_state(cell)?;
     let Some(value) = state.param_value(name)? else {
         return Ok(());
@@ -101,50 +101,3 @@ pub(super) fn apply(
     origin.append_boundaries(&rep.origin, before);
     Ok(())
 }
-
-/// The body's pattern and replacement texts. A body with no separator is all
-/// pattern, so the replacement is empty and the match is deleted.
-fn split(body: &ShortCStr, sep: Option<usize>) -> (ShortCStr, ShortCStr) {
-    match sep {
-        Some(i) => (
-            body.get(..i).unwrap_or_default(),
-            body.get(i + 1..).unwrap_or_default(),
-        ),
-        None => (body.clone(), ShortCStr::new()),
-    }
-}
-
-/// One side of the body as a `Word` of its own: the outer word's mask, spans,
-/// state and join travel with it, `start` moves to the side's first byte, and
-/// the arm policy is the family's — the pattern side the pattern surface, the
-/// replacement side the value surface. The caller swaps the replacement side's
-/// mask for the effective one (task #745).
-fn side<'a>(word: &Word<'a>, literal: &'a ShortCStr, start: usize, pattern: bool) -> Word<'a> {
-    Word {
-        literal,
-        mask: word.mask,
-        start,
-        spans: word.spans,
-        cell: word.cell,
-        join: word.join,
-        force_unquoted: false,
-        percent: if pattern {
-            PercentArm::Off
-        } else {
-            PercentArm::Fires
-        },
-        tilde: if pattern {
-            TildeArm::Off
-        } else {
-            TildeArm::Fires
-        },
-        escape: if pattern {
-            EscapeArm::Keeps
-        } else {
-            EscapeArm::Folds
-        },
-    }
-}
-
-#[cfg(test)]
-mod tests;
