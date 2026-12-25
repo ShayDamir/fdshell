@@ -11,9 +11,10 @@
 use crate::error::parse::ParseError;
 use crate::parse::{ParsedLine, Token, pipe_token_span};
 use crate::parse::{
-    arith_cmd, block_tail, bracket_cmd, command, detect, dispatch, heredoc, pipeline, time_block,
-    token,
+    arith_cmd, block_tail, bracket_cmd, command, detect, dispatch, heredoc, keyword_close,
+    keyword_pipeline, pipeline, time_block, token,
 };
+use alloc::vec::Vec;
 use error_stack::Report;
 use sys::ScriptText;
 
@@ -27,11 +28,11 @@ pub(crate) fn parse_statement(
     text: &ScriptText,
     line: &[u8],
 ) -> Result<ParsedLine, Report<ParseError>> {
-    if let Some(parsed) = arith_cmd::detect(text, line)? {
-        return Ok(parsed);
+    if let Some(hit) = arith_cmd::detect(text, line)? {
+        return resolve_keyword_hit(hit, text, line);
     }
-    if let Some(parsed) = bracket_cmd::detect(text, line)? {
-        return Ok(parsed);
+    if let Some(hit) = bracket_cmd::detect(text, line)? {
+        return resolve_keyword_hit(hit, text, line);
     }
     let raw = token::tokenize_statement(line)?;
 
@@ -42,7 +43,7 @@ pub(crate) fn parse_statement(
     if let Some(pl) = dispatch::dispatch_keyword(&raw, text)? {
         if block_tail::pipe::starts_a_pipeline(&pl, &raw, text)? {
             let heredocs = heredoc::layout(line, &raw)?;
-            return pipeline::parse_pipeline(&raw, line, &heredocs, text.start, text);
+            return pipeline::parse_pipeline(Vec::new(), &raw, line, &heredocs, text.start, text);
         }
         return Ok(pl);
     }
@@ -54,12 +55,27 @@ pub(crate) fn parse_statement(
     let heredocs = heredoc::layout(line, &raw)?;
 
     if has_pipe(&raw, line) {
-        return pipeline::parse_pipeline(&raw, line, &heredocs, text.start, text);
+        return pipeline::parse_pipeline(Vec::new(), &raw, line, &heredocs, text.start, text);
     }
 
     Ok(ParsedLine::Cmd(command::parse_command(
         &raw, line, &heredocs, text.start,
     )?))
+}
+
+/// Resolve a `[[ … ]]` / `((expr))` detection: the plain command as-is, or
+/// the pipeline-first outcome through `keyword_pipeline::build` (task #823).
+fn resolve_keyword_hit(
+    hit: keyword_close::Detect,
+    text: &ScriptText,
+    line: &[u8],
+) -> Result<ParsedLine, Report<ParseError>> {
+    match hit {
+        keyword_close::Detect::Plain(parsed) => Ok(parsed),
+        keyword_close::Detect::PipelineFirst { parsed, tail_start } => {
+            keyword_pipeline::build(text, line, parsed, tail_start)
+        }
+    }
 }
 
 /// True when a raw token covers a pipe byte, i.e. the statement is a pipeline.

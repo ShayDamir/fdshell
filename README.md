@@ -3128,15 +3128,18 @@ in-process, so their write persists in both. Pins:
 `safe/fdshell/tests/arith.rs::arith_post_increment_expansion`,
 `safe/fdshell/tests/arith.rs::arith_increment_in_arith_command`.
 
-`((expr))` takes no redirections and no pipeline position: `((x)) >f` and
-`((1)) | cat` are parse errors — `arithmetic command must be ((expr)) with no
-trailing words`, rc 1, and the rest of the line never runs — where bash 5.3.20
-runs the command, creates `f` and exits with the value's status (1 for an unset
-`x`, 0 for `((1)) >f`). The background form `((1+1)) &` is parity: it forks like
-every other statement
-([POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md#-names-background-tasks)). Pins:
-`safe/fdshell/src/parse/tests.rs::arith_command_redirect_is_malformed`,
-`safe/fdshell/src/parse/tests.rs::arith_command_trailing_words_is_malformed`.
+`((expr))` takes no redirections: `((x)) >f` is a parse error —
+`arithmetic command must be ((expr)) with no trailing words`, rc 1, and the
+rest of the line never runs — where bash 5.3.20 runs the command, creates `f`
+and exits with the value's status (1 for an unset `x`, 0 for `((1)) >f`). A
+pipeline position is parity (task #823): `((1)) | cat` runs as a pipeline
+whose first stage is the arithmetic command, and the background form
+`((1+1)) &` forks like every other statement
+([POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md#-names-background-tasks)).
+Pins: `safe/fdshell/src/parse/tests.rs::arith_command_redirect_is_malformed`,
+`safe/fdshell/src/parse/tests.rs::arith_command_trailing_words_is_malformed`,
+`safe/fdshell/src/parse/tests.rs::arith_command_pipe_is_a_pipeline_first_stage`,
+`safe/fdshell/tests/arith.rs::arith_command_pipe_first_stage_status`.
 
 The `$((…))` body is scanned by paren depth and closes at the first `)` that
 brings the depth back to 2, so an inner `(` stays inside the body:
@@ -3685,6 +3688,8 @@ Neither side is split or globs: `v="a b"; [[ $v == a* ]]` holds and `[[ f == * ]
 leaves `f` unexpanded. The pattern side is the `case` **pattern** word (PATTERN
 expansion, boundary cut, take-first), so `$@` in a pattern is the first
 positional. The status is `0` when the expression holds and `1` when it does not.
+A `[[ … ]]` may open a pipeline: `[[ a ]] | cat` runs as a pipeline whose first
+stage is the conditional (task #823); a trailing redirect stays a parse error.
 
 The six integer comparisons `-eq`/`-ne`/`-lt`/`-le`/`-gt`/`-ge` are registry rows
 for the grammar but **not** for their operands: bash evaluates both sides

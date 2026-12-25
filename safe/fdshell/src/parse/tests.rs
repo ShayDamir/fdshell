@@ -4481,6 +4481,7 @@ fn arith_command_skips_leading_whitespace() {
 #[test]
 fn arith_command_trailing_words_is_malformed() {
     assert!(parse(b"((x)) foo").is_err());
+    assert!(parse(b"((x)) |& cat").is_err());
 }
 
 #[test]
@@ -4488,6 +4489,10 @@ fn arith_command_unbalanced_is_malformed() {
     assert!(parse(b"((x").is_err());
     assert!(parse(b"((").is_err());
     assert!(parse(b"((x)").is_err());
+    // A `]]` inside the body zeroes the depth walk early; the pair check
+    // at the return index must reject it, not read the `)` behind it as a
+    // second closer and hand the pipe tail to the pipeline parser.
+    assert!(parse(b"((a]]) | cat").is_err());
 }
 
 #[test]
@@ -4556,9 +4561,119 @@ fn bracket_command_unbalanced_is_malformed() {
 
 #[test]
 fn bracket_command_trailing_words_is_malformed() {
-    assert!(parse(b"[[ a ]] | cat").is_err());
     assert!(parse(b"[[ a ]] > f").is_err());
     assert!(parse(b"[[ a ]] && echo x").is_err());
+    assert!(parse(b"[[ a ]] foo").is_err());
+    assert!(parse(b"[[ a ]] |& cat").is_err());
+}
+
+/// The first stage of a `[[ … ]] | …` pipeline: a `Block` carrying the
+/// `TestCommand` and its verbatim text, the tail parsed as a pipeline
+/// (task #823).
+#[test]
+fn bracket_command_pipe_is_a_pipeline_first_stage() {
+    let ParsedLine::Pipeline(pipe) = parse(b"[[ a ]] | cat").unwrap() else {
+        panic!("expected Pipeline")
+    };
+    assert_eq!(pipe.stages.len(), 2);
+    let Stage::Block(first) = &pipe.stages[0] else {
+        panic!("expected Block first stage")
+    };
+    let ParsedLine::TestCommand(body) = &first.parsed else {
+        panic!("expected TestCommand first stage")
+    };
+    assert_eq!(body.as_bytes().unwrap(), b" a ");
+    assert_eq!(first.text.as_bytes().unwrap(), b"[[ a ]]");
+    assert_eq!(pipe.stages[1].command().unwrap().command, c"cat".into());
+}
+
+#[test]
+fn bracket_command_pipe_adjacent_and_multi_stage() {
+    let ParsedLine::Pipeline(pipe) = parse(b"[[ a ]]|cat | wc -l").unwrap() else {
+        panic!("expected Pipeline")
+    };
+    assert_eq!(pipe.stages.len(), 3);
+}
+
+#[test]
+fn bracket_command_pipe_quoted_closer_in_body() {
+    let ParsedLine::Pipeline(pipe) = parse(b"[[ a == \"]]\" ]] | cat").unwrap() else {
+        panic!("expected Pipeline")
+    };
+    assert_eq!(pipe.stages.len(), 2);
+    let Stage::Block(first) = &pipe.stages[0] else {
+        panic!("expected Block first stage")
+    };
+    let ParsedLine::TestCommand(body) = &first.parsed else {
+        panic!("expected TestCommand first stage")
+    };
+    assert_eq!(body.as_bytes().unwrap(), b" a == \"]]\" ");
+}
+
+#[test]
+fn arith_command_pipe_is_a_pipeline_first_stage() {
+    let ParsedLine::Pipeline(pipe) = parse(b"(( 1 + 2 )) | cat").unwrap() else {
+        panic!("expected Pipeline")
+    };
+    assert_eq!(pipe.stages.len(), 2);
+    let Stage::Block(first) = &pipe.stages[0] else {
+        panic!("expected Block first stage")
+    };
+    let ParsedLine::ArithCommand(body) = &first.parsed else {
+        panic!("expected ArithCommand first stage")
+    };
+    assert_eq!(body.as_bytes().unwrap(), b" 1 + 2 ");
+    assert_eq!(first.text.as_bytes().unwrap(), b"(( 1 + 2 ))");
+}
+
+#[test]
+fn arith_command_pipe_inner_pipe_is_bitwise() {
+    // `((3|4))` is one expression: the pipe split lands on the second `|`.
+    let ParsedLine::Pipeline(pipe) = parse(b"((3|4)) | cat").unwrap() else {
+        panic!("expected Pipeline")
+    };
+    assert_eq!(pipe.stages.len(), 2);
+    let Stage::Block(first) = &pipe.stages[0] else {
+        panic!("expected Block first stage")
+    };
+    let ParsedLine::ArithCommand(body) = &first.parsed else {
+        panic!("expected ArithCommand first stage")
+    };
+    assert_eq!(body.as_bytes().unwrap(), b"3|4");
+}
+
+/// A `(` inside a `${ … }` region defeats the depth walk (`scan_brace_at`
+/// declines `${v#(}`), so the trailing-pair fallback owns the plain
+/// statement (task #823).
+#[test]
+fn bracket_command_paren_inside_brace_expansion_still_parses() {
+    let ParsedLine::TestCommand(body) = parse(br#"[[ "a(b" == ${v#(} ]]"#).unwrap() else {
+        panic!("expected TestCommand")
+    };
+    assert_eq!(body.as_bytes().unwrap(), br#" "a(b" == ${v#(} "#);
+}
+
+#[test]
+fn arith_command_paren_inside_brace_expansion_still_parses() {
+    let ParsedLine::ArithCommand(body) = parse(br#"(( ${v#(} + 1 ))"#).unwrap() else {
+        panic!("expected ArithCommand")
+    };
+    assert_eq!(body.as_bytes().unwrap(), br#" ${v#(} + 1 "#);
+}
+
+#[test]
+fn arith_command_pipe_nested_parens() {
+    let ParsedLine::Pipeline(pipe) = parse(b"(( (x) )) | cat").unwrap() else {
+        panic!("expected Pipeline")
+    };
+    assert_eq!(pipe.stages.len(), 2);
+    let Stage::Block(first) = &pipe.stages[0] else {
+        panic!("expected Block first stage")
+    };
+    let ParsedLine::ArithCommand(body) = &first.parsed else {
+        panic!("expected ArithCommand first stage")
+    };
+    assert_eq!(body.as_bytes().unwrap(), b" (x) ");
 }
 
 #[test]

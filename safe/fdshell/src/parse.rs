@@ -30,6 +30,8 @@ pub(crate) mod group_block;
 mod here_string;
 mod heredoc;
 pub(crate) mod if_block;
+mod keyword_close;
+mod keyword_pipeline;
 mod line;
 pub(crate) mod numarg;
 mod part_text;

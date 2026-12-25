@@ -2100,6 +2100,25 @@ place is the cheap shape: the registry's `BinaryMechanism` carries `&ShellState`
 not the `ForkCell` the evaluator needs, so a second row family would have forced
 a signature change through all fifteen adapters.
 
+A pipeline behind either closer is the same raw-byte shape (task #823):
+`[[ a ]] | cat` and `((0)) | cat` run as pipelines whose first stage is the
+keyword command. The `detect` arms no longer demand the closer be the
+statement's tail; one `ScanState::advance` walk (`parse/keyword_close.rs`)
+finds the first index where `paren_depth` returns to 0 — just past `]]` (a
+unit) but after only the first `)` of `))`, so `((`'s arm checks the second
+`)` there, as the `for ((…))` region does — and each arm validates its own
+closer pair and word boundary there. The tail is then classified on raw
+bytes: whitespace-only is the plain command, whitespace then a bare `|`
+(never `||`, never `|&`, which is no pipe token for fdshell generally) is a
+pipeline-first outcome, and anything else stays the malformed report.
+`parse/keyword_pipeline.rs` rebases the tail past the pipe, tokenizes and
+parses it as an ordinary pipeline, and prepends the keyword stage as a
+`BlockStage`, so the run layer needs no change: `PIPESTATUS`, `$?`, the
+non-last-stage `set -e` exemption and child-side death of side effects
+(`((x++)) | cat` leaves `x` unchanged) all fall out. Pins:
+`parse/keyword_close/tests.rs`, `parse/tests.rs::bracket_command_pipe_is_a_pipeline_first_stage`
+and its `arith` twins, `tests/pipestatus.rs::keyword_command_first_stage_reports_its_status`.
+
 ## The arithmetic `for` is a second raw-byte keyword: the token layer cannot see `(( … ))`, and its clause split is the byte scan's
 `for ((i=0;i<3;i++))` reaches `dispatch_keyword` as the words `for`, `((i=0`,
 `;`, `i<3`, `;`, `i++`, `)`, `)`, `;`, `do` — the tokenizer splits every `)`

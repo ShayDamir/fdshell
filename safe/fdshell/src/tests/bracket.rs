@@ -329,7 +329,9 @@ fn regex_rematch_lifecycle() {
         vec![c"a".into(), c"a".into()]
     );
     let cell = make_cell();
-    run_one(b"[[ ab =~ (a) ]]; [[ b =~ z ]]", &cell).unwrap();
+    // Two statements: `run_script` splits on `;` first, as the statement
+    // layer does — `run_one` is the per-statement boundary (task #823).
+    run_script(b"[[ ab =~ (a) ]]; [[ b =~ z ]]", &cell).unwrap();
     let state = borrow_state(&cell);
     assert!(state.elements_of(&c"BASH_REMATCH".into()).is_empty());
 }

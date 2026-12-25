@@ -94,6 +94,28 @@ fn a_two_stage_pipeline_reports_one_status_per_stage() {
     );
 }
 
+/// A `[[ … ]]` / `((expr))` first stage reports its own status as
+/// `PIPESTATUS[0]` (task #823).
+#[test]
+fn keyword_command_first_stage_reports_its_status() {
+    check(
+        "[[ a ]] | cat\nprintf \"[%s]\" \"${PIPESTATUS[@]}\"",
+        "[0][0]",
+    );
+    check(
+        "[[ a == b ]] | cat\nprintf \"[%s]\" \"${PIPESTATUS[@]}\"",
+        "[1][0]",
+    );
+    check(
+        "((1)) | cat\nprintf \"[%s]\" \"${PIPESTATUS[@]}\"",
+        "[0][0]",
+    );
+    check(
+        "((0)) | cat\nprintf \"[%s]\" \"${PIPESTATUS[@]}\"",
+        "[1][0]",
+    );
+}
+
 #[test]
 fn a_single_command_is_a_one_element_pipeline() {
     check("true\nprintf \"[%s]\" \"${PIPESTATUS[@]}\"", "[0]");

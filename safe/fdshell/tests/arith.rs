@@ -924,6 +924,33 @@ fn arith_command_trailing_words_is_parse_error() {
     assert!(!out.status.success());
 }
 
+/// `((1)) | cat` runs as a pipeline whose first stage is the arithmetic
+/// command (task #823): the last stage's status is `$?`.
+#[test]
+fn arith_command_pipe_first_stage_status() {
+    let one = run("((1)) | cat; echo rc=$?");
+    assert_eq!(str::from_utf8(&one.stdout).unwrap().trim(), "rc=0");
+    let zero = run("((0)) | cat; echo rc=$?");
+    assert_eq!(str::from_utf8(&zero.stdout).unwrap().trim(), "rc=0");
+    let pipe = run("((0)) | cat; echo ${PIPESTATUS[0]}");
+    assert_eq!(str::from_utf8(&pipe.stdout).unwrap().trim(), "1");
+}
+
+#[test]
+fn arith_command_pipe_multi_stage() {
+    let out = run("((1)) | cat | wc -l; echo ${PIPESTATUS[*]}");
+    let stdout = str::from_utf8(&out.stdout).unwrap();
+    assert!(stdout.trim_end().ends_with("0 0 0"), "stdout={stdout:?}");
+}
+
+/// A `((x++))` first stage dies in its forked child: the write does not
+/// leak into the parent (task #823).
+#[test]
+fn arith_command_pipe_side_effect_dies_in_the_child() {
+    let out = run("x=1; ((x++)) | cat; echo ${x:-unset}");
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "1");
+}
+
 /// `builtin let` bypasses the lookup and runs the `let` intercept.
 #[test]
 fn builtin_prefix_runs_let() {

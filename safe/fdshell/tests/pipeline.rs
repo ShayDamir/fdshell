@@ -293,6 +293,37 @@ fn builtin_middle_stage_pipeline_completes() {
     assert_eq!(str::from_utf8(&out.stdout).unwrap(), "");
 }
 
+/// `[[ a ]]` as a pipeline first stage (task #823): the conditional runs in
+/// the stage's child and the last stage's status is `$?`, so `[[ a == b ]]`
+/// piped to `cat` still exits 0.
+#[test]
+fn bracket_command_pipe_first_stage() {
+    let dir = scratch();
+    let out = run(&dir, "[[ a ]] | cat; echo rc=$?");
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=0");
+    let out = run(&dir, "[[ a == b ]] | cat; echo rc=$?");
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=0");
+    let out = run(&dir, "[[ a ]]|cat; echo rc=$?");
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=0");
+}
+
+/// A failing `[[ … ]]` first stage does not trip `set -e`: only the last
+/// stage's status counts (task #823).
+#[test]
+fn bracket_command_pipe_first_stage_exempts_errexit() {
+    let dir = scratch();
+    let out = run(&dir, "set -e; [[ a == b ]] | cat; echo tail");
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "tail");
+}
+
+/// `[[ a ]] | cat & wait` backgrounds like any other pipeline (task #823).
+#[test]
+fn bracket_command_pipe_first_stage_background() {
+    let dir = scratch();
+    let out = run(&dir, "[[ a ]] | cat & wait; echo rc=$?");
+    assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=0");
+}
+
 /// A builtin stage that captures (e.g. `builtin memfd %>%m`) must keep its own
 /// capture socketpair's child end: `close_inherited` closes the parent end of
 /// every pair and both ends of every sibling pair, but keeps the stage's own

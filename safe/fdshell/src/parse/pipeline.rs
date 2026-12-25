@@ -6,7 +6,7 @@ use crate::parse::heredoc::HeredocBody;
 use crate::parse::semi::closing_keyword_index;
 use crate::parse::subshell_block;
 use crate::parse::word_quoted::keyword_word;
-use crate::parse::{ParsedLine, Pipeline, pipe_token_span};
+use crate::parse::{ParsedLine, Pipeline, Stage, pipe_token_span};
 use alloc::vec::Vec;
 use error_stack::{Report, ensure};
 use sys::Position;
@@ -14,14 +14,17 @@ use sys::ScriptText;
 
 mod stage;
 
+/// Parse a pipeline from `raw`, prepending `initial` stages (empty for an
+/// ordinary pipeline; one keyword stage for a `[[ … ]]` / `((expr))`
+/// first stage, `parse::keyword_pipeline`).
 pub fn parse_pipeline(
+    mut stages: Vec<Stage>,
     raw: &[Token],
     line: &[u8],
     specs: &[HeredocBody],
     set_at: Position,
     text: &ScriptText,
 ) -> Result<ParsedLine, Report<ParseError>> {
-    let mut stages = Vec::new();
     let mut start = 0;
     let mut spec_at = 0;
     let mut i = 0;

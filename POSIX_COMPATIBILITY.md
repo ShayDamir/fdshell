@@ -1583,9 +1583,13 @@ edges, measured on bash 5.3.20 (2026-12-13) and pinned in
   `an_arithmetic_failure_reports_with_its_own_frame`) and, for the strict side
   the fix must not relax, in
   `safe/fdshell/tests/test.rs::bracket_test_integer_comparison_stays_strict`.
-- **A trailing pipeline, redirect or `&` is a parse error**, exactly as for
-  `((expr))`: `[[ a ]] | cat` and `[[ a ]] > f` report here where bash runs
-  them.
+- **A trailing redirect is a parse error**, exactly as for `((expr))`:
+  `[[ a ]] > f` reports here where bash runs it. A trailing pipeline is
+  parity (task #823): `[[ a ]] | cat` runs as a pipeline whose first stage
+  is the conditional, and `&` backgrounds like any other statement. Pinned
+  in `safe/fdshell/src/parse/tests.rs::bracket_command_pipe_is_a_pipeline_first_stage`,
+  `safe/fdshell/tests/pipeline.rs::bracket_command_pipe_first_stage` and
+  `safe/fdshell/tests/pipestatus.rs::keyword_command_first_stage_reports_its_status`.
 - **`-fdsize±N` is a `test`-only extension.** It stays outside the shared
   registry (a prefix family, not a row), so it is no primary of `[[ ]]`.
 - **A positional on the pattern side takes the `case` rule.** `[[ a == "$@" ]]`
