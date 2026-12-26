@@ -86,8 +86,11 @@ pub(crate) fn body(
             // separator itself, and the resume stays past the pair — the leftover
             // tail of a non-glued pair is absorbed by `parse_clauses`' leading-`;`
             // skip.
-            let kind =
-                terminator::kind_at(body_slice, line, end - body_start).ok_or(ParseError::Never)?;
+            // `walk_until` only returns an index its predicate accepted, so
+            // the terminator kind is present by construction.
+            let Some(kind) = terminator::kind_at(body_slice, line, end - body_start) else {
+                bail!(ParseError::Never);
+            };
             let head_glued = tokens
                 .get(end)
                 .zip(tokens.get(end + 1))

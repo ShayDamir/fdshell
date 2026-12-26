@@ -336,3 +336,17 @@ fn the_window_search_skips_a_nested_block_s_own_window() {
     assert_eq!(clauses[1].patterns[0].text, ShortCStr::from(c"c"));
     assert_eq!(clauses[1].body.data, ShortCStr::from(c"echo z"));
 }
+
+/// The `keep` rule: a single `;` ends the clause and is not kept in the
+/// body, while an `& ;` split keeps the `&` head so the arm's own scan
+/// reports the split. The first row kills the `!head_glued && amp_semi`
+/// mutant that keeps the separator unconditionally.
+#[test]
+fn a_single_semicolon_ends_the_clause_and_an_amp_semi_keeps_its_head() {
+    let clauses = clauses_of(b"case x in a) echo hi; esac").unwrap();
+    assert_eq!(clauses.len(), 1);
+    assert_eq!(clauses[0].body.data, ShortCStr::from(c"echo hi"));
+    let clauses = clauses_of(b"case x in a) echo hi & ; esac").unwrap();
+    assert_eq!(clauses.len(), 1);
+    assert_eq!(clauses[0].body.data, ShortCStr::from(c"echo hi & ;"));
+}
