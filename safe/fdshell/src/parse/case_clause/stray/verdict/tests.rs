@@ -119,28 +119,16 @@ fn the_seed_reads_the_two_tokens_before_the_region() {
     };
     let unquoted = |word: &[u8]| tok(word, alloc::vec![MaskBit::Unquoted; word.len()]);
     // The closer is the token at body_start - 1, not the region's first.
-    let tokens = alloc::vec![
-        unquoted(b"((a"),
-        unquoted(b")"),
-        unquoted(b"echo"),
-    ];
+    let tokens = alloc::vec![unquoted(b"((a"), unquoted(b")"), unquoted(b"echo"),];
     assert_eq!(arith_seed(&tokens, 2), 1);
     // A non-closer at body_start - 1 arms nothing, however the word reads.
-    let tokens = alloc::vec![
-        unquoted(b"((a"),
-        unquoted(b"echo"),
-        unquoted(b"m"),
-    ];
+    let tokens = alloc::vec![unquoted(b"((a"), unquoted(b"echo"), unquoted(b"m"),];
     assert_eq!(arith_seed(&tokens, 2), 0);
     // A quoted leading `(` is word text, and the index read is the first
     // mask byte: a quoted first byte with an unquoted second arms nothing.
     let quoted_first = tok(
         b"((a",
-        alloc::vec![
-            MaskBit::QuotedStart,
-            MaskBit::Unquoted,
-            MaskBit::Unquoted
-        ],
+        alloc::vec![MaskBit::QuotedStart, MaskBit::Unquoted, MaskBit::Unquoted],
     );
     let tokens = alloc::vec![quoted_first, unquoted(b")"), unquoted(b"echo")];
     assert_eq!(arith_seed(&tokens, 2), 0);

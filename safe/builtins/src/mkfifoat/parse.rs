@@ -92,11 +92,11 @@ pub fn mkfifoat_parse<'a>(
     let mode = mode.unwrap_or(crate::mode::CREATE_MODE);
     crate::mode::require_reopenable(mode, crate::mode::FIFO_REOPEN)
         // #[gamma::skip(literal.str_to_empty, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
-// #[gamma::skip(literal.str_to_xyzzy, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
+        // #[gamma::skip(literal.str_to_xyzzy, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
         .attach_opaque(Suggestion(
-        "Pass --mode with the owner read+write bits (e.g. 600), or widen the umask's effect: \
+            "Pass --mode with the owner read+write bits (e.g. 600), or widen the umask's effect: \
             the kernel stores the mode as `mode & ~umask` and the FIFO is reopened read-write",
-    ))?;
+        ))?;
 
     Ok(MkfifoatConfig {
         dirfd,

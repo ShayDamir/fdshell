@@ -4,7 +4,13 @@ use super::*;
 use crate::keywords::Closer;
 use crate::keywords::Place;
 
-fn step(frag: &[u8], line: &[u8], word_end: usize, place: Place, pairing: &mut Pairing) -> (i32, Place) {
+fn step(
+    frag: &[u8],
+    line: &[u8],
+    word_end: usize,
+    place: Place,
+    pairing: &mut Pairing,
+) -> (i32, Place) {
     let mut place = place;
     let delta = word_step(frag, line, word_end, &mut place, pairing);
     (delta, place)

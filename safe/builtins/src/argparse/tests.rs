@@ -50,7 +50,10 @@ fn next_val_missing_arg_reports_arg() {
     let Err(err) = next_val(&[], &mut i, None) else {
         panic!("expected Err");
     };
-    assert!(matches!(err.current_context(), BuiltinError::InvalidArgument("arg")));
+    assert!(matches!(
+        err.current_context(),
+        BuiltinError::InvalidArgument("arg")
+    ));
 }
 
 #[test]

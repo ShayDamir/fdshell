@@ -1448,7 +1448,10 @@ fn arith_render() {
 fn name_tok(toks: &[super::lex::Tok]) -> &ShortCStr {
     match toks.first() {
         Some(super::lex::Tok::Name(name)) => name,
-        other => panic!("expected a Name token, got {:?}", other.map(|t| matches!(t, super::lex::Tok::Name(_)))),
+        other => panic!(
+            "expected a Name token, got {:?}",
+            other.map(|t| matches!(t, super::lex::Tok::Name(_)))
+        ),
     }
 }
 
@@ -1516,7 +1519,16 @@ fn expand_body_keeps_brace_after_non_dollar() {
 fn expand_body_splices_dollar_brace_and_paren() {
     let c = cell();
     set_var(&c, c"x", c"7");
-    assert_eq!(&*super::expand::expand_body(b"${x}+1", &c, true).unwrap(), b"7+1");
-    assert_eq!(&*super::expand::expand_body(b"$(echo 1)+1", &c, true).unwrap(), b"1+1");
-    assert_eq!(&*super::expand::expand_body(b"$((1+2))*3", &c, true).unwrap(), b"3*3");
+    assert_eq!(
+        &*super::expand::expand_body(b"${x}+1", &c, true).unwrap(),
+        b"7+1"
+    );
+    assert_eq!(
+        &*super::expand::expand_body(b"$(echo 1)+1", &c, true).unwrap(),
+        b"1+1"
+    );
+    assert_eq!(
+        &*super::expand::expand_body(b"$((1+2))*3", &c, true).unwrap(),
+        b"3*3"
+    );
 }

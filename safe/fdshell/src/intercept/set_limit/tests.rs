@@ -27,7 +27,10 @@ fn parse_limit_rejects_non_digits_and_empty() {
     for bad_value in ["12a", "", " 1", "-1"] {
         let err = bad(bad_value);
         assert!(
-            matches!(err.current_context(), CmdError::CaptureLimitBad("set", _, _)),
+            matches!(
+                err.current_context(),
+                CmdError::CaptureLimitBad("set", _, _)
+            ),
             "{bad_value:?} should report CaptureLimitBad naming `set`, got {:?}",
             err.current_context()
         );

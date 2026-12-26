@@ -82,7 +82,10 @@ fn unclosed_group_is_open() {
         } => {
             assert_eq!((block_start, end_pos), (0, 8));
             assert!(!closed);
-            assert!(!midrun_open, "an unclosed group reports itself through `closed`");
+            assert!(
+                !midrun_open,
+                "an unclosed group reports itself through `closed`"
+            );
         }
         Segment::Statement { .. } => panic!("expected an open group"),
         Segment::AsyncInvalid => panic!("unexpected async marker"),

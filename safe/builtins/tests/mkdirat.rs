@@ -39,11 +39,11 @@ fn assert_invalid_arg_msg(args: &[&str], expected: &str) {
         };
         assert!(
             matches!(e.current_context(), BuiltinError::InvalidArgument(msg) if *msg == expected),
-            "expected InvalidArgument({expected:?}), got {}", e.current_context()
+            "expected InvalidArgument({expected:?}), got {}",
+            e.current_context()
         );
     });
 }
-
 
 fn assert_ok<F: FnOnce(&builtins::mkdirat::parse::MkdiratConfig)>(args: &[&str], f: F) {
     with_args(args, |a| {
