@@ -1,0 +1,73 @@
+# cargo-gamma 0.4.0 policy for this repo (task #885, epic #883 step 2).
+#
+# MSRV: cargo-gamma 0.4.0 is the latest release compatible with the pinned
+# Rust 1.95.0 (rust-toolchain.toml; see cargo-gamma.nix). Any bump past
+# 0.4.0 silently requires Rust 1.97 (cargo-gamma-rt) — do not bump
+# gamma without raising the toolchain first.
+#
+# .cargo/mutants.toml is cargo-mutants-only: cargo-gamma ignores it
+# without a diagnostic. It is kept until cutover (#891), when the old
+# cargo-mutants gate is retired; gamma.toml is then the single source
+# of truth for the gamma gate.
+
+# Mutators: start with the @default preset (the main catalog). Focused
+# or pedantic selections belong on the command line, not here.
+#
+# cd_path: no gamma exclusion. The old .cargo/mutants.toml exclude_re
+# for "replace | with ^" is vacuous here — cd.rs:94 uses `+`, and
+# gamma 0.4.0 has no |->^ mutator (bitwise catalog: and_to_or,
+# or_to_and, xor_to_and, and_to_xor; verified with
+# `cargo gamma list mutants --file 'safe/fdshell/src/cd.rs'` — the
+# flag combination yields only arith.add_to_mul / arith.add_to_sub).
+mutators = ["@default"]
+
+# Run test binaries through cargo nextest for per-test process
+# isolation, as the suite requires (fork()/pty rows; see
+# .config/nextest.toml). Gamma builds the binaries itself; nextest
+# never invokes cargo.
+nextest = true
+
+# Mutants tested concurrently. Matches the cargo-mutants gate's -j4
+# and the measured 0.4.0 trials on nest.rs / editor.rs (#883).
+jobs = 4
+
+# Timeouts: gamma's own per-test-binary budget, in place of the
+# nextest slow-timeout terminate-after overrides in
+# .config/nextest.toml for gamma runs. Budget = max(
+# test-timeout-multiplier * baseline duration, minimum-test-timeout).
+# Both values are the 0.4.0 defaults, made explicit. With
+# no-baseline = true there is no baseline duration, so the flat
+# minimum-test-timeout governs (see below); the multiplier is kept
+# explicit so a baseline run (e.g. a trial) uses the same policy.
+# The .config/nextest.toml overrides themselves are NOT removed here:
+# they still govern the ordinary nextest suite, and whether gamma's
+# 20.0 s flat floor suffices for the 40 s / 120 s rows under load is
+# unmeasured for gamma — re-evaluate in #889 / cutover (#891), do
+# not invent a larger floor in this config-only task.
+test-timeout-multiplier = 1.5
+minimum-test-timeout = 20.0
+
+# Baseline: skip gamma's own baseline run ONLY because the gate runs
+# the ordinary `cargo nextest` suite as a separate preceding step and
+# invokes gamma only if that suite passes (decision recorded in
+# gate-baseline-skip.md on #883). gamma.toml cannot enforce that
+# ordering — the gate script (#886) must. Without a baseline there is
+# no evidence a failure was mutant-caused and no measurement to
+# derive timeouts or a memory ceiling from, hence the two explicit
+# calibrations below. A bare `cargo gamma` run by hand skips the
+# baseline too; that is accepted for trials, never for the gate.
+no-baseline = true
+
+# Memory: "enforce" (the 0.4.0 default, made explicit).
+memory = "enforce"
+
+# Explicit ceiling, required with no-baseline + enforce (no baseline
+# measurement to derive a ceiling from). 128MiB = 134217728 bytes,
+# lining up with the prlimit --as=134217728 wrapper in
+# .config/nextest.toml.
+memory-limit = "128MiB"
+
+# Score gate: intentionally NOT set here. The measured --min-score
+# ratchet is owned by the gate-semantics subtask (#883 step 5, #889),
+# which runs after the gate and allowlist exist. Placeholder:
+# min-score = <measured baseline>
