@@ -37,6 +37,11 @@ fn fold_pairs_drops_unquoted_pairs_and_keeps_quoted_ones() {
         (b"\"a\\\"b", b"\"a\\\"b"),
         // A trailing backslash inside double quotes is kept verbatim.
         (b"\"a\\", b"\"a\\"),
+        // An escaped quote keeps the region open, so the pair behind it
+        // stays literal instead of folding.
+        (b"\"a\\\"1+\\\n2\"", b"\"a\\\"1+\\\n2\""),
+        // A plain newline after a non-backslash byte is kept, not folded.
+        (b"1+\n2", b"1+\n2"),
     ];
     for (input, expected) in cases {
         assert_eq!(&fold(input), expected, "input: {input:?}");

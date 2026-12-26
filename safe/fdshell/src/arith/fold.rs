@@ -13,9 +13,6 @@ use alloc::vec::Vec;
 /// not followed by a newline stays word bytes and errors as before. Bodies
 /// without a `\` are borrowed untouched.
 pub(super) fn fold_pairs<'a>(body: &'a [u8]) -> Cow<'a, [u8]> {
-    if !body.contains(&b'\\') {
-        return Cow::Borrowed(body);
-    }
     let mut out = Vec::with_capacity(body.len());
     let mut i = 0usize;
     let mut single = false;
@@ -54,8 +51,9 @@ pub(super) fn fold_pairs<'a>(body: &'a [u8]) -> Cow<'a, [u8]> {
                 i += 1;
             }
         } else {
+            // No next byte: this is the last byte, already pushed.
             out.push(c);
-            i += 1;
+            break;
         }
     }
     Cow::Owned(out)
