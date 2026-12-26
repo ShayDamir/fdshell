@@ -102,3 +102,6 @@ pub(crate) fn word_step(
     *place = after(frag, line, word_end, *place, Glue::None, top, &[]);
     delta + payload_delta + closer_delta
 }
+
+#[cfg(test)]
+mod tests;
