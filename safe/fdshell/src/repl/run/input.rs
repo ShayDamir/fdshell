@@ -41,14 +41,8 @@ pub(super) fn read_input(
         // the decorator.
         line::keymap::write(cell).and_then(|_| crate::job_count::write(cell))?;
         let prompt = prompt::primary(cell, PRIMARY_PROMPT)?;
-        let read = line::read_line(
-            cell,
-            &mut buf,
-            &prompt.bytes,
-            prompt.width,
-            MAX_CAPTURED,
-            input,
-        )?;
+        let width = prompt.width;
+        let read = line::read_line(cell, &mut buf, prompt.bytes, width, MAX_CAPTURED, input)?;
         // An EOF that carried an unterminated last line is **that line**, not the end
         // (task #807): bash's readline hands the EOF-terminated line to the parser and
         // it runs, so a non-empty buffer falls through to the trim-and-dispatch every
@@ -93,7 +87,8 @@ pub(super) fn read_continuation(
     while !complete::is_complete(buf) {
         buf.push(b'\n');
         let prompt = prompt::sized::resolve(cell, &ShortCStr::from(c"PS2"), CONTINUATION_PROMPT)?;
-        if !line::read_line(cell, buf, &prompt.bytes, prompt.width, MAX_CAPTURED, input)? {
+        let width = prompt.width;
+        if !line::read_line(cell, buf, prompt.bytes, width, MAX_CAPTURED, input)? {
             break;
         }
     }

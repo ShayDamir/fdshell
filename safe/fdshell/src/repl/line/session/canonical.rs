@@ -21,11 +21,10 @@ use crate::repl::line::session::deliver::Ended;
 
 pub(crate) fn degrade(
     run: &mut Run<'_>,
-    prompt: &[u8],
     reason: Report<AppError>,
 ) -> Result<Ended, Report<AppError>> {
     let _ = reason;
-    (run.seams.write)(prompt)?;
+    (run.seams.write)(run.editor.prompt())?;
     loop {
         let Some(chunk) = (run.seams.read)()? else {
             return Ok(Ended::Eof);

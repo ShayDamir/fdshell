@@ -70,7 +70,7 @@ use crate::repl::line::session::seams::Seams;
 /// caller — `false` is end of input, answered after the restore, so `read_line`'s `ignoreeof` hint
 /// runs in the mode the shell found.
 pub(crate) fn read_line<'a>(
-    prompt: &[u8],
+    prompt: Vec<u8>,
     prompt_width: usize,
     buf: &'a mut Vec<u8>,
     limit: usize,
@@ -79,7 +79,7 @@ pub(crate) fn read_line<'a>(
     let mut run = Run {
         decoder: Decoder::new(),
         editor: Editor::new(
-            prompt.to_vec(),
+            prompt,
             prompt_width,
             screen::usable_width(seams.columns),
             Box::new(NoWords),
@@ -93,7 +93,7 @@ pub(crate) fn read_line<'a>(
     };
     let ended = match run.enter() {
         Ok(()) => run.session()?,
-        Err(reason) => canonical::degrade(&mut run, prompt, reason)?,
+        Err(reason) => canonical::degrade(&mut run, reason)?,
     };
     Ok(matches!(ended, Ended::Line | Ended::Interrupted))
 }

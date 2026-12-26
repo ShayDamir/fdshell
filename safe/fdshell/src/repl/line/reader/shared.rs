@@ -62,20 +62,18 @@ pub(crate) fn drain_shared(
     buf: &mut Vec<u8>,
     limit: usize,
 ) -> Result<bool, Report<AppError>> {
-    let shared = take_shared(cell)?;
+    let mut shared = take_shared(cell)?;
     if shared.is_empty() {
         return Ok(false);
     }
-    let cut = shared.iter().position(|&b| b == b'\n');
-    let head = shared
-        .get(..cut.unwrap_or(shared.len()))
-        .ok_or(AppError::Never)?;
-    append_capped(buf, head, limit)?;
-    let Some(i) = cut else {
+    let Some(i) = shared.iter().position(|&b| b == b'\n') else {
+        append_capped(buf, &shared, limit)?;
         return Ok(false);
     };
-    let tail = shared.get(i + 1..).ok_or(AppError::Never)?;
-    put_back_shared(cell, tail)?;
+    let tail = shared.split_off(i + 1);
+    let head = shared.get(..i).ok_or(AppError::Never)?;
+    append_capped(buf, head, limit)?;
+    store_shared(cell, tail)?;
     Ok(true)
 }
 
@@ -86,9 +84,15 @@ pub(crate) fn put_back_shared(
     cell: &ForkCell<ShellState>,
     tail: &[u8],
 ) -> Result<(), Report<AppError>> {
+    store_shared(cell, tail.to_vec())
+}
+
+/// Rule two, owned: store `tail` as taken — the drain's `split_off` already
+/// owns it, so no `to_vec()` round-trip through a slice.
+fn store_shared(cell: &ForkCell<ShellState>, tail: Vec<u8>) -> Result<(), Report<AppError>> {
     let key = stdin_key();
     cell.borrow_mut()
         .change_context(AppError::Borrow)?
-        .store_read_pending(key, stdin_identity, tail.to_vec());
+        .store_read_pending(key, stdin_identity, tail);
     Ok(())
 }

@@ -35,7 +35,7 @@ use sys::tcgetattr::{TCSANOW, Termios};
 pub(crate) fn prompt_session(
     cell: &ForkCell<ShellState>,
     reader: &mut LineReader,
-    prompt: &[u8],
+    prompt: Vec<u8>,
     prompt_width: usize,
     buf: &mut Vec<u8>,
     limit: usize,

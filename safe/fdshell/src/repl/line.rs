@@ -39,7 +39,7 @@ use sys::fork_cell::ForkCell;
 pub(crate) fn read_line(
     cell: &ForkCell<ShellState>,
     buf: &mut Vec<u8>,
-    prompt: &[u8],
+    prompt: Vec<u8>,
     prompt_width: usize,
     limit: usize,
     input: &mut LineReader,
@@ -47,7 +47,7 @@ pub(crate) fn read_line(
     let line = if is_tty(cell)? {
         session::tty::prompt_session(cell, input, prompt, prompt_width, buf, limit)?
     } else {
-        sys::OUT.write_all(prompt).change_context(AppError::Read)?;
+        sys::OUT.write_all(&prompt).change_context(AppError::Read)?;
         input.read_into(cell, buf, limit)?
     };
     if line {

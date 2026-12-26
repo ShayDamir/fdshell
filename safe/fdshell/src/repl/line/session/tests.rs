@@ -168,7 +168,7 @@ fn run(script: &Script, prompt: &[u8], prompt_width: usize, columns: u16) -> Obs
         mode: script.mode,
         set_mode: &mut set_mode,
     };
-    let result = super::read_line(prompt, prompt_width, &mut buf, usize::MAX, seams);
+    let result = super::read_line(prompt.to_vec(), prompt_width, &mut buf, usize::MAX, seams);
     Obs {
         result,
         buf,
