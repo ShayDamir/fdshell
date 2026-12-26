@@ -102,3 +102,46 @@ fn the_double_paren_production_word_arms_the_walks_second_closer() {
     let tokens = tokenize_statement(b"case abc in ((a*)) esac").unwrap();
     assert_eq!(arith_seed(&tokens, 1), 0);
 }
+
+/// Hand-built tokens for the seed's index and mask guards, which the
+/// tokenized rows above cannot separate: the body-start token is itself
+/// a `)` there, so reading the closer one slot late answers the same.
+#[test]
+fn the_seed_reads_the_two_tokens_before_the_region() {
+    use crate::parse::Token;
+    let tok = |word: &[u8], mask: alloc::vec::Vec<MaskBit>| Token {
+        word: sys::ShortCStr::from_vec(word.to_vec()).unwrap(),
+        start: 0,
+        end: word.len(),
+        fully_quoted: false,
+        mask,
+        spans: alloc::vec::Vec::new(),
+    };
+    let unquoted = |word: &[u8]| tok(word, alloc::vec![MaskBit::Unquoted; word.len()]);
+    // The closer is the token at body_start - 1, not the region's first.
+    let tokens = alloc::vec![
+        unquoted(b"((a"),
+        unquoted(b")"),
+        unquoted(b"echo"),
+    ];
+    assert_eq!(arith_seed(&tokens, 2), 1);
+    // A non-closer at body_start - 1 arms nothing, however the word reads.
+    let tokens = alloc::vec![
+        unquoted(b"((a"),
+        unquoted(b"echo"),
+        unquoted(b"m"),
+    ];
+    assert_eq!(arith_seed(&tokens, 2), 0);
+    // A quoted leading `(` is word text, and the index read is the first
+    // mask byte: a quoted first byte with an unquoted second arms nothing.
+    let quoted_first = tok(
+        b"((a",
+        alloc::vec![
+            MaskBit::QuotedStart,
+            MaskBit::Unquoted,
+            MaskBit::Unquoted
+        ],
+    );
+    let tokens = alloc::vec![quoted_first, unquoted(b")"), unquoted(b"echo")];
+    assert_eq!(arith_seed(&tokens, 2), 0);
+}

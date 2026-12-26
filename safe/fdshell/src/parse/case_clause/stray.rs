@@ -93,7 +93,7 @@ pub(crate) fn verdict(
     for (i, tok) in region
         .iter()
         .enumerate()
-        .take(limit.unwrap_or(region.len()))
+        .take_while(|(i, _)| limit.is_none_or(|l| *i < l))
     {
         let Token {
             word,
