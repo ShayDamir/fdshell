@@ -14,7 +14,7 @@ pub(super) fn lex_name(
     i: usize,
     toks: &mut Vec<Tok>,
 ) -> Result<usize, Report<ResolveError>> {
-    let (name, j) = collect_name(body, i)?;
+    let (name, j) = collect_name(body, i);
     toks.push(Tok::Name(name));
     Ok(j)
 }
@@ -35,7 +35,7 @@ pub(super) fn lex_dollar(
             Ok(i + 2)
         }
         Some(&c) if c.is_ascii_alphabetic() || c == b'_' => {
-            let (name, j) = collect_name(body, i + 1)?;
+            let (name, j) = collect_name(body, i + 1);
             toks.push(Tok::Name(name));
             Ok(j)
         }
@@ -52,17 +52,17 @@ pub(super) fn lex_dollar(
     }
 }
 
-/// Collect an alphanumeric/`_` run starting at `i`.
-fn collect_name(body: &[u8], i: usize) -> Result<(ShortCStr, usize), Report<ResolveError>> {
+/// Collect an alphanumeric/`_` run starting at `i`. The collected bytes are
+/// never NUL, so the pushes cannot fail and no error propagates.
+fn collect_name(body: &[u8], i: usize) -> (ShortCStr, usize) {
     let mut name = ShortCStr::new();
     let mut j = i;
     while let Some(&c) = body.get(j) {
         if !(c.is_ascii_alphanumeric() || c == b'_') {
             break;
         }
-        // Name bytes are alphanumeric, so a NUL push is impossible.
-        name.push_byte(c).change_context(ResolveError::Never)?;
+        let _ = name.push_byte(c);
         j += 1;
     }
-    Ok((name, j))
+    (name, j)
 }

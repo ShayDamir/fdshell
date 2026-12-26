@@ -1442,3 +1442,53 @@ fn arith_render() {
             .eq_bytes(b"-9223372036854775808")
     );
 }
+
+// --- lex_name / lex_dollar at nonzero offsets ---
+
+fn name_tok(toks: &[super::lex::Tok]) -> &ShortCStr {
+    match toks.first() {
+        Some(super::lex::Tok::Name(name)) => name,
+        other => panic!("expected a Name token, got {:?}", other.map(|t| matches!(t, super::lex::Tok::Name(_)))),
+    }
+}
+
+#[test]
+fn lex_name_from_nonzero_offset() {
+    let mut toks = Vec::new();
+    let next = super::lex_name::lex_name(b"xxfoo1_bar yy", 2, &mut toks).unwrap();
+    assert_eq!(next, 10);
+    assert_eq!(name_tok(&toks).as_bytes().unwrap(), b"foo1_bar");
+}
+
+#[test]
+fn lex_dollar_pid_from_nonzero_offset() {
+    let mut toks = Vec::new();
+    let next = super::lex_name::lex_dollar(b"x$$+1", 1, &mut toks).unwrap();
+    assert_eq!(next, 3);
+    assert!(matches!(toks.first(), Some(super::lex::Tok::Pid)));
+}
+
+#[test]
+fn lex_dollar_last_bg_from_nonzero_offset() {
+    let mut toks = Vec::new();
+    let next = super::lex_name::lex_dollar(b"ab$!+1", 2, &mut toks).unwrap();
+    assert_eq!(next, 4);
+    assert!(matches!(toks.first(), Some(super::lex::Tok::LastBg)));
+}
+
+#[test]
+fn lex_dollar_underscore_name_from_nonzero_offset() {
+    let mut toks = Vec::new();
+    let next = super::lex_name::lex_dollar(b"$_x9+1", 0, &mut toks).unwrap();
+    assert_eq!(next, 4);
+    assert_eq!(name_tok(&toks).as_bytes().unwrap(), b"_x9");
+}
+
+#[test]
+fn lex_dollar_operator_byte_bails() {
+    let mut toks = Vec::new();
+    let Err(err) = super::lex_name::lex_dollar(b"$+1", 0, &mut toks) else {
+        panic!("expected a syntax error");
+    };
+    assert!(matches!(err.current_context(), ResolveError::ArithSyntax));
+}
