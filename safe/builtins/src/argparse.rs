@@ -6,7 +6,7 @@
 // argparse, not a string primitive.
 
 use core::ffi::CStr;
-use error_stack::{Report, ResultExt};
+use error_stack::{Report, ResultExt, bail};
 use sys::ImportedFd;
 
 use crate::error::{BuiltinError, ModeParseError};
@@ -28,7 +28,7 @@ pub fn split(arg: &CStr) -> Result<(&[u8], Option<&CStr>), Report<BuiltinError>>
         // #[gamma::skip(literal.str_to_empty, reason = "unreachable: the suffix keeps the original trailing NUL", tag = "equivalent")]
         // #[gamma::skip(literal.str_to_xyzzy, reason = "unreachable: the suffix keeps the original trailing NUL", tag = "equivalent")]
         let Ok(val) = CStr::from_bytes_with_nul(val_bytes) else {
-            return Err(Report::new(BuiltinError::InvalidArgument("value")));
+            bail!(BuiltinError::InvalidArgument("value"));
         };
         Ok((key, Some(val)))
     } else {

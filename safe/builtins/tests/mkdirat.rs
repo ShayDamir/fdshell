@@ -32,6 +32,7 @@ fn assert_err(args: &[&str], expected: BuiltinError) {
 fn assert_invalid_arg(args: &[&str]) {
     assert_err(args, BuiltinError::InvalidArgument("x"));
 }
+
 fn assert_invalid_arg_msg(args: &[&str], expected: &str) {
     with_args(args, |a| {
         let Err(e) = builtins::mkdirat::parse::mkdirat_parse(a, false) else {

@@ -4,6 +4,7 @@
 //! body the program hands it and asserts the helper's **own** answer (the
 //! bash rows live in `tests/arith.rs`).
 
+use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
 use super::fold_pairs;
@@ -46,4 +47,11 @@ fn fold_pairs_drops_unquoted_pairs_and_keeps_quoted_ones() {
     for (input, expected) in cases {
         assert_eq!(&fold(input), expected, "input: {input:?}");
     }
+}
+
+#[test]
+fn fold_pairs_borrows_bodies_without_a_backslash() {
+    let body: &[u8] = b"1+2";
+    assert!(matches!(fold_pairs(body), Cow::Borrowed(_)));
+    assert!(matches!(fold_pairs(b"1\\2"), Cow::Owned(_)));
 }

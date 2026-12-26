@@ -224,6 +224,7 @@ fn assert_invalid_arg_msg(args: &[&str], expected: &str) {
         );
     });
 }
+
 fn with_dirfd<R, F: FnOnce(&str) -> R>(f: F) -> R {
     let (rd, _wr) = sys::pipe::pipe2(0).unwrap();
     rd.verify().unwrap();
