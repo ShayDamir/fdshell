@@ -212,6 +212,17 @@ fn with_args<F: FnOnce(&[&CStr])>(strings: &[&str], f: F) {
     f(&refs);
 }
 
+fn assert_invalid_arg_msg(args: &[&str], expected: &str) {
+    with_args(args, |a| {
+        let Err(e) = builtins::openat2::parse::openat2_parse(a, false) else {
+            panic!("expected Err");
+        };
+        assert!(
+            matches!(e.current_context(), BuiltinError::InvalidArgument(msg) if *msg == expected),
+            "expected InvalidArgument({expected:?}), got {}", e.current_context()
+        );
+    });
+}
 fn with_dirfd<R, F: FnOnce(&str) -> R>(f: F) -> R {
     let (rd, _wr) = sys::pipe::pipe2(0).unwrap();
     rd.verify().unwrap();
@@ -389,4 +400,24 @@ fn resolve_no_magiclinks_at_the_builtin_is_eloop() {
         &magiclink,
     ];
     assert_eq!(exec_errno(&args), sys::errno::ELOOP);
+}
+
+#[test]
+fn missing_path_reports_path() {
+    assert_invalid_arg_msg(&["--flags", "O_RDONLY"], "path");
+}
+
+#[test]
+fn empty_path_reports_path() {
+    assert_invalid_arg_msg(&[""], "path");
+}
+
+#[test]
+fn creat_without_mode_gets_create_mode_default() {
+    with_args(&["--flags", "O_CREAT", "f"], |a| {
+        let Ok(cfg) = builtins::openat2::parse::openat2_parse(a, false) else {
+            panic!("expected Ok");
+        };
+        assert_eq!(cfg.how.mode, u64::from(builtins::mode::CREATE_MODE));
+    });
 }

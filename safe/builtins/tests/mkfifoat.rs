@@ -32,6 +32,18 @@ fn assert_err(args: &[&str], expected: BuiltinError) {
 fn assert_invalid_arg(args: &[&str]) {
     assert_err(args, BuiltinError::InvalidArgument("x"));
 }
+fn assert_invalid_arg_msg(args: &[&str], expected: &str) {
+    with_args(args, |a| {
+        let Err(e) = builtins::mkfifoat::parse::mkfifoat_parse(a, false) else {
+            panic!("expected Err");
+        };
+        assert!(
+            matches!(e.current_context(), BuiltinError::InvalidArgument(msg) if *msg == expected),
+            "expected InvalidArgument({expected:?}), got {}", e.current_context()
+        );
+    });
+}
+
 
 fn assert_ok<F: FnOnce(&builtins::mkfifoat::parse::MkfifoatConfig)>(args: &[&str], f: F) {
     with_args(args, |a| {
@@ -486,5 +498,47 @@ fn non_strict_allows_missing_dirfd_absolute() {
     with_args(&["/abs"], |a| {
         let cfg = builtins::mkfifoat::parse::mkfifoat_parse(a, false).unwrap();
         assert!(cfg.dirfd.is_none());
+    });
+}
+
+#[test]
+fn missing_dirfd_value_reports_arg() {
+    assert_invalid_arg_msg(&["--dirfd"], "arg");
+}
+
+#[test]
+fn missing_mode_value_reports_arg() {
+    assert_invalid_arg_msg(&["--mode"], "arg");
+}
+
+#[test]
+fn missing_resolve_value_reports_arg() {
+    assert_invalid_arg_msg(&["--resolve"], "arg");
+}
+
+#[test]
+fn bad_mode_reports_mode() {
+    assert_invalid_arg_msg(&["--mode", "9", "x"], "mode");
+}
+
+#[test]
+fn bad_resolve_reports_resolve() {
+    assert_invalid_arg_msg(&["--resolve", "bogus", "x"], "resolve");
+}
+
+#[test]
+fn missing_path_reports_path() {
+    assert_invalid_arg_msg(&["--mode", "600"], "path");
+}
+
+#[test]
+fn empty_path_reports_path() {
+    assert_invalid_arg_msg(&[""], "path");
+}
+
+#[test]
+fn default_resolve_is_zero() {
+    assert_ok(&["--mode", "600", "x"], |cfg| {
+        assert_eq!(cfg.resolve, 0);
     });
 }

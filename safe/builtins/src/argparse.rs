@@ -19,19 +19,19 @@ pub fn wants_help(args: &[&CStr]) -> bool {
 pub fn split(arg: &CStr) -> Result<(&[u8], Option<&CStr>), Report<BuiltinError>> {
     let bytes = arg.to_bytes_with_nul();
     if let Some(eq) = bytes.iter().position(|&c| c == b'=') {
-        let key = bytes
-            .get(..eq)
-            .ok_or(BuiltinError::InvalidArgument("key"))?;
-        let val_bytes = bytes
-            .get(eq + 1..)
-            .ok_or(BuiltinError::InvalidArgument("value"))?;
-        let val = CStr::from_bytes_with_nul(val_bytes)
-            .change_context(BuiltinError::InvalidArgument("value"))?;
+        // `eq` is a position inside `bytes`, so both splits are in range and
+        // the value suffix keeps the original trailing NUL: the only
+        // fallible step left is the `CStr` rebuild, whose error arm is
+        // unreachable for the same reason.
+        let (key, rest) = bytes.split_at(eq);
+        let (_eq, val_bytes) = rest.split_at(1);
+        let Ok(val) = CStr::from_bytes_with_nul(val_bytes) else {
+            return Err(Report::new(BuiltinError::InvalidArgument("value")));
+        };
         Ok((key, Some(val)))
     } else {
-        let key = bytes
-            .strip_suffix(b"\0")
-            .ok_or(BuiltinError::InvalidArgument("arg"))?;
+        // `bytes` came from `to_bytes_with_nul`, so the suffix is present.
+        let (key, _nul) = bytes.split_at(bytes.len() - 1);
         Ok((key, None))
     }
 }
@@ -73,3 +73,6 @@ pub fn parse_dirfd(s: &CStr) -> Result<Option<ImportedFd>, Report<BuiltinError>>
             .map(Some)?)
     }
 }
+
+#[cfg(test)]
+mod tests;

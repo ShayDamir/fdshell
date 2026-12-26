@@ -29,8 +29,7 @@ pub fn openat2_parse<'a>(
 
     let mut acc = args::Acc::default();
     let mut i = 0;
-    while i < args.len() {
-        let arg = args.get(i).ok_or(BuiltinError::InvalidArgument("arg"))?;
+    while let Some(arg) = args.get(i) {
         i += 1;
         args::parse_arg(&mut acc, args, &mut i, arg)?;
     }

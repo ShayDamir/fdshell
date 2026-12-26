@@ -34,8 +34,7 @@ pub fn mkfifoat_parse<'a>(
     let mut path: Option<&'a CStr> = None;
     let mut i = 0;
 
-    while i < args.len() {
-        let arg = args.get(i).ok_or(BuiltinError::InvalidArgument("arg"))?;
+    while let Some(arg) = args.get(i) {
         i += 1;
         let (key, val) = crate::argparse::split(arg)?;
         match key {
