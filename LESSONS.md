@@ -17067,3 +17067,26 @@ chase the remaining parse-boundary clones one site at a time.
 Pins: `safe/fdshell/src/substitute/tests.rs::substitute_one_borrows_mask_and_spans`,
 `safe/fdshell/src/command_word/tests.rs::expand_owned_matches_expand_and_keeps_the_tail`,
 `safe/fdshell/src/parse/block_tail/tests.rs::a_truly_glued_word_splits_on_either_operator_byte`.
+
+## A two-stack cursor buffer keeps its dirty hint only as long as every edit is followed by a remember
+The line editor's buffer is two stacks around the cursor (`left` in
+order, `right` reversed), with a prefix-width vector per stack and a
+stored total width. Only the push/pop helpers in
+`safe/fdshell/src/repl/line/editor/buffer/stack.rs` may touch those
+vectors: every other push that bypassed a helper would drift a prefix
+width, and `width_before` answers from the prefixes in O(1). Edits
+record the first unit they changed in `dirty_from` (the earliest wins
+inside one keystroke); movements never set it, and no-ops never set it.
+`Shown` is scalars only — length, width and cursor width — and the
+single reset point is `remember` calling `note_shown`. That hint is
+sound only under the audited invariant that every edit is followed by
+exactly one redraw that remembers (`first_draw`, `step`, `repaint`,
+including the mid-`handle` repaint in the completion list arm and the
+clear arm, whose second remember then sees no edit). A replacement
+must not dirty at `from` or at `0`: the new line may share a prefix
+with the shown line past the removed range (a completion extending a
+word), so `replace_region` walks the new sequence (`inserted` then the
+tail) against the shown one (`removed` then the tail) and dirties at
+the first mismatch. Pins: `editor/tests.rs::a_ten_thousand_char_line_reprints_only_the_last_keystroke`,
+`editor/tests.rs::a_wide_and_a_combining_unit_keep_their_columns_across_moves`,
+`editor/tests.rs::up_from_a_mid_line_cursor_replaces_only_before_the_cursor`.

@@ -1227,3 +1227,64 @@ fn draw_history(history: &[&'static CStr], spec: &str) -> Vec<u8> {
     }
     out
 }
+
+// The two-stack buffer and the incremental display state (task #834): typing a
+// long line costs one tail reprint per key, wide and zero-width units keep
+// their columns across stack transfers, and a recall from a mid-line cursor
+// replaces only the region before it.
+
+#[test]
+fn a_ten_thousand_char_line_reprints_only_the_last_keystroke() {
+    let mut editor = editor(WIDTH, 20000, Box::new(NoWords));
+    let _first = editor.first_draw();
+    let mut last = Vec::new();
+    for _ in 0..10_000 {
+        last = editor.handle(Key::Char('a')).bytes;
+    }
+    assert_eq!(last, b"a");
+    let outcome = editor.handle(Key::Control(0x0d));
+    assert_eq!(outcome.accepted, Some(vec![b'a'; 10_000]));
+}
+
+#[test]
+fn a_wide_and_a_combining_unit_keep_their_columns_across_moves() {
+    assert_eq!(
+        draw("\u{65e5} \u{301} C-a X Right Y"),
+        stream(&[
+            b"p> ",
+            CJK,
+            COMBINING_ACUTE,
+            b"\x08\x08",
+            b"X",
+            CJK,
+            COMBINING_ACUTE,
+            b"\x08\x08",
+            b"\r",
+            &rights(6),
+            b"Y",
+            COMBINING_ACUTE,
+        ])
+    );
+}
+
+#[test]
+fn home_then_insert_and_end_then_rubout_use_the_two_stacks() {
+    assert_eq!(draw("a b c Home X"), b"p> abc\x08\x08\x08Xabc\x08\x08\x08");
+    assert_eq!(draw("a b c End DEL"), b"p> abc\x08\x1b[K");
+}
+
+#[test]
+fn a_mid_line_kill_forward_yanked_at_home_rebuilds_the_line() {
+    assert_eq!(
+        draw("a b c d C-b C-b C-k C-a C-y"),
+        b"p> abcd\x08\x08\x1b[K\x08\x08cdab\x08\x08"
+    );
+}
+
+#[test]
+fn up_from_a_mid_line_cursor_replaces_only_before_the_cursor() {
+    assert_eq!(
+        draw_history(&[c"echo one", c"echo two"], "a b Left Up"),
+        b"p> ab\x08\x08echo twob\x08"
+    );
+}

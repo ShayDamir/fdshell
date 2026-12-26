@@ -42,7 +42,7 @@ impl Editor {
                     &mut self.shown,
                     &self.prompt,
                     self.prompt_width,
-                    &self.buffer,
+                    &mut self.buffer,
                     self.screen_width,
                     &mut added,
                 );

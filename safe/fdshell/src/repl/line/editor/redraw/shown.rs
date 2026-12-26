@@ -1,15 +1,14 @@
 // mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
 
-//! What the terminal shows: the state as displayed — prompt width, screen width,
-//! buffer, cursor — and the `(row, column)` an index in it sits at. The emitter asks
-//! this module where things are, and [`remember`] is how the next step knows what the
-//! last one left on the screen. The geometry itself is [`screen`]'s, and the per-unit
-//! widths are the prompt width module's own answers, so nothing here is a second
-//! opinion about a column.
+//! What the terminal shows: the state as displayed — prompt width, screen
+//! width, and the buffer's length, total width and cursor width — and the
+//! `(row, column)` the shown cursor sits at. The emitter asks this module where
+//! things are, and [`remember`] is how the next step knows what the last one
+//! left on the screen. The geometry itself is [`screen`]'s, and the widths are
+//! the buffer's prefix widths, so nothing here is a second opinion about a
+//! column. The state is scalars only: remembering it copies no units.
 
-use alloc::vec::Vec;
-
-use crate::repl::line::editor::buffer::{Buffer, Unit};
+use crate::repl::line::editor::buffer::Buffer;
 use crate::repl::line::editor::screen;
 
 /// The state as displayed: what the terminal is showing, so the next step knows
@@ -17,8 +16,9 @@ use crate::repl::line::editor::screen;
 pub(crate) struct Shown {
     prompt_width: usize,
     screen_width: usize,
-    units: Vec<Unit>,
-    cursor: usize,
+    len: usize,
+    width: usize,
+    cursor_width: usize,
 }
 
 impl Shown {
@@ -26,8 +26,9 @@ impl Shown {
         Self {
             prompt_width,
             screen_width,
-            units: Vec::new(),
-            cursor: 0,
+            len: 0,
+            width: 0,
+            cursor_width: 0,
         }
     }
 
@@ -44,13 +45,15 @@ impl Shown {
         self.screen_width
     }
 
-    /// The units on the screen, and the display width they add up to.
-    pub(crate) fn units(&self) -> &[Unit] {
-        &self.units
+    /// The buffer's length as displayed: the end the next step's
+    /// `first_changed` falls back to when no edit happened.
+    pub(crate) fn len(&self) -> usize {
+        self.len
     }
 
+    /// The display width of the state as displayed.
     pub(crate) fn display_width(&self) -> usize {
-        screen::width_before(&self.units, self.units.len())
+        self.width
     }
 }
 
@@ -59,32 +62,17 @@ pub(crate) fn remember(
     shown: &mut Shown,
     prompt_width: usize,
     screen_width: usize,
-    buffer: &Buffer,
+    buffer: &mut Buffer,
 ) {
     shown.prompt_width = prompt_width;
     shown.screen_width = screen_width;
-    shown.cursor = buffer.cursor();
-    shown.units.clear();
-    shown.units.extend_from_slice(buffer.units());
+    shown.len = buffer.len();
+    shown.width = buffer.display_width();
+    shown.cursor_width = buffer.width_before(buffer.cursor());
+    buffer.note_shown();
 }
 
-/// Where the cursor sits once the units before `index` are on the screen — for the
-/// buffer's units, or for the state as displayed.
-pub(crate) fn position(
-    units: &[Unit],
-    index: usize,
-    prompt_width: usize,
-    screen_width: usize,
-) -> (usize, usize) {
-    screen::cursor_position(units, index, prompt_width, screen_width)
-}
-
-/// The same question for the state as displayed, whose units are the shown ones.
+/// The `(row, column)` the shown cursor sits at.
 pub(crate) fn position_shown(shown: &Shown, screen_width: usize) -> (usize, usize) {
-    position(
-        shown.units(),
-        shown.cursor,
-        shown.prompt_width,
-        screen_width,
-    )
+    screen::position_from_width(shown.prompt_width, shown.cursor_width, screen_width)
 }

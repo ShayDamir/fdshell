@@ -1,64 +1,110 @@
 // mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
 
 //! The buffer's answers, kept apart from the operations that change them: the
-//! display width, the first unit that differs from the state as displayed, and
-//! the bytes of a tail or a region. The redraw asks the first pair — the width
-//! and the column to reprint from — and the completion provider asks for the
-//! word's bytes; the inserts and removals that move those answers live in the
-//! parent module, the cursor's own moves in `cursor`.
+//! display width, the first unit that differs from the state as displayed, the
+//! width before an index, and the bytes of a tail or a region. The redraw asks
+//! the first three — the width, the column to reprint from and the column an
+//! index sits at — and the completion provider asks for the word's bytes; the
+//! inserts and removals that move those answers live in the parent module, the
+//! cursor's own moves in `cursor`.
 
 use alloc::vec::Vec;
 
-use crate::repl::prompt::width::unit_width;
-
 use super::Buffer;
 use super::unit;
-use super::unit::Unit;
 
 impl Buffer {
-    /// The line's display width: the sum of the width module's answer per unit.
+    /// The line's display width: kept in step with the stacks by the push and
+    /// pop helpers, so the answer is the stored total.
     pub(crate) fn display_width(&self) -> usize {
-        self.units.iter().map(|unit| unit_width(unit.bytes())).sum()
+        self.width
     }
 
-    /// The cursor unit index of the first unit that differs from `shown` — the
-    /// column the redraw starts reprinting from, and the end of the line when the
-    /// buffer did not change (a move, then, is only a move).
-    pub(crate) fn first_changed(&self, shown: &[Unit]) -> usize {
-        let shared = self.units.len().min(shown.len());
-        match (0..shared).find(|i| self.units.get(*i) != shown.get(*i)) {
-            Some(i) => i,
-            None => shared,
+    /// The first unit changed since the display was last remembered — the
+    /// column the redraw starts reprinting from — or the end of the shorter of
+    /// the buffer and the shown state when no edit happened (a move, then, is
+    /// only a move).
+    pub(crate) fn first_changed(&self, shown_len: usize) -> usize {
+        self.dirty_from.unwrap_or_else(|| self.len().min(shown_len))
+    }
+
+    /// The display width of the units before `index`, without the prompt: the
+    /// prefix widths the pushes keep, clamped to the line's end.
+    pub(crate) fn width_before(&self, index: usize) -> usize {
+        let index = index.min(self.len());
+        if index <= self.left.len() {
+            index
+                .checked_sub(1)
+                .and_then(|i| self.left_widths.get(i))
+                .copied()
+                .unwrap_or(0)
+        } else {
+            let steps = index - self.left.len();
+            let total = self.right_width();
+            let below = if steps >= self.right.len() {
+                0
+            } else {
+                self.right_widths
+                    .get(self.right.len() - steps - 1)
+                    .copied()
+                    .unwrap_or(0)
+            };
+            self.left_width() + total - below
         }
     }
 
     /// The bytes of the units from `index` on — the tail the redraw prints from
     /// the first changed column.
     pub(crate) fn bytes_from(&self, index: usize) -> Vec<u8> {
-        let Some(rest) = self.units.get(index..) else {
+        if index > self.len() {
             return Vec::new();
-        };
-        unit::units_bytes(rest)
+        }
+        let mut out = Vec::new();
+        self.append_range(index, self.len(), &mut out);
+        out
     }
 
     /// Append the bytes of the units from `index` on to `out` — the tail the
     /// redraw prints from the first changed column, without allocating one.
     pub(crate) fn append_bytes_from(&self, index: usize, out: &mut Vec<u8>) {
-        if let Some(rest) = self.units.get(index..) {
-            unit::append_bytes(rest, out);
+        if index <= self.len() {
+            self.append_range(index, self.len(), out);
         }
     }
 
     /// The bytes of the units in `from..to` — the word the provider is asked about.
     pub(crate) fn bytes_in(&self, from: usize, to: usize) -> Vec<u8> {
-        let Some(region) = self.units.get(from..to) else {
+        if from > to || to > self.len() {
             return Vec::new();
-        };
-        unit::units_bytes(region)
+        }
+        let mut out = Vec::new();
+        self.append_range(from, to, &mut out);
+        out
     }
 
     /// The line's bytes on the way out.
     pub(crate) fn bytes_out(&self) -> Vec<u8> {
         self.bytes_from(0)
+    }
+
+    fn append_range(&self, from: usize, to: usize, out: &mut Vec<u8>) {
+        if from < self.left.len() {
+            let end = to.min(self.left.len());
+            if let Some(slice) = self.left.get(from..end) {
+                unit::append_bytes(slice, out);
+            }
+        }
+        if to > self.left.len() {
+            let start = from.max(self.left.len());
+            for unit in self
+                .right
+                .iter()
+                .rev()
+                .skip(start - self.left.len())
+                .take(to - start)
+            {
+                out.extend_from_slice(unit.bytes());
+            }
+        }
     }
 }

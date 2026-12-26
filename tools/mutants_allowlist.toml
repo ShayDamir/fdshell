@@ -94,3 +94,44 @@ line = 37
 column = 49
 mutant = "replace < with <= in flush_coverage"
 reason = "`#[cfg(coverage)]`-only code: the mutants gate builds without `--cfg coverage`, so `flush_coverage` is not compiled and no test can observe the mutant; proven by `nix build .#coverage` (task #139), which runs the full suite with the flush live."
+
+# Task #834: the two-stack buffer's range guards. Each `>=`/`<=` widening
+# answers the same bytes as the strict form: an empty range (`index == len`
+# in `bytes_from`, `from == to` in `bytes_in`) appends nothing either way,
+# and the `append_range` boundaries fall on an empty slice / a zero-length
+# take. `move_to`'s `<=` is undone by the second loop, which moves the
+# extra unit straight back. Pins: `buffer/tests.rs` (the strict forms).
+[[allow]]
+file = "safe/fdshell/src/repl/line/editor/buffer/inspect.rs"
+line = 59
+column = 18
+mutant = "replace > with >= in Buffer::bytes_from"
+reason = "`index == len` returns empty under both forms: `append_range(len, len)` appends no left slice and a zero-length right take, so no test can observe a difference (task #834)."
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/editor/buffer/inspect.rs"
+line = 77
+column = 17
+mutant = "replace > with >= in Buffer::bytes_in"
+reason = "`from == to` answers empty under both forms: `append_range(from, from)` appends no slice and a zero-length take (task #834)."
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/editor/buffer/inspect.rs"
+line = 91
+column = 17
+mutant = "replace < with <= in Buffer::append_range"
+reason = "`from == left.len()` appends `left.get(left.len()..end)` with `end == left.len()`, an empty slice, so the widened guard changes nothing (task #834)."
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/editor/buffer/inspect.rs"
+line = 97
+column = 15
+mutant = "replace > with >= in Buffer::append_range"
+reason = "`to == left.len()` takes `to - start` units with `start == left.len()`, a zero-length take, so the widened guard changes nothing (task #834)."
+
+[[allow]]
+file = "safe/fdshell/src/repl/line/editor/buffer/stack.rs"
+line = 57
+column = 31
+mutant = "replace < with <= in Buffer::move_to"
+reason = "At `left.len() == index` the first loop moves one unit forward and the second loop, `left.len() > index`, moves it straight back, so the widened loop changes no cursor position (task #834)."

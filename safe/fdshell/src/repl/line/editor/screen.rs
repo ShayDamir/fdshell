@@ -1,10 +1,10 @@
 // mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
 
-//! The geometry the redraw lays out against: the display width of the buffer, the
-//! `(row, column)` a cursor index sits at, the pending wrap, and the screen width
-//! itself. The width of a unit is the prompt width module's own answer
-//! (`unit_width`) — the same question the prompt asks, so the two layers cannot
-//! disagree about where a column is.
+//! The geometry the redraw lays out against: the `(row, column)` a display
+//! width sits at, the pending wrap, and the screen width itself. The widths
+//! are the buffer's own prefix widths — the prompt width module's per-unit
+//! answer, kept in step by the pushes — so the two layers cannot disagree
+//! about where a column is.
 //!
 //! A line whose display width exceeds the screen width occupies
 //! `ceil(width / screen_width)` rows, and the last column of a row counts as the
@@ -16,9 +16,6 @@
 //! `TIOCGWINSZ` answers `0x0` (LESSONS: "A pty's termios baseline is host state,
 //! so pins are deltas against a snapshot"), and bash still wraps at **80** columns
 //! on a `0x0` pty — measured, so a zero size is never a zero-width layout.
-
-use crate::repl::line::editor::buffer::Unit;
-use crate::repl::prompt::width::unit_width;
 
 /// The columns a zero-size terminal answers, measured against bash.
 const DEFAULT_COLUMNS: u16 = 80;
@@ -33,26 +30,16 @@ pub(crate) fn usable_width(winsize_cols: u16) -> usize {
     })
 }
 
-/// The display width of the units before `index`, without the prompt.
-pub(crate) fn width_before(units: &[Unit], index: usize) -> usize {
-    units
-        .iter()
-        .take(index)
-        .map(|unit| unit_width(unit.bytes()))
-        .sum()
-}
-
-/// Where the cursor sits once the units before `index` are on the screen: the
-/// prompt's display width plus theirs, read as `(row, column)` at the screen
-/// width — which is also the pending wrap, since a full row of columns leaves the
+/// Where a cursor `width_before` columns into the line sits: the prompt's
+/// display width plus theirs, read as `(row, column)` at the screen width —
+/// which is also the pending wrap, since a full row of columns leaves the
 /// cursor on the row below. `screen_width` is [`usable_width`]'s answer, never 0.
-pub(crate) fn cursor_position(
-    units: &[Unit],
-    index: usize,
+pub(crate) fn position_from_width(
     prompt_width: usize,
+    width_before: usize,
     screen_width: usize,
 ) -> (usize, usize) {
-    let total = prompt_width + width_before(units, index);
+    let total = prompt_width + width_before;
     (total / screen_width, total % screen_width)
 }
 
