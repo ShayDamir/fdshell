@@ -3,7 +3,7 @@
 //! Name and `$` lexing: bare names, `$name`, `$$` (PID), `$!` (last bg PID).
 
 use alloc::vec::Vec;
-use error_stack::{Report, ResultExt, bail};
+use error_stack::{Report, bail};
 use sys::ShortCStr;
 
 use super::lex::Tok;
