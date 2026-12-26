@@ -14,8 +14,22 @@ struct Fake {
 }
 
 impl Values for Fake {
-    fn value(&self, esc: ValueEscape) -> Option<Vec<u8>> {
-        (esc == self.mine).then(|| self.bytes.clone())
+    fn value(&self, esc: ValueEscape, out: &mut Vec<u8>) -> bool {
+        if esc == self.mine {
+            out.extend_from_slice(&self.bytes);
+            return true;
+        }
+        false
+    }
+}
+
+/// The composite's answer as bytes, or `None` when no part answers.
+fn answer(providers: &Providers, esc: ValueEscape) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    if providers.value(esc, &mut out) {
+        Some(out)
+    } else {
+        None
     }
 }
 
@@ -37,7 +51,7 @@ fn the_first_provider_that_answers_wins() {
     let third = fake(ValueEscape::Jobs, b"ignored");
     let providers = Providers::new(&first, &second, &third);
     assert_eq!(
-        providers.value(ValueEscape::Username),
+        answer(&providers, ValueEscape::Username),
         Some(b"first".to_vec())
     );
 }
@@ -52,15 +66,15 @@ fn a_silent_provider_lets_the_next_answer() {
     let cwd = fake(ValueEscape::WorkingDir, b"/the/path");
     let providers = Providers::new(&shell, &clock, &cwd);
     assert_eq!(
-        providers.value(ValueEscape::Username),
+        answer(&providers, ValueEscape::Username),
         Some(b"the-user".to_vec())
     );
     assert_eq!(
-        providers.value(ValueEscape::Time),
+        answer(&providers, ValueEscape::Time),
         Some(b"13:41:42".to_vec())
     );
     assert_eq!(
-        providers.value(ValueEscape::WorkingDir),
+        answer(&providers, ValueEscape::WorkingDir),
         Some(b"/the/path".to_vec())
     );
     // Every part is *reachable* through the composite, in its own slot: a
@@ -77,5 +91,5 @@ fn nothing_answers() {
     let clock = fake(ValueEscape::Time, b"y");
     let cwd = fake(ValueEscape::WorkingDir, b"z");
     let providers = Providers::new(&shell, &clock, &cwd);
-    assert_eq!(providers.value(ValueEscape::Date), None);
+    assert_eq!(answer(&providers, ValueEscape::Date), None);
 }

@@ -1,11 +1,12 @@
 // mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
 
-//! The sized resolver: the rendered **record**, its bytes, and the display width
-//! the read path needs (task #643). Only the record can answer the width — a
-//! `NonPrinting` run contributes 0 there and its bytes on the wire (`decode.rs`'s
-//! contract, `width.rs`'s sum) — so the bytes-only view `prompt.rs`'s `resolve`
-//! gives its drawers cannot be the whole plumbing: this file owns the pipeline
-//! body, and the byte-only callers (`resolve`, `resolve_ps4`, `ps0`) go through it.
+//! The sized resolver: the bytes and the display width the read path needs
+//! (task #643). The render pass sums the width from the final bytes — a
+//! `NonPrinting` run contributes 0 there and its bytes on the wire
+//! (`decode.rs`'s contract, `width.rs`'s `unit_width`) — so the bytes-only view
+//! `prompt.rs`'s `resolve` gives its drawers cannot be the whole plumbing:
+//! this file owns the pipeline body, and the byte-only callers (`resolve`,
+//! `resolve_ps4`, `ps0`) go through it.
 //!
 //! The gate and the `promptvars` policy are the prompt drawer's own, read before
 //! the expansion so no borrow of the state is held across it (LESSONS: "Never hold
@@ -24,20 +25,19 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use super::decode::{Markers, decode};
-use super::render::{PromptVars, render};
-use super::segment::Segment;
+use super::render::{PromptVars, render_into};
 use super::value::clock::ClockValues;
 use super::value::composite::Providers;
 use super::value::cwd::CwdValues;
 use super::value::shell::ShellValues;
-use super::width::display_width;
 
 /// The prompt to draw before one read: its bytes and the display width they occupy.
 pub(crate) struct Prompt {
     /// The bytes to write, record order, markers included (the drawer's own rule).
     pub(crate) bytes: Vec<u8>,
-    /// The columns they occupy: [`display_width`]'s answer for the record, so the
-    /// editor's cursor geometry and the prompt agree by construction (task #640).
+    /// The columns they occupy: the render pass's answer for the final bytes
+    /// (`NonPrinting` runs excluded), so the editor's cursor geometry and the
+    /// prompt agree by construction (task #640).
     pub(crate) width: usize,
 }
 
@@ -61,11 +61,8 @@ pub(crate) fn resolve(
             PromptVars::Off
         }
     };
-    let record = resolve_record(cell, name, default, policy, Markers::Bytes)?;
-    Ok(Prompt {
-        bytes: flatten(&record),
-        width: display_width(&record),
-    })
+    let (bytes, width) = resolve_rendered(cell, name, default, policy, Markers::Bytes)?;
+    Ok(Prompt { bytes, width })
 }
 
 /// The answer off-terminal: no bytes, so no columns — the width is the same
@@ -85,40 +82,33 @@ fn off_terminal() -> Prompt {
 /// real values — `\u \h \H \l \$ \s \v \V \j \! \#` (task #617), `\d \t \T \@ \A`
 /// (task #618) and `\w \W` from the `%CWD` fd's provenance (task #619) — and an
 /// escape whose provider has no value for it renders as its literal text
-/// (decision D2). The bytes are owned and the borrow ends inside the block, before
-/// any syscall (LESSONS: never hold a `Ref` across a syscall).
-pub(super) fn resolve_record(
+/// (decision D2). The decode runs under the borrow and the borrow ends before
+/// any render syscall (LESSONS: never hold a `Ref` across a syscall); the
+/// answer is `(bytes, width)` from one streaming render pass.
+pub(super) fn resolve_rendered(
     cell: &ForkCell<ShellState>,
     name: &ShortCStr,
     default: &[u8],
     policy: PromptVars,
     markers: Markers,
-) -> Result<Vec<Segment>, Report<AppError>> {
-    let drawn = {
+) -> Result<(Vec<u8>, usize), Report<AppError>> {
+    let record = {
         let state = cell.borrow().change_context(AppError::Borrow)?;
         match state.var_value(name) {
-            None => default.to_vec(),
-            Some(value) => value.as_bytes().change_context(AppError::Never)?.to_vec(),
+            None => decode(default, markers),
+            Some(value) => decode(value.as_bytes().change_context(AppError::Never)?, markers),
         }
     };
     let shell = ShellValues::new(cell);
     let clock = ClockValues::new();
     let cwd = CwdValues::new(cell);
-    Ok(render(
-        &decode(&drawn, markers),
+    let mut out = Vec::new();
+    let width = render_into(
+        &record,
         &Providers::new(&shell, &clock, &cwd),
         policy,
         cell,
-    ))
-}
-
-/// The record's bytes — what the wire gets. The width excludes what this includes
-/// (`Markers::Bytes` drawers print the marker byte, `Markers::Dropped` ones do not),
-/// which is exactly why the two answers are computed apart.
-pub(super) fn flatten(record: &[Segment]) -> Vec<u8> {
-    record
-        .iter()
-        .flat_map(|run| run.bytes.iter())
-        .copied()
-        .collect()
+        &mut out,
+    );
+    Ok((out, width))
 }

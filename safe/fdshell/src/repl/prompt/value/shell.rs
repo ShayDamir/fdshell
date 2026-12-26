@@ -11,16 +11,13 @@
 //! and re-runs `geteuid` per expansion; a prompt is interactive-only work, so
 //! fdshell just asks, and a hostname change shows on the next prompt.
 //!
-//! A source that fails answers `None` — decision D2's "no value", which renders
+//! A source that fails answers `false` — decision D2's "no value", which renders
 //! the placeholder's literal escape text. That is fdshell's own definition, and
 //! the two places where bash answers something else are divergences for README
 //! task #623 (measured against bash 5.3.9 on 2026-11-18): no terminal, where bash
 //! prints `tty`, and — for `\s \v \V` — bash's own identity (`bash-5.3$ `), where
 //! fdshell draws its program name and its version.
 
-use core::fmt::Display;
-
-use alloc::format;
 use alloc::vec::Vec;
 
 use crate::repl::prompt::segment::ValueEscape;
@@ -30,6 +27,8 @@ use sys::IN;
 use sys::fork_cell::ForkCell;
 use sys::getpwuid::getpwuid;
 use sys::unistd::{geteuid, gethostname};
+
+mod helpers;
 
 /// The provider over the shell state's cell: the REPL's `resolve` renders through
 /// it, so every value escape below answers a real value.
@@ -42,87 +41,85 @@ impl<'a> ShellValues<'a> {
         Self { cell }
     }
 
-    /// The state-sourced answers: one borrow, released before the answer leaves.
-    /// A failed borrow is a source that failed, so it answers `None` like the
-    /// rest (the trait's signature carries no error channel).
+    /// The state-sourced answers: one borrow, released before the function
+    /// returns. Appending into `out` under the borrow is safe — state arms
+    /// make no syscall. A failed borrow is a source that failed, so it
+    /// answers `false` like the rest.
     fn answer_from_state(
         &self,
-        answer: impl FnOnce(&ShellState) -> Option<Vec<u8>>,
-    ) -> Option<Vec<u8>> {
-        let state = self.cell.borrow().ok()?;
-        answer(&state)
+        out: &mut Vec<u8>,
+        answer: impl FnOnce(&ShellState, &mut Vec<u8>) -> bool,
+    ) -> bool {
+        let Ok(state) = self.cell.borrow() else {
+            return false;
+        };
+        answer(&state, out)
     }
 }
 
 impl Values for ShellValues<'_> {
-    fn value(&self, esc: ValueEscape) -> Option<Vec<u8>> {
+    fn value(&self, esc: ValueEscape, out: &mut Vec<u8>) -> bool {
         match esc {
-            ValueEscape::Username => getpwuid(geteuid()),
-            ValueEscape::Hostname => gethostname().ok().map(|name| cut_at_first_dot(&name)),
-            ValueEscape::FullHostname => gethostname().ok(),
-            ValueEscape::TtyName => IN.ttyname().ok().map(|path| basename(&path)),
-            ValueEscape::Dollars => Some(dollars()),
-            ValueEscape::ShellName => self.answer_from_state(|state| {
-                state.program_name.as_bytes().ok().map(|name| name.to_vec())
+            ValueEscape::Username => match getpwuid(geteuid()) {
+                Some(name) => {
+                    out.extend_from_slice(&name);
+                    true
+                }
+                None => false,
+            },
+            ValueEscape::Hostname => match gethostname() {
+                Ok(name) => {
+                    helpers::cut_at_first_dot(&name, out);
+                    true
+                }
+                Err(_) => false,
+            },
+            ValueEscape::FullHostname => match gethostname() {
+                Ok(name) => {
+                    out.extend_from_slice(&name);
+                    true
+                }
+                Err(_) => false,
+            },
+            ValueEscape::TtyName => match IN.ttyname() {
+                Ok(path) => {
+                    helpers::basename(&path, out);
+                    true
+                }
+                Err(_) => false,
+            },
+            ValueEscape::Dollars => {
+                helpers::dollars(out);
+                true
+            }
+            ValueEscape::ShellName => self.answer_from_state(out, |state, out| {
+                state.program_name.as_bytes().is_ok_and(|name| {
+                    out.extend_from_slice(name);
+                    true
+                })
             }),
-            ValueEscape::Version | ValueEscape::PlusVersion => Some(version()),
-            ValueEscape::Jobs => self.answer_from_state(|state| {
-                Some(decimal(state.jobs.named_len() + state.jobs.anon_len()))
+            ValueEscape::Version | ValueEscape::PlusVersion => {
+                helpers::version(out);
+                true
+            }
+            ValueEscape::Jobs => self.answer_from_state(out, |state, out| {
+                helpers::decimal((state.jobs.named_len() + state.jobs.anon_len()) as u64, out);
+                true
             }),
             // The two counters split, measured (bash 5.3.9, this host, 2026-11-25): `\!`
             // counts the **list** — a pre-loaded `HISTFILE` moves it — and `\#` counts the
             // session's command number, so they diverge the moment the list is not empty.
-            ValueEscape::History => {
-                self.answer_from_state(|state| Some(decimal(state.history.len() + 1)))
-            }
-            ValueEscape::AlignedNumber => {
-                self.answer_from_state(|state| Some(decimal(state.command_number + 1)))
-            }
+            ValueEscape::History => self.answer_from_state(out, |state, out| {
+                helpers::decimal(state.history.len() as u64 + 1, out);
+                true
+            }),
+            ValueEscape::AlignedNumber => self.answer_from_state(out, |state, out| {
+                helpers::decimal(state.command_number + 1, out);
+                true
+            }),
             // #618's clock escapes and #619's working directory: no values yet,
             // so the renderer's D2 fallback keeps drawing them literally.
-            _ => None,
+            _ => false,
         }
     }
 }
-
-/// `\v` and `\V`: fdshell has no patchlevel concept, so both draw the crate's own
-/// version (the epic's minimal definition).
-fn version() -> Vec<u8> {
-    env!("CARGO_PKG_VERSION").as_bytes().to_vec()
-}
-
-/// `\u`'s companion `\$`: `#` for the superuser, `$` for everyone else — the
-/// **effective** uid, which bash re-reads per expansion (no cache).
-fn dollars() -> Vec<u8> {
-    if geteuid() == 0 {
-        b"#".to_vec()
-    } else {
-        b"$".to_vec()
-    }
-}
-
-/// `\h`: the hostname up to the first dot, the whole name when it has none —
-/// measured on a dotless hostname, where bash's `\h` and `\H` agree.
-fn cut_at_first_dot(name: &[u8]) -> Vec<u8> {
-    name.split(|byte| *byte == b'.')
-        .next()
-        .unwrap_or_default()
-        .to_vec()
-}
-
-/// `\l`: the tty's last path component — the pts number here, which is what bash
-/// draws too (measured `[3]` for `/dev/pts/3`, 2026-11-18), so no divergence.
-fn basename(path: &[u8]) -> Vec<u8> {
-    path.rsplit(|byte| *byte == b'/')
-        .next()
-        .unwrap_or_default()
-        .to_vec()
-}
-
-/// A count as decimal bytes — the shape `\j` and the two counters draw.
-fn decimal<T: Display>(value: T) -> Vec<u8> {
-    format!("{value}").into_bytes()
-}
-
-#[cfg(test)]
-mod tests;

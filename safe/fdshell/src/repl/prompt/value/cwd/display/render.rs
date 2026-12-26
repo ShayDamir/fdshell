@@ -7,7 +7,7 @@
 //! 2026-11-18; the measurements live in `display.rs`'s doc and the pins in
 //! `cwd/tests.rs`.
 
-use alloc::{vec, vec::Vec};
+use alloc::vec::Vec;
 
 /// Which root the displayed path has: the `~` branch, an absolute origin, or
 /// a relative one (D-619-3 keeps a relative origin relative).
@@ -19,9 +19,8 @@ pub(crate) enum Root {
 
 /// The full rendering: root marker then the `/`-joined components. The empty
 /// roots print as bash measures them (`[/][/]` at `/`, `[~][~]` at `$HOME`);
-/// a relative root prints nothing.
-pub(crate) fn full(root: &Root, components: &[&[u8]]) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
+/// a relative root prints nothing. Appends into `out`.
+pub(crate) fn full(root: &Root, components: &[&[u8]], out: &mut Vec<u8>) {
     match root {
         // The `~` root is itself one component's position: it prints, and
         // every component behind it takes a separator.
@@ -38,27 +37,32 @@ pub(crate) fn full(root: &Root, components: &[&[u8]]) -> Vec<u8> {
         }
         out.extend_from_slice(component);
     }
-    out
 }
 
 /// The ellipsis rendering: `...` replaces the leading components and the last
 /// `n` are kept (measured `n=1 → .../8` on the plain branch and `~/.../3`
 /// after `~`). The `~` keeps its root; the plain root is one of the replaced
-/// leading components (measured `.../8`, no leading `/`).
-pub(crate) fn trimmed(root: &Root, n: usize, components: &[&[u8]]) -> Vec<u8> {
-    let mut parts: Vec<&[u8]> = vec![b"..."];
-    parts.extend_from_slice(components.get(components.len() - n..).unwrap_or_default());
-    match root {
-        Root::Tilde => full(&Root::Tilde, &parts),
-        _ => full(&Root::Relative, &parts),
+/// leading components (measured `.../8`, no leading `/`). Appends into `out`.
+pub(crate) fn trimmed(root: &Root, n: usize, components: &[&[u8]], out: &mut Vec<u8>) {
+    let kept: &[&[u8]] = components
+        .get(components.len().saturating_sub(n)..)
+        .unwrap_or_default();
+    if matches!(root, Root::Tilde) {
+        out.extend_from_slice(b"~");
+        out.push(b'/');
+    }
+    out.extend_from_slice(b"...");
+    for component in kept {
+        out.push(b'/');
+        out.extend_from_slice(component);
     }
 }
 
 /// `\W`: the last component, or the root itself when the path has none
-/// (measured `[~][~]` at `$HOME` and `[/][/]` at `/`).
-pub(crate) fn basename(root: &Root, components: &[&[u8]]) -> Vec<u8> {
+/// (measured `[~][~]` at `$HOME` and `[/][/]` at `/`). Appends into `out`.
+pub(crate) fn basename(root: &Root, components: &[&[u8]], out: &mut Vec<u8>) {
     match components.last() {
-        Some(component) => component.to_vec(),
-        None => full(root, &[]),
+        Some(component) => out.extend_from_slice(component),
+        None => full(root, &[], out),
     }
 }

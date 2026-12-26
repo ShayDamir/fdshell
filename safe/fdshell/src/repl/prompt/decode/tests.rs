@@ -28,11 +28,12 @@ fn non_printing(bytes: &[u8]) -> Segment {
     }
 }
 
-/// A value placeholder carrying its raw escape text.
-fn placeholder(esc: ValueEscape, text: &[u8]) -> Segment {
+/// A value placeholder: kind only, with empty bytes — the renderer
+/// reconstructs the raw escape text via `escape_text` on the D2 fallback.
+fn placeholder(esc: ValueEscape) -> Segment {
     Segment {
         kind: SegmentKind::Value(esc),
-        bytes: text.to_vec(),
+        bytes: Vec::new(),
     }
 }
 
@@ -139,16 +140,16 @@ fn an_open_marker_inside_a_region_is_data() {
 }
 
 #[test]
-fn value_escapes_are_recorded_as_placeholders_with_their_text() {
+fn value_escapes_are_recorded_as_placeholders() {
     assert_eq!(
         decode(r"a\u-\v-\$", Markers::Bytes),
         vec![
             visible(b"a"),
-            placeholder(ValueEscape::Username, br"\u"),
+            placeholder(ValueEscape::Username),
             visible(b"-"),
-            placeholder(ValueEscape::Version, br"\v"),
+            placeholder(ValueEscape::Version),
             visible(b"-"),
-            placeholder(ValueEscape::Dollars, br"\$"),
+            placeholder(ValueEscape::Dollars),
         ],
     );
 }

@@ -1,14 +1,14 @@
 // mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
 
-//! Rendering the decoded record into the runs to draw: each literal run through
+//! Rendering the decoded record into the bytes to draw: each literal run through
 //! the expansion stage (`render/expand.rs`), each `Value` placeholder through
-//! the provider, and the concatenation reproduces bash's measured byte stream.
+//! the provider, appended into one output buffer, and the bytes reproduce
+//! bash's measured byte stream.
 //!
-//! The returned record is the one epic #198 must read (D-620-1): kinds
-//! preserved, bytes final. With `promptvars` on, the drawn bytes are the
-//! expanded ones, so a record still holding the unexpanded bytes would answer
-//! the width question wrongly; `prompt.rs::resolve` concatenates this record to
-//! get the bytes, and #198 reads it to know which of them count.
+//! With `promptvars` on, the drawn bytes are the expanded ones, so the width is
+//! summed from the final bytes as they land (D-620-1's kinds rule: a
+//! `NonPrinting` run contributes 0) — `prompt.rs::resolve` reads the width
+//! from this pass, not from a second walk.
 //!
 //! The two paste rules, both measured against bash 5.3.9 on 2026-11-18:
 //!
@@ -36,8 +36,9 @@ use core::fmt::Write;
 
 use crate::io;
 use crate::repl::prompt::render::expand::expand_run;
-use crate::repl::prompt::segment::{Segment, SegmentKind};
+use crate::repl::prompt::segment::{Segment, SegmentKind, escape_text};
 use crate::repl::prompt::value::Values;
+use crate::repl::prompt::width::unit_width;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
@@ -52,36 +53,44 @@ pub(crate) enum PromptVars {
     Off,
 }
 
-/// Render the record: provider answers and D2 fallbacks verbatim, literal runs
-/// through the expansion stage when the policy says so, and every failing
-/// expansion reported to stderr with its run's own bytes pasted.
-pub(crate) fn render(
+/// Render the record into `out`, returning the display width: provider answers
+/// and D2 fallbacks verbatim, literal runs through the expansion stage when the
+/// policy says so, and every failing expansion reported to stderr with its run's
+/// own bytes pasted. Width follows `width::display_width`'s rule — a
+/// `NonPrinting` run contributes 0, every other run its printed width — computed
+/// while each run's final bytes are in hand, so the record is never re-walked.
+pub(crate) fn render_into(
     record: &[Segment],
     values: &dyn Values,
     policy: PromptVars,
     cell: &ForkCell<ShellState>,
-) -> Vec<Segment> {
-    let mut out = Vec::new();
+    out: &mut Vec<u8>,
+) -> usize {
+    let mut width = 0;
     for segment in record {
-        let bytes = match &segment.kind {
-            SegmentKind::Value(esc) => values.value(*esc).unwrap_or_else(|| segment.bytes.clone()),
+        let start = out.len();
+        match &segment.kind {
+            SegmentKind::Value(esc) => {
+                if !values.value(*esc, out) {
+                    out.extend_from_slice(escape_text(*esc));
+                }
+            }
             SegmentKind::Visible | SegmentKind::NonPrinting => match policy {
-                PromptVars::Off => segment.bytes.clone(),
+                PromptVars::Off => out.extend_from_slice(&segment.bytes),
                 PromptVars::On => match expand_run(&segment.bytes, cell) {
-                    Ok(bytes) => bytes,
+                    Ok(bytes) => out.extend_from_slice(&bytes),
                     Err(report) => {
                         let _ = writeln!(io::Stderr, "{report:?}");
-                        segment.bytes.clone()
+                        out.extend_from_slice(&segment.bytes);
                     }
                 },
             },
-        };
-        out.push(Segment {
-            kind: segment.kind,
-            bytes,
-        });
+        }
+        if !matches!(segment.kind, SegmentKind::NonPrinting) {
+            width += unit_width(out.get(start..).unwrap_or(&[]));
+        }
     }
-    out
+    width
 }
 
 #[cfg(test)]

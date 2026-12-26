@@ -1,3 +1,5 @@
+// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+
 //! The recorded shape of a decoded prompt, one run per kind. The data
 //! contract epic #198's display-width math consumes is stated in the module
 //! doc of `decode.rs`, the decoder that produces these runs.
@@ -24,8 +26,9 @@ pub(crate) enum SegmentKind {
     /// the width sum. Runs split exactly at the toggling markers, so the
     /// record alone answers which bytes are visible.
     NonPrinting,
-    /// A value-escape placeholder: `bytes` holds the raw escape text and the
-    /// provider substitutes the real value at render time.
+    /// A value-escape placeholder: `bytes` is empty and the provider substitutes
+    /// the real value at render time; [`escape_text`] reconstructs the raw
+    /// escape text for the D2 fallback.
     Value(ValueEscape),
 }
 
@@ -70,4 +73,29 @@ pub(crate) enum ValueEscape {
     WorkingDir,
     /// The working directory's basename (#619).
     ShortWorkingDir,
+}
+
+/// The raw escape text of a value escape — the D2 fallback the renderer draws
+/// when a provider answers no value. The inverse of `decode::mech::value_escape`.
+pub(crate) fn escape_text(esc: ValueEscape) -> &'static [u8; 2] {
+    match esc {
+        ValueEscape::Username => br"\u",
+        ValueEscape::Hostname => br"\h",
+        ValueEscape::FullHostname => br"\H",
+        ValueEscape::TtyName => br"\l",
+        ValueEscape::Dollars => br"\$",
+        ValueEscape::ShellName => br"\s",
+        ValueEscape::Version => br"\v",
+        ValueEscape::PlusVersion => br"\V",
+        ValueEscape::Jobs => br"\j",
+        ValueEscape::History => br"\!",
+        ValueEscape::AlignedNumber => br"\#",
+        ValueEscape::Date => br"\d",
+        ValueEscape::Time => br"\t",
+        ValueEscape::Time24 => br"\T",
+        ValueEscape::AmPmTime => br"\@",
+        ValueEscape::MinuteTime => br"\A",
+        ValueEscape::WorkingDir => br"\w",
+        ValueEscape::ShortWorkingDir => br"\W",
+    }
 }

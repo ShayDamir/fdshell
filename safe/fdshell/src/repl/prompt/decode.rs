@@ -10,8 +10,9 @@
 //!   markers.
 //! - `NonPrinting` — the bytes between a matched `\[`…`\]` pair: drawn, but
 //!   excluded from the width sum by epic #198.
-//! - `Value(escape)` — a value-escape placeholder; its `bytes` hold the raw
-//!   escape text and the provider substitutes the real value at render time.
+//! - `Value(escape)` — a value-escape placeholder with empty `bytes`; the
+//!   provider substitutes the real value at render time, and `segment::escape_text`
+//!   reconstructs the raw escape text for the D2 fallback.
 //!
 //! The measured grammar (bash 5.3.9, measured 2026-11-18): the mechanical
 //! escapes `\a \e \n \r \\`; octal is *exactly three* digits (unlike
@@ -39,12 +40,12 @@ pub(crate) use markers::Markers;
 
 /// What an escape resolves to: a byte into the current run (mechanical,
 /// numeric, or a non-toggling marker), a run split at a toggling marker
-/// (which is consumed), a value placeholder carrying its raw escape text, or
-/// a marker the policy drops — consumed, contributing nothing.
+/// (which is consumed), a value placeholder, or a marker the policy drops —
+/// consumed, contributing nothing.
 enum Action {
     Byte(u8),
     Split(SegmentKind),
-    Placeholder(ValueEscape, Vec<u8>),
+    Placeholder(ValueEscape),
     Skipped,
 }
 
@@ -69,11 +70,11 @@ pub(crate) fn decode(input: &[u8], markers: Markers) -> Vec<Segment> {
                 push_run(&mut record, &mut run, kind);
                 kind = to;
             }
-            Action::Placeholder(esc, bytes) => {
+            Action::Placeholder(esc) => {
                 push_run(&mut record, &mut run, kind);
                 record.push(Segment {
                     kind: SegmentKind::Value(esc),
-                    bytes,
+                    bytes: Vec::new(),
                 });
             }
         }

@@ -26,7 +26,6 @@
 
 pub(crate) mod civil;
 
-use alloc::format;
 use alloc::vec::Vec;
 
 use crate::repl::prompt::segment::ValueEscape;
@@ -49,7 +48,7 @@ impl ClockValues {
 }
 
 impl Values for ClockValues {
-    fn value(&self, esc: ValueEscape) -> Option<Vec<u8>> {
+    fn value(&self, esc: ValueEscape, out: &mut Vec<u8>) -> bool {
         if !matches!(
             esc,
             ValueEscape::Date
@@ -58,37 +57,63 @@ impl Values for ClockValues {
                 | ValueEscape::AmPmTime
                 | ValueEscape::MinuteTime
         ) {
-            return None;
+            return false;
         }
-        let now = Civil::from_us((self.now)().ok()?);
+        let Ok(now_us) = (self.now)() else {
+            return false;
+        };
+        let now = Civil::from_us(now_us);
         match esc {
-            ValueEscape::Date => Some(
-                format!(
-                    "{} {} {:>2}",
-                    weekday_name(now.weekday),
-                    month_name(now.month - 1),
-                    now.day
-                )
-                .into_bytes(),
-            ),
-            ValueEscape::Time => {
-                Some(format!("{:02}:{:02}:{:02}", now.hour, now.minute, now.second).into_bytes())
+            ValueEscape::Date => {
+                out.extend_from_slice(weekday_name(now.weekday).as_bytes());
+                out.push(b' ');
+                out.extend_from_slice(month_name(now.month - 1).as_bytes());
+                out.push(b' ');
+                push_day(out, now.day);
             }
-            ValueEscape::Time24 => {
-                Some(format!("{:02}:{:02}:{:02}", now.hour12, now.minute, now.second).into_bytes())
+            ValueEscape::Time => push_hms(out, now.hour, now.minute, now.second),
+            ValueEscape::Time24 => push_hms(out, now.hour12, now.minute, now.second),
+            ValueEscape::AmPmTime => {
+                push_two(out, now.hour12);
+                out.push(b':');
+                push_two(out, now.minute);
+                out.push(b' ');
+                out.extend_from_slice(if now.is_pm { b"PM" } else { b"AM" });
             }
-            ValueEscape::AmPmTime => Some(
-                format!(
-                    "{:02}:{:02} {}",
-                    now.hour12,
-                    now.minute,
-                    if now.is_pm { "PM" } else { "AM" }
-                )
-                .into_bytes(),
-            ),
-            _ => Some(format!("{:02}:{:02}", now.hour, now.minute).into_bytes()),
+            _ => {
+                push_two(out, now.hour);
+                out.push(b':');
+                push_two(out, now.minute);
+            }
         }
+        true
     }
+}
+
+/// Two digits, zero-padded — the clock fields are all in `0..=59` (or `1..=12`
+/// for the 12-hour one), so one division answers the tens.
+fn push_two(out: &mut Vec<u8>, value: usize) {
+    out.push(b'0' + (value / 10) as u8);
+    out.push(b'0' + (value % 10) as u8);
+}
+
+/// The day of month, space-padded to width two (`%e`).
+fn push_day(out: &mut Vec<u8>, day: usize) {
+    if day < 10 {
+        out.push(b' ');
+        out.push(b'0' + day as u8);
+    } else {
+        push_two(out, day);
+    }
+}
+
+/// `HH:MM:SS`.
+fn push_hms(out: &mut Vec<u8>, hour: usize, minute: usize, second: usize) {
+    push_two(out, hour);
+    out.push(b':');
+    push_two(out, minute);
+    out.push(b':');
+    push_two(out, second);
 }
 
 /// `%a`, the C-locale weekday names in table order (`Sun..Sat`); 1970-01-01

@@ -3,8 +3,6 @@
 //! Resolving the escape that sits at a backslash: the mechanical, octal and hex
 //! bytes, the `\[…\]` state machine, and the value placeholders.
 
-use alloc::vec;
-
 use super::Action;
 use super::markers::Markers;
 use super::mech;
@@ -43,7 +41,7 @@ pub(super) fn dispatch(
             return (Action::Byte(b), 2 + digits);
         }
     } else if let Some(esc_kind) = mech::value_escape(c) {
-        return (Action::Placeholder(esc_kind, vec![b'\\', c]), 2);
+        return (Action::Placeholder(esc_kind), 2);
     }
     (Action::Byte(b'\\'), 1)
 }

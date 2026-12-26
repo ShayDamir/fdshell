@@ -12,7 +12,8 @@ use sys::getpwuid::getpwuid;
 use sys::unistd::{geteuid, gethostname};
 use sys::{ImportedStr, ShortCStr};
 
-use super::{ShellValues, basename, cut_at_first_dot};
+use super::ShellValues;
+use super::helpers::{basename, cut_at_first_dot};
 
 /// A state whose `interactive` flag is what `seed_state` seeds from the
 /// `is_tty` syscall, so the resolver's tty gate is pinnable in-process (LESSONS:
@@ -25,6 +26,30 @@ fn cell(interactive: bool) -> ForkCell<ShellState> {
 
 fn provider(cell: &ForkCell<ShellState>) -> ShellValues<'_> {
     ShellValues::new(cell)
+}
+
+/// The escape's answer as bytes, or `None` when the provider answers no value.
+fn answer(cell: &ForkCell<ShellState>, esc: ValueEscape) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    if provider(cell).value(esc, &mut out) {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+/// The `\h` cut rule, as bytes.
+fn cut(name: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    cut_at_first_dot(name, &mut out);
+    out
+}
+
+/// The `\l` basename rule, as bytes.
+fn base(path: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    basename(path, &mut out);
+    out
 }
 
 fn resolve(cell: &ForkCell<ShellState>, name: &'static CStr, default: &[u8]) -> Vec<u8> {
@@ -62,7 +87,7 @@ fn u_answers_the_same_lookup_the_wrapper_does() {
     // renderer draws literally (decision D2).
     let cell = cell(true);
     assert_eq!(
-        provider(&cell).value(ValueEscape::Username),
+        answer(&cell, ValueEscape::Username),
         getpwuid(geteuid())
     );
 }
@@ -72,19 +97,19 @@ fn h_and_full_hostname_answer_the_same_gethostname_call() {
     let cell = cell(true);
     let host = gethostname().unwrap();
     assert_eq!(
-        provider(&cell).value(ValueEscape::Hostname),
-        Some(cut_at_first_dot(&host))
+        answer(&cell, ValueEscape::Hostname),
+        Some(cut(&host))
     );
-    assert_eq!(provider(&cell).value(ValueEscape::FullHostname), Some(host));
+    assert_eq!(answer(&cell, ValueEscape::FullHostname), Some(host));
 }
 
 #[test]
 fn the_dot_rule_stops_at_the_first_dot() {
     // The rule, hard-coded — this box's hostname has no dot, so the pin above
     // cannot see the split (bash's `\h` and `\H` agree on a dotless name).
-    assert_eq!(cut_at_first_dot(b"alpha.beta.gamma"), b"alpha");
-    assert_eq!(cut_at_first_dot(b"alpha."), b"alpha");
-    assert_eq!(cut_at_first_dot(b"alpha"), b"alpha");
+    assert_eq!(cut(b"alpha.beta.gamma"), b"alpha");
+    assert_eq!(cut(b"alpha."), b"alpha");
+    assert_eq!(cut(b"alpha"), b"alpha");
 }
 
 #[test]
@@ -92,9 +117,9 @@ fn the_basename_rule_is_the_last_slash_component() {
     // The rule, hard-coded. bash draws the same on a terminal (`[3] ` for
     // `/dev/pts/3`, measured 2026-11-18); the pty row in
     // `safe/fdshell/tests/repl.rs` pins the terminal case end to end.
-    assert_eq!(basename(b"/dev/pts/3"), b"3");
-    assert_eq!(basename(b"pts/3"), b"3");
-    assert_eq!(basename(b"3"), b"3");
+    assert_eq!(base(b"/dev/pts/3"), b"3");
+    assert_eq!(base(b"pts/3"), b"3");
+    assert_eq!(base(b"3"), b"3");
 }
 
 #[test]
@@ -104,7 +129,7 @@ fn dollar_answers_for_the_runners_effective_uid() {
     let cell = cell(true);
     let want = if geteuid() == 0 { b"#" } else { b"$" };
     assert_eq!(
-        provider(&cell).value(ValueEscape::Dollars),
+        answer(&cell, ValueEscape::Dollars),
         Some(want.to_vec())
     );
 }
@@ -116,7 +141,7 @@ fn a_pipe_stdin_has_no_tty_name_so_the_escape_stays_literal() {
     // the pty rows in `safe/fdshell/tests/repl.rs`; bash's no-terminal answer is
     // `tty` (measured), which is that provider's own business.
     let cell = cell(true);
-    assert_eq!(provider(&cell).value(ValueEscape::TtyName), None);
+    assert_eq!(answer(&cell, ValueEscape::TtyName), None);
     let ps1 = ShortCStr::from(c"PS1");
     let value = ImportedStr::shell(ShortCStr::from(c"a\\lb"));
     cell.borrow_mut().unwrap().set_var(ps1.clone(), value);
@@ -127,14 +152,14 @@ fn a_pipe_stdin_has_no_tty_name_so_the_escape_stays_literal() {
 fn s_follows_the_program_name_and_its_setter() {
     let cell = cell(true);
     assert_eq!(
-        provider(&cell).value(ValueEscape::ShellName),
+        answer(&cell, ValueEscape::ShellName),
         Some(b"fdshell".to_vec())
     );
     cell.borrow_mut()
         .unwrap()
         .set_program_name(ImportedStr::shell(ShortCStr::from(c"marker")));
     assert_eq!(
-        provider(&cell).value(ValueEscape::ShellName),
+        answer(&cell, ValueEscape::ShellName),
         Some(b"marker".to_vec())
     );
 }
@@ -147,17 +172,17 @@ fn v_and_full_version_draw_the_crates_own_version() {
     let cell = cell(true);
     let want = env!("CARGO_PKG_VERSION").as_bytes().to_vec();
     assert_eq!(
-        provider(&cell).value(ValueEscape::Version),
+        answer(&cell, ValueEscape::Version),
         Some(want.clone())
     );
-    assert_eq!(provider(&cell).value(ValueEscape::PlusVersion), Some(want));
+    assert_eq!(answer(&cell, ValueEscape::PlusVersion), Some(want));
 }
 
 #[test]
 fn j_is_the_count_of_both_task_maps() {
     let cell = cell(true);
     assert_eq!(
-        provider(&cell).value(ValueEscape::Jobs),
+        answer(&cell, ValueEscape::Jobs),
         Some(b"0".to_vec())
     );
     let (named, anon) = (child_task(), child_task());
@@ -167,7 +192,7 @@ fn j_is_the_count_of_both_task_maps() {
         state.jobs.push_anon(anon);
     }
     assert_eq!(
-        provider(&cell).value(ValueEscape::Jobs),
+        answer(&cell, ValueEscape::Jobs),
         Some(b"2".to_vec())
     );
     let mut state = cell.borrow_mut().unwrap();
@@ -182,11 +207,11 @@ fn the_counters_draw_the_number_the_command_gets() {
     // prompt of a session whose history file is *empty*).
     let cell = cell(true);
     assert_eq!(
-        provider(&cell).value(ValueEscape::History),
+        answer(&cell, ValueEscape::History),
         Some(b"1".to_vec())
     );
     assert_eq!(
-        provider(&cell).value(ValueEscape::AlignedNumber),
+        answer(&cell, ValueEscape::AlignedNumber),
         Some(b"1".to_vec())
     );
     // The split (task #644): `\!` counts the list and `\#` counts the session's command
@@ -195,11 +220,11 @@ fn the_counters_draw_the_number_the_command_gets() {
     // pre-loaded `HISTFILE` (`tests/history.rs`).
     cell.borrow_mut().unwrap().command_number = 5;
     assert_eq!(
-        provider(&cell).value(ValueEscape::History),
+        answer(&cell, ValueEscape::History),
         Some(b"1".to_vec())
     );
     assert_eq!(
-        provider(&cell).value(ValueEscape::AlignedNumber),
+        answer(&cell, ValueEscape::AlignedNumber),
         Some(b"6".to_vec())
     );
     cell.borrow_mut()
@@ -207,11 +232,11 @@ fn the_counters_draw_the_number_the_command_gets() {
         .history
         .push(ShortCStr::from(c"echo a"));
     assert_eq!(
-        provider(&cell).value(ValueEscape::History),
+        answer(&cell, ValueEscape::History),
         Some(b"2".to_vec())
     );
     assert_eq!(
-        provider(&cell).value(ValueEscape::AlignedNumber),
+        answer(&cell, ValueEscape::AlignedNumber),
         Some(b"6".to_vec())
     );
 }
@@ -231,6 +256,6 @@ fn the_sibling_owners_escapes_answer_no_value() {
         ValueEscape::WorkingDir,
         ValueEscape::ShortWorkingDir,
     ] {
-        assert_eq!(provider(&cell).value(esc), None, "{esc:?} is a sibling's");
+        assert_eq!(answer(&cell, esc), None, "{esc:?} is a sibling's");
     }
 }

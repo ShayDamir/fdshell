@@ -28,7 +28,7 @@ use error_stack::{Report, ResultExt};
 
 use super::decode::Markers;
 use super::render::PromptVars;
-use super::sized::{flatten, resolve_record};
+use super::sized::resolve_rendered;
 
 use crate::app::AppError;
 use crate::options::PROMPTVARS;
@@ -54,8 +54,7 @@ fn resolve(cell: &ForkCell<ShellState>) -> Result<Vec<u8>, Report<AppError>> {
             PromptVars::Off
         }
     };
-    let record = resolve_record(cell, &ShortCStr::from(c"PS0"), b"", policy, Markers::Bytes)?;
-    Ok(flatten(&record))
+    Ok(resolve_rendered(cell, &ShortCStr::from(c"PS0"), b"", policy, Markers::Bytes)?.0)
 }
 
 /// Display `PS0` for the input just read, before its command runs. A diagnostic

@@ -38,13 +38,23 @@ fn seeded(origin: Origin, dirtrim: Option<&'static CStr>) -> ForkCell<ShellState
     cell
 }
 
+/// One escape's answer as bytes, or `None` when the provider answers no value.
+fn ask(provider: &CwdValues, esc: ValueEscape) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    if provider.value(esc, &mut out) {
+        Some(out)
+    } else {
+        None
+    }
+}
+
 /// `(what \w draws, what \W draws)` through the provider, as the composite
 /// asks it.
 fn answers(cell: &ForkCell<ShellState>) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
     let provider = CwdValues::new(cell);
     (
-        provider.value(ValueEscape::WorkingDir),
-        provider.value(ValueEscape::ShortWorkingDir),
+        ask(&provider, ValueEscape::WorkingDir),
+        ask(&provider, ValueEscape::ShortWorkingDir),
     )
 }
 

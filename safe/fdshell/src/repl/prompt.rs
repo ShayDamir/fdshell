@@ -37,7 +37,7 @@ pub(crate) mod width;
 
 use decode::Markers;
 use render::PromptVars;
-use sized::{flatten, resolve_record};
+use sized::resolve_rendered;
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
@@ -97,14 +97,14 @@ pub(crate) fn resolve_ps4(
             PromptVars::Off
         }
     };
-    let record = resolve_record(
+    Ok(resolve_rendered(
         cell,
         &ShortCStr::from(c"PS4"),
         default,
         policy,
         Markers::Dropped,
-    )?;
-    Ok(flatten(&record))
+    )?
+    .0)
 }
 
 #[cfg(test)]

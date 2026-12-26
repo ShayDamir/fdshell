@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)]
 
-use alloc::vec;
 use alloc::vec::Vec;
 
 use sys::ImportedStr;
@@ -10,7 +9,7 @@ use sys::fork_cell::ForkCell;
 use crate::repl::prompt::decode::Markers;
 use crate::repl::prompt::decode::decode;
 use crate::repl::prompt::render::PromptVars;
-use crate::repl::prompt::segment::{Segment, SegmentKind, ValueEscape};
+use crate::repl::prompt::segment::{Segment, ValueEscape};
 use crate::repl::prompt::value::{NoValues, Values};
 use crate::state::ShellState;
 
@@ -19,8 +18,12 @@ use crate::state::ShellState;
 struct Shout;
 
 impl Values for Shout {
-    fn value(&self, esc: ValueEscape) -> Option<Vec<u8>> {
-        (esc == ValueEscape::Username).then(|| b"me".to_vec())
+    fn value(&self, esc: ValueEscape, out: &mut Vec<u8>) -> bool {
+        if esc == ValueEscape::Username {
+            out.extend_from_slice(b"me");
+            return true;
+        }
+        false
     }
 }
 
@@ -29,8 +32,12 @@ impl Values for Shout {
 struct Dollarish;
 
 impl Values for Dollarish {
-    fn value(&self, esc: ValueEscape) -> Option<Vec<u8>> {
-        (esc == ValueEscape::Username).then(|| b"me$hello~".to_vec())
+    fn value(&self, esc: ValueEscape, out: &mut Vec<u8>) -> bool {
+        if esc == ValueEscape::Username {
+            out.extend_from_slice(b"me$hello~");
+            return true;
+        }
+        false
     }
 }
 
@@ -47,18 +54,26 @@ fn cell() -> ForkCell<ShellState> {
     cell
 }
 
-/// The bytes `resolve` draws from a record — the concatenation of its runs.
+/// Render `record` into one buffer, returning `(bytes, width)`.
+fn rendered(
+    record: &[Segment],
+    values: &dyn Values,
+    policy: PromptVars,
+    cell: &ForkCell<ShellState>,
+) -> (Vec<u8>, usize) {
+    let mut out = Vec::new();
+    let width = super::render_into(record, values, policy, cell, &mut out);
+    (out, width)
+}
+
+/// The bytes `resolve` draws from a record.
 fn drawn(
     record: &[Segment],
     values: &dyn Values,
     policy: PromptVars,
     cell: &ForkCell<ShellState>,
 ) -> Vec<u8> {
-    super::render(record, values, policy, cell)
-        .iter()
-        .flat_map(|run| run.bytes.iter())
-        .copied()
-        .collect()
+    rendered(record, values, policy, cell).0
 }
 
 /// Decode and render one prompt, the way `resolve` does.
@@ -112,30 +127,16 @@ fn promptvars_off_skips_the_expansion_only() {
 }
 
 #[test]
-fn the_record_keeps_its_kinds_with_final_bytes() {
-    // D-620-1: epic #198 reads this record to know which bytes are visible, so
-    // with `promptvars` on its bytes are the expanded ones and its kinds are the
-    // decoder's.
-    assert_eq!(
-        super::render(
-            &decode(br"a\[a$hello\]C", Markers::Bytes),
-            &NoValues,
-            PromptVars::On,
-            &cell()
-        ),
-        vec![
-            Segment {
-                kind: SegmentKind::Visible,
-                bytes: b"a".to_vec(),
-            },
-            Segment {
-                kind: SegmentKind::NonPrinting,
-                bytes: b"aV".to_vec(),
-            },
-            Segment {
-                kind: SegmentKind::Visible,
-                bytes: b"C".to_vec(),
-            },
-        ],
+fn the_rendered_bytes_and_width_keep_the_kinds_rule() {
+    // D-620-1: with `promptvars` on, the `NonPrinting` run's bytes are the
+    // expanded ones (`a$hello` → `aV`) but contribute 0 width; the two visible
+    // runs contribute one column each.
+    let (bytes, width) = rendered(
+        &decode(br"a\[a$hello\]C", Markers::Bytes),
+        &NoValues,
+        PromptVars::On,
+        &cell(),
     );
+    assert_eq!(bytes, b"aaVC");
+    assert_eq!(width, 2);
 }

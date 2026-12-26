@@ -38,12 +38,14 @@ impl<'a> CwdValues<'a> {
 }
 
 impl Values for CwdValues<'_> {
-    fn value(&self, esc: ValueEscape) -> Option<Vec<u8>> {
+    fn value(&self, esc: ValueEscape, out: &mut Vec<u8>) -> bool {
         if !matches!(esc, ValueEscape::WorkingDir | ValueEscape::ShortWorkingDir) {
-            return None;
+            return false;
         }
-        let state = self.cell.borrow().ok()?;
-        display::answer(&state, esc)
+        let Ok(state) = self.cell.borrow() else {
+            return false;
+        };
+        display::answer(&state, esc, out)
     }
 }
 

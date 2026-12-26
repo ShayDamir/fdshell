@@ -24,9 +24,9 @@ use crate::repl::prompt::value::cwd::display::render::{Root, basename, full, tri
 use crate::state::ShellState;
 use sys::{Origin, ShortCStr};
 
-/// Answer one of the two escapes for the state's `%CWD` fd; `None` is decision
-/// D2's "no value" — an origin that names no path (D-619-2), or a failed
-/// borrow. `\W` is the basename of the *abbreviated* display path (bash
+/// Answer one of the two escapes for the state's `%CWD` fd, appending into
+/// `out`; `false` is decision D2's "no value" — an origin that names no path
+/// (D-619-2), or a failed borrow. `\W` is the basename of the *abbreviated* display path (bash
 /// measured `[~][~]` at `$HOME`), and `PROMPT_DIRTRIM` cannot move it: a
 /// single component never passes either threshold (measured unchanged).
 ///
@@ -34,24 +34,33 @@ use sys::{Origin, ShortCStr};
 /// `origin_path` and the `render` helpers — another module's own data
 /// (LESSONS: "A predicate whose only data is the domain type's state is a
 /// method").
-pub(crate) fn answer(state: &ShellState, esc: ValueEscape) -> Option<Vec<u8>> {
-    let var = state.fd_var(&c"CWD".into())?;
+pub(crate) fn answer(state: &ShellState, esc: ValueEscape, out: &mut Vec<u8>) -> bool {
+    let Some(var) = state.fd_var(&c"CWD".into()) else {
+        return false;
+    };
     let home = state.var_value(&c"HOME".into());
-    let path = origin_path(&var.trace.origin, state)?;
-    let (root, components) = split(path.as_bytes().ok()?, home.as_ref());
+    let Some(path) = origin_path(&var.trace.origin, state) else {
+        return false;
+    };
+    let Ok(bytes) = path.as_bytes() else {
+        return false;
+    };
+    let (root, components) = split(bytes, home.as_ref());
     if esc == ValueEscape::ShortWorkingDir {
-        return Some(basename(&root, &components));
+        basename(&root, &components, out);
+        return true;
     }
     let trim = state
         .var_value(&c"PROMPT_DIRTRIM".into())
         .as_ref()
         .and_then(parsed_dirtrim);
-    Some(match trim {
+    match trim {
         Some(n) if components.len() > threshold(&root, n) => {
-            trimmed(&root, n as usize, &components)
+            trimmed(&root, n as usize, &components, out)
         }
-        _ => full(&root, &components),
-    })
+        _ => full(&root, &components, out),
+    }
+    true
 }
 
 /// The path an origin names (D-619-1): a `File` path as recorded (relative

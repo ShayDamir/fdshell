@@ -45,6 +45,10 @@ fn at_2100_03_01_000000() -> Result<u64, SyscallError> {
     Ok(4_107_542_400_000_000)
 }
 
+fn at_2026_11_10_000000() -> Result<u64, SyscallError> {
+    Ok(1_794_268_800_000_000)
+}
+
 fn at_2026_11_15_000000() -> Result<u64, SyscallError> {
     Ok(1_794_700_800_000_000)
 }
@@ -129,6 +133,16 @@ fn provider(now: Instant) -> ClockValues {
     ClockValues { now }
 }
 
+/// The escape's answer as bytes, or `None` when the provider answers no value.
+fn answer(provider: &ClockValues, esc: ValueEscape) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    if provider.value(esc, &mut out) {
+        Some(out)
+    } else {
+        None
+    }
+}
+
 /// Every escape's answer at one injected instant, in table order — the rows
 /// are the glibc-`strftime` reference (UTC, C locale) measured in the plan.
 fn all_five(now: Instant) -> Vec<Vec<u8>> {
@@ -141,12 +155,12 @@ fn all_five(now: Instant) -> Vec<Vec<u8>> {
         ValueEscape::MinuteTime,
     ]
     .into_iter()
-    .map(|esc| provider.value(esc).unwrap())
+    .map(|esc| answer(&provider, esc).unwrap())
     .collect()
 }
 
 fn date_at(now: Instant) -> Vec<u8> {
-    provider(now).value(ValueEscape::Date).unwrap()
+    answer(&provider(now), ValueEscape::Date).unwrap()
 }
 
 /// The measured bash 5.3.9 shapes, asserted as **fdshell's** answer (the
@@ -280,7 +294,7 @@ const MONTH_ROWS: [(Instant, &str); 13] = [
 #[test]
 fn a_failing_clock_answers_no_value() {
     // The `.ok()?` arm at its mapping boundary: a clock read that fails is a
-    // source that failed, so every escape answers `None` — decision D2's "no
+    // source that failed, so every escape answers `false` — decision D2's "no
     // value", which the renderer draws as the placeholder's literal text.
     let provider = provider(a_clock_that_fails);
     for esc in [
@@ -290,7 +304,7 @@ fn a_failing_clock_answers_no_value() {
         ValueEscape::AmPmTime,
         ValueEscape::MinuteTime,
     ] {
-        assert_eq!(provider.value(esc), None, "{esc:?}");
+        assert_eq!(answer(&provider, esc), None, "{esc:?}");
     }
 }
 
@@ -300,4 +314,10 @@ fn the_lookup_fallback_is_pinned() {
     // unreachable arm: an out-of-range index draws the empty name.
     assert_eq!(super::weekday_name(7), "");
     assert_eq!(super::month_name(12), "");
+}
+
+#[test]
+fn the_day_ten_boundary_is_two_digits_not_space_padded() {
+    // The `day < 10` boundary of `push_day`: 10 draws as `10`, not `:`.
+    assert_eq!(date_at(at_2026_11_10_000000), b"Tue Nov 10");
 }

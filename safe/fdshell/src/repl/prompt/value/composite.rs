@@ -2,7 +2,7 @@
 
 //! The composition that makes every value provider reachable from `resolve`:
 //! the renderer takes one `&dyn Values`, so the composite asks each part in
-//! turn and the first `Some` wins — the order is pinned by
+//! turn and the first answer wins — the order is pinned by
 //! `the_first_provider_that_answers_wins` because a swap is otherwise an
 //! equivalent mutant.
 //!
@@ -34,8 +34,16 @@ impl<'a> Providers<'a> {
 }
 
 impl Values for Providers<'_> {
-    fn value(&self, esc: ValueEscape) -> Option<Vec<u8>> {
-        self.parts.into_iter().find_map(|part| part.value(esc))
+    fn value(&self, esc: ValueEscape, out: &mut Vec<u8>) -> bool {
+        for part in self.parts {
+            let start = out.len();
+            if part.value(esc, out) {
+                return true;
+            }
+            // A provider that answers `false` must not leave bytes behind.
+            out.truncate(start);
+        }
+        false
     }
 }
 
