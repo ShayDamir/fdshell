@@ -68,7 +68,7 @@ pub(crate) fn is_closer(tok: &Token, kw: &[u8]) -> bool {
 /// closer rule matches, since a keyword-shaped word inside a body (`echo done`)
 /// is word data and the closer is the block's own last keyword.
 pub(crate) fn closer_index(tokens: &[Token], kw: &[u8]) -> Option<usize> {
-    (0..tokens.len()).rfind(|&i| tokens.get(i).is_some_and(|t| is_closer(t, kw)))
+    tokens.iter().rposition(|t| is_closer(t, kw))
 }
 
 /// The redirections written after the closing keyword `kw`, in source order:
@@ -100,8 +100,7 @@ pub(crate) fn redirects(
     let tail = split_close(kw, at_closer);
     let mut redirects = Vec::new();
     let mut i = 0;
-    while i < tail.len() {
-        let tok = tail.get(i).ok_or(ParseError::Never)?;
+    while let Some(tok) = tail.get(i) {
         if let Some((def, extra)) = heredoc::def_at(text, &tail, i)? {
             redirects.push(def);
             i += extra + 1;

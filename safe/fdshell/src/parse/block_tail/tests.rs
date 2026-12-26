@@ -543,3 +543,43 @@ fn a_closer_with_a_continuation_pair_is_the_closer() {
         vec![true, true, true, true, true, true, false, true, true]
     );
 }
+
+#[test]
+fn is_closer_folds_a_trailing_backslash_pair() {
+    let tok = |word: &[u8]| Token {
+        word: ShortCStr::from_vec(word.to_vec()).unwrap(),
+        start: 0,
+        end: word.len(),
+        fully_quoted: false,
+        mask: vec![MaskBit::Unquoted; word.len()],
+        spans: Vec::new(),
+    };
+    // A trailing `\` is the head of a pair whose line break sits just
+    // outside the token span; an interior pair folds the same way.
+    assert!(is_closer(&tok(b"done\\"), b"done"));
+    assert!(is_closer(&tok(b"d\\\none"), b"done"));
+    assert!(!is_closer(&tok(b"done\\x"), b"done"));
+    // The glue check reads from the front: a keyword at the end of a
+    // longer word is not a closer.
+    assert!(!is_closer(&tok(b"f>done"), b"done"));
+    assert!(!is_closer(&tok(b"xdone"), b"done"));
+}
+
+#[test]
+fn closer_index_finds_a_closer_at_the_first_token() {
+    let tokens = tokenize_statement(b"done > f").unwrap();
+    assert_eq!(closer_index(&tokens, b"done"), Some(0));
+    let tokens = tokenize_statement(b"echo done").unwrap();
+    assert_eq!(closer_index(&tokens, b"done"), Some(1));
+}
+
+#[test]
+fn here_string_then_redirect_keeps_both() {
+    assert_eq!(
+        shape(&tail(b"while :; do :; done <<<hi > f")),
+        vec![
+            (0, RedirectDirection::Read, b"hi".to_vec()),
+            (1, RedirectDirection::Write, b"f".to_vec())
+        ]
+    );
+}
