@@ -62,6 +62,20 @@ fn leftmost_longest_rows() {
     assert_eq!(whole(b"(ab|a)", b"ab"), Some((0, 2)));
     assert_eq!(whole(b"cat", b"cabotage"), None);
     assert_eq!(whole(b".*", b"abc"), Some((0, 3)));
+    // A later start reaching a longer end does not beat an earlier start:
+    // the empty match at 0 wins over the longer match at 1.
+    assert_eq!(whole(b"a*", b"baaa"), Some((0, 0)));
+    // The longest end at the winning start, even when a later start
+    // matches longer: `a|ab` at 0 takes `a` (length 1), not the `ab`
+    // starting at 1.
+    assert_eq!(whole(b"a|ab", b"aab"), Some((0, 1)));
+    assert_eq!(whole(b"a|ab", b"cab"), Some((1, 3)));
+    // Later starts win when every earlier start fails.
+    assert_eq!(whole(b"ab", b"xab"), Some((1, 3)));
+    assert_eq!(whole(b"b+", b"aabbb"), Some((2, 5)));
+    // Empty matches seeded at later positions never displace start 0.
+    assert_eq!(whole(b"a*", b"ba"), Some((0, 0)));
+    assert_eq!(whole(b"x*", b"abx"), Some((0, 0)));
 }
 
 /// The loop groups keep one span — the last iteration's — and a group that did
@@ -71,6 +85,7 @@ fn loop_group_spans() {
     assert_eq!(groups(b"(a)*", b"aaa"), vec![Some(b"a".to_vec())]);
     assert_eq!(groups(b"(a|ab)+", b"abab"), vec![Some(b"ab".to_vec())]);
     assert_eq!(groups(b"(a|b)*", b"ab"), vec![Some(b"b".to_vec())]);
+    assert_eq!(groups(b"(a|b)*", b"ba"), vec![Some(b"a".to_vec())]);
     assert_eq!(
         groups(b"(a)(b)+", b"abab"),
         vec![Some(b"a".to_vec()), Some(b"b".to_vec())]
@@ -93,6 +108,10 @@ fn dot_and_anchor_rows() {
     assert_eq!(whole(b"ab$", b"ab\n"), None);
     assert_eq!(whole(b"^ab", b"xab"), None);
     assert_eq!(whole(b"^ab", b"ab\n"), Some((0, 2)));
+    // A bare anchor: seeding past position 0 is killed by `^`, and a `$`
+    // match is only seeded at the end of the subject.
+    assert_eq!(whole(b"^", b"ab"), Some((0, 0)));
+    assert_eq!(whole(b"$", b"ab"), Some((2, 2)));
     assert_eq!(whole(b"a^b", b"a^b"), None);
     assert_eq!(whole(b"a$b", b"a$b"), Some((0, 3)));
 }
@@ -180,6 +199,16 @@ fn class_rows() {
     // set `{a, b, d}`, so `c` is outside it.
     assert_eq!(whole(b"[abd]", b"c"), None);
     assert_eq!(whole(b"[abd]", b"b"), Some((0, 1)));
+    assert_eq!(whole(b"[0-9]+", b"abc123"), Some((3, 6)));
+}
+
+/// A long non-matching subject: the single pass scans it once, so the
+/// answer is `None` without timing assertions (a restart loop would
+/// rescan the subject at every start position).
+#[test]
+fn long_non_matching_subject_rows() {
+    assert_eq!(whole(b"zzz", &vec![b'a'; 5_000]), None);
+    assert_eq!(whole(b"a+z", &vec![b'a'; 5_000]), None);
 }
 
 /// The mask decides the `-` arm's quoted test too: a quoted byte behind a `-`

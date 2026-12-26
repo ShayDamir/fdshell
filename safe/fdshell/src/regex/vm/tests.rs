@@ -24,6 +24,7 @@ fn run() -> Run<'static> {
         clist: Vec::new(),
         nlist: Vec::new(),
         seen: Vec::new(),
+        generation: 0,
     }
 }
 
@@ -31,7 +32,7 @@ fn run() -> Run<'static> {
 fn answer_keeps_a_group_whose_both_slots_wrote() {
     let run = run();
     assert_eq!(
-        run.answer(Some((2, vec![0, 2, 0, 2]))),
+        run.answer(Some((0, 2, vec![0, 2, 0, 2]))),
         Some(vec![Some((0, 2)), Some((0, 2))])
     );
 }
@@ -42,7 +43,7 @@ fn answer_drops_a_half_written_group() {
     // conjunct is what drops it.
     let run = run();
     assert_eq!(
-        run.answer(Some((2, vec![0, UNSET, 1, UNSET]))),
+        run.answer(Some((0, 2, vec![0, UNSET, 1, UNSET]))),
         Some(vec![Some((0, 2)), None])
     );
 }
@@ -51,7 +52,7 @@ fn answer_drops_a_half_written_group() {
 fn answer_drops_an_unwritten_group() {
     let run = run();
     assert_eq!(
-        run.answer(Some((2, vec![0, UNSET, UNSET, UNSET]))),
+        run.answer(Some((0, 2, vec![0, UNSET, UNSET, UNSET]))),
         Some(vec![Some((0, 2)), None])
     );
 }

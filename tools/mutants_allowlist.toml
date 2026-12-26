@@ -135,3 +135,16 @@ line = 57
 column = 31
 mutant = "replace < with <= in Buffer::move_to"
 reason = "At `left.len() == index` the first loop moves one unit forward and the second loop, `left.len() > index`, moves it straight back, so the widened loop changes no cursor position (task #834)."
+
+# Task #836: the generation-mark overflow guard in `Run::bump`. Flipping
+# `==` to `!=` clears the marks and resets the generation to 1 on every
+# reachable bump — the old `unsee()` reset, just O(insts) instead of O(1) —
+# and only takes the `+= 1` arm at `u32::MAX`, a generation no test (or any
+# real subject, at 2^32 positions per run) can reach. The per-position
+# visit-once semantics are identical on every reachable path.
+[[allow]]
+file = "safe/fdshell/src/regex/vm/threads.rs"
+line = 82
+column = 28
+mutant = "replace == with != in Run<'_>::bump"
+reason = "On every reachable generation (< u32::MAX) the mutant clears `seen` and sets the generation to 1, exactly the per-position reset `unsee()` performed; only the O(1) advance differs, and the `u32::MAX` arm it reaches instead needs 2^32 bumps (task #836)."

@@ -9,16 +9,28 @@ use super::super::nfa::Inst;
 use super::{Run, Thread, UNSET};
 
 impl Run<'_> {
-    /// One input byte over every thread, in rank order, into the next list.
+    /// One input byte over every thread, in rank order, into the next list,
+    /// then seed the next start into the same list under the same marks, so
+    /// an earlier start already seated at a pc keeps priority over the seed.
     pub(super) fn step(&mut self, pos: usize) {
+        self.bump();
         self.nlist.clear();
-        self.unsee();
-        self.clist
-            .sort_by_key(|t| self.prog.rank.get(t.pc).copied().unwrap_or(UNSET));
+        let mut clist = core::mem::take(&mut self.clist);
+        // Earlier starts outrank later ones at a shared instruction, and
+        // rank orders the threads of one start: a pc-only sort would let a
+        // later start's thread at a low pc steal an earlier start's
+        // continuation (`b+` on `aabbb`).
+        clist.sort_by_key(|t| {
+            (
+                t.caps.first().copied().unwrap_or(UNSET),
+                self.prog.rank.get(t.pc).copied().unwrap_or(UNSET),
+            )
+        });
         let byte = self.text.get(pos).copied();
-        for thread in self.clist.clone() {
+        for thread in clist {
             self.consume(thread, byte, pos + 1);
         }
+        self.add(pos + 1);
         core::mem::swap(&mut self.clist, &mut self.nlist);
     }
 

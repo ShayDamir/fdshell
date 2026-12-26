@@ -38,11 +38,11 @@ impl Run<'_> {
     pub(super) fn add_from(&mut self, mut thread: Thread, at: usize) {
         let len = self.text.len();
         loop {
-            if self.seen.get(thread.pc).copied().unwrap_or(true) {
+            if self.seen.get(thread.pc).copied() == Some(self.generation) {
                 return;
             }
             if let Some(slot) = self.seen.get_mut(thread.pc) {
-                *slot = true;
+                *slot = self.generation;
             }
             match self.prog.insts.get(thread.pc).copied() {
                 Some(Inst::Save(slot)) => {
@@ -74,8 +74,16 @@ impl Run<'_> {
         }
     }
 
-    /// Clear the visit-once marks: they belong to one input position.
-    pub(super) fn unsee(&mut self) {
-        self.seen.iter_mut().for_each(|b| *b = false);
+    /// Start a fresh visit-once batch for one input position: advance the
+    /// generation instead of clearing the marks, so the reset is O(1).
+    /// On the practically unreachable `u32::MAX` overflow, clear the marks
+    /// and restart the generation at 1.
+    pub(super) fn bump(&mut self) {
+        if self.generation == u32::MAX {
+            self.seen.iter_mut().for_each(|slot| *slot = 0);
+            self.generation = 1;
+        } else {
+            self.generation += 1;
+        }
     }
 }
