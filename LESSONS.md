@@ -17090,3 +17090,22 @@ tail) against the shown one (`removed` then the tail) and dirties at
 the first mismatch. Pins: `editor/tests.rs::a_ten_thousand_char_line_reprints_only_the_last_keystroke`,
 `editor/tests.rs::a_wide_and_a_combining_unit_keep_their_columns_across_moves`,
 `editor/tests.rs::up_from_a_mid_line_cursor_replaces_only_before_the_cursor`.
+
+## A single-pass PikeVM sorts threads by start first, rank second (task #836)
+
+The `[[ x =~ re ]]` VM once restarted the thread simulation at every start
+position, so a non-matching pattern rescanned the subject O(n) times. The
+single pass seeds a start thread at every position as the simulation
+advances, with per-pc generation marks bumped once per position (the
+advanced threads and the new seed share one batch, so seeding last gives
+earlier starts priority at a shared instruction). The trap is the
+per-step sort: sorting the thread list by instruction rank alone lets a
+later start's thread at a low pc (rank 0) consume first and steal the
+continuation of an earlier start's thread at a higher pc — `b+` on
+`aabbb` answered `(2, 3)`, not `(2, 5)`. The sort key is therefore
+`(start, rank)`: start first for the leftmost rule, rank second for the
+within-start priority the old restart loop had. Generation marks are
+`Vec<u32>` plus a generation counter, never a whole-vector clear.
+Pins: `safe/fdshell/src/regex/tests.rs::leftmost_longest_rows`,
+`safe/fdshell/src/regex/tests.rs::loop_group_spans`,
+`safe/fdshell/src/regex/tests.rs::long_non_matching_subject_rows`.
