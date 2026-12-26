@@ -25,6 +25,8 @@ pub fn split(arg: &CStr) -> Result<(&[u8], Option<&CStr>), Report<BuiltinError>>
         // unreachable for the same reason.
         let (key, rest) = bytes.split_at(eq);
         let (_eq, val_bytes) = rest.split_at(1);
+        // #[gamma::skip(literal.str_to_empty, reason = "unreachable: the suffix keeps the original trailing NUL", tag = "equivalent")]
+        // #[gamma::skip(literal.str_to_xyzzy, reason = "unreachable: the suffix keeps the original trailing NUL", tag = "equivalent")]
         let Ok(val) = CStr::from_bytes_with_nul(val_bytes) else {
             return Err(Report::new(BuiltinError::InvalidArgument("value")));
         };

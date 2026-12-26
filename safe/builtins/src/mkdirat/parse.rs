@@ -46,6 +46,8 @@ pub fn mkdirat_parse<'a>(
                 mode = Some(
                     crate::argparse::parse_mode(s)
                         .change_context(BuiltinError::InvalidArgument("mode"))
+// #[gamma::skip(literal.str_to_empty, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
+// #[gamma::skip(literal.str_to_xyzzy, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
                         .attach_opaque(Suggestion(
                             "Use octal without prefix (e.g. 755) or hex with 0x prefix (e.g. 0x1ff)",
                         ))?,
@@ -55,6 +57,8 @@ pub fn mkdirat_parse<'a>(
                 let s = crate::argparse::next_val(args, &mut i, val)?;
                 resolve = crate::resolve::parse_resolve_flags(s)
                     .change_context(BuiltinError::InvalidArgument("resolve"))
+// #[gamma::skip(literal.str_to_empty, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
+// #[gamma::skip(literal.str_to_xyzzy, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
                     .attach_opaque(Suggestion(
                         "Use RESOLVE_NO_SYMLINKS, RESOLVE_NO_MAGICLINKS, RESOLVE_NO_XDEV, \
                         RESOLVE_BENEATH, RESOLVE_IN_ROOT, RESOLVE_CACHED, or a hex value (e.g. 0x80000)",
@@ -86,7 +90,10 @@ pub fn mkdirat_parse<'a>(
     // A mode-less invocation creates the directory with the `mkdir(1)` default;
     // the guard below rejects modes the reopen cannot survive, before mkdirat runs.
     let mode = mode.unwrap_or(crate::mode::DIR_MODE);
-    crate::mode::require_reopenable(mode, crate::mode::DIR_REOPEN).attach_opaque(Suggestion(
+    crate::mode::require_reopenable(mode, crate::mode::DIR_REOPEN)
+        // #[gamma::skip(literal.str_to_empty, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
+// #[gamma::skip(literal.str_to_xyzzy, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
+        .attach_opaque(Suggestion(
         "Pass --mode with the owner read+execute bits (e.g. 755), or widen the umask's effect: \
             the kernel stores the mode as `mode & ~umask` and the directory is reopened read-only",
     ))?;
