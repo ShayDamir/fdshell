@@ -375,3 +375,36 @@ fn scratch_dir_is_removed_on_drop() {
     drop(scratch);
     assert!(!PathBuf::from(&dir).exists());
 }
+
+/// Multi-batch listing: 200 zero-padded names plus non-matching entries
+/// exceed one 4 KiB `getdents64` pass, so the walk must advance past the
+/// first `DirBatch` — a selective pattern returns exactly its sorted subset
+/// and `*` returns the full set in order.
+#[test]
+fn many_entries_span_multiple_batches() {
+    let cell = ForkCell::new(ShellState::new());
+    let guard = testutil::scratch("glob-many");
+    let mut names: Vec<String> = (0..200).map(|i| format!("f{i:03}")).collect();
+    for name in ["zzz", "aaa", "keep"] {
+        names.push(String::from(name));
+    }
+    for name in &names {
+        std::fs::write(guard.join(name), b"").unwrap();
+    }
+    names.sort();
+    let dir = String::from(guard.to_str().unwrap());
+    let expected: Vec<Vec<u8>> = names
+        .iter()
+        .map(|n| format!("{dir}/{n}").into_bytes())
+        .collect();
+    assert_eq!(expand_to_bytes(&cell, &format!("{dir}/*")), expected);
+    let subset: Vec<Vec<u8>> = (100..200)
+        .map(|i| format!("{dir}/f{i:03}").into_bytes())
+        .collect();
+    assert_eq!(expand_to_bytes(&cell, &format!("{dir}/f1*")), subset);
+    // `k*` pins skipping every non-matching entry in the multi-batch set.
+    assert_eq!(
+        expand_to_bytes(&cell, &format!("{dir}/k*")),
+        vec![format!("{dir}/keep").into_bytes()]
+    );
+}

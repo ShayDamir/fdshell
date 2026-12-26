@@ -1,17 +1,35 @@
+// mutants: -C --lib -C --test -C strict -- -E 'test(/^glob::/) | binary(strict)'
+
 //! Listing an open directory and building result strings.
 
 use alloc::vec::Vec;
 use sys::{LocalFd, ShortCStr};
 
-/// All entry names of an open directory, one 4 KiB getdents64 pass at a time.
-pub(super) fn list(dirfd: &LocalFd) -> Vec<Vec<u8>> {
-    let mut names = Vec::new();
+use crate::glob::r#match as m;
+use crate::mask::MaskBit;
+
+/// Call `on_match` once per entry of `dirfd` that passes the `.`/`..` skip
+/// and `match_component`, borrowing the name from the current 4 KiB
+/// `getdents64` batch — no copy is made for entries that do not match.
+/// The loop ends silently on an unlistable directory (`Err`) or when the
+/// batches are exhausted (`Ok(None)`).
+pub(super) fn each_matching(
+    dirfd: &LocalFd,
+    pat: &[u8],
+    mask: &[MaskBit],
+    dotglob: bool,
+    mut on_match: impl FnMut(&[u8]),
+) {
     while let Ok(Some(batch)) = dirfd.dir_batch() {
         for entry in batch.iter() {
-            names.push(entry.name.to_vec());
+            if entry.name == b"." || entry.name == b".." {
+                continue;
+            }
+            if m::match_component(pat, mask, entry.name, dotglob) {
+                on_match(entry.name);
+            }
         }
     }
-    names
 }
 
 /// `prefix` + name + `/`, as one path; `None` on a NUL byte or overflow.
@@ -23,19 +41,12 @@ pub(super) fn join(prefix: &ShortCStr, name: &ShortCStr) -> Option<ShortCStr> {
 }
 
 /// One matched entry: `prefix` + name, plus a trailing `/` when the pattern
-/// demanded a directory.
-pub(super) fn push_result(
-    out: &mut Vec<Vec<u8>>,
-    prefix: &ShortCStr,
-    name: &ShortCStr,
-    slash: bool,
-) {
+/// demanded a directory. Silent drop when `prefix` holds a NUL byte.
+pub(super) fn push_result(out: &mut Vec<Vec<u8>>, prefix: &ShortCStr, name: &[u8], slash: bool) {
     let Some(mut r) = prefix.as_bytes().ok().map(|p| p.to_vec()) else {
         return;
     };
-    if let Ok(nb) = name.as_bytes() {
-        r.extend_from_slice(nb);
-    }
+    r.extend_from_slice(name);
     if slash {
         r.push(b'/');
     }

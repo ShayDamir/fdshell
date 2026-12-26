@@ -46,7 +46,7 @@ pub(super) fn literal_component(
         // broken symlink exists (bash matches it), so stat the link itself.
         let exported = name.export();
         if sys::statx::statx(dirfd.at(), exported.as_ref(), AT_SYMLINK_NOFOLLOW).is_ok() {
-            list::push_result(out, prefix, &name, false);
+            list::push_result(out, prefix, &comp.pat, false);
         }
         return;
     }
@@ -54,7 +54,7 @@ pub(super) fn literal_component(
         return;
     };
     if last {
-        list::push_result(out, prefix, &name, true);
+        list::push_result(out, prefix, &comp.pat, true);
     } else {
         descend(stack, idx, prefix, &name, fd);
     }

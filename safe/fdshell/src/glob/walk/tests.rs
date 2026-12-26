@@ -111,7 +111,6 @@ fn join_appends_name_and_slash() {
 fn push_result_appends_trailing_slash_when_directories_only() {
     let mut out = Vec::new();
     let prefix = ShortCStr::from(c"");
-    let name = ShortCStr::from(c"sub");
-    super::list::push_result(&mut out, &prefix, &name, true);
+    super::list::push_result(&mut out, &prefix, b"sub", true);
     assert_eq!(out, vec![b"sub/".to_vec()]);
 }

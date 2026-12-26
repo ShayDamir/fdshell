@@ -12,7 +12,6 @@ use sys::fcntl::O_DIRECTORY;
 use sys::openat2::{OpenHow, openat2};
 use sys::{AtFd, LocalFd, ShortCStr};
 
-use super::r#match as m;
 use crate::mask::MaskBit;
 
 /// All matching full result strings, bytewise-sorted; empty when nothing
@@ -74,29 +73,24 @@ pub(super) fn walk(
             );
             continue;
         }
-        for name in list::list(&dirfd) {
-            // `.`/`..` are never glob results (bash: not even for `.*`).
-            if name == b"." || name == b".." {
-                continue;
+        list::each_matching(&dirfd, &comp.pat, &comp.mask, dotglob, |name| {
+            if last && !parts.dir_only {
+                list::push_result(&mut out, &prefix, name, false);
+                return;
             }
-            if !m::match_component(&comp.pat, &comp.mask, &name, dotglob) {
-                continue;
-            }
-            let Ok(entry) = ShortCStr::from_vec(name) else {
-                continue;
+            let Ok(entry) = ShortCStr::from_slice(name) else {
+                return;
             };
             if last {
                 // A listed entry exists by construction; only the directory
                 // constraint needs a check.
-                if !parts.dir_only {
-                    list::push_result(&mut out, &prefix, &entry, false);
-                } else if openat2(dirfd.at(), entry.export(), &dir).is_ok() {
-                    list::push_result(&mut out, &prefix, &entry, true);
+                if openat2(dirfd.at(), entry.export(), &dir).is_ok() {
+                    list::push_result(&mut out, &prefix, name, true);
                 }
             } else if let Ok(fd) = openat2(dirfd.at(), entry.export(), &dir) {
                 descend::descend(&mut stack, idx, &prefix, &entry, fd);
             }
-        }
+        });
     }
     out.sort();
     out
