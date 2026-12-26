@@ -50,5 +50,31 @@
         doTests = true;
       };
     });
+
+    # `nix develop` shell for running the gates by hand (task #895):
+    # cargo-gamma lives here, on PATH, instead of being built with
+    # `nix build .#cargo-gamma` and added via a `result/bin` PATH hack.
+    devShells = eachSystem (system: {
+      default = let
+        pkgs = pkgsFor.${system};
+        toolchain = pkgs.rust-bin.fromRustupToolchainFile (./. + "/rust-toolchain.toml");
+      in
+        pkgs.mkShell {
+          nativeBuildInputs = [
+            toolchain
+            pkgs.cargo-nextest
+            pkgs.python3
+            pkgs.rustfmt
+            # util-linux: `prlimit` wrapping every test binary
+            # (.config/nextest.toml); starship: the `starship_pty` rows
+            # shell out to it (mirrors package.nix's doTests inputs).
+            pkgs.util-linux
+            pkgs.starship
+            # git: the gate's --changed mode shells out to it.
+            pkgs.git
+            self.packages.${system}.cargo-gamma
+          ];
+        };
+    });
   };
 }

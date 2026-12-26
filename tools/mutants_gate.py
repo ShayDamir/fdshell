@@ -39,6 +39,19 @@ cargo-mutants allowlist (`tools/mutants_allowlist.toml`) is likewise
 left untouched for #888. The gate therefore reports gamma's exit code
 only — a green `--run` here is not a survivor-free claim.
 
+`--shards N` (default 1) splits each group's mutants into N shards run
+concurrently, each with its own `--cache-dir` and its own
+`XDG_CACHE_HOME` under the output directory. Both are needed: gamma
+clones the workspace into its `--cache-dir`, but its per-workspace
+lock lives under the user cache directory (keyed by workspace root)
+and applies even with `--cache-dir` set, so shards sharing one
+`XDG_CACHE_HOME` serialize on that lock and all but one fail.
+`--jobs` is the mutant concurrency *per shard*, so total concurrency
+is `shards * jobs`. Shard reports are combined with `cargo-gamma
+merge` into one `gamma-report.json` per group; if any shard fails,
+the group fails and no merge is attempted (a merge of the survivors
+would silently shrink the population).
+
 Commands:
 
     tools/mutants_gate.py --check <file>...
@@ -58,6 +71,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import shlex
@@ -182,7 +196,7 @@ def mutated_files(root: Path) -> set[Path]:
         if "not found" in str(err):
             raise GateError(
                 "`cargo-gamma` not found on PATH; "
-                "build it with `nix build .#cargo-gamma`"
+                "run the gate inside `nix develop`"
             ) from err
         raise
     if proc.returncode != 0:
@@ -401,18 +415,113 @@ def gamma_argv(
     profile: str | None,
     incremental: bool,
     artifact_dir: Path,
+    shard_index: int | None = None,
+    shard_count: int | None = None,
+    cache_dir: Path | None = None,
 ) -> list[str]:
-    """Build one `cargo-gamma run` argv for a (package, gamma_args) group."""
+    """Build one `cargo-gamma run` argv for a (package, gamma_args) group.
+
+    With `shard_index`/`shard_count` set this is one shard of a sharded
+    group; `cache_dir` must then be distinct per shard, or the shards
+    would share gamma's synced workspace.
+    """
     argv = ["cargo-gamma", "run", "-p", package]
     for file in files:
         argv.extend(["--file", str(file)])
     argv.extend(gamma_args)
     argv.extend(["-j", str(jobs), "--artifact-dir", str(artifact_dir)])
+    if shard_index is not None and shard_count is not None:
+        argv.extend(["--shard-count", str(shard_count), "--shard-index", str(shard_index)])
+    if cache_dir is not None:
+        argv.extend(["--cache-dir", str(cache_dir)])
     if profile:
         argv.extend(["--profile", profile])
     if incremental:
         argv.extend(["--incremental", "build"])
     return argv
+
+
+def merge_argv(group_dir: Path, shard_dirs: list[Path]) -> list[str]:
+    """Build the `cargo-gamma merge` argv combining one group's shards."""
+    return [
+        "cargo-gamma",
+        "merge",
+        "--json-report",
+        str(group_dir / "gamma-report.json"),
+        "--html-report",
+        str(group_dir / "gamma-report.html"),
+        *[str(shard_dir / "gamma-report.json") for shard_dir in shard_dirs],
+    ]
+
+
+def run_group_sharded(
+    args: argparse.Namespace, root: Path, index: int, package: str, gamma_args: tuple[str, ...], files: list[Path]
+) -> int:
+    """Run one group as `args.shards` concurrent shards, then merge them.
+
+    Returns 0 if every shard and the merge succeeded, 1 if any shard
+    failed, 2 on a missing executable. Shard output is captured and
+    echoed only on failure, so concurrent shards do not interleave.
+    """
+    group_dir = args.output / f"group-{index:02d}"
+    shard_dirs = [group_dir / f"shard-{shard}" for shard in range(args.shards)]
+    cache_dirs = [group_dir / f"cache-{shard}" for shard in range(args.shards)]
+    # Gamma's per-workspace lock lives under the user cache directory
+    # and applies even with --cache-dir set, so each shard also gets a
+    # distinct XDG_CACHE_HOME (its lock domain), or all but one shard
+    # fail with "another `cargo gamma` run is already using ...".
+    xdg_dirs = [group_dir / f"xdg-{shard}" for shard in range(args.shards)]
+
+    def run_shard(shard: int) -> tuple[int, subprocess.CompletedProcess[str]]:
+        argv = gamma_argv(
+            package,
+            files,
+            gamma_args,
+            jobs=args.jobs,
+            profile=args.profile,
+            incremental=args.incremental,
+            artifact_dir=shard_dirs[shard],
+            shard_index=shard,
+            shard_count=args.shards,
+            cache_dir=cache_dirs[shard],
+        )
+        print(f"$ {shlex.join(argv)}")
+        env = {**os.environ, "XDG_CACHE_HOME": str(xdg_dirs[shard])}
+        return shard, run(argv, root, env=env)
+
+    try:
+        with ThreadPoolExecutor(max_workers=args.shards) as pool:
+            results = sorted(pool.map(run_shard, range(args.shards)), key=lambda item: item[0])
+    except GateError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+
+    failures = 0
+    for shard, proc in results:
+        if proc.returncode != 0:
+            print(
+                f"error: cargo-gamma group {index:02d} shard {shard} exited "
+                f"with status {proc.returncode} (see {shard_dirs[shard]})",
+                file=sys.stderr,
+            )
+            if proc.stdout:
+                print(proc.stdout, file=sys.stderr, end="")
+            if proc.stderr:
+                print(proc.stderr, file=sys.stderr, end="")
+            failures += 1
+    if failures:
+        return 1
+    argv = merge_argv(group_dir, shard_dirs)
+    print(f"$ {shlex.join(argv)}")
+    try:
+        proc = run(argv, root, capture=False)
+    except GateError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    if proc.returncode != 0:
+        print(f"error: cargo-gamma merge for group {index:02d} exited with status {proc.returncode}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def run_gate(
@@ -435,6 +544,29 @@ def run_gate(
     failures = 0
     for index, ((package, gamma_args), group) in enumerate(sorted(groups.items())):
         files = sorted(mapping.path for mapping in group)
+        if args.shards > 1:
+            if args.dry_run:
+                for shard in range(args.shards):
+                    argv = gamma_argv(
+                        package,
+                        files,
+                        gamma_args,
+                        jobs=args.jobs,
+                        profile=args.profile,
+                        incremental=args.incremental,
+                        artifact_dir=args.output / f"group-{index:02d}" / f"shard-{shard}",
+                        shard_index=shard,
+                        shard_count=args.shards,
+                        cache_dir=args.output / f"group-{index:02d}" / f"cache-{shard}",
+                    )
+                    print(f"$ {shlex.join(argv)}")
+                print(f"$ {shlex.join(merge_argv(args.output / f'group-{index:02d}', [args.output / f'group-{index:02d}' / f'shard-{shard}' for shard in range(args.shards)]))}")
+            else:
+                status = run_group_sharded(args, root, index, package, gamma_args, files)
+                if status == 2:
+                    return 2
+                failures += status
+            continue
         artifact_dir = args.output / f"group-{index:02d}"
         argv = gamma_argv(
             package,
@@ -508,7 +640,14 @@ def main(argv: list[str] | None = None) -> int:
         "--jobs",
         type=int,
         default=4,
-        help="cargo-gamma jobs (default: 4)",
+        help="cargo-gamma jobs per shard (default: 4)",
+    )
+    parser.add_argument(
+        "--shards",
+        type=int,
+        default=1,
+        help="run each group's mutants as this many concurrent shards "
+        "with distinct --cache-dir, then merge (default: 1)",
     )
     parser.add_argument(
         "--profile",
@@ -547,6 +686,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--check and --run are mutually exclusive")
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
+    if args.shards < 1:
+        parser.error("--shards must be at least 1")
     if sum(bool(value) for value in (args.files, args.changed is not None, args.all)) > 1:
         parser.error("choose one of: files, --changed, --all")
 

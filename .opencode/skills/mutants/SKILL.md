@@ -14,7 +14,11 @@ There are two scopes:
 
 - **Changed-file gate (every task).** This is the only run an ordinary task
   needs: `python3 tools/mutants_gate.py --run --changed master` uses each
-  changed file's `// mutants:` map. It must be clean before Review.
+  changed file's `// mutants:` map. It must be clean before Review. Run
+  every gate command inside `nix develop` (or prefix it with
+  `nix develop --command`), which puts `cargo-gamma`, `cargo-nextest` and
+  `python3` on PATH — do not `nix build .#cargo-gamma` and prepend
+  `result/bin` instead.
 - **Full sweep (Chore only).** A full `cargo-gamma` / `cargo mutants`
   (until cutover #891) run is too slow to gate
   every task, so it lives only inside a Chore (AGENTS.md "Chore workflow"). The
@@ -53,7 +57,7 @@ not read the allowlist, and survivors do not fail `--run` (#889).
 ## Commands
 
 ```
-# changed-file gate (ordinary task)
+# changed-file gate (ordinary task) — run inside `nix develop`
 python3 tools/mutants_gate.py --check --changed master  # validate maps only
 python3 tools/mutants_gate.py --run --changed master    # run the gate
 python3 tools/mutants_gate.py --run --dry-run --changed master  # print argv only
@@ -62,6 +66,13 @@ python3 tools/mutants_gate.py --run --dry-run --changed master  # print argv onl
 
 # full sweep (Chore)
 python3 tools/mutants_gate.py --run --all  # once every mutated file has a map
+python3 tools/mutants_gate.py --run --all --shards 4  # parallelise each group
+# --shards N runs N concurrent gamma shards per group, each with its
+# own --cache-dir and XDG_CACHE_HOME (gamma's per-workspace lock lives
+# under the user cache directory even with --cache-dir set), then
+# merges them with `cargo-gamma merge` into
+# mutants.out.gate/group-XX/gamma-report.json; --jobs is per shard, so
+# total concurrency is shards * jobs
 # cargo-mutants full run, until cutover (#891):
 cargo mutants -j4 --test-tool nextest          # full run (up to 20 min)
 cargo mutants -j4 --test-tool nextest -F <dir>  # focus on a directory
@@ -70,7 +81,10 @@ cargo mutants -j4 --test-tool nextest -f <file1> -f <file2> ... -f <fileN>
 ```
 
 The gate writes its artifacts under `mutants.out.gate/group-*/` (gamma
-reports); a raw `cargo mutants` run uses `mutants.out/missed.txt`.
+reports); with `--shards N > 1` the per-shard reports live under
+`group-XX/shard-*` and the merged report is
+`mutants.out.gate/group-XX/gamma-report.json`; a raw `cargo mutants` run
+uses `mutants.out/missed.txt`.
 `--iterate` re-runs only previously missed mutants — use it to speed up raw
 check runs after fixing some mutants (e.g. `-f <file> --iterate`).
 

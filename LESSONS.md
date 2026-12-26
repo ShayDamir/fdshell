@@ -17109,3 +17109,18 @@ within-start priority the old restart loop had. Generation marks are
 Pins: `safe/fdshell/src/regex/tests.rs::leftmost_longest_rows`,
 `safe/fdshell/src/regex/tests.rs::loop_group_spans`,
 `safe/fdshell/src/regex/tests.rs::long_non_matching_subject_rows`.
+
+## Gamma's per-workspace lock lives under the user cache directory, not in `--cache-dir` (task #895)
+
+`cargo-gamma` 0.4.0 takes a process-held lock in
+`$XDG_CACHE_HOME/cargo-gamma/<workspace-identity>` (the identity is a
+hash of the workspace root) and only one `cargo-gamma` command may
+operate on an original workspace at a time — the lock applies even
+when `--cache-dir` redirects the reusable state. Distinct
+`--cache-dir`s alone therefore do not parallelise shards: all but one
+shard fail with "another `cargo gamma` run is already using ...".
+Concurrent shards from one checkout need a distinct `XDG_CACHE_HOME`
+per shard as well (in addition to a distinct `--cache-dir` and
+artifact dir); the gate's `tools/mutants_gate.py` sharded runner does
+this. Reusing a `--cache-dir` across runs is fine (incremental), so no
+cache cleanup is needed between runs into the same output directory.

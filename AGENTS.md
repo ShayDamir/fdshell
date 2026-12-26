@@ -21,7 +21,17 @@ Deny: `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `undocumented_un
 `// mutants:` maps of changed files against `cargo metadata`; `--run
 --changed master` runs the changed-file mutation gate, first running the
 full nextest suite (because `gamma.toml` sets `no-baseline = true`) and
-only then invoking `cargo-gamma` per group. Survivors do not fail
+only then invoking `cargo-gamma` per group. Run the gate inside
+`nix develop` (`devShells.default` puts `cargo-gamma`, `cargo-nextest`
+and `python3` on PATH — do not `nix build .#cargo-gamma` and prepend
+`result/bin` instead). `--shards N` runs each group as N concurrent
+gamma shards, each with a distinct `--cache-dir` and `XDG_CACHE_HOME`
+(gamma clones the workspace into its cache, and its per-workspace
+lock lives under the user cache directory even with `--cache-dir`
+set, so both must differ per shard) and merges them into
+one `gamma-report.json` per group
+(`mutants.out.gate/group-XX/gamma-report.json`); `--jobs` is per shard, so
+total concurrency is `shards * jobs`. Survivors do not fail
 `--run` yet — the score gate is #889 — and the accepted-equivalents
 allowlist is being rebuilt for gamma (#888); until then
 `tools/mutants_allowlist.toml` is still the cargo-mutants registry and

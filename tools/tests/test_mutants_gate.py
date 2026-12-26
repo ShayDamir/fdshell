@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for tools/mutants_gate.py (stdlib only, no nix wiring)."""
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -246,7 +248,7 @@ class MutatedFilesTests(unittest.TestCase):
             with self.assertRaises(mutants_gate.GateError):
                 mutants_gate.mutated_files(Path("/repo"))
 
-    def test_missing_binary_names_nix_build(self):
+    def test_missing_binary_names_nix_develop(self):
         with mock.patch.object(
             mutants_gate,
             "run",
@@ -254,7 +256,7 @@ class MutatedFilesTests(unittest.TestCase):
         ):
             with self.assertRaises(mutants_gate.GateError) as ctx:
                 mutants_gate.mutated_files(Path("/repo"))
-        self.assertIn("nix build .#cargo-gamma", str(ctx.exception))
+        self.assertIn("nix develop", str(ctx.exception))
 
 
 class ChangedFilesTests(unittest.TestCase):
@@ -327,6 +329,230 @@ class GammaArgvTests(unittest.TestCase):
                 "--profile", "release", "--incremental", "build",
             ],
         )
+
+
+class ShardedGammaArgvTests(unittest.TestCase):
+    def test_shard_argv_carries_index_count_and_cache_dir(self):
+        argv = mutants_gate.gamma_argv(
+            "fdshell",
+            [Path("safe/fdshell/src/optparse.rs")],
+            ("--include-test", "fdshell"),
+            jobs=8,
+            profile=None,
+            incremental=False,
+            artifact_dir=Path("/repo/mutants.out.gate/group-00/shard-1"),
+            shard_index=1,
+            shard_count=4,
+            cache_dir=Path("/repo/mutants.out.gate/group-00/cache-1"),
+        )
+        self.assertEqual(
+            argv,
+            [
+                "cargo-gamma", "run", "-p", "fdshell",
+                "--file", "safe/fdshell/src/optparse.rs",
+                "--include-test", "fdshell",
+                "-j", "8", "--artifact-dir", "/repo/mutants.out.gate/group-00/shard-1",
+                "--shard-count", "4", "--shard-index", "1",
+                "--cache-dir", "/repo/mutants.out.gate/group-00/cache-1",
+            ],
+        )
+
+    def test_merge_argv_combines_shard_reports(self):
+        argv = mutants_gate.merge_argv(
+            Path("/repo/mutants.out.gate/group-00"),
+            [
+                Path("/repo/mutants.out.gate/group-00/shard-0"),
+                Path("/repo/mutants.out.gate/group-00/shard-1"),
+            ],
+        )
+        self.assertEqual(
+            argv,
+            [
+                "cargo-gamma", "merge",
+                "--json-report", "/repo/mutants.out.gate/group-00/gamma-report.json",
+                "--html-report", "/repo/mutants.out.gate/group-00/gamma-report.html",
+                "/repo/mutants.out.gate/group-00/shard-0/gamma-report.json",
+                "/repo/mutants.out.gate/group-00/shard-1/gamma-report.json",
+            ],
+        )
+
+
+def sharded_args(tmp: Path, shards: int = 3) -> SimpleNamespace:
+    return SimpleNamespace(
+        shards=shards,
+        jobs=2,
+        profile=None,
+        incremental=False,
+        output=tmp / "out",
+    )
+
+
+class RunGroupShardedTests(unittest.TestCase):
+    def test_all_shards_ok_then_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = sharded_args(Path(tmp))
+            calls: list[list[str]] = []
+            envs: list[dict[str, str] | None] = []
+
+            def fake_run(argv, root, **kwargs):
+                calls.append(argv)
+                envs.append(kwargs.get("env"))
+                return fake_proc(0)
+
+            with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
+                status = mutants_gate.run_group_sharded(
+                    args, Path(tmp), 7, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
+                )
+        self.assertEqual(status, 0)
+        self.assertEqual(len(calls), 4)  # 3 shards + merge
+        self.assertEqual(
+            [call[call.index("--shard-index") + 1] for call in calls[:3]],
+            ["0", "1", "2"],
+        )
+        self.assertTrue(all("--cache-dir" in call for call in calls[:3]))
+        self.assertEqual(calls[3][:2], ["cargo-gamma", "merge"])
+        # Each shard needs its own XDG_CACHE_HOME: gamma's per-workspace
+        # lock lives there and applies even with --cache-dir set.
+        xdg = [env["XDG_CACHE_HOME"] for env in envs[:3] if env]
+        self.assertEqual(len(xdg), 3)
+        self.assertEqual(len(set(xdg)), 3)
+        self.assertTrue(all(xdg_dir.endswith(f"xdg-{shard}") for shard, xdg_dir in enumerate(xdg)))
+        self.assertIsNone(envs[3])  # merge runs in the gate's environment
+
+    def test_failed_shard_skips_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = sharded_args(Path(tmp))
+            calls: list[list[str]] = []
+
+            def fake_run(argv, root, **kwargs):
+                calls.append(argv)
+                if "--shard-index" in argv and argv[argv.index("--shard-index") + 1] == "1":
+                    return fake_proc(1, stderr="boom")
+                return fake_proc(0)
+
+            with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
+                status = mutants_gate.run_group_sharded(
+                    args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
+                )
+        self.assertEqual(status, 1)
+        self.assertEqual(len(calls), 3)  # shards only, no merge
+
+    def test_missing_executable_is_status_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = sharded_args(Path(tmp))
+            with mock.patch.object(
+                mutants_gate,
+                "run",
+                side_effect=mutants_gate.GateError("`cargo-gamma` not found on PATH"),
+            ):
+                status = mutants_gate.run_group_sharded(
+                    args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
+                )
+        self.assertEqual(status, 2)
+
+    def test_merge_failure_is_status_1(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = sharded_args(Path(tmp))
+
+            def fake_run(argv, root, **kwargs):
+                if argv[:2] == ["cargo-gamma", "merge"]:
+                    return fake_proc(1, stderr="merge boom")
+                return fake_proc(0)
+
+            with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
+                status = mutants_gate.run_group_sharded(
+                    args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
+                )
+        self.assertEqual(status, 1)
+
+    def test_missing_executable_during_merge_is_status_2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = sharded_args(Path(tmp))
+
+            def fake_run(argv, root, **kwargs):
+                if argv[:2] == ["cargo-gamma", "merge"]:
+                    raise mutants_gate.GateError("`cargo-gamma` not found on PATH")
+                return fake_proc(0)
+
+            with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
+                status = mutants_gate.run_group_sharded(
+                    args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
+                )
+        self.assertEqual(status, 2)
+
+
+def gate_args(tmp: Path, shards: int = 1, dry_run: bool = False) -> SimpleNamespace:
+    return SimpleNamespace(
+        shards=shards,
+        jobs=2,
+        profile=None,
+        incremental=False,
+        output=Path(tmp) / "out",
+        dry_run=dry_run,
+    )
+
+
+def one_mapping() -> list[mutants_gate.Mapping]:
+    return [
+        mutants_gate.Mapping(
+            Path("src/lib.rs"), "fdshell", True, ()
+        )
+    ]
+
+
+class RunGateShardingTests(unittest.TestCase):
+    def test_sharded_dry_run_prints_shards_and_merge_without_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = gate_args(tmp, shards=3, dry_run=True)
+            captured = io.StringIO()
+            with mock.patch.object(mutants_gate, "run") as run:
+                with contextlib.redirect_stdout(captured):
+                    status = mutants_gate.run_gate(args, Path(tmp), one_mapping())
+        run.assert_not_called()
+        self.assertEqual(status, 0)
+        lines = [line for line in captured.getvalue().splitlines() if line.startswith("$ ")]
+        self.assertEqual(len(lines), 4)  # 3 shards + merge
+        self.assertEqual(lines[-1].count("cargo-gamma merge"), 1)
+        self.assertTrue(all("--shard-count" in line for line in lines[:3]))
+        self.assertIn("--shard-index 0", lines[0])
+        self.assertIn("--shard-index 2", lines[2])
+        self.assertIn("shard-0/gamma-report.json", lines[-1])
+
+    def test_sharded_dispatch_routes_to_run_group_sharded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = gate_args(tmp, shards=2)
+            with (
+                mock.patch.object(mutants_gate, "suite_baseline"),
+                mock.patch.object(
+                    mutants_gate, "run_group_sharded", return_value=1
+                ) as sharded,
+            ):
+                status = mutants_gate.run_gate(args, Path(tmp), one_mapping())
+        self.assertEqual(status, 1)
+        sharded.assert_called_once()
+        self.assertEqual(sharded.call_args.args[3], "fdshell")
+
+    def test_single_shard_uses_unsharded_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = gate_args(tmp, shards=1)
+            with (
+                mock.patch.object(mutants_gate, "suite_baseline"),
+                mock.patch.object(
+                    mutants_gate, "run", return_value=fake_proc(0)
+                ) as run,
+                mock.patch.object(mutants_gate, "run_group_sharded") as sharded,
+            ):
+                status = mutants_gate.run_gate(args, Path(tmp), one_mapping())
+        self.assertEqual(status, 0)
+        sharded.assert_not_called()
+        self.assertEqual(run.call_count, 1)
+        self.assertNotIn("--shard-count", run.call_args.args[0])
+
+    def test_shards_below_one_is_rejected(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as ctx:
+                mutants_gate.main(["--shards", "0", "--check", "--all"])
+        self.assertEqual(ctx.exception.code, 2)
 
 
 class CollectMappingsTests(unittest.TestCase):
