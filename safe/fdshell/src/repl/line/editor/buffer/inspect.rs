@@ -41,6 +41,14 @@ impl Buffer {
         unit::units_bytes(rest)
     }
 
+    /// Append the bytes of the units from `index` on to `out` — the tail the
+    /// redraw prints from the first changed column, without allocating one.
+    pub(crate) fn append_bytes_from(&self, index: usize, out: &mut Vec<u8>) {
+        if let Some(rest) = self.units.get(index..) {
+            unit::append_bytes(rest, out);
+        }
+    }
+
     /// The bytes of the units in `from..to` — the word the provider is asked about.
     pub(crate) fn bytes_in(&self, from: usize, to: usize) -> Vec<u8> {
         let Some(region) = self.units.get(from..to) else {

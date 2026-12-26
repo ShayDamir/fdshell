@@ -64,7 +64,8 @@ pub(crate) fn remember(
     shown.prompt_width = prompt_width;
     shown.screen_width = screen_width;
     shown.cursor = buffer.cursor();
-    shown.units = buffer.units().to_vec();
+    shown.units.clear();
+    shown.units.extend_from_slice(buffer.units());
 }
 
 /// Where the cursor sits once the units before `index` are on the screen — for the

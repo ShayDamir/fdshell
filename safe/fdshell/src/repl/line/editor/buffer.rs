@@ -26,6 +26,9 @@ pub(crate) use unit::Unit;
 pub(crate) struct Buffer {
     units: Vec<Unit>,
     cursor: usize,
+    /// Scratch for `insert_bytes`: the decoder's keys, reused across inserts
+    /// (yank and completion) instead of a fresh allocation per insert.
+    keys: Vec<Key>,
 }
 
 impl Buffer {
@@ -59,10 +62,12 @@ impl Buffer {
     /// well-formed codepoint is one unit, a stray byte is its own.
     pub(crate) fn insert_bytes(&mut self, bytes: &[u8]) {
         let mut decoder = Decoder::new();
-        let mut keys = Vec::new();
-        decoder.push(bytes, &mut keys);
-        decoder.finish(&mut keys);
-        for key in keys {
+        self.keys.clear();
+        decoder.push(bytes, &mut self.keys);
+        decoder.finish(&mut self.keys);
+        let mut i = 0;
+        while let Some(&key) = self.keys.get(i) {
+            i += 1;
             self.insert_key(key);
         }
     }

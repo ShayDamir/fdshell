@@ -7,7 +7,7 @@
 //!
 //! Every other action is delegated to [`crate::repl::line::editor::edit`] untouched; the
 //! emptiness guard of Ctrl+`D` lives here, which is why `edit.rs` answers the delete and
-//! nothing else. `redraw::step` reports the delete for free (the plan's rule: an edit adds
+//! nothing else. `redraw::step_into` reports the delete for free (the plan's rule: an edit adds
 //! no bytes of its own, the redraw reports it), so only the clear adds any — the clear
 //! primitives and the full repaint the completion list arm already composes.
 //!
@@ -41,14 +41,16 @@ impl Editor {
                 answer(Vec::new(), false, false, None)
             }
             Action::ClearScreen => {
-                let mut bytes = redraw::push::CLEAR.to_vec();
-                bytes.extend(redraw::repaint(
+                let mut bytes = Vec::new();
+                bytes.extend_from_slice(redraw::push::CLEAR);
+                redraw::repaint_into(
                     &mut self.shown,
                     &self.prompt,
                     self.prompt_width,
                     &self.buffer,
                     self.screen_width,
-                ));
+                    &mut bytes,
+                );
                 answer(bytes, false, false, None)
             }
             Action::Interrupt => answer(Vec::new(), false, true, None),

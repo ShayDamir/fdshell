@@ -64,8 +64,14 @@ impl Unit {
 /// The bytes of `units`, in order.
 pub(crate) fn units_bytes(units: &[Unit]) -> Vec<u8> {
     let mut out = Vec::new();
+    append_bytes(units, &mut out);
+    out
+}
+
+/// Append the bytes of `units`, in order, to `out` — the redraw's tail, so a
+/// reprint reuses the caller's buffer instead of allocating one per key.
+pub(crate) fn append_bytes(units: &[Unit], out: &mut Vec<u8>) {
     for unit in units {
         out.extend_from_slice(unit.bytes());
     }
-    out
 }

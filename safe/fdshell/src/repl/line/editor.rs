@@ -138,14 +138,21 @@ impl Editor {
 
     /// The first draw: the prompt's bytes verbatim, then the buffer's (nothing
     /// yet), then the cursor — so an empty buffer costs no movement.
+    pub(crate) fn prompt(&self) -> &[u8] {
+        &self.prompt
+    }
+
     pub(crate) fn first_draw(&mut self) -> Vec<u8> {
-        redraw::first_draw(
+        let mut out = Vec::new();
+        redraw::first_draw_into(
             &mut self.shown,
             &self.prompt,
             self.prompt_width,
             &self.buffer,
             self.screen_width,
-        )
+            &mut out,
+        );
+        out
     }
 
     /// One key in, the bytes it leaves for the terminal out, and the answers the
@@ -156,13 +163,14 @@ impl Editor {
     /// and only the completion's list arm and the clear leave any.
     pub(crate) fn handle(&mut self, key: Key) -> Outcome {
         let mut outcome = self.policy(map::action_for(key, self.mode), key);
-        outcome.bytes.extend(redraw::step(
+        redraw::step_into(
             &mut self.shown,
             &self.prompt,
             self.prompt_width,
             &self.buffer,
             self.screen_width,
-        ));
+            &mut outcome.bytes,
+        );
         outcome
     }
 }

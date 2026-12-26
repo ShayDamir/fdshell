@@ -24,78 +24,80 @@ use crate::repl::line::editor::buffer::Buffer;
 use push::{ROW_START, erase, movement};
 use shown::Shown;
 
-/// The first draw: the prompt's bytes verbatim (SGR, CSI and `\[…]\` regions and
+/// The first draw: the prompt's bytes verbatim (SGR, CSI and `\[…\]` regions and
 /// all — only the *width* excludes them), then the buffer's, then the cursor: an
-/// empty buffer costs no movement.
-pub(crate) fn first_draw(
+/// empty buffer costs no movement. Appends into `out`.
+pub(crate) fn first_draw_into(
     shown: &mut Shown,
     prompt: &[u8],
     prompt_width: usize,
     buffer: &Buffer,
     screen_width: usize,
-) -> Vec<u8> {
-    let mut out = Vec::new();
+    out: &mut Vec<u8>,
+) {
     out.extend_from_slice(prompt);
-    out.extend_from_slice(&buffer.bytes_from(0));
-    out.extend(movement(
+    buffer.append_bytes_from(0, out);
+    movement(
+        out,
         shown::position(buffer.units(), 0, prompt_width, screen_width),
         shown::position(buffer.units(), buffer.cursor(), prompt_width, screen_width),
-    ));
+    );
     shown::remember(shown, prompt_width, screen_width, buffer);
-    out
 }
 
 /// One redraw: the full repaint when the prompt's display width or the screen width
 /// changed — either one moves the layout the line was drawn into (task #646) — and the
-/// incremental update otherwise.
-pub(crate) fn step(
+/// incremental update otherwise. Appends into `out`.
+pub(crate) fn step_into(
     shown: &mut Shown,
     prompt: &[u8],
     prompt_width: usize,
     buffer: &Buffer,
     screen_width: usize,
-) -> Vec<u8> {
+    out: &mut Vec<u8>,
+) {
     if prompt_width != shown.prompt_width() || screen_width != shown.screen_width() {
-        return repaint(shown, prompt, prompt_width, buffer, screen_width);
+        repaint_into(shown, prompt, prompt_width, buffer, screen_width, out);
+        return;
     }
     let first = buffer.first_changed(shown.units());
-    let mut out = Vec::new();
     let mut at = shown::position_shown(shown, screen_width);
     if first < buffer.len() || first < shown.units().len() {
-        out.extend(movement(
+        movement(
+            out,
             at,
             shown::position(buffer.units(), first, prompt_width, screen_width),
-        ));
-        out.extend_from_slice(&buffer.bytes_from(first));
+        );
+        buffer.append_bytes_from(first, out);
         at = shown::position(buffer.units(), buffer.len(), prompt_width, screen_width);
-        at = erase(shown, buffer, prompt_width, screen_width, &mut out, at);
+        at = erase(shown, buffer, prompt_width, screen_width, out, at);
     }
-    out.extend(movement(
+    movement(
+        out,
         at,
         shown::position(buffer.units(), buffer.cursor(), prompt_width, screen_width),
-    ));
+    );
     shown::remember(shown, prompt_width, screen_width, buffer);
-    out
 }
 
 /// The repaint: `\r`, the prompt's bytes, the whole buffer, then the cursor. The
-/// completion's list arm composes it behind the block it printed; [`step`] reaches it
-/// whenever a layout fact moved.
-pub(crate) fn repaint(
+/// completion's list arm composes it behind the block it printed; [`step_into`] reaches it
+/// whenever a layout fact moved. Appends into `out`.
+pub(crate) fn repaint_into(
     shown: &mut Shown,
     prompt: &[u8],
     prompt_width: usize,
     buffer: &Buffer,
     screen_width: usize,
-) -> Vec<u8> {
-    let mut out = Vec::new();
+    out: &mut Vec<u8>,
+) {
     out.extend_from_slice(ROW_START);
     out.extend_from_slice(prompt);
-    out.extend_from_slice(&buffer.bytes_from(0));
-    out.extend(movement(
+    buffer.append_bytes_from(0, out);
+    movement(
+        out,
         shown::position(buffer.units(), buffer.len(), prompt_width, screen_width),
         shown::position(buffer.units(), buffer.cursor(), prompt_width, screen_width),
-    ));
+    );
     shown::remember(shown, prompt_width, screen_width, buffer);
-    out
 }

@@ -45,8 +45,7 @@ pub(crate) const CLEAR: &[u8] = b"\x1b[H\x1b[2J";
 /// direction is asked as a predicate (CATCHING_MUTANTS rule 16/30): the equality case
 /// is the no-op (the walk covers `abs_diff` rows, so it runs nothing), and a site with
 /// no operator there carries the two real directions without a family no test can reach.
-pub(crate) fn movement(from: (usize, usize), to: (usize, usize)) -> Vec<u8> {
-    let mut out = Vec::new();
+pub(crate) fn movement(out: &mut Vec<u8>, from: (usize, usize), to: (usize, usize)) {
     let row_move = if to.0.cmp(&from.0).is_gt() { DOWN } else { UP };
     for _ in 0..to.0.abs_diff(from.0) {
         out.extend_from_slice(row_move);
@@ -60,7 +59,6 @@ pub(crate) fn movement(from: (usize, usize), to: (usize, usize)) -> Vec<u8> {
     for _ in 0..from.1.saturating_sub(to.1) {
         out.extend_from_slice(BACK);
     }
-    out
 }
 
 /// The erase, when the display got shorter: erase-eol where the printing left the

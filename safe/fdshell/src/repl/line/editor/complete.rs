@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 
 use crate::completion::word::is_break;
 use crate::completion::{Decision, decide};
-use crate::repl::line::editor::redraw::repaint;
+use crate::repl::line::editor::redraw::repaint_into;
 
 use super::Editor;
 
@@ -38,13 +38,14 @@ impl Editor {
                 Vec::new()
             }
             Decision::List(mut added) => {
-                added.extend(repaint(
+                repaint_into(
                     &mut self.shown,
                     &self.prompt,
                     self.prompt_width,
                     &self.buffer,
                     self.screen_width,
-                ));
+                    &mut added,
+                );
                 added
             }
             Decision::Nothing => Vec::new(),
