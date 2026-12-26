@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C envvars -- -E 'test(/^intercept::envfilter/) | binary(envvars)'
+// mutants: --include-test fdshell --include-test envvars
 
 //! Argument parsing for the envfilter builtin.
 //!

@@ -1,4 +1,4 @@
-// mutants: -C --test -C builtin_first -C --test -C function_keyword -C --test -C pipeline -- -E 'binary(builtin_first) | binary(function_keyword) | binary(pipeline)'
+// mutants: --include-test builtin_first --include-test function_keyword --include-test pipeline
 //! The dispatch half of `child::run`: which arm answers the name, decided once
 //! (bash's order: the forked table, then a user function, then the intercepted
 //! table, then `PATH`) so that the trace goes to the arm that runs it.

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -- -E 'test(/^run::/) | binary(pipeline) | binary(pipestatus)'
+// mutants: --include-test fdshell --include-test pipeline --include-test pipestatus
 //! The pipeline path: expand every stage's word 0, then launch the whole
 //! pipeline (a pipeline is one launch, so its stages expand together).
 

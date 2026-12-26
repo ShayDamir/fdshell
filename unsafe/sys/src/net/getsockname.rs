@@ -1,4 +1,4 @@
-// mutants: -C --test -C sockets -- -E 'binary(sockets)'
+// mutants: --include-test sockets
 //! `getsockname` — report the local endpoint a socket carries, so a caller
 //! that bound `--port 0` can read the kernel-assigned port back (LESSONS,
 //! task #239: a pid-derived test port is a shared name; port 0 is no name).

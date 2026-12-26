@@ -1,4 +1,4 @@
-// mutants: -C --test -C env -- -E 'binary(env)'
+// mutants: --include-test env
 
 //! Environment and process query wrappers — safe interfaces over libc.
 //!

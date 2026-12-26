@@ -2,7 +2,7 @@
 //! this module to keep `def.rs` (the struct and its rules) within the §2.2
 //! line budget; inherent `impl` blocks may live in any module of the crate.
 
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | test(/^redirect::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 use alloc::vec::Vec;
 use sys::ShortCStr;

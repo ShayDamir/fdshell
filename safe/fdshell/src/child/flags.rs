@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C ls -C --test -C readlink -C --test -C statx -C --test -C verity -- -E 'test(/^child::flags::/) | binary(ls) | binary(readlink) | binary(statx) | binary(verity)'
+// mutants: --include-test fdshell --include-test ls --include-test readlink --include-test statx --include-test verity
 
 //! Rejected as a method: `split_eq`'s receiver is sys's `ShortCStr`, so an
 //! `impl ShortCStr` here is E0116; the byte-slice return is what the argparse

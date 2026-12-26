@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::fc_cmd::/) | test(/^intercept::history_cmd::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The read-back loop of `fc` (task #649), measured against bash 5.3.20 on this host: each
 //! line the editor left is echoed to **stderr** as it is read, then history-expanded,

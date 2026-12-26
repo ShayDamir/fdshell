@@ -24,7 +24,7 @@
 //! read from the same stack and never a score change — is its own half
 //! ([`decision`]); this header stops at the score.
 
-// mutants: -C --lib -- -E 'test(/^keywords::pairing::/) | test(/^comment::/)'
+// mutants: --test-lib
 
 mod decision;
 

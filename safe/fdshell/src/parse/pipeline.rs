@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -- -E 'test(/^parse::/) | binary(pipeline)'
+// mutants: --include-test fdshell --include-test pipeline
 
 use super::Token;
 use crate::error::parse::ParseError;

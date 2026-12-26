@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Heredoc-only continuation state for the REPL: once every incompleteness
 //! in the buffer is a missing heredoc delimiter line, the pending delimiters

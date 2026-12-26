@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^segment::/)'
+// mutants: --test-lib
 
 use crate::scan::heredoc;
 use crate::segment::book::Book;

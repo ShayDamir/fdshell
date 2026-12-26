@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(read) | binary(trap)'
+// mutants: --include-test fdshell --include-test read --include-test trap
 
 use crate::error::cmd::CmdError;
 use alloc::vec::Vec;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C brace_expand -- -E 'test(/^brace_expand::/) | binary(brace_expand)'
+// mutants: --include-test fdshell --include-test brace_expand
 
 //! Brace expansion (`{a,b}`, `{1..5}`): a pre-parse rewrite that replaces
 //! every brace group with its expanded words, matching bash. The expansion

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C history -- -E 'binary(repl) | binary(trap) | binary(history)'
+// mutants: --include-test fdshell --include-test repl --include-test trap --include-test history
 
 //! The end of the shell: the `EXIT` trap, then the history write.
 //!

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^substitute::/)'
+// mutants: --test-lib
 
 use core::fmt::Write;
 use error_stack::{Report, ResultExt};

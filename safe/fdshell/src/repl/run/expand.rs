@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C history -- -E 'binary(repl) | binary(trap) | binary(history)'
+// mutants: --include-test fdshell --include-test repl --include-test trap --include-test history
 
 //! The REPL's history-expansion step (task #21), between the read and `PS0`: the gate is the
 //! option (the seed sets it for an interactive shell only, so a script, a pipe and a `-c` run never

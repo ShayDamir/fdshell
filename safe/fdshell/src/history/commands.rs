@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^history::commands::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The list's **mutators** (task #649): the removals and the push the `history` builtin
 //! asks for, and the append-boundary bookkeeping each one owes. The entry policy is not

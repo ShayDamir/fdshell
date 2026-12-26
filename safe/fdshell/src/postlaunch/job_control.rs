@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -C --test -C job_control -- -E 'test(/^postlaunch::/) | binary(pipeline) | binary(pipestatus) | binary(job_control)'
+// mutants: --include-test fdshell --include-test pipeline --include-test pipestatus --include-test job_control
 
 //! The foreground wait, and the job-control half of it that decides which wait runs
 //! (task #18): under job control the terminal goes to

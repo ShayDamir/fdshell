@@ -1,4 +1,4 @@
-// mutants: -C --test -C execveat -- -E 'binary(execveat)'
+// mutants: --include-test execveat
 #[cfg(coverage)]
 unsafe extern "C" {
     fn __llvm_profile_write_file() -> i32;

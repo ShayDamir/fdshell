@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The kill ring: kill-forward (Ctrl+K), kill-backward (Ctrl+U) and word-kill
 //! (Ctrl+W's text) push, [`KillRing::yank`] (Ctrl+Y) answers what to insert at

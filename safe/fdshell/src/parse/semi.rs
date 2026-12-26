@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C semi_semi -- -E 'test(/^parse::semi::/) | binary(semi_semi)'
+// mutants: --include-test fdshell --include-test semi_semi
 
 use super::Token;
 use crate::error::parse::ParseError;

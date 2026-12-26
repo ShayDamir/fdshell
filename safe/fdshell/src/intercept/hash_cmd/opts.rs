@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C hash -- -E 'test(/^intercept::hash_cmd::/) | binary(hash)'
+// mutants: --include-test fdshell --include-test hash
 
 //! `hash`'s option parser: the **leading** `-` words are options — clusters
 //! of flag letters, `-p` taking the next field as its pathname — the first

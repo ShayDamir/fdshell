@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cond_blocks -C --test -C loops -- -E 'test(/^segment::/) | binary(cond_blocks) | binary(loops)'
+// mutants: --include-test fdshell --include-test cond_blocks --include-test loops
 
 //! The mid-run keyword block: a block that opens a cond part after `&&` / `||`
 //! is skipped **whole inside the run**, the rule

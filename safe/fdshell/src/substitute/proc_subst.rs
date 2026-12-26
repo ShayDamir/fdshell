@@ -3,7 +3,7 @@
 //! expands to the **path** of the pipe end the outer command uses: bash's
 //! `/dev/fd/<n>` spelling, which the magic-path rule opens, never duplicates.
 
-// mutants: -C --lib -C --test -C procsub -- -E 'test(/^substitute::proc_subst::/) | binary(procsub)'
+// mutants: --include-test fdshell --include-test procsub
 
 use alloc::vec::Vec;
 use core::fmt::Write;

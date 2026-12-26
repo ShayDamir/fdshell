@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C env_assign -- -E 'test(/^parse::envassign::/) | binary(env_assign)'
+// mutants: --include-test fdshell --include-test env_assign
 
 //! Leading `NAME=value` words on a command (POSIX 2.9.1 scoped assignments).
 

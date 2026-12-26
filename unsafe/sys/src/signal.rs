@@ -1,4 +1,4 @@
-// mutants: -C --test -C kill -C --test -C pidfd_send_signal -C --test -C sigpipe -C --test -C sigaction -- -E 'binary(kill) | binary(pidfd_send_signal) | binary(sigpipe) | binary(sigaction)'
+// mutants: --include-test kill --include-test pidfd_send_signal --include-test sigpipe --include-test sigaction
 
 use crate::signalfd::SIGPIPE;
 use crate::{LocalFd, Pid, cvt};

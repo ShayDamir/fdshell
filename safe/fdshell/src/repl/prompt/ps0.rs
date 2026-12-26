@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! `PS0` — the value bash ≥ 5.1 **displays** after reading a complete input line
 //! and before its command runs. bash's `NEWS` entry says "executed", and the

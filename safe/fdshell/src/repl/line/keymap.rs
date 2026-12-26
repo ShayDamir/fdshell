@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The editing mode the decorator's `--keymap` flag reports (task #673): the
 //! line layer's mode state, written at the prompt boundary, so the init script

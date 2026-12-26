@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bracket::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The `=~` primary (task #756): the LHS is a word, the RHS rides the same
 //! `case` pattern surface `==`/`!=` use — PATTERN expansion, the empty-`IFS`

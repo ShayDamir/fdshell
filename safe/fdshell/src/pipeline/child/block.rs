@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -- -E 'test(/^pipeline::/) | binary(pipeline)'
+// mutants: --include-test fdshell --include-test pipeline
 
 //! The keyword-block stage's child: bash runs **every** pipeline stage in its
 //! own subshell, so the block runs here, in the forked child, through the

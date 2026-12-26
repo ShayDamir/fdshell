@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^segment::/)'
+// mutants: --test-lib
 
 //! The two byte scans that size a `{ …; }` group's span: the end of the
 //! **statement** the group opens, and the opaque skip of a nested group.

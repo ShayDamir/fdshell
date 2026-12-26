@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C sockets -- -E 'test(/^child::listen::/) | binary(sockets)'
+// mutants: --include-test fdshell --include-test sockets
 //! `listen [--type stream|dgram] [--backlog N] ADDRESS` — create, bind, and
 //! listen on a socket in one step; the listening socket is captured into an
 //! fd var via `%>%var` (bounded form `%>%array[N]`).

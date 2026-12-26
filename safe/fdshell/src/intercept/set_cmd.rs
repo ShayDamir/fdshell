@@ -1,4 +1,4 @@
-// mutants: -C --test -C set_cmd -C --test -C set_opts -C --test -C xtrace -- -E 'binary(set_cmd) | binary(set_opts) | binary(xtrace)'
+// mutants: --include-test set_cmd --include-test set_opts --include-test xtrace
 
 //! The `set` builtin: bash's `set_builtin` walk, applied.
 //!

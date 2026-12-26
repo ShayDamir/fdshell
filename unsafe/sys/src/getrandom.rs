@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C getrandom -- -E 'test(/^getrandom::/) | binary(getrandom)'
+// mutants: --include-test sys --include-test getrandom
 
 //! `getrandom(2)`: fill a caller's buffer from the kernel's entropy pool.
 //!

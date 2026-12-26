@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^options::/)'
+// mutants: --test-lib
 
 use sys::ShortCStr;
 

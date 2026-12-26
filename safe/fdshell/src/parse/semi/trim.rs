@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C semi_semi -- -E 'test(/^parse::semi::/) | binary(semi_semi)'
+// mutants: --include-test fdshell --include-test semi_semi
 
 //! The body-slice rule of `parse/semi.rs`: which bracketing `;` a body drops
 //! and which it **keeps**. The plain `&` terminator stays in the body so the

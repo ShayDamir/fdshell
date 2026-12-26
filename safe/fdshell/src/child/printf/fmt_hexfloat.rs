@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! `a`/`A` conversion rendering: the glibc `[8,16)` hex-float form.
 //!

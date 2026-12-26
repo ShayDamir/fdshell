@@ -2,7 +2,7 @@
 //! read (`<<-` tab stripping, a quoted (literal) delimiter) and the descriptor
 //! its body goes to (`N<<word`).
 
-// mutants: -C --lib -C --test -C heredoc -C --test -C herestring -C --test -C redirect -C --test -C procsub -- -E 'test(/^scan::heredoc::/) | test(/^parse::/) | binary(heredoc) | binary(herestring) | binary(redirect) | binary(procsub)'
+// mutants: --include-test fdshell --include-test heredoc --include-test herestring --include-test redirect --include-test procsub
 
 use crate::bytes::fold::fold_quotes;
 use crate::mask::MaskBit;

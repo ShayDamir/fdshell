@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C positional -C --test -C pipestatus -- -E 'test(/^substitute::/) | binary(positional) | binary(pipestatus)'
+// mutants: --include-test fdshell --include-test positional --include-test pipestatus
 //! The **shell string array** reads (task #422): the array twin of
 //! `substitute/positional.rs` and `substitute/dollar/at_star.rs`. LESSONS
 //! "`$@` has two join rules" applies verbatim — the whole-word path

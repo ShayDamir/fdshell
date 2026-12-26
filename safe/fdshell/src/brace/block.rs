@@ -2,7 +2,7 @@
 //! definer/function body in `brace.rs` and the group commands in
 //! `segment/group/` and `segment/block/` run (four call sites, one scanner).
 
-// mutants: -C --lib -C --test -C group -C --test -C loops -- -E 'test(/^brace::/) | binary(group) | binary(loops)'
+// mutants: --include-test fdshell --include-test group --include-test loops
 
 use crate::scan::{Boundary, Quotes, boundary, heredoc, skip_comment};
 use crate::segment::group::depth;

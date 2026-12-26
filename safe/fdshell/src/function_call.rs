@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C last_arg -C --test -C function_keyword -- -E 'test(/^function_call::/) | binary(last_arg) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test last_arg --include-test function_keyword
 
 use crate::error::cmd::CmdError;
 use crate::loop_control::LoopControl;

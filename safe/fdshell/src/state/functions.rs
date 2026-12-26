@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C unset -- -E 'test(/^state::/) | test(/^tests::run::/) | binary(unset)'
+// mutants: --include-test fdshell --include-test unset
 
 use alloc::vec::Vec;
 use sys::ShortCStr;

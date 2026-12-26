@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 //! The `$( … )`, `${ … }` and `` ` … ` `` region readers used by the
 //! double-quote scanner (task #130).

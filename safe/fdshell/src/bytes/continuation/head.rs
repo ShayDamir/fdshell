@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bytes::/)'
+// mutants: --test-lib
 
 //! The leading reads of a run: the pairs at its front and the gap before
 //! its first word (tasks #765, #816).

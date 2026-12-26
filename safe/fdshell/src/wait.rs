@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -C --test -C trap -- -E 'test(/^wait::/) | binary(wait) | binary(trap)'
+// mutants: --include-test fdshell --include-test wait --include-test trap
 
 mod arm;
 pub(crate) mod round;

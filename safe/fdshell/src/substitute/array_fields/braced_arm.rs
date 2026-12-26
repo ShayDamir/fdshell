@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C positional -- -E 'test(/^substitute::/) | binary(positional)'
+// mutants: --include-test fdshell --include-test positional
 
 //! The embedded arm of the shell string array reads, called from
 //! `substitute/brace.rs`: the twin of `dollar/at_star.rs`.

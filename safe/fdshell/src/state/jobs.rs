@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -C --test -C unset -- -E 'test(/^state::jobs::/) | binary(wait) | binary(unset)'
+// mutants: --include-test fdshell --include-test wait --include-test unset
 //! The background-job tables (task #326, STYLE §2.6 extraction from
 //! `state.rs`): the **named** jobs launched by `&>&name`/`&>|&name` pidvar
 //! redirects, keyed by task name, and the **nameless** jobs launched by the

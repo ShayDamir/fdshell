@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C block_bodies -C --test -C block_closers -C --test -C block_conditions -C --test -C block_redirect -- -E 'test(/^parse::block_tail::/) | binary(block_bodies) | binary(block_closers) | binary(block_conditions) | binary(block_redirect)'
+// mutants: --include-test fdshell --include-test block_bodies --include-test block_closers --include-test block_conditions --include-test block_redirect
 
 //! The keyword block's **tail**: the redirections written after its closing
 //! keyword (`while :; do :; done > f`) — path, here-doc ([`heredoc`], task #408),

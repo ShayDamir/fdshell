@@ -1,7 +1,7 @@
 //! One word-0 word expanded to its bash fields: substitution, IFS splitting,
 //! pathname expansion — the same pipeline an argument word goes through.
 
-// mutants: -C --lib -C --test -C cmd_subst -- -E 'test(/^command_word::/) | binary(cmd_subst)'
+// mutants: --include-test fdshell --include-test cmd_subst
 
 use alloc::vec;
 use alloc::vec::Vec;

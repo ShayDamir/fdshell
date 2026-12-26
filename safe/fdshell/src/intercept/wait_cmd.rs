@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -C --test -C pipestatus -C --test -C xtrace -- -E 'test(/^intercept::/) | test(/^task::/) | binary(wait) | binary(pipestatus) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test wait --include-test pipestatus --include-test xtrace
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 

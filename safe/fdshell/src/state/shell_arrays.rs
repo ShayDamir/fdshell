@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C pipestatus -- -E 'test(/^state::/) | binary(arrays) | binary(pipestatus)'
+// mutants: --include-test fdshell --include-test arrays --include-test pipestatus
 //! The **shell string arrays** (task #422): the store behind
 //! [`ShellState::str_arrays`], its writers, and the one-namespace rule bash
 //! gives every name. The `%` fd arrays of [`super::arrays`] are a different

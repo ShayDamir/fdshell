@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cli_args -- -E 'test(/^script_loader::/) | binary(cli_args)'
+// mutants: --include-test fdshell --include-test cli_args
 
 use crate::api::AppError;
 use crate::cli::CliArgs;

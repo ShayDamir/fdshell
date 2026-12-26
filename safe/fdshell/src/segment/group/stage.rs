@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^segment::/)'
+// mutants: --test-lib
 
 //! The **pipeline-stage** arm of the command-position rule (task #292): the
 //! word that follows a `|` is in command position, so a keyword there opens a

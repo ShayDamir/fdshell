@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C semi_semi -- -E 'test(/^parse::semi::/) | binary(semi_semi)'
+// mutants: --include-test fdshell --include-test semi_semi
 
 //! The stray-`;;` rule of task #423: a `;;` outside a `case` clause is a parse
 //! error — POSIX #2.10 puts it inside a clause and nowhere else, and bash stops

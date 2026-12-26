@@ -4,7 +4,7 @@
 //! stores. The recognition half stays there; the shared walk/gate owners the
 //! builder calls are the same ones every other block arm uses.
 
-// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^parse::function_block::/) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test function_keyword
 
 use super::body_opener::{Opener, opener};
 use super::{FunctionDef, definer};

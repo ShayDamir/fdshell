@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C winsize -- -E 'test(/^winsize::/) | binary(winsize)'
+// mutants: --include-test fdshell --include-test winsize
 
 //! `COLUMNS` and `LINES`: the size the shell reports, and the rule that refreshes it.
 //!

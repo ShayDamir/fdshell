@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The `[[ x =~ pat ]]` ERE engine (task #756): a from-scratch matcher over
 //! bytes, because the workspace is `#![no_std]` and carries no regex dependency

@@ -5,7 +5,7 @@
 //! the CWD). Each name is printed on its own line, read straight from
 //! `getdents64(2)` so the walk never re-resolves a path.
 
-// mutants: -C --lib -C --test -C ls -- -E 'test(/^child::ls::/) | binary(ls)'
+// mutants: --include-test fdshell --include-test ls
 
 mod parse;
 

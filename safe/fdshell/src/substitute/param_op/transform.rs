@@ -7,7 +7,7 @@
 //! rows zero-code divergences (task #718). Pinned in `tests/transform.rs` and
 //! `transform/tests.rs`.
 
-// mutants: -C --lib -C --test -C transform -- -E 'test(/^substitute::/) | binary(transform)'
+// mutants: --include-test fdshell --include-test transform
 
 use error_stack::Report;
 use sys::ShortCStr;

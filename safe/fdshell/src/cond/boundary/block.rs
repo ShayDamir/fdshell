@@ -18,7 +18,7 @@
 //! [`Modes`] stack's, fed by the same word walk and built on the clause rule of
 //! `keywords/position::after` — its twin ([`clause`]).
 
-// mutants: -C --lib -C --test -C cond_blocks -C --test -C group -C --test -C loops -C --test -C case -- -E 'test(/^cond::/) | binary(cond_blocks) | binary(group) | binary(loops) | binary(case)'
+// mutants: --include-test fdshell --include-test cond_blocks --include-test group --include-test loops --include-test case
 
 use crate::keywords::{Glue, Pairing, Place, after, first_word_end, scores};
 use crate::segment::group::command_at_run;

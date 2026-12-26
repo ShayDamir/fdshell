@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cmd_subst -C --test -C read -C --test -C source -C --test -C last_arg -- -E 'test(/^fd_read::/) | test(/^cmd_subst::/) | test(/^intercept::read::tests::/) | test(/^intercept::source::tests::/) | test(/^last_arg::/) | binary(cmd_subst) | binary(read) | binary(source) | binary(last_arg)'
+// mutants: --include-test fdshell --include-test cmd_subst --include-test read --include-test source --include-test last_arg
 
 //! THE chunked read-to-EOF body for every fd consumer, so no site re-implements
 //! it and drifts (LESSONS "Two near-duplicate read loops diverge silently: one

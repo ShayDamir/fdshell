@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Epoch microseconds to the broken-down **UTC** time the five clock formats
 //! consume: Hinnant's `civil_from_days`, all `i64` `div_euclid`/`rem_euclid` so

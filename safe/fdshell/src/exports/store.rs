@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -C --test -C envvars -C --test -C random -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus) | binary(envvars) | binary(random)'
+// mutants: --include-test fdshell --include-test arrays --include-test local --include-test unset --include-test pipestatus --include-test envvars --include-test random
 
 //! The **store** half of `export`: the export table and the three writes the
 //! builtin makes into it (list, assign, mark). The name rule that decides whether

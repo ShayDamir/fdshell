@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -- -E 'test(/^wait::/) | binary(wait)'
+// mutants: --include-test fdshell --include-test wait
 //! The release half of the arm's keep/release protocol: what an arm gives up
 //! when it does not keep the fd it matched.
 

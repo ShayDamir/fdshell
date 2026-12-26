@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C umask -- -E 'test(/^parse::umask_mode::/) | binary(umask)'
+// mutants: --include-test fdshell --include-test umask
 
 //! The two byte classes of one clause (task #554): the `who` letters that open it and
 //! the letters of the action run after its operator. Both answer `None` for a byte the

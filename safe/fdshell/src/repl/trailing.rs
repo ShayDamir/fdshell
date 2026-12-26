@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Trailing-open check: does the buffer end in an open quote, backtick,
 //! `$( )`, a dangling top-level `&&`/`||` followed only by whitespace, or a

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! What the terminal shows: the state as displayed — prompt width, screen
 //! width, and the buffer's length, total width and cursor width — and the

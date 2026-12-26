@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bracket::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The body lexer: one item per token of the body, classified as an operator
 //! word or an operand word.

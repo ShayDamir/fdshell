@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C backtick -- -E 'test(/^substitute::backtick::/) | binary(backtick)'
+// mutants: --include-test fdshell --include-test backtick
 //! `` ` … ` `` command substitution in the argument pipeline: the body runs
 //! through the same `cmd_subst` machinery as `$( … )`, so the capture cap, the
 //! nesting cap, trailing-newline stripping and the mask rules are inherited.

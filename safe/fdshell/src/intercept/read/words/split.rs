@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(read) | binary(trap)'
+// mutants: --include-test fdshell --include-test read --include-test trap
 
 //! The splitter behind [`super::split_fields`]: the trim, the field ranges, and
 //! the two answers — pad the missing targets, or hand the last one the tail.

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -- -E 'test(/^pipeline::/) | binary(pipeline)'
+// mutants: --include-test fdshell --include-test pipeline
 
 mod child;
 mod reap;

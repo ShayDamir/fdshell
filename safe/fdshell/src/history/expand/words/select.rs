@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::words::/)'
+// mutants: --test-lib
 
 //! Picking one word or a range out of a word list, the bounds read as the scanner parsed
 //! them; every shape measured against bash 5.3.20 on this host, 2026-12-05.

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^state::jobs::/)'
+// mutants: --test-lib
 
 //! The operand layer `fg`/`bg` use (task #18), on top of the job-ID grammar next door:
 //! every word [`parse`] answers, plus fdshell's own two handles — `&name` (the named

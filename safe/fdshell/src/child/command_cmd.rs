@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C command -- -E 'test(/^child::command_cmd::/) | binary(command)'
+// mutants: --include-test fdshell --include-test command
 
 //! `command [-pVv] NAME…` — the POSIX name-lookup answer (XCU `command`, task
 //! #692; its option grammar, task #694). The option words in front are read by

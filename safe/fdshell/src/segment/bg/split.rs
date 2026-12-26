@@ -2,7 +2,7 @@
 //! (target), and which run does the `&` mark? Field bundle of the scanner's
 //! state at the cursor (the newtype the validation logic reads as methods).
 
-// mutants: -C --lib -- -E 'test(/^segment::bg::split::/)'
+// mutants: --test-lib
 
 use crate::segment::Segment;
 use crate::segment::book::Run;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^history::file::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! `HISTFILE`: the startup read and the exit write — the only syscalls this task
 //! makes, and the only file I/O in the module. Measured against bash 5.3.9 on this

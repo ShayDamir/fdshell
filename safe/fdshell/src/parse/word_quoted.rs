@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! The parse layer's quote gates that read the **raw script text** (`line`):
 //! the keyword gate, the definer gate and the ONE operator-word predicate. The

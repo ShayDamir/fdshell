@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^script::/)'
+// mutants: --test-lib
 
 //! The runner's join of a cond list that a here-doc region splits (task #492).
 //!

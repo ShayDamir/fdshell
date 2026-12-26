@@ -37,7 +37,7 @@
 //! value's start (`#`) or end (`%`), inserting on an empty pattern. `//` never
 //! anchors, so the anchored walk never takes `global`.
 
-// mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
+// mutants: --include-test fdshell --include-test pattern_subst
 
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;

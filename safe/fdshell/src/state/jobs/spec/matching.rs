@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^state::jobs::spec::/)'
+// mutants: --test-lib
 
 //! The match half of the job-ID resolver (task #678): which rows of the
 //! `state/jobs/list.rs` snapshot a parsed word picks, and the two user errors —

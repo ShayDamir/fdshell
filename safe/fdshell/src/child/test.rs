@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C test -- -E 'test(/^child::test::/) | binary(test)'
+// mutants: --include-test fdshell --include-test test
 
 //! `test EXPR` / `[ EXPR ]` — bash-compatible expression tests.
 //!

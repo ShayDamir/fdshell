@@ -1,7 +1,7 @@
 //! End-of-physical-line handling: the newline and `#` comment endings, whose
 //! run flush lives in [`flush`].
 
-// mutants: -C --lib -- -E 'test(/^segment::/)'
+// mutants: --test-lib
 
 use crate::scan;
 use crate::scan::heredoc;

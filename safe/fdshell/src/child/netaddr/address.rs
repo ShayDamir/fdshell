@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^child::netaddr::/)'
+// mutants: --test-lib
 
 //! ADDRESS resolution and value helpers for the netaddr parsers.
 

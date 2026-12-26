@@ -1,7 +1,7 @@
 //! The render loop of `printf`: one round over the format string per reuse,
 //! its escape and specifier arms, and the error it stops on.
 
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 use builtins::error::BuiltinError;
 use core::ffi::CStr;

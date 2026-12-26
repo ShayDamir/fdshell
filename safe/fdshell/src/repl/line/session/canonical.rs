@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The degrade (task #643, the plan's §4.8): the case where the terminal mode is
 //! **not** the prompt's to take — stdin was re-pointed under the cached interactive

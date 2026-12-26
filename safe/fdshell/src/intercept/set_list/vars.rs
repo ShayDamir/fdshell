@@ -1,4 +1,4 @@
-// mutants: -C --test -C set_cmd -- -E 'binary(set_cmd)'
+// mutants: --include-test set_cmd
 
 //! Bare `set`: `$1..` (raw values) followed by `NAME=value` lines for all
 //! string variables, exports and **array** names, sorted by name. bash (measured

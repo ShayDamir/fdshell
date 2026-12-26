@@ -6,7 +6,7 @@
 //! byte is processed as a literal. An escape that answers NUL truncates the
 //! whole rest — bash's C string drops it — and the NUL is not in the result.
 
-// mutants: -C --lib -C --test -C transform -- -E 'test(/^substitute::/) | binary(transform)'
+// mutants: --include-test fdshell --include-test transform
 
 mod runs;
 

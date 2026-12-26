@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Expanding one literal run of the decoded prompt — the stage bash runs after
 //! decoding (parameter expansion, command substitution, arithmetic expansion and

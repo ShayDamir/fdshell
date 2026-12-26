@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::fc_cmd::/) | test(/^intercept::history_cmd::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The `fc -l` listing's lines (task #649), measured against bash 5.3.20 on this host: the
 //! entry's displayed number, a tab, a space, then its text — `-n` drops the number column.

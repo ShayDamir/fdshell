@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^history::expand::/) | test(/^history::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The expansion entry: every physical line of one logical input, assembled from the parts the
 //! scanner gives — the bytes between designators copied verbatim, each designator replaced by

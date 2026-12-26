@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^paren_scan::/)'
+// mutants: --test-lib
 
 use alloc::vec::Vec;
 

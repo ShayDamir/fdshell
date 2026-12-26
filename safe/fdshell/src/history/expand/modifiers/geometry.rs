@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::modifiers::/)'
+// mutants: --test-lib
 
 //! The geometry steps: a cut on the **last** occurrence of one byte, measured against bash
 //! 5.3.20 on this host (2026-12-05). `:h`/`:r` keep what precedes it, `:t` keeps what follows,

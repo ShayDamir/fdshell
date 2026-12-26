@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C fg -C --test -C job_control -- -E 'test(/^intercept::fg_cmd::/) | binary(fg) | binary(job_control)'
+// mutants: --include-test fdshell --include-test fg --include-test job_control
 
 //! XCU's removal, `fg`'s half (task #681): when the job `fg` waited for terminates, the
 //! shell removes it from the list of jobs known in the shell. The removal is **the reap of

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C source -C --test -C xtrace -- -E 'test(/^intercept::source::/) | binary(source) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test source --include-test xtrace
 
 mod file;
 

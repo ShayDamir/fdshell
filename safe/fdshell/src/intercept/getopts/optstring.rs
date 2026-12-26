@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^intercept::getopts::/)'
+// mutants: --test-lib
 
 //! The optstring parser and its alphabet rule (task #590, decision pinned in the
 //! plan §4.1/§4.2): a **leading** `:` selects silent mode and is not an option

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C tiocgwinsz -- -E 'binary(tiocgwinsz)'
+// mutants: --include-test sys --include-test tiocgwinsz
 
 //! `TIOCGWINSZ`: read a terminal's window size.
 //!

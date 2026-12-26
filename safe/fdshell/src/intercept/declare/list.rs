@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -C --test -C set_cmd -- -E 'test(/^intercept::declare::/) | binary(declare) | binary(set_cmd)'
+// mutants: --include-test fdshell --include-test declare --include-test set_cmd
 
 //! The list and display forms (task #732): `declare -p NAME`, `declare -p`, the
 //! bare `declare`, `readonly` and `typeset` with no operands.

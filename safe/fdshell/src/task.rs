@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -- -E 'test(/^task::/) | binary(wait)'
+// mutants: --include-test fdshell --include-test wait
 mod reap;
 
 use crate::capture::Capture;

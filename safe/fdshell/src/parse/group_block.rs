@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C group -- -E 'test(/^parse::group_block::/) | binary(group)'
+// mutants: --include-test fdshell --include-test group
 
 use super::Token;
 use super::cond_bodies::all_regions;

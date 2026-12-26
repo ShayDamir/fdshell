@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C group -C --test -C block_redirect -C --test -C redirect -- -E 'test(/^run::group_exec::/) | binary(group) | binary(block_redirect) | binary(redirect)'
+// mutants: --include-test fdshell --include-test group --include-test block_redirect --include-test redirect
 //! The `{ …; }` group command (POSIX #1.2): the body runs in the current
 //! shell (no fork), so its assignments, `cd`, and fd state persist past the
 //! group, and the redirections written after `}` apply to the shell for the

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! The parse layer's redirect-word gates. Task #545: the `&ShortCStr`
 //! predicates here stay free functions — their data is `ShortCStr` (a `sys` type,

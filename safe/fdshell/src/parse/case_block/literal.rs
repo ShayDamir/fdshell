@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::case_block::/)'
+// mutants: --test-lib
 
 //! The brace-expansion-protected token indices of a `case` line: the `case`
 //! word and every clause's pattern region. Lives beside `tokens_to_case`

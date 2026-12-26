@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C time -- -E 'test(/^time_exec::/) | binary(time)'
+// mutants: --include-test fdshell --include-test time
 
 //! The `time` report's **text**: the two layouts, the `TIMEFORMAT` dispatch,
 //! and the three unit formatters. Extracted from `time_exec/report.rs` for

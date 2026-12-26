@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^intercept::getopts::/)'
+// mutants: --test-lib
 
 //! The per-call writes to the **caller's** variables (task #591) — the two things
 //! that make `getopts` an in-shell intercept instead of a forked builtin: the name

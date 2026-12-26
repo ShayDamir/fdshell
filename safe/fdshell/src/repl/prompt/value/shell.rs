@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Task #617's provider: the values of `\u \h \H \l \$ \s \v \V \j \! \#`, asked
 //! of `ShellState` and the `sys` wrappers one escape at a time, at render time —

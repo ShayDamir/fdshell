@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C envvars -- -E 'test(/^envvars::/) | binary(envvars)'
+// mutants: --include-test fdshell --include-test envvars
 
 //! `PWD`, `OLDPWD` and `SHLVL`: the names the shell maintains for a decorator's
 //! init script, written the way [`crate::winsize`] writes its pair — the variables

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C set_opts -- -E 'test(/^intercept::set_scan::/) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test set_opts
 
 //! What one `set` word means: the sign word's flag bytes, bash's `-o` name
 //! consumption, and the two end-of-options words (`-` and `--`, whose operand

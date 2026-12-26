@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::case_block::/)'
+// mutants: --test-lib
 
 mod literal;
 

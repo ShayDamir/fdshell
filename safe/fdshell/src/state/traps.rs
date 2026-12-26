@@ -6,7 +6,7 @@
 //! This module is storage only — insert/replace, reset, iterate; running a
 //! stored body is the deferred executor's (task #585).
 
-// mutants: -C --lib -- -E 'test(/^state::traps::/)'
+// mutants: --test-lib
 
 use alloc::vec::Vec;
 

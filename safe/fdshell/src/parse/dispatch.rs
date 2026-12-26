@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 use super::{
     Token, block_tail, case_block, for_block, function_block, group_block, if_block,

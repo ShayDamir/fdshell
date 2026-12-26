@@ -2,7 +2,7 @@
 //! (fd variables), `set -o name`/`+o name` (one named option) and `set -o` (the
 //! option list).
 
-// mutants: -C --test -C set_cmd -C --test -C set_opts -- -E 'binary(set_cmd) | binary(set_opts)'
+// mutants: --include-test set_cmd --include-test set_opts
 
 mod vars;
 

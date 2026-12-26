@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^scan::/)'
+// mutants: --test-lib
 
 //! The escape-pair rule of the shared byte scanner (task #765): `\X` is
 //! consumed together, and the pair's effect on the word state is the escaped

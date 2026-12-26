@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::modifiers::/)'
+// mutants: --test-lib
 
 //! The modifier chain, applied to whatever the word designators answered, left to right,
 //! measured against bash 5.3.20 on this host (2026-12-05). The cuts live in [`geometry`], the

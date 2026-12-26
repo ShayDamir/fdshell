@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -- -E 'test(/^parse::/) | binary(loops)'
+// mutants: --include-test fdshell --include-test loops
 
 use super::Token;
 use crate::error::parse::ParseError;

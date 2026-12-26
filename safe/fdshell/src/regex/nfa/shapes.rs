@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The repetition and alternation shapes: the two retargeted jumps an
 //! alternation needs, and the `*` / `?` tails a repetition's `min` copies are

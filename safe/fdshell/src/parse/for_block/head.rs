@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::for_block::/)'
+// mutants: --test-lib
 
 //! The **head** of a `for` block (task #439): the `for` keyword, its variable
 //! name, and the `in` that opens the word list. POSIX #2.9.1 makes that `in`

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -C --test -C trap -- -E 'test(/^run::for_run::/) | binary(loops) | binary(trap)'
+// mutants: --include-test fdshell --include-test loops --include-test trap
 
 //! One word of the `for` list, and the body under it: extracted from
 //! `for_run.rs` for the line budget (task #298 added the closer's

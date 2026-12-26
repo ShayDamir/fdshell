@@ -1,6 +1,6 @@
 //! Applying the expanded prefix to the shell state, and restoring it.
 
-// mutants: -C --lib -- -E 'test(/^run_env::/)'
+// mutants: --test-lib
 
 mod save;
 

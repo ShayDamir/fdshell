@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+// mutants: --include-test fdshell --include-test colon --include-test unset_expand --include-test positional --include-test arith --include-test quotes
 
 //! The two positional emit helpers of `at_star.rs` (task #222 split, to keep
 //! [`super`] under the 90-LoC cap): the adjacent push with a quoted word

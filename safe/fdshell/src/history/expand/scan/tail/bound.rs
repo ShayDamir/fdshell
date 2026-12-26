@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::scan::/)'
+// mutants: --test-lib
 
 //! The bounds a word designator is built from: a digit run, or the `$` that names the last
 //! word — measured against bash 5.3.20 on this host (2026-12-05): `!1:1-9` and `!1:0-$` each

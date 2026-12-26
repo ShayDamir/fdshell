@@ -1,6 +1,6 @@
 //! Backslash escapes in the `printf` format string.
 
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 mod hex;
 

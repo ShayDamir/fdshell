@@ -1,7 +1,7 @@
 //! The `\xhh` arm of printf's escape scanner: one or two hex digits name the
 //! byte, and no digit is bash's diagnostic at rc 0 (measured against bash 5.3.9).
 
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 use alloc::vec::Vec;
 

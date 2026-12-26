@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C fdcontract -C --test -C xtrace -- -E 'binary(fdcontract) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test fdcontract --include-test xtrace
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;

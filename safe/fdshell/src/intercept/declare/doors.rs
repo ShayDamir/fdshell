@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -C --test -C local -- -E 'test(/^intercept::declare::/) | binary(declare) | binary(local)'
+// mutants: --include-test fdshell --include-test declare --include-test local
 
 //! The pieces one operand is applied with (task #732, split by task #800 to keep
 //! [`super::apply`] and [`super`] under the 90-LoC cap): the name rule both arms

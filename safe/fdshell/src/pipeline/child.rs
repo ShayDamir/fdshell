@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -- -E 'test(/^pipeline::/) | binary(pipeline)'
+// mutants: --include-test fdshell --include-test pipeline
 
 use crate::child;
 use crate::error::child_process::ChildProcessError;

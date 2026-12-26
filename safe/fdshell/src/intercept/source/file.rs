@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C source -- -E 'test(/^intercept::source::tests::/) | binary(source)'
+// mutants: --include-test fdshell --include-test source
 
 //! `source`'s file half: open the path, read its content (capped), and run
 //! it as a script in this shell.

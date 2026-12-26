@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^run::failing::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! The POSIX #2.14 special-builtin gate (task #631): the names a failing
 //! runtime report of keeps the abort scope **only under `set -o posix`**. bash's

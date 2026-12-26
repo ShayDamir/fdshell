@@ -2,7 +2,7 @@
 //! (POSIX/bash compares with `strcmp`: byte order, no collation, and no
 //! numeric coercion — `=` and `!=` keep their own rules).
 
-// mutants: -C --lib -C --test -C test -- -E 'test(/^child::test::/) | binary(test)'
+// mutants: --include-test fdshell --include-test test
 
 use crate::state::ShellState;
 use builtins::error::BuiltinError;

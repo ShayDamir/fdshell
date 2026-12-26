@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C envvars -- -E 'test(/^exec::environ::/) | test(/^envvars::/) | binary(envvars)'
+// mutants: --include-test fdshell --include-test envvars
 use alloc::vec::Vec;
 use hashbrown::HashMap;
 

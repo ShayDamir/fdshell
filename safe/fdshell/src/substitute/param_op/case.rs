@@ -10,7 +10,7 @@
 //! positionals work by name and an unset name pushes nothing (the substring
 //! arm's shape). Pinned in `tests/case_modify.rs` and `case/tests.rs`.
 
-// mutants: -C --lib -C --test -C case_modify -C --test -C pattern -- -E 'test(/^substitute::/) | binary(case_modify) | binary(pattern)'
+// mutants: --include-test fdshell --include-test case_modify --include-test pattern
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};

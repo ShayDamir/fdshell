@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^run_origin::/)'
+// mutants: --test-lib
 
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt};

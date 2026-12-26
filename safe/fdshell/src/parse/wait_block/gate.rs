@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -- -E 'test(/^parse::wait_block::/) | binary(wait)'
+// mutants: --include-test fdshell --include-test wait
 
 //! The event-case gate of `parse/wait_block`: does a `wait` statement open a
 //! block, or is it the POSIX builtin? Extracted from `parse/wait_block.rs` for

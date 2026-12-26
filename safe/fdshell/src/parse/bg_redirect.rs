@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 mod bare;
 

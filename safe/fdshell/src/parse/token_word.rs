@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C case -C --test -C semi_semi -C --test -C redirect -- -E 'test(/^parse::token_word::/) | test(/^keywords::position::/) | test(/^parse::/) | binary(case) | binary(semi_semi) | binary(redirect)'
+// mutants: --include-test fdshell --include-test case --include-test semi_semi --include-test redirect
 
 //! The parser's word token as a named-field struct — the six slots of the
 //! former `parse.rs` tuple alias, each named — plus the predicates whose only

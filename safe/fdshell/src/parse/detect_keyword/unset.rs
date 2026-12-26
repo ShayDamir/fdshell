@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::detect_keyword::/)'
+// mutants: --test-lib
 
 //! `unset`'s option scan and operand list (tasks #290, #510): the leading words
 //! are bash's option grammar ([`optparse`]), read on the words **as written** —

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^segment::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 
 //! The `( … )` **pair rule** of the byte scanners (task #750): one
 //! implementation the three scorers read — `brace/paren.rs`'s closer scan and

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C heredoc -- -E 'test(/^parse::cond_bodies::/) | binary(heredoc)'
+// mutants: --include-test fdshell --include-test heredoc
 
 //! Extract the heredoc bodies a token slice claims from its text. The bodies
 //! sit after the command line (in the text), in operator order, and the slice

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C jobs -C --test -C xtrace -- -E 'test(/^intercept::jobs_cmd::/) | binary(jobs) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test jobs --include-test xtrace
 
 //! `jobs` — the background jobs of the current shell execution environment
 //! (task #675): **both** tables of `state.jobs`, the named one the `&>&name`

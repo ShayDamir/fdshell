@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bracket::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The **primary** level of the `[[ … ]]` grammar, extracted from
 //! `bracket/parse.rs` for the line budget the way `child/test/expr/parse.rs`

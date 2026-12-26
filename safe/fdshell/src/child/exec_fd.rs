@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C envvars -C --test -C readme_example -C --test -C busybox -- -E 'binary(envvars) | binary(readme_example) | binary(busybox)'
+// mutants: --include-test fdshell --include-test envvars --include-test readme_example --include-test busybox
 use alloc::vec::Vec;
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};

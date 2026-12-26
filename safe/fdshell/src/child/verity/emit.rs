@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C verity -- -E 'test(/^child::verity::/) | binary(verity)'
+// mutants: --include-test fdshell --include-test verity
 
 //! Output for the `verity` builtin: the query-mode line and the `--dump`
 //! hex rows.

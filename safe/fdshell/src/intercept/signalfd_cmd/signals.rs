@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C signalfd -- -E 'test(/^intercept::signalfd_cmd::/) | binary(signalfd)'
+// mutants: --include-test fdshell --include-test signalfd
 
 //! The signal-name table, and the two directions that read it: the parser (a
 //! name or a decimal number → a signal number) and the spelling the list forms

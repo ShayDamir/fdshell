@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^history::commands::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The list's **file flags** (task #649): the writes and reads `history -w`/`-a`/`-r`/`-n`
 //! make, and the boundary bookkeeping each owes. The entry policy stays in

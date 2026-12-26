@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C history -C --test -C job_control -- -E 'binary(repl) | binary(trap) | binary(history) | binary(job_control)'
+// mutants: --include-test fdshell --include-test repl --include-test trap --include-test history --include-test job_control
 
 use alloc::vec::Vec;
 use core::fmt::Write;

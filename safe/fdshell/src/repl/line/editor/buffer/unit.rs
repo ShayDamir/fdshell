@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! One key-unit: the bytes exactly one decoded key stands for, in a fixed-size slot
 //! (a codepoint's UTF-8 is at most four bytes). The buffer is a list of these, which

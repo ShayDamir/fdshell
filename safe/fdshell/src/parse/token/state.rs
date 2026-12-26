@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C block_redirect -C --test -C loops -- -E 'test(/^parse::/) | binary(block_redirect) | binary(loops)'
+// mutants: --include-test fdshell --include-test block_redirect --include-test loops
 
 //! The tokenizer's [`State`] accumulator: the word under construction, its
 //! per-byte quote mask, the quote spans that contributed no bytes, and the

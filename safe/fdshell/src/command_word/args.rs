@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cmd_subst -- -E 'test(/^command_word::/) | binary(cmd_subst)'
+// mutants: --include-test fdshell --include-test cmd_subst
 
 //! Word 0's *argument* side: the leading words an empty expansion consumes,
 //! and the encoding that keeps word 0's trailing fields expanded-once when the

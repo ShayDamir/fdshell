@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^state::/)'
+// mutants: --test-lib
 
 //! The three seeds of [`super`]'s construction that are not literals: the string
 //! store's two rows, the `environ` rewrite, and the `sigaction` census behind

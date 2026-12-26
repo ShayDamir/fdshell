@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -C --test -C backslash -C --test -C cond_blocks -- -E 'test(/^parse::/) | binary(loops) | binary(backslash) | binary(cond_blocks)'
+// mutants: --include-test fdshell --include-test loops --include-test backslash --include-test cond_blocks
 
 //! The heredoc masking of one statement text, shared by the tokenizer
 //! iterator and the helpers that re-read `line` behind its back.

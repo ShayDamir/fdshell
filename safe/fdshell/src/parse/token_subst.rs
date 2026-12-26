@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C procsub -- -E 'test(/^parse::token_subst::/) | binary(procsub)'
+// mutants: --include-test fdshell --include-test procsub
 
 use super::token::State;
 use crate::error::parse::{ParseError, report_unexpected_eof};

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(read) | binary(trap)'
+// mutants: --include-test fdshell --include-test read --include-test trap
 
 //! The `read` line path's putback buffer, read side (task #609): which source a
 //! buffered tail belongs to, the descriptor identity it is validated against, and

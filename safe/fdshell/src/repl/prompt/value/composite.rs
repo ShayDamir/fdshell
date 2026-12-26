@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The composition that makes every value provider reachable from `resolve`:
 //! the renderer takes one `&dyn Values`, so the composite asks each part in

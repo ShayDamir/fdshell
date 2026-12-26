@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C command -- -E 'test(/^parse::/) | binary(command)'
+// mutants: --include-test fdshell --include-test command
 
 pub(crate) mod collect_tail;
 mod redirect_first;

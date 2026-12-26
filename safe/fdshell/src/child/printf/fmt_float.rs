@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! Float conversion rendering (`f F e E`); the `%e` helpers are in `fmt_exp`.
 

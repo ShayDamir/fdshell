@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The ERE parser: a recursive descent over the pattern bytes **and their quote
 //! mask**, the shape `bracket/parse.rs` gives the `[[ … ]]` grammar. A quoted

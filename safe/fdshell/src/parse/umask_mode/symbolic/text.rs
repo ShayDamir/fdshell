@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C umask -- -E 'test(/^parse::umask_mode::/) | binary(umask)'
+// mutants: --include-test fdshell --include-test umask
 
 //! The `-S` line (task #554): how bash prints a mask — one letter per allowed
 //! bit. The AST and its evaluation stay in `symbolic`.

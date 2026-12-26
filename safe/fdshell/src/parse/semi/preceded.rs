@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C semi_semi -- -E 'test(/^parse::semi::/) | binary(semi_semi)'
+// mutants: --include-test fdshell --include-test semi_semi
 
 //! The clause-keyword search of `parse/semi.rs`: **what may precede** a block
 //! clause keyword. POSIX #2.9.1 reads a compound-list terminator before

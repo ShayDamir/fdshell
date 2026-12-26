@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! The bare `&>` / `&>>` operator token: the token-level twin of
 //! `parse::redirect::bare`, sharing its operand rule.

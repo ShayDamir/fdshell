@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C glob -- -E 'test(/^glob::/) | binary(glob)'
+// mutants: --include-test fdshell --include-test glob
 
 //! Glob (pathname) expansion: a pattern word becomes its sorted matches.
 //!

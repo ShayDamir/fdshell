@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^state::/)'
+// mutants: --test-lib
 
 //! The field-by-field seed itself (task #439, split from [`super`] for the line
 //! budget of task #732): what a fresh shell starts with, every field spelled out

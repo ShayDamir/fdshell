@@ -4,7 +4,7 @@
 //! `NAME\0VALUE` pair — `ShortCStr` never holds a NUL (STYLE §6.3), so the
 //! separator is unique and the pair round-trips through [`decode`].
 
-// mutants: -C --lib -- -E 'test(/^state::/)'
+// mutants: --test-lib
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;

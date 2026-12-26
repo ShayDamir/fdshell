@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^history::expand::/) | test(/^history::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The line split the entry runs line by line, and the region test that keeps a heredoc body inert.
 //! Measured against bash 5.3.9 on this host (2026-11-30).

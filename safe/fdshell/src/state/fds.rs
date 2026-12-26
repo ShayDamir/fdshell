@@ -2,7 +2,7 @@
 //! (`%name`) and an fd array element (`%arr[k]`), each owning a descriptor
 //! with its provenance trace.
 
-// mutants: -C --lib -- -E 'test(/^state::fds::/)'
+// mutants: --test-lib
 
 use sys::LocalFd;
 use sys::ShortCStr;

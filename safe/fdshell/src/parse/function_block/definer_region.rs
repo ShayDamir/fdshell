@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^parse::function_block::/) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test function_keyword
 
 //! The definer shape the parse dispatch rejects (task #368): the production
 //! matches the statement, the word sitting in its name slot carries a `$( … )`

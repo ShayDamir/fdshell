@@ -1,4 +1,4 @@
-// mutants: -C --test -C test -- -E 'binary(test)'
+// mutants: --include-test test
 mod external;
 
 use crate::bytes::fold::fold_word;

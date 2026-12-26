@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C heredoc -C --test -C time -- -E 'binary(heredoc) | binary(time)'
+// mutants: --include-test fdshell --include-test heredoc --include-test time
 
 //! The crate's two warning printers (tasks #364, #206). A warning is not an
 //! error, so it never rides a `Report` return channel: it is written straight

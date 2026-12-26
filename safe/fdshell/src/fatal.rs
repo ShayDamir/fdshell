@@ -8,7 +8,7 @@
 //! pipeline stage / subshell child dies with the fork instead, so no tag
 //! is needed there.
 
-// mutants: -C --lib -C --test -C set_opts -- -E 'test(/^fatal::/) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test set_opts
 
 use alloc::vec::Vec;
 use core::ffi::CStr;

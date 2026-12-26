@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C readme_example -- -E 'test(/^child::resolve::/) | binary(readme_example)'
+// mutants: --include-test fdshell --include-test readme_example
 
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;

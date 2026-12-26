@@ -1,7 +1,7 @@
 //! REPL continuation check for a `<<` run: its delimiter line is still
 //! missing, so more input could complete it.
 
-// mutants: -C --lib -- -E 'test(/^scan::heredoc::/)'
+// mutants: --test-lib
 
 use super::body::next_delimiter;
 use super::full::body_regions_full;

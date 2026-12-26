@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C block_redirect -C --test -C loops -- -E 'test(/^parse::/) | binary(block_redirect) | binary(loops)'
+// mutants: --include-test fdshell --include-test block_redirect --include-test loops
 
 //! The keyword-word split of the unquoted-byte dispatcher (task #396): a
 //! metacharacter byte ends the word **only when the bytes accumulated so far

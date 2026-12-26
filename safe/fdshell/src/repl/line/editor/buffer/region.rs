@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The region operations: the decoder-backed inserts (`insert_bytes`, the
 //! yank and the completion) and the two replacements that trade a range of

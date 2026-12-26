@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::words::/)'
+// mutants: --test-lib
 
 //! The word split and the word designators, measured against bash 5.3.20 on this host
 //! (2026-12-05) with a seeded list, one designator per session.

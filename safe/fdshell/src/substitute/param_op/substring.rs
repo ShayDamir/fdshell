@@ -16,7 +16,7 @@
 //! nothing, and fires no `~`/`%fd` arm. Pinned in `tests/substring.rs` and
 //! `substring/tests.rs`.
 
-// mutants: -C --lib -C --test -C substring -- -E 'test(/^substitute::/) | binary(substring)'
+// mutants: --include-test fdshell --include-test substring
 
 use core::ops::Range;
 use error_stack::{Report, ResultExt, ensure};

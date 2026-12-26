@@ -4,7 +4,7 @@
 //! decision gate itself is `redirect/open/noclobber.rs`; the entry points stay
 //! in `strict.rs`.
 
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 use crate::error::redirect::OpenRedirectError;
 use crate::redirect::open::noclobber::{Decision, decide_from_base};

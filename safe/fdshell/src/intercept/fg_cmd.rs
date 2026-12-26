@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C fg -C --test -C job_control -C --test -C xtrace -- -E 'test(/^intercept::fg_cmd::/) | binary(fg) | binary(job_control) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test fg --include-test job_control --include-test xtrace
 
 //! `fg` — bring a job to the foreground (task #18): the shell prints the job's command
 //! line, resumes it when it was stopped, hands the terminal to the group the job owns for

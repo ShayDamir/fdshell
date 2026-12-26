@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C read -- -E 'test(/^repl::/) | binary(repl) | binary(read)'
+// mutants: --include-test fdshell --include-test repl --include-test read
 
 //! The single-byte step of the decoder: the C0 band and DEL name the byte itself,
 //! printable ASCII is one codepoint, and any byte no sequence starts is its own byte

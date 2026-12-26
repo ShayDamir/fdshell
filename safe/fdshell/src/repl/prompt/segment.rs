@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The recorded shape of a decoded prompt, one run per kind. The data
 //! contract epic #198's display-width math consumes is stated in the module

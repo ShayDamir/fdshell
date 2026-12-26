@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C case -- -E 'test(/^parse::case_clause::/) | binary(case)'
+// mutants: --include-test fdshell --include-test case
 
 //! The clause terminators of the `case` walk (task #420): `;;` stops, `;&` runs
 //! the next clause, `;;&` tests the next clause's patterns against the same word.

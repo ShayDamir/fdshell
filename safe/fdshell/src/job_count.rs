@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^job_count::/)'
+// mutants: --test-lib
 
 //! `$JOBS`: the count of background jobs the shell still **records**, in a
 //! plain decimal — the number the decorator protocol consumes (`--jobs=<n>`).

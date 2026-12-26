@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C umask -- -E 'test(/^parse::detect_keyword::/) | binary(umask)'
+// mutants: --include-test fdshell --include-test umask
 
 //! `umask`'s option and operand scan (task #554), moved out of `detect_keyword.rs`
 //! because the keyword now has two grammars for its operand and an option surface.

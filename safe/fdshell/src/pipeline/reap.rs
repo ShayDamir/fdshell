@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -- -E 'test(/^pipeline::/) | binary(pipeline) | binary(pipestatus)'
+// mutants: --include-test fdshell --include-test pipeline --include-test pipestatus
 
 use alloc::vec::Vec;
 

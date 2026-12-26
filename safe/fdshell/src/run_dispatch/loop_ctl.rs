@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -C --test -C redirect_scope -C --test -C function_keyword -- -E 'test(/^run_dispatch::loop_ctl::/) | binary(loops) | binary(redirect_scope) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test loops --include-test redirect_scope --include-test function_keyword
 
 //! Raising the in-process control statements (task #708). `break`, `continue`
 //! and `return` are simple commands, so POSIX #2.4 gives their redirections to

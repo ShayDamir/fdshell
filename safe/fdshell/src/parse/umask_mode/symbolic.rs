@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C umask -- -E 'test(/^parse::umask_mode::/) | binary(umask)'
+// mutants: --include-test fdshell --include-test umask
 
 //! The symbolic mode's AST and its evaluation, with the parser in `parse` and the
 //! `-S` line in `text` (task #554) — the rules of bash's `builtins/umask.def`,

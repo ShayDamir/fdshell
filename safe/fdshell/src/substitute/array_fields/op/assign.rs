@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -- -E 'test(/^substitute::/) | binary(arrays)'
+// mutants: --include-test fdshell --include-test arrays
 //! The `:=` / `=` **write** of the array operator gate (task #532's review
 //! round): the word-carrying arm's no-value branch is the family's only writer,
 //! so the shape's *slot* takes the word.

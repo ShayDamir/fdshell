@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::designate::/)'
+// mutants: --test-lib
 
 //! The composition the line walk calls: the event part names a text, the word designators pick
 //! out of its words, the modifiers then work on the pick — in that order, measured against bash

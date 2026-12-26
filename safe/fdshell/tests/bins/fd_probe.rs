@@ -1,4 +1,4 @@
-// mutants: -C --test fdcontract -- -E 'binary(fdcontract)'
+// mutants: --include-test fdcontract
 
 //! The third-party child of the fd hand-off contract (README "The fd hand-off
 //! contract for prompt decorators"), i.e. a program that "knows the protocol" and is

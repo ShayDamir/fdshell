@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bytes::/)'
+// mutants: --test-lib
 
 //! The execution-unit trim the pair rule owns: leading and trailing
 //! whitespace off — **except** the byte that closes a trailing escape pair

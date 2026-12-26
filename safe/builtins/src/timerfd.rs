@@ -1,4 +1,4 @@
-// mutants: -C --test -C timerfd -- -E 'package(builtins) & binary(timerfd)'
+// mutants: --include-test timerfd
 
 use error_stack::{Report, ResultExt};
 

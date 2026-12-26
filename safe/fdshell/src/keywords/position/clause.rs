@@ -9,7 +9,7 @@
 //! row: it answers which *kind* of block the `)`-ending word belongs to, and
 //! [`super::after`]'s `)` row stays ungated by design (task #430).
 
-// mutants: -C --lib -- -E 'test(/^keywords::position::/)'
+// mutants: --test-lib
 
 use crate::bytes::word_break;
 use crate::keywords::{Closer, Keyword, keyword_kind, wait_opens_block};

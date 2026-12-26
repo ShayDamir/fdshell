@@ -1,7 +1,7 @@
 //! The gate scan of a short-circuited cond-list operator (task #236): the
 //! byte just past the `;` that ends the gated AND-list.
 
-// mutants: -C --lib -C --test -C cond_blocks -C --test -C group -C --test -C loops -C --test -C errexit -- -E 'test(/^cond::/) | binary(cond_blocks) | binary(group) | binary(loops) | binary(errexit)'
+// mutants: --include-test fdshell --include-test cond_blocks --include-test group --include-test loops --include-test errexit
 
 use crate::keywords::{Pairing, Place};
 use crate::scan::{ScanState, comment_end, last_op};

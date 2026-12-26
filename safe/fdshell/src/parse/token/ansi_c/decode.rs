@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C quotes -- -E 'test(/^parse::token::ansi_c::/) | binary(quotes)'
+// mutants: --include-test fdshell --include-test quotes
 
 //! The escape table of a `$'…'` span, its digit runs, and the byte-level loop
 //! that reads them (task #156); the span's own state lives in

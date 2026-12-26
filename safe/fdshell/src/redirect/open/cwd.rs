@@ -2,7 +2,7 @@
 //! what they were before strict mode existed (redirect/open/strict.rs is the
 //! capability route).
 
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 use super::noclobber::{Decision, decide_from_path};
 use crate::error::redirect::OpenRedirectError;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C heredoc -- -E 'test(/^scan::heredoc::/) | test(/^parse::heredoc::/) | binary(heredoc)'
+// mutants: --include-test fdshell --include-test heredoc
 
 //! The word-byte walk of the delimiter word: quote spans, escape pairs and
 //! `$( … )` regions consumed whole (the module `lines` splits scan from walk).

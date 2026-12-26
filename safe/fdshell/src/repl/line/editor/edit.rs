@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The keymap's answer carried out: the dispatch from an [`Action`] to the buffer,
 //! the kill ring and the cursor — the insert, the two backspaces, delete-char, the

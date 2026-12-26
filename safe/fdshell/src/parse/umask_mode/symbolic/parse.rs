@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C umask -- -E 'test(/^parse::umask_mode::/) | binary(umask)'
+// mutants: --include-test fdshell --include-test umask
 
 //! `SymbolicMode::parse` (task #554): bash's `parse_symbolic_mode` walk, one clause
 //! at a time — the `who` letters, one operator, one action run, then the terminator:

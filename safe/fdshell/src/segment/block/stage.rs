@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^segment::/)'
+// mutants: --test-lib
 
 //! The **pipeline-stage** keyword block: a block that opens right behind a `|`
 //! is skipped **whole inside the run**, exactly as [`super::midrun`] skips a

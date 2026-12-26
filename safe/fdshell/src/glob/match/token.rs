@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C glob -C --test -C case -C --test -C pattern -C --test -C pattern_subst -- -E 'test(/^glob::r#match::/) | binary(glob) | binary(case) | binary(pattern) | binary(pattern_subst)'
+// mutants: --include-test fdshell --include-test glob --include-test case --include-test pattern --include-test pattern_subst
 //! Tokenising a word pattern for the completion DPs, and the literal
 //! fast path's decode.
 //!

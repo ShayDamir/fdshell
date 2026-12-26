@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C type_cmd -- -E 'test(/^child::type_cmd::/) | binary(type_cmd)'
+// mutants: --include-test fdshell --include-test type_cmd
 
 //! The one name-lookup chain (task #692): "what would the shell run for this
 //! name". The arm set is data, so each surface asks the chain it owns: `type`

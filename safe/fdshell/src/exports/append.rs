@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -C --test -C envvars -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus) | binary(envvars)'
+// mutants: --include-test fdshell --include-test arrays --include-test local --include-test unset --include-test pipestatus --include-test envvars
 //! The `NAME+=value` append form on `export` (task #776), split out to
 //! keep [`super`] under the 90-LoC cap.
 

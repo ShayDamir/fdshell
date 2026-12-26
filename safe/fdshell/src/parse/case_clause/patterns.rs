@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C case -- -E 'test(/^parse::case_clause::/) | binary(case)'
+// mutants: --include-test fdshell --include-test case
 
 //! The `|`-separated pattern walk of one `case` clause: the pattern list, up to
 //! and including the `)` that ends it (POSIX 2.9.4.3's `( pattern-list )`).

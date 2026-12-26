@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C hash -- -E 'test(/^intercept::hash_cmd::/) | binary(hash)'
+// mutants: --include-test fdshell --include-test hash
 
 //! `hash -t name…`: print each name's remembered path — the path alone for
 //! one name, `name<TAB>path` per line for several, the `-l` re-input line

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bracket::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! Operand expansion for the `[[ … ]]` body: no field splitting and no pathname
 //! expansion on either side (bash's `[[ ]]` — `v="a b"; [[ $v == a* ]]` holds,

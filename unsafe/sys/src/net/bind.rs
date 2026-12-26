@@ -1,4 +1,4 @@
-// mutants: -C --test -C sockets -- -E 'binary(sockets)'
+// mutants: --include-test sockets
 //! `bind` — bind a socket to an AF_UNIX (path or abstract) or AF_INET v4
 //! address.
 

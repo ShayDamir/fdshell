@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C heredoc -- -E 'test(/^parse::heredoc::/) | binary(heredoc)'
+// mutants: --include-test fdshell --include-test heredoc
 
 //! Token-level `<<` operator detection for heredoc parsing — the token
 //! counterpart of the byte-level rule in `scan::heredoc::operator_delims`.

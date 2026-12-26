@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C procsub -- -E 'test(/^scan::/) | test(/^tests::bracket::/) | binary(procsub)'
+// mutants: --include-test fdshell --include-test procsub
 
 //! The `[[ … ]]` region arms of `ScanState::advance` (task #457): the
 //! conditional command's body is opaque to every byte-level scanner, so the

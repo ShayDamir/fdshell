@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C positional -- -E 'test(/^substitute::/) | binary(positional)'
+// mutants: --include-test fdshell --include-test positional
 
 //! The whole-word arm of the shell string array reads: the fast path of
 //! `substitute/fields.rs`, the twin of `positional::expand_positional_word`.

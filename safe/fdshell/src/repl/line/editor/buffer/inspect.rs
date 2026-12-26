@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The buffer's answers, kept apart from the operations that change them: the
 //! display width, the first unit that differs from the state as displayed, the

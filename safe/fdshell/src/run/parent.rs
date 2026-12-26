@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -C --test -C redirect_scope -C --test -C cd_expand -- -E 'test(/^run::parent::/) | binary(redirect) | binary(redirect_scope) | binary(cd_expand)'
+// mutants: --include-test fdshell --include-test redirect --include-test redirect_scope --include-test cd_expand
 //! The parent-side handlers of a command: a user-function call, or an
 //! intercepted in-process builtin. POSIX #2.4: the command's redirections apply
 //! to it, and the shell's fds are put back when it finishes. A runtime failure

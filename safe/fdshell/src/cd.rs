@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cd_expand -- -E 'test(/^cd::/) | binary(cd_expand)'
+// mutants: --include-test fdshell --include-test cd_expand
 
 use error_stack::{Report, ResultExt};
 

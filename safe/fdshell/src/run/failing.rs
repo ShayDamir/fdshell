@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^run::failing::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! The per-command landing of a failed command (task #179, POSIX XCU 2.5; the
 //! family decision, task #771): the report is printed and the current command

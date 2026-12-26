@@ -1,4 +1,4 @@
-// mutants: -C --test -C clock -- -E 'binary(clock)'
+// mutants: --include-test clock
 
 use crate::SyscallError;
 

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::history_cmd::/) | test(/^history::commands::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The listing's shape, measured against bash 5.3.20 on this host: one line per entry,
 //! the number right-aligned in **five** columns, two spaces, then the entry's text —

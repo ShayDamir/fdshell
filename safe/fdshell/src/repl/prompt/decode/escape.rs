@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Resolving the escape that sits at a backslash: the mechanical, octal and hex
 //! bytes, the `\[…\]` state machine, and the value placeholders.

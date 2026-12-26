@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::scan::/)'
+// mutants: --test-lib
 
 //! The tail the scan grows a designator over: one word-designator slot, then the modifier
 //! chain, left to right — every rule measured against bash 5.3.20 on this host, 2026-12-05,

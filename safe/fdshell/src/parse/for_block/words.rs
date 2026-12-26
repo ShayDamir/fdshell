@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::for_block::/)'
+// mutants: --test-lib
 
 //! The `for` block's word list: the `in` words with their quote masks and
 //! per-word quoted flags, and the ONE operator-word rule that decides which of

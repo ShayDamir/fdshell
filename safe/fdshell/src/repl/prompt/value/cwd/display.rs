@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The display rules behind `cwd.rs` (task #619): origin → path (D-619-1/2),
 //! the `~` branch off the shell's own `HOME` lookup — `var_value`, the same

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! Numeric argument parsing for the `printf` conversions, with bash error
 //! reporting. Failures report to the `Sink` and fall back to 0 / the clamp.

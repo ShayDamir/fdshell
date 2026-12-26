@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! `printf`'s option words: bash's one option, `-v var` (task #721).
 //!

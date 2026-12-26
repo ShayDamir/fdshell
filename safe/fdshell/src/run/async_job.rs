@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C async -C --test -C job_control -C --test -C set_opts -- -E 'test(/^run::async_job::/) | binary(async) | binary(job_control) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test async --include-test job_control --include-test set_opts
 //! The plain `&` async job (task #326): fork the whole shell so the child
 //! runs the statement through the **identical foreground path** (word-0
 //! expansion, function lookup, parent-side intercepts, pipeline launch with

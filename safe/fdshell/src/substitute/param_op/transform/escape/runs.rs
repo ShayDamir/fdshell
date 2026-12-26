@@ -6,7 +6,7 @@
 //! escape that answers NUL truncates the whole result — bash's C string drops
 //! it — which the caller reads as the stop bit.
 
-// mutants: -C --lib -C --test -C transform -- -E 'test(/^substitute::/) | binary(transform)'
+// mutants: --include-test fdshell --include-test transform
 
 use alloc::vec::Vec;
 

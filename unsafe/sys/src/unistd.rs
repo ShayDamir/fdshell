@@ -1,4 +1,4 @@
-// mutants: -C --test -C unistd -- -E 'binary(unistd)'
+// mutants: --include-test unistd
 
 //! `<unistd.h>` wrappers — the process-identity queries the prompt escapes
 //! need: `geteuid` for `\$`, `gethostname` for `\h`/`\H`, `ttyname` for `\l`.

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C command -- -E 'test(/^parse::/) | binary(command)'
+// mutants: --include-test fdshell --include-test command
 
 //! The plain-word placement of the command tail: which slot one plain word
 //! fills, as [`super::collect`]'s loop drives it.

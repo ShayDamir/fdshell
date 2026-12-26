@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! Flag/field parsing helpers for [`super::spec`]. Task #545: `apply_flag` and
 //! `assign_field` take `&mut Spec` yet stay free functions — `spec/parse.rs` is

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^state::jobs::list::/)'
+// mutants: --test-lib
 
 //! The `jobs` builtin's snapshot of both tables (task #675): one row per job,
 //! ordered by launch, each with its state **computed at list time** — never a

@@ -1,7 +1,7 @@
 //! `copy_file_range %in %out [COUNT]` — zero-copy copy of bytes between two
 //! `%var` fds using `copy_file_range(2)`. Prints the number of bytes copied.
 
-// mutants: -C --lib -C --test -C copy_file_range -- -E 'test(/^child::copy_file_range::/) | binary(copy_file_range)'
+// mutants: --include-test fdshell --include-test copy_file_range
 
 use builtins::copy_file_range::{copy_file_range_exec, parse::copy_file_range_parse};
 use builtins::error::BuiltinError;

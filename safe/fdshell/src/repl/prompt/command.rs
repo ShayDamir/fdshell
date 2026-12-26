@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! `PROMPT_COMMAND` — the value bash ≥ 5.1 **executes** just before it draws the
 //! primary prompt (task #653): the array's elements in index order, or the scalar as

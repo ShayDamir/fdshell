@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C job_control -- -E 'test(/^job_control::notify::/) | binary(job_control)'
+// mutants: --include-test fdshell --include-test job_control
 
 //! The prompt boundary's job-status messages (task #679): POSIX's `set -m` says a
 //! monitor-mode shell reports a job's status change **before the prompt**, and it

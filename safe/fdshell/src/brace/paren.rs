@@ -3,7 +3,7 @@
 //! [`Quotes::scan_brace_block`] with the same quote/heredoc/comment rules and the
 //! paren pair of the subshell grammar in place of the brace pair.
 
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^brace::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 
 use crate::keywords::{Glue, Pairing, Place, after, scores};
 use crate::scan::{Boundary, Quotes, boundary, heredoc, skip_comment};

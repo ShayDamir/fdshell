@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^completion::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The word rule: the bytes a word scan stops on, and the answer for one unit's bytes.
 //! The word itself is the run **ending at the cursor** — the cursor ends it, so bytes

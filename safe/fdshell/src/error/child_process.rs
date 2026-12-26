@@ -2,7 +2,7 @@
 //!
 //! Covers failures in forked child processes and the replacer (`exec`) command.
 
-// mutants: -C --lib -- -E 'test(/^error::child_process::/)'
+// mutants: --test-lib
 
 use sys::ShortCStr;
 

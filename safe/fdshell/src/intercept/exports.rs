@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C envvars -C --test -C xtrace -- -E 'binary(envvars) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test envvars --include-test xtrace
 
 //! `export [NAME[=value] …]` — the declaration surface. Each operand's **value**
 //! runs the assignment substitution pass (`substitute_arg`, `Join::Text`: no

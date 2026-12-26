@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The EOF rule (task #643, the plan's §4.4): a read answering **nothing** is the EOF the
 //! feed sees, because `ICANON` off means the kernel no longer *generates* one from

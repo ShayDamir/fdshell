@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C read -- -E 'test(/^state::read_pending::/) | test(/^intercept::read::/) | binary(read)'
+// mutants: --include-test fdshell --include-test read
 
 //! The `read` line path's **putback buffer**: the bytes one `read(2)` chunk
 //! carried past the end of the line, kept for the next `read` on the same source

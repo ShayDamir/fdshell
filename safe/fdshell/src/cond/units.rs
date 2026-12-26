@@ -20,7 +20,7 @@
 //! here with every unit foreground — a condition slice carries no `&` byte
 //! (task #356), so the flag is the parse layer's, owned at the entry's wrap.
 
-// mutants: -C --lib -C --test -C cond_blocks -C --test -C errexit -C --test -C set_opts -C --test -C group -C --test -C loops -- -E 'test(/^cond::/) | test(/^tests::run::/) | binary(errexit) | binary(cond_blocks) | binary(set_opts) | binary(group) | binary(loops)'
+// mutants: --include-test fdshell --include-test cond_blocks --include-test errexit --include-test set_opts --include-test group --include-test loops
 
 use crate::cond::{parts, run_list};
 use crate::error::cmd::CmdError;

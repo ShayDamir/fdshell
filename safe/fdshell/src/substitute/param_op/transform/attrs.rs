@@ -10,7 +10,7 @@
 //! `set -u` bails naming the name; `!name` resolves its target first (an
 //! unresolvable one bails the indirect report, as the family does).
 
-// mutants: -C --lib -C --test -C transform -- -E 'test(/^substitute::/) | binary(transform)'
+// mutants: --include-test fdshell --include-test transform
 
 use alloc::vec::Vec;
 

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The display width of a rendered prompt, summed from the record epic #197
 //! produces and epic #198 reads (D-620-1 in `render.rs`: **kinds preserved,

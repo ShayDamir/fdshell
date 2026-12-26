@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C ulimit -- -E 'test(/^intercept::ulimit_cmd::/) | binary(ulimit)'
+// mutants: --include-test fdshell --include-test ulimit
 
 use error_stack::{Report, ResultExt, bail};
 

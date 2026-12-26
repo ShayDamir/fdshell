@@ -1,6 +1,6 @@
 //! Block-depth deltas of the keywords in a word run.
 
-// mutants: -C --lib -C --test -C case -- -E 'test(/^comment::/) | binary(case)'
+// mutants: --include-test fdshell --include-test case
 
 mod word_step;
 

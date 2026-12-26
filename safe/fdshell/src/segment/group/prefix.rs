@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^segment::/)'
+// mutants: --test-lib
 
 //! The run tests a `{` is judged by, with the `time [-p]` prefix made
 //! transparent: a prefix is a statement prefix, never a word of its own, so a

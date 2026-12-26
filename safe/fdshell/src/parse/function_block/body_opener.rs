@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^parse::function_block::/) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test function_keyword
 
 //! The definer's **body opener** search at token granularity (task #802): the
 //! opener is the first unquoted `{` token or non-filler `(` token past the

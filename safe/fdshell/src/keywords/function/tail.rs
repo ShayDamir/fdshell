@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^keywords::function::/) | test(/^segment::/) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test function_keyword
 
 //! The redirect words a definition claims **behind** its closing brace (task
 //! #180): the byte-level half of the rule, stated over the tokenizer's word split

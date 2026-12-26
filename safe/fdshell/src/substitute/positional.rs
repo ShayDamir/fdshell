@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C positional -- -E 'test(/^substitute::/) | binary(positional)'
+// mutants: --include-test fdshell --include-test positional
 
 use alloc::vec;
 use alloc::vec::Vec;

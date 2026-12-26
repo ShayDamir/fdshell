@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C umask -- -E 'test(/^parse::detect_keyword::/) | binary(umask)'
+// mutants: --include-test fdshell --include-test umask
 
 //! The in-process control statements (task #708): `break`, `continue` and
 //! `return` are simple commands, so POSIX #2.4 gives their redirections to the

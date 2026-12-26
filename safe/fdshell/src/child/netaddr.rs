@@ -8,7 +8,7 @@
 //! `--backlog N` (default 1) belongs to `listen` alone — `bind` and
 //! `connect` never call `listen(2)`, so they reject the flag.
 
-// mutants: -C --lib -- -E 'test(/^child::netaddr::/)'
+// mutants: --test-lib
 
 mod address;
 mod parsed;

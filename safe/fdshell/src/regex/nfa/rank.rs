@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The priority rank: a preorder DFS from instruction 0 that follows the
 //! preferred edge of every `Split` first, so an instruction on the pattern's

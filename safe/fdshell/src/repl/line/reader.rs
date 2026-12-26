@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C read -- -E 'test(/^repl::/) | binary(repl) | binary(read)'
+// mutants: --include-test fdshell --include-test repl --include-test read
 
 //! The buffered chunk reader behind `read_line`: 4 KiB reads and the capped
 //! accumulation of one line's bytes. On a stdin-fed session it shares the

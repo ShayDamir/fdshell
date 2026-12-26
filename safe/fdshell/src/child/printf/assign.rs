@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! The `-v` write door (task #721): the name rule, the store the bytes land in,
 //! and the report channel that carries the write to the parent.

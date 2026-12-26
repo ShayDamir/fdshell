@@ -2,7 +2,7 @@
 //! then the shared no-match glob policy at the target's own base, then bash's
 //! one-name rule (tasks #278, #369).
 
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C procsub -- -E 'test(/^scan::/) | binary(procsub)'
+// mutants: --include-test fdshell --include-test procsub
 
 use super::ScanState;
 use crate::bytes::SQUOTE;

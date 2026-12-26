@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^run::subshell::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 //! The `( … )` subshell command (task #316): fork the shell so the child runs
 //! the body through the identical script path inside its copy of `ShellState`
 //! — the assignments, `cd` and fd state die with it — and the parent reaps it

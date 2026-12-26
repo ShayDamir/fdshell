@@ -14,7 +14,7 @@
 //! move the parent's base either). One rule, one gate: the five parse-keyword
 //! names (`break`, `continue`, `return`, `unset`, `umask`) have no builtins at
 //! all, so they keep their `not found` answer.
-// mutants: -C --test -C function_keyword -C --test -C redirect_scope -C --test -C alias -- -E 'binary(function_keyword) | binary(redirect_scope) | binary(alias)'
+// mutants: --include-test function_keyword --include-test redirect_scope --include-test alias
 
 use crate::error::child_process::ChildProcessError;
 use crate::parse::CommandLine;

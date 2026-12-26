@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::scan::/)'
+// mutants: --test-lib
 
 //! The modifier chain of a designator: steps read left to right, measured against bash 5.3.20
 //! on this host (2026-12-05). A substitution takes any single byte as its delimiter

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -- -E 'test(/^tests::run::/) | binary(trap)'
+// mutants: --include-test fdshell --include-test trap
 
 //! The trap boundary of a completed statement: [`super::run_parsed`]'s two
 //! result-carrying arms run their pending traps here before propagating.

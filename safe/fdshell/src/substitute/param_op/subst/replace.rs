@@ -22,7 +22,7 @@
 //! byte stays quoted, so `\&` and `'&'` are literal; an expansion's `&`
 //! inherits its trigger's bit.
 
-// mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
+// mutants: --include-test fdshell --include-test pattern_subst
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;

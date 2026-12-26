@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The construction itself: one instruction per atom and the dispatch over the
 //! AST. The shapes the dispatch builds — the alternation's two retargeted jumps,

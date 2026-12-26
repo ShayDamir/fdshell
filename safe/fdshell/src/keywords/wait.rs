@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^keywords::/) | test(/^segment::/)'
+// mutants: --test-lib
 
 use crate::bytes::continuation::pair_head;
 

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cli_args -C --test -C trap -C --test -C set_opts -- -E 'binary(cli_args) | binary(trap) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test cli_args --include-test trap --include-test set_opts
 
 use crate::api::{AppError, ShellState, exec_cmd};
 use alloc::collections::VecDeque;

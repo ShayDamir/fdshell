@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The primitives the emitter composes, and the two shapes built from them: the
 //! movement between two display positions, and the erase of what a reprint left

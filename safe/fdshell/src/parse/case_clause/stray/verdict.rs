@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C case -- -E 'test(/^parse::case_clause::/) | binary(case)'
+// mutants: --include-test fdshell --include-test case
 
 //! What a judged depth-0 `)` token means (task #300 and task #419). The walk
 //! in [`super`] finds the candidate and asks this module; the caller owns the

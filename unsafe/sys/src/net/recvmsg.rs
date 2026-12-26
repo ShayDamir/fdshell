@@ -1,4 +1,4 @@
-// mutants: -C --test -C net -- -E 'binary(net)'
+// mutants: --include-test net
 //! `recvmsg` — receive a byte payload plus fd vars from a socket.
 
 use alloc::vec::Vec;

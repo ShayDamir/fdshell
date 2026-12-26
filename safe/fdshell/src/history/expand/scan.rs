@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::scan::/)'
+// mutants: --test-lib
 
 //! Which `!` is a designator, and where its text ends — one pass over one physical line,
 //! measured against bash 5.3.9 on this host (2026-11-30) for the arms task #21 ships and

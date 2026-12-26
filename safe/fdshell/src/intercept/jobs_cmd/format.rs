@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C jobs -- -E 'test(/^intercept::jobs_cmd::/) | binary(jobs)'
+// mutants: --include-test fdshell --include-test jobs
 
 //! The row shapes of `jobs` (task #676, the half of the builtin split out for its
 //! line budget): the option words and the shape they ask for are [`words`]'s, and

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C command -- -E 'test(/^parse::/) | binary(command)'
+// mutants: --include-test fdshell --include-test command
 
 //! A statement whose word 0 is a redirection: POSIX #2.9 makes a list of
 //! redirections with **no command word** a command of its own — the

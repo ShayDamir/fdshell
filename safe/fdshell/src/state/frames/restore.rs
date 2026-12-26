@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^state::frames::/)'
+// mutants: --test-lib
 //! The shadow/restore pair of `frames` (task #792 split, to keep
 //! [`super`] under the 90-LoC cap): `shadow` records the restore target and
 //! `end_frame` puts every shadowed value back.

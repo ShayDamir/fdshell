@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C local -C --test -C unset -C --test -C pipestatus -C --test -C envvars -C --test -C random -- -E 'binary(arrays) | binary(local) | binary(unset) | binary(pipestatus) | binary(envvars) | binary(random)'
+// mutants: --include-test fdshell --include-test arrays --include-test local --include-test unset --include-test pipestatus --include-test envvars --include-test random
 
 //! `export`: the operand rule, and the store the accepted operands write
 //! ([`store`]). The value the operands carry arrives already expanded by the

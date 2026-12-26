@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C job_control -C --test -C async -- -E 'test(/^job_control::/) | binary(job_control) | binary(async)'
+// mutants: --include-test fdshell --include-test job_control --include-test async
 
 //! Job control's decisions (task #18): which runs get it, which process group a job
 //! owns, whose group holds the terminal while a job runs, and what an asynchronous list

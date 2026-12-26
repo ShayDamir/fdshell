@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The edit buffer: the units on either side of the cursor as two stacks —
 //! `left` in order, `right` reversed — so an insert, a rubout and a delete

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The three keys task #645 binds on their byte values, answered where the editor can
 //! answer: `delete-char-or-eof` and the clear-and-redraw are pure state — keys in, bytes

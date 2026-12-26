@@ -3,7 +3,7 @@
 //! that produce the place live in [`super::after`]; the list kinds in
 //! [`super::list`] and [`super::clause`].
 
-// mutants: -C --lib -C --test -C group -C --test -C loops -C --test -C case -C --test -C function_keyword -- -E 'test(/^keywords::/) | test(/^parse::/) | test(/^segment::/) | test(/^comment::/) | binary(group) | binary(loops) | binary(case) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test group --include-test loops --include-test case --include-test function_keyword
 
 use crate::keywords::{Closer, Keyword, keyword_delta, keyword_kind};
 use crate::segment::group::definer_at_run;

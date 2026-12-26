@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -C --test -C xtrace -- -E 'test(/^intercept::trap_cmd::/) | binary(trap) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test trap --include-test xtrace
 
 //! `trap [action [condition ...]]` — the shell's action table: register a command
 //! string for `EXIT`, `0` (POSIX's spelling of the same condition) or a signal,

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::scan::/)'
+// mutants: --test-lib
 
 //! The arms the byte behind the `!` opens, each answering the run of bytes its grammar takes: the
 //! digits, the name, and the non-empty run every one of them needs — except the two punctuation

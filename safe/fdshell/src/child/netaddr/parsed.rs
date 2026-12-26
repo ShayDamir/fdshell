@@ -3,7 +3,7 @@
 //! positional ADDRESS live in one place and `parse_net_args` keeps only its
 //! help bail and the assembly (README "Sockets").
 
-// mutants: -C --lib -- -E 'test(/^child::netaddr::/)'
+// mutants: --test-lib
 
 use core::ffi::CStr;
 use error_stack::{Report, bail, ensure};

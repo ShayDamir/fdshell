@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -C --test -C unset -- -E 'test(/^state::jobs::/) | binary(wait) | binary(unset)'
+// mutants: --include-test fdshell --include-test wait --include-test unset
 
 //! The pidfd of one job (task #18, STYLE §2.6 extraction from `jobs.rs`): the handle
 //! `fg`/`bg` signal and wait for, read from the slot data a snapshot row carries — the task

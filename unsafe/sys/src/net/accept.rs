@@ -1,4 +1,4 @@
-// mutants: -C --test -C sockets -- -E 'binary(sockets)'
+// mutants: --include-test sockets
 //! `accept` — dequeue the next connection on a listening socket.
 
 use crate::{LocalFd, cvt};

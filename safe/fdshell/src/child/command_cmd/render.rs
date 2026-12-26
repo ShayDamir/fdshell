@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C command -- -E 'test(/^child::command_cmd::/) | binary(command)'
+// mutants: --include-test fdshell --include-test command
 
 //! The wording of this surface's report (task #692): the arm set it answers, the
 //! two render shapes, and the not-found line. The option words and what the

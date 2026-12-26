@@ -1,7 +1,7 @@
 //! The variable-store setters of `state/setters.rs` (task #576 split): the
 //! writers of `strings`/`exports` with their `ifs`/`optind` field syncs.
 
-// mutants: -C --lib -C --test -C times -- -E 'test(/^state::/) | test(/^exec::search::/) | test(/^substitute::pattern::/) | test(/^tests::/) | test(/^child::bind::/) | test(/^intercept::tests::/) | binary(times)'
+// mutants: --include-test fdshell --include-test times
 
 use crate::state::shell_arrays::pipestatus;
 

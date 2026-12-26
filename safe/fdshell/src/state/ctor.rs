@@ -3,7 +3,7 @@
 //! field-by-field literal itself is [`build`]'s, and its three computed seeds are
 //! [`seeds`]'s. The struct and its default `IFS` stay with [`super`].
 
-// mutants: -C --lib -- -E 'test(/^state::/)'
+// mutants: --test-lib
 
 mod build;
 pub(in crate::state) mod seeds;

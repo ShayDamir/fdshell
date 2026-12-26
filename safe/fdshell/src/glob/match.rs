@@ -1,6 +1,6 @@
 //! Word-pattern detection and single-component pattern matching.
 
-// mutants: -C --lib -C --test -C glob -C --test -C case -C --test -C pattern -- -E 'test(/^glob::r#match::/) | binary(glob) | binary(case) | binary(pattern)'
+// mutants: --include-test fdshell --include-test glob --include-test case --include-test pattern
 
 pub(in crate::glob) mod bracket;
 pub(in crate::glob) mod completions;

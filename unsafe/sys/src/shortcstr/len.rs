@@ -1,4 +1,4 @@
-// mutants: -C --test -C shortcstr -- -E 'binary(shortcstr)'
+// mutants: --include-test shortcstr
 
 use crate::shortcstr::{INLINE_CAP, InlineSize, ShortCStr};
 

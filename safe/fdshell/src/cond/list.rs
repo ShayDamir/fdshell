@@ -2,7 +2,7 @@
 //! entry (`run_cond_list`) keeps the parse-error pre-passes; this walk adds no
 //! error paths of its own.
 
-// mutants: -C --lib -C --test -C cond_blocks -C --test -C errexit -C --test -C set_opts -C --test -C group -C --test -C loops -- -E 'test(/^cond::/) | test(/^tests::run::/) | binary(errexit) | binary(cond_blocks) | binary(set_opts) | binary(group) | binary(loops)'
+// mutants: --include-test fdshell --include-test cond_blocks --include-test errexit --include-test set_opts --include-test group --include-test loops
 
 use super::{boundary, errexit, part, parts};
 use crate::error::cmd::CmdError;

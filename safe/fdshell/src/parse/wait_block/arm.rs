@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -- -E 'test(/^parse::wait_block::/) | binary(wait)'
+// mutants: --include-test fdshell --include-test wait
 
 //! One `wait` arm: the `(pattern)` head and its body.
 

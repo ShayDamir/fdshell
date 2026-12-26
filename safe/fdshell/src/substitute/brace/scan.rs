@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pattern -C --test -C unset_expand -- -E 'test(/^substitute::/) | binary(pattern) | binary(unset_expand)'
+// mutants: --include-test fdshell --include-test pattern --include-test unset_expand
 
 //! The body scanner of a `${ … }` region (task #174): the byte-level reader
 //! behind `brace.rs::read_until_close`, so a body carries its nested regions

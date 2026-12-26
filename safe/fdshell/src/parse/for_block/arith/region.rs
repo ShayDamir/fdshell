@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::for_block::/)'
+// mutants: --test-lib
 
 //! The `(( … ))` region of the arithmetic `for`: its raw-byte span and the
 //! three clauses cut at its top-level `;` (rules 2 and 3 of `arith.rs`).

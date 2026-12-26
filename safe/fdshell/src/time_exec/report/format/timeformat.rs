@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C time -- -E 'test(/^time_exec::/) | binary(time)'
+// mutants: --include-test fdshell --include-test time
 
 //! bash's `print_formatted_time` port: the `%`-specifier parse loop that
 //! builds a custom `TIMEFORMAT` report. The specifier set is exactly bash's:

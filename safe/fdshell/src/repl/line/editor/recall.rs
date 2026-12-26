@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The recall: the two keys that move the buffer through the list (task #644), and the
 //! per-prompt state that makes the walk return where it started.

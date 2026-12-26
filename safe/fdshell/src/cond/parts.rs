@@ -6,7 +6,7 @@
 //! order (LESSONS.md: "A heredoc body is a property of the logical line, not of
 //! a contiguous span"); the boundary scanning itself is `boundary`.
 
-// mutants: -C --lib -C --test -C cond_blocks -C --test -C group -C --test -C loops -C --test -C errexit -- -E 'test(/^cond::/) | binary(cond_blocks) | binary(group) | binary(loops) | binary(errexit)'
+// mutants: --include-test fdshell --include-test cond_blocks --include-test group --include-test loops --include-test errexit
 
 use super::boundary;
 use crate::scan::{ScanState, heredoc, last_op};

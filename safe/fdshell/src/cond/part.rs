@@ -1,7 +1,7 @@
 //! Run a conditional part: subslice it (or reconstruct it with its heredoc
 //! bodies) and hand it to `run_one`.
 
-// mutants: -C --lib -- -E 'test(/^cond::/)'
+// mutants: --test-lib
 
 use crate::error::cmd::CmdError;
 use crate::loop_control::LoopControl;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C type_cmd -- -E 'test(/^child::type_cmd::/) | binary(type_cmd)'
+// mutants: --include-test fdshell --include-test type_cmd
 
 //! What `type`'s letters mean (task #704): bash's flag transitions over the
 //! letter list, and the arm set they select. `a` and `f` are additive; `t`, `p`

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C shellnames -- -E 'test(/^state::options::/) | binary(shellnames)'
+// mutants: --include-test fdshell --include-test shellnames
 
 use crate::options;
 

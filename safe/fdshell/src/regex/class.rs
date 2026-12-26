@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! Membership of an ERE bracket expression. The `[:name:]` arm is the glob
 //! matcher's own table ([`crate::glob::match::bracket::class::class_contains`]),

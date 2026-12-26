@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The real seams (task #643): the `LineReader` chunk, the wire, the termios
 //! save/apply, `TIOCGWINSZ` and the zero-timeout `poll`. This file is the wiring —

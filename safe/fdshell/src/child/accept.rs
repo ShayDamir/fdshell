@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C sockets -- -E 'test(/^child::accept::/) | binary(sockets)'
+// mutants: --include-test fdshell --include-test sockets
 //! `accept %fd` — blocking accept on a listening fd var; the accepted
 //! connection is captured into a fd var via `%>%var` (bounded form
 //! `%>%array[N]`).

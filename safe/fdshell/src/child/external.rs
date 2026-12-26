@@ -1,4 +1,4 @@
-// mutants: -C --test -C envvars -C --test -C cmd_subst -C --test -C pipeline -- -E 'binary(envvars) | binary(cmd_subst) | binary(pipeline)'
+// mutants: --include-test envvars --include-test cmd_subst --include-test pipeline
 use crate::child::Command;
 use crate::error::child_process::ChildProcessError;
 use crate::exec;

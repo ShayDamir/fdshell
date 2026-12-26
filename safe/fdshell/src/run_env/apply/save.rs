@@ -2,7 +2,7 @@
 //! put back in first-touch order. `record` stays beside the struct it fills —
 //! its doc comment carries the field-sync rule (tasks #388/#593).
 
-// mutants: -C --lib -- -E 'test(/^run_env::/)'
+// mutants: --test-lib
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;

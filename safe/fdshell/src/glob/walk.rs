@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^glob::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 //! Component walk for one pattern word (explicit work stack, no recursion).
 

@@ -1,7 +1,7 @@
 //! `set --stdout-capture-limit <bytes>`: configure the `$(…)` stdout capture
 //! cap (default [`crate::cmd_subst::MAX_CAPTURED`], 64 MiB).
 
-// mutants: -C --test -C cmd_subst -- -E 'binary(cmd_subst)'
+// mutants: --include-test cmd_subst
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;

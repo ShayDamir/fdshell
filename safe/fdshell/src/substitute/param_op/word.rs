@@ -9,7 +9,7 @@
 //! only the boundaries travel out.
 //! LESSONS: "An operator word is a word"
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(pattern_subst)'
+// mutants: --include-test fdshell --include-test colon --include-test unset_expand --include-test positional --include-test arith --include-test quotes --include-test pattern_subst
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};

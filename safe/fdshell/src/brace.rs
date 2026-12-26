@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C group -C --test -C loops -- -E 'test(/^brace::/) | binary(group) | binary(loops)'
+// mutants: --include-test fdshell --include-test group --include-test loops
 
 mod block;
 mod definer_body;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arith -C --test -C set_opts -- -E 'test(/^arith::/) | binary(arith) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 //! Lexer for `$((…))` bodies: whitespace, numbers, names, `$$`/`$!`, `$name`,
 //! parens and operators.
 

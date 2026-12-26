@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -C --test -C history -C --test -C xtrace -- -E 'binary(trap) | binary(history) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test trap --include-test history --include-test xtrace
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, ensure};

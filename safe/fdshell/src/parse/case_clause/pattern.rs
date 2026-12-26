@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C case -- -E 'test(/^parse::case_clause::/) | binary(case)'
+// mutants: --include-test fdshell --include-test case
 
 //! A `case` pattern word with the quote mask parallel to it (task #280).
 //!

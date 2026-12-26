@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C ignoreeof -- -E 'test(/^interrupt::/) | binary(repl) | binary(trap) | binary(ignoreeof)'
+// mutants: --include-test fdshell --include-test repl --include-test trap --include-test ignoreeof
 
 //! The `SIGINT` policy task #645 asks for: the disposition an interactive shell installs, the
 //! **trap table's** answer for the interrupt, and the safe point at which that answer runs.

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cmd_duration -- -E 'test(/^cmd_duration::/) | binary(cmd_duration)'
+// mutants: --include-test fdshell --include-test cmd_duration
 
 //! `$CMD_DURATION`: the span of the input the REPL ran last, in whole milliseconds —
 //! the number the decorator protocol consumes (`--cmd-duration=<ms>`). The name is

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cmd_subst -C --test -C redirect -C --test -C backtick -C --test -C trap -- -E 'test(/^cmd_subst::/) | binary(cmd_subst) | binary(redirect) | binary(backtick) | binary(trap)'
+// mutants: --include-test fdshell --include-test cmd_subst --include-test redirect --include-test backtick --include-test trap
 use crate::error::cmd_subst::CmdSubstError;
 use crate::fd_read::{Decision, read_to_end};
 use crate::state::ShellState;

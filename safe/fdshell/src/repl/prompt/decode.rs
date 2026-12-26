@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Decoding the prompt bytes into the record epic #198's display-width math
 //! consumes: an ordered `Vec<Segment>`, one run per kind, split exactly at

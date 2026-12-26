@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^parse::subshell_block::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 
 //! The subshell's **closer scan** (task #316): the token index of the `)` that
 //! closes the opener seeded at `open`, on the shared walk — the same

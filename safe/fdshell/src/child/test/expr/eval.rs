@@ -4,7 +4,7 @@
 //! looks the row up, calls its mechanism, and converts the bool answer to a
 //! status.
 
-// mutants: -C --lib -C --test -C test -- -E 'test(/^child::test::/) | binary(test)'
+// mutants: --include-test fdshell --include-test test
 
 use crate::state::ShellState;
 use builtins::error::BuiltinError;

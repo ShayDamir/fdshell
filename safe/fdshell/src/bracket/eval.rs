@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bracket::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! Evaluator for a parsed `[[ … ]]` expression: the walk over the AST. The
 //! connectives short-circuit (bash never runs the right side of

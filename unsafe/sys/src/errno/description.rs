@@ -4,7 +4,7 @@
 //! including `HELP` (errno 0), is `None` so the caller's fallback arm stays
 //! reachable.
 
-// mutants: -C --test -C syscall_error -- -E 'binary(syscall_error)'
+// mutants: --include-test syscall_error
 
 use crate::errno::{
     E2BIG, EACCES, EAGAIN, EBADF, EEXIST, EINVAL, EIO, EISDIR, ELOOP, EMFILE, ENAMETOOLONG, ENFILE,

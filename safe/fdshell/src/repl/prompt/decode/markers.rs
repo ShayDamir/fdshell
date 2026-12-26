@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 //! The decoder's marker policy as data (task #621): whether a non-toggling
 //! `\[…\]` escape contributes its readline byte to the record. Only the decoder
 //! knows which bytes it inserted — an octal `\001` is data and stays under both

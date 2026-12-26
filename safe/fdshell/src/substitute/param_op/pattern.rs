@@ -11,7 +11,7 @@
 //! is what the matcher reads. There is no `FNM_PERIOD` dot rule, and `set -f`
 //! (noglob) does not affect the match.
 
-// mutants: -C --lib -C --test -C pattern -C --test -C quotes -- -E 'test(/^substitute::/) | binary(pattern) | binary(quotes)'
+// mutants: --include-test fdshell --include-test pattern --include-test quotes
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};

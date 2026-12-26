@@ -1,4 +1,4 @@
-// mutants: -C --test -C timerfd -- -E 'binary(timerfd)'
+// mutants: --include-test timerfd
 
 use crate::LocalFd;
 

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^ident::/)'
+// mutants: --test-lib
 
 //! The identifier rule of the name surfaces (task #166), stated once so the
 //! parse-level keywords, the runtime builtins and the function definer cannot

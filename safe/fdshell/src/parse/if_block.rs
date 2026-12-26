@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 mod condition;
 mod types;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C builtin_first -- -E 'test(/^child::/) | binary(builtin_first)'
+// mutants: --include-test fdshell --include-test builtin_first
 
 mod accept;
 mod bind;

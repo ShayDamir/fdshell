@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bytes::/)'
+// mutants: --test-lib
 
 //! Shared ASCII byte constants for the byte-level scanners.
 

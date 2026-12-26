@@ -1,4 +1,4 @@
-// mutants: -C --test -C poll -- -E 'binary(poll)'
+// mutants: --include-test poll
 
 use crate::cvt;
 

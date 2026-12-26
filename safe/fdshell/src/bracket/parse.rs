@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bracket::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The `[[ … ]]` grammar: a recursive descent over the body items, shaped like
 //! `child/test/expr/parse.rs` with bash's connectives (`&&`, `||`, `!`, `( )`)

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -C --test -C pipestatus -C --test -C test -C --test -C job_control -- -E 'test(/^postlaunch::/) | binary(pipeline) | binary(pipestatus) | binary(test) | binary(job_control)'
+// mutants: --include-test fdshell --include-test pipeline --include-test pipestatus --include-test test --include-test job_control
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 

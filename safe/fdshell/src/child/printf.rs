@@ -21,7 +21,7 @@
 //!   long double (e.g. `0.1`, `5e-324`) the trailing digits are the `f64`
 //!   form, not bash's long-double digits.
 
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 mod assign;
 mod opts;

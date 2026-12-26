@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^segment::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 
 //! The `( … )` **block builder** of the subshell branch: the `Segment::Block`
 //! with its span, resume and floor. Mirrors `segment/group/block.rs` shape for

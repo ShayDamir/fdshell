@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C case -- -E 'test(/^parse::case_clause::/) | binary(case)'
+// mutants: --include-test fdshell --include-test case
 
 //! The stray parens inside a `case` arm: bash reads an arm as a command list,
 //! so the `)` of the next clause's pattern list is a token that list cannot

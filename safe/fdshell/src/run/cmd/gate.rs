@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -C --test -C heredoc -C --test -C env_assign -- -E 'test(/^run::cmd::/) | binary(redirect) | binary(heredoc) | binary(env_assign)'
+// mutants: --include-test fdshell --include-test redirect --include-test heredoc --include-test env_assign
 //! The omitted-name concern of the simple-command path (POSIX #2.9/#2.9.1):
 //! the gate that recognizes a command whose word list is empty, and the arm
 //! that applies its redirections without launching anything.

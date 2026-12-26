@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -- -E 'test(/^substitute::/) | binary(arrays)'
+// mutants: --include-test fdshell --include-test arrays
 //! The array-aware operator arms (task #532): `${name[@]<op>word}` and
 //! `${name[idx]<op>word}`. The ordinary arms of `param_op.rs` read the parameter
 //! layer **by name**, and a subscript is not a name, so they answer nothing for

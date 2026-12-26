@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The keymap: the bindings task #642 names — printable insert, DEL and Ctrl+H,
 //! Delete, the four arrows and Home/End, Ctrl+A/B/E/F, Ctrl+K/U/W, Ctrl+Y, and

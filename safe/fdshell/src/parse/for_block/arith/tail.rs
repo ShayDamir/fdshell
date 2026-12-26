@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::for_block::/)'
+// mutants: --test-lib
 
 //! The `do … done` **tail** of the arithmetic `for`: the token-level half,
 //! joined to the byte-level region scan at the region's end offset. Extracted

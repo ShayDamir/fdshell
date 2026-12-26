@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C xtrace -- -E 'test(/^intercept::eval_cmd::/) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test xtrace
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;

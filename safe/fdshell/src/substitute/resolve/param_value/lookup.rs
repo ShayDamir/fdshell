@@ -13,7 +13,7 @@
 //! named `4`. Values are owned `ShortCStr`s: the specials render theirs, and
 //! `clone` is documented as very cheap (STYLE §6.3).
 
-// mutants: -C --lib -C --test -C colon -C --test -C positional -C --test -C pattern -C --test -C unset_expand -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(pattern) | binary(unset_expand)'
+// mutants: --include-test fdshell --include-test colon --include-test positional --include-test pattern --include-test unset_expand
 
 use error_stack::{Report, bail};
 use sys::ShortCStr;

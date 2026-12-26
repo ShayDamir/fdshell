@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C fddup -- -E 'test(/^parse::/) | binary(fddup)'
+// mutants: --include-test fdshell --include-test fddup
 
 use crate::error::parse::ParseError;
 use crate::mask::MaskBit;

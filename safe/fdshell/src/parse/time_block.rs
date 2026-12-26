@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C time -- -E 'test(/^parse::time_block::/) | binary(time)'
+// mutants: --include-test fdshell --include-test time
 
 use super::Token;
 use super::semi::verbatim;

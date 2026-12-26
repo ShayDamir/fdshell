@@ -1,4 +1,4 @@
-// mutants: -C --test -C net -C --test -C shellfd -- -E 'binary(net) | binary(shellfd)'
+// mutants: --include-test net --include-test shellfd
 //! `sendmsg` — send a byte payload plus fd vars in one SCM_RIGHTS message.
 
 use error_stack::{Report, ensure};

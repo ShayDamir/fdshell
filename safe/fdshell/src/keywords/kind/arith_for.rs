@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -- -E 'test(/^keywords::kind::arith_for::/) | test(/^parse::for_block::/) | binary(loops)'
+// mutants: --include-test fdshell --include-test loops
 
 //! The **arithmetic-`for` head** at the byte level (task #394): the `for`
 //! keyword word and the `(( … ))` region written behind it. The recognition

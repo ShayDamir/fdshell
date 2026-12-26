@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C shopt -C --test -C xtrace -- -E 'test(/^intercept::shopt::/) | binary(shopt) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test shopt --include-test xtrace
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};

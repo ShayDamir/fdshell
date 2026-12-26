@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C fdcontract -C --test -C pipeline -- -E 'test(/^child::/) | binary(fdcontract) | binary(pipeline)'
+// mutants: --include-test fdshell --include-test fdcontract --include-test pipeline
 
 use builtins::error::BuiltinError;
 use error_stack::{Report, ResultExt, bail};

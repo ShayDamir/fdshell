@@ -1,4 +1,4 @@
-// mutants: -C --test -C mkdirat -- -E 'package(builtins) & binary(mkdirat)'
+// mutants: --include-test mkdirat
 
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt, bail};

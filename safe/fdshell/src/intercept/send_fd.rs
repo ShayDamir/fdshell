@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C xtrace -- -E 'test(/^intercept::send_fd::/) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test xtrace
 use crate::substitute::PercentArm;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};

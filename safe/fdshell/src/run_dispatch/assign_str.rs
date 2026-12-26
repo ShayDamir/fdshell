@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -- -E 'test(/^run_dispatch::/) | binary(arrays)'
+// mutants: --include-test fdshell --include-test arrays
 //! Bare `NAME=value` assignment storage (the `AssignStr`/`AssignStrs` arms).
 
 use crate::error::cmd::CmdError;

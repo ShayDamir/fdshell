@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C read -- -E 'test(/^repl::/) | binary(repl) | binary(read)'
+// mutants: --include-test fdshell --include-test repl --include-test read
 
 //! The line-reading entry point of the buffered reader, on its own so the reader that owns
 //! the chunk stays inside the line budget (STYLE §2.2): it is the `read` builtin's road, and

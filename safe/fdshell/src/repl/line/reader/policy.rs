@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^repl::line::reader::policy::/)'
+// mutants: --test-lib
 
 //! The errno policy of the prompt reader's own `read` (task #18): which answers mean "the
 //! terminal is not mine yet, ask again", and which stay the caller's report. The decision is data

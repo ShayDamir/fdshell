@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^parse::function_block::/) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test function_keyword
 
 mod body_opener;
 mod build_def;

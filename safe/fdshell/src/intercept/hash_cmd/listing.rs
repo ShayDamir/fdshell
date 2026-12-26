@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C hash -- -E 'test(/^intercept::hash_cmd::/) | binary(hash)'
+// mutants: --include-test fdshell --include-test hash
 
 //! `hash`'s listing surfaces: the bare `name<TAB>path` rows with the
 //! `hash: hash table empty` message, and the `-l` re-input form

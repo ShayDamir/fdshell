@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::token::ansi_c::/)'
+// mutants: --test-lib
 
 //! The digit runs of a `$'…'` span: which escape name opens one, and the byte
 //! loop that gathers it (task #156). The table of single-byte escapes and the

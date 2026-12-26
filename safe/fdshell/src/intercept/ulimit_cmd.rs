@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C ulimit -C --test -C xtrace -- -E 'test(/^intercept::ulimit_cmd/) | binary(ulimit) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test ulimit --include-test xtrace
 
 //! `ulimit [-HSa] [-cdeflmnstuv] [limit]` — bash-compatible resource limits.
 //!

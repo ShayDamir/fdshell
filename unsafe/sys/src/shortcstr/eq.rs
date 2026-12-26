@@ -1,4 +1,4 @@
-// mutants: -C --test -C shortcstr -- -E 'binary(shortcstr)'
+// mutants: --include-test shortcstr
 
 use core::hash::{Hash, Hasher};
 

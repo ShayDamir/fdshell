@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cmd_subst -- -E 'test(/^substitute::/) | binary(cmd_subst)'
+// mutants: --include-test fdshell --include-test cmd_subst
 //! Quote-mask helpers for the substitution pass: the output side. The input
 //! side — the counting byte stream every helper walks — is `counting.rs`.
 

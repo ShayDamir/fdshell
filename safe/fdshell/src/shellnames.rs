@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C shellnames -- -E 'test(/^shellnames::/) | binary(shellnames)'
+// mutants: --include-test fdshell --include-test shellnames
 
 //! `SHELLOPTS`, `BASHOPTS`, `BASH_VERSINFO` and `BASH_VERSION` (tasks #772 and
 //! #810): the four names bash carries in every shell, carried here as

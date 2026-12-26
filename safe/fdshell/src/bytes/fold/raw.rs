@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C heredoc -- -E 'test(/^bytes::fold/) | binary(heredoc)'
+// mutants: --include-test fdshell --include-test heredoc
 
 //! Raw-byte folding: the quote state of [`fold`] and [`fold_quotes`] is read
 //! off the bytes themselves (see the module doc of `bytes/fold.rs`, which

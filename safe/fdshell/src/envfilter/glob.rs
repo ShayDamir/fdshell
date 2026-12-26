@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C envvars -- -E 'test(/^envfilter::/) | binary(envvars)'
+// mutants: --include-test fdshell --include-test envvars
 /// Simple `*` wildcard glob match.
 ///
 /// Supports `*` (match any sequence) and the literal escape pair `\X` (the

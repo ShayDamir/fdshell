@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arith -- -E 'test(/^tests::run::/) | binary(arith)'
+// mutants: --include-test fdshell --include-test arith
 
 use crate::error::cmd::CmdError;
 use crate::parse::ParsedLine;

@@ -1,4 +1,4 @@
-// mutants: -C --test -C getpwuid -- -E 'binary(getpwuid)'
+// mutants: --include-test getpwuid
 
 //! `getpwuid(3)` — the password-database lookup behind the prompt's `\u`; the
 //! value lives in `sys` because the safe crates never call libc.

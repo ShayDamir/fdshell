@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -C --test -C pipeline -C --test -C loops -C --test -C time -C --test -C group -- -E 'test(/^tests::run::/) | binary(trap) | binary(pipeline) | binary(loops) | binary(time) | binary(group)'
+// mutants: --include-test fdshell --include-test trap --include-test pipeline --include-test loops --include-test time --include-test group
 
 use error_stack::{Report, ResultExt};
 use sys::ScriptText;

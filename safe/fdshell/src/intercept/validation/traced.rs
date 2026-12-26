@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C xtrace -- -E 'test(/^intercept::validation::/) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test xtrace
 
 use error_stack::Report;
 

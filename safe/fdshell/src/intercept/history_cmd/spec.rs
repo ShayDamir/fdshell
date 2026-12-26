@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::history_cmd::/) | test(/^history::commands::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The `-d` specification and the count words of `history` (task #649), each a measured
 //! row: `-d N` is one position, `-d N-M` a range with both ends, `-N` counts back from the

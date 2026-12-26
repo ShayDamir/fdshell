@@ -1,4 +1,4 @@
-// mutants: -C --test -C syscall_error -- -E 'binary(syscall_error)'
+// mutants: --include-test syscall_error
 
 //! Typed syscall error — bridges raw errno to the type system.
 //!

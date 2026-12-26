@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! Bare redirect operator tokens: `>`, `>>`, `<`, `<>`, `>|` (with an optional
 //! numeric fd prefix) as standalone words. Each takes the next token as its

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^exec::search::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 //! The PATH search: the pathname a bare `bin` resolves to.
 

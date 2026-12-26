@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C colon -C --test -C pattern -C --test -C transform -- -E 'test(/^substitute::/) | binary(colon) | binary(pattern) | binary(transform)'
+// mutants: --include-test fdshell --include-test colon --include-test pattern --include-test transform
 //! The two per-arm policies `apply_param_op` reads, split out for the line
 //! budget (task #532): which [`Join`] an operator word uses, and whether the arm
 //! belongs to the **pattern family** — which is what decides the three surface

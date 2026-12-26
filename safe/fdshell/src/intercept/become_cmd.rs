@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C readme_example -- -E 'test(/^intercept::become_cmd::/) | binary(readme_example)'
+// mutants: --include-test fdshell --include-test readme_example
 use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;

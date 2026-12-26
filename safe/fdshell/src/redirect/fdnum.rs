@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^redirect::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! The ONE fd-number reading of a `&`-operator operand (task #370): the parse
 //! fast path (`parse/fd_dup.rs`, the plain `2>&1`) and the open pass's

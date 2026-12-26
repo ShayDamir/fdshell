@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C case -C --test -C trap -- -E 'test(/^run::case_exec::/) | binary(case) | binary(trap)'
+// mutants: --include-test fdshell --include-test case --include-test trap
 
 mod pattern;
 

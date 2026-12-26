@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^exec::search::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 //! The default-path search (task #704): the file a `command -p` name resolves to,
 //! searched through the system's default path instead of `$PATH` — the same strict

@@ -1,6 +1,6 @@
 //! `$_` bookkeeping for intercepted commands and `eval`/`source` frames.
 
-// mutants: -C --lib -C --test -C last_arg -- -E 'test(/^intercept::last_arg_frame::/) | binary(last_arg)'
+// mutants: --include-test fdshell --include-test last_arg
 
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;

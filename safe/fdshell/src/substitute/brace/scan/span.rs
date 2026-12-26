@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pattern -C --test -C unset_expand -- -E 'test(/^substitute::/) | binary(pattern) | binary(unset_expand)'
+// mutants: --include-test fdshell --include-test pattern --include-test unset_expand
 
 //! The quoting context and the span-skipping helpers of the body scanner (the
 //! rule, with its pins, is the module doc of `scan.rs`; the region-start rule

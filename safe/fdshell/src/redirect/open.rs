@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 mod cwd;
 mod dupword;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C trap -C --test -C history -- -E 'binary(repl) | binary(trap) | binary(history)'
+// mutants: --include-test fdshell --include-test repl --include-test trap --include-test history
 
 //! The start of the read loop, kept apart from the loop itself: the state seeded
 //! before the first prompt — `$0`, the interactive flag, the terminal it reads

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C positional -C --test -C quotes -- -E 'test(/^substitute::/) | binary(positional) | binary(quotes)'
+// mutants: --include-test fdshell --include-test positional --include-test quotes
 
 //! The two **name-shaped** arms of the `$` arm (task #439): `$<digit>` (one
 //! digit, task #762) and `$<name>`. Both are name-shaped references, and both

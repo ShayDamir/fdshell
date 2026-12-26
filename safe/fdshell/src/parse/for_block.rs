@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::for_block::/)'
+// mutants: --test-lib
 
 pub(crate) mod arith;
 mod head;

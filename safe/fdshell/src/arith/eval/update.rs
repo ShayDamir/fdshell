@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -C --test -C arith -C --test -C set_opts -- -E 'test(/^arith::/) | binary(arith) | binary(declare) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test declare --include-test arith --include-test set_opts
 //! The `++`/`--` side effect; the `eval` walk calls it on variable operands.
 
 use super::super::ast::Ast;

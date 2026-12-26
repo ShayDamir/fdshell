@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -- -E 'test(/^wait::/) | binary(wait)'
+// mutants: --include-test fdshell --include-test wait
 use super::{Kind, PollEntry, ReleaseKey, events};
 use crate::error::wait::WaitError;
 use crate::parse::wait_block::FdRef;

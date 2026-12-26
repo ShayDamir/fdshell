@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^scan::/)'
+// mutants: --test-lib
 
 //! The lexer state of a line being scanned, and the quote pair carried
 //! across nested scans.

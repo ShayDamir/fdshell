@@ -1,4 +1,4 @@
-// mutants: -C --test -C builtin_first -C --test -C command -C --test -C test -- -E 'binary(builtin_first) | binary(command) | binary(test)'
+// mutants: --include-test builtin_first --include-test command --include-test test
 //! The non-`builtin` branch of `replacer::execute`: the `builtin_first`
 //! option dispatch, then external commands (hash-table aware).
 

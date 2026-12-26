@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^parse::function_block::/) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test function_keyword
 
 //! The definer-name rule (task #166), applied to the word sitting in the name
 //! slot of a definition the production matches. bash's definer check is **wider**

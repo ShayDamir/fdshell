@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::history_cmd::/) | test(/^history::commands::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The `history` command's grammar, measured against bash 5.3.20 on this host: a bare
 //! `history` lists the whole list, `history n` the last `n` entries with their own numbers,

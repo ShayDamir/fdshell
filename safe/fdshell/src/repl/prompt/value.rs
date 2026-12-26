@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The provider seam for value escapes (decision D3): an object-safe trait,
 //! so neither `run.rs` nor the REPL ever names a concrete provider.

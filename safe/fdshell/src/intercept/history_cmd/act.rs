@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::history_cmd::/) | test(/^history::commands::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The two list actions the command layer runs (task #649): the listing and the delete,
 //! each measured against bash 5.3.20 on this host — the listing's numbering is #644's, and

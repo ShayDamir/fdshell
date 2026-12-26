@@ -6,7 +6,7 @@
 //! the exact file the handle points at, never a path. Prints one line:
 //! `kind=.. size=.. mode=.. ino=.. dev=MAJ:MIN mtime=..`.
 
-// mutants: -C --lib -C --test -C statx -- -E 'test(/^child::statx::/) | binary(statx)'
+// mutants: --include-test fdshell --include-test statx
 
 mod emit;
 mod parse;

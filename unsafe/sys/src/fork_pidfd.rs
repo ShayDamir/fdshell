@@ -1,4 +1,4 @@
-// mutants: -C --test -C fork_cell -C --test -C sigaction -C --test -C sigpipe -- -E 'binary(fork_cell) | binary(sigaction) | binary(sigpipe)'
+// mutants: --include-test fork_cell --include-test sigaction --include-test sigpipe
 
 use crate::fork_cell::ForkCell;
 use crate::signal;

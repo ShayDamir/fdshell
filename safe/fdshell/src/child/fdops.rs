@@ -6,7 +6,7 @@
 //! LEN`). `lseek` prints the new offset; `ftruncate` without LENGTH truncates
 //! at the current offset; `fallocate` preallocates space.
 
-// mutants: -C --lib -C --test -C fdops -- -E 'test(/^child::fdops::/) | binary(fdops)'
+// mutants: --include-test fdshell --include-test fdops
 
 pub(super) mod args;
 mod parse;

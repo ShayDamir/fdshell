@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C unset -- -E 'test(/^state::/) | binary(arrays) | binary(unset)'
+// mutants: --include-test fdshell --include-test arrays --include-test unset
 
 //! The **read** arms of the one-element shell string array store (task #532
 //! split, to keep [`super`] under the 90-LoC cap): the single-element read, the

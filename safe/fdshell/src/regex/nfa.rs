@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! Thompson construction: the AST becomes a flat instruction list, and the list
 //! is then **ranked** by a preorder DFS from the start that follows the

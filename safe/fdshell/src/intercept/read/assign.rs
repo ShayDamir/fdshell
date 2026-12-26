@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(declare) | binary(read) | binary(trap)'
+// mutants: --include-test fdshell --include-test declare --include-test read --include-test trap
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};

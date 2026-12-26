@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -- -E 'test(/^intercept::trap_cmd::/) | binary(trap)'
+// mutants: --include-test fdshell --include-test trap
 
 //! The `trap` grammar: which form the words spell. No state, no syscalls — the
 //! store is `state/traps.rs`, the dispositions are `apply`'s, one condition operand

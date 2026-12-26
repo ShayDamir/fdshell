@@ -1,4 +1,4 @@
-// mutants: -C --test -C cmd_subst -C --test -C redirect -C --test -C pipeline -C --test -C command -C --test -C test -- -E 'binary(cmd_subst) | binary(redirect) | binary(pipeline) | binary(command) | binary(test)'
+// mutants: --include-test cmd_subst --include-test redirect --include-test pipeline --include-test command --include-test test
 
 use crate::child::Command;
 use crate::child::setup_shellfd::setup_shellfd;

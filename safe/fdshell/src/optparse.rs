@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C command -C --test -C type_cmd -- -E 'test(/^optparse::/) | binary(command) | binary(type_cmd)'
+// mutants: --include-test fdshell --include-test command --include-test type_cmd
 
 //! The option-word grammar, stated once (task #694). It reads the leading words
 //! of a list and answers which of them are options — one word of accepted

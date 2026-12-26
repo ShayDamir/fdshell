@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^intercept::getopts::/)'
+// mutants: --test-lib
 
 //! The messages `getopts` prints **itself** (task #591), and the row they belong to:
 //! the presentation rows are the ones the **mode** decides, so the mode's rules —

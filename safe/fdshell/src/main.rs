@@ -1,4 +1,4 @@
-// mutants: -C --test -C busybox -C --test -C readme_example -- -E 'binary(busybox) | binary(readme_example)'
+// mutants: --include-test busybox --include-test readme_example
 
 #![no_std]
 #![forbid(unsafe_code)]

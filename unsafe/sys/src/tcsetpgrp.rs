@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C tcsetpgrp -- -E 'binary(tcsetpgrp)'
+// mutants: --include-test sys --include-test tcsetpgrp
 
 //! `tcsetpgrp(3)` / `tcgetpgrp(3)`: hand the terminal's foreground over to a
 //! job's process group, and read whose group has it. The terminal is fd `0`, so

@@ -2,7 +2,7 @@
 //! argument pipeline shares (task #369): `glob::matches` for the raw list,
 //! [`glob::no_match`] on an empty one.
 
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 use alloc::vec;
 use alloc::vec::Vec;

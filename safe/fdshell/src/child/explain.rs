@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C fdcontract -C --test -C cli_args -C --test -C envvars -- -E 'test(/^child::/) | binary(fdcontract) | binary(cli_args) | binary(envvars)'
+// mutants: --include-test fdshell --include-test fdcontract --include-test cli_args --include-test envvars
 
 use builtins::error::BuiltinError;
 use error_stack::{Report, ResultExt, bail};

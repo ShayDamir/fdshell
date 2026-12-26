@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C group -- -E 'test(/^parse::group_block::/) | binary(group)'
+// mutants: --include-test fdshell --include-test group
 
 //! The group arm's `;`-before-`}` predecessor: extracted for the line budget.
 //!

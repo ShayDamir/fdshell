@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C alias -C --test -C trap -- -E 'binary(alias) | binary(trap)'
+// mutants: --include-test fdshell --include-test alias --include-test trap
 
 //! The single-quote rule the list forms print with, so what they print can be
 //! re-input: `alias` and `trap` share it, and one owner keeps them agreeing

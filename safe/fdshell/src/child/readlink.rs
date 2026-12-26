@@ -6,7 +6,7 @@
 //! via an empty path, so the result reflects the exact link the handle
 //! points at. Prints the target and a newline.
 
-// mutants: -C --lib -C --test -C readlink -- -E 'test(/^child::readlink::/) | binary(readlink)'
+// mutants: --include-test fdshell --include-test readlink
 
 mod parse;
 

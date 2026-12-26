@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 //! The unquoted `${ … }` region arm of the unquoted-byte dispatcher (task
 //! #707): a braced region is **one word**, so the bytes that would end a word

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Resolving the prompt bytes to draw before one read: the `PS1`/`PS2` shell
 //! variable when stdin is a terminal, the bash default when the variable is

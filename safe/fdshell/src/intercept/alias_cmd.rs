@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C alias -C --test -C xtrace -- -E 'binary(alias) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test alias --include-test xtrace
 
 mod args;
 

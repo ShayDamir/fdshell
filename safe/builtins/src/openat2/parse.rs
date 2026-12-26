@@ -1,4 +1,4 @@
-// mutants: -C --test -C openat2 -- -E 'package(builtins) & binary(openat2)'
+// mutants: --include-test openat2
 
 mod args;
 mod flags;

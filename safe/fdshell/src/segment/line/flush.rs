@@ -1,7 +1,7 @@
 //! Flush the buffered runs of a physical line as statement segments,
 //! attaching the line's heredoc body bytes (in operator order).
 
-// mutants: -C --lib -C --test -C cond_blocks -- -E 'test(/^segment::/) | binary(cond_blocks)'
+// mutants: --include-test fdshell --include-test cond_blocks
 
 use crate::scan::heredoc;
 use crate::segment::Segment;

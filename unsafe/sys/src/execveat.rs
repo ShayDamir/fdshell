@@ -1,4 +1,4 @@
-// mutants: -C --test -C execveat -- -E 'binary(execveat)'
+// mutants: --include-test execveat
 use alloc::vec::Vec;
 use core::convert::AsRef;
 use core::ffi::CStr;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 use crate::error::cmd::CmdError;
 use crate::parse::ParsedLine;

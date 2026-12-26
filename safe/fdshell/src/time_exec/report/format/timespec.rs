@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C time -- -E 'test(/^time_exec::/) | binary(time)'
+// mutants: --include-test fdshell --include-test time
 
 //! bash's `mkfmt` port: one timing value at a precision (the minutes form
 //! when `lng`), and the `%P` CPU percent. Rounding is half-up and the rounded

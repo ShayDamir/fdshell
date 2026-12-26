@@ -2,7 +2,7 @@
 //! already owns its `CommandLine` (task #268's `timeout` target), the
 //! rebuild moves the line's fields instead of cloning them.
 
-// mutants: -C --lib -C --test -C cmd_subst -- -E 'test(/^command_word::/) | binary(cmd_subst)'
+// mutants: --include-test fdshell --include-test cmd_subst
 
 use alloc::vec;
 use alloc::vec::Vec;

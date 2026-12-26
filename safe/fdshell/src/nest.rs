@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^nest::/)'
+// mutants: --test-lib
 
 use error_stack::{Report, ResultExt, bail, ensure};
 use sys::fork_cell::ForkCell;

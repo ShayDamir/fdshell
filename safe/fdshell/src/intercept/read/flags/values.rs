@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(read) | binary(trap)'
+// mutants: --include-test fdshell --include-test read --include-test trap
 
 //! What a value letter means (task #719): the operand it takes and the field it
 //! writes. [`super::parse`] owns the word loop and decides *whether* a letter

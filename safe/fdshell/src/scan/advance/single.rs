@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^scan::/)'
+// mutants: --test-lib
 
 use crate::bytes::{SQUOTE, escape_applies};
 use crate::region_scan::scan_brace_at;

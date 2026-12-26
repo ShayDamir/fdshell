@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::scan::/)'
+// mutants: --test-lib
 
 //! The two arms that stand on the word-designator grammar's own shorthand, measured against
 //! bash 5.3.20 on this host (2026-12-05), one designator per session against a known event.

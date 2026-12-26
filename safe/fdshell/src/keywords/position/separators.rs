@@ -6,7 +6,7 @@
 //! through it. The token-level gate of the family is the token's own
 //! [`crate::parse::Token::separator_data`] (task #550).
 
-// mutants: -C --lib -- -E 'test(/^keywords::position::/)'
+// mutants: --test-lib
 
 use crate::keywords::Place;
 

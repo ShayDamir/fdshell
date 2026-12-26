@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -C --test -C strict -- -E 'test(/^state::/) | binary(declare) | binary(strict)'
+// mutants: --include-test fdshell --include-test declare --include-test strict
 
 //! The **readonly attribute** (task #732): the set of names `-r` marks, and the
 //! violation line every write door prints when it refuses one.

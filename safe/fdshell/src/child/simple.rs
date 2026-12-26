@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C readme_example -C --test -C help -C --test -C block_bodies -C --test -C cd_expand -- -E 'test(/^child::/) | binary(readme_example) | binary(help) | binary(block_bodies) | binary(cd_expand)'
+// mutants: --include-test fdshell --include-test readme_example --include-test help --include-test block_bodies --include-test cd_expand
 
 use builtins::error::BuiltinError;
 use error_stack::{Report, ResultExt};

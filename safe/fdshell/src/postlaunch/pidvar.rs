@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C job_control -- -E 'binary(job_control)'
+// mutants: --include-test fdshell --include-test job_control
 
 //! The named pidvar job's launch (`cmd &>&name` / `&>|&name`), split out of
 //! `postlaunch.rs` for its line budget (STYLE §2.9's sibling layout, the `job_control`

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^keywords::/) | test(/^parse::/)'
+// mutants: --test-lib
 
 mod function;
 mod kind;

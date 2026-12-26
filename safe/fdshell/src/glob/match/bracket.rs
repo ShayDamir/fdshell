@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C glob -- -E 'test(/^glob::/) | test(/^regex::/) | binary(glob)'
+// mutants: --include-test fdshell --include-test glob
 //! Bracket expressions `[...]`: span validity and membership.
 //!
 //! After `[`, an unquoted `!` or `^` negates; a `]` as the first byte is a

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::array_literal::/)'
+// mutants: --test-lib
 
 //! The array-assignment word `name=(w1 w2 …)` (task #422): the region assembly
 //! at the **token** level, and the two types the runtime reads.

@@ -1,7 +1,7 @@
 //! The string-taking conversions (`s c b q`): they consume one argument (or
 //! print an empty value when the arguments are exhausted) and pad to the width.
 
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 use alloc::vec::Vec;
 use core::ffi::CStr;

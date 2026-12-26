@@ -2,7 +2,7 @@
 //! function definition, and the bookkeeping a bare assignment leaves behind. The
 //! dispatcher in `run_dispatch.rs` keeps the routing.
 
-// mutants: -C --lib -C --test -C umask -C --test -C last_arg -C --test -C arrays -C --test -C unset -C --test -C loops -C --test -C function_keyword -C --test -C cmd_subst -- -E 'test(/^tests::run::/) | binary(umask) | binary(last_arg) | binary(arrays) | binary(unset) | binary(loops) | binary(function_keyword) | binary(cmd_subst)'
+// mutants: --include-test fdshell --include-test umask --include-test last_arg --include-test arrays --include-test unset --include-test loops --include-test function_keyword --include-test cmd_subst
 
 use crate::error::cmd::CmdError;
 use crate::parse::function_block::FunctionDef;

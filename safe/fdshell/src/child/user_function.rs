@@ -4,7 +4,7 @@
 //! function arm is `run/parent.rs`; this one is the arm the *stage* fork needs,
 //! and it runs after everything `child_main` owns (the capture socket, the
 //! stage's redirects, arg substitution, the scoped prefix and the trace).
-// mutants: -C --test -C function_keyword -C --test -C redirect_scope -- -E 'binary(function_keyword) | binary(redirect_scope)'
+// mutants: --include-test function_keyword --include-test redirect_scope
 
 use crate::error::child_process::ChildProcessError;
 use crate::parse::CommandLine;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C quotes -- -E 'test(/^parse::token::ansi_c::/) | binary(quotes)'
+// mutants: --include-test fdshell --include-test quotes
 
 //! Writing decoded `$'…'` bytes into the word: the span's own encoding, so a
 //! decoded `\`, `$` or `` ` `` arrives at both readers as the pair they fold back

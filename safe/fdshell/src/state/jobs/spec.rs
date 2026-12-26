@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^state::jobs::spec::/)'
+// mutants: --test-lib
 
 //! The job-ID resolver (task #678): one owner for the XBD 3.182 word grammar —
 //! `%%`, `%+`, `%-`, `%n`, `%str`, `%?str` — and for the match over the

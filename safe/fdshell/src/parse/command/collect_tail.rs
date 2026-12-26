@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C command -- -E 'test(/^parse::/) | binary(command)'
+// mutants: --include-test fdshell --include-test command
 
 //! The shared tail of a simple command: every word from word 0 on, collected
 //! by the loop `command_args` and `redirect_first` both drive — the redirect

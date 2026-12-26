@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The cursor's own moves — one unit back and forward, the start and the end of the
 //! line — and the word-rubout region the measured rows pin: back over trailing

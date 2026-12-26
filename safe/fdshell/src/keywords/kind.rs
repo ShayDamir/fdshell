@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^keywords::/) | test(/^comment::/) | test(/^segment::/) | test(/^parse::/) | test(/^script::/)'
+// mutants: --test-lib
 
 //! The **recognition table** of the block keywords: which block a scored
 //! keyword word opens, and which block a closer belongs to (task #309).

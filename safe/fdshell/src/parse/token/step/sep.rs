@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^parse::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 
 //! The separator/terminator arm of the unquoted-byte dispatcher: the bytes that
 //! end a word, three of which also emit a separator token. The `&`, `<` and `>`

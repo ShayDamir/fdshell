@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -C --test -C local -- -E 'test(/^intercept::declare::/) | binary(declare) | binary(local)'
+// mutants: --include-test fdshell --include-test declare --include-test local
 
 //! One operand's meaning (task #732, extended by #800): the operand **list**'s
 //! walk and dispatch, and the two arms a word can take — [`plain`] and

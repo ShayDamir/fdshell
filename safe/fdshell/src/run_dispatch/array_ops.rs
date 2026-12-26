@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C redirect -- -E 'test(/^tests::run::/) | binary(arrays) | binary(redirect)'
+// mutants: --include-test fdshell --include-test arrays --include-test redirect
 
 use crate::error::cmd::CmdError;
 use crate::parse::ParsedLine;

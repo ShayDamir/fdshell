@@ -5,7 +5,7 @@
 //! caught; the dispatch in `script.rs` owns the scan, the pre-passes and the
 //! early return.
 
-// mutants: -C --lib -C --test -C cond_blocks -C --test -C async -- -E 'test(/^script::/) | binary(cond_blocks) | binary(async)'
+// mutants: --include-test fdshell --include-test cond_blocks --include-test async
 
 use error_stack::Report;
 use sys::ScriptText;

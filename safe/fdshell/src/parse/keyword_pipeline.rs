@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -- -E 'test(/^parse::/) | binary(pipeline)'
+// mutants: --include-test fdshell --include-test pipeline
 
 //! A `[[ … ]]` / `((expr))` statement followed by ` | …` as a pipeline
 //! whose first stage is that command (task #823). The `detect` arms find

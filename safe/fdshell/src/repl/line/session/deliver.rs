@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The editor's side of one prompt (task #643, the plan's §4.2): the feed — **one byte
 //! at a time** — and every key the decoder decided goes through the editor, and the

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The prompt session (task #643): the read loop, the raw-mode pair (`mode`) and the
 //! poll policy — three things and nothing else. Raw mode is entered at the start of **one**

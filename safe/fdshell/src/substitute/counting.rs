@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cmd_subst -- -E 'test(/^substitute::/) | binary(cmd_subst)'
+// mutants: --include-test fdshell --include-test cmd_subst
 //! The byte stream the substitution pass walks: a `Peekable` that counts only
 //! what it hands out, so the loop's `idx` and the word's quote mask stay indexed
 //! by the same position (`mask.rs` owns the output side).

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The two tables the width sum looks up, here because the module that sums
 //! them must stay under the §2.2 line budget. Each table is sorted and

@@ -29,7 +29,7 @@
 //! completed expansions, and bash's non-interactive exit makes the difference
 //! unobservable from a `-c` run.
 
-// mutants: -C --lib -- -E 'test(/^state::/)'
+// mutants: --test-lib
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};

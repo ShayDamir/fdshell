@@ -4,7 +4,7 @@
 //! unassigned gaps stay printable here, a pinned divergence), and the per-byte
 //! escape forms of the `$'…'` wrapper.
 
-// mutants: -C --lib -C --test -C transform -- -E 'test(/^substitute::/) | binary(transform)'
+// mutants: --include-test fdshell --include-test transform
 
 use alloc::vec::Vec;
 

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -- -E 'test(/^intercept::trap_cmd::/) | binary(trap)'
+// mutants: --include-test fdshell --include-test trap
 
 //! The list form: one `trap -- '<action>' <condition>` line per **registered**
 //! condition, in the order the store gives (`EXIT` first, then ascending), and

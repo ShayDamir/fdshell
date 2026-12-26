@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The ERE tree the parser builds: one node per construct of the pattern, with
 //! the capture groups numbered by the order their `(` was written (bash's

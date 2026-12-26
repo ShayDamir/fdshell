@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 //! The statement detectors' tail classifier (POSIX #2.4: a redirection belongs
 //! to every simple command, and the assignment, `unset` and `umask` statements

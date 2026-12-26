@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^paren_scan::/)'
+// mutants: --test-lib
 
 //! The quote/paren state of a parenthesized body scan (task #141).
 //!

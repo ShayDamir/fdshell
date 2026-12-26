@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arith -C --test -C xtrace -- -E 'binary(arith) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test arith --include-test xtrace
 
 //! `let expr [expr …]` — evaluate each argument as an arithmetic expression
 //! and set the exit status from the last one (bash `let` semantics).

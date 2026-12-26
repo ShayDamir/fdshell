@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::event::/)'
+// mutants: --test-lib
 
 //! The list lookups behind the designators, measured against bash 5.3.9 on this host
 //! (2026-11-30) with a seeded list (`FOUNDSTART x`, `echo other`) so each arm answers on its

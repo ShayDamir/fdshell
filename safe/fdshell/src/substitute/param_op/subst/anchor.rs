@@ -17,7 +17,7 @@
 //! operator scan through the region rule, before the word is processed
 //! (LESSONS: "The anchored `${name/#pat/rep}` forms").
 
-// mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
+// mutants: --include-test fdshell --include-test pattern_subst
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};

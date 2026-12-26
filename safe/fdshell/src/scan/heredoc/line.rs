@@ -2,7 +2,7 @@
 //! line's `<<` operators (in operator order), so a `;`-terminated operator
 //! line still finds its body on the following lines.
 
-// mutants: -C --lib -- -E 'test(/^scan::/)'
+// mutants: --test-lib
 
 use crate::scan::ScanState;
 

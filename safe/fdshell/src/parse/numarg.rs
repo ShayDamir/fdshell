@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::numarg::/)'
+// mutants: --test-lib
 
 //! One scanner for bash's numeric-argument grammars; the grammars are data.
 //!

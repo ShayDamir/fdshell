@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C unset -- -E 'test(/^state::/) | binary(arrays) | binary(unset)'
+// mutants: --include-test fdshell --include-test arrays --include-test unset
 //! The **one-element** arms of the shell string array store (task #532 split, to
 //! keep [`super`] under the 90-LoC cap): `name[idx]=value`, `unset name[idx]`
 //! and the scalar bridge that retires a scalar-named name. Everything that

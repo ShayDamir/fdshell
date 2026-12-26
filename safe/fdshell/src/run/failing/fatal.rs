@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^run::failing::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! Fatal expansion failures (task #798): a `set -u` unbound read or a
 //! `${v:?}` report ends a non-interactive run at the failing statement,

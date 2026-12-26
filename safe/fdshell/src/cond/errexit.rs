@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C errexit -- -E 'test(/^cond::/) | binary(errexit)'
+// mutants: --include-test fdshell --include-test errexit
 
 use crate::error::cmd::CmdError;
 use crate::options;

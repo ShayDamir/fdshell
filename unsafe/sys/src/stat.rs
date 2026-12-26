@@ -1,4 +1,4 @@
-// mutants: -C --test -C utimensat -C --test -C fallocate -C --test -C fchmod -C --test -C mkfifoat -- -E 'binary(utimensat) | binary(fallocate) | binary(fchmod) | binary(mkfifoat)'
+// mutants: --include-test utimensat --include-test fallocate --include-test fchmod --include-test mkfifoat
 use crate::{ImportedFd, LocalFd};
 
 pub const S_IFMT: u32 = libc::S_IFMT;

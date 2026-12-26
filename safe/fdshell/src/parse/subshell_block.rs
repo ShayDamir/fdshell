@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^parse::subshell_block::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 
 //! The `( … )` subshell command (POSIX #2.9.3): the body text to run in a
 //! **forked child**, the redirections written after the closing paren, and the

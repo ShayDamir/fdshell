@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C semi_semi -- -E 'test(/^parse::semi::/) | binary(semi_semi)'
+// mutants: --include-test fdshell --include-test semi_semi
 
 //! The closing-keyword search of `parse/semi.rs`, gated by the shared
 //! command-position rule (task #236) and the `case`/`for` word-list rule (task

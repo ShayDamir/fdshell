@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^region_scan::/)'
+// mutants: --test-lib
 
 use alloc::vec::Vec;
 

@@ -1,4 +1,4 @@
-// mutants: -C --test -C close -C --test -C rw -- -E 'binary(close) | binary(rw)'
+// mutants: --include-test close --include-test rw
 
 #![no_std]
 

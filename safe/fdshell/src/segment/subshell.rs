@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^segment::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 
 //! The `( … )` subshell branch of the segment scan (task #316): the opener
 //! gate, the run-position rule and the span skip, mirroring `segment/group.rs`

@@ -5,7 +5,7 @@
 //! name is also what the magic-path reading runs on (task #479): the name the
 //! open pass produces is the word bash's tokenizer hands its redirection step.
 
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 mod expand;
 mod fd_path;

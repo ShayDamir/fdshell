@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 //! The statement parse chain: from one line's bytes to a `ParsedLine`.
 //!

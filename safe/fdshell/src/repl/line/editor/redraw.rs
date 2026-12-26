@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The byte emitter's three entry points: the first draw, the incremental update,
 //! and the full repaint when a fact the line was laid out against changed — the

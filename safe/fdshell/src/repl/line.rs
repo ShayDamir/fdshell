@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C ignoreeof -- -E 'test(/^repl::/) | binary(repl) | binary(ignoreeof)'
+// mutants: --include-test fdshell --include-test repl --include-test ignoreeof
 
 //! Reading one line from the REPL's stdin, with the `ignoreeof` EOF policy.
 

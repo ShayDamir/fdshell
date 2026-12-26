@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The matcher: a Pike VM over the ranked program. One pass over the subject
 //! seeds a start thread at every position as the simulation advances and

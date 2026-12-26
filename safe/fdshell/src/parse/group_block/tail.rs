@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C group -- -E 'test(/^parse::group_block::/) | binary(group)'
+// mutants: --include-test fdshell --include-test group
 
 //! The group's **tail**: the redirections written after the closing brace —
 //! the path family and, since task #409, the `&>` family (`{ …; } &> f`,

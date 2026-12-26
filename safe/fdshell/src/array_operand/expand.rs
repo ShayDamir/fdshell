@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C declare -C --test -C envvars -C --test -C local -- -E 'test(/^array_operand::/) | binary(arrays) | binary(declare) | binary(envvars) | binary(local)'
+// mutants: --include-test fdshell --include-test arrays --include-test declare --include-test envvars --include-test local
 
 //! The expansion an operand carries (task #800): the plain word's two halves,
 //! and a region's element words through the argument pipeline.

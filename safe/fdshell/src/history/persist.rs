@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^history::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The persistence entry points the REPL calls at its two ends: the startup read
 //! and the exit write, and the cap the write runs under. The syscalls and the

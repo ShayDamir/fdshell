@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C quotes -- -E 'test(/^parse::/) | binary(quotes)'
+// mutants: --include-test fdshell --include-test quotes
 
 //! The single-quote span state machine (task #141).
 //!

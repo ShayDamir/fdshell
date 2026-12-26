@@ -3,7 +3,7 @@
 //! block, a `{ …; }` group) takes the state as one argument and rewinds it
 //! itself, keeping `segment.rs` a plain scan loop.
 
-// mutants: -C --lib -- -E 'test(/^segment::/)'
+// mutants: --test-lib
 
 use crate::scan::Boundary;
 use crate::scan::ScanState;

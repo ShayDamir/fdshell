@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! The redirect target **word**: the one derivation of its text, quote mask,
 //! zero-byte quote spans and `quoted` flag, so the bare operator form (the

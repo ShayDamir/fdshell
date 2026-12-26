@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C heredoc -- -E 'test(/^parse::heredoc::/) | binary(heredoc)'
+// mutants: --include-test fdshell --include-test heredoc
 
 //! Heredoc parsing: extracting the bodies of `<<` operators from a line and
 //! turning the operator tokens into stdin redirects.

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Completeness check for a REPL input buffer: is it a complete construct,
 //! or does it need more lines (continuation)? The word is this module's for the

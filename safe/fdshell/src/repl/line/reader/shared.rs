@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C read -- -E 'test(/^repl::/) | binary(repl) | binary(read)'
+// mutants: --include-test fdshell --include-test repl --include-test read
 
 //! The shared stdin buffer, parse side (task #630): the two join rules —
 //! consult the buffer before any syscall, and yield what a line did not take

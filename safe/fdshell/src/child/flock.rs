@@ -6,7 +6,7 @@
 //! is closed. Coordinates processes by handle, never by path. Defaults to an
 //! exclusive blocking lock.
 
-// mutants: -C --lib -C --test -C flock -- -E 'test(/^child::flock::/) | binary(flock)'
+// mutants: --include-test fdshell --include-test flock
 
 mod parse;
 

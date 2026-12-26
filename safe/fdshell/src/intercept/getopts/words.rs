@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^intercept::getopts::/)'
+// mutants: --test-lib
 
 //! The word list and its index rules (task #590): `getopts` processes the given
 //! `arg…` operands when present, otherwise the positional parameters. Indices are

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The escape tables behind the decoder's dispatch: the mechanical escapes
 //! of bash's PROMPTING table (`\a \e \n \r \\`), octal at *exactly three*

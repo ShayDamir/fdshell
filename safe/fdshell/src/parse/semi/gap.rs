@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::semi::/)'
+// mutants: --test-lib
 
 //! The byte test that separates bash's two separator spellings, and bash's
 //! terminator **gap** — at most one real `;` byte, then any run of newlines —

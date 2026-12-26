@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C backslash -C --test -C heredoc -- -E 'test(/^bytes::fold/) | binary(backslash) | binary(heredoc)'
+// mutants: --include-test fdshell --include-test backslash --include-test heredoc
 
 //! Escape-pair folding: every unquoted `\X` pair of a byte slice folds to `X`
 //! (POSIX #4.1 — the backslash is removed and the escaped byte loses its

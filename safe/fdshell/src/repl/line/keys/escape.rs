@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C read -- -E 'test(/^repl::/) | binary(repl) | binary(read)'
+// mutants: --include-test fdshell --include-test repl --include-test read
 
 //! The escape step of the decoder: the grammar, the named-sequence table, and the
 //! pass-through answer. The grammar is the one task #640 documented for the prompt

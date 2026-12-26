@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The session's half of the interrupt (task #645): the map *binds* the byte, the **trap table**
 //! decides, and the caret is the shell's echo because raw mode took the kernel's.

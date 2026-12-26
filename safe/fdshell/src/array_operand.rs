@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C declare -C --test -C envvars -C --test -C local -- -E 'test(/^array_operand::/) | binary(arrays) | binary(declare) | binary(envvars) | binary(local)'
+// mutants: --include-test fdshell --include-test arrays --include-test declare --include-test envvars --include-test local
 
 //! The declaration surfaces' **operand walk** (task #800): the one owner of the
 //! `NAME=(w1 w2 …)` region claim at the operand level, and the door every

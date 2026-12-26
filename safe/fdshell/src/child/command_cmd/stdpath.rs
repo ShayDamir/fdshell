@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C command -- -E 'test(/^child::command_cmd::/) | binary(command)'
+// mutants: --include-test fdshell --include-test command
 
 //! The `-p` arm of `command` (task #704): bash's `CMD_STDPATH` — the builtins
 //! table first, then the operand's file searched in the **system default path**

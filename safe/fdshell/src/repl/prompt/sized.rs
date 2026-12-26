@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The sized resolver: the bytes and the display width the read path needs
 //! (task #643). The render pass sums the width from the final bytes — a

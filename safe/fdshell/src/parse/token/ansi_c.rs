@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C quotes -- -E 'test(/^parse::/) | binary(quotes)'
+// mutants: --include-test fdshell --include-test quotes
 
 //! bash's ANSI-C quoting: the `$'…'` span (task #156).
 //!

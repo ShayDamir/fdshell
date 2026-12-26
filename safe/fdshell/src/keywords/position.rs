@@ -31,7 +31,7 @@
 //! blocks (`crate::keywords::Pairing`, task #309) answers *which* block a closer
 //! ends. Two orthogonal gates: [`after`] takes the innermost open block as `top`.
 
-// mutants: -C --lib -- -E 'test(/^keywords::position::/)'
+// mutants: --test-lib
 
 use crate::keywords::Closer;
 use crate::mask::{MaskBit, quoted_at};

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -C --test -C sockets -C --test -C hash -- -E 'test(/^launch::/) | binary(pipeline) | binary(sockets) | binary(hash)'
+// mutants: --include-test fdshell --include-test pipeline --include-test sockets --include-test hash
 
 use core::fmt::Write;
 use error_stack::{Report, ResultExt};

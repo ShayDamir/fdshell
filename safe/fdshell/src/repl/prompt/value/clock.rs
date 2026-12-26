@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Task #618's provider: the values of `\d \t \T \@ \A`, answered from the
 //! `CLOCK_REALTIME` wrapper (#614) through the seam.

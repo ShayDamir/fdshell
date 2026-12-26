@@ -8,7 +8,7 @@
 //! `x=<(echo hi); cat "$x"` fails in bash too: the fd died with the command that
 //! created it.
 
-// mutants: -C --lib -C --test -C procsub -- -E 'test(/^state::procsub::/) | binary(procsub)'
+// mutants: --include-test fdshell --include-test procsub
 
 use alloc::vec::Vec;
 use sys::LocalFd;

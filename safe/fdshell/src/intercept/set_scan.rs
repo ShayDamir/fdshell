@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C set_opts -- -E 'test(/^intercept::set_scan::/) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test set_opts
 
 //! The parse phase of `set`: bash's `set_builtin` word walk, pure and total.
 //!

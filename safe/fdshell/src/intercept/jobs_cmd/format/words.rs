@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C jobs -- -E 'test(/^intercept::jobs_cmd::/) | binary(jobs)'
+// mutants: --include-test fdshell --include-test jobs
 
 //! The option words of `jobs`, sorted into flags and job IDs (task #676): the
 //! **last** flag seen decides the shape, and consumption follows the shape — the

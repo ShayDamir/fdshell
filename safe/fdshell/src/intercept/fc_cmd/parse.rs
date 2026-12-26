@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::fc_cmd::/) | test(/^intercept::history_cmd::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The `fc` command's grammar, measured against bash 5.3.20 on this host: `fc [-e ename]
 //! [-lnr] [first] [last]`, where `-l` lists, `-n` drops the numbering, `-r` reverses the

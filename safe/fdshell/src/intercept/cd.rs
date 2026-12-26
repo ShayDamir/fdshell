@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cd_expand -C --test -C xtrace -- -E 'test(/^intercept::cd::/) | binary(cd_expand) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test cd_expand --include-test xtrace
 
 //! `cd [dir]` — move the shell's base directory (the open `%CWD` fd).
 //!

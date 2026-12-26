@@ -2,7 +2,7 @@
 //! storing on a miss); `hash name path` pins the entry; `-p pathname name…`
 //! inserts each name; 3+ bare names run bash's per-name loop.
 
-// mutants: -C --lib -C --test -C hash -- -E 'test(/^intercept::hash_cmd::/) | binary(hash)'
+// mutants: --include-test fdshell --include-test hash
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;

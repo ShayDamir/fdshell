@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^tests::/)'
+// mutants: --test-lib
 #![no_std]
 #![forbid(unsafe_code)]
 

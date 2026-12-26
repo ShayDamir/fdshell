@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C envvars -C --test -C declare -- -E 'binary(envvars) | binary(declare)'
+// mutants: --include-test fdshell --include-test envvars --include-test declare
 
 //! The **word pass** of the `export`/`declare` surfaces (task #732 split, to keep
 //! [`super`] under the 90-LoC cap): the two halves one operand word is expanded

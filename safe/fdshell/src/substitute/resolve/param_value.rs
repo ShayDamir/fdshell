@@ -2,7 +2,7 @@
 //! own `set -u` policy and hands every name it is given to the shared lookup in
 //! [`lookup`], so no family re-implements the `!name` rule and none can drift.
 
-// mutants: -C --lib -C --test -C colon -C --test -C positional -C --test -C pattern -C --test -C unset_expand -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(pattern) | binary(unset_expand)'
+// mutants: --include-test fdshell --include-test colon --include-test positional --include-test pattern --include-test unset_expand
 
 use core::fmt::Write;
 

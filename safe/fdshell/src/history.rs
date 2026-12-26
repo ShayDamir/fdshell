@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^history::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The history list epic #198 asked for, measured against bash 5.3.9 on this host
 //! (2026-11-25): the in-memory list of submitted lines, bounded by `HISTSIZE`, with the

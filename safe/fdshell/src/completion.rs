@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^completion::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The completion seam: an object-safe provider trait, the editor's Tab asking it, and
 //! the policy the editor runs on the answer. This is *tab-completion*'s provider, and

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bracket::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The six integer comparisons of `[[ … ]]`. bash evaluates both operands
 //! **arithmetically** on this surface — `[[ 0x3 -eq 3 ]]` holds, `[[ x -eq y ]]`

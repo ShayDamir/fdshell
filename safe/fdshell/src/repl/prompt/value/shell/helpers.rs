@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The byte helpers behind `shell.rs`'s answers: the static and cut-and-paste
 //! values, written into the renderer's buffer instead of returned as fresh

@@ -1,7 +1,7 @@
 //! The attached redirect form: the operator's target sits inside the same
 //! token (`>file`, `2>&1`, `>|file`, `3<%var`).
 
-// mutants: -C --lib -C --test -C redirect -C --test -C procsub -- -E 'test(/^parse::/) | binary(redirect) | binary(procsub)'
+// mutants: --include-test fdshell --include-test redirect --include-test procsub
 
 mod path_redirect;
 

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C brace_expand -- -E 'test(/^brace_expand::/) | binary(brace_expand)'
+// mutants: --include-test fdshell --include-test brace_expand
 
 //! The token positions bash keeps literal during brace expansion: the
 //! assignment word, case words and patterns, here-string words, heredoc

@@ -1,7 +1,7 @@
 //! The `(` branch of the segment scan: what a `(` written at a word start does
 //! to the scan (mirror of `segment/group/opener.rs`, task #316).
 
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^segment::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 
 use crate::segment::book::Book;
 

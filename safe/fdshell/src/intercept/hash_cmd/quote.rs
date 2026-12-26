@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C hash -- -E 'test(/^intercept::hash_cmd::/) | binary(hash)'
+// mutants: --include-test fdshell --include-test hash
 
 //! The `-l` name/path quoting (bash's `printable_filename`, measured byte
 //! for byte): a non-printable byte forces `$'…'`, a shell metacharacter

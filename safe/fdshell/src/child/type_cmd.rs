@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C type_cmd -- -E 'test(/^child::type_cmd::/) | binary(type_cmd)'
+// mutants: --include-test fdshell --include-test type_cmd
 
 //! `type NAME...` — how the shell resolves each name (bash compat).
 //!

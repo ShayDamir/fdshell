@@ -5,7 +5,7 @@
 //! split appends `Segment::AsyncInvalid`, which `run_script` bails on before
 //! executing any segment.
 
-// mutants: -C --lib -- -E 'test(/^segment::/)'
+// mutants: --test-lib
 
 use super::Segment;
 use super::book::Book;

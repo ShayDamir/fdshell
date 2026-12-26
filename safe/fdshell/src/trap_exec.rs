@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C trap -- -E 'test(/^trap_exec::/) | binary(trap)'
+// mutants: --include-test fdshell --include-test trap
 
 //! The deferred executor for traps: the `sys` handler only flags (task #582),
 //! the `ShellState` trap table only stores (task #583), the `trap` builtin only

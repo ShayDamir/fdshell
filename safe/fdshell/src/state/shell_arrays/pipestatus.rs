@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -C --test -C pipestatus -- -E 'test(/^state::shell_arrays::pipestatus::/) | binary(arrays) | binary(pipestatus)'
+// mutants: --include-test fdshell --include-test arrays --include-test pipestatus
 
 //! `PIPESTATUS`: the last pipeline's statuses, one per stage (task #652) — one of
 //! the two values the reference decorator's init script saves **first**, precisely

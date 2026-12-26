@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C times -- -E 'test(/^intercept::times/) | binary(times)'
+// mutants: --include-test fdshell --include-test times
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};

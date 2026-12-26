@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cli_args -- -E 'test(/^cli::/) | binary(cli_args)'
+// mutants: --include-test fdshell --include-test cli_args
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};

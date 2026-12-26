@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C parse -- -E 'binary(parse)'
+// mutants: --include-test builtins --include-test parse
 
 // Rejected as methods for this round: `split`, `next_val`, `parse_mode`,
 // `parse_dirfd` (and the family's `resolve.rs`/`strict.rs` twins) parse `&CStr`

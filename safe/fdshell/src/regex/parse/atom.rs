@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The atom level: ` (…)`, `[…]`, `.`, the two anchors, an unquoted `\X` escape
 //! and a literal byte. A repetition operator with no atom in front of it is the

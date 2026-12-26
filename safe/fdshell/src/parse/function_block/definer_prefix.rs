@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^parse::function_block::/) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test function_keyword
 
 //! The definer prefix the parse dispatch rejects (task #433): POSIX #2.9 puts a
 //! `function_def`'s body opener right behind the definer words, so a

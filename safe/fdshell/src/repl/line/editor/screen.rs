@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The geometry the redraw lays out against: the `(row, column)` a display
 //! width sits at, the pending wrap, and the screen width itself. The widths

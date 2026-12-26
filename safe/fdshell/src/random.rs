@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C random -- -E 'test(/^random::/) | binary(random)'
+// mutants: --include-test fdshell --include-test random
 
 //! `$RANDOM`: the pseudo-random number bash's prompt decorators draw, owned here.
 //! The parameter layer's name gate (`substitute/resolve/param_name.rs`) claims the

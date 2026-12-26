@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The ERE bracket expression `[…]`, scanned by the parser. It shares the glob
 //! matcher's POSIX-class **table** and its quoted-byte rule, but not its

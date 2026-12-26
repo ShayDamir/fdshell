@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C timeout -C --test -C trap -- -E 'test(/^intercept::timeout_cmd/) | binary(timeout) | binary(trap)'
+// mutants: --include-test fdshell --include-test timeout --include-test trap
 //! The deadline poll of `timeout`: the child's pidfd against a one-shot
 //! deadline timer, and the SIGTERM → grace → SIGKILL sequence a fired deadline
 //! triggers. The 124 exit code of coreutils `timeout` is decided here, by the

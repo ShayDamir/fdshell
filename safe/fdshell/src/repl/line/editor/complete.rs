@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Tab's answer, kept apart from the dispatch that runs it: the word under the
 //! cursor, the provider's answer for it, and the arms the measurement pins — the

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 use crate::error::parse::ParseError;
 use crate::parse::BuiltinPrefix;

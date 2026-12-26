@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C read -- -E 'test(/^repl::/) | binary(repl) | binary(read)'
+// mutants: --include-test fdshell --include-test repl --include-test read
 
 //! The cap rule of task #630, on its own so the reader that owns it stays inside the line budget
 //! (STYLE §2.2): extend the accumulator with the bytes one read took, failing once the line would

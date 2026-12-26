@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 //! One def's open (task #370): resolve the operand **word** once through the
 //! shared target pipeline, classify a `&`-operator's word, and run the file

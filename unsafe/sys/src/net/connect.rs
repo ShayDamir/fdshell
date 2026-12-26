@@ -1,4 +1,4 @@
-// mutants: -C --test -C sockets -- -E 'binary(sockets)'
+// mutants: --include-test sockets
 //! `connect` — connect a socket to a peer AF_UNIX (path or abstract) or
 //! AF_INET v4 address.
 

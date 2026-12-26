@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -C --test -C timeout -C --test -C sendmsg -C --test -C local -- -E 'test(/^intercept::dispatch::/) | binary(history) | binary(timeout) | binary(sendmsg) | binary(local)'
+// mutants: --include-test fdshell --include-test history --include-test timeout --include-test sendmsg --include-test local
 
 use alloc::vec::Vec;
 use error_stack::Report;

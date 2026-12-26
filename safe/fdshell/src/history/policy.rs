@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::policy::/)'
+// mutants: --test-lib
 
 //! The list's policy, **pure**: the bound a variable answers, the `HISTCONTROL`
 //! table, the trim, and the recall's index walk. Everything here decides on data

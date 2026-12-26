@@ -1,4 +1,4 @@
-// mutants: -C --test -C kill -C --test -C pidfd_send_signal -C --test -C sigaction -- -E 'binary(kill) | binary(pidfd_send_signal) | binary(sigaction)'
+// mutants: --include-test kill --include-test pidfd_send_signal --include-test sigaction
 
 use crate::getrusage::CpuTimes;
 use crate::siginfo::{SigInfo, WaitStatus};

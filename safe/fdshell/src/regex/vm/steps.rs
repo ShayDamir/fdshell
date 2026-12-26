@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! One input byte over the thread list: the rank order the visit-once rule is
 //! read in, and the three consuming instructions.

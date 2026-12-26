@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The two stacks the buffer is: `left` in order, `right` reversed, each with
 //! the prefix widths of the units it holds. The right prefixes accumulate

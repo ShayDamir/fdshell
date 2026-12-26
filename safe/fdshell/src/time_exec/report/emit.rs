@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C time -- -E 'test(/^time_exec::/) | binary(time)'
+// mutants: --include-test fdshell --include-test time
 
 //! The report's stderr write: read the environment's `TIMEFORMAT`, render it
 //! through the layouts, and warn on an invalid format character. The

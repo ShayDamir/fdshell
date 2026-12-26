@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C wait -- -E 'test(/^parse::wait_block::/) | binary(wait)'
+// mutants: --include-test fdshell --include-test wait
 
 //! The `wait` pattern's `%` fd/task reference: `%name`, `%name&task`, `%name[]`.
 

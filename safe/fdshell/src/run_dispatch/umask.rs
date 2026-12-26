@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C umask -- -E 'test(/^run_dispatch::umask::/) | binary(umask)'
+// mutants: --include-test fdshell --include-test umask
 
 //! `umask`'s run arm (task #554): the operand is applied here, where the statement
 //! actually runs, and the report is what the flags ask for.

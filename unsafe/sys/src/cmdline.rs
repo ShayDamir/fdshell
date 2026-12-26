@@ -1,4 +1,4 @@
-// mutants: -C --test -C cmdline -- -E 'binary(cmdline)'
+// mutants: --include-test cmdline
 
 //! `/proc/self/cmdline` reader.
 

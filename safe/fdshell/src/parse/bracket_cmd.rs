@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 use crate::error::parse::{ParseError, ParsePosition};
 use crate::parse::keyword_close::{Detect, Tail, closer_end, suffix_end, tail};

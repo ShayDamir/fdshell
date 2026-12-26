@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^scan::/) | test(/^parse::/)'
+// mutants: --test-lib
 
 //! Heredoc (`<<`) detection shared by the multi-line byte scanners (segment,
 //! cond-list, comment, brace), so every call site agrees on which runs carry

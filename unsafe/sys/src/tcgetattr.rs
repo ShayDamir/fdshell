@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C tcgetattr -- -E 'binary(tcgetattr)'
+// mutants: --include-test sys --include-test tcgetattr
 
 //! `tcgetattr(3)` / `tcsetattr(3)`: read a terminal's mode and write one back.
 //!

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C semi_semi -C --test -C heredoc -C --test -C async -- -E 'test(/^segment::/) | binary(semi_semi) | binary(heredoc) | binary(async)'
+// mutants: --include-test fdshell --include-test semi_semi --include-test heredoc --include-test async
 
 mod bg;
 mod block;

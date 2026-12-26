@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(read) | binary(trap)'
+// mutants: --include-test fdshell --include-test read --include-test trap
 
 //! The read behind accepted option words (task #719 split): the name list, the
 //! prompt, the source resolution and the read itself, then the assignment and

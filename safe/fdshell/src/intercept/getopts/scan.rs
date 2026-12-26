@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^intercept::getopts::/)'
+// mutants: --test-lib
 
 //! The pure per-word scan (task #590): one `getopts` call looks at the word the
 //! counter names, reports one option character, and hands back the position the

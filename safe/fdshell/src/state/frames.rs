@@ -5,7 +5,7 @@
 //! way it scopes the string, so `a=(1 2); f() { local a; echo "[$a]"; }; f`
 //! answers `[]` inside and `1 2` outside.
 
-// mutants: -C --lib -- -E 'test(/^state::frames::/)'
+// mutants: --test-lib
 
 pub(crate) mod cell;
 pub(crate) mod restore;

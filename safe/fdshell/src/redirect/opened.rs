@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 //! The open pass's per-def outcome for the resolver (task #479): the pass's own
 //! pre-open plus the decision of whether the **final expanded name** is the

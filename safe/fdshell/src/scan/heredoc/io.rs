@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^scan::heredoc::/)'
+// mutants: --test-lib
 
 //! The raw-byte shape rules the `<<` and `<<<` operators share between the two
 //! levels: the byte scan (`scan::heredoc::operator_delims`) and the token

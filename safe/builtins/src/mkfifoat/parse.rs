@@ -1,4 +1,4 @@
-// mutants: -C --test -C mkfifoat -- -E 'package(builtins) & binary(mkfifoat)'
+// mutants: --include-test mkfifoat
 
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt, bail};

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::quick::/)'
+// mutants: --test-lib
 
 //! The `^old^new` **line** form — bash's `!:s^old^new`, measured against bash 5.3.9 on this
 //! host (2026-11-30). Only a line whose first byte is `^` is the form (`echo x^a^b` is not):

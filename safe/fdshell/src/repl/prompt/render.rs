@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Rendering the decoded record into the bytes to draw: each literal run through
 //! the expansion stage (`render/expand.rs`), each `Value` placeholder through

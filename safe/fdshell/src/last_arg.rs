@@ -4,7 +4,7 @@
 //! The rule itself lives here as one function ([`last_word`]), shared by every
 //! surface that reports `$_`.
 
-// mutants: -C --lib -C --test -C last_arg -- -E 'test(/^last_arg::/) | binary(last_arg)'
+// mutants: --include-test fdshell --include-test last_arg
 
 use alloc::vec::Vec;
 use core::ffi::CStr;

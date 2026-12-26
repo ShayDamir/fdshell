@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C async -- -E 'test(/^scan::/) | test(/^segment::/) | binary(async)'
+// mutants: --include-test fdshell --include-test async
 
 /// What sits at position `i`: a comment, a separator, an async-`&` boundary,
 /// or an ordinary char.

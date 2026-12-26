@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The repetition level: `atom ('*' | '+' | '?' | interval)*`. The intervals are
 //! the host libc's, quirks included — every row below was measured against bash

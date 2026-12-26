@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::history_cmd::/) | test(/^history::commands::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The accumulator behind `history`'s words and the action it decides (task #649): one
 //! field per flag family, the non-flag word's destination, and the precedence the measured

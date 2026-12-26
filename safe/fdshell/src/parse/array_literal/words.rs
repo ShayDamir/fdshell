@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::array_literal::/)'
+// mutants: --test-lib
 
 //! The word-level predicates of the array arm (task #422, extended by #800):
 //! which word opens a region, which word closes it, what its first element is,

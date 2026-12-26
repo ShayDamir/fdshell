@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cmd_subst -C --test -C arith -- -E 'test(/^substitute::/) | binary(cmd_subst) | binary(arith)'
+// mutants: --include-test fdshell --include-test cmd_subst --include-test arith
 //! `$(…)` in the substitution pass: `$(cmd)` runs a child and captures its
 //! output; `$((expr))` is evaluated in-process as an arithmetic expression.
 

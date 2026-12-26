@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 //! The quote-mask bits and the quote-region bookkeeping of the tokenizer.
 //!

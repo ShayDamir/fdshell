@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 //! The segment-wise push of an enclosed `${ … }` body (`super`'s
 //! `push_masked` family): the body scan reports the inner quote pairs'

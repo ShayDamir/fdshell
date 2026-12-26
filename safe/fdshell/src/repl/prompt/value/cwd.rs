@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! Task #619's provider: the values of `\w` and `\W`, answered from the
 //! `%CWD` fd's stored provenance — the `Origin` `cd.rs::move_cwd` records —

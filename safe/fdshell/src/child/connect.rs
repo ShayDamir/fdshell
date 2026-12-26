@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C sockets -- -E 'test(/^child::connect::/) | binary(sockets)'
+// mutants: --include-test fdshell --include-test sockets
 //! `connect [--type stream|dgram] ADDRESS` — create a socket and connect it
 //! to a peer address; the connected socket is captured into an fd var via
 //! `%>%var` (bounded form `%>%array[N]`, tagged form `%connect>%array[N]`).

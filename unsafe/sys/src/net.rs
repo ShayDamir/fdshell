@@ -1,4 +1,4 @@
-// mutants: -C --test -C net -C --test -C shellfd -C --test -C sockets -- -E 'binary(net) | binary(shellfd) | binary(sockets)'
+// mutants: --include-test net --include-test shellfd --include-test sockets
 
 mod accept;
 mod addr;

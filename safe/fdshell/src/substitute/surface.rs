@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C cmd_subst -C --test -C redirect -C --test -C procsub -- -E 'test(/^substitute::/) | test(/^command_word::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes) | binary(cmd_subst) | binary(redirect) | binary(procsub)'
+// mutants: --include-test fdshell --include-test colon --include-test unset_expand --include-test positional --include-test arith --include-test quotes --include-test cmd_subst --include-test redirect --include-test procsub
 //! Which arms are **live** on the surface that owns the word, decided once at
 //! that surface's entry point and threaded down to the arm — one enum per arm,
 //! the policy supplied as data (task #371; the `~` arm's sibling is task #620's).

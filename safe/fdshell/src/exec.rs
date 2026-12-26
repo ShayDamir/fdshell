@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C envvars -C --test -C readme_example -- -E 'test(/^exec::/) | test(/^envvars::/) | binary(envvars) | binary(readme_example)'
+// mutants: --include-test fdshell --include-test envvars --include-test readme_example
 mod environ;
 mod search;
 

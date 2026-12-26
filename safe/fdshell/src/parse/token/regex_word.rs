@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C block_redirect -C --test -C loops -- -E 'test(/^parse::/) | binary(block_redirect) | binary(loops)'
+// mutants: --include-test fdshell --include-test block_redirect --include-test loops
 
 //! The conditional-mode byte router and the `=~` right-hand side's word rules
 //! (task #756). A `[[ … ]]` body is tokenized by the statement tokenizer with

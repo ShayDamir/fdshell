@@ -10,7 +10,7 @@
 //! descriptor / Merkle tree / signature of a verity file as hex rows; a
 //! non-verity file is a genuine error (the errno is the exit code).
 
-// mutants: -C --lib -C --test -C verity -- -E 'test(/^child::verity::/) | binary(verity)'
+// mutants: --include-test fdshell --include-test verity
 
 mod config;
 mod dump;

@@ -21,7 +21,7 @@
 //! per layer; neither reading is an oversight. [`effective`] is the same rule
 //! as a mask: the replacement side's quote truth, which its `&` arm reads.
 
-// mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
+// mutants: --include-test fdshell --include-test pattern_subst
 use crate::mask::MaskBit;
 use crate::substitute::brace::scan::span::Quoter;
 use alloc::vec::Vec;

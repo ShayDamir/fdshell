@@ -1,7 +1,7 @@
 //! Busybox-style dispatch: when the binary is invoked under a builtin's name,
 //! act as that builtin instead of starting a shell.
 
-// mutants: -C --lib -C --test -C busybox -- -E 'binary(busybox)'
+// mutants: --include-test fdshell --include-test busybox
 
 use crate::child;
 use crate::state::ShellState;

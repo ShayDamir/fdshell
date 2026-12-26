@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^glob::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 //! Listing an open directory and building result strings.
 

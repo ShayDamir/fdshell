@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The rendering side of task #619's rules (the split is STYLE §2.2's, not a
 //! separate contract): the root the displayed path has, the full rendering,

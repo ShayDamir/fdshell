@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bytes::/)'
+// mutants: --test-lib
 
 //! The `\<newline>` pair bash removes **before tokenizing**, read at the edges of
 //! a keyword word (task #573) and folded out of the word whole (task #765). Such

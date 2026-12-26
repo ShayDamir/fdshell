@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C heredoc -- -E 'test(/^parse::heredoc::/) | binary(heredoc)'
+// mutants: --include-test fdshell --include-test heredoc
 
 //! What **operator** a `<<` token is — its delimiter, strip flag and target
 //! descriptor. Which tokens are operators at all, and which of them are

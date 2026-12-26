@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^history::expand::scan::/)'
+// mutants: --test-lib
 
 //! The word-designator slot of a designator: one slot, at the byte the event part ends at,
 //! measured against bash 5.3.20 on this host (2026-12-05). It spells `:n`, `:$`, `:^`, `:*`

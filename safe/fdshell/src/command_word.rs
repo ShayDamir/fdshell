@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cmd_subst -- -E 'test(/^command_word::/) | binary(cmd_subst)'
+// mutants: --include-test fdshell --include-test cmd_subst
 
 //! Word 0 (the command name) is a word like any other: it goes through the
 //! shared word-expansion pipeline in the parent, before any dispatch sees it.

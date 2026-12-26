@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C alias -- -E 'test(/^alias_expand::/) | binary(alias)'
+// mutants: --include-test fdshell --include-test alias
 
 mod expand_at;
 

@@ -3,7 +3,7 @@
 //! delegates to — `path_word::suffix`, `fd_var_operand`, `token_fd` — whose
 //! owners keep the offset rules this arm consumes (LESSONS).
 
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 use crate::error::parse::ParseError;
 use crate::parse::Token;

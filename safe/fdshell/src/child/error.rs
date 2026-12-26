@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/child::error::/)'
+// mutants: --test-lib
 
 use crate::error::child_process::ChildProcessError;
 use builtins::error::BuiltinError;

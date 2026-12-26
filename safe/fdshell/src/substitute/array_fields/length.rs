@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C set_opts -C --test -C positional -- -E 'test(/^substitute::/) | binary(positional)'
+// mutants: --include-test fdshell --include-test set_opts --include-test positional
 //! The `${#…}` arm of the shell string array reads (task #532's split, to keep
 //! `braced_arm.rs` under the 90-LoC cap): the element count of `[@]`/`[*]` and
 //! the length of one `[idx]`, read through the same lookups the expansion uses

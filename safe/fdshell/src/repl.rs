@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C cmd_duration -C --test -C set_opts -- -E 'test(/^repl::/) | binary(repl) | binary(cmd_duration) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test repl --include-test cmd_duration --include-test set_opts
 
 mod complete;
 mod control;

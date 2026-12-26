@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -- -E 'test(/^pipeline::/) | binary(pipeline)'
+// mutants: --include-test fdshell --include-test pipeline
 
 //! Close the pipeline fds a forked child inherited but does not use.
 //!

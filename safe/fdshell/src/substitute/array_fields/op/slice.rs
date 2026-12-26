@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -- -E 'test(/^substitute::/) | binary(arrays)'
+// mutants: --include-test fdshell --include-test arrays
 //! The substring arm of the array operator gate (task #532's split, to keep
 //! `op.rs` under the 90-LoC cap): `${name[@]:o:l}` slices the **element list**,
 //! `${name[idx]:o:l}` slices that element's **bytes** — two shapes, one range

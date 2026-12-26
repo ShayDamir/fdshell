@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C xtrace -- -E 'test(/^xtrace::/) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test xtrace
 
 //! xtrace (`set -x` / `set +x`): print `<prefix><name> <args>` to stderr at each
 //! dispatch entry, before the command runs.

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C verity -- -E 'test(/^child::verity::/) | binary(verity)'
+// mutants: --include-test fdshell --include-test verity
 
 //! The parsed `verity` arguments: the target fd variable and the
 //! enable/algo/digest/dump options.

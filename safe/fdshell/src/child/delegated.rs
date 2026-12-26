@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C readme_example -C --test -C mkfifoat -C --test -C memfd -C --test -C sockets -- -E 'test(/^child::delegated::/) | binary(readme_example) | binary(mkfifoat) | binary(memfd) | binary(sockets)'
+// mutants: --include-test fdshell --include-test readme_example --include-test mkfifoat --include-test memfd --include-test sockets
 
 use crate::state::ShellState;
 use builtins::error::BuiltinError;

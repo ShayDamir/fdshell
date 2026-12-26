@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C sendmsg -- -E 'test(/^intercept::sendmsg/) | binary(sendmsg)'
+// mutants: --include-test fdshell --include-test sendmsg
 
 //! The `--fd %var` operands of `sendmsg`, on their own so the runner that owns the
 //! send stays inside the line budget (STYLE §2.2): each name is the shell's own fd

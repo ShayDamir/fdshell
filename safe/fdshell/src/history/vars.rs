@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^history::vars::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The names the history reads, and the numbers they answer: the layer that turns a
 //! variable's text into a decision. Nothing here is seeded into the visible stores (no

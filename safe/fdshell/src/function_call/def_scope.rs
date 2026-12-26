@@ -14,7 +14,7 @@
 //! builtin, so it converts in both modes. The body's own report propagates
 //! unchanged — a special builtin that aborts under `set -o posix` ends the run
 //! through the call.
-// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^function_call::/) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test function_keyword
 
 use crate::error::cmd::CmdError;
 use crate::loop_control::LoopControl;

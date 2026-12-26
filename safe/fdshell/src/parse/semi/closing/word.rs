@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C semi_semi -- -E 'test(/^parse::semi::/) | binary(semi_semi)'
+// mutants: --include-test fdshell --include-test semi_semi
 
 //! The **word** rules the closing-keyword walk reads: how a token's word scores
 //! as a block keyword ([`scores_at`], with the `case`/`for` word-list rule

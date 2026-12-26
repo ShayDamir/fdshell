@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arith -- -E 'test(/^parse::/) | binary(arith)'
+// mutants: --include-test fdshell --include-test arith
 
 use crate::error::parse::{ParseError, ParsePosition};
 use crate::parse::keyword_close::{Detect, Tail, closer_end, suffix_end, tail};

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C local -- -E 'test(/^intercept::local/) | binary(local)'
+// mutants: --include-test fdshell --include-test local
 
 //! `local` with no arguments: the call's locals as `local NAME[=value]` lines,
 //! sorted by name. A declared-unset local prints as `local NAME` (the POSIX/dash

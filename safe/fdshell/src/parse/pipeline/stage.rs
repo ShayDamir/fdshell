@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pipeline -- -E 'test(/^parse::/) | binary(pipeline)'
+// mutants: --include-test fdshell --include-test pipeline
 
 //! One pipeline stage. A stage is a full **command**, so its first word goes
 //! through the same keyword dispatch the statement path uses

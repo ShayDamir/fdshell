@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::fc_cmd::/) | test(/^intercept::history_cmd::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The range the operands name over the list snapshot, measured against bash 5.3.20 on
 //! this host. Bash's `fc_gethnum` resolves a specification to an absolute index and

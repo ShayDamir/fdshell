@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C cond_blocks -- -E 'test(/^parse::/) | binary(cond_blocks)'
+// mutants: --include-test fdshell --include-test cond_blocks
 
 use super::Token;
 use super::cond_bodies::condition_bodies;

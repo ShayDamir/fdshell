@@ -7,7 +7,7 @@
 //! region ended, so a bare name keeps collecting across the boundary (bash ends
 //! it at the closing quote of the region holding the `$`).
 //!
-// mutants: -C --lib -- -E 'test(/^mask::/)'
+// mutants: --test-lib
 
 //! Only the tokenizer emits `QuotedStart` (`parse/token/mask.rs`). A mask
 //! derived from a plain `bool` — expansion output, a folded word, a synthesized

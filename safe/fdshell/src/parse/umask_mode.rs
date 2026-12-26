@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C umask -- -E 'test(/^parse::umask_mode::/) | binary(umask)'
+// mutants: --include-test fdshell --include-test umask
 
 //! `umask`'s mode operand (task #554): an octal mask, or a chmod-style symbolic
 //! mode — POSIX XCU 2.95 takes the `mask` operand "in the same way as the `mode`

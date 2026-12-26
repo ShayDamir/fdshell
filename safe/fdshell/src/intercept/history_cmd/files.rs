@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::history_cmd::/) | test(/^history::commands::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The four file flags of `history` (task #649): the flag's operand file when one was
 //! given, `HISTFILE` otherwise, and the measured `HISTFILE: parameter null or not set`

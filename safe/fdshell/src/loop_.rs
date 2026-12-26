@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -C --test -C errexit -- -E 'test(/^loop_::/) | test(/^tests::run::/) | binary(loops) | binary(errexit)'
+// mutants: --include-test fdshell --include-test loops --include-test errexit
 
 use crate::loop_control::{AtLevel, LoopControl, at_level, in_loop};
 use error_stack::{Report, ResultExt};

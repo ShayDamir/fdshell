@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C semi_semi -- -E 'test(/^parse::semi::/) | binary(semi_semi)'
+// mutants: --include-test fdshell --include-test semi_semi
 
 //! The `&`-terminator **flag** of a condition slice (task #356): the cut `&` is
 //! the job's fact, and this predicate is its single owner — kept apart from the

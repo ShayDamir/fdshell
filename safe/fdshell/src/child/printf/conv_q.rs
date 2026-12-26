@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! `%q`: shell-quoting of an argument — the shortest form that re-reads as the
 //! same word: unquoted, backslash-escaped, or the `$'…'` form. The UTF-8 unit

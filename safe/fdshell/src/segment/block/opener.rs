@@ -6,7 +6,7 @@
 //! ([`open_at_word`]) and the plain-`&` arm ([`open_at_amp`]) — live here too;
 //! each owner they call keeps its own span rule.
 
-// mutants: -C --lib -- -E 'test(/^segment::/)'
+// mutants: --test-lib
 
 use super::{midrun, stage};
 use crate::brace::{scan_arith_for_block, scan_function_block};

@@ -1,4 +1,4 @@
-// mutants: -C --test -C env -- -E 'binary(env)'
+// mutants: --include-test env
 
 //! `getcwd(3)` with a growing buffer: a CWD path longer than 4 KiB (reachable
 //! via relative `mkdir` chains beyond `PATH_MAX`) fails the fixed buffer.

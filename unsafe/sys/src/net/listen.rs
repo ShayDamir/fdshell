@@ -1,4 +1,4 @@
-// mutants: -C --test -C sockets -- -E 'binary(sockets)'
+// mutants: --include-test sockets
 //! `listen` — mark a bound socket as passive, ready to accept connections.
 
 use crate::{LocalFd, cvt};

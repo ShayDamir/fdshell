@@ -4,7 +4,7 @@
 //! else 3-digit octal; an embedded `'` is `'\''` inside the `'…'` form and `\'`
 //! inside the `$'…'` form. The byte rules live in [`utf8`].
 
-// mutants: -C --lib -C --test -C transform -- -E 'test(/^substitute::/) | binary(transform)'
+// mutants: --include-test fdshell --include-test transform
 
 mod utf8;
 

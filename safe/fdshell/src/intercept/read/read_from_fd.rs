@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C read -C --test -C trap -- -E 'test(/^intercept::read::tests::/) | binary(read) | binary(trap)'
+// mutants: --include-test fdshell --include-test read --include-test trap
 
 //! The `read` line path's read loop: the shared `read_to_end` body driven by a
 //! drain-first reader and a putback sink (task #609). The buffer's bookkeeping —

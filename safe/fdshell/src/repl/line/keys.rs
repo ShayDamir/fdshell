@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -C --test -C read -- -E 'test(/^repl::/) | binary(repl) | binary(read)'
+// mutants: --include-test fdshell --include-test repl --include-test read
 
 //! The decoder half of the line editor: tty input bytes in, `Key`s out. It is a
 //! **pure state machine over bytes** — no syscall inside, so its rows need no tty

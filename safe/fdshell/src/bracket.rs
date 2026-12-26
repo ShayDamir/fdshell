@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^bracket::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The `[[ … ]]` conditional command: the body reaches this module as raw
 //! bytes — the statement layer made it opaque (LESSONS.md `#351`, the `((expr))`

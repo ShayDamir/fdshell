@@ -1,7 +1,7 @@
 //! One word of the run scored through the keyword gates — task #236's
 //! command-position rule, moved out of `depth_delta.rs`.
 
-// mutants: -C --lib -C --test -C case -- -E 'test(/^comment::/) | binary(case)'
+// mutants: --include-test fdshell --include-test case
 
 use crate::bytes::continuation::continuations_folded;
 use crate::keywords::{Glue, Pairing, Place, after, closer_payload, pair_payload, scores};

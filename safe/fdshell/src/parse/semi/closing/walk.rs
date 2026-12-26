@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C semi_semi -- -E 'test(/^parse::semi::/) | binary(semi_semi)'
+// mutants: --include-test fdshell --include-test semi_semi
 
 //! The **walk** shared by the closing-keyword search of [`super`] and the `case`
 //! clause's `;;` window search (task #418): one loop over the token list, the

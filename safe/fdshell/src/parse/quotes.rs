@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 use super::token::{HeredocMask, State};
 use crate::error::parse::{ParseError, report_unexpected_eof};

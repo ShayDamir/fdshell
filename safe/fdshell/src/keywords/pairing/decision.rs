@@ -7,7 +7,7 @@
 //! runs); the decision answers it like the other closers, and it is
 //! [`Pairing::observe`] — the walk's recorder — that keeps not recording braces.
 
-// mutants: -C --lib -- -E 'test(/^keywords::pairing::/) | test(/^comment::/)'
+// mutants: --test-lib
 
 use super::Pairing;
 use crate::keywords::Place;

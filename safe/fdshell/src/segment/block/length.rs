@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -C --test -C case -C --test -C heredoc -- -E 'test(/^segment::/) | binary(loops) | binary(case) | binary(heredoc)'
+// mutants: --include-test fdshell --include-test loops --include-test case --include-test heredoc
 
 //! The opening-keyword length, shared by the run-start block scan
 //! ([`super::keyword::keyword_block`]'s scan seed) and the mid-run cond-part skip

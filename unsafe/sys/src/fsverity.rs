@@ -9,7 +9,7 @@
 mod read_metadata;
 mod uapi;
 
-// mutants: -C --test -C fsverity -- -E 'binary(fsverity)'
+// mutants: --include-test fsverity
 
 use crate::{LocalFd, SyscallError, cvt};
 

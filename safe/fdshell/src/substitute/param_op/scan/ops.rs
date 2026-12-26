@@ -3,7 +3,7 @@
 //! scan position, and the scan owns only the positional precedence and the word
 //! slice. The arms are written once and the spelling is data on them.
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -C --test -C substring -C --test -C pattern_subst -C --test -C transform -- -E 'test(/^substitute::/) | binary(colon) | binary(positional) | binary(arith) | binary(quotes) | binary(substring) | binary(pattern_subst) | binary(transform)'
+// mutants: --include-test fdshell --include-test colon --include-test unset_expand --include-test positional --include-test arith --include-test quotes --include-test substring --include-test pattern_subst --include-test transform
 
 use crate::substitute::param_op::{CaseKind, ParamOp, Spelling, subst::anchor, transform};
 

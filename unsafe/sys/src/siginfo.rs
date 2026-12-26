@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C kill -C --test -C sigaction -C --test -C siginfo -- -E 'binary(kill) | binary(sigaction) | binary(siginfo)'
+// mutants: --include-test sys --include-test kill --include-test sigaction --include-test siginfo
 
 #[repr(C)]
 pub struct SigInfo {

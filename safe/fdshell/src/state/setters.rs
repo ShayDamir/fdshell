@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C times -C --test -C envvars -- -E 'test(/^state::/) | test(/^exec::search::/) | test(/^substitute::pattern::/) | test(/^tests::/) | test(/^child::bind::/) | test(/^intercept::tests::/) | test(/^envvars::/) | binary(times)'
+// mutants: --include-test fdshell --include-test times --include-test envvars
 
 mod vars;
 

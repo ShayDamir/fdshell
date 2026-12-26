@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^time_exec::/)'
+// mutants: --test-lib
 
 //! The `time` report: the clock/CPU snapshots the report measures, plus the
 //! `emit`/`format` re-exports the dispatch calls — the `TIMEFORMAT` read and

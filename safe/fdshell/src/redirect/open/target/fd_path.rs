@@ -2,7 +2,7 @@
 //! Linux installs and the fd number its digits must name — the reading
 //! `redirect/resolve/fd_path.rs`'s open pass consumes (tasks #479/#482).
 
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^redirect::open::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 use sys::ShortCStr;
 

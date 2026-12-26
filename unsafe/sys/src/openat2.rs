@@ -1,4 +1,4 @@
-// mutants: -C --test -C openat2 -- -E 'binary(openat2)'
+// mutants: --include-test openat2
 
 use crate::fcntl::{O_CLOEXEC, O_CREAT};
 use crate::{AtFd, LocalFd};

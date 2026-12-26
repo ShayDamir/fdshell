@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C history -- -E 'test(/^intercept::fc_cmd::/) | test(/^intercept::history_cmd::/) | binary(history)'
+// mutants: --include-test fdshell --include-test history
 
 //! The edit file and the editor (task #649), measured against bash 5.3.20 on this host:
 //! bash makes `$TMPDIR/bash-fc.XXXXXX` at mode 0600 and unlinks it afterwards, and runs the

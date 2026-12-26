@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/)'
+// mutants: --test-lib
 
 //! The shared closer scan for the `[[ … ]]` and `((expr))` raw-byte keywords
 //! (task #823): both bodies ride the one `ScanState::paren_depth` counter

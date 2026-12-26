@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! Shared field padding, sign split, and `core::fmt::Write` adapters for the
 //! `printf` formatters.

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C arrays -- -E 'test(/^parse::/) | binary(arrays)'
+// mutants: --include-test fdshell --include-test arrays
 
 // Rejected as a method: `split_index_ref` and its twin `split_element_ref` are
 // the array-reference grammar, kept beside the spellings it parses; it already

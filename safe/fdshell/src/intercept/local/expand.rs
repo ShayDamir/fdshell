@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C local -- -E 'test(/^intercept::local::/) | binary(local)'
+// mutants: --include-test fdshell --include-test local
 
 //! The `local` word pass (task #800): `local`'s own name gate over the raw words,
 //! then the shared operand walk.

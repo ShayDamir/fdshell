@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The raw-mode pair, kept as the two calls the loop already makes: the enter at the
 //! start of **one** prompt and the restore on every exit, before the line is handed on.

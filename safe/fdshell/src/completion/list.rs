@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^completion::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The list block the editor prints on the repeat Tab: every entry padded to the
 //! **longest + 2** columns — readline's `print_match_list` rule, measured on this box

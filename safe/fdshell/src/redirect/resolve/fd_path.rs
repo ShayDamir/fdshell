@@ -14,7 +14,7 @@
 //! reachable opens like bash's (task #482). The pass keeps only the noclobber
 //! gate's arms on the expanded word.
 
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^redirect::resolve::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 use super::{arms, table};
 use crate::error::redirect::OpenRedirectError;

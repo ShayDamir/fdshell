@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C set_opts -C --test -C positional -- -E 'test(/^substitute::/) | binary(set_opts) | binary(positional)'
+// mutants: --include-test fdshell --include-test set_opts --include-test positional
 
 //! The `${#…}` arm of brace expansion: length of a variable, element count of
 //! an array, or length of an element — task #422, moved out of `brace.rs`.

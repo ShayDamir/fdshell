@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C recvmsg -- -E 'test(/^intercept::recvmsg/) | binary(recvmsg)'
+// mutants: --include-test fdshell --include-test recvmsg
 //! `recvmsg` socket resolution and error mapping.
 
 use error_stack::{Report, ResultExt};

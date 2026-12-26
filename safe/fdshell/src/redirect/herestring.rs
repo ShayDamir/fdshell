@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^redirect::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 use crate::error::redirect::OpenRedirectError;
 use error_stack::{Report, ResultExt};

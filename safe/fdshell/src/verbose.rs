@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C set_opts -- -E 'test(/^verbose::/) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test set_opts
 
 //! verbose (`set -v` / `set +v`): echo each statement to stderr before it
 //! runs, as bash prints its input lines.

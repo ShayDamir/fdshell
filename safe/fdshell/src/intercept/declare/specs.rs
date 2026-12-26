@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -- -E 'test(/^intercept::declare::/) | binary(declare)'
+// mutants: --include-test fdshell --include-test declare
 
 //! The three surfaces' option grammars, spelled once (task #732). `Spec` is
 //! [`crate::optparse`]'s shared table — bash's optstring letters, the name it

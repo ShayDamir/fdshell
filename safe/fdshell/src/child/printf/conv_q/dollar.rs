@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! The `$'…'` quoting form: named/octal escapes for control and special bytes,
 //! valid multi-byte UTF-8 kept raw.

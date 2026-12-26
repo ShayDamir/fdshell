@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C function_keyword -- -E 'test(/^brace::/) | binary(function_keyword)'
+// mutants: --include-test fdshell --include-test function_keyword
 
 //! The definer's **body span** at byte granularity (task #802): the body opener
 //! is the first `{` or non-filler `(` past the definer words, and the span is

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -C --test -C heredoc -C --test -C env_assign -C --test -C set_opts -C --test -C repl -- -E 'test(/^run::cmd::/) | binary(redirect) | binary(heredoc) | binary(env_assign) | binary(set_opts) | binary(repl)'
+// mutants: --include-test fdshell --include-test redirect --include-test heredoc --include-test env_assign --include-test set_opts --include-test repl
 //! The simple-command path: expand word 0, run the parent-side handlers, then
 //! launch the forked child — all of it inside the scoped `NAME=value` prefix.
 //! The omitted-name arm lives in [`gate`].

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C glob -- -E 'test(/^glob::/) | test(/^regex::/) | binary(glob)'
+// mutants: --include-test fdshell --include-test glob
 //! POSIX character classes `[[:name:]]` inside bracket expressions.
 //!
 //! C-locale (ASCII) semantics. An unquoted `[:name:]` is an atomic member of

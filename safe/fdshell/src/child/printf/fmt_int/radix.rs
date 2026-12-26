@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C printf -- -E 'test(/^child::printf::/) | binary(printf)'
+// mutants: --include-test fdshell --include-test printf
 
 //! The radix renderers of the integer conversions: `o` (octal, the `#` flag
 //! prefixes a `0`) and `x`/`X` (hex, the `#` flag prefixes `0x`/`0X`, the case

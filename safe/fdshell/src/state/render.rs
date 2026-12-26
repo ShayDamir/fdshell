@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C declare -C --test -C set_cmd -- -E 'binary(declare) | binary(set_cmd)'
+// mutants: --include-test fdshell --include-test declare --include-test set_cmd
 
 //! The **rendering** a listing prints for one stored name (task #732): the two
 //! surfaces that show values agree on the array shape and differ only in the

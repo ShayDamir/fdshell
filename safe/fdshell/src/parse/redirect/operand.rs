@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C redirect -- -E 'test(/^parse::/) | binary(redirect)'
+// mutants: --include-test fdshell --include-test redirect
 
 //! The ONE owner of "the byte offset at which a redirect **operand** begins in
 //! this token's raw span". A pre-parse word rewriter needs exactly that offset

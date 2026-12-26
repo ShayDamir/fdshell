@@ -6,7 +6,7 @@
 //! `CmdError::Parse` names nothing. The exit code stays the shell-wide 1 of a
 //! parse error (the rc-1-vs-2 family, README).
 
-// mutants: -C --lib -C --test -C subshell -- -E 'test(/^script::/) | binary(subshell)'
+// mutants: --include-test fdshell --include-test subshell
 
 use core::ffi::CStr;
 use error_stack::Report;

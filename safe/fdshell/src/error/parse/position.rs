@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^parse::/) | test(/^error::/)'
+// mutants: --test-lib
 
 //! Position info carried on a `Report<ParseError>` (the `report_*` ctors and
 //! the `ParsePosition` attachment of `error/parse.rs`).

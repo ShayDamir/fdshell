@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C setpgid -- -E 'binary(setpgid)'
+// mutants: --include-test sys --include-test setpgid
 
 //! `setpgid(2)` — the only place in the tree that names a process-group id, so
 //! the newtype lives here with the raw pid it wraps (STYLE §5.1).

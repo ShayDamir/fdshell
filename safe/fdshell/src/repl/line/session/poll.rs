@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The poll policy (task #643, the plan's §4.3) — the answer to "is anything ready
 //! *right now*?", asked only when the decoder holds bytes it has not decided: a lone

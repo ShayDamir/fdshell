@@ -1,6 +1,6 @@
 //! Word-level substitution: per-argument expansion, IFS splitting, globbing.
 
-// mutants: -C --lib -C --test -C colon -C --test -C unset_expand -C --test -C positional -C --test -C arith -C --test -C quotes -- -E 'test(/^substitute::/) | binary(colon) | binary(unset_expand) | binary(positional) | binary(arith) | binary(quotes)'
+// mutants: --include-test fdshell --include-test colon --include-test unset_expand --include-test positional --include-test arith --include-test quotes
 
 use alloc::vec::Vec;
 use error_stack::Report;

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^regex::/) | test(/^tests::bracket::/)'
+// mutants: --test-lib
 
 //! The visit-once walk: seeding a start position and adding one thread,
 //! resolving the input-free instructions on the way.

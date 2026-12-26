@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C set_opts -- -E 'test(/^intercept::set_short::/) | binary(set_opts)'
+// mutants: --include-test fdshell --include-test set_opts
 
 //! The byte semantics of a `set` flag word: which bytes are the option table's
 //! short flags and which is bash's `-o` mechanism. The word walk that decides

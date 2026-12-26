@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C verity -- -E 'test(/^child::verity::/) | binary(verity)'
+// mutants: --include-test fdshell --include-test verity
 
 //! Hex parsing for the `verity` builtin's `--digest` value.
 

@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C strict -- -E 'test(/^state::/) | binary(strict)'
+// mutants: --include-test fdshell --include-test strict
 
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::vec::Vec;

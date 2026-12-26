@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C sockets -- -E 'test(/^child::bind::/) | binary(sockets)'
+// mutants: --include-test fdshell --include-test sockets
 //! `bind [--type stream|dgram] ADDRESS` — create a socket and bind it; the
 //! new socket is captured into an fd var via `%>%var` (bounded form
 //! `%>%array[N]`).

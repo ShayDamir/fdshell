@@ -9,7 +9,7 @@
 //! status 1 by `failing::pass` at the dispatch arm, which stays unchanged. The
 //! block executors open their scope first, on purpose — their body needs it.
 
-// mutants: -C --lib -C --test -C arrays -C --test -C redirect -- -E 'binary(arrays) | binary(redirect)'
+// mutants: --include-test fdshell --include-test arrays --include-test redirect
 
 use error_stack::{Report, ResultExt};
 use sys::ScriptText;

@@ -3,7 +3,7 @@
 //! in the parent; a rule fixed at one granularity is a divergence at the other
 //! (LESSONS), so the two granularities sit side by side and cannot drift.
 
-// mutants: -C --lib -C --test -C loops -- -E 'test(/^scan::/) | binary(loops)'
+// mutants: --include-test fdshell --include-test loops
 
 use alloc::vec::Vec;
 

@@ -8,7 +8,7 @@
 //! `$_` is **not** stored here: the driver hands the expanded list to
 //! [`super::last_arg_frame`], which applies the one rule to every form.
 
-// mutants: -C --lib -C --test -C last_arg -C --test -C set_cmd -- -E 'test(/^intercept::set_positional::/) | binary(last_arg) | binary(set_cmd)'
+// mutants: --include-test fdshell --include-test last_arg --include-test set_cmd
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};

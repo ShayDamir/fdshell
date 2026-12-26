@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C brace_expand -- -E 'test(/^brace_expand::/) | binary(brace_expand)'
+// mutants: --include-test fdshell --include-test brace_expand
 
 //! bash's `worddef` rule applied to the brace-expansion rewrite: a redirection
 //! operand expanded to more than one word — or to none — is bash's

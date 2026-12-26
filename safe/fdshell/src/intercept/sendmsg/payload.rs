@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C sendmsg -- -E 'test(/^intercept::sendmsg/) | binary(sendmsg)'
+// mutants: --include-test fdshell --include-test sendmsg
 
 //! `sendmsg` payload construction: inline `--msg` or `--msgfd %var COUNT`.
 

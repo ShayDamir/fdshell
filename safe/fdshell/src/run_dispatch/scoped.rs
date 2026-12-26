@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C umask -C --test -C unset -C --test -C last_arg -C --test -C redirect_scope -- -E 'test(/^run_dispatch::scoped::/) | binary(umask) | binary(unset) | binary(last_arg) | binary(redirect_scope)'
+// mutants: --include-test fdshell --include-test umask --include-test unset --include-test last_arg --include-test redirect_scope
 
 //! The statement's redirect scope (POSIX #2.4): `unset`, `umask`, the
 //! array-assignment statement and the `%`-namespace fd assignments are simple

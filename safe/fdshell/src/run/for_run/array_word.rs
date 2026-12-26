@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/^tests::run::/)'
+// mutants: --test-lib
 
 use alloc::vec::Vec;
 
