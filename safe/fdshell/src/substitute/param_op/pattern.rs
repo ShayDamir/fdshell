@@ -19,7 +19,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use crate::error::resolve::ResolveError;
-use crate::glob::match_component;
+use crate::glob::{completions, literal, tails};
 use crate::mask::MaskBit;
 use crate::mask::quoted_at;
 use crate::state::ShellState;
@@ -93,20 +93,35 @@ fn pattern_mask(mask: &[MaskBit], start: usize, len: usize) -> Vec<MaskBit> {
 }
 
 /// Length of the anchored prefix (`prefix`) or suffix of `value` that matches
-/// `pat` in full, `0` when nothing matches (so nothing is stripped). Shortest
-/// scans candidate lengths ascending, longest descending, first hit wins.
+/// `pat` in full, `0` when nothing matches (so nothing is stripped). A
+/// pattern with no unquoted pattern byte is one `starts_with`/`ends_with`
+/// against its decoded literal bytes; a wildcard pattern is one completion
+/// DP, and shortest/longest is the first/last hit in its row.
 fn strip_len(value: &[u8], pat: &[u8], pat_mask: &[MaskBit], longest: bool, prefix: bool) -> usize {
-    let n = value.len();
-    for cand in 0..=n {
-        let k = if longest { n - cand } else { cand };
-        let candidate = if prefix {
-            value.get(..k)
+    if let Some(lit) = literal(pat, pat_mask) {
+        let hit = if prefix {
+            value.starts_with(&lit)
         } else {
-            value.get(n - k..)
+            value.ends_with(&lit)
         };
-        if candidate.is_some_and(|c| match_component(pat, pat_mask, c, true)) {
-            return k;
-        }
+        return if hit { lit.len() } else { 0 };
     }
-    0
+    if prefix {
+        let done = completions(pat, pat_mask, value);
+        if longest {
+            done.iter().rposition(|&hit| hit).unwrap_or(0)
+        } else {
+            done.iter().position(|&hit| hit).unwrap_or(0)
+        }
+    } else {
+        // `tails[s]` says `pat` matches `value[s..]`: the strip length is
+        // `value.len() - s`, so longest is the first hit, shortest the last.
+        let done = tails(pat, pat_mask, value);
+        let s = if longest {
+            done.iter().position(|&hit| hit)
+        } else {
+            done.iter().rposition(|&hit| hit)
+        };
+        s.map_or(0, |s| value.len() - s)
+    }
 }

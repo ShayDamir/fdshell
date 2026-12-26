@@ -33,6 +33,10 @@ fn the_longest_positive_match_wins() {
     assert_eq!(match_len(b"z", &[], b"abc", 0), None);
     // A start past the last byte has no candidate at all.
     assert_eq!(match_len(b"a", &[], b"abc", 3), None);
+    // A wildcard pattern completing only the empty tail is still `None`:
+    // the `k > 0` floor, not the absence of a hit, decides it.
+    assert_eq!(match_len(b"*", &[], b"abc", 3), None);
+    assert_eq!(match_len(b"a*", &[], b"abc", 3), None);
 }
 
 /// The walk replaces and resumes **after** the match in the original: the

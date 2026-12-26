@@ -3,6 +3,8 @@
 // mutants: -C --lib -C --test -C glob -C --test -C case -C --test -C pattern -- -E 'test(/^glob::r#match::/) | binary(glob) | binary(case) | binary(pattern)'
 
 pub(in crate::glob) mod bracket;
+pub(in crate::glob) mod completions;
+pub(in crate::glob) mod token;
 
 use crate::mask::MaskBit;
 

@@ -11,8 +11,10 @@ mod r#match;
 mod walk;
 
 pub(crate) use r#match::bracket::class::{class_contains, class_end, class_known, is_class_start};
+pub(crate) use r#match::completions::{completions, earliest_tail, tails};
 pub(crate) use r#match::has_unquoted_pattern;
 pub(crate) use r#match::match_component;
+pub(crate) use r#match::token::literal;
 
 use alloc::vec;
 use alloc::vec::Vec;

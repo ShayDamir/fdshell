@@ -24,7 +24,7 @@ use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
 use crate::error::resolve::ResolveError;
-use crate::glob::match_component;
+use crate::glob::{earliest_tail, literal};
 use crate::mask::MaskBit;
 
 use super::replace::{match_len, splice};
@@ -92,13 +92,14 @@ fn span(value: &[u8], pat: &[u8], pat_mask: &[MaskBit], anchor: Anchor) -> Optio
     }
     match anchor {
         Anchor::Prefix => match_len(pat, pat_mask, value, 0).map(|len| (0, len)),
-        Anchor::Suffix => (0..value.len())
-            .find(|&start| {
-                value
-                    .get(start..)
-                    .is_some_and(|tail| match_component(pat, pat_mask, tail, true))
-            })
-            .map(|start| (start, value.len() - start)),
+        Anchor::Suffix => {
+            if let Some(lit) = literal(pat, pat_mask) {
+                return value
+                    .ends_with(&lit)
+                    .then_some((value.len() - lit.len(), lit.len()));
+            }
+            earliest_tail(pat, pat_mask, value).map(|start| (start, value.len() - start))
+        }
     }
 }
 

@@ -312,6 +312,36 @@ fn the_anchor_is_recognized_behind_one_slash_only() {
     assert_eq!(subst("v=abc", &["${v#a/X}", "${v%c/X}"]), "[abc][abc]");
 }
 
+#[test]
+fn long_value_pattern_ops_keep_their_verdicts() {
+    // Verdict-only length pin (task #833): 2000-byte values through the
+    // literal fast path (`aa`, `%a`, `#pre`) and the completion DP (`a*`,
+    // `a*b*c*`), asserting the bash 5.3.20 outputs measured on this host.
+    let defs = "v=$(printf a%.0s {1..2000});w=a$(printf x%.0s {1..1998})bc";
+    let expected = format!(
+        "[{}][X][{}X][][][X][][a{}bc]",
+        "X".repeat(1000),
+        "a".repeat(1999),
+        "x".repeat(1998)
+    );
+    assert_eq!(
+        subst(
+            defs,
+            &[
+                "${v//aa/X}",
+                "${v//a*/X}",
+                "${v/%a/X}",
+                "${v##a*}",
+                "${v%%a*}",
+                "${w//a*b*c*/X}",
+                "${w##a*}",
+                "${w#pre}",
+            ]
+        ),
+        expected
+    );
+}
+
 // --- accepted divergences (pinned as measured, the bash value in the comment) ---
 
 #[test]

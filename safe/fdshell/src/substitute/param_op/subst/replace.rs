@@ -1,11 +1,12 @@
 //! The match walk and the `&` splice of `${name/pat/rep}`. The walk starts at
-//! every byte of the value and takes the **longest** `k > 0` the glob matcher
+//! every byte of the value and takes the **longest** `k > 0` the pattern
 //! accepts there — bash's "the longest match of PATTERN in the expanded value
-//! is replaced" — so `${v/a*/X}` on `abc` replaces `abc`, not `a`. The matcher
-//! is `glob::match_component` with the same `dotglob = true` the `#`/`%` family
-//! passes, so a word pattern has no `FNM_PERIOD` rule here either; the walk is
-//! iterative, never recursive (LESSONS: "Recursive glob_match caused stack
-//! overflow on long inputs").
+//! is replaced" — so `${v/a*/X}` on `abc` replaces `abc`, not `a`. The match
+//! is `glob::completions` (one DP over the tail) or, for a pattern with no
+//! unquoted pattern byte, a `starts_with` against its decoded literal bytes;
+//! word patterns carry no `FNM_PERIOD` rule, as in the `#`/`%` family. The
+//! walk is iterative, never recursive (LESSONS: "Recursive glob_match caused
+//! stack overflow on long inputs").
 //!
 //! On a hit the replacement is emitted with every **unquoted** `&` byte
 //! replaced by the matched text, and the walk resumes **after** the match in
@@ -27,7 +28,7 @@ use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
 use crate::error::resolve::ResolveError;
-use crate::glob::match_component;
+use crate::glob::{completions, literal};
 use crate::mask::MaskBit;
 use crate::mask::quoted_at;
 
@@ -61,21 +62,28 @@ pub(super) fn substitute(
 }
 
 /// The longest `k > 0` for which `value[start..start + k]` matches `pat` in
-/// full, `None` when no length does. Candidates run descending, so the first
-/// hit is the longest; the range starts at 1, which is what makes an empty
-/// pattern match nothing and the walk terminate.
+/// full, `None` when no length does. The `k > 0` floor is what makes an empty
+/// pattern match nothing and the walk terminate: a literal pattern answers by
+/// `starts_with`, a wildcard pattern by the last positive hit in one
+/// `completions` row over the tail.
 pub(super) fn match_len(
     pat: &[u8],
     pat_mask: &[MaskBit],
     value: &[u8],
     start: usize,
 ) -> Option<usize> {
-    let n = value.len().saturating_sub(start);
-    (1..=n).rev().find(|&k| {
-        value
-            .get(start..start + k)
-            .is_some_and(|c| match_component(pat, pat_mask, c, true))
-    })
+    if let Some(lit) = literal(pat, pat_mask) {
+        return (!lit.is_empty()
+            && value
+                .get(start..)
+                .is_some_and(|tail| tail.starts_with(&lit)))
+        .then_some(lit.len());
+    }
+    let tail = value.get(start..)?;
+    completions(pat, pat_mask, tail)
+        .into_iter()
+        .rposition(|hit| hit)
+        .filter(|&k| k > 0)
 }
 
 /// The replacement with every unquoted `&` byte replaced by the matched text.
