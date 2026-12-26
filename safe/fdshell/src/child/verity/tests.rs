@@ -103,6 +103,15 @@ fn digest_is_case_insensitive_hex() {
     assert_eq!(lower.bytes(), &[0xab, 0xcd][..]);
 }
 
+/// Exactly the sha512 maximum (64 bytes, 128 hex chars) is accepted:
+/// the cap is `> 128`, not `>=`.
+#[test]
+fn digest_at_64_bytes_accepted() {
+    let full = "00".repeat(64);
+    let cfg = parse(&["%f", "--digest", &full]).unwrap();
+    assert_eq!(cfg.expected.as_ref().unwrap().bytes().len(), 64);
+}
+
 /// Past the sha512 maximum (64 bytes) a `--digest` cannot match any
 /// measured digest, so it is a usage error, not a mismatch.
 #[test]

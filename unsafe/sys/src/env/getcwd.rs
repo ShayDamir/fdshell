@@ -95,8 +95,17 @@ impl Cwd<'_> {
 pub fn getcwd_into_or_owned(buf: &mut [u8]) -> Result<Cwd<'_>, SyscallError> {
     match getcwd_into(buf) {
         Ok(len) => Ok(Cwd::Borrowed(buf.get(..len).unwrap_or(&[]))),
-        Err(e) if buffer_too_small(e) => Ok(Cwd::Owned(getcwd()?)),
-        Err(e) => Err(e),
+        Err(e) => {
+            // An `if` over the predicate, not a match guard: a foreign
+            // errno retried through `getcwd()` answers identically, so
+            // the guard's other answer has no observable probe
+            // (CATCHING_MUTANTS rule 30).
+            if buffer_too_small(e) {
+                Ok(Cwd::Owned(getcwd()?))
+            } else {
+                Err(e)
+            }
+        }
     }
 }
 

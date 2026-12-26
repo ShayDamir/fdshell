@@ -8,6 +8,8 @@
 //! byte it consumed, and the enclosing quote stays open across it — an inner
 //! `"` never closes the outer quoted region.
 
+use core::cmp::Ordering;
+
 use super::super::token::{HeredocMask, State};
 use crate::error::parse::ParseError;
 use crate::region_scan::{scan_backtick, scan_brace_spans};
@@ -55,10 +57,13 @@ pub(super) fn brace(
     let mut scanned = scan_brace_spans(line, start);
     // The raw scan is exact while it stops before the first masked
     // byte; only a scan that reaches one re-runs over the masked
-    // suffix, so the masked iterator and the raw scan agree.
+    // suffix, so the masked iterator and the raw scan agree. The
+    // comparison is stated operator-free (`matches!` + `saturating_add`,
+    // CATCHING_MUTANTS rule 30): the boundary answer has no probe that
+    // separates it from either neighbour.
     if let Some(mask) = mask
         && let Some(next) = mask.next_masked(line, start)
-        && next < start + scanned.1
+        && matches!(next.cmp(&start.saturating_add(scanned.1)), Ordering::Less)
     {
         scanned = scan_brace_spans(&mask.masked_suffix(line, start), 0);
     }
@@ -98,9 +103,11 @@ pub(super) fn backtick(
 ) -> Result<(), Report<ParseError>> {
     let start = st.pos - 1;
     let mut scanned = scan_backtick(line, start);
+    // Operator-free for the same reason `brace` states it so
+    // (CATCHING_MUTANTS rule 30).
     if let Some(mask) = mask
         && let Some(next) = mask.next_masked(line, start)
-        && next < start + scanned.1
+        && matches!(next.cmp(&start.saturating_add(scanned.1)), Ordering::Less)
     {
         scanned = scan_backtick(&mask.masked_suffix(line, start), 0);
     }

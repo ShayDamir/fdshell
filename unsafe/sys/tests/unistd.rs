@@ -92,6 +92,13 @@ fn ttyname_agrees_with_libc_on_both_arms() {
     // devpts is mounted in both test environments, so the shape is pinnable.
     assert!(got.starts_with(b"/dev/"), "{got:?}");
     assert_eq!(got, libc_ttyname(slave.as_raw()).as_slice());
+    // An exactly-sized buffer holds the path: the guard is `>` (no room
+    // is required for a NUL the caller never reads), not `>=`.
+    let expected = libc_ttyname(slave.as_raw());
+    let mut exact = vec![0u8; expected.len()];
+    let len = slave.ttyname(&mut exact).unwrap();
+    assert_eq!(len, expected.len());
+    assert_eq!(exact, expected);
     // A one-byte buffer cannot hold a `/dev/pts/N` path.
     let err = slave.ttyname(&mut [0u8; 1]).unwrap_err();
     assert_eq!(err.errno(), libc::E2BIG);

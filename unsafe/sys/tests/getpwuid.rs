@@ -39,3 +39,12 @@ fn too_small_buffer_is_e2big_not_none() {
     assert_eq!(err.errno(), libc::E2BIG);
     assert_eq!(err.syscall(), "getpwuid");
 }
+
+/// An exactly-sized buffer holds the name: the guard is `>` (no room
+/// is required for a NUL the caller never reads), not `>=`.
+#[test]
+fn exactly_sized_buffer_holds_root() {
+    let mut buf = [0u8; 4];
+    assert_eq!(getpwuid(0, &mut buf).unwrap(), Some(4));
+    assert_eq!(&buf, b"root");
+}

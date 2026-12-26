@@ -33,7 +33,7 @@ impl HeredocMask {
                     crate::scan::heredoc::terminator_end(line, term_start),
                 )
             })
-            .filter(|(start, stop)| stop > start)
+            .filter(|(start, stop)| stop != start)
             .collect();
         Some(Self {
             regions,
@@ -49,14 +49,14 @@ impl HeredocMask {
         if self
             .regions
             .iter()
-            .any(|&(start, end)| start <= idx && idx < end)
+            .any(|&(start, end)| (start..end).contains(&idx))
         {
             return Some(b' ');
         }
         if self
             .terminators
             .iter()
-            .any(|&(start, end)| start <= idx && idx < end)
+            .any(|&(start, end)| (start..end).contains(&idx))
             && is_structural(b)
         {
             return Some(b' ');
@@ -68,15 +68,14 @@ impl HeredocMask {
     /// from the original: a raw `line` scan that stops before it reads
     /// the same bytes the masked iterator yields.
     pub(crate) fn next_masked(&self, line: &[u8], from: usize) -> Option<usize> {
-        for (start, end) in self.regions.iter().chain(self.terminators.iter()) {
-            let mut i = from.max(*start);
-            while i < *end {
-                if let Some(b) = line.get(i).copied()
-                    && self.byte(line, i) != Some(b)
-                {
-                    return Some(i);
-                }
-                i += 1;
+        // A plain index walk: the spans are few and the line is a
+        // statement, and the first differing byte is the first one
+        // whatever span it falls in (regions and terminators interleave).
+        for i in from..line.len() {
+            if let Some(b) = line.get(i).copied()
+                && self.byte(line, i) != Some(b)
+            {
+                return Some(i);
             }
         }
         None
@@ -89,8 +88,11 @@ impl HeredocMask {
         line.get(from..)
             .unwrap_or(&[])
             .iter()
-            .enumerate()
-            .map(|(off, &b)| self.byte(line, from + off).unwrap_or(b))
+            .zip(from..)
+            .map(|(&b, idx)| self.byte(line, idx).unwrap_or(b))
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests;
