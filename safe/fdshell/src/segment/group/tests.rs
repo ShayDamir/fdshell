@@ -70,17 +70,19 @@ fn group_span_covers_the_statement_after_the_closing_brace() {
 /// span runs to the end of the input and reports `closed = false`.
 #[test]
 fn unclosed_group_is_open() {
-    let (segment, resume, _) = group_block(b"{ echo a", 0, 0, Quotes::new(), 0, 0);
+    let (segment, resume, floor) = group_block(b"{ echo a", 0, 0, Quotes::new(), 0, 0);
     match segment {
         Segment::Block {
             block_start,
             end_pos,
             closed,
+            midrun_open,
             bodies: _,
             ..
         } => {
             assert_eq!((block_start, end_pos), (0, 8));
             assert!(!closed);
+            assert!(!midrun_open, "an unclosed group reports itself through `closed`");
         }
         Segment::Statement { .. } => panic!("expected an open group"),
         Segment::AsyncInvalid => panic!("unexpected async marker"),
@@ -89,6 +91,7 @@ fn unclosed_group_is_open() {
         Segment::StrayCloser { .. } => panic!("unexpected async marker"),
     }
     assert_eq!(resume, 9);
+    assert_eq!(floor, 0);
 }
 
 /// A statement that precedes the group on the same line owns its own body
