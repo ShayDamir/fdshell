@@ -105,8 +105,13 @@ fn splice_arith(
             super::eval_no_fold(&inner, cell)
         }
     })?;
-    let text = super::render(value)?;
-    let bytes = text.as_bytes().change_context(ResolveError::Never)?;
+    // `render` writes decimal digits only, so neither step can fail.
+    let Ok(text) = super::render(value) else {
+        bail!(ResolveError::Never);
+    };
+    let Ok(bytes) = text.as_bytes() else {
+        bail!(ResolveError::Never);
+    };
     out.extend_from_slice(bytes);
     Ok(close + 1)
 }

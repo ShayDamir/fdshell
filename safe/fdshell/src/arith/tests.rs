@@ -1492,3 +1492,31 @@ fn lex_dollar_operator_byte_bails() {
     };
     assert!(matches!(err.current_context(), ResolveError::ArithSyntax));
 }
+
+#[test]
+fn arith_nested_pair_folded_only_in_folding_entry() {
+    // The `fold` flag reaches the nested `$((…))`: in the folding entry the
+    // `\<newline>` pair inside the inner body joins the digits, in the
+    // no-fold entry it stays literal bytes and errors.
+    assert_eq!(eval(&cell(), "$(( $((1\\\n2)) ))"), 12);
+    let Err(err) = crate::arith::eval_no_fold("$(( $((1\\\n2)) ))".as_bytes(), &cell()) else {
+        panic!("expected an error in the no-fold entry");
+    };
+    assert!(matches!(err.current_context(), ResolveError::ArithSyntax));
+}
+
+#[test]
+fn expand_body_keeps_brace_after_non_dollar() {
+    let c = cell();
+    let expanded = super::expand::expand_body(b"x{1", &c, true).unwrap();
+    assert_eq!(&*expanded, b"x{1");
+}
+
+#[test]
+fn expand_body_splices_dollar_brace_and_paren() {
+    let c = cell();
+    set_var(&c, c"x", c"7");
+    assert_eq!(&*super::expand::expand_body(b"${x}+1", &c, true).unwrap(), b"7+1");
+    assert_eq!(&*super::expand::expand_body(b"$(echo 1)+1", &c, true).unwrap(), b"1+1");
+    assert_eq!(&*super::expand::expand_body(b"$((1+2))*3", &c, true).unwrap(), b"3*3");
+}
