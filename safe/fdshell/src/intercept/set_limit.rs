@@ -5,7 +5,7 @@
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
-use error_stack::{Report, ResultExt, bail};
+use error_stack::{Report, bail};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -19,14 +19,18 @@ pub(super) fn run_set_capture_limit(
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
     let limit = parse_limit(raw)?;
-    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+    let Ok(mut state) = cell.borrow_mut() else {
+        bail!(CmdError::Never);
+    };
     state.set_capture_limit(limit);
     state.set_last_exit(0);
     Ok(())
 }
 
 fn parse_limit(raw: &ShortCStr) -> Result<usize, Report<CmdError>> {
-    let bytes = raw.as_bytes().change_context(CmdError::Resolve)?;
+    let Ok(bytes) = raw.as_bytes() else {
+        bail!(CmdError::Resolve);
+    };
     if bytes.is_empty() {
         bail!(CmdError::CaptureLimitBad("set", FLAG, raw.clone()));
     }
@@ -42,3 +46,6 @@ fn parse_limit(raw: &ShortCStr) -> Result<usize, Report<CmdError>> {
     }
     Ok(limit)
 }
+
+#[cfg(test)]
+mod tests;
