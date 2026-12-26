@@ -17145,5 +17145,6 @@ attached with `attach_opaque` (no error-stack hook is installed, so
 its text never reaches output) and `split`'s error arm (the value
 suffix keeps the original trailing NUL, so `from_bytes_with_nul`
 cannot fail). Pins: `safe/builtins/src/mkdirat/parse.rs`,
-`safe/builtins/src/mkfifoat/parse.rs`,
-`safe/builtins/src/argparse.rs`.
+`safe/builtins/src/mkfifoat/parse.rs`. (The `argparse.rs` `split`
+error arm needed no directive after its `bail!` rewrite: the literal
+inside the macro generates no `literal.str_to_*` mutant at all.)
