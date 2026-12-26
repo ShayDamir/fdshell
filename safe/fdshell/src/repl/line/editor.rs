@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C repl -- -E 'test(/^repl::/) | binary(repl)'
+// mutants: --include-test fdshell --include-test repl
 
 //! The editor core epic #198 asked for: the edit buffer with its cursor, the
 //! printable insert, backspace and delete, kill and yank, the move keys, and the

@@ -1,4 +1,4 @@
-// mutants: -C --lib -- -E 'test(/strict::/)'
+// mutants: --test-lib
 
 //! Strict (capability) mode guards.
 //!

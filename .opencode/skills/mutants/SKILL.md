@@ -1,6 +1,6 @@
 ---
 name: mutants
-description: Kill mutants with the comment-driven gate or a full cargo-mutants sweep. Runs the mutation-testing loop — rank files by missed mutants, add tests or refactor equivalent-mutant sources, record accepted equivalents in tools/mutants_allowlist.toml, QA-review and commit per file. Use when asked to run mutation testing, catch mutants, or improve mutant coverage.
+description: Kill mutants with the comment-driven cargo-gamma gate or a full cargo-mutants sweep (until cutover #891). Runs the mutation-testing loop — rank files by missed mutants, add tests or refactor equivalent-mutant sources, record accepted equivalents in tools/mutants_allowlist.toml, QA-review and commit per file. Use when asked to run mutation testing, catch mutants, or improve mutant coverage.
 ---
 
 # Mutation testing loop
@@ -15,7 +15,8 @@ There are two scopes:
 - **Changed-file gate (every task).** This is the only run an ordinary task
   needs: `python3 tools/mutants_gate.py --run --changed master` uses each
   changed file's `// mutants:` map. It must be clean before Review.
-- **Full sweep (Chore only).** A full `cargo mutants` run is too slow to gate
+- **Full sweep (Chore only).** A full `cargo-gamma` / `cargo mutants`
+  (until cutover #891) run is too slow to gate
   every task, so it lives only inside a Chore (AGENTS.md "Chore workflow"). The
   Chore flows through the normal pipeline; when the Judge moves it to `Done`
   it re-spawns a fresh copy in `Backlog`, so the sweep recurs without anyone
@@ -24,24 +25,30 @@ There are two scopes:
 ## Maps and allowlist
 
 A changed mutated source file must carry exactly one `// mutants:` line (the
-full set accrues task by task; do not bulk-annotate):
+full set accrues task by task; do not bulk-annotate). The payload is exactly
+the cargo-gamma test-selection arguments for that file:
 
 ```
-// mutants: -C --lib -C --test -C timeout -- -E 'test(/^intercept::timeout_cmd::tests::/) | binary(timeout)'
+// mutants: --test-lib
+// mutants: --include-test fdshell --include-test repl
+// mutants: --include-test timerfd
 ```
 
-The payload is exactly the cargo-mutants arguments: every `-C` pair names a
-cargo/nextest build target, and the arguments after `--` are passed to nextest.
-Keep the filter anchored at the module or crate prefix, never at a `tests`
-submodule: use `test(/^parse::case_block::/)`, not
-`test(/^parse::case_block::tests::/)`, or nested test modules silently stop
-running.
+`--test-lib` narrows the oracle to library unit-test harnesses only;
+`--include-test <name>` names a cargo target (a lib/bin unit-test harness, or
+a file under `tests/`) and repeats for a mixed oracle. The two forms are
+mutually exclusive: name the lib target via `--include-test` for a mixed
+oracle. Names are exact cargo target names — globs are rejected. Gamma has
+no `-E` filterset; its per-case reachability inference replaces the filter,
+so a payload in the old cargo-mutants `-C`/`-E` form is reported as
+*unmigrated* and fails the gate until migrated.
 
 An equivalent mutant goes in `tools/mutants_allowlist.toml` with the exact
 file, line, column, cargo-mutants description and a reason/proof. `LESSONS.md`
 keeps the reusable lesson and pins; the allowlist is the active registry.
 Remove an entry as soon as the site changes — a stale proof is a new finding,
-not a licence.
+not a licence. The gamma allowlist rebuild is #888: until then the gate does
+not read the allowlist, and survivors do not fail `--run` (#889).
 
 ## Commands
 
@@ -49,32 +56,31 @@ not a licence.
 # changed-file gate (ordinary task)
 python3 tools/mutants_gate.py --check --changed master  # validate maps only
 python3 tools/mutants_gate.py --run --changed master    # run the gate
-# add --no-suite-baseline to skip the full-suite baseline; each group is
-# still run unmutated under its union filter and aborts loudly if red
+python3 tools/mutants_gate.py --run --dry-run --changed master  # print argv only
+# --run always runs the full nextest suite first (gamma.toml sets
+# no-baseline = true) and only then invokes cargo-gamma per group
 
 # full sweep (Chore)
 python3 tools/mutants_gate.py --run --all  # once every mutated file has a map
+# cargo-mutants full run, until cutover (#891):
 cargo mutants -j4 --test-tool nextest          # full run (up to 20 min)
 cargo mutants -j4 --test-tool nextest -F <dir>  # focus on a directory
 cargo mutants -j4 --test-tool nextest -f <file> # focus on a single file
 cargo mutants -j4 --test-tool nextest -f <file1> -f <file2> ... -f <fileN>
 ```
 
-The gate writes its misses under
-`mutants.out.gate/group-*/mutants.out/missed.txt`; a raw `cargo mutants` run
-uses `mutants.out/missed.txt`. `--iterate` re-runs only previously missed
-mutants — use it to speed up raw check runs after fixing some mutants (e.g.
-`-f <file> --iterate`).
+The gate writes its artifacts under `mutants.out.gate/group-*/` (gamma
+reports); a raw `cargo mutants` run uses `mutants.out/missed.txt`.
+`--iterate` re-runs only previously missed mutants — use it to speed up raw
+check runs after fixing some mutants (e.g. `-f <file> --iterate`).
 
 ## Changed-file gate
 
-Run `python3 tools/mutants_gate.py --run --changed master`. A missing
-`// mutants:` map is a failure; add it when the task first touches the file,
-and do not bulk-annotate unrelated files. With `--no-suite-baseline` the
-full-suite baseline is skipped, but each group is still run unmutated under
-its union `-E` filter first and aborts loudly (naming the red rows) if any
-selected test fails — never proceed on a red baseline, since under
-`--baseline skip` it would auto-catch every mutant. For each miss:
+Run `python3 tools/mutants_gate.py --run --changed master`. A missing or
+unmigrated `// mutants:` map is a failure; add it (in the gamma form above)
+when the task first touches the file, and do not bulk-annotate unrelated
+files. The gate runs the full nextest suite first and only invokes
+`cargo-gamma` if it passes — never proceed on a red baseline. For each miss:
 
 1. Read the row and the source.
 2. Kill it with a test (tests live in separate `<module>/tests.rs` files per
@@ -84,7 +90,7 @@ selected test fails — never proceed on a red baseline, since under
    `tools/mutants_allowlist.toml` entry.
 4. Re-run the gate for the changed files.
 
-## Full sweep loop (Chore)
+## Full sweep loop (Chore; cargo-mutants until cutover #891)
 
 Repeat until `missed.txt` contains only allowlisted equivalents:
 
