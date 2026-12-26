@@ -34,6 +34,9 @@
         src = lib.cleanSource ./.;
         doCoverage = true;
       };
+      cargo-gamma = pkgsFor.${system}.callPackage ./cargo-gamma.nix {
+        src = lib.cleanSource ./.;
+      };
     });
 
     checks = eachSystem (system: {
