@@ -466,8 +466,8 @@ def check_group_baseline(
 
 
 def union_filter(mappings: list[Mapping]) -> str:
-    """Combine per-file filters with OR, parenthesising each one."""
-    filters = [mapping.filter_expr for mapping in mappings]
+    """Combine per-file filters with OR, deduplicating identical filters."""
+    filters = list(dict.fromkeys(mapping.filter_expr for mapping in mappings))
     if len(filters) == 1:
         return filters[0]
     return " | ".join(f"({filter_expr})" for filter_expr in filters)
@@ -543,6 +543,8 @@ def run_gate(
                 "skip",
                 "--jobserver",
                 "false",
+                "--copy-target",
+                "false",
                 "-j",
                 str(args.jobs),
                 "-o",
@@ -556,6 +558,8 @@ def run_gate(
         argv.extend(["--", "-E", filter_expr])
 
         env = os.environ.copy()
+        env.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
+        env.setdefault("CARGO_PROFILE_TEST_DEBUG", "0")
         if args.incremental:
             env["CARGO_INCREMENTAL"] = "1"
 
