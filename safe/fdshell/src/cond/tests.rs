@@ -488,6 +488,50 @@ fn gate_end_skips_the_gated_and_list_to_its_separator() {
     );
 }
 
+/// Boundary probes for `cond/boundary/gate.rs::gate_end` mutants the
+/// headline pin above does not kill: a `#` glued into a word is data, not a
+/// comment (the `at_word_start` guard); a comment's `;` is comment text and
+/// a quote inside it must not leak into the scan (the `comment_end`
+/// landing); the group depth is a count of exactly one per opener, so a
+/// single group closes at its own `;`, and an argument-position `}` inside
+/// a group moves nothing; the `;` behind an operator still ends the gate
+/// (only a *newline* behind an operator is a terminator); the scan starts
+/// at `from`, not at the line start; glued `;then`/`;fi` clauses score
+/// after a separator reset; and a block behind a heredoc region is still
+/// opaque once the region is skipped.
+#[test]
+fn gate_end_boundary_edges() {
+    // A `#` mid-word is data: the `;` at 17 ends the gate.
+    assert_eq!(gate_of(b"echo a || echo x#; echo b", 10, false), 18);
+    // A comment runs to its newline, `;` inside it notwithstanding.
+    assert_eq!(
+        gate_of(b"echo a || echo b # c; d\necho e; echo f", 10, false),
+        24
+    );
+    // A quote inside the comment must not flip the scan's quote state.
+    assert_eq!(gate_of(b"echo a || echo b # c'; d\necho e", 10, false), 25);
+    // One opener, one closer: the `;` behind the `}` ends the gate.
+    assert_eq!(gate_of(b"echo a || { echo b; }; echo c", 10, false), 22);
+    // An argument-position `}` inside a group moves no depth: the `;`
+    // behind it is group data, and the gate ends at the `;` behind the
+    // group's own closer.
+    assert_eq!(
+        gate_of(b"echo a || { echo x}; echo b; }; echo c", 10, false),
+        31
+    );
+    // The scan starts at `from`: the `;` before it is not a gate end.
+    assert_eq!(gate_of(b"echo a; echo b || :; echo c", 18, false), 20);
+    // Glued clauses after separators still score as block words.
+    assert_eq!(gate_of(b"echo a || if :;then :;fi; echo b", 10, false), 25);
+    // A `;` behind an operator is a gate end; only `\n` is a terminator.
+    assert_eq!(gate_of(b"echo a || echo b&&; echo c", 10, false), 19);
+    // A heredoc region inside a block, then the block's closer.
+    assert_eq!(
+        gate_of(b"echo a || if :; then cat <<Q\nq\nQ\nfi; echo b", 10, false),
+        36
+    );
+}
+
 /// `gate_end` from `from`, with the word state the boundary scan hands over
 /// (`active` is `word_active`: the glued pair's bytes leave it set).
 fn gate_of(line: &[u8], from: usize, active: bool) -> usize {
