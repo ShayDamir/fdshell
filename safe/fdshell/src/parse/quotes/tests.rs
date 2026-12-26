@@ -303,7 +303,7 @@ fn quoted_char_reports_the_quote_still_open_after_a_region() {
     let mut closed = false;
     while let Some(b) = bytes.next() {
         st.pos += 1;
-        closed = !st.quoted_char(b, &mut bytes, line).unwrap();
+        closed = !st.quoted_char(b, &mut bytes, line, None).unwrap();
         if closed {
             break;
         }

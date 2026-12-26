@@ -82,7 +82,7 @@ pub(crate) fn line(d: Option<&FsverityDigest>) -> Result<sys::ShortCStr, Report<
                 algo_name(digest.algorithm)
             )
             .change_context(BuiltinError::Io)?;
-            out.push_checked(&to_hex(&digest.digest))
+            out.push_checked(&to_hex(digest.bytes()))
                 .change_context(BuiltinError::Io)?;
             sys::write!(&mut out, "\n").change_context(BuiltinError::Io)?;
             return Ok(out);

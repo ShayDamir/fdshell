@@ -14,10 +14,10 @@ fn export_entry(k: &ShortCStr, v: &ShortCStr, env_filter: &EnvFilter) -> Option<
     Some(ExportedCStr::from(ShortCStr::concat(&[k, &c"=".into(), v])))
 }
 
-pub(crate) fn get_environ(
+pub(crate) fn get_environ<'a>(
     pid: sys::Pid,
-    environ: &[(ShortCStr, ShortCStr)],
-    exports: &HashMap<ShortCStr, Option<ImportedStr>>,
+    environ: &'a [(ShortCStr, ShortCStr)],
+    exports: &'a HashMap<ShortCStr, Option<ImportedStr>>,
     env_filter: &EnvFilter,
     exec_sock: Option<&ExportedFd>,
     exec_dirfd: Option<&ExportedFd>,
@@ -25,12 +25,14 @@ pub(crate) fn get_environ(
     // The `seen` set is every export key, attribute-only included: an
     // attribute-only name is never in `environ` (the `state.rs` invariant, task
     // #768), so an environ row can never collide with one, and the set needs no
-    // second tier.
-    let mut seen = exports.keys().cloned().collect::<hashbrown::HashSet<_>>();
+    // second tier. The set borrows both input slices: no key is cloned to
+    // build or probe it, and a duplicate environ key (an `execve` snapshot
+    // may carry one) is dropped by the same `insert` gate as an export.
+    let mut seen: hashbrown::HashSet<&'a ShortCStr> = exports.keys().collect();
 
     let env_iter = environ
         .iter()
-        .filter_map(|(k, v)| export_entry(k, v, env_filter).filter(|_| seen.insert(k.clone())));
+        .filter_map(|(k, v)| export_entry(k, v, env_filter).filter(|_| seen.insert(k)));
 
     // An attribute-only row (`None`) ships **no** child row — bash's exported,
     // unset carries no value into the environment (task #768).

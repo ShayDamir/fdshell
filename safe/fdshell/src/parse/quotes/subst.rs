@@ -8,7 +8,7 @@
 //! byte it consumed, and the enclosing quote stays open across it — an inner
 //! `"` never closes the outer quoted region.
 
-use super::super::token::State;
+use super::super::token::{HeredocMask, State};
 use crate::error::parse::ParseError;
 use crate::region_scan::{scan_backtick, scan_brace_spans};
 use error_stack::Report;
@@ -30,6 +30,8 @@ pub(super) fn dollar_paren(
     bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
     line: &[u8],
 ) -> Result<(), Report<ParseError>> {
+    // The `$( … )` reader consumes the masked iterator only, so a
+    // heredoc mask needs no thread-through here.
     st.read_dollar_paren(bytes, line, true)
 }
 
@@ -47,8 +49,20 @@ pub(super) fn brace(
     st: &mut State,
     bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
     line: &[u8],
+    mask: Option<&HeredocMask>,
 ) -> Result<(), Report<ParseError>> {
-    let (body, consumed, closed, spans, intervals) = scan_brace_spans(line, st.pos - 1);
+    let start = st.pos - 1;
+    let mut scanned = scan_brace_spans(line, start);
+    // The raw scan is exact while it stops before the first masked
+    // byte; only a scan that reaches one re-runs over the masked
+    // suffix, so the masked iterator and the raw scan agree.
+    if let Some(mask) = mask
+        && let Some(next) = mask.next_masked(line, start)
+        && next < start + scanned.1
+    {
+        scanned = scan_brace_spans(&mask.masked_suffix(line, start), 0);
+    }
+    let (body, consumed, closed, spans, intervals) = scanned;
     take(bytes, consumed);
     // `consumed` starts at the `$`, which the token loop already counted.
     st.pos += consumed.saturating_sub(1);
@@ -80,8 +94,17 @@ pub(super) fn backtick(
     st: &mut State,
     bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
     line: &[u8],
+    mask: Option<&HeredocMask>,
 ) -> Result<(), Report<ParseError>> {
-    let (body, consumed, closed) = scan_backtick(line, st.pos - 1);
+    let start = st.pos - 1;
+    let mut scanned = scan_backtick(line, start);
+    if let Some(mask) = mask
+        && let Some(next) = mask.next_masked(line, start)
+        && next < start + scanned.1
+    {
+        scanned = scan_backtick(&mask.masked_suffix(line, start), 0);
+    }
+    let (body, consumed, closed) = scanned;
     take(bytes, consumed);
     // `consumed` starts at the backtick, which the token loop already counted.
     st.pos += consumed.saturating_sub(1);

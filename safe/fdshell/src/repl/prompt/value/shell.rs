@@ -23,10 +23,7 @@ use alloc::vec::Vec;
 use crate::repl::prompt::segment::ValueEscape;
 use crate::repl::prompt::value::Values;
 use crate::state::ShellState;
-use sys::IN;
 use sys::fork_cell::ForkCell;
-use sys::getpwuid::getpwuid;
-use sys::unistd::{geteuid, gethostname};
 
 mod helpers;
 
@@ -60,34 +57,10 @@ impl<'a> ShellValues<'a> {
 impl Values for ShellValues<'_> {
     fn value(&self, esc: ValueEscape, out: &mut Vec<u8>) -> bool {
         match esc {
-            ValueEscape::Username => match getpwuid(geteuid()) {
-                Some(name) => {
-                    out.extend_from_slice(&name);
-                    true
-                }
-                None => false,
-            },
-            ValueEscape::Hostname => match gethostname() {
-                Ok(name) => {
-                    helpers::cut_at_first_dot(&name, out);
-                    true
-                }
-                Err(_) => false,
-            },
-            ValueEscape::FullHostname => match gethostname() {
-                Ok(name) => {
-                    out.extend_from_slice(&name);
-                    true
-                }
-                Err(_) => false,
-            },
-            ValueEscape::TtyName => match IN.ttyname() {
-                Ok(path) => {
-                    helpers::basename(&path, out);
-                    true
-                }
-                Err(_) => false,
-            },
+            ValueEscape::Username => helpers::username(out),
+            ValueEscape::Hostname => helpers::hostname(out, false),
+            ValueEscape::FullHostname => helpers::hostname(out, true),
+            ValueEscape::TtyName => helpers::tty_name(out),
             ValueEscape::Dollars => {
                 helpers::dollars(out);
                 true

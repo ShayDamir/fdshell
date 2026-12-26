@@ -76,19 +76,32 @@ fn gethostname_matches_proc_oracle() {
     }
     // The buffer dwarfs the kernel's UTS name limit, so the answer is always
     // the whole name: exact equality with the procfs value.
-    assert_eq!(unistd::gethostname().unwrap(), oracle);
+    let mut buf = [0u8; 256];
+    let len = unistd::gethostname(&mut buf).unwrap();
+    assert_eq!(buf.get(..len).unwrap(), oracle.as_slice());
+    // A one-byte buffer cannot hold the name and its NUL.
+    assert!(unistd::gethostname(&mut [0u8; 1]).is_err());
 }
 
 #[test]
 fn ttyname_agrees_with_libc_on_both_arms() {
     let (_master, slave) = pty::openpty().unwrap();
-    let got = slave.ttyname().unwrap();
+    let mut buf = [0u8; 256];
+    let len = slave.ttyname(&mut buf).unwrap();
+    let got = buf.get(..len).unwrap();
     // devpts is mounted in both test environments, so the shape is pinnable.
     assert!(got.starts_with(b"/dev/"), "{got:?}");
-    assert_eq!(got, libc_ttyname(slave.as_raw()));
+    assert_eq!(got, libc_ttyname(slave.as_raw()).as_slice());
+    // A one-byte buffer cannot hold a `/dev/pts/N` path.
+    let err = slave.ttyname(&mut [0u8; 1]).unwrap_err();
+    assert_eq!(err.errno(), libc::E2BIG);
+    assert_eq!(err.syscall(), "ttyname");
 
     let null_fd = openat2::open(c"/dev/null", sys::fcntl::O_RDONLY).unwrap();
-    assert!(null_fd.ttyname().is_err(), "/dev/null is not a terminal");
+    assert!(
+        null_fd.ttyname(&mut [0u8; 256]).is_err(),
+        "/dev/null is not a terminal"
+    );
 }
 
 #[test]
@@ -102,11 +115,13 @@ fn ttyname_on_imported_fd() {
     // The `ImportedFd` is built from its decimal string (STYLE §5.5).
     let name = CString::new(raw.to_string()).unwrap();
     let imported = sys::ImportedFd::try_from(name.as_c_str()).unwrap();
-    assert_eq!(imported.ttyname().unwrap(), libc_ttyname(raw));
+    let mut buf = [0u8; 256];
+    let len = imported.ttyname(&mut buf).unwrap();
+    assert_eq!(buf.get(..len).unwrap(), libc_ttyname(raw).as_slice());
 
     // Under nextest the test's stdin is a pipe, so fd 0 is not a terminal:
     // `IN` is a real-data negative arm of the `ImportedFd` impl.
-    assert!(sys::IN.ttyname().is_err());
+    assert!(sys::IN.ttyname(&mut [0u8; 256]).is_err());
 
     // SAFETY: `raw` is the test's own fd, still open.
     unsafe { libc::close(raw) };

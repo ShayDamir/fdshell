@@ -42,7 +42,7 @@ use crate::state::ShellState;
 use sys::OUT;
 use sys::ScriptText;
 use sys::ShortCStr;
-use sys::env::getcwd;
+use sys::env::getcwd_into_or_owned;
 use sys::fork_cell::ForkCell;
 mod options;
 
@@ -110,8 +110,10 @@ pub(crate) fn run_cd(
 /// value here; the two are the same bytes unless a hop went through a symlink,
 /// and `cd`'s `O_NOFOLLOW` open means fdshell never takes one.
 fn print_new_directory() -> Result<(), Report<CmdError>> {
-    let cwd = getcwd().change_context(CmdError::CdDashWrite)?;
-    OUT.write_all(&cwd).change_context(CmdError::CdDashWrite)?;
+    let mut buf = [0u8; 4096];
+    let cwd = getcwd_into_or_owned(&mut buf).change_context(CmdError::CdDashWrite)?;
+    OUT.write_all(cwd.as_bytes())
+        .change_context(CmdError::CdDashWrite)?;
     OUT.write_all(b"\n").change_context(CmdError::CdDashWrite)?;
     Ok(())
 }

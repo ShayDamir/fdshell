@@ -47,8 +47,8 @@ pub(super) fn handle_verity(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> 
         Err(e) if e.errno() == sys::errno::ENODATA => None,
         Err(e) => return Err(syscall_err(e)),
     };
-    if let Some(expected) = cfg.expected {
-        return Ok(check(digest.as_ref(), &expected));
+    if let Some(expected) = &cfg.expected {
+        return Ok(check(digest.as_ref(), expected.bytes()));
     }
     let line = emit::line(digest.as_ref()).change_context(BuiltinError::Io)?;
     sys::OUT.write_str(&line).change_context(BuiltinError::Io)?;
@@ -63,7 +63,7 @@ fn enable(fd: &LocalFd, algo: u32) -> Result<(), Report<BuiltinError>> {
 /// `--digest` check: 0 iff the file is verity and its digest matches, else 1.
 fn check(digest: Option<&sys::fsverity::FsverityDigest>, expected: &[u8]) -> i32 {
     match digest {
-        Some(d) if d.digest == expected => 0,
+        Some(d) if d.bytes() == expected => 0,
         _ => 1,
     }
 }

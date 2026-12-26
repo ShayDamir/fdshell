@@ -1614,7 +1614,11 @@ fn help_lists_shell_commands_and_builtins() {
 #[test]
 fn pwd_prints_current_directory() {
     let out = builtin_output(b"pwd");
-    let cwd = sys::env::getcwd().unwrap();
+    let mut buf = [0u8; 4096];
+    let cwd = sys::env::getcwd_into_or_owned(&mut buf)
+        .unwrap()
+        .as_bytes()
+        .to_vec();
     let mut expected = cwd;
     expected.push(b'\n');
     assert_eq!(out, expected);

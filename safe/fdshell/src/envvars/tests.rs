@@ -128,9 +128,13 @@ fn a_failing_getcwd_writes_nothing() {
     // cwd's path — LESSONS: "The cwd's printable path is `getcwd`, not its `Origin`").
     assert_eq!(printable(Err(SyscallError::Never)), None);
     assert_eq!(
-        printable(Ok(vec![b'/', b't', b'm', b'p'])),
+        printable(Ok(sys::env::Cwd::Borrowed(b"/tmp"))),
         Some(name("/tmp")),
         "the bytes go through untouched, no utf-8 round trip (STYLE §6.7)"
+    );
+    assert_eq!(
+        printable(Ok(sys::env::Cwd::Owned(vec![b'/', b't', b'm', b'p']))),
+        Some(name("/tmp"))
     );
 }
 

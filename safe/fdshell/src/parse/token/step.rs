@@ -1,13 +1,13 @@
 // mutants: -C --lib -C --test -C loops -C --test -C backslash -C --test -C cond_blocks -C --test -C procsub -- -E 'test(/^parse::/) | binary(loops) | binary(backslash) | binary(cond_blocks) | binary(procsub)'
 
+mod comment;
 mod keyword;
 mod region;
 mod sep;
 
 use alloc::vec::Vec;
 
-use super::super::comment::skip_comment;
-use super::State;
+use super::{HeredocMask, State};
 use crate::bytes::{QUOTE, SQUOTE};
 use crate::error::parse::ParseError;
 use error_stack::Report;
@@ -19,6 +19,7 @@ impl State {
         b: u8,
         line: &[u8],
         bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
+        mask: Option<&HeredocMask>,
     ) -> Result<(), Report<ParseError>> {
         match b {
             // An unquoted `${ … }` region is one word: the separator bytes it
@@ -68,24 +69,7 @@ impl State {
             }
             // `#` starts a comment only at the beginning of a word; inside a
             // word it is a literal byte (colors, URLs, `${#var}`, …).
-            b'#' if !self.word_started => {
-                // No token has accumulated yet, so there is nothing to emit.
-                let consumed = skip_comment(bytes);
-                self.pos += consumed - 1;
-                self.fq = false;
-                self.word_started = false;
-                // The comment swallows the newline that ends its line, so the
-                // word behind it would never see the separator the line earned
-                // (task #189): emit it, and only where the text already holds a
-                // token. A cond continuation is split by the *segment* layer, so
-                // the tokenizer is handed the tail `#c\necho b` with none, and a
-                // separator there is a **leading** `;` — the cond layer reports
-                // `expected command` for it.
-                if line.get(self.pos.saturating_sub(1)) == Some(&b'\n') && !self.tokens.is_empty() {
-                    self.push_separator(c";");
-                }
-                self.start = self.pos;
-            }
+            b'#' if !self.word_started => self.read_comment(line, bytes, mask),
             // An unquoted escape pair: the pair is a word byte pair, so an
             // escaped `#` never starts a comment and a leading `\if` is never
             // a keyword token — except at the start of a word, where

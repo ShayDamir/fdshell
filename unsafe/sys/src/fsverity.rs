@@ -9,8 +9,9 @@
 mod read_metadata;
 mod uapi;
 
+// mutants: -C --test -C fsverity -- -E 'binary(fsverity)'
+
 use crate::{LocalFd, SyscallError, cvt};
-use alloc::vec::Vec;
 
 pub use uapi::{
     FS_IOC_ENABLE_VERITY, FS_IOC_MEASURE_VERITY, FS_IOC_READ_VERITY_METADATA,
@@ -19,12 +20,22 @@ pub use uapi::{
     FsverityEnableArg, FsverityReadMetadataArg, MeasureBuf,
 };
 
-/// A measured fs-verity file digest; `digest.len() == size`.
+/// A measured fs-verity file digest; the used prefix is `digest[..size]`.
+/// Stack storage at the sha512 maximum: a measure never heap-allocates.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FsverityDigest {
     pub algorithm: u16,
     pub size: u16,
-    pub digest: Vec<u8>,
+    pub digest: [u8; 64],
+}
+
+impl FsverityDigest {
+    /// The measured digest bytes. A `size` past the 64-byte array (never
+    /// produced by `measure_verity`) answers empty rather than indexing
+    /// out of bounds.
+    pub fn bytes(&self) -> &[u8] {
+        self.digest.get(..usize::from(self.size)).unwrap_or(&[])
+    }
 }
 
 impl LocalFd {
@@ -84,12 +95,15 @@ impl LocalFd {
                 core::ptr::addr_of!(buf) as *mut libc::c_void,
             ) as isize
         })?;
-        let size = buf.head.size as usize;
-        let digest = buf.digest.get(..size).ok_or(SyscallError::Never)?.to_vec();
+        // The header's `size` is kernel-written into a 64-byte area: a value
+        // past it is an impossible state, not a digest to truncate.
+        buf.digest
+            .get(..usize::from(buf.head.size))
+            .ok_or(SyscallError::Never)?;
         Ok(FsverityDigest {
             algorithm: buf.head.algorithm,
             size: buf.head.size,
-            digest,
+            digest: buf.digest,
         })
     }
 }

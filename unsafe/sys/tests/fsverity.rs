@@ -53,7 +53,7 @@ fn sha256_enable_measure_roundtrip() {
     let d = fd.measure_verity().unwrap();
     assert_eq!(d.algorithm, 1);
     assert_eq!(d.size, 32);
-    assert_eq!(to_hex(&d.digest), SHA256_DIGEST);
+    assert_eq!(to_hex(d.bytes()), SHA256_DIGEST);
 }
 
 /// sha512 returns the pinned digest and reports algorithm 2, size 64.
@@ -65,7 +65,7 @@ fn sha512_enable_measure_roundtrip() {
     let d = fd.measure_verity().unwrap();
     assert_eq!(d.algorithm, 2);
     assert_eq!(d.size, 64);
-    assert_eq!(to_hex(&d.digest), SHA512_DIGEST);
+    assert_eq!(to_hex(d.bytes()), SHA512_DIGEST);
 }
 
 /// The digest is a pure function of the content: equal content gives an equal
@@ -82,8 +82,8 @@ fn digest_depends_on_content() {
     let da = a.measure_verity().unwrap();
     let db = b.measure_verity().unwrap();
     let dc = c.measure_verity().unwrap();
-    assert_eq!(da.digest, db.digest);
-    assert_ne!(da.digest, dc.digest);
+    assert_eq!(da.bytes(), db.bytes());
+    assert_ne!(da.bytes(), dc.bytes());
 }
 
 /// Enabling verity twice on the same inode fails `EEXIST`.

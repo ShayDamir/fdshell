@@ -1,4 +1,6 @@
-use super::token::State;
+// mutants: -C --lib -- -E 'test(/^parse::/)'
+
+use super::token::{HeredocMask, State};
 use crate::error::parse::{ParseError, report_unexpected_eof};
 use error_stack::Report;
 
@@ -17,6 +19,7 @@ impl State {
         b: u8,
         bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
         line: &[u8],
+        mask: Option<&HeredocMask>,
     ) -> Result<bool, Report<ParseError>> {
         match b {
             b'"' => Ok(false),
@@ -25,11 +28,11 @@ impl State {
                 Ok(true)
             }
             b'$' if bytes.peek() == Some(&b'{') => {
-                subst::brace(self, bytes, line)?;
+                subst::brace(self, bytes, line, mask)?;
                 Ok(true)
             }
             b'`' => {
-                subst::backtick(self, bytes, line)?;
+                subst::backtick(self, bytes, line, mask)?;
                 Ok(true)
             }
             b'\\' => {

@@ -12,7 +12,7 @@ use crate::shortcstr::ShortCStr;
 
 mod getcwd;
 
-pub use getcwd::getcwd;
+pub use getcwd::{Cwd, getcwd, getcwd_into, getcwd_into_or_owned};
 
 /// The room `cs_path` gives the system's default path: a colon list of a few
 /// directories on every platform this shell runs on.

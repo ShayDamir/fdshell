@@ -86,16 +86,19 @@ fn u_answers_the_same_lookup_the_wrapper_does() {
     // has no entry for the runner answers `None`, and that is the fallback the
     // renderer draws literally (decision D2).
     let cell = cell(true);
-    assert_eq!(
-        answer(&cell, ValueEscape::Username),
-        getpwuid(geteuid())
-    );
+    let mut buf = [0u8; 256];
+    let want = getpwuid(geteuid(), &mut buf)
+        .unwrap()
+        .map(|len| buf.get(..len).unwrap().to_vec());
+    assert_eq!(answer(&cell, ValueEscape::Username), want);
 }
 
 #[test]
 fn h_and_full_hostname_answer_the_same_gethostname_call() {
     let cell = cell(true);
-    let host = gethostname().unwrap();
+    let mut buf = [0u8; 256];
+    let len = gethostname(&mut buf).unwrap();
+    let host = buf.get(..len).unwrap().to_vec();
     assert_eq!(
         answer(&cell, ValueEscape::Hostname),
         Some(cut(&host))

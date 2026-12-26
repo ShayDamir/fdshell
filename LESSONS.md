@@ -7929,7 +7929,7 @@ elements live in `state/shell_arrays.rs`, the reads are
 dispatches the literal's `)`); the **parse** gate is this rule's.
 
 Two layer facts. **A heredoc body is never in the region**:
-`parse/token/statement.rs::tokenize_statement` blanks it, so
+`parse/token/statement/mod.rs::tokenize_statement` blanks it, so
 `case x in x) cat <<T` newline `x)` newline `T` newline `esac` prints `x)`
 verbatim at rc 0. **The scan layer is a separate traversal**, so a shape is
 answered by the layer whose word unit holds it: the tokenizer splits `b` `)`

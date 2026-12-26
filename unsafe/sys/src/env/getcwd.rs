@@ -1,3 +1,5 @@
+// mutants: -C --test -C env -- -E 'binary(env)'
+
 //! `getcwd(3)` with a growing buffer: a CWD path longer than 4 KiB (reachable
 //! via relative `mkdir` chains beyond `PATH_MAX`) fails the fixed buffer.
 
@@ -6,7 +8,8 @@ use core::ffi::CStr;
 
 use crate::SyscallError;
 
-/// First attempt: a stack buffer, so the common path allocates nothing.
+/// First attempt: a stack buffer, so the common path allocates no heap
+/// *buffer* — the `Vec` this function returns still allocates once.
 const INITIAL_GETCWD_SIZE: usize = 4096;
 /// Largest buffer the retry loop will allocate (1 MiB). Past it the answer is
 /// `E2BIG("getcwd")` — **no buffer we will allocate fits** — not "the last
@@ -69,8 +72,36 @@ fn buffer_too_small(e: SyscallError) -> bool {
     e.errno() == libc::ERANGE || e.errno() == libc::ENAMETOOLONG
 }
 
+/// The current working directory, borrowed from the caller's buffer on
+/// the common path or owned when the path outgrew it.
+pub enum Cwd<'a> {
+    Borrowed(&'a [u8]),
+    Owned(Vec<u8>),
+}
+
+impl Cwd<'_> {
+    pub fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Borrowed(bytes) => bytes,
+            Self::Owned(bytes) => bytes,
+        }
+    }
+}
+
+/// One `getcwd(3)` call into `buf`, falling back to the growing heap
+/// retry ([`getcwd`]) only when `buf` is too small: callers holding a
+/// stack buffer pay no allocation on the common path and keep the
+/// >4 KiB paths.
+pub fn getcwd_into_or_owned(buf: &mut [u8]) -> Result<Cwd<'_>, SyscallError> {
+    match getcwd_into(buf) {
+        Ok(len) => Ok(Cwd::Borrowed(buf.get(..len).unwrap_or(&[]))),
+        Err(e) if buffer_too_small(e) => Ok(Cwd::Owned(getcwd()?)),
+        Err(e) => Err(e),
+    }
+}
+
 /// One `getcwd(3)` call into `buf`; returns the path length written.
-fn getcwd_into(buf: &mut [u8]) -> Result<usize, SyscallError> {
+pub fn getcwd_into(buf: &mut [u8]) -> Result<usize, SyscallError> {
     // SAFETY: `buf` is a valid buffer; `getcwd` writes at most `buf.len()`
     // bytes including the NUL terminator, or returns NULL and sets errno.
     let ret = unsafe { libc::getcwd(buf.as_mut_ptr().cast(), buf.len()) };

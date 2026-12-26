@@ -5,12 +5,66 @@
 //! `Vec`s.
 
 use alloc::vec::Vec;
-use sys::unistd::geteuid;
+use sys::IN;
+use sys::getpwuid::getpwuid;
+use sys::unistd::{geteuid, gethostname};
+
+/// Room for a username, hostname or tty path: above the kernel's
+/// `HOST_NAME_MAX` and every `/dev/pts/N` shape, so a stack buffer
+/// never takes the `E2BIG` branch.
+const NAME_BUF: usize = 256;
 
 /// `\v` and `\V`: fdshell has no patchlevel concept, so both draw the crate's own
 /// version (the epic's minimal definition).
 pub(crate) fn version(out: &mut Vec<u8>) {
     out.extend_from_slice(env!("CARGO_PKG_VERSION").as_bytes());
+}
+
+/// `\u`: the login name for the effective uid, from a stack buffer so a
+/// render allocates nothing for the lookup. No entry or a failed lookup
+/// is a source failure, like every other answer here.
+pub(crate) fn username(out: &mut Vec<u8>) -> bool {
+    let mut buf = [0u8; NAME_BUF];
+    let Ok(Some(len)) = getpwuid(geteuid(), &mut buf) else {
+        return false;
+    };
+    let Some(name) = buf.get(..len) else {
+        return false;
+    };
+    out.extend_from_slice(name);
+    true
+}
+
+/// `\h` / `\H`: the hostname from a stack buffer, cut at the first dot
+/// for `\h` only.
+pub(crate) fn hostname(out: &mut Vec<u8>, full: bool) -> bool {
+    let mut buf = [0u8; NAME_BUF];
+    let Ok(len) = gethostname(&mut buf) else {
+        return false;
+    };
+    let Some(name) = buf.get(..len) else {
+        return false;
+    };
+    if full {
+        out.extend_from_slice(name);
+    } else {
+        cut_at_first_dot(name, out);
+    }
+    true
+}
+
+/// `\l`: the tty's last path component, from a stack buffer. A
+/// non-terminal stdin is a source failure, not a name.
+pub(crate) fn tty_name(out: &mut Vec<u8>) -> bool {
+    let mut buf = [0u8; NAME_BUF];
+    let Ok(len) = IN.ttyname(&mut buf) else {
+        return false;
+    };
+    let Some(path) = buf.get(..len) else {
+        return false;
+    };
+    basename(path, out);
+    true
 }
 
 /// `\u`'s companion `\$`: `#` for the superuser, `$` for everyone else — the

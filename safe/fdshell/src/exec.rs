@@ -17,9 +17,9 @@ use crate::error::child_process::ChildProcessError;
 
 use environ::get_environ;
 
-fn prepare_envp(
-    environ: &[(ShortCStr, ShortCStr)],
-    exports: &HashMap<ShortCStr, Option<ImportedStr>>,
+fn prepare_envp<'a>(
+    environ: &'a [(ShortCStr, ShortCStr)],
+    exports: &'a HashMap<ShortCStr, Option<ImportedStr>>,
     env_filter: &EnvFilter,
     shell_sock: Option<&LocalFd>,
     cwd_fd: Option<&LocalFd>,

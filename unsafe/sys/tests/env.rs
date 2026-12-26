@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
-use sys::env::{cs_path, getcwd, getenv};
+use sys::env::{Cwd, cs_path, getcwd, getcwd_into, getcwd_into_or_owned, getenv};
 use testutil::{Scratch, scratch};
 
 #[test]
@@ -45,6 +45,37 @@ fn getcwd_shallow_returns_cwd() {
     let expected = std::env::current_dir().unwrap();
     let actual = getcwd().unwrap();
     assert_eq!(actual, expected.to_str().unwrap().as_bytes());
+}
+
+/// `getcwd_into` writes the path into the caller's buffer and returns
+/// its length, allocating nothing.
+#[test]
+fn getcwd_into_fills_caller_buffer() {
+    let expected = std::env::current_dir().unwrap();
+    let mut buf = [0u8; 4096];
+    let len = getcwd_into(&mut buf).unwrap();
+    assert_eq!(
+        buf.get(..len).unwrap(),
+        expected.to_str().unwrap().as_bytes()
+    );
+}
+
+/// The borrowed-or-owned shape: a buffer that fits answers `Borrowed`,
+/// a too-small buffer falls back to the heap retry and answers `Owned`
+/// with the whole path.
+#[test]
+fn getcwd_into_or_owned_borrows_then_falls_back() {
+    let expected = std::env::current_dir().unwrap();
+    let mut roomy = [0u8; 4096];
+    match getcwd_into_or_owned(&mut roomy).unwrap() {
+        Cwd::Borrowed(bytes) => assert_eq!(bytes, expected.to_str().unwrap().as_bytes()),
+        Cwd::Owned(_) => panic!("a 4 KiB buffer holds a shallow CWD"),
+    }
+    let mut tiny = [0u8; 1];
+    match getcwd_into_or_owned(&mut tiny).unwrap() {
+        Cwd::Owned(bytes) => assert_eq!(bytes.as_slice(), expected.to_str().unwrap().as_bytes()),
+        Cwd::Borrowed(_) => panic!("a 1-byte buffer cannot hold a CWD"),
+    }
 }
 
 /// A deleted CWD fails the initial 4 KiB stack attempt with ENOENT — a

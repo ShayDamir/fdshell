@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
 use alloc::ffi::CString;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use builtins::error::BuiltinError;
@@ -75,13 +74,19 @@ fn algo_inline() {
 #[test]
 fn digest_separate_word() {
     let cfg = parse(&["%f", "--digest", "512eb3"]).unwrap();
-    assert_eq!(cfg.expected.as_deref().unwrap(), &[0x51, 0x2e, 0xb3]);
+    assert_eq!(
+        cfg.expected.as_ref().unwrap().bytes(),
+        &[0x51, 0x2e, 0xb3][..]
+    );
 }
 
 #[test]
 fn digest_inline() {
     let cfg = parse(&["%f", "--digest=512eb3"]).unwrap();
-    assert_eq!(cfg.expected.as_deref().unwrap(), &[0x51, 0x2e, 0xb3]);
+    assert_eq!(
+        cfg.expected.as_ref().unwrap().bytes(),
+        &[0x51, 0x2e, 0xb3][..]
+    );
 }
 
 #[test]
@@ -94,8 +99,17 @@ fn digest_is_case_insensitive_hex() {
         .unwrap()
         .expected
         .unwrap();
-    assert_eq!(lower, upper);
-    assert_eq!(lower, vec![0xab, 0xcd]);
+    assert_eq!(lower.bytes(), upper.bytes());
+    assert_eq!(lower.bytes(), &[0xab, 0xcd][..]);
+}
+
+/// Past the sha512 maximum (64 bytes) a `--digest` cannot match any
+/// measured digest, so it is a usage error, not a mismatch.
+#[test]
+fn digest_over_64_bytes_rejected() {
+    let long = alloc::format!("00{}", "00".repeat(65));
+    let e = parse(&["%f", "--digest", &long]).unwrap_err();
+    assert!(is_invalid(&e, "digest"));
 }
 
 #[test]
@@ -317,10 +331,17 @@ fn emit_line_none() {
 
 #[test]
 fn emit_line_formats_digest() {
+    let mut digest = [0u8; 64];
+    if let Some(slot) = digest.get_mut(0) {
+        *slot = 0xab;
+    }
+    if let Some(slot) = digest.get_mut(1) {
+        *slot = 0xcd;
+    }
     let d = FsverityDigest {
         algorithm: 1,
-        size: 32,
-        digest: vec![0xab, 0xcd],
+        size: 2,
+        digest,
     };
     let got = line(Some(&d)).unwrap();
     assert_eq!(
@@ -379,10 +400,14 @@ fn hex_rows_multiple_rows() {
 // --- check (pure) ----------------------------------------------------------
 
 fn digest(algo: u16, bytes: &[u8]) -> FsverityDigest {
+    let mut array = [0u8; 64];
+    if let Some(slot) = array.get_mut(..bytes.len()) {
+        slot.copy_from_slice(bytes);
+    }
     FsverityDigest {
         algorithm: algo,
         size: bytes.len() as u16,
-        digest: bytes.to_vec(),
+        digest: array,
     }
 }
 

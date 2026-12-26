@@ -15,7 +15,7 @@
 //! the word — the last three handing the grammar a token it refuses, which is
 //! bash's syntax error in the rc-1 family `POSIX_COMPATIBILITY.md` records.
 
-use super::State;
+use super::{HeredocMask, State};
 use crate::error::parse::ParseError;
 use error_stack::Report;
 
@@ -35,11 +35,12 @@ impl State {
         b: u8,
         line: &[u8],
         bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
+        mask: Option<&HeredocMask>,
     ) -> Result<(), Report<ParseError>> {
         if self.rhs_word {
-            self.regex_word(b, line, bytes)
+            self.regex_word(b, line, bytes, mask)
         } else {
-            self.unquoted(b, line, bytes)
+            self.unquoted(b, line, bytes, mask)
         }
     }
 
@@ -50,12 +51,13 @@ impl State {
         b: u8,
         line: &[u8],
         bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
+        mask: Option<&HeredocMask>,
     ) -> Result<(), Report<ParseError>> {
         if self.brace_depth > 0 {
-            return self.unquoted(b, line, bytes);
+            return self.unquoted(b, line, bytes, mask);
         }
         if self.pair_depth > 0 {
-            return self.pair_byte(b, line, bytes);
+            return self.pair_byte(b, line, bytes, mask);
         }
         match b {
             b'(' => {
@@ -69,7 +71,7 @@ impl State {
                 self.stray(b);
                 Ok(())
             }
-            _ => self.unquoted(b, line, bytes),
+            _ => self.unquoted(b, line, bytes, mask),
         }
     }
 
@@ -81,6 +83,7 @@ impl State {
         b: u8,
         line: &[u8],
         bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
+        mask: Option<&HeredocMask>,
     ) -> Result<(), Report<ParseError>> {
         match b {
             b'(' => {
@@ -92,7 +95,7 @@ impl State {
                 self.region_byte(b)
             }
             b'|' | b';' | b'\n' | b' ' | b'\t' | b'&' | b'<' | b'>' => self.region_byte(b),
-            _ => self.unquoted(b, line, bytes),
+            _ => self.unquoted(b, line, bytes, mask),
         }
     }
 

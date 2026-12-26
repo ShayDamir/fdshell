@@ -38,8 +38,6 @@
 //! on this box (2026-11-27), `OLDPWD` re-measured on bash 5.3.20 (2026-12-16), and
 //! the pinnable rows are the two pure halves.
 
-use alloc::vec::Vec;
-
 use sys::ImportedStr;
 use sys::ShortCStr;
 use sys::SyscallError;
@@ -84,18 +82,21 @@ fn level(inherited: Option<&ShortCStr>) -> ShortCStr {
 }
 
 /// The **data** half of the `PWD` write: the syscall's answer in, the value out.
-/// A failing `getcwd` is the "no news" answer — nothing is written.
-fn printable(bytes: Result<Vec<u8>, SyscallError>) -> Option<ShortCStr> {
-    let Ok(bytes) = bytes else {
-        return None;
-    };
-    ShortCStr::from_vec(bytes).ok()
+/// A failing `getcwd` is the "no news" answer — nothing is written. A borrowed
+/// path converts from its slice; only an over-4-KiB path owns its bytes.
+fn printable(cwd: Result<sys::env::Cwd<'_>, SyscallError>) -> Option<ShortCStr> {
+    match cwd {
+        Ok(sys::env::Cwd::Borrowed(bytes)) => ShortCStr::from_slice(bytes).ok(),
+        Ok(sys::env::Cwd::Owned(bytes)) => ShortCStr::from_vec(bytes).ok(),
+        Err(_) => None,
+    }
 }
 
 /// The cwd's printed path **now** — the value `PWD` writes, and the old-cwd
 /// capture [`crate::cd`] reads before a move.
 pub(crate) fn printed() -> Option<ShortCStr> {
-    printable(sys::env::getcwd())
+    let mut buf = [0u8; 4096];
+    printable(sys::env::getcwd_into_or_owned(&mut buf))
 }
 
 /// Strict base-10 decimal over the **whole** value: `parse_base0_uint` is not

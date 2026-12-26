@@ -14,8 +14,11 @@ pub(super) fn handle_false(_: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
 }
 
 pub(super) fn handle_pwd(_: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
-    let cwd = sys::env::getcwd().change_context(BuiltinError::Syscall)?;
-    sys::OUT.write_all(&cwd).change_context(BuiltinError::Io)?;
+    let mut buf = [0u8; 4096];
+    let cwd = sys::env::getcwd_into_or_owned(&mut buf).change_context(BuiltinError::Syscall)?;
+    sys::OUT
+        .write_all(cwd.as_bytes())
+        .change_context(BuiltinError::Io)?;
     sys::OUT.write_all(b"\n").change_context(BuiltinError::Io)?;
     Ok(0)
 }

@@ -1409,8 +1409,12 @@ fn the_widest_octal_escape_is_drawn_truncated_to_a_byte() {
 /// pinned in the unit pins) and the runner is non-root.
 #[test]
 fn the_identity_escapes_answer_their_wrappers() {
-    let user = String::from_utf8(getpwuid(geteuid()).unwrap()).unwrap();
-    let host = String::from_utf8(gethostname().unwrap()).unwrap();
+    let mut name_buf = [0u8; 256];
+    let len = getpwuid(geteuid(), &mut name_buf).unwrap().unwrap();
+    let user = String::from_utf8(name_buf.get(..len).unwrap().to_vec()).unwrap();
+    let mut host_buf = [0u8; 256];
+    let len = gethostname(&mut host_buf).unwrap();
+    let host = String::from_utf8(host_buf.get(..len).unwrap().to_vec()).unwrap();
     let dollars = if geteuid() == 0 { "#" } else { "$" };
     let needle = format!("[{user}|{host}|{host}|{dollars}] ");
     let (tty, code, _) = run_tty(concat!(r"PS1='[\u|\h|\H|\$] '", "\nexit\n"), Event::Exit);

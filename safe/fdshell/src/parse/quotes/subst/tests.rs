@@ -37,12 +37,12 @@ fn every_region_reader_keeps_pos_and_mask_aligned() {
 
     // `${ … }` with inner quotes: 4 quote bytes are dropped from the text.
     let (mut st, mut bytes) = at(b"x\"${u:-\"z w\"}\"", 2);
-    brace(&mut st, &mut bytes, b"x\"${u:-\"z w\"}\"").unwrap();
+    brace(&mut st, &mut bytes, b"x\"${u:-\"z w\"}\"", None).unwrap();
     assert_aligned(&st, b"${u:-z w}", 13);
 
     // Backtick region: the same, with 2 quote bytes dropped.
     let (mut st, mut bytes) = at(b"x\"`printf \"q r\"`\"", 2);
-    backtick(&mut st, &mut bytes, b"x\"`printf \"q r\"`\"").unwrap();
+    backtick(&mut st, &mut bytes, b"x\"`printf \"q r\"`\"", None).unwrap();
     assert_aligned(&st, b"`printf q r`", 16);
 }
 
@@ -53,7 +53,7 @@ fn every_region_reader_keeps_pos_and_mask_aligned() {
 fn unterminated_brace_region_stops_before_the_unpaired_quote() {
     let line = b"x\"${v#a\"";
     let (mut st, mut bytes) = at(line, 2);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"${v#a", 7);
     assert_eq!(
         bytes.next(),
@@ -71,26 +71,26 @@ fn unterminated_brace_region_stops_before_the_unpaired_quote() {
 fn an_empty_pair_in_a_brace_body_records_its_span_at_the_word_text_offset() {
     let line = b"\"${u:?\"\"}\"";
     let (mut st, mut bytes) = at(line, 1);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"${u:?}", 9);
     assert_eq!(st.spans, vec![5]);
 
     let line = b"\"${u:?''}\"";
     let (mut st, mut bytes) = at(line, 1);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"${u:?}", 9);
     assert_eq!(st.spans, vec![5]);
 
     let line = b"\"${u:?~\"\"}\"";
     let (mut st, mut bytes) = at(line, 1);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"${u:?~}", 10);
     assert_eq!(st.spans, vec![6]);
 
     // No pair: no span — the plain `${u:?}` keeps reading as the absent word.
     let line = b"\"${u:?}\"";
     let (mut st, mut bytes) = at(line, 1);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"${u:?}", 7);
     assert!(st.spans.is_empty());
 
@@ -100,7 +100,7 @@ fn an_empty_pair_in_a_brace_body_records_its_span_at_the_word_text_offset() {
     let (mut st, mut bytes) = at(line, 2);
     st.cur.push(c"x");
     st.mask.push(Quoted);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"x${u:?}", 10);
     assert_eq!(st.spans, vec![6]);
 }
@@ -111,12 +111,12 @@ fn an_empty_pair_in_a_brace_body_records_its_span_at_the_word_text_offset() {
 fn unterminated_region_without_an_inner_quote_consumes_the_tail() {
     let line = b"x\"${u:-y";
     let (mut st, mut bytes) = at(line, 2);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"${u:-y", 8);
     assert_eq!(bytes.next(), None);
     let line = b"x\"`a";
     let (mut st, mut bytes) = at(line, 2);
-    backtick(&mut st, &mut bytes, line).unwrap();
+    backtick(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"`a", 4);
 }
 
@@ -144,7 +144,7 @@ fn a_region_after_word_bytes_keeps_the_mask_parallel() {
 fn an_enclosed_inner_pair_keeps_its_region_boundary() {
     let line = b"\"${v/a/X'&'Y}\"";
     let (mut st, mut bytes) = at(line, 1);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"${v/a/X&Y}", 13);
     // `${v/a/X` continues the enclosing region, `&` opens the inner one,
     // `Y` resumes the enclosing, `}` continues it.
@@ -169,7 +169,7 @@ fn an_enclosed_inner_pair_keeps_its_region_boundary() {
     // closing `}` resumes the enclosing one.
     let line = b"\"${v/a/'&'}\"";
     let (mut st, mut bytes) = at(line, 1);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"${v/a/&}", 11);
     assert_eq!(
         st.mask,
@@ -190,7 +190,7 @@ fn an_enclosed_inner_pair_keeps_its_region_boundary() {
     // continues it, and `Y` resumes the enclosing region.
     let line = b"\"${v/a/X\"$r\"Y}\"";
     let (mut st, mut bytes) = at(line, 1);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     assert_aligned(&st, b"${v/a/X$rY}", 14);
     assert_eq!(
         st.mask,
@@ -219,7 +219,7 @@ fn an_enclosed_inner_pair_keeps_its_region_boundary() {
 fn region_bytes_are_masked_as_quoted() {
     let line = b"\"${u:-\"z w\"}\"";
     let (mut st, mut bytes) = at(line, 1);
-    brace(&mut st, &mut bytes, line).unwrap();
+    brace(&mut st, &mut bytes, line, None).unwrap();
     let mask: Vec<MaskBit> = st.mask.clone();
     assert!(
         mask.iter().copied().all(MaskBit::quoted),

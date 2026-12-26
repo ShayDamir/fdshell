@@ -181,6 +181,29 @@ fn get_environ_exports_override_inherited() {
     );
 }
 
+/// A duplicate inherited key ships once, first row wins: the borrowed
+/// `seen` set gates the second row exactly as it gates an export override.
+#[test]
+fn get_environ_dedupes_duplicate_inherited_keys() {
+    let environ = vec![
+        (c"DUP".into(), c"first".into()),
+        (c"DUP".into(), c"second".into()),
+    ];
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
+    let filter = EnvFilter::new();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &environ,
+        &exports,
+        &filter,
+        None,
+        None,
+    );
+
+    assert_eq!(count_prefix(&result, b"DUP="), 1);
+    assert_eq!(find_entry(&result, b"DUP=").unwrap(), "DUP=first");
+}
+
 #[test]
 fn get_environ_keeps_unique_inherited_when_not_exported() {
     let environ = vec![(c"INHERITED".into(), c"val".into())];
