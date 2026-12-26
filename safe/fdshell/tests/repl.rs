@@ -259,6 +259,32 @@ fn heredoc_spans_lines() {
     assert!(out.contains("hello\nworld"), "output: {out:?}");
 }
 
+/// Task #835: a long heredoc paste is served from the pending delimiters,
+/// one scan per appended line. A behaviour pin, not a timing one: the body
+/// is echoed in order and the run ends at rc 0.
+#[test]
+fn long_heredoc_spans_lines() {
+    let mut body = String::new();
+    for n in 0..500 {
+        body.push_str(&format!("line-{n}\n"));
+    }
+    let input = format!("cat <<EOF\n{body}EOF\nexit\n");
+    let (out, err, code) = run_repl(&input);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, body, "output: {out:?}");
+}
+
+/// Task #835: two heredocs on one line keep their bodies in operator
+/// order — a `B` line inside the first body is body data, not the second
+/// delimiter, so the second body waits for its own `B` after `X`.
+#[test]
+fn multi_delimiter_heredocs_keep_body_order() {
+    let (out, err, code) = run_repl("cat <<X; cat <<B\nB\nbodyX\nX\nbodyB\nB\nexit\n");
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "B\nbodyX\nbodyB\n", "stdout: {out:?}");
+    assert!(err.is_empty(), "stderr={err}");
+}
+
 /// Task #322: a here-doc inside a **closed** single-line keyword block keeps
 /// reading for its body lines (two continuation reads on a terminal) and the
 /// buffer runs with the body attached — bash 5.3.9 prints `{a,b}`, rc 0 on

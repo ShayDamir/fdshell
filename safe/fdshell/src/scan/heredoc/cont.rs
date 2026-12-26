@@ -3,8 +3,10 @@
 
 // mutants: -C --lib -- -E 'test(/^scan::heredoc::/)'
 
+use super::body::next_delimiter;
 use super::full::body_regions_full;
 use super::line::line_end_after;
+use super::op::Operator;
 use super::operator_delims;
 
 /// `true` when `line[run_start..run_end]` carries a `<<` operator whose
@@ -27,4 +29,13 @@ pub(crate) fn unterminated(line: &[u8], run_start: usize, run_end: usize) -> boo
     let ops = operator_delims(line, run_start, run_end).unwrap_or_default();
     let line_end = line_end_after(line, run_start);
     body_regions_full(line, line_end, &ops).found < ops.len()
+}
+
+/// The resume index just past `op`'s delimiter line starting at `from` (the
+/// delimiter line's terminating newline, or `line.len()` when that line is
+/// last) — [`next_delimiter`]'s hit, clamped to the text end. `None` when no
+/// line from `from` matches. The REPL's heredoc fast path resumes its scan
+/// here instead of re-walking the body stream.
+pub(crate) fn delimiter_resume(line: &[u8], from: usize, op: &Operator) -> Option<usize> {
+    next_delimiter(line, from, op).map(|(_, end)| (end + 1).min(line.len()))
 }

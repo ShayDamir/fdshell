@@ -84,13 +84,56 @@ pub(super) fn read_continuation(
     buf: &mut Vec<u8>,
     input: &mut LineReader,
 ) -> Result<(), Report<AppError>> {
+    if complete::is_complete(buf) {
+        return Ok(());
+    }
+    // Heredoc-only incompleteness is served from the pending delimiters:
+    // one `advance` per appended line instead of a full rescan. `read_pending`
+    // answers `true` when it finished (EOF, or the final full check
+    // confirmed); on a defensive final-check miss it answers `false` and the
+    // ordinary loop below re-answers from scratch (task #835).
+    if let Some(mut pending) = complete::pending_heredocs(buf)
+        && read_pending(cell, buf, input, &mut pending)?
+    {
+        return Ok(());
+    }
     while !complete::is_complete(buf) {
-        buf.push(b'\n');
-        let prompt = prompt::sized::resolve(cell, &ShortCStr::from(c"PS2"), CONTINUATION_PROMPT)?;
-        let width = prompt.width;
-        if !line::read_line(cell, buf, prompt.bytes, width, MAX_CAPTURED, input)? {
+        if !read_one_continuation_line(cell, buf, input)? {
             break;
         }
     }
     Ok(())
+}
+
+/// The heredoc fast path: read lines until every pending delimiter has
+/// arrived, then one final full `is_complete` check decides. EOF breaks
+/// exactly as the ordinary loop's does — the #291/#807 behaviour is
+/// untouched.
+fn read_pending(
+    cell: &ForkCell<ShellState>,
+    buf: &mut Vec<u8>,
+    input: &mut LineReader,
+    pending: &mut complete::Pending,
+) -> Result<bool, Report<AppError>> {
+    loop {
+        if !read_one_continuation_line(cell, buf, input)? {
+            return Ok(true);
+        }
+        if pending.advance(buf) {
+            return Ok(complete::is_complete(buf));
+        }
+    }
+}
+
+/// One continuation line: the separating newline, the PS2 prompt, and the
+/// read. `false` is end of input.
+fn read_one_continuation_line(
+    cell: &ForkCell<ShellState>,
+    buf: &mut Vec<u8>,
+    input: &mut LineReader,
+) -> Result<bool, Report<AppError>> {
+    buf.push(b'\n');
+    let prompt = prompt::sized::resolve(cell, &ShortCStr::from(c"PS2"), CONTINUATION_PROMPT)?;
+    let width = prompt.width;
+    line::read_line(cell, buf, prompt.bytes, width, MAX_CAPTURED, input)
 }

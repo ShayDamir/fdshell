@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::lines::delimiter_span;
-use super::{body_regions, skip, skip_region, terminator_spans, unterminated};
+use super::{
+    Operator, body_regions, delimiter_resume, skip, skip_region, terminator_spans, unterminated,
+};
 use alloc::vec;
 
 /// The delimiter word is a word, so it gets POSIX quote removal in
@@ -457,6 +459,25 @@ fn unterminated_semicolon_terminated_is_true() {
 #[test]
 fn unterminated_empty_quoted_delimiter_is_true() {
     assert!(unterminated(b"cat <<\"\"", 0, 8));
+}
+
+// `delimiter_resume` is the heredoc fast path's per-line search: the resume
+// index just past the delimiter line, clamped at the text end when the
+// delimiter line is last, and `None` while no line matches.
+#[test]
+fn delimiter_resume_past_the_delimiter_line() {
+    let op = Operator::new(b"EOF", false, 0);
+    assert_eq!(delimiter_resume(b"cat <<EOF\nbody\nEOF", 10, &op), Some(18));
+    assert_eq!(
+        delimiter_resume(b"cat <<EOF\nbody\nEOF\n", 10, &op),
+        Some(19)
+    );
+    assert_eq!(delimiter_resume(b"cat <<EOF\nbody", 10, &op), None);
+    let dash = Operator::new(b"EOF", true, 0);
+    assert_eq!(
+        delimiter_resume(b"cat <<-EOF\n\tbody\n\tEOF", 11, &dash),
+        Some(21)
+    );
 }
 
 /// `semi_terminated_regions`' empty-`ops` guard is **live** (task #261 renamed

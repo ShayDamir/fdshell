@@ -17,7 +17,7 @@ mod ops;
 mod regions;
 
 pub(crate) use body::{Span, body_spans};
-pub(crate) use cont::unterminated;
+pub(crate) use cont::{delimiter_resume, unterminated};
 pub(crate) use full::{body_regions_full, contents as body_contents};
 pub(crate) use io::{io_fd, span_operator, string_span};
 pub(crate) use line::{

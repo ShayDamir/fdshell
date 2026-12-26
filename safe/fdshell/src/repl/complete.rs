@@ -14,6 +14,10 @@
 //! `true && while :; do …`), and a `ScanState` walk reports open
 //! quotes/backticks/`$( )` and a dangling top-level `&&`/`||`.
 
+mod pending;
+
+pub(crate) use pending::{Pending, pending_heredocs};
+
 use crate::scan::heredoc;
 use crate::segment::{Segment, scan_segments};
 
