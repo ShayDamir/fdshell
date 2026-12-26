@@ -17124,3 +17124,26 @@ per shard as well (in addition to a distinct `--cache-dir` and
 artifact dir); the gate's `tools/mutants_gate.py` sharded runner does
 this. Reusing a `--cache-dir` across runs is fine (incremental), so no
 cache cleanup is needed between runs into the same output directory.
+
+## Gamma suppressions are in-source comments, placed above the statement (task #888)
+
+`cargo-gamma` 0.4.0 has no allowlist file: an equivalent mutant is
+suppressed by a comment-form directive directly above the statement
+that contains it — `// #[gamma::skip(<mutator>, reason = "…", tag =
+"equivalent")]` — one directive per exact mutator (never a family).
+Placement is the statement's scope: a directive above a method chain
+suppresses every mutant in the chain, so put it above the
+`.attach_opaque(...)` line itself to spare the chain's killable
+literals. Verify with `cargo-gamma list mutants --file <path>` (it
+takes no workspace lock, unlike `run`): the row gains a
+`[suppressed: comment]` marker and the count moves by exactly the
+intended rows. Survivors are never suppress-eligible (`cargo gamma
+suppress` refuses them by design); only timeout/OOM (and `unviable`
+with an explicit `--eligible`) go through that command. Two shapes
+proved unobservable and were suppressed this way: a `Suggestion`
+attached with `attach_opaque` (no error-stack hook is installed, so
+its text never reaches output) and `split`'s error arm (the value
+suffix keeps the original trailing NUL, so `from_bytes_with_nul`
+cannot fail). Pins: `safe/builtins/src/mkdirat/parse.rs`,
+`safe/builtins/src/mkfifoat/parse.rs`,
+`safe/builtins/src/argparse.rs`.
