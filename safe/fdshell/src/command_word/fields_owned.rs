@@ -26,9 +26,9 @@ fn leading_args_owned<I: Iterator<Item = ShortCStr>>(
     fields: I,
     mut cmdline: CommandLine,
     consumed: usize,
-) -> Result<(LeadingArgs, CommandLine), Report<CmdError>> {
+) -> (LeadingArgs, CommandLine) {
     let mut quartet: LeadingArgs = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    push_quoted(fields, &mut quartet)?;
+    push_quoted(fields, &mut quartet);
     quartet.0.extend(split_rest(&mut cmdline.args, consumed));
     quartet
         .1
@@ -39,7 +39,7 @@ fn leading_args_owned<I: Iterator<Item = ShortCStr>>(
     quartet
         .3
         .extend(split_rest(&mut cmdline.args_quoted, consumed));
-    Ok((quartet, cmdline))
+    (quartet, cmdline)
 }
 
 /// The entries at or past `consumed`, removed from `v` (clamped to the
@@ -58,9 +58,9 @@ pub(super) fn with_fields_owned(
 ) -> Result<CommandLine, Report<CmdError>> {
     let (fields, consumed) = consume(&cmdline, fields, cell)?;
     let mut fields = fields.into_iter();
-    let command = next_command(&mut fields, cell)?;
+    let command = next_command(&mut fields, cell);
     let ((args, args_mask, args_span, args_quoted), rest) =
-        leading_args_owned(fields, cmdline, consumed)?;
+        leading_args_owned(fields, cmdline, consumed);
     let command_mask = vec![MaskBit::Quoted; command.len()];
     Ok(CommandLine {
         prefix: rest.prefix,
@@ -79,3 +79,6 @@ pub(super) fn with_fields_owned(
         bg_force: rest.bg_force,
     })
 }
+
+#[cfg(test)]
+mod tests;

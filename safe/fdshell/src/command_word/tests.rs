@@ -391,4 +391,19 @@ fn expand_owned_matches_expand_and_keeps_the_tail() {
     let plain = super::expand_owned(cmdline("echo", &["hi"]), &cell).unwrap();
     assert_eq!(bytes(&plain.command), b"echo");
     assert_eq!(words(&plain.args), [b"hi".to_vec()]);
+    // The rebuilt quartet carries the pushed fields' spans and quoted
+    // flags ahead of the untouched tail's own.
+    assert_eq!(out.args_span.len(), 3);
+    assert_eq!(out.args_quoted, vec![true, false, false]);
+    assert!(out.command_quoted);
+    // Word 0 expands to nothing, so the first argument is consumed and
+    // the quartet starts at the second argument.
+    let out = super::expand_owned(cmdline("$(true)", &["echo", "hi"]), &cell).unwrap();
+    assert_eq!(bytes(&out.command), b"echo");
+    assert_eq!(words(&out.args), [b"hi".to_vec()]);
+    assert_eq!(out.args_span.len(), 1);
+    assert_eq!(out.args_quoted, vec![false]);
+    assert!(out.command_quoted);
+    // An expansion error in the consumed argument propagates.
+    assert!(super::expand_owned(cmdline("$(true)", &["${UNSET:?boom}"]), &cell).is_err());
 }

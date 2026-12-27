@@ -6,7 +6,7 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
@@ -63,9 +63,9 @@ pub(super) fn leading_args(
     fields: impl Iterator<Item = ShortCStr>,
     cmdline: &CommandLine,
     consumed: usize,
-) -> Result<LeadingArgs, Report<CmdError>> {
+) -> LeadingArgs {
     let mut quartet = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    push_quoted(fields, &mut quartet)?;
+    push_quoted(fields, &mut quartet);
     quartet
         .0
         .extend_from_slice(cmdline.args.get(consumed..).unwrap_or(&[]));
@@ -78,24 +78,20 @@ pub(super) fn leading_args(
     quartet
         .3
         .extend_from_slice(cmdline.args_quoted.get(consumed..).unwrap_or(&[]));
-    Ok(quartet)
+    quartet
 }
 
 /// Word 0's trailing fields, quote-encoded onto the argument quartet: a
 /// fully-quoted field carries no zero-byte quote span (task #321, spans
 /// are input-side only).
-pub(super) fn push_quoted<I: Iterator<Item = ShortCStr>>(
-    fields: I,
-    quartet: &mut LeadingArgs,
-) -> Result<(), Report<CmdError>> {
+pub(super) fn push_quoted<I: Iterator<Item = ShortCStr>>(fields: I, quartet: &mut LeadingArgs) {
     for field in fields {
-        let arg = quote_encode(&field)?;
+        let arg = quote_encode(&field);
         quartet.1.push(vec![MaskBit::Quoted; arg.len()]);
         quartet.2.push(Vec::new());
         quartet.3.push(true);
         quartet.0.push(arg);
     }
-    Ok(())
 }
 
 /// A word-0 field the child receives as an argument is already expanded, and
@@ -104,13 +100,15 @@ pub(super) fn push_quoted<I: Iterator<Item = ShortCStr>>(
 /// `true`. Both readers of word text decode those pairs back to the literal
 /// bytes, and the pairs — not the mask — are what keep a `$name` literal,
 /// because the parameter-expansion arm ignores the mask.
-fn quote_encode(field: &ShortCStr) -> Result<ShortCStr, Report<CmdError>> {
+/// The field bytes are NUL-free by construction, so neither the read nor
+/// the pushes can fail and no error propagates.
+fn quote_encode(field: &ShortCStr) -> ShortCStr {
     let mut out = ShortCStr::new();
-    for b in field.as_bytes().change_context(CmdError::Never)? {
+    for b in field.as_bytes().unwrap_or(&[]) {
         if matches!(b, b'$' | b'`' | b'\\') {
-            out.push_byte(b'\\').change_context(CmdError::Never)?;
+            let _ = out.push_byte(b'\\');
         }
-        out.push_byte(*b).change_context(CmdError::Never)?;
+        let _ = out.push_byte(*b);
     }
-    Ok(out)
+    out
 }
