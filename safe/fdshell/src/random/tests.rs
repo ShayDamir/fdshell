@@ -155,8 +155,9 @@ fn deregister_reseeds_the_generator() {
 
 /// The startup seed is the entropy pool: two calls answer different numbers
 /// (collision odds 1 in 2^64), which is what kills a generator that never saw fresh
-/// entropy. The pid fallback itself is unreachable on this box — the pool answers —
-/// and its coordinate is recorded in `tools/mutants_allowlist.toml`.
+/// entropy. The pid fallback itself is unreachable on this box — the pool answers,
+/// so a pid-only seed (the same pid on every call) would fail this row outright;
+/// the fallback's only observable is the seed, which this row pins through the pool.
 #[test]
 fn the_entropy_path_is_fresh_each_call() {
     assert_ne!(super::startup_seed(), super::startup_seed());

@@ -468,6 +468,28 @@ fn expand_resets_the_vanished_marker() {
     assert!(!cell.borrow().unwrap().word0_vanished);
 }
 
+/// A held shared borrow reaches `next_command`'s `Never` arm (STYLE §4.10):
+/// an empty field list with the cell borrowed answers an error, not a panic,
+/// and the unborrowed shape marks the vanished word and returns the empty name.
+#[test]
+fn next_command_with_a_held_borrow_answers_never() {
+    let cell = cell();
+    let mut empty = core::iter::empty::<ShortCStr>();
+    let held = cell.borrow().unwrap();
+    let err = super::fields::next_command(&mut empty, &cell).unwrap_err();
+    assert!(matches!(
+        err.current_context(),
+        crate::error::cmd::CmdError::Never
+    ));
+    drop(held);
+    let mut empty = core::iter::empty::<ShortCStr>();
+    assert_eq!(
+        bytes(&super::fields::next_command(&mut empty, &cell).unwrap()),
+        b""
+    );
+    assert!(cell.borrow().unwrap().word0_vanished);
+}
+
 /// A pipeline stage's expansion error propagates out of the pipeline.
 #[test]
 fn expand_pipeline_error_propagates() {

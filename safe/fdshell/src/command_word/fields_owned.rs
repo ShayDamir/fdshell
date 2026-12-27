@@ -58,7 +58,7 @@ pub(super) fn with_fields_owned(
 ) -> Result<CommandLine, Report<CmdError>> {
     let (fields, consumed) = consume(&cmdline, fields, cell)?;
     let mut fields = fields.into_iter();
-    let command = next_command(&mut fields, cell);
+    let command = next_command(&mut fields, cell)?;
     let ((args, args_mask, args_span, args_quoted), rest) =
         leading_args_owned(fields, cmdline, consumed);
     let command_mask = vec![MaskBit::Quoted; command.len()];

@@ -67,21 +67,19 @@ pub(crate) fn fields(
 /// [`ShellState::word0_vanished`] is the carrier.
 /// The first field is the command name; when word 0 vanished entirely the
 /// name is the empty `ShortCStr` and [`ShellState::word0_vanished`] carries
-/// the omission to the run side (task #426).
-/// No caller holds a cell borrow while expanding, so the vanished-word
-/// mark cannot fail to land.
+/// the omission to the run side (task #426). A held cell borrow answers
+/// `CmdError::Never` (STYLE §4.10), the same shape as `reset_scratch`.
 pub(super) fn next_command<I: Iterator<Item = ShortCStr>>(
     fields: &mut I,
     cell: &ForkCell<ShellState>,
-) -> ShortCStr {
+) -> Result<ShortCStr, Report<CmdError>> {
     match fields.next() {
-        Some(field) => field,
+        Some(field) => Ok(field),
         None => {
-            let mut state = cell.borrow_mut().unwrap_or_else(|_| {
-                unreachable!("no caller holds the cell borrow while expanding")
-            });
-            state.word0_vanished = true;
-            ShortCStr::new()
+            cell.borrow_mut()
+                .change_context(CmdError::Never)?
+                .word0_vanished = true;
+            Ok(ShortCStr::new())
         }
     }
 }
@@ -93,7 +91,7 @@ pub(super) fn with_fields(
 ) -> Result<CommandLine, Report<CmdError>> {
     let (fields, consumed) = consume(cmdline, fields, cell)?;
     let mut fields = fields.into_iter();
-    let command = next_command(&mut fields, cell);
+    let command = next_command(&mut fields, cell)?;
     let (args, args_mask, args_span, args_quoted) = leading_args(fields, cmdline, consumed);
     Ok(CommandLine {
         prefix: cmdline.prefix,
