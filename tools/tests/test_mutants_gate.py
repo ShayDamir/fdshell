@@ -840,6 +840,39 @@ class MinScoreFlagTests(unittest.TestCase):
                     self.assertEqual(mutants_gate.main(["--min-score", value, "--check", "--all"]), 0)
 
 
+class IncrementalFlagTests(unittest.TestCase):
+    def captured_incremental(self, argv: list[str]) -> bool:
+        captured: dict[str, bool] = {}
+
+        def fake_run_gate(args, root, mappings):
+            captured["incremental"] = args.incremental
+            return 0
+
+        mapping = mutants_gate.Mapping(Path("src/lib.rs"), "fdshell", True, ())
+        with mock.patch.object(
+            mutants_gate, "select_files", return_value=([Path("src/lib.rs")], {Path("src/lib.rs")})
+        ), mock.patch.object(
+            mutants_gate, "collect_mappings", return_value=([mapping], 0, 0)
+        ), mock.patch.object(
+            mutants_gate, "run_gate", side_effect=fake_run_gate
+        ):
+            self.assertEqual(mutants_gate.main(argv), 0)
+        return captured["incremental"]
+
+    def test_default_is_incremental(self):
+        self.assertTrue(self.captured_incremental(["--run", "src/lib.rs"]))
+
+    def test_explicit_incremental_is_on(self):
+        self.assertTrue(
+            self.captured_incremental(["--run", "--incremental", "src/lib.rs"])
+        )
+
+    def test_no_incremental_is_off(self):
+        self.assertFalse(
+            self.captured_incremental(["--run", "--no-incremental", "src/lib.rs"])
+        )
+
+
 class CollectMappingsTests(unittest.TestCase):
     def test_unmigrated_counted_separately_from_errors(self):
         with tempfile.TemporaryDirectory() as tmp:

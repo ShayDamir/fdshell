@@ -56,6 +56,13 @@ merge` into one `gamma-report.json` per group; if any shard fails,
 the group fails and no merge is attempted (a merge of the survivors
 would silently shrink the population).
 
+Incremental runs are default-on: every cargo-gamma invocation passes
+`--incremental build` (and `gamma.toml` sets the same policy), so gamma
+reuses context-gated compiler unviability, checks previous killer tests
+first, and loads the checked-in `gamma-hints.yaml` automatically. Use
+`--no-incremental` for a cold control run. Incremental reuse never
+reuses test verdicts.
+
 Commands:
 
     tools/mutants_gate.py --check <file>...
@@ -782,8 +789,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--incremental",
-        action="store_true",
-        help="pass `--incremental build` to cargo-gamma for the mutation runs",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="pass `--incremental build` to cargo-gamma for the mutation "
+        "runs (default: on; use --no-incremental for a cold run). "
+        "`gamma.toml` sets the same policy.",
     )
     parser.add_argument(
         "--no-target-validation",

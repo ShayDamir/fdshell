@@ -1,0 +1,223 @@
+version: 4
+tool: cargo-gamma 0.4.0
+context:
+  repo_sha: 47b417f8370c85cebc2e77b48eee7ca93cb3daa9
+  generated_on: 2026-12-27
+files:
+- path: safe/fdshell/src/nest.rs
+  killers:
+  - package: fdshell
+    target: lib:fdshell
+    test: arith::tests::arith_cmd_subst_capture_limit
+  - package: fdshell
+    target: lib:fdshell
+    test: arith::tests::arith_nested_depth_cap
+  - package: fdshell
+    target: lib:fdshell
+    test: intercept::eval_cmd::tests::run_eval_counts_toward_nesting_limit
+  mutants:
+  - id: 150cae912063
+    killer: 0
+  - id: 159370c6d0dd
+    killer: 1
+  - id: 3d83f5631204
+    killer: 0
+  - id: 8cb76871585f
+    killer: 2
+  - id: b8b4b1a08a98
+    killer: 0
+  - id: c4a72363e155
+    killer: 2
+  - id: e229f92c880d
+    killer: 0
+  - id: f840acc8da25
+    killer: 2
+- path: safe/fdshell/src/repl/line/editor.rs
+  killers:
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_at_the_end_of_the_line_still_enters_insert
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_byte_fallback_unit_counts_one_column
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_changed_prompt_width_repaints_the_whole_line
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_narrower_screen_repaints_the_whole_line
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_resize_on_an_empty_buffer_is_a_prompt_only_repaint
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::session::tests::a_termios_read_failure_degrades_to_the_canonical_path
+  mutants:
+  - id: 00a69af4b667
+    killer: 3
+  - id: 01f5fd217e3c
+    killer: 5
+  - id: 04e528da72d3
+    killer: 0
+  - id: 31ecaf06fc68
+    killer: 4
+  - id: 38829886dc54
+    killer: 2
+  - id: 52b81ba962c5
+    killer: 0
+  - id: 534f9ff9ab4a
+    killer: 0
+  - id: 6b027ce59494
+    killer: 3
+  - id: 74169784b52a
+    killer: 1
+  - id: 87cbbe76ca73
+    killer: 2
+  - id: '932595375824'
+    killer: 2
+  - id: 9a5061ed6027
+    killer: 4
+  - id: b427d006e7fa
+    unviable: true
+  - id: f2e5b5b6c60e
+    killer: 2
+  - id: f4fd019cd988
+    killer: 3
+  - id: f8c5fddfcacd
+    killer: 0
+generalized:
+  version: 3
+  killers:
+  - package: fdshell
+    target: lib:fdshell
+    test: arith::tests::arith_cmd_subst_capture_limit
+  - package: fdshell
+    target: lib:fdshell
+    test: arith::tests::arith_nested_depth_cap
+  - package: fdshell
+    target: lib:fdshell
+    test: intercept::eval_cmd::tests::run_eval_counts_toward_nesting_limit
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_at_the_end_of_the_line_still_enters_insert
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_byte_fallback_unit_counts_one_column
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_changed_prompt_width_repaints_the_whole_line
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_narrower_screen_repaints_the_whole_line
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::editor::tests::a_resize_on_an_empty_buffer_is_a_prompt_only_repaint
+  - package: fdshell
+    target: lib:fdshell
+    test: repl::line::session::tests::a_termios_read_failure_degrades_to_the_canonical_path
+  binaryIdentities:
+  - package: fdshell
+    target: lib:fdshell
+  items:
+  - file: safe/fdshell/src/nest.rs
+    item: deeper
+    candidates:
+    - candidate: 0
+      seeds: 1
+      hits: 9
+      misses: 6
+      measuredMs: 750
+      samples: 15
+      order: 1
+    - candidate: 1
+      seeds: 1
+      hits: 2
+      misses: 3
+      measuredMs: 240
+      samples: 5
+      order: 4
+    - candidate: 2
+      seeds: 1
+      hits: 6
+      misses: 2
+      measuredMs: 336
+      samples: 8
+      order: 5
+  - file: safe/fdshell/src/repl/line/editor.rs
+    item: Editor::first_draw
+    candidates:
+    - candidate: 3
+      seeds: 1
+      hits: 7
+      misses: 0
+      measuredMs: 338
+      samples: 7
+      order: 6
+  - file: safe/fdshell/src/repl/line/editor.rs
+    item: Editor::handle
+    candidates:
+    - candidate: 4
+      seeds: 1
+      hits: 1
+      misses: 0
+      measuredMs: 49
+      samples: 1
+      order: 14
+  - file: safe/fdshell/src/repl/line/editor.rs
+    item: Editor::prompt
+    candidates:
+    - candidate: 8
+      seeds: 1
+      hits: 1
+      misses: 0
+      measuredMs: 42
+      samples: 1
+      order: 12
+  - file: safe/fdshell/src/repl/line/editor.rs
+    item: Editor::set_prompt
+    candidates:
+    - candidate: 5
+      seeds: 1
+      hits: 7
+      misses: 2
+      measuredMs: 464
+      samples: 9
+      order: 2
+  - file: safe/fdshell/src/repl/line/editor.rs
+    item: Editor::set_screen_width
+    candidates:
+    - candidate: 6
+      seeds: 1
+      hits: 5
+      misses: 4
+      measuredMs: 459
+      samples: 9
+      order: 1
+    - candidate: 7
+      seeds: 1
+      hits: 2
+      misses: 0
+      measuredMs: 87
+      samples: 2
+      order: 13
+  binaries:
+  - file: safe/fdshell/src/nest.rs
+    candidates:
+    - candidate: 0
+      seeds: 1
+      hits: 0
+      misses: 0
+      measuredMs: 0
+      samples: 0
+      order: 1
+  - file: safe/fdshell/src/repl/line/editor.rs
+    candidates:
+    - candidate: 0
+      seeds: 1
+      hits: 1
+      misses: 0
+      measuredMs: 13916
+      samples: 1
+      order: 1
+  testSets: []
+  reach: []

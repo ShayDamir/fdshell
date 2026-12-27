@@ -17171,3 +17171,24 @@ outlive nextest and reach gamma's 20 s `minimum-test-timeout`. Pins:
 `tools/mutants_gate.py` tally/check (`Timeout`/`OutOfMemory`/
 `NoCoverage` in the denominator, `CompileError` excluded), probe runs
 on `safe/fdshell/src/nest.rs` and `safe/builtins/src/argparse.rs`.
+
+## `last-gamma-run.json` holds only the last campaign; promote hints per file (task #890)
+
+`cargo-gamma` 0.4.0 writes one `last-gamma-run.json` per cache, and
+each campaign overwrites it: a combined multi-file gate run promotes
+only its last group with a bare `cargo gamma hints` (measured in
+#890: a nest.rs + editor.rs run promoted nest alone, 10 records; a
+following editor-only run merged 22 more and preserved the 10). The
+same applies per shard with `--cache-dir`. Promote after each file
+(or each shard's cache) and use merge (the default), never
+`--replace`, on a partial population; verify the hints file lists
+every intended file group and that a re-run of `cargo gamma hints
+--dry-run` reports 0 added/updated. Hints are consumed only under
+incremental behaviour (`incremental = "build"` / `--incremental
+build`); in `gamma-diagnostics.json`, cold runs show
+`phases.sweep.accounting.initialExactHints` 0 and warm runs show it
+> 0 with the exact-hint execution in the hundreds of milliseconds —
+the phase evidence that reuse actually happened, not a wall-time
+guess. Pins: `gamma.toml` hints section (measured cold/warm
+diagnostics for `safe/fdshell/src/nest.rs` and
+`safe/fdshell/src/repl/line/editor.rs`), `gamma-hints.yaml`.

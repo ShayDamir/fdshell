@@ -31,6 +31,14 @@ nextest = true
 # and the measured 0.4.0 trials on nest.rs / editor.rs (#883).
 jobs = 4
 
+# Incremental: "build" (the 0.4.0 default, made explicit). Reuses
+# context-gated compiler unviability and checks previous killer tests
+# first; it never reuses test verdicts. It also enables loading the
+# checked-in `gamma-hints.yaml` below — with `incremental = "no"` gamma
+# does not consume that file. The gate mirrors this policy with its
+# default-on `--incremental` flag (`--no-incremental` for a cold run).
+incremental = "build"
+
 # Timeouts: gamma's own per-test-binary budget, in place of the
 # nextest slow-timeout terminate-after overrides in
 # .config/nextest.toml for gamma runs. Budget = max(
@@ -67,6 +75,75 @@ memory = "enforce"
 # .config/nextest.toml.
 memory-limit = "128MiB"
 
+# Hints: `gamma-hints.yaml` at the repo root is generated, version-4
+# YAML, promoted from `last-gamma-run.json` by `cargo gamma hints`
+# (its `repo_sha`/`generated_on` fields are provenance only). Under
+# `incremental = "build"` runs load it automatically and merge it with
+# the local run record (local wins); hints are scheduling guesses —
+# reachability and previous-killer knowledge — never verdicts, so
+# every hinted test is re-run and stale, corrupt, or unsupported hints
+# fall back to cold scheduling. Mutant IDs are content-derived, so
+# unrelated edits elsewhere in a file do not invalidate them. A
+# malformed or unsupported file is ignored safely on read, but
+# promotion refuses it; use `--replace` only after a deliberately
+# complete run, never on a partial population.
+#
+# Hints and `no-baseline = true`: hints are per-case reachability,
+# generated from `last-gamma-run.json`, which a completed no-baseline
+# campaign still writes. The gate's preceding full nextest suite is
+# the baseline substitute for verdict safety, as above.
+#
+# Regenerate (inside `nix develop`; unsharded, default cache, so the
+# promotion source is what the run wrote). Promote after EACH file:
+# the default-cache `last-gamma-run.json` holds only the last
+# campaign, so a combined multi-file run promotes only its last
+# group (measured in #890: a nest+editor run promoted nest alone,
+# 10 records; a following editor-only run merged 22 more, 10
+# preserved). Promotion merges, so per-file promotion is safe:
+#
+#   python3 tools/mutants_gate.py --run safe/fdshell/src/nest.rs \
+#       --output mutants.out.gate-cold
+#   cargo gamma hints --dry-run   # preview, then:
+#   cargo gamma hints             # merge into gamma-hints.yaml; git add it
+#   # ... repeat per file ...
+#
+# Sharded runs use per-shard `--cache-dir`s (`mutants.out.gate/group-XX/
+# cache-N`) that do not feed the default cache, so promote per shard
+# with `cargo gamma hints --cache-dir mutants.out.gate/group-XX/cache-N`,
+# or use an unsharded learning run as above. The gate deliberately
+# does not auto-promote: promotion dirtying the tree on every run (and
+# racing per-shard caches) is worse than an occasional manual refresh.
+# Scope note: this file is partial — current for the files measured in
+# #890 (nest.rs, repl/line/editor.rs; 32 records), not tree-wide. It
+# grows as later campaigns promote; a full-population file needs
+# #893 plus a full sweep. Hints are additive and score-neutral, so a
+# partial-but-current file is better than none.
+#
+# MEASUREMENT (#890, 2026-12-27, cargo-gamma 0.4.0, `-j 4`, gate
+# `--run`, no-baseline so `baselineMs` is 0 throughout; gate wall
+# times include the preceding full nextest suite, ~20 s). Cold =
+# no `gamma-hints.yaml` present; warm = checked-in file in place.
+# Reuse is proven in `gamma-diagnostics.json`: cold
+# `initialExactHints` 0 for both files, warm 15/16 (editor) and 8/9
+# (nest), exact-hint execution 644-773 ms / 337-407 ms, with
+# identical tallies cold and warm (Killed=23, Survived=2,
+# CompileError=1; score 92.0%). But the testing phase barely moves
+# on this 25-mutant population: editor `run.testingMs` 83,610
+# (combined cold) / 74,187 (solo cold) -> 74,218 / 73,801 warm;
+# nest 43,448 -> 43,112 / 41,336. Launches fall only 25->19 and
+# 14->12: the remaining inferred/fallback probes for the
+# non-hinted mutants (editor 2+2 launches, ~35 s each; nest 4
+# launches, ~34 s) dominate the sweep, and fixed build (~29-34 s)
+# + preflight (~9-14 s) costs are untouched by hints. So hints
+# amortize the hinted mutants only; on a mostly-killed full sweep
+# the gain should be larger, but that is unmeasured here. Sharding
+# decision: no change — warm wall time (3m13-3m15) is dominated
+# by the nextest prelude and per-group fixed costs that sharding
+# does not split, and `--shards` already exists; revisit only
+# with a full-sweep measurement. Note: the gate runs below were
+# executed with fds 3-9 closed before launch, working around the
+# inherited fd-4 socket leak owned by #896.
+
 # Score gate (#889): intentionally NOT an active `min-score` key here.
 # A `min-score` in gamma.toml would gate every per-group/per-shard
 # invocation separately, and small groups score far below any tree-wide
@@ -94,6 +171,8 @@ memory-limit = "128MiB"
 #   -> Killed=1424, Survived=24, CompileError=6, Ignored=11 (98.3%),
 #      9 files changed since the gate2 snapshot.
 # Re-measure with a full `--run --all` once #893 annotates the
-# remaining files (and, ideally, once #890 amortizes the run), then
-# raise MIN_SCORE and this record together; never lower it without a
-# fresh measurement.
+# remaining files (and once #890's amortization is in place — the
+# #890 cold/warm measurement on nest.rs + editor.rs is recorded in
+# the hints section above: reuse proven, testing-phase gain modest
+# on 25 mutants), then raise MIN_SCORE and this record together;
+# never lower it without a fresh measurement.
