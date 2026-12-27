@@ -54,12 +54,14 @@ impl Buffer {
     /// Move the cursor to `index`, pushing and popping between the stacks.
     /// An index past an end stops at that end.
     pub(crate) fn move_to(&mut self, index: usize) {
+        // #[gamma::skip(relational.lt_to_le, reason = "at left.len() == index the first loop moves one unit and the second moves it back", tag = "equivalent")]
         while self.left.len() < index {
             let Some(unit) = self.pop_right() else {
                 break;
             };
             self.push_left(unit);
         }
+        // #[gamma::skip(loop.break_to_continue, reason = "pop_left cannot fail while left.len() > index, so the break is unreachable", tag = "equivalent")]
         while self.left.len() > index {
             let Some(unit) = self.pop_left() else {
                 break;

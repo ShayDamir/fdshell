@@ -114,6 +114,18 @@ fn width_before_into_the_right_stack_uses_the_bottom_prefix() {
 }
 
 #[test]
+fn width_before_at_the_cursor_and_line_end_boundaries() {
+    // The cursor sits at 1, so `left` holds one unit and `right` three.
+    let mut buffer = buffer("abcd");
+    buffer.move_to(1);
+    // `index == left.len()`: the left branch answers the last left unit's
+    // width, not the right stack's bottom prefix.
+    assert_eq!(buffer.width_before(1), 1);
+    // `index == len`: every unit counts, and the below-prefix is empty.
+    assert_eq!(buffer.width_before(4), 4);
+}
+
+#[test]
 fn first_changed_follows_edits_until_shown() {
     let mut buffer = buffer("a");
     assert_eq!(buffer.first_changed(0), 0);

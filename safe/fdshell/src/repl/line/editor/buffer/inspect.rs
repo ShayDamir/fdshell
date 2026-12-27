@@ -32,6 +32,7 @@ impl Buffer {
     /// prefix widths the pushes keep, clamped to the line's end.
     pub(crate) fn width_before(&self, index: usize) -> usize {
         let index = index.min(self.len());
+        // #[gamma::skip(relational.le_to_lt, reason = "at index == left.len() both branches answer left_width(): the last left prefix, or left + right - right", tag = "equivalent")]
         if index <= self.left.len() {
             index
                 .checked_sub(1)
@@ -47,6 +48,7 @@ impl Buffer {
                 self.right_widths
                     .get(self.right.len() - steps - 1)
                     .copied()
+                    // #[gamma::skip(literal.int_increment, reason = "steps < right.len() and the prefix array tracks the stack, so the get always lands", tag = "equivalent")]
                     .unwrap_or(0)
             };
             self.left_width() + total - below
@@ -56,6 +58,7 @@ impl Buffer {
     /// The bytes of the units from `index` on — the tail the redraw prints from
     /// the first changed column.
     pub(crate) fn bytes_from(&self, index: usize) -> Vec<u8> {
+        // #[gamma::skip(relational.gt_to_ge, reason = "index == len appends an empty range either way", tag = "equivalent")]
         if index > self.len() {
             return Vec::new();
         }
@@ -67,6 +70,7 @@ impl Buffer {
     /// Append the bytes of the units from `index` on to `out` — the tail the
     /// redraw prints from the first changed column, without allocating one.
     pub(crate) fn append_bytes_from(&self, index: usize, out: &mut Vec<u8>) {
+        // #[gamma::skip(relational.le_to_lt, reason = "at index == len the range is empty either way", tag = "equivalent")]
         if index <= self.len() {
             self.append_range(index, self.len(), out);
         }
@@ -74,7 +78,11 @@ impl Buffer {
 
     /// The bytes of the units in `from..to` — the word the provider is asked about.
     pub(crate) fn bytes_in(&self, from: usize, to: usize) -> Vec<u8> {
-        if from > to || to > self.len() {
+        // #[gamma::skip(relational.gt_to_ge, reason = "from == to appends an empty range either way", tag = "equivalent")]
+        if from > to {
+            return Vec::new();
+        }
+        if to > self.len() {
             return Vec::new();
         }
         let mut out = Vec::new();
@@ -88,12 +96,15 @@ impl Buffer {
     }
 
     fn append_range(&self, from: usize, to: usize, out: &mut Vec<u8>) {
+        // #[gamma::skip(cond.always_true, reason = "from == left.len() takes an empty slice; from past it takes none", tag = "equivalent")]
+        // #[gamma::skip(relational.lt_to_le, reason = "from == left.len() takes an empty slice", tag = "equivalent")]
         if from < self.left.len() {
             let end = to.min(self.left.len());
             if let Some(slice) = self.left.get(from..end) {
                 unit::append_bytes(slice, out);
             }
         }
+        // #[gamma::skip(relational.gt_to_ge, reason = "to == left.len() takes zero units either way", tag = "equivalent")]
         if to > self.left.len() {
             let start = from.max(self.left.len());
             for unit in self
