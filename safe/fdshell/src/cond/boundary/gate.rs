@@ -56,10 +56,18 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
                     // never resumes ungated inside comment text). Landing **on**
                     // the newline that ends the comment lets the `\n` arm below
                     // end the gate at depth 0 (task #296).
+                    // #[gamma::skip(expr.increment, reason = "comment_end scans forward to the next newline from anywhere inside the comment", tag = "equivalent")]
                     i = comment_end(line, i);
                     continue;
                 }
-                let (delta, next) = block::word_delta(line, i, &mut pairing, run_start, place);
+                let (delta, next) = block::word_delta(
+                    line,
+                    i,
+                    &mut pairing,
+                    // #[gamma::skip(expr.increment, reason = "read only when the pairing is closed, where run_start is the scan start or a heredoc newline, so a +1 shift leaves the trimmed run unchanged", tag = "equivalent")]
+                    run_start,
+                    place,
+                );
                 modes.scan(line, i, place, delta);
                 place = next;
             }
@@ -68,26 +76,43 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
             // opener restarts the run, so the two scans cannot disagree.
             if opens_at(line, i) && depth::opens(line, run_start, i) {
                 group_depth += 1;
+                // #[gamma::skip(literal.int_increment, reason = "the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run", tag = "equivalent")]
                 run_start = i + 1;
             } else if b == b'}' && depth::closes(line, run_start, i) {
                 group_depth = group_depth.saturating_sub(1).max(0);
             }
             // The subshell's pair, the boundary scan's own (task #750).
-            match subshell::step(line, i, run_start, &mut opened, pairing.is_open(), false) {
+            match subshell::step(
+                line,
+                i,
+                // #[gamma::skip(expr.increment, reason = "at_run reads the run's trimmed text; a shift matters only when run_start sits on a word's first byte, where the pairing or group depth already masks the opener", tag = "equivalent")]
+                run_start,
+                &mut opened,
+                pairing.is_open(),
+                false,
+            ) {
                 Step::Opener => {
                     subshell_depth += 1;
+                    // #[gamma::skip(literal.int_increment, reason = "the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run", tag = "equivalent")]
                     run_start = i + 1;
                 }
                 Step::Closer => subshell_depth = subshell_depth.saturating_sub(1).max(0),
                 Step::Data => {}
             }
-            if let Some(body::Step::Skip(resume)) =
-                body::step(line, run_start, i, pairing.is_open(), &modes)
-            {
+            if let Some(body::Step::Skip(resume)) = body::step(
+                line,
+                // #[gamma::skip(expr.increment, reason = "the window start is line_start, invariant under a +1 shift", tag = "equivalent")]
+                run_start,
+                i,
+                pairing.is_open(),
+                &modes,
+            ) {
                 // Heredoc bodies are opaque data: the gate scan never splits
                 // inside one, it resumes at the last delimiter's newline.
                 i = resume;
                 run_start = i;
+                // #[gamma::skip(stmt.delete_assign, reason = "the resume lands on the delimiter's newline, whose separator arm resets word_active before any word-start decision", tag = "equivalent")]
+                // #[gamma::skip(literal.bool_flip, reason = "the resume lands on the delimiter's newline, whose separator arm resets word_active before any word-start decision", tag = "equivalent")]
                 state.word_active = false;
                 continue;
             }
@@ -96,6 +121,8 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
                 // top-level `&&`/`||` is part of the operator token, so it does
                 // not end the gated list either — the gate spans it exactly as it
                 // spans the same-line spelling. A `;` still ends it.
+                // #[gamma::skip(expr.decrement, reason = "the walk only needs the operator token: one byte either side of the newline still reaches it", tag = "equivalent")]
+                // #[gamma::skip(expr.increment, reason = "the walk only needs the operator token: one byte either side of the newline still reaches it", tag = "equivalent")]
                 let terminator = b == b'\n' && last_op::ends_on_operator(line, i);
                 if group_depth == 0 && subshell_depth == 0 && !pairing.is_open() && !terminator {
                     return i + 1;

@@ -532,6 +532,89 @@ fn gate_end_boundary_edges() {
     );
 }
 
+/// Second batch of `gate_end` probes, for the run-window mutants the first
+/// batch does not discriminate: `run_tail` trims whitespace, so a `+1` on
+/// `run_start` only bites when the run starts exactly on a clause keyword's
+/// first byte (the glued `do{` / `do(` / `||if` spellings), and the `}`
+/// behind a compound closer is scored off the run's last word.
+#[test]
+fn gate_end_run_window_edges() {
+    // A comment at the very start of the scan: the gate ends at its newline.
+    assert_eq!(gate_of(b"# c; d\necho e", 0, false), 7);
+    // An argument-position `{` opens no group: the `;` behind it ends the gate.
+    assert_eq!(gate_of(b"echo a || echo { ; echo b", 10, false), 18);
+    // Glued `do{`: the run is exactly `do`, so the brace opens the group and
+    // the gate ends at the `;` behind `done`.
+    assert_eq!(
+        gate_of(b"echo a || while :;do{ echo b; }; done; echo c", 10, false),
+        38
+    );
+    // A `}` glued behind a subshell's `)` closes the group on the run's last
+    // word, so the `;` behind it ends the gate.
+    assert_eq!(gate_of(b"echo a || { ( echo A )}; echo c", 10, false), 24);
+    // A closer-shaped argument (`echo fi`) is word data: only the outer `fi`
+    // closes the block, and its `;` ends the gate.
+    assert_eq!(
+        gate_of(b"echo a || if :; then echo fi; fi; echo b", 10, false),
+        33
+    );
+    // Glued `||if`: the scan starts on the `if` itself, so the opener scores
+    // and the gate ends at the `fi`'s `;`.
+    assert_eq!(gate_of(b"echo a ||if :; then :; fi; echo b", 9, false), 26);
+    // Glued `do(`: the run is exactly `do`, so the paren opens the subshell
+    // and the gate ends at the `;` behind `done`.
+    assert_eq!(
+        gate_of(b"echo a || while :;do( echo b; ); done; echo c", 10, false),
+        38
+    );
+    // A definer head before the brace opens the group on the run's text, so
+    // the gate ends at the `;` behind the group's own closer.
+    assert_eq!(gate_of(b"echo a || f() { echo b; }; echo c", 10, false), 26);
+    // A `}` behind a clause keyword closes the group on the run's whole
+    // tail, so the `;` behind it ends the gate.
+    assert_eq!(gate_of(b"echo a || { echo b; then}; echo c", 10, false), 26);
+    // A `(` glued to its first word still opens the subshell, and the `;`
+    // behind the `}` / `)` pair ends the gate.
+    assert_eq!(gate_of(b"echo a || ({echo b;}); echo c", 10, false), 22);
+    // A definer head glued to the brace opens the group on the run's text:
+    // dropping one byte of the head (or of the run) loses the definer.
+    assert_eq!(gate_of(b"echo a || f(){ echo b; }; echo c", 10, false), 25);
+    // A `}` glued behind a clause keyword closes the group on the run's
+    // whole tail, starting exactly on the keyword's first byte.
+    assert_eq!(gate_of(b"echo a || { echo b;then}; echo c", 10, false), 25);
+    // A `function` definer head opens the group on the run's text: dropping
+    // the run's first or last byte loses the definer words.
+    assert_eq!(
+        gate_of(b"echo a || function f { echo b; }; echo c", 10, false),
+        33
+    );
+    assert_eq!(
+        gate_of(b"echo a || function f{ echo b; }; echo c", 10, false),
+        32
+    );
+    // A heredoc in the block's body is skipped whole, even when its body
+    // carries a closer-shaped word: the mode the `then` word records keeps
+    // the `<<` site a body site, not a clause site.
+    assert_eq!(
+        gate_of(
+            b"echo a || if :; then cat <<Q\nfi; x\nQ\nfi; echo b",
+            10,
+            false
+        ),
+        40
+    );
+    // The same body shape with an operator in the region: a clause-mode
+    // misread would split on it and score the body's `fi` as the closer.
+    assert_eq!(
+        gate_of(
+            b"echo a || if :; then cat <<Q\nfi; && x\nQ\nfi; echo b",
+            10,
+            false
+        ),
+        43
+    );
+}
+
 /// `gate_end` from `from`, with the word state the boundary scan hands over
 /// (`active` is `word_active`: the glued pair's bytes leave it set).
 fn gate_of(line: &[u8], from: usize, active: bool) -> usize {
