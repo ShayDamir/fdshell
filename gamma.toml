@@ -5,10 +5,14 @@
 # 0.4.0 silently requires Rust 1.97 (cargo-gamma-rt) — do not bump
 # gamma without raising the toolchain first.
 #
-# .cargo/mutants.toml is cargo-mutants-only: cargo-gamma ignores it
-# without a diagnostic. It is kept until cutover (#891), when the old
-# cargo-mutants gate is retired; gamma.toml is then the single source
-# of truth for the gamma gate.
+# Cutover (#891, 2026-12-27): `.cargo/mutants.toml` is retired and
+# gamma.toml is the single source of truth for the gate. Parity on the
+# 9-file diff c72c7c94...master: cargo-mutants 367 caught / 14 unviable /
+# 0 missed, gamma 1425 Killed / 23 Survived / 6 CompileError / 11 Ignored
+# (98.4%), every gamma survivor on a mutator class cargo-mutants never
+# generated (parity-comparison.md on #891). The cargo-mutants fallback
+# itself stays runnable for one release cycle (removed at the next
+# version bump past 0.1.0, #897) but is no longer a gate entry point.
 
 # Mutators: start with the @default preset (the main catalog). Focused
 # or pedantic selections belong on the command line, not here.
@@ -27,8 +31,8 @@ mutators = ["@default"]
 # never invokes cargo.
 nextest = true
 
-# Mutants tested concurrently. Matches the cargo-mutants gate's -j4
-# and the measured 0.4.0 trials on nest.rs / editor.rs (#883).
+# Mutants tested concurrently. The historical cargo-mutants gate's -j4
+# value, kept for the measured 0.4.0 trials on nest.rs / editor.rs (#883).
 jobs = 4
 
 # Incremental: "build" (the 0.4.0 default, made explicit). Reuses

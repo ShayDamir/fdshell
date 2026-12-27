@@ -77,10 +77,12 @@ Orchestrator and stop.
    until `--check` passes. Complexity violations are blocking and must be
    resolved before committing.
 
-   **Mutation map.** If the task touches a file that `cargo mutants --list`
-   reports, keep its single `// mutants:` line in sync: the `-C` pairs name
-   the build targets and `-E` names the nextest filter, anchored at the module
-   or crate (never a `tests` submodule). Add the map the first time a task
+   **Mutation map.** If the task touches a file that
+   `cargo-gamma list mutants` reports, keep its single `// mutants:` line
+   in sync: the payload is exactly the gamma test-selection arguments —
+   `--test-lib` for a lib-only oracle, or one or more `--include-test
+   <name>` entries (exact cargo target names, never globs) for a mixed
+   oracle; never combine the two forms. Add the map the first time a task
    touches such a file; do not bulk-annotate unrelated files. An unkillable
    mutant gets an in-source `// #[gamma::skip(<mutator>, reason = "…",
    tag = "equivalent")]` directive above the site, naming the exact
@@ -90,10 +92,9 @@ Orchestrator and stop.
    `cargo clippy -- -D warnings`; `cargo nextest run --status-level fail
    --show-progress none` — **never `cargo test`** (its shared harness breaks
    `fork()`-based tests); then `python3 tools/mutants_gate.py --run --changed
-   master --no-suite-baseline` (the flag skips only the full-suite baseline:
-   the gate re-checks each group's union filter unmutated, and a red row
-   aborts that group loudly; every changed mutated file must be mapped and
-   clean); then `python3
+   master` (the gate runs the full nextest suite first — `gamma.toml` sets
+   `no-baseline = true` — and only then invokes `cargo-gamma`; every
+   changed mutated file must be mapped and clean); then `python3
    tools/complexity.py --check` (must pass with no non-test Rust file >90
    LoC); then `python3 tools/lessons_check.py --check` when the change
    touches `LESSONS.md` or any `*.rs` (must pass: no dangling citation, no

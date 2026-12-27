@@ -80,7 +80,7 @@ seeds the next occurrence.
          work list and never a verdict reason.
 
          The changed-file mutation gate is the Reviewer's evidence; do not
-         re-run `cargo mutants` here. A review that does not show a clean
+         re-run the gate or `cargo-gamma` here. A review that does not show a clean
          `tools/mutants_gate.py --run --changed master` result is incomplete:
          send it back.
       4. **Merge.** `git switch master && git merge --ff-only taskN` (the

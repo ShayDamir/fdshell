@@ -1,6 +1,6 @@
 ---
 name: mutants
-description: Kill mutants with the comment-driven cargo-gamma gate or a full cargo-mutants sweep (until cutover #891). Runs the mutation-testing loop — rank files by missed mutants, add tests or refactor equivalent-mutant sources, record accepted equivalents as in-source `// #[gamma::skip(...)]` directives, QA-review and commit per file. Use when asked to run mutation testing, catch mutants, or improve mutant coverage.
+description: Kill mutants with the comment-driven cargo-gamma gate. Runs the mutation-testing loop — rank files by surviving mutants, add tests or refactor equivalent-mutant sources, record accepted equivalents as in-source `// #[gamma::skip(...)]` directives, QA-review and commit per file. Use when asked to run mutation testing, catch mutants, or improve mutant coverage.
 ---
 
 # Mutation testing loop
@@ -19,8 +19,8 @@ There are two scopes:
   `nix develop --command`), which puts `cargo-gamma`, `cargo-nextest` and
   `python3` on PATH — do not `nix build .#cargo-gamma` and prepend
   `result/bin` instead.
-- **Full sweep (Chore only).** A full `cargo-gamma` / `cargo mutants`
-  (until cutover #891) run is too slow to gate
+- **Full sweep (Chore only).** A full gamma sweep via
+  `python3 tools/mutants_gate.py --run --all` is too slow to gate
   every task, so it lives only inside a Chore (AGENTS.md "Chore workflow"). The
   Chore flows through the normal pipeline; when the Judge moves it to `Done`
   it re-spawns a fresh copy in `Backlog`, so the sweep recurs without anyone
@@ -80,20 +80,14 @@ python3 tools/mutants_gate.py --run --all --shards 4  # parallelise each group
 # merges them with `cargo-gamma merge` into
 # mutants.out.gate/group-XX/gamma-report.json; --jobs is per shard, so
 # total concurrency is shards * jobs
-# cargo-mutants full run, until cutover (#891):
-cargo mutants -j4 --test-tool nextest          # full run (up to 20 min)
-cargo mutants -j4 --test-tool nextest -F <dir>  # focus on a directory
-cargo mutants -j4 --test-tool nextest -f <file> # focus on a single file
-cargo mutants -j4 --test-tool nextest -f <file1> -f <file2> ... -f <fileN>
 ```
 
 The gate writes its artifacts under `mutants.out.gate/group-*/` (gamma
 reports); with `--shards N > 1` the per-shard reports live under
 `group-XX/shard-*` and the merged report is
-`mutants.out.gate/group-XX/gamma-report.json`; a raw `cargo mutants` run
-uses `mutants.out/missed.txt`.
-`--iterate` re-runs only previously missed mutants — use it to speed up raw
-check runs after fixing some mutants (e.g. `-f <file> --iterate`).
+`mutants.out.gate/group-XX/gamma-report.json`. A file's verdicts are read
+from that JSON (`files[].mutants[].status`: `Killed` / `Survived` /
+`CompileError` / `Ignored`).
 
 ## Changed-file gate
 
@@ -111,18 +105,22 @@ files. The gate runs the full nextest suite first and only invokes
    `// #[gamma::skip(...)]` directive for the exact mutator.
 4. Re-run the gate for the changed files.
 
-## Full sweep loop (Chore; cargo-mutants until cutover #891)
+## Full sweep loop (Chore; gamma gate only)
 
-Repeat until `missed.txt` contains only suppressed equivalents:
+Repeat until every `Survived` mutant in the merged `gamma-report.json`
+files has an in-source `// #[gamma::skip(...)]` directive with its proof:
 
-1. **Pick the worst file.**
+1. **Pick the worst file.** Rank files by `Survived` count over the merged
+   reports:
    ```
-   cut -d: -f1 mutants.out/missed.txt | sort | uniq -c | sort -rn
+   python3 -c "import glob, json, collections; c = collections.Counter(); [c.update({fn: sum(1 for m in f['mutants'] if m['status'] == 'Survived')} for fn, f in json.load(open(p))['files'].items()) for p in glob.glob('mutants.out.gate/group-*/gamma-report.json')]; print('\n'.join(f'{n} {k}' for k, n in c.most_common()))"
    ```
-   Work on the file with the most missed mutants.
+   Work on the file with the most surviving mutants.
 
-2. **Read the mutants** for that file (`grep '^<file>:' mutants.out/missed.txt`)
-   and the source. For each mutant, either:
+2. **Read the mutants** for that file — the `Survived` entries for it in
+   `mutants.out.gate/group-*/gamma-report.json` (`mutatorName`,
+   `location`, `replacement`, `description`) — and the source. For each
+   mutant, either:
    - **Add a test** that kills it, or
    - **Refactor the source** if the mutant is *equivalent* to the original
      code (unkillable). Remove the source of the equivalence rather than
@@ -133,8 +131,10 @@ Repeat until `missed.txt` contains only suppressed equivalents:
    a probe shape proves useful.
 
 3. **Verify** the file is clean:
-   `cargo mutants -j4 --test-tool nextest -f <file> --iterate`
-   and confirm the file no longer appears in `mutants.out/missed.txt`.
+   `python3 tools/mutants_gate.py --run --min-score 0 --output mutants.out.sweep <file>`
+   (inside `nix develop`; `--min-score 0` so a single-file tally does not
+   trip the tree-wide ratchet) and confirm the file has no `Survived`
+   mutants in `mutants.out.sweep/group-*/gamma-report.json`.
 
 4. **Finish the file.** When the file is fully caught:
     - `git add` new and changed files (source + tests + `LESSONS.md` +
@@ -144,15 +144,39 @@ Repeat until `missed.txt` contains only suppressed equivalents:
     - Commit the work on `taskN` (AGENTS.md: per-task branches) — the Judge
       merges the branch when the task reaches `Done`.
 
-5. **Re-run** the mutation check for the next iteration:
-   `cargo mutants -j4 --test-tool nextest --iterate`
-   (or a full run if `--iterate` state is stale), then back to step 1.
+5. **Re-run** the sweep for the next iteration:
+   `python3 tools/mutants_gate.py --run --all --shards 4`
+   (or `--run <files>` for the files touched so far), then back to step 1.
 
 ## Stopping
 
-Stop the loop when every remaining entry in the missed list has an in-source
+Stop the loop when every remaining `Survived` entry has an in-source
 `// #[gamma::skip(...)]` directive with its proof. Put any new catching
 recipe in `CATCHING_MUTANTS.md`, and a reusable lesson in `LESSONS.md` when the
 equivalence teaches one. `git add` and commit those docs and the changed
 sources on the task branch `taskN` (the Judge merges the branch via the
 workflow when the task reaches `Done`), and report the final residual list.
+
+## Fallback (cargo-mutants, one release cycle only — sunset #897)
+
+The gate is gamma only (cutover #891, 2026-12-27). A cargo-mutants run
+is kept runnable for one release cycle after cutover, then removed at
+the next version bump past `0.1.0` (#897) — no calendar date is recorded,
+since the repo has no release cadence or tags. `.cargo/mutants.toml` is
+retired; pass the settings on the command line (`--no-config`):
+
+```sh
+cargo mutants --no-config -j4 --test-tool nextest -f <file>   # focus on one file
+cargo mutants --no-config -j4 --test-tool nextest -f <file1> -f <file2> ...
+```
+
+The default `--baseline run` is green (probed on `mask.rs` at cutover:
+17 s build + 12 s test, 6/6 caught); do not use `--baseline skip`
+unless that probe regresses. Caveats that keep this a fallback, not a
+gate: it holds its output files on fd 5-9 and leaks the jobserver pipe
+into every test process, its baseline runs the full suite regardless of
+`-E`, parallel `-j4` runs produce load-dependent false kills/misses, and
+in copy mode it copies the whole workspace — including `mutants.out*`
+trees — into each worker's scratch dir, so clear large `mutants.out.*`
+dirs first or use `--in-place` (single-threaded). Re-derive every
+surprising kill/miss by hand or at `-j1` (CATCHING_MUTANTS.md rule 14).

@@ -50,8 +50,8 @@ by mistake, report to the Orchestrator and stop.
    is the smallest appropriate change. Recall the workspace layout: three
    `#![no_std]` crates — `safe/fdshell/` (bin, shell logic, `forbid(
    unsafe_code)`), `safe/builtins/` (lib), `unsafe/sys/` (the only crate
-   allowed raw fds/syscalls). Check `cargo mutants --list` for the files the
-   plan will touch; the plan must name their `// mutants:` maps.
+allowed raw fds/syscalls). Check `cargo-gamma list mutants` for the
+files the plan will touch; the plan must name their `// mutants:` maps.
 
 5. **Block only if you cannot plan.** If the task is genuinely ambiguous, too
    large, or needs a human decision, do not guess — block (see "Blocking").

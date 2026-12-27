@@ -98,11 +98,13 @@ proof. A "registry" below means those directives.
 13. **Derive constants from data; pin each term.** Prefer `b"time".len()` to a
     literal, and pin each whitespace/offset term with an exact length. Integer
     literals are mutant sources.
-14. **Do not trust a parallel sweep.** `cargo mutants` runs only the mutated
-    package's tests by default — use `--test-workspace true` or a per-crate
-    test. Re-derive every accepted/killed claim by hand or at `-j1`; a flaky
-    timeout is a false kill. After a split, include every file in the focused
-    run.
+14. **Do not trust a parallel sweep.** A gamma kill claim is only as good as
+    the file's `// mutants:` oracle: a `--include-test` map names only the
+    targets that exercise the file, so a mutant that only an unmapped target
+    can kill survives even when the suite as a whole would catch it. Include
+    every exercising target in the map. Re-derive every accepted/killed claim
+    by hand or at `-j1`; a flaky timeout is a false kill. After a split,
+    include every file in the focused run.
 15. **Delete a dead gate at the call site.** A guard whose every mutant is
     equivalent encodes no rule. Deleting just the callee leaves the caller's
     `&&` and its call site; removing the caller's conjunct deletes the

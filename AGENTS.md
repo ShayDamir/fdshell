@@ -40,15 +40,19 @@ equivalents are recorded as in-source `// #[gamma::skip(...)]` directives
 (#888 retired `tools/mutants_allowlist.toml`); the gate does not read an
 allowlist file.
 The gate is not part of `nix flake check`; it runs in the task pipeline.
-A raw `cargo mutants` run is a legitimate entry point until cutover
-(#891): it
-holds its output files on fd 5-9 and leaks the jobserver pipe into every test
-process, and its baseline runs the full suite regardless of `-E` (needs
-`-- --no-fail-fast`). The fd-premise rows are harness-safe (#740, #786 — a new
-harness-sensitive row closes every inherited fd above 2 in its spawn wrapper),
-so the fd class is closed; the baseline's remaining red is #793's
-environment-dependent rows, so raw runs keep `--baseline skip` until #793
-lands (LESSONS: "`cargo mutants` gates here").
+The gate is gamma only (cutover #891, 2026-12-27; parity evidence in
+`parity-comparison.md` on #891: cargo-mutants caught 367/381 with 0
+missed, gamma killed 1425/1465 with all 23 survivors on mutator classes
+cargo-mutants never generates). A raw `cargo mutants` run is a
+**fallback only**, kept runnable for one release cycle after cutover
+and removed at the next version bump past `0.1.0` (#897). Its
+caveats, not gate entry points: it holds its output files on fd 5-9
+and leaks the jobserver pipe into every test process, its baseline
+runs the full suite regardless of `-E` (needs `-- --no-fail-fast`),
+and in copy mode it copies the whole workspace — including
+`mutants.out*` trees — into each worker's scratch dir, so clear large
+`mutants.out.*` dirs first or use `--in-place` (single-threaded).
+LESSONS: "`cargo mutants` gates here".
 
 Environment quirks:
 

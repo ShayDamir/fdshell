@@ -53,10 +53,9 @@ access to inspect the change; you never edit inside the repository.
    `cargo nextest run --status-level fail
    --show-progress none` — **never `cargo test`** (its shared harness breaks
    `fork()`-based tests); then `python3 tools/mutants_gate.py --run --changed
-   master --no-suite-baseline` (the flag skips only the full-suite baseline:
-   the gate re-checks each group's union filter unmutated, and a red row
-   aborts that group loudly; every changed mutated file must be mapped and
-   clean); then `python3
+   master` (the gate runs the full nextest suite first — `gamma.toml` sets
+   `no-baseline = true` — and only then invokes `cargo-gamma`; every
+   changed mutated file must be mapped and clean); then `python3
    tools/lessons_check.py --check` when the diff touches `LESSONS.md` or any
    `*.rs` (a dangling citation, an unresolved `*.rs` reference or a dangling
    `path.rs::ident` reference in a comment is a finding on this
@@ -180,9 +179,10 @@ access to inspect the change; you never edit inside the repository.
     - New code: 100% line, 90% region coverage. Suggest tests to fill gaps
       (`nix build .#coverage` → `result/coverage-report.txt`).
     - The changed-file mutation gate is mandatory: every modified/new file that
-      `cargo mutants --list` reports must have exactly one `// mutants:` map,
-      anchored at its module or crate (not a `tests` submodule), and
-      `python3 tools/mutants_gate.py --run --changed master` must be clean.
+      `cargo-gamma list mutants` reports must have exactly one `// mutants:` map
+      (gamma form: `--test-lib` or `--include-test` entries naming exact cargo
+      targets), and `python3 tools/mutants_gate.py --run --changed master` must
+      be clean.
       An accepted equivalent needs an in-source `// #[gamma::skip(...)]`
       directive for the exact mutator with a proof; flag unannotated changed
       files or stale directives.
