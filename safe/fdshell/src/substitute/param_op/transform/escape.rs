@@ -10,6 +10,9 @@
 
 mod runs;
 
+#[cfg(test)]
+mod tests;
+
 use alloc::vec::Vec;
 
 use error_stack::{Report, ResultExt};
@@ -30,7 +33,9 @@ pub(super) fn push(
     let Some(value) = state.param_value(name)? else {
         return Ok(());
     };
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "as_bytes fails only on corrupt length state, unreachable for API-built values", tag = "unreachable")]
     let bytes = value.as_bytes().change_context(ResolveError::Never)?;
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "expand never emits a NUL byte, so the rebuild from its bytes cannot fail", tag = "unreachable")]
     out.push(&ShortCStr::from_vec(expand(bytes)).change_context(ResolveError::Never)?);
     Ok(())
 }
@@ -38,8 +43,7 @@ pub(super) fn push(
 /// The expanded value: every backslash sequence answered, a NUL answer ending
 /// the walk (the rest is dropped, as bash's C string truncates there).
 pub(super) fn expand(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
+    let (mut out, mut i) = (Vec::with_capacity(bytes.len()), 0);
     while let Some(&b) = bytes.get(i) {
         if b != b'\\' {
             out.push(b);
@@ -105,12 +109,11 @@ fn ctrl_c(bytes: &[u8], i: usize, out: &mut Vec<u8>) -> (usize, bool) {
             (i + 3, false)
         }
         Some(n) => {
-            let v = n & 0x1f;
-            if v == 0 {
+            if n & 0x1f == 0 {
                 // The index is dropped on the truncate — nothing follows.
                 return (i, true);
             }
-            out.push(v);
+            out.push(n & 0x1f);
             (i + 3, false)
         }
     }

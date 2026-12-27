@@ -167,6 +167,7 @@ fn a_nul_answer_truncates_the_rest_of_the_walk() {
     eq(escape::expand(b"\\u4"), b"\x04");
     eq(escape::expand(b"\\8"), b"\\8");
     eq(escape::expand(b"\\U80000000"), b"");
+    eq(escape::expand(b"\\U000000041"), [0x04, b'1']);
 }
 
 /// The attribute rows: flags join alphabetically, the assignment form carries
