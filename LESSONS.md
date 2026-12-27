@@ -17192,3 +17192,18 @@ the phase evidence that reuse actually happened, not a wall-time
 guess. Pins: `gamma.toml` hints section (measured cold/warm
 diagnostics for `safe/fdshell/src/nest.rs` and
 `safe/fdshell/src/repl/line/editor.rs`), `gamma-hints.yaml`.
+
+## A diagnostic line forked children can write concurrently is assembled in memory and written once (task #892)
+
+A trace line written fragment by fragment — prefix, name, then a space and
+argument per argument — interleaves when pipeline stages fork and run
+concurrently on the shared stderr: `+ + echoecho  ba`. The race lives in the
+emitter, not the tests. `safe/fdshell/src/verbose.rs::trace` already built
+its whole line in a `Vec` and made one `write_all`; `safe/fdshell/src/xtrace.rs::emit`
+did not, and the pipeline-stage flakes were the price. A diagnostic line
+built from several fragments that forked children can write concurrently
+must therefore be assembled in memory and emitted with a single `write_all`
+(a short line is then one atomic `write(2)` on a pipe, up to `PIPE_BUF`;
+`write_all` still loops on a genuinely short write). Pins:
+`safe/fdshell/tests/xtrace.rs::xtrace_covers_pipeline_stages`,
+`safe/fdshell/tests/pipeline.rs::an_intercepted_stage_prints_one_trace_line`.

@@ -20,6 +20,8 @@
 //!
 //! Security note: expanded values can carry secrets into stderr.
 
+use alloc::vec::Vec;
+
 use crate::options::XTRACE;
 use crate::repl::prompt::resolve_ps4;
 use crate::state::ShellState;
@@ -66,14 +68,18 @@ fn traced(cell: &ForkCell<ShellState>) -> bool {
 /// fork for a `$( … )` — then the write with no borrow held (LESSONS: never hold
 /// a `Ref` across a syscall). A diagnostic path cannot fail, so a borrow conflict
 /// or a resolve error falls back to the default prefix and stays silent; the
-/// write's own error was already ignored.
+/// write's own error was already ignored. The whole line is assembled in memory
+/// and written once, so forked pipeline stages do not interleave fragments on
+/// the shared stderr.
 fn emit(name: &[u8], args: &[ShortCStr], cell: &ForkCell<ShellState>) {
     let prefix = resolve_ps4(cell, DEFAULT_PS4).unwrap_or_else(|_| DEFAULT_PS4.to_vec());
-    let _ = sys::ERR.write_all(&prefix);
-    let _ = sys::ERR.write_all(name);
+    let mut line = Vec::new();
+    line.extend_from_slice(&prefix);
+    line.extend_from_slice(name);
     for arg in args {
-        let _ = sys::ERR.write_all(b" ");
-        let _ = sys::ERR.write_all(arg.as_bytes().unwrap_or(&[]));
+        line.push(b' ');
+        line.extend_from_slice(arg.as_bytes().unwrap_or(&[]));
     }
-    let _ = sys::ERR.write_all(b"\n");
+    line.push(b'\n');
+    let _ = sys::ERR.write_all(&line);
 }

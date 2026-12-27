@@ -65,6 +65,21 @@ fn xtrace_covers_pipeline_stages() {
 }
 
 #[test]
+fn xtrace_covers_multi_argument_pipeline_stages() {
+    let (_out, err, code) = run("set -x; builtin echo a b | builtin echo c d");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(err.contains("+ echo a b"), "stderr={err:?}");
+    assert!(err.contains("+ echo c d"), "stderr={err:?}");
+}
+
+#[test]
+fn xtrace_off_traces_nothing() {
+    let (_out, err, code) = run("times");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(!err.contains("+ times"), "stderr={err:?}");
+}
+
+#[test]
 fn xtrace_settable_via_set_dash_o() {
     let (_out, err, code) = run("set -o xtrace; builtin echo hi");
     assert_eq!(code, 0, "stderr={err:?}");
