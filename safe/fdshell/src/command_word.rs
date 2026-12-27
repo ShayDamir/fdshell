@@ -19,7 +19,7 @@ mod fields_owned;
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
-use error_stack::Report;
+use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 
 use crate::error::cmd::CmdError;
@@ -31,24 +31,21 @@ pub(crate) use fields::fields;
 /// Word 0 expanded: `Cow::Borrowed` when the word is its own single field (the
 /// common command line, allocation-free), `Cow::Owned` carrying the expanded
 /// command name and its leading arguments folded into `args` otherwise.
-/// No caller holds a cell borrow while expanding, so the scratch reset
-/// cannot fail to land.
-fn reset_scratch(cell: &ForkCell<ShellState>) {
+fn reset_scratch(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
     // The per-command scratch (task #426): the vanished-word marker and the last
     // substitution's status are the run side's decision inputs, and each command
     // — each pipeline stage — answers with what **its own** expansion produced.
-    let mut state = cell
-        .borrow_mut()
-        .unwrap_or_else(|_| unreachable!("no caller holds the cell borrow while expanding"));
+    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     state.word0_vanished = false;
     state.last_substitution = None;
+    Ok(())
 }
 
 pub(crate) fn expand<'a>(
     cmdline: &'a CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Cow<'a, CommandLine>, Report<CmdError>> {
-    reset_scratch(cell);
+    reset_scratch(cell)?;
     if fields::passes_through(&cmdline.command, &cmdline.command_mask) {
         return Ok(Cow::Borrowed(cmdline));
     }
@@ -69,7 +66,7 @@ pub(crate) fn expand_owned(
     cmdline: CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<CommandLine, Report<CmdError>> {
-    reset_scratch(cell);
+    reset_scratch(cell)?;
     if fields::passes_through(&cmdline.command, &cmdline.command_mask) {
         return Ok(cmdline);
     }
