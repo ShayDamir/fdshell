@@ -613,6 +613,15 @@ fn gate_end_run_window_edges() {
         ),
         43
     );
+    // The `while` twin: the body's `done` closes only if the body is scanned.
+    assert_eq!(
+        gate_of(
+            b"echo a || while :; do cat <<Q\ndone; && x\nQ\ndone; echo b",
+            10,
+            false
+        ),
+        48
+    );
 }
 
 /// `gate_end` from `from`, with the word state the boundary scan hands over
@@ -902,6 +911,53 @@ fn skip_to_or_resumes_past_the_operator_to_the_next_or() {
     let line = b"a && b && c || d";
     let mut state = ScanState::new();
     assert_eq!(skip_to_or(line, 4, &mut state, &[], &mut 0), 12);
+}
+
+/// Second batch of `skip_to_or` / `take_bodies` / `empty_left_side` probes,
+/// for the window-edge mutants: the skip consumes only the part it scans,
+/// the body window is exactly `[start, end)`, and a one-byte right side
+/// still counts as a command.
+#[test]
+fn parts_window_edges() {
+    // The skip from the second part consumes only that part's body.
+    let line = b"cat <<A && cat <<B || d";
+    let bodies = vec![vec![b'a'], vec![b'b']];
+    let mut idx = 0;
+    assert_eq!(
+        skip_to_or(line, 10, &mut ScanState::new(), &bodies, &mut idx),
+        19
+    );
+    assert_eq!(idx, 1);
+    // A scan starting on the `<<` itself still counts the operator.
+    let mut idx = 0;
+    assert_eq!(
+        skip_to_or(line, 15, &mut ScanState::new(), &bodies, &mut idx),
+        19
+    );
+    assert_eq!(idx, 1);
+    // A scan starting at the line's first operator byte answers it.
+    let mut idx = 0;
+    assert_eq!(
+        skip_to_or(b"&& b || c", 0, &mut ScanState::new(), &[], &mut idx),
+        5
+    );
+    // A scan starting on the first byte of `||` answers that operator.
+    assert_eq!(
+        skip_to_or(b"a && b || c", 7, &mut ScanState::new(), &[], &mut 0),
+        7
+    );
+    // The body window is `[start, end)`: a `<<` starting at `start` counts,
+    // one ending past `end` does not.
+    let line = b"cat <<A && cat <<B";
+    let bodies = vec![vec![b'a'], vec![b'b']];
+    let mut idx = 0;
+    assert_eq!(take_bodies(line, 4, 8, &bodies, &mut idx), vec![vec![b'a']]);
+    assert_eq!(idx, 1);
+    let mut idx = 0;
+    assert!(take_bodies(line, 10, 15, &bodies, &mut idx).is_empty());
+    assert_eq!(idx, 0);
+    // A one-byte right side is a command: `&&x` has a command behind it.
+    assert_eq!(empty_left_side(b"&&x", true), Some(ShortCStr::from(c"&&")));
 }
 
 /// Task #802: a definer's `( … )` body is opaque to the cond scan exactly as its

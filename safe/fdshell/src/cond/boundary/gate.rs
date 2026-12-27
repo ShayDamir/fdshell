@@ -103,6 +103,7 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
                 line,
                 // #[gamma::skip(expr.increment, reason = "the window start is line_start, invariant under a +1 shift", tag = "equivalent")]
                 run_start,
+                // #[gamma::skip(expr.increment, reason = "the window end needs both < bytes to form a region, so a +1 shift never creates one a call early", tag = "equivalent")]
                 i,
                 pairing.is_open(),
                 &modes,
