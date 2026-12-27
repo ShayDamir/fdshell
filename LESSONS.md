@@ -17149,3 +17149,25 @@ cannot fail). Pins: `safe/builtins/src/mkdirat/parse.rs`,
 `safe/builtins/src/mkfifoat/parse.rs`. (The `argparse.rs` `split`
 error arm needed no directive after its `bail!` rewrite: the literal
 inside the macro generates no `literal.str_to_*` mutant at all.)
+
+## Gamma 0.4.0 report statuses: `CompileError` is unviable, and hangs land as `Killed` (task #889)
+
+In `gamma-report.json` (schemaVersion 2) the status vocabulary is
+`Killed`, `Survived`, `Timeout`, `NoCoverage`, `RuntimeError`,
+`CompileError`, `Ignored`, `Pending` — there is no `Unviable`,
+`OutOfMemory`, or `Uncovered` spelling in the report, and a fresh
+single-file run still reports `populationComplete: false` (do not gate
+on it). `CompileError` mutants did not compile and are the unviable
+population: they are excluded from gamma's assertion-killed score,
+whose denominator is killed + timeout + out-of-memory + survived +
+uncovered. In this repo `Timeout` and out-of-memory verdicts are not
+observed in practice: a hanging mutant is killed first by nextest's
+10 s slow-timeout (terminate-after 1) and a runaway-allocation mutant
+by the memory abort, both of which gamma reads as a test failure, so
+the report shows `Killed` and the diagnostics bundle reports
+`timeout: 0, outOfMemory: 0`. Only mutants in tests with a widened
+slow-timeout kill (40 s / 120 s in `.config/nextest.toml`) can
+outlive nextest and reach gamma's 20 s `minimum-test-timeout`. Pins:
+`tools/mutants_gate.py` tally/check (`Timeout`/`OutOfMemory`/
+`NoCoverage` in the denominator, `CompileError` excluded), probe runs
+on `safe/fdshell/src/nest.rs` and `safe/builtins/src/argparse.rs`.

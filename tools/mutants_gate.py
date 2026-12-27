@@ -32,12 +32,16 @@ Because `gamma.toml` sets `no-baseline = true`, `--run` first runs the
 full nextest suite and only invokes cargo-gamma if it passes; a red
 suite aborts the gate with exit 2.
 
-Survivors do not fail `--run` yet: gamma's exit code is the group's
-result, and with no `--min-score` set gamma exits 0 on survivors. The
-score gate and survivor adjudication are deferred (#889); the
-cargo-mutants allowlist (`tools/mutants_allowlist.toml`) is likewise
-left untouched for #888. The gate therefore reports gamma's exit code
-only — a green `--run` here is not a survivor-free claim.
+Gamma exits 0 on survivors, so the gate applies its own score check
+after every group succeeds: it tallies the `gamma-report.json` of each
+group run in this invocation and fails (`--min-score`, default
+`MIN_SCORE`) if the aggregate assertion-killed score
+`100 * killed / (killed + timeout + out-of-memory + survived +
+uncovered)` falls below the threshold. The threshold is a ratchet set
+to the measured clean-tree aggregate (see `gamma.toml`); timeouts and
+out-of-memory verdicts count against the score, while unviable
+(`CompileError`), ignored, not-built, flaky, and pending mutants are
+excluded. A gamma failure or a `--dry-run` skips the check.
 
 `--shards N` (default 1) splits each group's mutants into N shards run
 concurrently, each with its own `--cache-dir` and its own
@@ -86,6 +90,27 @@ COMMENT_RE = re.compile(r"^[ \t]*//[ \t]*mutants:[ \t]*(.*?)[ \t]*$")
 # targets are excluded.
 INCLUDE_TEST_KINDS = frozenset({"lib", "bin", "test"})
 
+# Starting aggregate mutation score for the gate's score check, measured
+# on a clean tree (see `gamma.toml` for the measurement date and command).
+# A ratchet: raise it only after a fresh `--run --all` re-measurement.
+MIN_SCORE = 90.5
+
+# `gamma-report.json` (schemaVersion 2) status spellings, pinned from a
+# fresh cargo-gamma 0.4.0 probe run and the report's own status set.
+# Statuses in the denominator count against the score; `Killed` is the
+# only numerator. `OutOfMemory`/`RuntimeError` are the out-of-memory
+# verdicts (gamma's diagnostics call them `outOfMemory`); `Uncovered`
+# is the `NoCoverage` alias. Excluded statuses say nothing about the
+# suite: unviable (`CompileError`) mutants did not compile, and
+# ignored/flaky/pending/not-built mutants were not decided.
+DENOMINATOR_STATUSES = frozenset(
+    {"Killed", "Survived", "Timeout", "OutOfMemory", "NoCoverage", "RuntimeError", "Uncovered"}
+)
+EXCLUDED_STATUSES = frozenset(
+    {"CompileError", "Unviable", "Ignored", "Flaky", "Pending", "NotBuilt"}
+)
+KNOWN_STATUSES = DENOMINATOR_STATUSES | EXCLUDED_STATUSES
+
 
 class GateError(RuntimeError):
     """Raised when a comment or the environment makes the gate impossible."""
@@ -97,6 +122,10 @@ class MissingComment(GateError):
 
 class UnmigratedComment(GateError):
     """Raised when a comment still uses the cargo-mutants `-C`/`-E` form."""
+
+
+class UnknownStatus(GateError):
+    """Raised when a report carries a status spelling this gate does not know."""
 
 
 class PackageInfo(NamedTuple):
@@ -511,7 +540,13 @@ def run_group_sharded(
             failures += 1
     if failures:
         return 1
-    argv = merge_argv(group_dir, shard_dirs)
+    # A shard assigned no mutants exits 0 and writes no report, so it
+    # must not be handed to merge (which fails on the missing file).
+    reported = [d for d in shard_dirs if (d / "gamma-report.json").is_file()]
+    if not reported:
+        print(f"error: cargo-gamma group {index:02d} shards produced no report", file=sys.stderr)
+        return 1
+    argv = merge_argv(group_dir, reported)
     print(f"$ {shlex.join(argv)}")
     try:
         proc = run(argv, root, capture=False)
@@ -520,6 +555,75 @@ def run_group_sharded(
         return 2
     if proc.returncode != 0:
         print(f"error: cargo-gamma merge for group {index:02d} exited with status {proc.returncode}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def tally_report(path: Path) -> dict[str, int]:
+    """Tally mutant statuses in one `gamma-report.json`.
+
+    Raises GateError when the report is missing, unparseable, or not in
+    the expected `files -> mutants` shape, and UnknownStatus when a
+    mutant carries a status spelling this gate does not map.
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as err:
+        raise GateError(f"missing gamma report `{path}`") from err
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise GateError(f"cannot read gamma report `{path}`: {err}") from err
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, dict):
+        raise GateError(f"gamma report `{path}` has no `files` mapping")
+    counts: dict[str, int] = {}
+    for file_entry in files.values():
+        mutants = file_entry.get("mutants") if isinstance(file_entry, dict) else None
+        if not isinstance(mutants, list):
+            raise GateError(f"gamma report `{path}` has a file entry without a `mutants` list")
+        for mutant in mutants:
+            status = mutant.get("status") if isinstance(mutant, dict) else None
+            if status not in KNOWN_STATUSES:
+                raise UnknownStatus(f"gamma report `{path}`: unknown mutant status {status!r}")
+            counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def aggregate_score(counts: dict[str, int]) -> float | None:
+    """The assertion-killed score, or None when no mutant bears a score."""
+    denominator = sum(counts.get(status, 0) for status in DENOMINATOR_STATUSES)
+    if denominator == 0:
+        return None
+    return 100.0 * counts.get("Killed", 0) / denominator
+
+
+def check_reports(paths: list[Path], min_score: float) -> int:
+    """Check the aggregate score of this invocation's group reports.
+
+    Returns 0 on pass (including a denominator of 0: only excluded
+    mutants), 1 when the score is below `min_score` or a report carries
+    an unknown status, and 2 when a report is missing or unparseable.
+    """
+    totals: dict[str, int] = {}
+    try:
+        for path in paths:
+            for status, count in tally_report(path).items():
+                totals[status] = totals.get(status, 0) + count
+    except UnknownStatus as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 1
+    except GateError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    order = ("Killed", "Survived", "Timeout", "OutOfMemory", "NoCoverage", "RuntimeError", "CompileError", "Ignored", "Flaky", "Pending", "NotBuilt", "Unviable", "Uncovered")
+    tally = ", ".join(f"{status}={totals[status]}" for status in order if totals.get(status))
+    print(f"mutation score tally: {tally or 'no mutants'}")
+    score = aggregate_score(totals)
+    if score is None:
+        print("warning: no score-bearing mutants; score check passes vacuously")
+        return 0
+    print(f"mutation score: {score:.1f}% (min-score {min_score:g}%)")
+    if score < min_score:
+        print(f"error: mutation score {score:.1f}% is below the minimum {min_score:g}%", file=sys.stderr)
         return 1
     return 0
 
@@ -542,6 +646,7 @@ def run_gate(
             return 2
 
     failures = 0
+    report_paths: list[Path] = []
     for index, ((package, gamma_args), group) in enumerate(sorted(groups.items())):
         files = sorted(mapping.path for mapping in group)
         if args.shards > 1:
@@ -566,6 +671,8 @@ def run_gate(
                 if status == 2:
                     return 2
                 failures += status
+                if status == 0:
+                    report_paths.append(args.output / f"group-{index:02d}" / "gamma-report.json")
             continue
         artifact_dir = args.output / f"group-{index:02d}"
         argv = gamma_argv(
@@ -592,12 +699,16 @@ def run_gate(
                 file=sys.stderr,
             )
             failures += 1
+        else:
+            report_paths.append(artifact_dir / "gamma-report.json")
 
     if args.dry_run:
         print(f"dry run: {len(groups)} group(s)")
         return 0
     if failures:
         print(f"error: {failures} group(s) failed", file=sys.stderr)
+        return 1
+    if check_reports(report_paths, args.min_score) != 0:
         return 1
     print("mutation gate clean")
     return 0
@@ -680,6 +791,13 @@ def main(argv: list[str] | None = None) -> int:
         help="directory for per-group cargo-gamma artifact dirs "
         "(default: mutants.out.gate)",
     )
+    parser.add_argument(
+        "--min-score",
+        type=float,
+        default=MIN_SCORE,
+        help="aggregate mutation score the gate requires "
+        f"(default: {MIN_SCORE:g})",
+    )
     args = parser.parse_args(argv)
 
     if args.check and args.run:
@@ -688,6 +806,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--jobs must be at least 1")
     if args.shards < 1:
         parser.error("--shards must be at least 1")
+    if not 0.0 <= args.min_score <= 100.0:
+        parser.error("--min-score must be between 0 and 100")
     if sum(bool(value) for value in (args.files, args.changed is not None, args.all)) > 1:
         parser.error("choose one of: files, --changed, --all")
 

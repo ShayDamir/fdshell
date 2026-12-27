@@ -31,8 +31,11 @@ lock lives under the user cache directory even with `--cache-dir`
 set, so both must differ per shard) and merges them into
 one `gamma-report.json` per group
 (`mutants.out.gate/group-XX/gamma-report.json`); `--jobs` is per shard, so
-total concurrency is `shards * jobs`. Survivors do not fail
-`--run` yet — the score gate is #889 — and the accepted-equivalents
+total concurrency is `shards * jobs`. `--run` then checks the aggregate
+assertion-killed score of this invocation's group reports against
+`--min-score` (default `MIN_SCORE` in `tools/mutants_gate.py`, the
+ratchet recorded in `gamma.toml`) — gamma itself exits 0 on survivors.
+The accepted-equivalents
 equivalents are recorded as in-source `// #[gamma::skip(...)]` directives
 (#888 retired `tools/mutants_allowlist.toml`); the gate does not read an
 allowlist file.

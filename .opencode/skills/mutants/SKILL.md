@@ -57,8 +57,9 @@ never a family — with a `reason` carrying the proof. `LESSONS.md` keeps the
 reusable lesson and pins. Remove a directive as soon as the site changes —
 a stale proof is a new finding, not a licence — and audit the set with
 `cargo gamma unsuppress` (preview) before committing. (#888 retired
-`tools/mutants_allowlist.toml`; the gate never read it. Survivors do not
-fail `--run` until #889 sets `--min-score`.)
+`tools/mutants_allowlist.toml`; the gate never read it. `--run` fails if
+the aggregate score of this invocation's reports falls below
+`--min-score` — see `gamma.toml` for the measured ratchet.)
 
 ## Commands
 

@@ -397,6 +397,9 @@ class RunGroupShardedTests(unittest.TestCase):
             def fake_run(argv, root, **kwargs):
                 calls.append(argv)
                 envs.append(kwargs.get("env"))
+                if "--artifact-dir" in argv:
+                    artifact_dir = Path(argv[argv.index("--artifact-dir") + 1])
+                    write_report(artifact_dir / "gamma-report.json", ["Killed"])
                 return fake_proc(0)
 
             with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
@@ -418,6 +421,32 @@ class RunGroupShardedTests(unittest.TestCase):
         self.assertEqual(len(set(xdg)), 3)
         self.assertTrue(all(xdg_dir.endswith(f"xdg-{shard}") for shard, xdg_dir in enumerate(xdg)))
         self.assertIsNone(envs[3])  # merge runs in the gate's environment
+
+    def test_empty_shards_are_excluded_from_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = sharded_args(Path(tmp), shards=3)
+            calls: list[list[str]] = []
+
+            def fake_run(argv, root, **kwargs):
+                calls.append(argv)
+                if argv[:2] == ["cargo-gamma", "merge"]:
+                    return fake_proc(0)
+                # Shard 1 has no mutants: gamma exits 0 and writes no report.
+                if argv[argv.index("--shard-index") + 1] == "1":
+                    return fake_proc(0)
+                artifact_dir = Path(argv[argv.index("--artifact-dir") + 1])
+                write_report(artifact_dir / "gamma-report.json", ["Killed"])
+                return fake_proc(0)
+
+            with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
+                status = mutants_gate.run_group_sharded(
+                    args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
+                )
+        self.assertEqual(status, 0)
+        merged = " ".join(calls[-1])
+        self.assertIn("shard-0/gamma-report.json", merged)
+        self.assertIn("shard-2/gamma-report.json", merged)
+        self.assertNotIn("shard-1/gamma-report.json", merged)
 
     def test_failed_shard_skips_merge(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -457,6 +486,9 @@ class RunGroupShardedTests(unittest.TestCase):
             def fake_run(argv, root, **kwargs):
                 if argv[:2] == ["cargo-gamma", "merge"]:
                     return fake_proc(1, stderr="merge boom")
+                if "--artifact-dir" in argv:
+                    artifact_dir = Path(argv[argv.index("--artifact-dir") + 1])
+                    write_report(artifact_dir / "gamma-report.json", ["Killed"])
                 return fake_proc(0)
 
             with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
@@ -472,6 +504,9 @@ class RunGroupShardedTests(unittest.TestCase):
             def fake_run(argv, root, **kwargs):
                 if argv[:2] == ["cargo-gamma", "merge"]:
                     raise mutants_gate.GateError("`cargo-gamma` not found on PATH")
+                if "--artifact-dir" in argv:
+                    artifact_dir = Path(argv[argv.index("--artifact-dir") + 1])
+                    write_report(artifact_dir / "gamma-report.json", ["Killed"])
                 return fake_proc(0)
 
             with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
@@ -481,7 +516,9 @@ class RunGroupShardedTests(unittest.TestCase):
         self.assertEqual(status, 2)
 
 
-def gate_args(tmp: Path, shards: int = 1, dry_run: bool = False) -> SimpleNamespace:
+def gate_args(
+    tmp: Path, shards: int = 1, dry_run: bool = False, min_score: float = 0.0
+) -> SimpleNamespace:
     return SimpleNamespace(
         shards=shards,
         jobs=2,
@@ -489,6 +526,27 @@ def gate_args(tmp: Path, shards: int = 1, dry_run: bool = False) -> SimpleNamesp
         incremental=False,
         output=Path(tmp) / "out",
         dry_run=dry_run,
+        min_score=min_score,
+    )
+
+
+def write_report(path: Path, statuses: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "schemaVersion": "2",
+                "files": {
+                    "src/lib.rs": {
+                        "mutants": [
+                            {"id": f"m{i}", "status": status}
+                            for i, status in enumerate(statuses)
+                        ]
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
     )
 
 
@@ -535,11 +593,14 @@ class RunGateShardingTests(unittest.TestCase):
     def test_single_shard_uses_unsharded_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             args = gate_args(tmp, shards=1)
+
+            def fake_run(argv, root, **kwargs):
+                write_report(Path(argv[argv.index("--artifact-dir") + 1]) / "gamma-report.json", ["Killed"])
+                return fake_proc(0)
+
             with (
                 mock.patch.object(mutants_gate, "suite_baseline"),
-                mock.patch.object(
-                    mutants_gate, "run", return_value=fake_proc(0)
-                ) as run,
+                mock.patch.object(mutants_gate, "run", side_effect=fake_run) as run,
                 mock.patch.object(mutants_gate, "run_group_sharded") as sharded,
             ):
                 status = mutants_gate.run_gate(args, Path(tmp), one_mapping())
@@ -553,6 +614,205 @@ class RunGateShardingTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 mutants_gate.main(["--shards", "0", "--check", "--all"])
         self.assertEqual(ctx.exception.code, 2)
+
+
+class TallyReportTests(unittest.TestCase):
+    def test_tallies_statuses_across_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gamma-report.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        "schemaVersion": "2",
+                        "files": {
+                            "a.rs": {"mutants": [{"status": "Killed"}, {"status": "Survived"}]},
+                            "b.rs": {"mutants": [{"status": "Killed"}, {"status": "CompileError"}]},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                mutants_gate.tally_report(path),
+                {"Killed": 2, "Survived": 1, "CompileError": 1},
+            )
+
+    def test_missing_report_raises_gate_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(mutants_gate.GateError) as ctx:
+                mutants_gate.tally_report(Path(tmp) / "nope.json")
+            self.assertNotIsInstance(ctx.exception, mutants_gate.UnknownStatus)
+
+    def test_unparseable_report_raises_gate_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gamma-report.json"
+            path.write_text("{not json", encoding="utf-8")
+            with self.assertRaises(mutants_gate.GateError) as ctx:
+                mutants_gate.tally_report(path)
+            self.assertNotIsInstance(ctx.exception, mutants_gate.UnknownStatus)
+
+    def test_wrong_shape_raises_gate_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gamma-report.json"
+            path.write_text(json.dumps({"schemaVersion": "2"}), encoding="utf-8")
+            with self.assertRaises(mutants_gate.GateError):
+                mutants_gate.tally_report(path)
+
+    def test_unknown_status_fails_loudly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gamma-report.json"
+            write_report(path, ["Killed", "Melted"])
+            with self.assertRaises(mutants_gate.UnknownStatus):
+                mutants_gate.tally_report(path)
+
+
+class AggregateScoreTests(unittest.TestCase):
+    def test_killed_only_is_100(self):
+        self.assertEqual(mutants_gate.aggregate_score({"Killed": 3}), 100.0)
+
+    def test_survivor_drops_score(self):
+        self.assertEqual(mutants_gate.aggregate_score({"Killed": 8, "Survived": 1}), 100.0 * 8 / 9)
+
+    def test_timeout_outofmem_and_uncovered_count_in_denominator(self):
+        self.assertEqual(
+            mutants_gate.aggregate_score(
+                {"Killed": 1, "Timeout": 1, "OutOfMemory": 1, "NoCoverage": 1}
+            ),
+            25.0,
+        )
+
+    def test_excluded_statuses_do_not_count(self):
+        self.assertEqual(
+            mutants_gate.aggregate_score(
+                {"Killed": 1, "CompileError": 5, "Ignored": 2, "Flaky": 1, "Pending": 1, "NotBuilt": 1}
+            ),
+            100.0,
+        )
+
+    def test_denominator_zero_is_none(self):
+        self.assertIsNone(mutants_gate.aggregate_score({"CompileError": 2, "Ignored": 1}))
+        self.assertIsNone(mutants_gate.aggregate_score({}))
+
+
+class CheckReportsTests(unittest.TestCase):
+    def check(self, tmp: Path, statuses: list[list[str]], min_score: float) -> int:
+        paths = []
+        for index, group in enumerate(statuses):
+            path = Path(tmp) / f"group-{index:02d}" / "gamma-report.json"
+            write_report(path, group)
+            paths.append(path)
+        return mutants_gate.check_reports(paths, min_score)
+
+    def test_timeout_oom_and_uncovered_alone_do_not_hard_fail(self):
+        # Presence of timeout/OOM/uncovered mutants lowers the score
+        # (denominator) but a report with enough kills still passes;
+        # only the aggregate score decides.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(
+                self.check(tmp, [["Killed"] * 9 + ["Timeout", "OutOfMemory", "NoCoverage"]], 50.0),
+                0,
+            )
+
+    def test_passes_above_threshold_aggregating_groups(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.check(tmp, [["Killed", "Killed"], ["Killed", "Survived"]], 50.0), 0)
+
+    def test_fails_below_threshold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.check(tmp, [["Killed", "Survived", "Survived"]], 50.0), 1)
+
+    def test_denominator_zero_passes_vacuously(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.check(tmp, [["CompileError", "Ignored"]], 90.0), 0)
+
+    def test_missing_report_is_environment_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(mutants_gate.check_reports([Path(tmp) / "missing.json"], 0.0), 2)
+
+    def test_unknown_status_is_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "gamma-report.json"
+            write_report(path, ["Killed", "Melted"])
+            self.assertEqual(mutants_gate.check_reports([path], 0.0), 1)
+
+    def test_stale_reports_outside_the_list_are_not_ingested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stale = Path(tmp) / "group-99" / "gamma-report.json"
+            write_report(stale, ["Survived"] * 10)
+            self.assertEqual(self.check(tmp, [["Killed"]], 90.0), 0)
+
+
+class RunGateScoreCheckTests(unittest.TestCase):
+    def run_with_report(self, tmp: str, statuses: list[str], min_score: float) -> int:
+        args = gate_args(tmp, shards=1, min_score=min_score)
+
+        def fake_run(argv, root, **kwargs):
+            artifact_dir = Path(argv[argv.index("--artifact-dir") + 1])
+            write_report(artifact_dir / "gamma-report.json", statuses)
+            return fake_proc(0)
+
+        with mock.patch.object(mutants_gate, "suite_baseline"), mock.patch.object(
+            mutants_gate, "run", side_effect=fake_run
+        ):
+            return mutants_gate.run_gate(args, Path(tmp), one_mapping())
+
+    def test_below_threshold_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.run_with_report(tmp, ["Killed", "Survived"], 90.0), 1)
+
+    def test_above_threshold_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.run_with_report(tmp, ["Killed", "Killed", "Survived"], 50.0), 0)
+
+    def test_gamma_failure_skips_score_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = gate_args(tmp, shards=1, min_score=90.0)
+            with mock.patch.object(mutants_gate, "suite_baseline"), mock.patch.object(
+                mutants_gate, "run", return_value=fake_proc(1, stderr="boom")
+            ):
+                status = mutants_gate.run_gate(args, Path(tmp), one_mapping())
+        self.assertEqual(status, 1)
+
+    def test_dry_run_skips_score_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = gate_args(tmp, shards=1, dry_run=True, min_score=90.0)
+            with mock.patch.object(mutants_gate, "run") as run:
+                status = mutants_gate.run_gate(args, Path(tmp), one_mapping())
+        run.assert_not_called()
+        self.assertEqual(status, 0)
+
+    def test_sharded_success_checks_merged_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args = gate_args(tmp, shards=2, min_score=90.0)
+
+            def fake_sharded(args, root, index, package, gamma_args, files):
+                write_report(args.output / f"group-{index:02d}" / "gamma-report.json", ["Killed", "Survived"])
+                return 0
+
+            with mock.patch.object(mutants_gate, "suite_baseline"), mock.patch.object(
+                mutants_gate, "run_group_sharded", side_effect=fake_sharded
+            ):
+                status = mutants_gate.run_gate(args, Path(tmp), one_mapping())
+        self.assertEqual(status, 1)
+
+
+class MinScoreFlagTests(unittest.TestCase):
+    def test_out_of_range_is_rejected(self):
+        for value in ("-1", "100.1", "101"):
+            with self.subTest(value=value), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    mutants_gate.main(["--min-score", value, "--check", "--all"])
+            self.assertEqual(ctx.exception.code, 2)
+
+    def test_bounds_are_accepted(self):
+        for value in ("0", "100"):
+            with self.subTest(value=value), contextlib.redirect_stderr(io.StringIO()):
+                with mock.patch.object(
+                    mutants_gate, "select_files", return_value=([], set())
+                ), mock.patch.object(
+                    mutants_gate, "collect_mappings", return_value=([], 0, 0)
+                ):
+                    self.assertEqual(mutants_gate.main(["--min-score", value, "--check", "--all"]), 0)
 
 
 class CollectMappingsTests(unittest.TestCase):

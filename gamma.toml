@@ -67,7 +67,33 @@ memory = "enforce"
 # .config/nextest.toml.
 memory-limit = "128MiB"
 
-# Score gate: intentionally NOT set here. The measured --min-score
-# ratchet is owned by the gate-semantics subtask (#883 step 5, #889),
-# which runs after the gate and allowlist exist. Placeholder:
-# min-score = <measured baseline>
+# Score gate (#889): intentionally NOT an active `min-score` key here.
+# A `min-score` in gamma.toml would gate every per-group/per-shard
+# invocation separately, and small groups score far below any tree-wide
+# baseline, so the gate instead aggregates this invocation's
+# `gamma-report.json` files in tools/mutants_gate.py and compares the
+# aggregate assertion-killed score
+# (killed / (killed + timeout + out-of-memory + survived + uncovered))
+# against `--min-score` (default `MIN_SCORE` there).
+#
+# Starting ratchet: 90.5. Measured 2026-12-27 (UTC) as a fallback
+# measurement, because a sequential `--run --all --allow-missing`
+# covers the 794 mapped files at roughly one build-heavy group per
+# minute and does not finish in a session, and a plain `--run --all`
+# aborts on the 225 unmapped files owned by #893. Method: the
+# deduplicated retained `mutants.out.gate2` population (37,989 unique
+# mutants, 90.5-90.6% depending on duplicate-verdict resolution; 115
+# ids carry conflicting verdicts across the retained runs) with the
+# 19 files re-measured fresh on current HEAD overlaid by file
+# (37,976 unique mutants, 91.0%). The threshold is set below the
+# lower estimate, rounded down to one decimal. Fresh changed-file
+# measurement, the lower-estimate anchor:
+#   python3 tools/mutants_gate.py --run --changed
+#     c72c7c9418e3e98a08e0e9ceccbe72add8cd9134 --min-score 0 \
+#     --shards 4 --jobs 8 --output mutants.out.changed
+#   -> Killed=1424, Survived=24, CompileError=6, Ignored=11 (98.3%),
+#      9 files changed since the gate2 snapshot.
+# Re-measure with a full `--run --all` once #893 annotates the
+# remaining files (and, ideally, once #890 amortizes the run), then
+# raise MIN_SCORE and this record together; never lower it without a
+# fresh measurement.
