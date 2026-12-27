@@ -156,6 +156,19 @@ fn the_escape_expansion_is_measured() {
     eq(escape::expand(b"\\UFFFFFFFF"), b"");
 }
 
+/// A NUL answer truncates what follows it, a plain answer does not — the
+/// stop bit's both sides through the walk, not just the runner's tuple.
+#[test]
+fn a_nul_answer_truncates_the_rest_of_the_walk() {
+    eq(escape::expand(b"\\x00cd"), b"");
+    eq(escape::expand(b"\\u0000cd"), b"");
+    eq(escape::expand(b"\\u0041cd"), b"Acd");
+    eq(escape::expand(b"\\x4"), b"\x04");
+    eq(escape::expand(b"\\u4"), b"\x04");
+    eq(escape::expand(b"\\8"), b"\\8");
+    eq(escape::expand(b"\\U80000000"), b"");
+}
+
 /// The attribute rows: flags join alphabetically, the assignment form carries
 /// the quoted value, an array's value is its element 0 and an empty array has
 /// no value part (bash 5.3.20, measured rows).

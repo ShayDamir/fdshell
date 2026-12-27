@@ -10,6 +10,9 @@
 
 use alloc::vec::Vec;
 
+#[cfg(test)]
+mod tests;
+
 /// `\x`: up to `max` hex digits as one byte; no digit keeps the escape unknown.
 pub(super) fn hex_run(bytes: &[u8], i: usize, out: &mut Vec<u8>, max: usize) -> (usize, bool) {
     let (value, j) = hex_digits(bytes, i + 2, max);
@@ -93,10 +96,8 @@ fn push_cp(out: &mut Vec<u8>, cp: u32) {
     } else {
         (0xfc, 0x01, 6)
     };
-    let mut shift = 6 * (len - 1);
-    out.push(base + ((cp >> shift) & mask) as u8);
-    while shift > 0 {
-        shift -= 6;
+    out.push(base + ((cp >> (6 * (len - 1))) & mask) as u8);
+    for shift in (0..len - 1).rev().map(|k| 6 * k) {
         out.push(0x80 + ((cp >> shift) & 0x3f) as u8);
     }
 }
