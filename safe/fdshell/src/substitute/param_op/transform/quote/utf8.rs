@@ -70,3 +70,6 @@ pub(super) fn octal(out: &mut Vec<u8>, b: u8) {
     out.push(b'0' + ((b >> 3) & 7));
     out.push(b'0' + (b & 7));
 }
+
+#[cfg(test)]
+mod tests;
