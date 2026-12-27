@@ -225,3 +225,53 @@ fn an_unclosed_block_resumes_one_past_the_text_end() {
         assert_eq!(scan(line), (0, end, false, resume), "{line:?}");
     }
 }
+
+/// Second batch of keyword-block probes, for the `tail_async` end/resume
+/// wiring and the floor arm the `scan` harness discards: a bare `&` at the
+/// line's end is excluded from the span, the resume lands **at** it, an
+/// unclosed block with a heredoc region still takes the unclosed arm, and
+/// the floor is the later of the line's own resume and the pre-block one.
+#[test]
+fn keyword_block_async_end_and_floor_edges() {
+    // Bare `&` at the end: the span stops at it and the resume lands there.
+    assert_eq!(scan(b"if :; then :; fi &"), (0, 17, true, 17));
+    assert_eq!(scan(b"if :; then :; fi & echo x"), (0, 17, true, 17));
+    // An unclosed block ending in a bare `&` is not async: the tail rule
+    // requires a closed span.
+    assert_eq!(scan(b"if :; then : &"), (0, 14, false, 15));
+    // An unclosed block carrying a heredoc region takes the unclosed arm:
+    // the region is not claimed and the resume is one past the text end.
+    let line = b"if cat <<A; then echo y\nbody\nA";
+    let (start, end, closed, resume, bodies) = scan_at(line, 0);
+    assert_eq!(
+        (start, end, closed, resume),
+        (0, line.len(), false, line.len() + 1)
+    );
+    assert!(bodies.is_empty());
+
+    // The floor harness: `keyword_block` called with an explicit pre_resume.
+    fn floor_of(line: &[u8], pre_resume: usize) -> (usize, usize, bool) {
+        let (segment, resume, floor, _) = keyword_block(
+            line,
+            line,
+            line.trim_ascii(),
+            0,
+            0,
+            &ScanState::new(),
+            pre_resume,
+        );
+        let closed = matches!(segment, Segment::Block { closed: true, .. });
+        (resume, floor, closed)
+    }
+    // Trailing content, no regions: the floor is the line end (the later
+    // of the line resume and the pre-block one).
+    assert_eq!(floor_of(b"if :; then :; fi; echo x", 10), (17, 24, true));
+    // A pre_resume past the line end outranks it.
+    assert_eq!(floor_of(b"if :; then :; fi; echo x", 32), (17, 32, true));
+    // The block ends the line: the floor is 0 and the resume is the end.
+    assert_eq!(floor_of(b"if :; then :; fi", 5), (17, 0, true));
+    // A pre_resume past the line's own resume outranks it in the resume too.
+    assert_eq!(floor_of(b"if :; then :; fi", 30), (30, 0, true));
+    // An unclosed block's floor is 0.
+    assert_eq!(floor_of(b"if :; then echo y", 5), (18, 0, false));
+}

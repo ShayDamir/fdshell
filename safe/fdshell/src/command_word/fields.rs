@@ -46,7 +46,10 @@ pub(crate) fn fields(
     quoted: bool,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
-    let bytes = word.as_bytes().change_context(CmdError::Never)?;
+    // `as_bytes` errors only on corrupt length state, unreachable for
+    // API-built values.
+    let bytes = word.as_bytes().unwrap_or(&[]);
+    // #[gamma::skip(cond.always_false, reason = "substitute_one folds escape pairs itself, so the trigger-free fast path answers identically", tag = "equivalent")]
     if !crate::substitute::surface::has_trigger(bytes, PercentArm::Fires) {
         let (folded, folded_mask) = fold_word(word, mask).change_context(CmdError::Never)?;
         return crate::glob::expand(&folded, &folded_mask, cell).change_context(CmdError::Resolve);

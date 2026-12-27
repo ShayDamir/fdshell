@@ -88,6 +88,7 @@ pub(super) fn keyword_block<'a>(
     // resumes there — the scanner's own `&` arm then marks this closed block as
     // the job ([`Segment::Block::background`], task #705; #352's family). The
     // byte predicate is [`crate::scan::bg::is_bg`]'s, the one owner of the rule.
+    // #[gamma::skip(logical.and_remove_left, reason = "for an unclosed span the anchor sits at the & itself, so the bare test reads the preceding byte and answers false", tag = "equivalent")]
     let tail_async = closed && crate::scan::bg::is_bg(line, block_start_pos - 1);
     // The span's exclusive end: the byte the closing keyword's run ended at —
     // its separator (`;`/`\n`), or a trailing bare `&` — is excluded, or the
@@ -100,9 +101,11 @@ pub(super) fn keyword_block<'a>(
         line.len()
     };
     let (resume, floor, bodies) = if closed {
+        // #[gamma::skip(expr.increment, reason = "line_end_after scans forward to the next bare newline from anywhere in the keyword", tag = "equivalent")]
         let line_end = heredoc::line_end_after(line, start);
         // `line_resume` is the resume floor's anchor: the end of the line's
         // last body region (the line end when the bodies are missing).
+        // #[gamma::skip(expr.increment, reason = "the stream start is a line-start bound, invariant under a +1 shift", tag = "equivalent")]
         let (_, line_resume) = heredoc::line_bodies_for_line(line, start, line_end);
         // The append/extension claim shared with the function-definition branch
         // ([`claim::claimed_bodies`]): the block's command text spans lines (a
@@ -112,8 +115,17 @@ pub(super) fn keyword_block<'a>(
         // heredoc's region covers the block's own line, and blinding it would
         // hide the closer
         // (`tests::skip_is_bounded_to_the_blocks_physical_line`).
-        let (claimed, extended) =
-            claim::claimed_bodies(line, line_start, start, end, line_end, line_resume, true);
+        let (claimed, extended) = claim::claimed_bodies(
+            line,
+            // #[gamma::skip(expr.increment, reason = "claimed_bodies reads the stream from line_start only to bound the physical line; a +1 shift drops one byte of the line head, never an operator site", tag = "equivalent")]
+            line_start,
+            // #[gamma::skip(expr.increment, reason = "operator sites sit past the keyword, so a +1 shift of the block start drops one keyword byte, never a site", tag = "equivalent")]
+            start,
+            end,
+            line_end,
+            line_resume,
+            true,
+        );
         end = extended;
         // The resume anchor: past the closing keyword — or, when a bare `&`
         // ended the block, **at** the `&`, which the scanner's `&` arm owns

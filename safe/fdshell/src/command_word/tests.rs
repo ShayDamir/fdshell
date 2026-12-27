@@ -407,3 +407,70 @@ fn expand_owned_matches_expand_and_keeps_the_tail() {
     // An expansion error in the consumed argument propagates.
     assert!(super::expand_owned(cmdline("$(true)", &["${UNSET:?boom}"]), &cell).is_err());
 }
+
+/// The borrowed twin's quartet wiring, pinned the same way as the owned
+/// one's: pushed fields' spans and quoted flags ahead of the tail, and a
+/// consumed first argument leaves the quartet starting at the second.
+#[test]
+fn expand_keeps_the_tail_quartet() {
+    let cell = cell();
+    let cmd = cmdline("$(echo echo hi)", &["x", "y"]);
+    let out = super::expand(&cmd, &cell).unwrap().into_owned();
+    assert_eq!(
+        words(&out.args),
+        [b"hi".to_vec(), b"x".to_vec(), b"y".to_vec()]
+    );
+    assert_eq!(out.args_span.len(), 3);
+    assert_eq!(out.args_quoted, vec![true, false, false]);
+    assert!(out.command_quoted);
+    let cmd = cmdline("$(true)", &["echo", "hi"]);
+    let out = super::expand(&cmd, &cell).unwrap().into_owned();
+    assert_eq!(words(&out.args), [b"hi".to_vec()]);
+    assert_eq!(out.args_span.len(), 1);
+    assert_eq!(out.args_quoted, vec![false]);
+}
+
+/// A missing `args_quoted` entry defaults to unquoted, so the consumed
+/// argument still expands (and its error propagates).
+#[test]
+fn expand_missing_quoted_entry_still_expands() {
+    let cell = cell();
+    let mut cmd = cmdline("$(true)", &["${UNSET:?boom}"]);
+    cmd.args_quoted.clear();
+    assert!(super::expand(&cmd, &cell).is_err());
+}
+
+/// A quoted unset variable yields one empty field, not a vanished word:
+/// the quoted flag reaches the substitution pass.
+#[test]
+fn expand_quoted_unset_yields_an_empty_field() {
+    let cell = cell();
+    super::expand(&quoted_cmd("$(true)"), &cell).unwrap();
+    assert!(!cell.borrow().unwrap().word0_vanished);
+}
+
+/// The vanished marker is reset for every command: a plain command after
+/// a vanished one does not inherit the flag.
+#[test]
+fn expand_resets_the_vanished_marker() {
+    let cell = cell();
+    let cmd = cmdline("$(true)", &[]);
+    super::expand(&cmd, &cell).unwrap();
+    assert!(cell.borrow().unwrap().word0_vanished);
+    let cmd = cmdline("echo", &[]);
+    super::expand(&cmd, &cell).unwrap();
+    assert!(!cell.borrow().unwrap().word0_vanished);
+}
+
+/// A pipeline stage's expansion error propagates out of the pipeline.
+#[test]
+fn expand_pipeline_error_propagates() {
+    let cell = cell();
+    let pipeline = Pipeline {
+        stages: vec![Stage::Command(
+            cmdline("$(true)", &["${UNSET:?boom}"]),
+            text("$(true) ${UNSET:?boom}"),
+        )],
+    };
+    assert!(super::expand_pipeline(&pipeline, &cell).is_err());
+}
