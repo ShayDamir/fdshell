@@ -245,3 +245,12 @@ fn set_fd_listing_write_failure_is_reported() {
         "the variant's own text: {err:?}"
     );
 }
+
+/// A successful bare `set` resets `$?` to 0 even after a failing command:
+/// `set_last_exit(0)` in the listing, not the caller's leftover status.
+#[test]
+fn bare_set_resets_last_exit_to_zero() {
+    let (out, err, code) = run("builtin false; set >/dev/null; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "rc=0\n", "stderr={err:?}");
+}

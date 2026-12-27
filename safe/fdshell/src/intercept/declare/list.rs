@@ -36,6 +36,7 @@ pub(super) fn list(
     names: &[ShortCStr],
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "no borrow is held when dispatch reaches list — the caller drops its borrow first — so borrow() cannot answer Err here", tag = "unreachable")]
     let state = cell.borrow().change_context(CmdError::Never)?;
     let mode = Mode::of(surface, letters);
     let mut out = Vec::new();
@@ -56,14 +57,16 @@ pub(super) fn list(
 /// Every name the letters keep, sorted: the merge [`set`]'s listing owns, plus
 /// the array store, so an array name is listed once, in its array form.
 pub(super) fn every_name(state: &ShellState, mode: &Mode) -> Vec<ShortCStr> {
-    let mut names: Vec<ShortCStr> = state.strings.keys().cloned().collect();
-    for name in state.exports.keys().chain(state.str_arrays.keys()) {
-        if !names.iter().any(|held| same(held, name)) {
-            names.push(name.clone());
-        }
-    }
-    names.retain(|name| keeps(state, mode, name));
+    let mut names: Vec<ShortCStr> = state
+        .strings
+        .keys()
+        .chain(state.exports.keys())
+        .chain(state.str_arrays.keys())
+        .cloned()
+        .collect();
     sort(&mut names);
+    names.dedup_by(|a, b| same(a, b));
+    names.retain(|name| keeps(state, mode, name));
     names
 }
 
@@ -103,6 +106,7 @@ pub(super) fn keeps(state: &ShellState, mode: &Mode, name: &ShortCStr) -> bool {
 fn write(out: &[ShortCStr], surface: &'static str) -> Result<(), Report<CmdError>> {
     let mut buffer = Vec::new();
     for line in out {
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "as_bytes fails only on corrupt length state, unreachable for API-built values", tag = "unreachable")]
         buffer.extend_from_slice(line.as_bytes().change_context(CmdError::Resolve)?);
         buffer.push(b'\n');
     }

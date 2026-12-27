@@ -22,31 +22,36 @@ use sys::fork_cell::ForkCell;
 /// `$1..` (raw values) followed by `NAME=value` lines for all string variables,
 /// exports and array names, sorted by name.
 pub fn list_vars(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "no borrow is held when dispatch reaches list_vars, so borrow_mut() cannot answer Err here", tag = "unreachable")]
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let mut out = Vec::new();
     for p in &state.positional {
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "as_bytes fails only on corrupt length state, unreachable for API-built values", tag = "unreachable")]
         out.extend_from_slice(p.value.as_bytes().change_context(CmdError::Resolve)?);
         out.push(b'\n');
     }
-    let mut names: Vec<&ShortCStr> = state.strings.keys().collect();
     // An attribute-only export (`None`, task #768) has no value for `set` to
     // list — bash measures nothing for it — so only the valued rows join.
-    for name in state
-        .exports
-        .iter()
-        .filter_map(|(n, v)| v.as_ref().map(|_| n))
+    let mut names: Vec<&ShortCStr> = state
+        .strings
+        .keys()
+        .chain(
+            state
+                .exports
+                .iter()
+                .filter_map(|(n, v)| v.as_ref().map(|_| n)),
+        )
         .chain(state.str_arrays.keys())
-    {
-        let bytes = name.as_bytes().change_context(CmdError::Resolve)?;
-        if !names.iter().any(|n| n.eq_bytes(bytes)) {
-            names.push(name);
-        }
-    }
+        .collect();
     super::sort_by_bytes(&mut names);
+    names.dedup_by(|a, b| a.as_bytes().unwrap_or(&[]).eq(b.as_bytes().unwrap_or(&[])));
     for name in names {
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "every name in names comes from the strings, valued exports or str_arrays store, so listed_value always finds a row", tag = "unreachable")]
         let value = listed_value(&state, name)?;
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "as_bytes fails only on corrupt length state, unreachable for API-built values", tag = "unreachable")]
         out.extend_from_slice(name.as_bytes().change_context(CmdError::Resolve)?);
         out.push(b'=');
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "as_bytes fails only on corrupt length state, unreachable for API-built values", tag = "unreachable")]
         out.extend_from_slice(value.as_bytes().change_context(CmdError::Resolve)?);
         out.push(b'\n');
     }

@@ -775,3 +775,21 @@ fn pinned_as_measured() {
         "x: readonly variable",
     );
 }
+
+/// Bare `declare`'s listing propagates a failing write at rc 1 through
+/// `CmdError::ListingWriteFailed` — the `set` precedent (#578). `X=1` makes
+/// the listing non-empty (`write_all(&[])` makes no syscall), the failing
+/// statement is **last**, and the row pins text and rc, never an `at …` frame.
+#[test]
+fn declare_listing_write_failure_is_reported() {
+    let (out, err, code) = run("X=1; declare > /dev/full");
+    assert_eq!(
+        code, 1,
+        "the write failure is reported, not dropped: stderr={err:?}"
+    );
+    assert!(out.is_empty(), "nothing reaches stdout: {out:?}");
+    assert!(
+        err.contains("declare: failed to write to standard output"),
+        "the variant's own text: {err:?}"
+    );
+}
