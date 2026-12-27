@@ -674,6 +674,10 @@ class AggregateScoreTests(unittest.TestCase):
         self.assertEqual(mutants_gate.aggregate_score({"Killed": 8, "Survived": 1}), 100.0 * 8 / 9)
 
     def test_timeout_outofmem_and_uncovered_count_in_denominator(self):
+        # `Timeout`/`NoCoverage` are documented status-set spellings
+        # not observed live here; `OutOfMemory` is a defensive
+        # internal-verdict spelling (live timeout/OOM arrive as
+        # `Survived`). All count in the denominator when emitted.
         self.assertEqual(
             mutants_gate.aggregate_score(
                 {"Killed": 1, "Timeout": 1, "OutOfMemory": 1, "NoCoverage": 1}
@@ -702,6 +706,16 @@ class CheckReportsTests(unittest.TestCase):
             write_report(path, group)
             paths.append(path)
         return mutants_gate.check_reports(paths, min_score)
+
+    def test_survived_row_lowers_score_as_timeout_oom_encoding(self):
+        # Gamma 0.4.0 exports timeout and out-of-memory verdicts as
+        # `Survived` with a `reason` (no `Timeout`/`OutOfMemory`
+        # report spelling is observed), so a `Survived` row is the
+        # real timeout/OOM encoding and must lower the score below
+        # the threshold here, where all-killed passes.
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(self.check(tmp, [["Killed"] * 4], 90.0), 0)
+            self.assertEqual(self.check(tmp, [["Killed"] * 3 + ["Survived"]], 90.0), 1)
 
     def test_timeout_oom_and_uncovered_alone_do_not_hard_fail(self):
         # Presence of timeout/OOM/uncovered mutants lowers the score
@@ -763,6 +777,17 @@ class RunGateScoreCheckTests(unittest.TestCase):
     def test_above_threshold_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self.run_with_report(tmp, ["Killed", "Killed", "Survived"], 50.0), 0)
+
+    def test_missing_report_is_environment_error(self):
+        # Fake gamma exits 0 but writes no report: run_gate must
+        # propagate check_reports' exit 2, not flatten it to 1.
+        with tempfile.TemporaryDirectory() as tmp:
+            args = gate_args(tmp, shards=1, min_score=90.0)
+            with mock.patch.object(mutants_gate, "suite_baseline"), mock.patch.object(
+                mutants_gate, "run", return_value=fake_proc(0)
+            ):
+                status = mutants_gate.run_gate(args, Path(tmp), one_mapping())
+        self.assertEqual(status, 2)
 
     def test_gamma_failure_skips_score_check(self):
         with tempfile.TemporaryDirectory() as tmp:

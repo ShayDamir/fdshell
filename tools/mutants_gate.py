@@ -95,13 +95,22 @@ INCLUDE_TEST_KINDS = frozenset({"lib", "bin", "test"})
 # A ratchet: raise it only after a fresh `--run --all` re-measurement.
 MIN_SCORE = 90.5
 
-# `gamma-report.json` (schemaVersion 2) status spellings, pinned from a
-# fresh cargo-gamma 0.4.0 probe run and the report's own status set.
-# Statuses in the denominator count against the score; `Killed` is the
-# only numerator. `OutOfMemory`/`RuntimeError` are the out-of-memory
-# verdicts (gamma's diagnostics call them `outOfMemory`); `Uncovered`
-# is the `NoCoverage` alias. Excluded statuses say nothing about the
-# suite: unviable (`CompileError`) mutants did not compile, and
+# `gamma-report.json` (schemaVersion 2) status spellings. A fresh
+# cargo-gamma 0.4.0 probe run in this repo observed only `Killed`,
+# `Survived`, `CompileError`, and `Ignored`; gamma's documented status
+# set adds `Timeout`, `NoCoverage`, `RuntimeError`, and `Pending`,
+# which are not observed live here (hangs and runaway allocations are
+# absorbed as `Killed` by nextest's slow-timeout / memory abort).
+# The remaining spellings (`OutOfMemory`, `Uncovered`, `Unviable`,
+# `Flaky`, `NotBuilt`) are defensive internal-verdict spellings, not
+# observed report spellings: gamma's diagnostics use `outOfMemory`
+# for out-of-memory verdicts and exports timeout/out-of-memory
+# verdicts as `Survived` with a `reason`, so a `Survived` row already
+# counts against the score. They are kept so a future gamma emitting
+# them scores per gamma's definition instead of failing as unknown.
+# Statuses in the denominator count against the score; `Killed` is
+# the only numerator. Excluded statuses say nothing about the suite:
+# unviable (`CompileError`) mutants did not compile, and
 # ignored/flaky/pending/not-built mutants were not decided.
 DENOMINATOR_STATUSES = frozenset(
     {"Killed", "Survived", "Timeout", "OutOfMemory", "NoCoverage", "RuntimeError", "Uncovered"}
@@ -665,6 +674,9 @@ def run_gate(
                         cache_dir=args.output / f"group-{index:02d}" / f"cache-{shard}",
                     )
                     print(f"$ {shlex.join(argv)}")
+                # Preview only: list every shard dir. The real path
+                # merges only shard dirs that actually wrote a report
+                # (empty shards write none); dry-run cannot know which.
                 print(f"$ {shlex.join(merge_argv(args.output / f'group-{index:02d}', [args.output / f'group-{index:02d}' / f'shard-{shard}' for shard in range(args.shards)]))}")
             else:
                 status = run_group_sharded(args, root, index, package, gamma_args, files)
@@ -708,8 +720,11 @@ def run_gate(
     if failures:
         print(f"error: {failures} group(s) failed", file=sys.stderr)
         return 1
-    if check_reports(report_paths, args.min_score) != 0:
-        return 1
+    status = check_reports(report_paths, args.min_score)
+    if status != 0:
+        # Preserve check_reports' distinction: 1 = score/unknown-status
+        # failure, 2 = missing/unparseable report (environment error).
+        return status
     print("mutation gate clean")
     return 0
 
