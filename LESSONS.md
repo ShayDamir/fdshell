@@ -21,7 +21,8 @@
   line** — never wrap it, the checker parses it. Update every quotation in
   the same commit that renames a heading.
 - Accepted-equivalent records in `LESSONS.md` keep the reusable proof and pin;
-  the active machine-readable registry is `tools/mutants_allowlist.toml`.
+  the active registry is in-source `// #[gamma::skip(...)]` directives
+  (#888 retired `tools/mutants_allowlist.toml`).
   Condense entries, never drop site + mutation + reason + pin.
 - `python3 tools/lessons_check.py` reports the sections over the byte budget
   and the citation/reference health; `--check` gates dangling citations,
@@ -12010,9 +12011,9 @@ The cost a plan under-assumes: a rename makes previously-ungated files
 surfaced 35 missed mutants — 28 closed by one row per decision, 7 recorded as
 provably equivalent — so a mass rename must budget the mutation gate
 **inside** itself and expect test churn wherever its plan says "pure rename".
-Pins: the seven #549 records in `tools/mutants_allowlist.toml` (their proofs
-are this paragraph's evidence), and the re-export line above, which is the
-first paragraph's.
+Pins: the seven #549 records in the then-active allowlist (retired by #888;
+their proofs are this paragraph's evidence), and the re-export line above,
+which is the first paragraph's.
 
 ## The doc pointer is a dependency the health tool cannot gate
 

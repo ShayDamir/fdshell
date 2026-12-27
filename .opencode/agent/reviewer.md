@@ -183,8 +183,9 @@ access to inspect the change; you never edit inside the repository.
       `cargo mutants --list` reports must have exactly one `// mutants:` map,
       anchored at its module or crate (not a `tests` submodule), and
       `python3 tools/mutants_gate.py --run --changed master` must be clean.
-      An accepted equivalent needs an exact `tools/mutants_allowlist.toml`
-      entry with a proof; flag unannotated changed files or stale entries.
+      An accepted equivalent needs an in-source `// #[gamma::skip(...)]`
+      directive for the exact mutator with a proof; flag unannotated changed
+      files or stale directives.
       Full-repo sweeps remain Chore-only (`.opencode/skills/mutants/SKILL.md`).
 
 6. **Flag findings and deviations.** For each deviation from the plan: state

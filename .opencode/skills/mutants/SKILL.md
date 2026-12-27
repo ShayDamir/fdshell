@@ -1,6 +1,6 @@
 ---
 name: mutants
-description: Kill mutants with the comment-driven cargo-gamma gate or a full cargo-mutants sweep (until cutover #891). Runs the mutation-testing loop — rank files by missed mutants, add tests or refactor equivalent-mutant sources, record accepted equivalents in tools/mutants_allowlist.toml, QA-review and commit per file. Use when asked to run mutation testing, catch mutants, or improve mutant coverage.
+description: Kill mutants with the comment-driven cargo-gamma gate or a full cargo-mutants sweep (until cutover #891). Runs the mutation-testing loop — rank files by missed mutants, add tests or refactor equivalent-mutant sources, record accepted equivalents as in-source `// #[gamma::skip(...)]` directives, QA-review and commit per file. Use when asked to run mutation testing, catch mutants, or improve mutant coverage.
 ---
 
 # Mutation testing loop
@@ -26,7 +26,7 @@ There are two scopes:
   it re-spawns a fresh copy in `Backlog`, so the sweep recurs without anyone
   re-creating it.
 
-## Maps and allowlist
+## Maps and suppressions
 
 A changed mutated source file must carry exactly one `// mutants:` line (the
 full set accrues task by task; do not bulk-annotate). The payload is exactly
@@ -47,12 +47,18 @@ no `-E` filterset; its per-case reachability inference replaces the filter,
 so a payload in the old cargo-mutants `-C`/`-E` form is reported as
 *unmigrated* and fails the gate until migrated.
 
-An equivalent mutant goes in `tools/mutants_allowlist.toml` with the exact
-file, line, column, cargo-mutants description and a reason/proof. `LESSONS.md`
-keeps the reusable lesson and pins; the allowlist is the active registry.
-Remove an entry as soon as the site changes — a stale proof is a new finding,
-not a licence. The gamma allowlist rebuild is #888: until then the gate does
-not read the allowlist, and survivors do not fail `--run` (#889).
+An equivalent mutant is recorded as an in-source suppression directive
+directly above the suppressed statement, at the narrowest placement that
+covers the site: by default the comment form
+`// #[gamma::skip(<mutator>, reason = "…", tag = "equivalent")]` (a real
+`#[gamma::skip(...)]` only if `cargo-gamma list mutants` shows the comment
+form does not suppress the site). The directive names the exact mutator —
+never a family — with a `reason` carrying the proof. `LESSONS.md` keeps the
+reusable lesson and pins. Remove a directive as soon as the site changes —
+a stale proof is a new finding, not a licence — and audit the set with
+`cargo gamma unsuppress` (preview) before committing. (#888 retired
+`tools/mutants_allowlist.toml`; the gate never read it. Survivors do not
+fail `--run` until #889 sets `--min-score`.)
 
 ## Commands
 
@@ -100,13 +106,13 @@ files. The gate runs the full nextest suite first and only invokes
 2. Kill it with a test (tests live in separate `<module>/tests.rs` files per
    AGENTS.md), or refactor the source if the mutant is equivalent. Apply the
    recipes in `CATCHING_MUTANTS.md` first.
-3. Only after a proof of equivalence, add the exact
-   `tools/mutants_allowlist.toml` entry.
+3. Only after a proof of equivalence, add the in-source
+   `// #[gamma::skip(...)]` directive for the exact mutator.
 4. Re-run the gate for the changed files.
 
 ## Full sweep loop (Chore; cargo-mutants until cutover #891)
 
-Repeat until `missed.txt` contains only allowlisted equivalents:
+Repeat until `missed.txt` contains only suppressed equivalents:
 
 1. **Pick the worst file.**
    ```
@@ -119,9 +125,9 @@ Repeat until `missed.txt` contains only allowlisted equivalents:
    - **Add a test** that kills it, or
    - **Refactor the source** if the mutant is *equivalent* to the original
      code (unkillable). Remove the source of the equivalence rather than
-     accepting it; if the equivalence remains, add the exact allowlist entry
-     and record the generalized rule in `LESSONS.md` (see existing entries on
-     equivalent mutants there).
+      accepting it; if the equivalence remains, add the exact
+      `// #[gamma::skip(...)]` directive and record the generalized rule in
+      `LESSONS.md` (see existing entries on equivalent mutants there).
    Apply the recipes in `CATCHING_MUTANTS.md` first; add a new rule there when
    a probe shape proves useful.
 
@@ -131,8 +137,7 @@ Repeat until `missed.txt` contains only allowlisted equivalents:
 
 4. **Finish the file.** When the file is fully caught:
     - `git add` new and changed files (source + tests + `LESSONS.md` +
-      `CATCHING_MUTANTS.md` + `tools/mutants_allowlist.toml`) on the task
-      branch `taskN` (so nix builds see them)
+      `CATCHING_MUTANTS.md`) on the task branch `taskN` (so nix builds see them)
     - Run the **reviewer** subagent's QA checklist (`.opencode/agent/reviewer.md`
       §5) over the changed files and fix what it flags
     - Commit the work on `taskN` (AGENTS.md: per-task branches) — the Judge
@@ -144,9 +149,9 @@ Repeat until `missed.txt` contains only allowlisted equivalents:
 
 ## Stopping
 
-Stop the loop when every remaining entry in the missed list has an exact
-`tools/mutants_allowlist.toml` entry with its proof. Put any new catching
+Stop the loop when every remaining entry in the missed list has an in-source
+`// #[gamma::skip(...)]` directive with its proof. Put any new catching
 recipe in `CATCHING_MUTANTS.md`, and a reusable lesson in `LESSONS.md` when the
-equivalence teaches one. `git add` and commit those docs, the allowlist and
-the changed sources on the task branch `taskN` (the Judge merges the branch via
-the workflow when the task reaches `Done`), and report the final residual list.
+equivalence teaches one. `git add` and commit those docs and the changed
+sources on the task branch `taskN` (the Judge merges the branch via the
+workflow when the task reaches `Done`), and report the final residual list.

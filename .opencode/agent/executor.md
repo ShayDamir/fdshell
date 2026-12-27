@@ -82,8 +82,9 @@ Orchestrator and stop.
    the build targets and `-E` names the nextest filter, anchored at the module
    or crate (never a `tests` submodule). Add the map the first time a task
    touches such a file; do not bulk-annotate unrelated files. An unkillable
-   mutant goes in `tools/mutants_allowlist.toml` with its exact
-   file/line/column, the cargo-mutants description, and a proof.
+   mutant gets an in-source `// #[gamma::skip(<mutator>, reason = "…",
+   tag = "equivalent")]` directive above the site, naming the exact
+   mutator with its proof (#888 retired `tools/mutants_allowlist.toml`).
 
 6. **Verify and polish.** Run the AGENTS.md checks in order: `cargo fmt`;
    `cargo clippy -- -D warnings`; `cargo nextest run --status-level fail

@@ -4,9 +4,10 @@ Reusable recipes for turning missed mutants into caught ones. Keep this file
 short. Add a rule whenever a probe kills a mutant or disproves an
 "accepted equivalent" entry.
 
-Active accepted equivalents are recorded in
-[`tools/mutants_allowlist.toml`](tools/mutants_allowlist.toml); `LESSONS.md`
-keeps the reusable proof. A "registry" below means that allowlist.
+Active accepted equivalents are recorded as in-source
+`// #[gamma::skip(<mutator>, reason = "…", tag = "equivalent")]` directives
+directly above the suppressed statement; `LESSONS.md` keeps the reusable
+proof. A "registry" below means those directives.
 
 1. **Apply the mutant as source.** For an identity-shaped mutant (`x + 1` →
    `x * 1`, `x - 0`, `x * 1`, `x | 0`, `x && true`), replace the original with

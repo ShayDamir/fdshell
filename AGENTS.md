@@ -33,9 +33,9 @@ one `gamma-report.json` per group
 (`mutants.out.gate/group-XX/gamma-report.json`); `--jobs` is per shard, so
 total concurrency is `shards * jobs`. Survivors do not fail
 `--run` yet — the score gate is #889 — and the accepted-equivalents
-allowlist is being rebuilt for gamma (#888); until then
-`tools/mutants_allowlist.toml` is still the cargo-mutants registry and
-the gate does not read it.
+equivalents are recorded as in-source `// #[gamma::skip(...)]` directives
+(#888 retired `tools/mutants_allowlist.toml`); the gate does not read an
+allowlist file.
 The gate is not part of `nix flake check`; it runs in the task pipeline.
 A raw `cargo mutants` run is a legitimate entry point until cutover
 (#891): it
@@ -93,8 +93,8 @@ with `--test-lib`. A payload in the old cargo-mutants `-C`/`-E` form is
 reported as unmigrated and fails the gate. Add the map when the task first
 touches the file; the full set accrues task by task, so do not bulk-annotate
 unrelated files. A task must leave every changed mutated file gate-clean.
-Unkillable equivalents are being rebuilt for gamma in #888; until then
-`tools/mutants_allowlist.toml` is still the cargo-mutants registry.
+Unkillable equivalents are recorded as in-source `// #[gamma::skip(...)]`
+directives (#888).
 Full-repo sweeps stay Chore-only.
 
 ## Coverage
