@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test brace_expand
 //! Sequence term `{start..end[.incr]}` parsing (port of bash's
 //! `valid_seqterm` and `expand_seqterm`).
 

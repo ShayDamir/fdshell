@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 //! Operator lexing: 3-char ops before 2-char before 1-char (`<<=` vs `<<`).
 
 use super::op::Op;

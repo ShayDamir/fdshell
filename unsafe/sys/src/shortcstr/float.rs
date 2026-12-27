@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! C `strtod`-style floating-point parsing with prefix semantics.
 //!
 //! Used by shell numerics (`printf`): optional sign, decimal

@@ -1,3 +1,4 @@
+// mutants: --include-test localfd
 use crate::exportedfd::ExportedFd;
 use crate::{AtFd, LocalFdError, SyscallError, cvt};
 use core::fmt;

@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 use crate::shortcstr::ShortCStr;
 
 impl ShortCStr {

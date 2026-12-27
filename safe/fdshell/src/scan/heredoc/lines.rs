@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! Word and line helpers for heredoc (`<<`) detection.
 
 use super::super::ScanState;

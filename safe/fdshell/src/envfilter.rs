@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test envvars
 //! Environment variable filtering.
 //!
 //! Allows/ denies variables by glob pattern (pure `*` wildcard) before

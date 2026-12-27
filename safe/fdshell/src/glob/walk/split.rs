@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test strict
 //! Split a pattern word into path components on unquoted `/`.
 
 use alloc::vec::Vec;

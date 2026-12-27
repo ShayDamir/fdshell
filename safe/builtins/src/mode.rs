@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! `--mode` policy for the create builtins (`mkdirat`, `mkfifoat`, `openat2`).
 //!
 //! Every create builtin ends with a follow-up `openat2` that reopens the object

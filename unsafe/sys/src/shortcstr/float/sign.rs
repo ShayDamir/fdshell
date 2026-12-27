@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! The whitespace and sign prologue of `strtod`-style float parsing.
 
 /// Skip leading C whitespace; the index of the first byte after it.

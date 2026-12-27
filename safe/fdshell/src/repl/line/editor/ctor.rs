@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test repl
 //! The editor's constructor, split out of [`super`] because adding it there would have
 //! crossed STYLE.md §2.2's 90-LoC ceiling. The seed it takes is the one fact #775 adds
 //! to the build — the editing mode the session read from `ShellState`. It carries no

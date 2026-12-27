@@ -1,3 +1,4 @@
+// mutants: --test-lib
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 

@@ -1,3 +1,4 @@
+// mutants: --test-lib
 use alloc::vec::Vec;
 use error_stack::Report;
 

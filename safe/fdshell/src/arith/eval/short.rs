@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test declare --include-test arith --include-test set_opts
 //! The short-circuiting `&&`/`||` arms; one algorithm, two operators.
 
 use super::super::ast::Ast;

@@ -1,3 +1,4 @@
+// mutants: --include-test unlinkat
 //! `unlinkat` builtin: remove a directory entry. Returns no fd.
 
 use error_stack::{Report, ResultExt};

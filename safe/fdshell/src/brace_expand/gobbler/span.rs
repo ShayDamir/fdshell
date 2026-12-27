@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test brace_expand
 //! The gobbler's quote-span state machine: bytes inside a quote span are
 //! data. Inside a `'…'` span there is no escape pair (POSIX §2.2.3 — a
 //! backslash is literal there), so only the closing quote ends the span

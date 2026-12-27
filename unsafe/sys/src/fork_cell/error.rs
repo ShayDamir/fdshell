@@ -1,3 +1,4 @@
+// mutants: --include-test fork_cell
 //! `ForkCellError` — typed borrow-failure error for `ForkCell`.
 //!
 //! Two variants because the blocking borrow may be shared or exclusive, and

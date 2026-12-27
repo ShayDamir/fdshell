@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test test
 //! Permission tests of `test` (`-r -w -x`) via `access(2)`. A `%var` operand
 //! is checked through its `/proc/self/fd/N` symlink, which `access` follows
 //! to the real file.

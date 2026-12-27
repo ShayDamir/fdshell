@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! Scanning helpers for base-0 integer parsing: sign, base, and digit value.
 
 /// Skip leading whitespace and an optional `+`/`-` sign.

@@ -1,3 +1,4 @@
+// mutants: --include-test net --include-test shellfd --include-test sockets
 //! Shared cmsg size math and the kernel control-buffer walk for the
 //! `sendmsg`/`recvmsg` wrappers.
 

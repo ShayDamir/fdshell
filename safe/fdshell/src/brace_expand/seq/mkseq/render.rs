@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test brace_expand
 //! Rendering one element of a sequence: bash's `itos` plus ST_ZINT zero-padding.
 
 use alloc::vec;

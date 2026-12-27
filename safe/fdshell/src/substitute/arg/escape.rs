@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test colon --include-test unset_expand --include-test positional --include-test arith --include-test quotes
 //! The `\` arms of the substitution loop: POSIX 2.2.1 (outside quotes) and
 //! 2.2.2 (inside quotes). Both keep `idx` synced to the bytes they consume
 //! from `peek` so the loop's mask indexing stays aligned.

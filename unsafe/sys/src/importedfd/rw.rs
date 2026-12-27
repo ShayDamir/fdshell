@@ -1,3 +1,4 @@
+// mutants: --include-test importedfd
 use error_stack::{Report, ResultExt};
 
 use crate::{ImportedFd, ShortCStr, SyscallError};

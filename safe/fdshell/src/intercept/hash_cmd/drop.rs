@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test hash --include-test xtrace
 //! `hash -d name…`: drop the named entries from the command lookup table.
 
 use crate::error::cmd::CmdError;

@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test readlink
 //! `readlink` argument parsing. The path or `%var` comes from the first token
 //! (`args`, originals); the `--dir` flag is parsed from `args` too, because
 //! its value is an fd-variable reference that must stay `%d` (in `refs` it

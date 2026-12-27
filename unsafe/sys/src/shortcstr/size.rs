@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 #[derive(Clone, Copy)]
 #[repr(u8)]
 pub enum InlineSize {

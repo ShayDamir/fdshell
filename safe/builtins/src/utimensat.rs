@@ -1,3 +1,4 @@
+// mutants: --include-test utimensat
 //! `utimensat` builtin: set atime/mtime. Returns no fd.
 
 use error_stack::{Report, ResultExt};

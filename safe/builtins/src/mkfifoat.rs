@@ -1,3 +1,4 @@
+// mutants: --include-test mkfifoat
 //! `mkfifoat` builtin: create a FIFO inside a directory and open it read-write.
 //!
 //! `mkfifoat [--dirfd N] [--mode MODE] [--resolve FLAGS] path` creates a FIFO

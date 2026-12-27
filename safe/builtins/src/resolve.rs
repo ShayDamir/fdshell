@@ -1,3 +1,4 @@
+// mutants: --include-test mkdirat --include-test mkfifoat --include-test openat2 --include-test parse
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
 use sys::openat2::{

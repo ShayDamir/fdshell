@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 use core::fmt;
 
 use crate::shortcstr::ShortCStr;

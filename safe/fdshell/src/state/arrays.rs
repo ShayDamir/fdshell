@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test strict
 use alloc::vec::Vec;
 
 use sys::LocalFd;

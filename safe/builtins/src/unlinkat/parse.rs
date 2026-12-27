@@ -1,3 +1,4 @@
+// mutants: --include-test unlinkat
 mod flags;
 
 use core::ffi::CStr;

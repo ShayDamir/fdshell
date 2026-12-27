@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test verity
 //! `verity` argument parsing. The first token is a `%var` fd-variable (fd form
 //! only, like `statx`); the flags follow. `--algo`/`--digest` values are plain
 //! words read from `args` (originals), so no substitution is involved.

@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test printf
 //! The render targets: stdout bytes, stderr diagnostics, and the failure flag.
 
 use alloc::vec::Vec;

@@ -1,3 +1,4 @@
+// mutants: --include-test pipe
 use crate::LocalFd;
 
 pub fn pipe2(flags: i32) -> Result<(LocalFd, LocalFd), crate::SyscallError> {

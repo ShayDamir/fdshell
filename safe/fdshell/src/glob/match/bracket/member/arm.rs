@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test glob
 //! The arms of one member turn: each inspects the bytes that follow the
 //! member's first byte and answers with a `Step`, or `None` when the arm's
 //! shape is not there and the next arm (finally the plain member) applies.

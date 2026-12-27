@@ -1,3 +1,4 @@
+// mutants: --include-test localfd
 use core::fmt::Write;
 use error_stack::{Report, ResultExt};
 

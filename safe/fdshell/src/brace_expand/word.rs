@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test brace_expand
 //! Per-word brace expansion (port of bash's `brace_expand`).
 
 pub(super) mod concat;

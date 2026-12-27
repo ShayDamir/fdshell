@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The byte-level mirror of the tokenizer's pipeline-`|` rule, read by the
 //! `<<` site gate ([`crate::scan::heredoc::operator_count`]'s walk): the one
 //! byte question the gate cannot answer with a word break alone.

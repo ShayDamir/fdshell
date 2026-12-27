@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test repl --include-test cmd_duration --include-test set_opts
 //! The `LoopControl` that reached the top level: a control signal that escaped
 //! the loops and function calls that owned it.
 

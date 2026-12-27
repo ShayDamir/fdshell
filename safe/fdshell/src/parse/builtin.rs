@@ -1,3 +1,4 @@
+// mutants: --test-lib
 use sys::ShortCStr;
 
 pub fn is_builtin(t: &ShortCStr) -> bool {

@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 use alloc::sync::Arc;
 use core::slice::SliceIndex;
 

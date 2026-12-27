@@ -1,3 +1,4 @@
+// mutants: --include-test exportedfd
 use core::fmt;
 
 #[repr(transparent)]

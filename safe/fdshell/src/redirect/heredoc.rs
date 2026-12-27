@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test redirect
 use crate::error::redirect::OpenRedirectError;
 use alloc::vec;
 use alloc::vec::Vec;

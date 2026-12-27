@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test glob
 //! The membership scan of one bracket expression: the cursor state lives in
 //! the `Members` scanner, one member per loop turn.
 //!

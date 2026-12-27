@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test procsub
 //! The quoted-region skip used by `ScanState::advance` (task #130).
 
 use crate::paren_scan::scan_at;

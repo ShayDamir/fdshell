@@ -1,3 +1,4 @@
+// mutants: --include-test execat
 use core::ffi::CStr;
 use error_stack::{Report, bail};
 

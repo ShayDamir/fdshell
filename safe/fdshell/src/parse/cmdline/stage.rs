@@ -1,3 +1,4 @@
+// mutants: --test-lib
 use super::CommandLine;
 use crate::capture::Capture;
 use crate::parse::ParsedLine;

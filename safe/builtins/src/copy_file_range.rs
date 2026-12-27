@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! `copy_file_range` builtin — zero-copy copy of bytes between two `%var` fds.
 //!
 //! `copy_file_range %in %out [COUNT]` copies `COUNT` bytes (or all of `%in`

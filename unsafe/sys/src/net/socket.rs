@@ -1,3 +1,4 @@
+// mutants: --include-test net --include-test shellfd --include-test sockets
 //! `socket` — create a socket with `CLOEXEC` always set.
 
 use crate::LocalFd;

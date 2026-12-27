@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The `time` reserved word: run a statement, then report its real/user/sys
 //! times on stderr (POSIX XCU 2.4 reserved words + the `time` utility page).
 

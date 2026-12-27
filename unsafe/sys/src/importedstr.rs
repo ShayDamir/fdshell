@@ -1,3 +1,4 @@
+// mutants: --include-test sys
 pub mod text;
 
 pub use text::ScriptText;

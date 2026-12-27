@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! Whole-text scan for the opaque heredoc body regions, so the tokenizer can
 //! blank body bytes before tokenizing (a body may contain any bytes,
 //! including unbalanced quotes). The delimiter lines are the second half of the

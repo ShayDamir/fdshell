@@ -1,3 +1,4 @@
+// mutants: --include-test statx
 use crate::{AtFd, SyscallError, cvt};
 use core::ffi::CStr;
 

@@ -1,3 +1,4 @@
+// mutants: --include-test syscall_error
 //! Conversion from raw errno — default syscall name is "unknown".
 
 use super::SyscallError;

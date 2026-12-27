@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test redirect
 //! The ONE `>`-terminated operator rule behind the `>|` clobber operator
 //! (POSIX #2.2), shared by the tokenizer's `|` absorption
 //! (`parse/token_pipe.rs`) and the byte-level heredoc word scan

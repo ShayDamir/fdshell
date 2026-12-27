@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! Debug hook installation for `error_stack`.
 //!
 //! Registers hooks for `ParseError`, `ParsePosition`, and `Suggestion` so that

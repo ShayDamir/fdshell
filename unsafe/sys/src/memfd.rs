@@ -1,3 +1,4 @@
+// mutants: --include-test memfd
 //! `memfd_create(2)` / `memfd_set_seal(2)` anonymous in-memory files.
 //!
 //! A memfd is an anonymous file that lives in RAM (or swap) under a name with

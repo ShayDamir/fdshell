@@ -1,3 +1,4 @@
+// mutants: --test-lib
 mod depth_delta;
 
 use crate::keywords::{Closer, Pairing, Place};

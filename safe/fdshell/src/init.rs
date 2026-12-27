@@ -1,3 +1,4 @@
+// mutants: --include-test busybox --include-test readme_example
 use core::fmt::Write;
 use error_stack::{Report, ResultExt};
 use sys::LocalFd;

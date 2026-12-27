@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test async
 //! The shared walk behind "the last token of the text so far is a top-level
 //! `&&`/`||`" — the state-aware rule POSIX #2.9's AND-IF-TERMINATOR is built on
 //! (task #492). Two callers read it at their own granularity: the segment

@@ -1,3 +1,4 @@
+// mutants: --include-test sys
 use crate::importedstr::{Origin, Position};
 use crate::shortcstr::{ShortCStr, ShortCStrError};
 

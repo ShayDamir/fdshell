@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test fdops
 //! Shared positional-argument parsing for the fd-ops builtins and the
 //! per-builtin config structs.
 

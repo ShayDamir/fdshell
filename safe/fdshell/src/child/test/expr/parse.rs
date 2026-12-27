@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test test
 //! Recursive-descent parser for `test` expressions.
 //!
 //! Grammar, loosest to tightest: `or := and ( '-o' and )*`,

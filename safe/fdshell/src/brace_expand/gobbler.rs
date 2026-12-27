@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test brace_expand
 //! The brace-group scanner (port of bash's `brace_gobbler`). Walks raw token
 //! bytes with its own quote state; returns where a group closes and what
 //! kind of group it was.

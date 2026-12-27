@@ -1,3 +1,4 @@
+// mutants: --include-test openat2
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
 use sys::fcntl::{

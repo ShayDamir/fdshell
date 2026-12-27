@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test verity
 //! The `--dump` read loop: streams the metadata item in 64 KiB chunks,
 //! emitting hex rows to stdout as it goes (memory stays bounded; a Merkle
 //! tree can be multi-MB). A syscall error (e.g. `ENODATA` for a non-verity

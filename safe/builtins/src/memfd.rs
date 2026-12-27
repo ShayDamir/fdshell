@@ -1,3 +1,4 @@
+// mutants: --include-test memfd
 //! `memfd` builtin: create a sealed in-memory file and export it by fd.
 //!
 //! `memfd [--name NAME] [--size BYTES] [--seal FLAG]…` creates an anonymous

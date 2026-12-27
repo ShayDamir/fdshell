@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test test
 //! The **primary** level of the `test` grammar: `( … )`, the unary form, the
 //! binary-guarded form, `ARG OP ARG` and the single word. Extracted from
 //! `child/test/expr/parse.rs` for the line budget (task #456); the connective

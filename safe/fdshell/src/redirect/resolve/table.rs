@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test redirect
 //! The fd state a redirect source resolves against: what the command's
 //! **earlier** redirections leave on each fd. POSIX #2.5 applies a command's
 //! redirections one by one in the order written, so `cmd > f 2>&1` dups the fd

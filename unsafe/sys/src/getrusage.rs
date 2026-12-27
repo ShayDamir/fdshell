@@ -1,3 +1,4 @@
+// mutants: --include-test getrusage
 use crate::SyscallError;
 
 /// CPU times in microseconds: `utime` (user) and `stime` (system).

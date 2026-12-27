@@ -1,3 +1,4 @@
+// mutants: --include-test timerfd
 mod flags;
 
 use core::ffi::CStr;

@@ -1,3 +1,4 @@
+// mutants: --include-test fork_cell
 /// Guard returned by `borrow()`. Drops release the shared borrow.
 pub struct Ref<'a, T> {
     pub(super) cell: &'a crate::fork_cell::ForkCell<T>,

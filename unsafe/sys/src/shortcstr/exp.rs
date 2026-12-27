@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! Shared exponent scan for the float parsers (`eE` decimal, `pP` hex).
 
 /// Parse an exponent (`low`/`up` [±] digits) starting at `i`. Returns the

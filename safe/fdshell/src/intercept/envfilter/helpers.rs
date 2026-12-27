@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test envvars --include-test xtrace
 use alloc::vec::Vec;
 use error_stack::Report;
 use sys::ShortCStr;

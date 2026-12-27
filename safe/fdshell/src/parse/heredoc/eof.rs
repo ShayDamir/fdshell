@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test heredoc
 //! The end-of-file here-doc: the operators of a line whose delimiter line never
 //! arrived, because the text ended first (task #364).
 //!

@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! `ShortCStrError` — typed validation/bounds errors for `ShortCStr`.
 //!
 //! Replaces raw `i32` (EINVAL) returns so callers can match on the specific

@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test brace_expand
 //! Strict sequence term parsing (port of bash's `expand_seqterm`).
 
 use super::{SeqKind, SeqSpec, parse_int, parse_int_prefix};

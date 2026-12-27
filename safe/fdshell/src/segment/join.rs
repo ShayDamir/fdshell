@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test semi_semi --include-test heredoc --include-test async
 //! Where a physical-line end is the operator's terminator, not a separator
 //! (POSIX #2.9's AND-IF-TERMINATOR / OR-IF-TERMINATOR, task #492): the decision
 //! the scan loop consults at each boundary it reaches.

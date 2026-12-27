@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test cond_blocks --include-test group --include-test loops --include-test case
 //! The pair-glue strip of the byte-level block scan (task #236's S2): where
 //! a word starting at `i` sits inside a glued `&&` / `||` cond pair.
 

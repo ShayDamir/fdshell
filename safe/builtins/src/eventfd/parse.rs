@@ -1,3 +1,4 @@
+// mutants: --include-test eventfd
 mod flags;
 
 use core::ffi::CStr;

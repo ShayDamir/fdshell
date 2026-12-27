@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! Full heredoc body regions (body lines plus the delimiter line), so a
 //! reconstructed command line plus its regions parses as a contiguous
 //! heredoc at the execution layer. Allocation is **greedy, one entry per

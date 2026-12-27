@@ -1,3 +1,4 @@
+// mutants: --include-test importedfd
 //! Imported file descriptor — wraps a non-owned fd (e.g. inherited from parent).
 
 use core::fmt;

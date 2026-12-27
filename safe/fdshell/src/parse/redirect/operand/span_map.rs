@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test redirect
 //! The span↔token offset map of `parse/redirect/operand.rs` (task #458). The
 //! arms answer "where does the operand begin" in **token text** (quotes
 //! stripped); the pre-parse rewriter slices the token's **raw span** (quotes

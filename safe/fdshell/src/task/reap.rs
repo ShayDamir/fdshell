@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test wait
 use crate::error::task::TaskError;
 use crate::state::ShellState;
 use crate::task::Task;

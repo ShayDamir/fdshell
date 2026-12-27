@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test fdops
 //! Per-builtin argument parsing for `lseek`, `ftruncate`, `fsync`,
 //! `fallocate`. Numbers come from `refs` (substituted); the `%var` comes from
 //! `args` (original).

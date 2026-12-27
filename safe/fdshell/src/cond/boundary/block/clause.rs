@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test cond_blocks --include-test group --include-test loops --include-test case
 //! The **clause/body position** of a byte inside keyword-block text, fed by the
 //! cond-boundary scan's own word walk: the heredoc region rule
 //! (`cond/boundary/body.rs`) scans a body region for a top-level `&&` / `||`

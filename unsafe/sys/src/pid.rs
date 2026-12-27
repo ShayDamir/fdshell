@@ -1,3 +1,4 @@
+// mutants: --include-test pid
 //! Process ID type for traceability.
 //!
 //! PIDs come exclusively from `fork()` return values and `getpid()`. This

@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The chain the runner folds: one statement out of the segments a line-ending
 //! `&&`/`||` continues (task #492).
 //!

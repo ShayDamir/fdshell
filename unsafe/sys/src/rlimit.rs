@@ -1,3 +1,4 @@
+// mutants: --include-test rlimit
 use crate::SyscallError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

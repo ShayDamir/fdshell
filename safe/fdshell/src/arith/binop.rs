@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 //! Wrapping 64-bit arithmetic evaluation of `Bin` and `Assign` nodes,
 //! matching bash's mod-2⁶⁴ semantics.
 

@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used)]
+// mutants: --include-test fdshell --include-test repl
 
 use alloc::vec::Vec;
 use core::ffi::CStr;

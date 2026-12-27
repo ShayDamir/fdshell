@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test statx
 //! `statx` argument parsing. The path or `%var` comes from the first token
 //! (`args`, originals); the flags come from `args` too, because the `--dir`
 //! value is an fd-variable reference that must stay `%d` (in `refs` it would

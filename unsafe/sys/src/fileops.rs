@@ -1,3 +1,4 @@
+// mutants: --include-test copy_file_range --include-test fallocate --include-test fchdir --include-test fchmod --include-test flock --include-test fsync --include-test ftruncate
 use crate::{ImportedFd, LocalFd, SyscallError, cvt};
 
 impl LocalFd {

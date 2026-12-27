@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test builtin_first
 use builtins::error::BuiltinError;
 use error_stack::{Report, ResultExt};
 

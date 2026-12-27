@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 use crate::shortcstr::ShortCStr;
 
 pub struct Split {

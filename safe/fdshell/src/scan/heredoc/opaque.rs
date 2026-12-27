@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The window-blind operator count: a heredoc's body region and its terminator
 //! line are heredoc structure, so a run window that spans them counts only the
 //! operators written outside the regions. `sites` is reused unchanged, so the

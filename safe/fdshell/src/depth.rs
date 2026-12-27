@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The shared recursion cap for **data-driven** descents: arithmetic eval/parse,
 //! `test` expressions and brace expansion. Each of those recurses once per
 //! nesting level of its input, so its depth is a property of the data, not of

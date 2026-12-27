@@ -1,3 +1,4 @@
+// mutants: --test-lib
 use crate::capture::Capture;
 use crate::error::parse::ParseError;
 use error_stack::{Report, bail};

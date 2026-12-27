@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test printf
 //! The specifier parse loop: flags, width, precision, conversion character.
 
 use super::super::spec_helper::{apply_flag, assign_field, digits, is_flag};

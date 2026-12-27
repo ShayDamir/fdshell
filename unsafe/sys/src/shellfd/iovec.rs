@@ -1,3 +1,4 @@
+// mutants: --include-test shellfd
 use core::marker::PhantomData;
 
 #[repr(transparent)]

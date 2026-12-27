@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test verity
 //! `--dump <type> [--offset N] [--length N]` argument parsing (no I/O): the
 //! metadata item, the read start offset, and the optional byte cap.
 

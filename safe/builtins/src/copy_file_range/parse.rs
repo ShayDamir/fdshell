@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! `copy_file_range` argument parsing: `copy_file_range %in %out [COUNT]`.
 //!
 //! Both operands are `%var` fd variables taken from `args` (the originals, so

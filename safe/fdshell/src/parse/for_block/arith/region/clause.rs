@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The region's **clauses**: the top-level `;` cut points and the three-clause
 //! split (rule 3 of `arith.rs`). Extracted from
 //! `parse/for_block/arith/region.rs` for the line budget (task #456); the byte

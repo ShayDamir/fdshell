@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test brace_expand
 //! Group-separation rules of the gobbler: what counts as a `..` sequence
 //! start, when a top-level `{` is ignored, and how a `$(…)` span is skipped.
 

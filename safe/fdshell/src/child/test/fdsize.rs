@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test test
 //! `-fdsize+N` / `-fdsize-N` — fdshell-only `test` operators comparing an
 //! operand's size with a bound fused into the operator word: `+N` is true
 //! iff the size is at least `N` bytes, `-N` iff at most `N`.

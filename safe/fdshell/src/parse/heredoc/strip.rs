@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test heredoc
 //! Line continuations of a here-doc body: the `\<newline>` pairs the body's
 //! substitution never sees, because a body has no line structure left by then.
 

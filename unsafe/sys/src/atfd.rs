@@ -1,3 +1,4 @@
+// mutants: --include-test execveat --include-test openat2
 use crate::{ExportedFd, ImportedFd, LocalFd};
 use core::marker::PhantomData;
 

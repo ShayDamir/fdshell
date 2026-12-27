@@ -1,3 +1,4 @@
+// mutants: --include-test fsverity
 //! `FS_IOC_READ_VERITY_METADATA`: `pread()`-like reads of a verity file's
 //! on-disk metadata (descriptor, Merkle tree, signature).
 

@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test redirect
 mod ctors;
 
 use super::{RedirectDirection, RedirectSource};

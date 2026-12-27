@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test flock
 //! `flock` argument parsing. The `%var` comes from `args` (original); the
 //! flags come from `refs` (substituted, though they are literals).
 

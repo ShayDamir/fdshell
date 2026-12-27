@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The operator-strip half of a glued word (task #236's S2): the count of
 //! leading operator bytes a [`Glue`] position carries. Words outside a cond
 //! pair strip nothing; their place rule is the fall-through of [`super::after`].

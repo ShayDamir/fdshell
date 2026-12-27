@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test builtin_first
 //! The forked child's capture-socket setup, extracted from `child/run.rs`
 //! (task #481): the child runs with its own copy of the state, so the socket the
 //! parent handed it becomes the state's `shell_sock` and flips the capture

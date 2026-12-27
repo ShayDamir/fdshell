@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! Base-0 unsigned integer parsing (C `strtoull` semantics) for `u o x X`.
 
 use super::scan::{digit, pick_base, skip_sign};

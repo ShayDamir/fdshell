@@ -1,3 +1,4 @@
+// mutants: --include-test tcgetattr --include-test tcsetpgrp --include-test tiocgwinsz --include-test tty --include-test unistd
 use crate::LocalFd;
 
 /// Allocate a pseudo-terminal pair; returns `(master, slave)`. The slave is a

@@ -1,3 +1,4 @@
+// mutants: --include-test getdents64
 //! `getdents64(2)` directory listing.
 //!
 //! Reads directory entries into a caller-provided buffer. Each record begins

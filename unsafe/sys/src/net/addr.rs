@@ -1,3 +1,4 @@
+// mutants: --include-test net --include-test shellfd --include-test sockets
 //! Shared AF_UNIX/AF_INET `sockaddr` construction for the `bind` and
 //! `connect` wrappers: the exact-`addrlen` rule (LESSONS) lives here once.
 

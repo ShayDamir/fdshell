@@ -1,3 +1,4 @@
+// mutants: --include-test shellfd
 use core::sync::atomic::{AtomicBool, Ordering};
 
 pub const TAG_MAX: usize = 4096;

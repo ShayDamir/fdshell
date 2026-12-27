@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 //! The `${…}` arm of the arithmetic pre-expansion pass: a closed region is
 //! rebuilt as the tokenizer's word and handed to the word path's non-split
 //! substitution entry (the value is stored whole, so no field splitting —

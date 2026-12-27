@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test function_keyword --include-test block_bodies --include-test block_closers --include-test block_conditions
 //! The regions a block's own command text claims from its physical line's body
 //! stream, shared by the three block branches (the keyword block, the function
 //! definition, the `{ …; }` group): one append/extension rule, so the branches

@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! Scoped `NAME=value` command prefixes (POSIX 2.9.1): the values are
 //! expanded against the current state, applied to the command's environment
 //! (exported to external children), and never persisted in the shell.

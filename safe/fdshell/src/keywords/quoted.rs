@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The quoted-word rule of keyword recognition (task #141).
 //!
 //! One rule, seen from the span and from the keyword: [`quoted_word`] measures a

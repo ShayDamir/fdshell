@@ -1,3 +1,4 @@
+// mutants: --include-test eventfd
 use error_stack::{Report, ResultExt};
 
 use crate::error::BuiltinError;

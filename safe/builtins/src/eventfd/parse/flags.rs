@@ -1,3 +1,4 @@
+// mutants: --include-test eventfd
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
 use sys::eventfd::{EFD_NONBLOCK, EFD_SEMAPHORE};

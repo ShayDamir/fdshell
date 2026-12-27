@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test alias
 use crate::bytes::{QUOTE, SQUOTE};
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;

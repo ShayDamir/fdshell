@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test redirect
 //! The here-source arms (`<<<word`, `<<word`): the body bytes become a memfd,
 //! which is then cloned above every target of the command like every other
 //! source. Split out of `redirect/resolve.rs` for the line budget (STYLE.md

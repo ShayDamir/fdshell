@@ -1,3 +1,4 @@
+// mutants: --include-test timerfd
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
 use sys::timerfd::TFD_NONBLOCK;

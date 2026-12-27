@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test redirect
 use sys::fcntl::{O_APPEND, O_CREAT, O_EXCL, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY};
 
 #[derive(Clone, Copy)]

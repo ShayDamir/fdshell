@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test alias --include-test xtrace
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use alloc::vec::Vec;

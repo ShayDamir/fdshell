@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test declare --include-test read --include-test trap --include-test xtrace
 use alloc::vec::Vec;
 
 /// How the line ended.

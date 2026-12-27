@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test heredoc --include-test herestring --include-test redirect --include-test procsub
 //! The operator word as **one unit** for the byte scanners: the `<<` word plus
 //! its operand word — glued (`<<}`, `<<-}`, `3<<}`) or bare (`<< }`, `<< {`) —
 //! so no byte inside either half moves a brace depth (task #432). The region

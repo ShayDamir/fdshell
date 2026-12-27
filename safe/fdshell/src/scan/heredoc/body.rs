@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! Heredoc body-span resolution: where each delimiter line starts and where
 //! the body ends.
 

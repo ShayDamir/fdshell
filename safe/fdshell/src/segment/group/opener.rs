@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The `{` branch of the segment scan: what a `{` written at a word start does
 //! to the scan.
 

@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! Decimal (`digits[.digits][eE±digits]`) parsing.
 
 use alloc::string::String;

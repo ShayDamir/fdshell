@@ -1,3 +1,4 @@
+// mutants: --include-test shellfd
 use error_stack::{Report, ResultExt, bail, ensure};
 
 use super::iovec::IoVecMut;

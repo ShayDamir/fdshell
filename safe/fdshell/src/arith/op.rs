@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 use super::ast::AssOp;
 
 /// Every operator token of a `$((…))` expression; precedence and

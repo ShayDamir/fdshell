@@ -1,3 +1,4 @@
+// mutants: --include-test pipe
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
 use sys::fcntl::{O_DIRECT, O_NONBLOCK};

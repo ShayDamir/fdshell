@@ -1,3 +1,4 @@
+// mutants: --include-test mkdirat --include-test mkfifoat --include-test renameat2 --include-test symlinkat --include-test unlinkat --include-test utimensat
 use crate::AtFd;
 use core::ffi::CStr;
 

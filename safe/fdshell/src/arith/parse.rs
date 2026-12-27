@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 //! Parser entry point: an expression (see `expr.rs`) with assignment and
 //! ternary on top (both right-associative, lowest precedence), and the comma
 //! operator above them (left-associative, lowest of all).

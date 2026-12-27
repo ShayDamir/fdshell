@@ -1,3 +1,4 @@
+// mutants: --include-test pipe
 mod flags;
 
 use core::ffi::CStr;

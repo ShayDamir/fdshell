@@ -1,3 +1,4 @@
+// mutants: --include-test fchmod
 use error_stack::{Report, ResultExt};
 
 use crate::error::BuiltinError;

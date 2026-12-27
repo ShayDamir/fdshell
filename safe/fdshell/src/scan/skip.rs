@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test async
 /// Skip from `i` past a `#` comment to the next `\n` (or end of input).
 /// Returns the index to resume scanning from.
 pub(crate) fn skip_comment(line: &[u8], mut i: usize) -> usize {

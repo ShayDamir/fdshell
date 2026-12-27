@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test cd_expand --include-test xtrace
 //! The option-word half of `cd`: the accepted words are parsed on the expanded
 //! fields, from the head of the list, and everything after them is the operand
 //! list.

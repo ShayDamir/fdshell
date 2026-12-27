@@ -1,3 +1,4 @@
+// mutants: --include-test signalfd
 use crate::LocalFd;
 
 pub const SFD_NONBLOCK: i32 = libc::SFD_NONBLOCK;

@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The byte-level `<<` operator scan for a run, shared by the skip helpers
 //! and the line-body extraction. The walk yields operator **sites**; the
 //! delimiter is read from a site on demand, so the operator *count* never

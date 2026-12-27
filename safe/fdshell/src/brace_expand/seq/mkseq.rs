@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test brace_expand
 //! Element generation for a valid [SeqSpec] (port of bash's `mkseq`).
 
 mod render;

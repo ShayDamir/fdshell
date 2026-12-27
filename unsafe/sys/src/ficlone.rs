@@ -1,3 +1,4 @@
+// mutants: --include-test ficlone
 //! `FICLONE` ioctl: whole-file reflink — a copy-on-write clone of one file
 //! into another. The ioctl is issued on the **destination** fd with the
 //! **source** fd as the argument; on success the destination holds a CoW

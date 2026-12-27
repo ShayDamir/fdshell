@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 //! Integer power for `$((…))`: `base ** exp`.
 
 /// `base ** exp` with wrapping multiplication; a negative exponent is 0

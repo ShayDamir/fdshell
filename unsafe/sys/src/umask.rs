@@ -1,3 +1,4 @@
+// mutants: --include-test umask
 use core::sync::atomic::{AtomicU32, Ordering};
 use error_stack::{Report, ResultExt};
 

@@ -1,3 +1,4 @@
+// mutants: --include-test localfd
 use crate::{LocalFd, SyscallError};
 
 impl LocalFd {

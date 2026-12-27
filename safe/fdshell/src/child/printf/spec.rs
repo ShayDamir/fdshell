@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test printf
 //! Format-specifier types and the conversion-character table.
 
 mod parse;

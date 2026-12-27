@@ -1,3 +1,4 @@
+// mutants: --include-test close --include-test flock
 use crate::{LocalFd, SyscallError, cvt};
 
 /// Close a process fd by number.

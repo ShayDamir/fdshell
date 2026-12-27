@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test verity
 //! `--dump`/`--offset`/`--length` flag dispatch onto the in-progress
 //! `Option<DumpSpec>` (the only keys `parse_flags` forwards here).
 

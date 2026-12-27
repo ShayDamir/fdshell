@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The store split of a `NAME=value` prefix on a command whose name is
 //! omitted: the shell's variable list adjusts, the execution environment does
 //! not (POSIX 2.9.1).

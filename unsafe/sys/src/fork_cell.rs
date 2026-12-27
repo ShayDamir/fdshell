@@ -1,3 +1,4 @@
+// mutants: --include-test fork_cell
 use core::cell::{Cell, UnsafeCell};
 use core::marker::PhantomData;
 

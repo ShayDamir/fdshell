@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! Cell-level frame push/pop for `function_call` (narrow borrows, LESSONS:
 //! never hold a `ForkCell` borrow across a recursive call). The module `frames`
 //! keeps the frame itself and its `ShellState` methods; the pair here is the

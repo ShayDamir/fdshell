@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! The `inf`/`infinity` and `nan([payload])` words of float parsing.
 
 /// `inf`/`infinity` and `nan([payload])`, any case; `None` otherwise.

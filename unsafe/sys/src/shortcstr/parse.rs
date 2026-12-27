@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 use core::str::FromStr;
 
 use error_stack::{Report, ResultExt};

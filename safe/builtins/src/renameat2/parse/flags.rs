@@ -1,3 +1,4 @@
+// mutants: --include-test renameat2
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
 

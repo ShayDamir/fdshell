@@ -1,3 +1,4 @@
+// mutants: --test-lib
 use alloc::vec::Vec;
 use core::ffi::CStr;
 use error_stack::{Report, bail};

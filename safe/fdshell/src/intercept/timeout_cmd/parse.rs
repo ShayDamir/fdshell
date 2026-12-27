@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test timeout --include-test xtrace
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
 use sys::ShortCStr;

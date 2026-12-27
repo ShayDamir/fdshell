@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The glued cond-pair payload (task #236's S2): the keyword candidate the
 //! token- and run-layer scorers must read from inside a glued word.
 

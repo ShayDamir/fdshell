@@ -1,3 +1,4 @@
+// mutants: --include-test eventfd
 use crate::LocalFd;
 
 pub const EFD_SEMAPHORE: i32 = libc::EFD_SEMAPHORE;

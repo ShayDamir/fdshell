@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The **payload** half of [`super::after`]: what the place rule reads once the
 //! glue's operator bytes are stripped from a word. A glued cond pair carries its
 //! payload as the word's tail, so this pass is shared by the plain and the glued

@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test cli_args --include-test repl
 //! Infallible stderr writer for `core::fmt`.
 //!
 //! Wraps `sys::ERR` into a type implementing

@@ -1,3 +1,4 @@
+// mutants: --include-test fchmod
 use alloc::vec::Vec;
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt, bail};

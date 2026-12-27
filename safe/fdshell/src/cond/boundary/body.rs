@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test cond_blocks --include-test group --include-test loops --include-test errexit
 //! The heredoc **body regions** of a cond-list run: the region step that keeps
 //! a statement's bodies opaque while an operator written inside the body region
 //! of a keyword block's own text (a block condition's bodies travel inside the

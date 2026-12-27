@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 //! Expression layer: binary operators by precedence, unary prefixes, primaries.
 
 use alloc::boxed::Box;

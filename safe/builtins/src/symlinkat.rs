@@ -1,3 +1,4 @@
+// mutants: --include-test symlinkat
 //! `symlinkat` builtin: create a symbolic link. Returns no fd.
 
 use error_stack::{Report, ResultExt};

@@ -1,3 +1,4 @@
+// mutants: --include-test openat2
 use error_stack::{Report, ResultExt, bail};
 use sys::{AtFd, ImportedFd};
 

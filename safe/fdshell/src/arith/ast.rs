@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 use alloc::boxed::Box;
 use error_stack::{Report, bail};
 use sys::ShortCStr;

@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test ulimit --include-test xtrace
 use sys::rlimit;
 
 /// A display unit: its name and the user→kernel scale factor.

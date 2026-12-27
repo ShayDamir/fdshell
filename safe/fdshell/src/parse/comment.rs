@@ -1,3 +1,4 @@
+// mutants: --test-lib
 use core::iter::Peekable;
 
 /// Skip from the current position past a `#` comment to the next `\n` (or end of input).

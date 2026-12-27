@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 //! Arithmetic primaries: unary prefixes, postfix `++`/`--`, and the leaf tokens.
 
 use alloc::boxed::Box;

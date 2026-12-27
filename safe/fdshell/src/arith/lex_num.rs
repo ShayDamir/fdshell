@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test arith --include-test set_opts
 //! Number lexing: decimal, `base#digits`, `0x…` hex, leading-`0` octal.
 //! Overflow wraps mod 2⁶⁴.
 

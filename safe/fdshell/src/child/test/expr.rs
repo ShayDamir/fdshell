@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test test
 //! `test`/`[` expressions: a recursive-descent parser and evaluator over the
 //! token slices. Logical operators (`-o`, `-a`, `!`, `( )` grouping) combine
 //! the existing primaries; the AST is index-based (token positions), so the

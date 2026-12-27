@@ -1,3 +1,4 @@
+// mutants: --include-test unlinkat
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt, bail};
 

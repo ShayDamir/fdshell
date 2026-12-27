@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The **reserved words** the metacharacter boundary of task #396 splits at,
 //! one list built from what the recognizers already match: the block
 //! openers and closers of [`crate::keywords::kind`] (`case`/`esac`, `if`/`fi`,

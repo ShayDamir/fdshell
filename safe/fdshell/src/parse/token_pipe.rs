@@ -1,3 +1,4 @@
+// mutants: --test-lib
 use super::token::State;
 use crate::error::parse::ParseError;
 use error_stack::Report;

@@ -1,3 +1,4 @@
+// mutants: --include-test renameat2
 use error_stack::{Report, ResultExt};
 use sys::AtFd;
 use sys::ImportedFd;

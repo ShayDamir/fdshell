@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test wait --include-test trap
 mod resolve;
 mod types;
 

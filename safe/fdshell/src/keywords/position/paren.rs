@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The glued-`)` **closer** payload of a word (task #421): the closer candidate
 //! behind the `)` that ends a `case` pattern word — `a)esac` → `esac`,
 //! `b)esac>f` → `esac>f` (the operand behind the glue may be quoted, task #413).

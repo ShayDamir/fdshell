@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test glob
 //! Bracket-expression span: where a `[...]` ends, and the prologue and the
 //! per-byte quote test the span and membership scans share.
 

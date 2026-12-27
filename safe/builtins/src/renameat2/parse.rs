@@ -1,3 +1,4 @@
+// mutants: --include-test renameat2
 mod flags;
 
 use core::ffi::CStr;

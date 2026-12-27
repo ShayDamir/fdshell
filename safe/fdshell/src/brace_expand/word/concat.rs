@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test brace_expand
 //! The comma-amble splitting and the cartesian product (ports of bash's
 //! `expand_amble` and `array_concat`).
 

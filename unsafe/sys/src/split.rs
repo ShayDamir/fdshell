@@ -1,3 +1,4 @@
+// mutants: --include-test sys
 /// Split a byte slice at the first occurrence of `sep`.
 ///
 /// Returns `None` if `sep` is not found or is longer than `data`.

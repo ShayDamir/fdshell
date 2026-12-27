@@ -1,3 +1,4 @@
+// mutants: --include-test memfd
 //! `memfd` argument parsing: `--name NAME`, `--size BYTES`, `--seal FLAG`.
 
 use core::ffi::CStr;

@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 use alloc::ffi::CString;
 use core::ffi::CStr;
 use core::num::NonZeroU8;

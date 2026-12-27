@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test statx
 //! One-line metadata summary printed by the `statx` builtin.
 
 use builtins::error::BuiltinError;

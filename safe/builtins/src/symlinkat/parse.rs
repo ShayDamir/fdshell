@@ -1,3 +1,4 @@
+// mutants: --include-test symlinkat
 use core::ffi::CStr;
 use error_stack::{Report, bail};
 use sys::ImportedFd;

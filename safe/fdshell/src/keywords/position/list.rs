@@ -1,3 +1,4 @@
+// mutants: --test-lib
 //! The `for` word list (task #306): its own [`Place::Words`].
 //!
 //! A `for` list has **no command position at all** — its terminator is `do`, a

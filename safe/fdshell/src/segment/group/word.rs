@@ -1,3 +1,4 @@
+// mutants: --test-lib
 /// The byte that lets a `{` be a group opener: whitespace, `&`, `|`.
 fn is_opener_boundary(b: &u8) -> bool {
     b.is_ascii_whitespace() || *b == b'&' || *b == b'|'

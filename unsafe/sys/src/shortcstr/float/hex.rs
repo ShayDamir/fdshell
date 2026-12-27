@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! Hex-float (`0x[hex.][pP±digits]`) parsing.
 
 use crate::shortcstr::exp::parse_exp;

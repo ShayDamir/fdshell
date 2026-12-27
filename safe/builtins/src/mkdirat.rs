@@ -1,3 +1,4 @@
+// mutants: --include-test mkdirat
 //! `mkdirat` builtin: create a directory inside a directory and open it.
 //!
 //! `mkdirat [--dirfd N] [--mode MODE] [--resolve FLAGS] path` creates the

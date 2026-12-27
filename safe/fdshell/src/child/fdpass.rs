@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test builtin_first
 use crate::error::fdpass::FdPassError;
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt, bail, ensure};

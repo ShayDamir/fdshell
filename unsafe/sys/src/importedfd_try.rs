@@ -1,3 +1,4 @@
+// mutants: --include-test unistd
 use core::convert::TryFrom;
 use core::ffi::CStr;
 

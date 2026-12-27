@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test ls
 //! `ls` argument parsing. The `%dirfd` or `PATH` comes from the first token
 //! (`args`, originals); `--dir %d` stays `%d` in `args` because its value must
 //! not be substituted to an fd number before we resolve the fd variable.

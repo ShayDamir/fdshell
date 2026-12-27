@@ -1,3 +1,4 @@
+// mutants: --include-test fdshell --include-test wait --include-test trap
 //! The types of one poll round: what a polled fd is released as, the
 //! descriptors to poll, and the round's `after` arms and deadline.
 

@@ -1,3 +1,4 @@
+// mutants: --include-test shortcstr
 //! Base-0 integer parsing with C `strtol` prefix semantics.
 //!
 //! Used by shell numerics (`printf`, `*` field arguments): optional sign,
