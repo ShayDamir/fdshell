@@ -94,6 +94,37 @@ fn own_pipes(table: &[(u32, String)], inherited: &[String]) -> Vec<(u32, String)
         .collect()
 }
 
+/// `"socket:[<inode>]"` targets of the sockets this test process itself holds.
+/// Pipeline stages inherit those fds (e.g. the `nix develop` fd-4 socket), so
+/// the socket assertions must exclude them: only sockets this process did not
+/// open are pipeline capture sockets.
+fn self_socket_targets() -> Vec<String> {
+    let mut targets = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc/self/fd") else {
+        return targets;
+    };
+    for entry in entries.flatten() {
+        let Ok(target) = std::fs::read_link(entry.path()) else {
+            continue;
+        };
+        let target = target.to_string_lossy().into_owned();
+        if target.starts_with("socket:") {
+            targets.push(target);
+        }
+    }
+    targets
+}
+
+/// The `socket:` targets of `targets` that are not inherited from the test
+/// process.
+fn own_sockets(targets: &[String], inherited: &[String]) -> Vec<String> {
+    targets
+        .iter()
+        .filter(|t| t.starts_with("socket:") && !inherited.contains(t))
+        .cloned()
+        .collect()
+}
+
 /// True if `table` is a builtin stage with no pipeline fds left: exactly two
 /// pipeline pipe entries (the dup2'd stdin and its redirect clone) and no
 /// sibling pidfds — the steady state of the blocked stage under test.
@@ -206,7 +237,11 @@ fn stage_capture_fds_clean(targets: &[String], shell_sockets: &[String]) -> bool
 /// every child end (safe/fdshell/src/pipeline.rs drops them there), and a
 /// stage child holds every inherited end until `close_inherited` runs, so the
 /// shell's socket set is re-read each iteration and transients are re-polled
-/// (LESSONS: "A harness jobserver's pipes are inherited").
+/// (LESSONS: "A harness jobserver's pipes are inherited"). Inherited
+/// `socket:` targets snapshot the same way: a harness socket leaked into
+/// this process (e.g. the `nix develop` fd-4 socket) is held by every stage
+/// in addition to its capture child end, so the assertions exclude the
+/// `socket:[…]` targets this process held before spawning the shell.
 #[test]
 fn builtin_stage_does_not_hold_own_capture_parent_end() {
     let dir = scratch();
@@ -215,6 +250,10 @@ fn builtin_stage_does_not_hold_own_capture_parent_end() {
     let cpath = std::ffi::CString::new(dir.join("lock").to_str().unwrap()).unwrap();
     let lock_fd = open(cpath.as_c_str(), O_RDWR | O_CLOEXEC).unwrap();
     lock_fd.flock(LOCK_EX).unwrap();
+    // The stages inherit the sockets this process holds (harness sockets
+    // etc.); exclude them from the socket assertions, before the shell —
+    // and thus any capture socketpair — exists.
+    let inherited = self_socket_targets();
     let mut shell = Command::new(BIN)
         .args([
             "-c",
@@ -232,11 +271,11 @@ fn builtin_stage_does_not_hold_own_capture_parent_end() {
     // blocked stage itself fails it, so the kill is deterministic.
     let deadline = Instant::now() + Duration::from_secs(9);
     let inspected = loop {
-        let shell_sockets = socket_targets(shell.id());
+        let shell_sockets = own_sockets(&socket_targets(shell.id()), &inherited);
         let live: Vec<(u32, Vec<String>)> = children_of(shell.id())
             .into_iter()
             .filter(|pid| is_fdshell(*pid))
-            .map(|pid| (pid, socket_targets(pid)))
+            .map(|pid| (pid, own_sockets(&socket_targets(pid), &inherited)))
             .collect();
         if !live.is_empty()
             && live

@@ -1608,7 +1608,10 @@ forked children inherit that fd for their whole lifetime, so a
 `/proc/<pid>/fd` assertion that counts "exactly N pipes" passes under nextest
 alone but never holds under the harness. Rule: a test that inspects a child's
 fd table must first snapshot its own `pipe:[…]` targets from `/proc/self/fd`
-and count only pipes it did *not* open. Second half of the same lesson:
+and count only pipes it did *not* open — the same snapshot-and-filter applies
+to `socket:` targets (the `nix develop` fd-4 socket measured on task #896),
+with the snapshot taken before the child is spawned so no child-created
+socket can be filtered away. Second half of the same lesson:
 `/proc`-based checks need a stable steady state to inspect, so identify the
 state by the full assertion itself (poll until some child satisfies it) rather
 than by process position or a sleep — transient states (pre-exec, mid-cleanup)
