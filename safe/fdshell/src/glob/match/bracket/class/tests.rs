@@ -1,4 +1,4 @@
-use super::{class_contains, class_end, is_class_start};
+use super::{class_contains, class_end, class_member, is_class_start};
 use crate::mask::MaskBit::{Quoted, Unquoted};
 
 #[test]
@@ -96,4 +96,37 @@ fn graph_print_del_punct_classes() {
 fn unknown_class_is_none() {
     assert_eq!(class_contains(b"bogus", b'a'), None);
     assert_eq!(class_contains(b"", b'a'), None);
+}
+
+#[test]
+fn class_boundaries_hit_both_edges() {
+    // xdigit: the hex letters' low and high edges.
+    assert_eq!(class_contains(b"xdigit", b'@'), Some(false));
+    assert_eq!(class_contains(b"xdigit", b'A'), Some(true));
+    assert_eq!(class_contains(b"xdigit", b'G'), Some(false));
+    assert_eq!(class_contains(b"xdigit", b'`'), Some(false));
+    assert_eq!(class_contains(b"xdigit", b'a'), Some(true));
+    assert_eq!(class_contains(b"xdigit", b'g'), Some(false));
+    // blank is space and tab only; cntrl reaches DEL and stops at space.
+    assert_eq!(class_contains(b"blank", b'\t'), Some(true));
+    assert_eq!(class_contains(b"cntrl", 0x7F), Some(true));
+    assert_eq!(class_contains(b"cntrl", 0x80), Some(false));
+    // graph and punct start at 0x21 and stop at 0x7E; print starts at 0x20.
+    assert_eq!(class_contains(b"graph", 0x21), Some(true));
+    assert_eq!(class_contains(b"graph", 0x7E), Some(true));
+    assert_eq!(class_contains(b"graph", 0x7F), Some(false));
+    assert_eq!(class_contains(b"print", 0x20), Some(true));
+    assert_eq!(class_contains(b"print", 0x7E), Some(true));
+    assert_eq!(class_contains(b"punct", 0x21), Some(true));
+    assert_eq!(class_contains(b"punct", 0x7E), Some(true));
+    assert_eq!(class_contains(b"punct", 0x20), Some(false));
+    assert_eq!(class_contains(b"punct", 0x7F), Some(false));
+    // class_end scans from the first name byte: a `:]` there closes.
+    assert_eq!(class_end(b"[::]", 0), Some(4));
+    assert_eq!(class_end(b"[:]", 0), None);
+    // class_member reads the opener one byte before `i`.
+    assert_eq!(class_member(b"[:digit:]x", &[], 1, b'5'), Some((9, true)));
+    assert_eq!(class_member(b"[:digit:]x", &[], 1, b'x'), Some((9, false)));
+    assert_eq!(class_member(b"x[:digit:]", &[], 2, b'5'), Some((10, true)));
+    assert_eq!(class_member(b"[:bogus:]", &[], 1, b'b'), None);
 }

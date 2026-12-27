@@ -53,6 +53,7 @@ pub(in crate::glob) fn class_member(
 /// tell, because the host libc calls it a syntax error (`[[:bogus:]]`, rc 2).
 pub(crate) fn class_known(name: &[u8]) -> bool {
     // The table below matches on the name alone, so any byte answers the lookup.
+    // #[gamma::skip(literal.int_increment, reason = "class_contains answers Some for every byte of a known name, so probing with 1 instead of 0 changes nothing", tag = "equivalent")]
     class_contains(name, 0).is_some()
 }
 
