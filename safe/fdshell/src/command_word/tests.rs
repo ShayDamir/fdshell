@@ -460,6 +460,12 @@ fn expand_resets_the_vanished_marker() {
     let cmd = cmdline("echo", &[]);
     super::expand(&cmd, &cell).unwrap();
     assert!(!cell.borrow().unwrap().word0_vanished);
+    // The owned twin resets the marker the same way.
+    let cmd = cmdline("$(true)", &[]);
+    super::expand_owned(cmd, &cell).unwrap();
+    assert!(cell.borrow().unwrap().word0_vanished);
+    super::expand_owned(cmdline("echo", &[]), &cell).unwrap();
+    assert!(!cell.borrow().unwrap().word0_vanished);
 }
 
 /// A pipeline stage's expansion error propagates out of the pipeline.

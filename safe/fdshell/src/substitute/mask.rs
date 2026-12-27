@@ -85,3 +85,6 @@ pub(super) fn realign(
     *idx = peek.consumed();
     pad_mask(mask, before, out.len(), quoted);
 }
+
+#[cfg(test)]
+mod tests;
