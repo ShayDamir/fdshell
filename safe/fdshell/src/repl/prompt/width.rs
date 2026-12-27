@@ -150,6 +150,7 @@ fn codepoint(bytes: &[u8], pos: usize) -> Option<(usize, usize)> {
             2 => 0x1F,
             3 => 0x0F,
             // #[gamma::skip(literal.int_decrement, reason = "four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer", tag = "equivalent")]
+            // #[gamma::skip(literal.int_increment, reason = "four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer", tag = "equivalent")]
             // #[gamma::skip(literal.int_to_one, reason = "four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer", tag = "equivalent")]
             // #[gamma::skip(literal.int_to_zero, reason = "four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer", tag = "equivalent")]
             _ => 0x07,

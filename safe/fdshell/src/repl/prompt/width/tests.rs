@@ -297,6 +297,7 @@ fn escape_len_consumes_the_bands_at_their_exact_edges() {
     assert_eq!(super::escape_len(b"\x1b`3m", 0), 2);
     assert_eq!(super::escape_len(b"\x1b\x013m", 0), 1);
     assert_eq!(super::escape_len(b"\x1b[ m", 0), 4);
+    assert_eq!(super::escape_len(b"\x1b[\x1fm", 0), 2);
     assert_eq!(super::escape_len(b"\x1b[@m", 0), 3);
     assert_eq!(super::escape_len(b"\x1b[3~", 0), 4);
     assert_eq!(super::escape_len(b"\x1b[3\x7f", 0), 3);
