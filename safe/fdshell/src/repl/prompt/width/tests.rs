@@ -286,6 +286,37 @@ fn a_supplementary_codepoint_counts_as_one() {
     assert_eq!(run(&[vis(b"a\xf0\x9f\x98\x80b")]), 3);
 }
 
+/// The escape scan's bands are exact: the introducer band's edges (`@`, `_`),
+/// the parameter band's edges (space, and `@` just past it), and the final
+/// band's edges (`@` and `~`, with DEL just past it). The rows probe the
+/// helper itself, so a band mutant that only moves one edge shows here.
+#[test]
+fn escape_len_consumes_the_bands_at_their_exact_edges() {
+    assert_eq!(super::escape_len(b"\x1b@3m", 0), 4);
+    assert_eq!(super::escape_len(b"\x1b_3m", 0), 4);
+    assert_eq!(super::escape_len(b"\x1b`3m", 0), 2);
+    assert_eq!(super::escape_len(b"\x1b\x013m", 0), 1);
+    assert_eq!(super::escape_len(b"\x1b[ m", 0), 4);
+    assert_eq!(super::escape_len(b"\x1b[@m", 0), 3);
+    assert_eq!(super::escape_len(b"\x1b[3~", 0), 4);
+    assert_eq!(super::escape_len(b"\x1b[3\x7f", 0), 3);
+    assert_eq!(run(&[vis(b"a\x1b@3mb")]), 2);
+    assert_eq!(run(&[vis(b"a\x1b[3~b")]), 2);
+}
+
+/// A lead or a tail that fails the UTF-8 shape answers `None` (the walk
+/// counts the bytes alone), including a sequence truncated at the input's
+/// end and a tail just outside the continuation band.
+#[test]
+fn codepoint_answers_none_outside_the_utf8_shape() {
+    assert_eq!(super::codepoint(b"", 0), None);
+    assert_eq!(super::codepoint(b"a", 1), None);
+    assert_eq!(super::codepoint(b"\xe6", 0), None);
+    assert_eq!(super::codepoint(b"\xc3\x7f", 0), None);
+    assert_eq!(super::codepoint(b"\xc3\xc0", 0), None);
+    assert_eq!(super::codepoint(b"\xc3\xa9", 0), Some((2, 1)));
+}
+
 #[test]
 fn the_ascii_lead_has_its_own_decode_answer() {
     // Rule 2's probe of the helper, not of the consumer: `ascii_baseline` pins
