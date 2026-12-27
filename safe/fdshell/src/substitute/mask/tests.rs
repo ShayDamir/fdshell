@@ -27,5 +27,5 @@ fn push_expanded_marks_quoted_bytes() {
     push_expanded(&mut out, &mut mask, b"abc", true).unwrap();
     assert_eq!(mask, vec![MaskBit::Quoted; 3]);
     push_expanded(&mut out, &mut mask, b"d", false).unwrap();
-    assert_eq!(mask[3], MaskBit::Unquoted);
+    assert_eq!(mask.get(3), Some(&MaskBit::Unquoted));
 }
