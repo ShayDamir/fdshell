@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use alloc::collections::VecDeque;
 use alloc::sync::Arc;
 use alloc::{vec, vec::Vec};
 
@@ -13,7 +14,7 @@ use crate::history::policy::{control, record};
 /// entry per line, in the order the file holds them (the order they were submitted), a line
 /// the file left empty is no entry, and the bound drops the oldest end. All measured
 /// (bash 5.3.9, this host, 2026-11-25).
-fn entries_of(text: &[u8], bound: &Bound) -> Vec<ShortCStr> {
+fn entries_of(text: &[u8], bound: &Bound) -> VecDeque<ShortCStr> {
     super::entries(Arc::new(text.to_vec()), bound)
 }
 
@@ -22,7 +23,7 @@ fn one_entry_per_line_oldest_first() {
     let text = b"echo one\necho two\necho three\n";
     let seeded = entries_of(text, &Bound::All);
     assert_eq!(
-        bytes_of(&seeded),
+        deque_bytes_of(&seeded),
         vec![
             b"echo one".to_vec(),
             b"echo two".to_vec(),
@@ -31,17 +32,17 @@ fn one_entry_per_line_oldest_first() {
     );
     let bounded = entries_of(text, &Bound::Keep(2));
     assert_eq!(
-        bytes_of(&bounded),
+        deque_bytes_of(&bounded),
         vec![b"echo two".to_vec(), b"echo three".to_vec()]
     );
     assert_eq!(
-        bytes_of(&entries_of(b"a\n\n\nb\n", &Bound::All)),
+        deque_bytes_of(&entries_of(b"a\n\n\nb\n", &Bound::All)),
         vec![b"a".to_vec(), b"b".to_vec()]
     );
     assert!(entries_of(b"", &Bound::All).is_empty());
     // A final line with no newline is still an entry.
     assert_eq!(
-        bytes_of(&entries_of(b"a\nb", &Bound::All)),
+        deque_bytes_of(&entries_of(b"a\nb", &Bound::All)),
         vec![b"a".to_vec(), b"b".to_vec()]
     );
 }
@@ -52,12 +53,12 @@ fn a_long_line_does_not_swallow_the_next_one() {
     let mut text = long.to_vec();
     text.extend_from_slice(b"\nshort\n");
     assert_eq!(
-        bytes_of(&entries_of(&text, &Bound::All)),
+        deque_bytes_of(&entries_of(&text, &Bound::All)),
         vec![long.to_vec(), b"short".to_vec()]
     );
     // The bound still drops the oldest end over a long line.
     assert_eq!(
-        bytes_of(&entries_of(&text, &Bound::Keep(1))),
+        deque_bytes_of(&entries_of(&text, &Bound::Keep(1))),
         vec![b"short".to_vec()]
     );
 }
@@ -65,11 +66,11 @@ fn a_long_line_does_not_swallow_the_next_one() {
 #[test]
 fn a_nul_in_one_line_drops_only_that_line() {
     assert_eq!(
-        bytes_of(&entries_of(b"bad\0line\ngood\n", &Bound::All)),
+        deque_bytes_of(&entries_of(b"bad\0line\ngood\n", &Bound::All)),
         vec![b"good".to_vec()]
     );
     assert_eq!(
-        bytes_of(&entries_of(b"good\nbad\0line\n", &Bound::All)),
+        deque_bytes_of(&entries_of(b"good\nbad\0line\n", &Bound::All)),
         vec![b"good".to_vec()]
     );
 }
@@ -78,9 +79,9 @@ fn a_nul_in_one_line_drops_only_that_line() {
 /// measured, a pre-populated file came back holding only this session's commands.
 #[test]
 fn the_default_replaces_the_content() {
-    let entries = words_of(&[c"seed", c"echo a", c"echo b"]);
+    let entries = VecDeque::from(words_of(&[c"seed", c"echo a", c"echo b"]));
     assert_eq!(
-        bytes_of(to_write(false, &entries, 1)),
+        bytes_of(&to_write(false, &entries, 1)),
         vec![b"seed".to_vec(), b"echo a".to_vec(), b"echo b".to_vec()]
     );
 }
@@ -90,12 +91,15 @@ fn the_default_replaces_the_content() {
 /// mid-session, where every entry is new.
 #[test]
 fn histappend_appends_only_this_sessions_entries() {
-    let entries = words_of(&[c"seed", c"echo a", c"echo b"]);
+    let entries = VecDeque::from(words_of(&[c"seed", c"echo a", c"echo b"]));
     assert_eq!(
-        bytes_of(to_write(true, &entries, 1)),
+        bytes_of(&to_write(true, &entries, 1)),
         vec![b"echo a".to_vec(), b"echo b".to_vec()]
     );
-    assert_eq!(bytes_of(to_write(true, &entries, 0)), bytes_of(&entries));
+    assert_eq!(
+        bytes_of(&to_write(true, &entries, 0)),
+        deque_bytes_of(&entries)
+    );
     assert!(to_write(true, &entries, 9).is_empty());
 }
 
@@ -149,11 +153,11 @@ fn histappend_appends_and_the_default_truncates() {
 /// is both flags at once (measured).
 #[test]
 fn the_policy_answers_through_the_file_layer_too() {
-    let entries = words_of(&[c"a"]);
+    let entries = VecDeque::from(words_of(&[c"a"]));
     assert!(record(&control(None), &entries, &word(c"a")));
     let both = control(Some(&word(c"ignoreboth")));
     assert!(!record(&both, &entries, &word(c"a")));
-    assert!(!record(&both, &[], &word(c" ls")));
+    assert!(!record(&both, &VecDeque::new(), &word(c" ls")));
 }
 
 fn word(literal: &'static core::ffi::CStr) -> ShortCStr {
@@ -165,6 +169,13 @@ fn words_of(words: &[&'static core::ffi::CStr]) -> Vec<ShortCStr> {
 }
 
 fn bytes_of(entries: &[ShortCStr]) -> Vec<Vec<u8>> {
+    entries
+        .iter()
+        .map(|entry| entry.as_bytes().unwrap().to_vec())
+        .collect()
+}
+
+fn deque_bytes_of(entries: &VecDeque<ShortCStr>) -> Vec<Vec<u8>> {
     entries
         .iter()
         .map(|entry| entry.as_bytes().unwrap().to_vec())

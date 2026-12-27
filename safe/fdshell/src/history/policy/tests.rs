@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use alloc::collections::VecDeque;
 use alloc::{vec, vec::Vec};
 use core::ffi::CStr;
 
@@ -65,7 +66,7 @@ fn the_two_names_differ_when_unset_and_at_zero() {
 /// commands, then `HISTSIZE=2`, and the file held two lines.
 #[test]
 fn a_bound_keeps_the_newest_end_and_an_assignment_trims_what_is_there() {
-    let mut entries = words_of(&[c"one", c"two", c"three", c"four"]);
+    let mut entries = VecDeque::from(words_of(&[c"one", c"two", c"three", c"four"]));
     Bound::Keep(3).trim(&mut entries);
     assert_eq!(
         bytes_of(&entries),
@@ -119,7 +120,7 @@ fn the_table_reads_words_separated_by_colons_and_ignores_the_rest() {
 fn duplicates_are_recorded_by_default() {
     assert!(record(
         &control(None),
-        &words_of(&[c"echo a"]),
+        &VecDeque::from(words_of(&[c"echo a"])),
         &word(c"echo a")
     ));
 }
@@ -129,9 +130,21 @@ fn duplicates_are_recorded_by_default() {
 #[test]
 fn ignoredups_skips_only_a_line_equal_to_the_one_before_it() {
     let table = control(Some(&word(c"ignoredups")));
-    assert!(!record(&table, &words_of(&[c"a"]), &word(c"a")));
-    assert!(record(&table, &words_of(&[c"a", c"b"]), &word(c"a")));
-    assert!(record(&table, &words_of(&[c"a"]), &word(c"b")));
+    assert!(!record(
+        &table,
+        &VecDeque::from(words_of(&[c"a"])),
+        &word(c"a")
+    ));
+    assert!(record(
+        &table,
+        &VecDeque::from(words_of(&[c"a", c"b"])),
+        &word(c"a")
+    ));
+    assert!(record(
+        &table,
+        &VecDeque::from(words_of(&[c"a"])),
+        &word(c"b")
+    ));
 }
 
 /// `ignorespace` skips a line that **starts** with a space (measured); a line that merely
@@ -139,11 +152,11 @@ fn ignoredups_skips_only_a_line_equal_to_the_one_before_it() {
 #[test]
 fn ignorespace_skips_a_line_that_starts_with_a_space() {
     let table = control(Some(&word(c"ignorespace")));
-    assert!(!record(&table, &[], &word(c" ls")));
-    assert!(record(&table, &[], &word(c"a b")));
-    assert!(record(&table, &[], &word(c"")));
+    assert!(!record(&table, &VecDeque::new(), &word(c" ls")));
+    assert!(record(&table, &VecDeque::new(), &word(c"a b")));
+    assert!(record(&table, &VecDeque::new(), &word(c"")));
     let dups_only = control(Some(&word(c"ignoredups")));
-    assert!(record(&dups_only, &[], &word(c" ls")));
+    assert!(record(&dups_only, &VecDeque::new(), &word(c" ls")));
 }
 
 /// The recall walk, measured on a pty: from the bottom (the walk has not started, so
@@ -204,7 +217,7 @@ fn words_of(words: &[&'static CStr]) -> Vec<ShortCStr> {
     words.iter().map(|word| ShortCStr::from(*word)).collect()
 }
 
-fn bytes_of(entries: &[ShortCStr]) -> Vec<Vec<u8>> {
+fn bytes_of(entries: &VecDeque<ShortCStr>) -> Vec<Vec<u8>> {
     entries
         .iter()
         .map(|entry| entry.as_bytes().unwrap().to_vec())

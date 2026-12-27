@@ -100,10 +100,7 @@ fn h_and_full_hostname_answer_the_same_gethostname_call() {
     let mut buf = [0u8; 256];
     let len = gethostname(&mut buf).unwrap();
     let host = buf.get(..len).unwrap().to_vec();
-    assert_eq!(
-        answer(&cell, ValueEscape::Hostname),
-        Some(cut(&host))
-    );
+    assert_eq!(answer(&cell, ValueEscape::Hostname), Some(cut(&host)));
     assert_eq!(answer(&cell, ValueEscape::FullHostname), Some(host));
 }
 
@@ -132,10 +129,7 @@ fn dollar_answers_for_the_runners_effective_uid() {
     // prompt prints `#` only for the superuser.
     let cell = cell(true);
     let want = if geteuid() == 0 { b"#" } else { b"$" };
-    assert_eq!(
-        answer(&cell, ValueEscape::Dollars),
-        Some(want.to_vec())
-    );
+    assert_eq!(answer(&cell, ValueEscape::Dollars), Some(want.to_vec()));
 }
 
 #[test]
@@ -175,30 +169,21 @@ fn v_and_full_version_draw_the_crates_own_version() {
     // the divergence #623 documents.
     let cell = cell(true);
     let want = env!("CARGO_PKG_VERSION").as_bytes().to_vec();
-    assert_eq!(
-        answer(&cell, ValueEscape::Version),
-        Some(want.clone())
-    );
+    assert_eq!(answer(&cell, ValueEscape::Version), Some(want.clone()));
     assert_eq!(answer(&cell, ValueEscape::PlusVersion), Some(want));
 }
 
 #[test]
 fn j_is_the_count_of_both_task_maps() {
     let cell = cell(true);
-    assert_eq!(
-        answer(&cell, ValueEscape::Jobs),
-        Some(b"0".to_vec())
-    );
+    assert_eq!(answer(&cell, ValueEscape::Jobs), Some(b"0".to_vec()));
     let (named, anon) = (child_task(), child_task());
     {
         let mut state = cell.borrow_mut().unwrap();
         state.jobs.insert_named(ShortCStr::from(c"named"), named);
         state.jobs.push_anon(anon);
     }
-    assert_eq!(
-        answer(&cell, ValueEscape::Jobs),
-        Some(b"2".to_vec())
-    );
+    assert_eq!(answer(&cell, ValueEscape::Jobs), Some(b"2".to_vec()));
     let mut state = cell.borrow_mut().unwrap();
     reap(state.jobs.drain_named());
     reap(state.jobs.drain_anon());
@@ -210,10 +195,7 @@ fn the_counters_draw_the_number_the_command_gets() {
     // two answers still agree (bash 5.3.9 measured, 2026-11-25: `[263|1]` at the first
     // prompt of a session whose history file is *empty*).
     let cell = cell(true);
-    assert_eq!(
-        answer(&cell, ValueEscape::History),
-        Some(b"1".to_vec())
-    );
+    assert_eq!(answer(&cell, ValueEscape::History), Some(b"1".to_vec()));
     assert_eq!(
         answer(&cell, ValueEscape::AlignedNumber),
         Some(b"1".to_vec())
@@ -223,10 +205,7 @@ fn the_counters_draw_the_number_the_command_gets() {
     // in the list answers 2 and 6. A pty row pins the same split with a real
     // pre-loaded `HISTFILE` (`tests/history.rs`).
     cell.borrow_mut().unwrap().command_number = 5;
-    assert_eq!(
-        answer(&cell, ValueEscape::History),
-        Some(b"1".to_vec())
-    );
+    assert_eq!(answer(&cell, ValueEscape::History), Some(b"1".to_vec()));
     assert_eq!(
         answer(&cell, ValueEscape::AlignedNumber),
         Some(b"6".to_vec())
@@ -234,11 +213,8 @@ fn the_counters_draw_the_number_the_command_gets() {
     cell.borrow_mut()
         .unwrap()
         .history
-        .push(ShortCStr::from(c"echo a"));
-    assert_eq!(
-        answer(&cell, ValueEscape::History),
-        Some(b"2".to_vec())
-    );
+        .push_back(ShortCStr::from(c"echo a"));
+    assert_eq!(answer(&cell, ValueEscape::History), Some(b"2".to_vec()));
     assert_eq!(
         answer(&cell, ValueEscape::AlignedNumber),
         Some(b"6".to_vec())

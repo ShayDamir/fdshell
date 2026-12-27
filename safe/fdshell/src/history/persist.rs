@@ -48,10 +48,10 @@ pub(crate) fn write_at_exit(cell: &ForkCell<ShellState>) {
         };
         let append = state.options & crate::options::HISTAPPEND != 0;
         let lines = file::to_write(append, &state.history, state.history_read);
-        if !file::should_write(append, state.history_at_startup, lines) {
+        if !file::should_write(append, state.history_at_startup, &lines) {
             return;
         }
-        (path, append, file::payload(&cap_of(&state), lines))
+        (path, append, file::payload(&cap_of(&state), &lines))
     };
     let _ = file::write(&path, append, &payload);
 }

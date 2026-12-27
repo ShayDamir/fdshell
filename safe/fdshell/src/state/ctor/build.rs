@@ -61,7 +61,7 @@ pub(crate) fn build() -> ShellState {
         optind: crate::intercept::getopts::DEFAULT_OPTIND,
         optchar: 0,
         command_number: 0,
-        history: Vec::new(),
+        history: VecDeque::new(),
         history_read: 0,
         history_at_startup: false,
         options: crate::options::DEFAULTS,

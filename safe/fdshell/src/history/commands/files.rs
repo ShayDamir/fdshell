@@ -22,6 +22,7 @@
 //!   `-a` appended from there).
 
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
 
 use sys::ShortCStr;
@@ -53,7 +54,7 @@ pub(crate) fn write_to(
         if lines.is_empty() && append {
             return Ok(());
         }
-        file::payload(&persist::cap_of(&state), lines)
+        file::payload(&persist::cap_of(&state), &lines)
     };
     file::write(&path.export(), append, &payload)
         .change_context(HistoryError::Write { path: path.clone() })?;
@@ -94,7 +95,8 @@ pub(crate) fn read_from(
         )
     };
     let start = if only_new { skip } else { 0 };
-    absorb(cell, entries.get(start..).unwrap_or(&[]), &bound)
+    let tail: Vec<ShortCStr> = entries.iter().skip(start).cloned().collect();
+    absorb(cell, &tail, &bound)
 }
 
 /// The read entries into the list: the append, the bound, and the boundary left where the
@@ -111,7 +113,7 @@ fn absorb(
         return Ok(());
     };
     let before = state.history.len();
-    state.history.extend_from_slice(lines);
+    state.history.extend(lines.iter().cloned());
     bound.trim(&mut state.history);
     let after = state.history.len();
     state.history_read = history::shift_boundary(state.history_read, before, after);

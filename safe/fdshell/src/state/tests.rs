@@ -574,7 +574,7 @@ fn the_word_scratch_is_per_command() {
 fn an_assignment_to_histsize_syncs_the_history_list() {
     let mut state = ShellState::new();
     for word in [c"one", c"two", c"three"] {
-        state.history.push(ShortCStr::from(word));
+        state.history.push_back(ShortCStr::from(word));
     }
     state.set_var(
         ShortCStr::from(c"HISTSIZE"),
@@ -582,7 +582,7 @@ fn an_assignment_to_histsize_syncs_the_history_list() {
     );
     assert_eq!(state.history.len(), 2, "the assignment trims what is there");
     assert_eq!(
-        state.history.first().unwrap().as_bytes().unwrap(),
+        state.history.front().unwrap().as_bytes().unwrap(),
         b"two",
         "and it drops the oldest end"
     );

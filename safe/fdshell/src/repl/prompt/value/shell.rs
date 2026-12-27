@@ -96,3 +96,6 @@ impl Values for ShellValues<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

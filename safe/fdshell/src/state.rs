@@ -125,7 +125,7 @@ pub struct ShellState {
     /// point the `histappend` path appends from — and `history_at_startup` is whether a
     /// `HISTFILE` was known then, which is the only file the default write touches
     /// (measured, task #644).
-    pub(crate) history: Vec<ShortCStr>,
+    pub(crate) history: VecDeque<ShortCStr>,
     pub(crate) history_read: usize,
     pub(crate) history_at_startup: bool,
     pub(crate) options: u32,

@@ -9,7 +9,7 @@
 //! these variables (`numarg`'s `LEGAL_NUMBER`, LESSONS: "Builtin numeric
 //! arguments name a bash grammar").
 
-use alloc::vec::Vec;
+use alloc::{collections::VecDeque, vec::Vec};
 
 use sys::ShortCStr;
 
@@ -45,14 +45,15 @@ pub(crate) fn bound(value: Option<&ShortCStr>, unset: Bound, zero: Bound) -> Bou
 }
 
 impl Bound {
-    /// Keep the last `bound` entries, dropping the oldest (measured: `HISTSIZE=3` with
-    /// six commands leaves the last three).
-    pub(crate) fn trim(&self, list: &mut Vec<ShortCStr>) {
+    /// Keep the last `bound` entries, dropping the oldest (measured: `HISTSIZE=3` with six commands leaves the last three).
+    pub(crate) fn trim(&self, list: &mut VecDeque<ShortCStr>) {
         let Bound::Keep(keep) = self else {
             return;
         };
         let dropped = list.len().saturating_sub(*keep);
-        list.drain(..dropped);
+        for _ in 0..dropped {
+            list.pop_front();
+        }
     }
 }
 
@@ -92,11 +93,11 @@ pub(crate) fn control(value: Option<&ShortCStr>) -> Control {
 /// line that duplicates the entry **immediately before it** (measured: a duplicate
 /// of an earlier entry is kept, so `a`, `b`, `a` all stay and only a second `a`
 /// right after an `a` is dropped).
-pub(crate) fn record(control: &Control, list: &[ShortCStr], line: &ShortCStr) -> bool {
+pub(crate) fn record(control: &Control, list: &VecDeque<ShortCStr>, line: &ShortCStr) -> bool {
     if control.ignore_space && line.starts_with(b" ") {
         return false;
     }
-    let duplicate = control.ignore_dups && list.last().is_some_and(|last| last.eq(line));
+    let duplicate = control.ignore_dups && list.back().is_some_and(|last| last.eq(line));
     !duplicate
 }
 
@@ -119,7 +120,7 @@ pub(crate) fn recall(
     saved: &[u8],
 ) -> Option<Vec<u8>> {
     match (position, direction) {
-        (None, Direction::Up) => newest(list),
+        (None, Direction::Up) => bytes(list.last()?),
         (Some(index), Direction::Up) => list.get(index.checked_sub(1)?).and_then(bytes),
         (None, Direction::Down) => None,
         (Some(index), Direction::Down) => Some(match list.get(index + 1) {
@@ -129,13 +130,8 @@ pub(crate) fn recall(
     }
 }
 
-/// The newest entry, and one entry's bytes — both answers `None` when there is nothing
-/// to answer, which the measured rules read as "the key does nothing".
-fn newest(list: &[ShortCStr]) -> Option<Vec<u8>> {
-    bytes(list.last()?)
-}
-
-/// the bytes of a stored entry
+/// One entry's bytes — `None` when there is nothing to answer, which the measured rules
+/// read as "the key does nothing".
 fn bytes(entry: &ShortCStr) -> Option<Vec<u8>> {
     entry.as_bytes().ok().map(|bytes| bytes.to_vec())
 }

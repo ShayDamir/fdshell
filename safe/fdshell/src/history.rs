@@ -67,7 +67,7 @@ pub(crate) fn record(cell: &ForkCell<ShellState>, input: &ScriptText) {
         return;
     }
     let before = state.history.len() + 1;
-    state.history.push(stored);
+    state.history.push_back(stored);
     bound.trim(&mut state.history);
     state.history_read = shift_boundary(state.history_read, before, state.history.len());
 }
@@ -78,7 +78,7 @@ pub(crate) fn snapshot(cell: &ForkCell<ShellState>) -> Vec<ShortCStr> {
     let Ok(state) = cell.borrow() else {
         return Vec::new();
     };
-    state.history.clone()
+    state.history.iter().cloned().collect()
 }
 
 /// The `HISTSIZE` sync the setter calls (the only assignment with a sync of its own —

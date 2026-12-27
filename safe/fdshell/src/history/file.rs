@@ -27,6 +27,7 @@
 //! * The cap counts **entries**; bash counts file **lines**, and the two differ only for
 //!   an entry that holds a newline — which fdshell stores verbatim (README).
 
+use alloc::collections::VecDeque;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
@@ -45,9 +46,9 @@ const CHUNK: usize = 4096;
 /// The startup read: the file's lines, oldest first, bounded — in the order the file holds
 /// them, which is the order they were submitted. A file that cannot be opened or read seeds
 /// an empty list, in bash's silence (measured).
-pub(crate) fn read_lines(path: &ExportedCStr, bound: &Bound) -> Vec<ShortCStr> {
+pub(crate) fn read_lines(path: &ExportedCStr, bound: &Bound) -> VecDeque<ShortCStr> {
     let Some(text) = read_all(path) else {
-        return Vec::new();
+        return VecDeque::new();
     };
     entries(Arc::new(text), bound)
 }
@@ -55,8 +56,8 @@ pub(crate) fn read_lines(path: &ExportedCStr, bound: &Bound) -> Vec<ShortCStr> {
 /// The reading's rules, kept separate from the syscall so they stay pinnable in-process: one entry per line, a line the
 /// file left empty is no entry, and the bound drops the oldest end (measured, `file`). Each line is a view of the
 /// shared buffer, so a NUL drops only its own line.
-pub(crate) fn entries(arc: Arc<Vec<u8>>, bound: &Bound) -> Vec<ShortCStr> {
-    let mut list = Vec::new();
+pub(crate) fn entries(arc: Arc<Vec<u8>>, bound: &Bound) -> VecDeque<ShortCStr> {
+    let mut list = VecDeque::new();
     let mut offset = 0;
     for line in arc.split(|byte| *byte == b'\n') {
         let range = offset..offset + line.len();
@@ -64,7 +65,7 @@ pub(crate) fn entries(arc: Arc<Vec<u8>>, bound: &Bound) -> Vec<ShortCStr> {
         if !line.is_empty()
             && let Ok(entry) = ShortCStr::from_arc_range(Arc::clone(&arc), range)
         {
-            list.push(entry);
+            list.push_back(entry);
         }
     }
     bound.trim(&mut list);
@@ -74,11 +75,11 @@ pub(crate) fn entries(arc: Arc<Vec<u8>>, bound: &Bound) -> Vec<ShortCStr> {
 /// The entries this write hands over: with `histappend` on, only the ones added during
 /// this session (`from` is where the startup read ended); with the default, the whole
 /// list.
-pub(crate) fn to_write(append: bool, list: &[ShortCStr], from: usize) -> &[ShortCStr] {
+pub(crate) fn to_write(append: bool, list: &VecDeque<ShortCStr>, from: usize) -> Vec<ShortCStr> {
     if append {
-        return list.get(from..).unwrap_or(&[]);
+        return list.iter().skip(from).cloned().collect();
     }
-    list
+    list.iter().cloned().collect()
 }
 
 /// Whether the exit write touches the filesystem at all, measured: a file whose name was
