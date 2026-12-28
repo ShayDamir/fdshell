@@ -1,7 +1,8 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::lines::delimiter_span;
 use super::{
-    Operator, body_regions, delimiter_resume, skip, skip_region, terminator_spans, unterminated,
+    Operator, body_regions, delimiter_resume, skip, skip_region, terminator_spans,
+    terminator_spans_from, unterminated,
 };
 use alloc::vec;
 
@@ -366,6 +367,21 @@ fn body_regions_of_a_semicolon_terminated_run_without_a_region() {
 // The delimiter line is the second half of the same scan: one span per heredoc,
 // its bytes only (the terminating newline excluded), derived from the region's
 // terminator start. Two operators on one line yield two spans, in order.
+#[test]
+fn terminator_spans_from_derives_the_same_spans_from_the_regions() {
+    let line = b"cat <<A; cat <<B\nb1\nA\nb2\nB\n";
+    assert_eq!(
+        terminator_spans_from(line, &body_regions(line)),
+        vec![(20, 21), (25, 26)]
+    );
+    assert!(terminator_spans_from(line, &[]).is_empty());
+    // A region whose delimiter line is empty yields no span, as `terminator_spans`.
+    assert!(
+        terminator_spans_from(b"cat <<''\nbody\n\n", &body_regions(b"cat <<''\nbody\n\n"))
+            .is_empty()
+    );
+}
+
 #[test]
 fn terminator_spans_are_the_delimiter_lines_of_the_regions() {
     assert_eq!(

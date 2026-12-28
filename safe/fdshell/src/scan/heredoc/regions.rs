@@ -69,9 +69,19 @@ pub(crate) fn body_regions(line: &[u8]) -> Vec<(usize, usize)> {
 /// The line is scanned as opaque data (a terminator may carry an unbalanced
 /// quote byte), so the newline search is a plain byte scan.
 pub(crate) fn terminator_spans(line: &[u8]) -> Vec<(usize, usize)> {
-    body_regions(line)
-        .into_iter()
-        .map(|(_start, term_start)| (term_start, terminator_end(line, term_start)))
+    terminator_spans_from(line, &body_regions(line))
+}
+
+/// [`terminator_spans`] over already-computed `regions`, so a caller that
+/// already scanned the body regions derives the delimiter lines without
+/// scanning the text a second time.
+pub(crate) fn terminator_spans_from(
+    line: &[u8],
+    regions: &[(usize, usize)],
+) -> Vec<(usize, usize)> {
+    regions
+        .iter()
+        .map(|&(_start, term_start)| (term_start, terminator_end(line, term_start)))
         .filter(|(start, stop)| stop > start)
         .collect()
 }

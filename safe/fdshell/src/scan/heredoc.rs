@@ -29,7 +29,7 @@ pub(crate) use op::operator_word;
 pub(crate) use op::{Operator, attached, invalid_delimiter, operator_delim, word_with_operand_end};
 pub(crate) use opaque::operator_count_opaque;
 pub(crate) use ops::{operator_count, operator_delims, operator_sites};
-pub(crate) use regions::{body_regions, terminator_end, terminator_spans};
+pub(crate) use regions::{body_regions, terminator_spans, terminator_spans_from};
 
 /// If `line[run_start..run_end]` is a heredoc command line, return the index
 /// of the newline terminating the last delimiter line (or `line.len()` when

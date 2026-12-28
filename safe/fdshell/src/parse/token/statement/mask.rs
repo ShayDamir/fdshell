@@ -25,16 +25,7 @@ impl HeredocMask {
         if regions.is_empty() {
             return None;
         }
-        let terminators = regions
-            .iter()
-            .map(|&(_, term_start)| {
-                (
-                    term_start,
-                    crate::scan::heredoc::terminator_end(line, term_start),
-                )
-            })
-            .filter(|(start, stop)| stop != start)
-            .collect();
+        let terminators = crate::scan::heredoc::terminator_spans_from(line, &regions);
         Some(Self {
             regions,
             terminators,
