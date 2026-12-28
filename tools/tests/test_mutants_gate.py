@@ -377,14 +377,36 @@ class ShardedGammaArgvTests(unittest.TestCase):
         )
 
 
-def sharded_args(tmp: Path, shards: int = 3) -> SimpleNamespace:
+def sharded_args(
+    tmp: Path, shards: int = 3, prune_caches: bool = True
+) -> SimpleNamespace:
     return SimpleNamespace(
         shards=shards,
         jobs=2,
         profile=None,
         incremental=False,
         output=tmp / "out",
+        prune_caches=prune_caches,
     )
+
+
+def seed_sentinel(directory: Path) -> None:
+    """Create a dummy file inside `directory` so pruning is observable."""
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "sentinel.txt").write_text("sentinel", encoding="utf-8")
+
+
+def seed_shard_caches(argv: list[str], kwargs: dict) -> None:
+    """Seed the cache/xdg dirs a real gamma shard would create."""
+    if "--cache-dir" in argv:
+        seed_sentinel(Path(argv[argv.index("--cache-dir") + 1]))
+    env = kwargs.get("env") or {}
+    if "XDG_CACHE_HOME" in env:
+        seed_sentinel(Path(env["XDG_CACHE_HOME"]))
+
+
+def has_cache_dirs(group_dir: Path) -> bool:
+    return any(group_dir.glob("cache-*")) or any(group_dir.glob("xdg-*"))
 
 
 class RunGroupShardedTests(unittest.TestCase):
@@ -397,6 +419,12 @@ class RunGroupShardedTests(unittest.TestCase):
             def fake_run(argv, root, **kwargs):
                 calls.append(argv)
                 envs.append(kwargs.get("env"))
+                if argv[:2] == ["cargo-gamma", "merge"]:
+                    write_report(
+                        Path(argv[argv.index("--json-report") + 1]), ["Killed"]
+                    )
+                    return fake_proc(0)
+                seed_shard_caches(argv, kwargs)
                 if "--artifact-dir" in argv:
                     artifact_dir = Path(argv[argv.index("--artifact-dir") + 1])
                     write_report(artifact_dir / "gamma-report.json", ["Killed"])
@@ -406,6 +434,15 @@ class RunGroupShardedTests(unittest.TestCase):
                 status = mutants_gate.run_group_sharded(
                     args, Path(tmp), 7, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
                 )
+            self.assertEqual(status, 0)
+            group_dir = args.output / "group-07"
+            # Successful merge: caches pruned, shard + merged reports kept.
+            self.assertFalse(has_cache_dirs(group_dir))
+            for shard in range(3):
+                self.assertTrue(
+                    (group_dir / f"shard-{shard}" / "gamma-report.json").is_file()
+                )
+            self.assertTrue((group_dir / "gamma-report.json").is_file())
         self.assertEqual(status, 0)
         self.assertEqual(len(calls), 4)  # 3 shards + merge
         self.assertEqual(
@@ -430,7 +467,11 @@ class RunGroupShardedTests(unittest.TestCase):
             def fake_run(argv, root, **kwargs):
                 calls.append(argv)
                 if argv[:2] == ["cargo-gamma", "merge"]:
+                    write_report(
+                        Path(argv[argv.index("--json-report") + 1]), ["Killed"]
+                    )
                     return fake_proc(0)
+                seed_shard_caches(argv, kwargs)
                 # Shard 1 has no mutants: gamma exits 0 and writes no report.
                 if argv[argv.index("--shard-index") + 1] == "1":
                     return fake_proc(0)
@@ -442,6 +483,9 @@ class RunGroupShardedTests(unittest.TestCase):
                 status = mutants_gate.run_group_sharded(
                     args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
                 )
+            self.assertEqual(status, 0)
+            self.assertFalse(has_cache_dirs(args.output / "group-00"))
+            self.assertTrue((args.output / "group-00" / "gamma-report.json").is_file())
         self.assertEqual(status, 0)
         merged = " ".join(calls[-1])
         self.assertIn("shard-0/gamma-report.json", merged)
@@ -457,12 +501,16 @@ class RunGroupShardedTests(unittest.TestCase):
                 calls.append(argv)
                 if "--shard-index" in argv and argv[argv.index("--shard-index") + 1] == "1":
                     return fake_proc(1, stderr="boom")
+                seed_shard_caches(argv, kwargs)
                 return fake_proc(0)
 
             with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
                 status = mutants_gate.run_group_sharded(
                     args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
                 )
+            self.assertEqual(status, 1)
+            # No merge attempted, so the caches stay for diagnosis.
+            self.assertTrue(has_cache_dirs(args.output / "group-00"))
         self.assertEqual(status, 1)
         self.assertEqual(len(calls), 3)  # shards only, no merge
 
@@ -486,6 +534,7 @@ class RunGroupShardedTests(unittest.TestCase):
             def fake_run(argv, root, **kwargs):
                 if argv[:2] == ["cargo-gamma", "merge"]:
                     return fake_proc(1, stderr="merge boom")
+                seed_shard_caches(argv, kwargs)
                 if "--artifact-dir" in argv:
                     artifact_dir = Path(argv[argv.index("--artifact-dir") + 1])
                     write_report(artifact_dir / "gamma-report.json", ["Killed"])
@@ -495,6 +544,7 @@ class RunGroupShardedTests(unittest.TestCase):
                 status = mutants_gate.run_group_sharded(
                     args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
                 )
+            self.assertTrue(has_cache_dirs(args.output / "group-00"))
         self.assertEqual(status, 1)
 
     def test_missing_executable_during_merge_is_status_2(self):
@@ -504,6 +554,7 @@ class RunGroupShardedTests(unittest.TestCase):
             def fake_run(argv, root, **kwargs):
                 if argv[:2] == ["cargo-gamma", "merge"]:
                     raise mutants_gate.GateError("`cargo-gamma` not found on PATH")
+                seed_shard_caches(argv, kwargs)
                 if "--artifact-dir" in argv:
                     artifact_dir = Path(argv[argv.index("--artifact-dir") + 1])
                     write_report(artifact_dir / "gamma-report.json", ["Killed"])
@@ -513,11 +564,101 @@ class RunGroupShardedTests(unittest.TestCase):
                 status = mutants_gate.run_group_sharded(
                     args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
                 )
+            self.assertTrue(has_cache_dirs(args.output / "group-00"))
         self.assertEqual(status, 2)
 
 
+    def _sharded_run(self, tmp, *, prune_caches=True, merge_writes_report=True,
+                     merge_status=0, shard_writes_report=True):
+        """Run one sharded group with seeded caches; return (args, status)."""
+        args = sharded_args(Path(tmp), prune_caches=prune_caches)
+
+        def fake_run(argv, root, **kwargs):
+            if argv[:2] == ["cargo-gamma", "merge"]:
+                if merge_writes_report:
+                    write_report(
+                        Path(argv[argv.index("--json-report") + 1]), ["Killed"]
+                    )
+                return fake_proc(merge_status, stderr="merge boom")
+            seed_shard_caches(argv, kwargs)
+            if shard_writes_report:
+                artifact_dir = Path(argv[argv.index("--artifact-dir") + 1])
+                write_report(artifact_dir / "gamma-report.json", ["Killed"])
+            return fake_proc(0)
+
+        with mock.patch.object(mutants_gate, "run", side_effect=fake_run):
+            status = mutants_gate.run_group_sharded(
+                args, Path(tmp), 0, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
+            )
+        return args, status
+
+    def test_no_prune_caches_keeps_caches_on_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args, status = self._sharded_run(tmp, prune_caches=False)
+            self.assertEqual(status, 0)
+            self.assertTrue(has_cache_dirs(args.output / "group-00"))
+            self.assertTrue((args.output / "group-00" / "gamma-report.json").is_file())
+
+    def test_no_shard_reports_keeps_caches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args, status = self._sharded_run(tmp, shard_writes_report=False)
+            self.assertEqual(status, 1)
+            self.assertTrue(has_cache_dirs(args.output / "group-00"))
+
+    def test_merge_exit_zero_without_report_keeps_caches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            args, status = self._sharded_run(tmp, merge_writes_report=False)
+            self.assertEqual(status, 0)
+            self.assertTrue(has_cache_dirs(args.output / "group-00"))
+            self.assertFalse((args.output / "group-00" / "gamma-report.json").is_file())
+
+    def test_prune_group_caches_removes_only_listed_dirs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            group_dir = Path(tmp) / "group-00"
+            for name in ("cache-0", "cache-1", "xdg-0"):
+                seed_sentinel(group_dir / name)
+            seed_sentinel(group_dir / "shard-0")
+            write_report(group_dir / "gamma-report.json", ["Killed"])
+            mutants_gate.prune_group_caches(
+                [
+                    group_dir / "cache-0",
+                    group_dir / "cache-1",
+                    group_dir / "xdg-0",
+                    group_dir / "cache-99",  # absent: tolerated
+                ]
+            )
+            self.assertFalse(has_cache_dirs(group_dir))
+            self.assertTrue((group_dir / "shard-0" / "sentinel.txt").is_file())
+            self.assertTrue((group_dir / "gamma-report.json").is_file())
+
+    def test_prune_group_caches_warns_and_continues_on_oserror(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            group_dir = Path(tmp) / "group-00"
+            seed_sentinel(group_dir / "cache-0")
+            seed_sentinel(group_dir / "xdg-0")
+            real_rmtree = mutants_gate.shutil.rmtree
+
+            def flaky_rmtree(path):
+                if Path(path).name == "cache-0":
+                    raise OSError("locked")
+                return real_rmtree(path)
+
+            with mock.patch.object(
+                mutants_gate.shutil, "rmtree", side_effect=flaky_rmtree
+            ), contextlib.redirect_stderr(io.StringIO()):
+                mutants_gate.prune_group_caches(
+                    [group_dir / "cache-0", group_dir / "xdg-0"]
+                )
+            self.assertTrue((group_dir / "cache-0" / "sentinel.txt").is_file())
+            self.assertFalse((group_dir / "xdg-0").exists())
+
+
 def gate_args(
-    tmp: Path, shards: int = 1, dry_run: bool = False, min_score: float = 0.0
+    tmp: Path,
+    shards: int = 1,
+    dry_run: bool = False,
+    min_score: float = 0.0,
+    prune_caches: bool = True,
 ) -> SimpleNamespace:
     return SimpleNamespace(
         shards=shards,
@@ -527,6 +668,7 @@ def gate_args(
         output=Path(tmp) / "out",
         dry_run=dry_run,
         min_score=min_score,
+        prune_caches=prune_caches,
     )
 
 
@@ -870,6 +1012,39 @@ class IncrementalFlagTests(unittest.TestCase):
     def test_no_incremental_is_off(self):
         self.assertFalse(
             self.captured_incremental(["--run", "--no-incremental", "src/lib.rs"])
+        )
+
+
+class PruneCachesFlagTests(unittest.TestCase):
+    def captured_prune_caches(self, argv: list[str]) -> bool:
+        captured: dict[str, bool] = {}
+
+        def fake_run_gate(args, root, mappings):
+            captured["prune_caches"] = args.prune_caches
+            return 0
+
+        mapping = mutants_gate.Mapping(Path("src/lib.rs"), "fdshell", True, ())
+        with mock.patch.object(
+            mutants_gate, "select_files", return_value=([Path("src/lib.rs")], {Path("src/lib.rs")})
+        ), mock.patch.object(
+            mutants_gate, "collect_mappings", return_value=([mapping], 0, 0)
+        ), mock.patch.object(
+            mutants_gate, "run_gate", side_effect=fake_run_gate
+        ):
+            self.assertEqual(mutants_gate.main(argv), 0)
+        return captured["prune_caches"]
+
+    def test_default_is_prune_caches(self):
+        self.assertTrue(self.captured_prune_caches(["--run", "src/lib.rs"]))
+
+    def test_explicit_prune_caches_is_on(self):
+        self.assertTrue(
+            self.captured_prune_caches(["--run", "--prune-caches", "src/lib.rs"])
+        )
+
+    def test_no_prune_caches_is_off(self):
+        self.assertFalse(
+            self.captured_prune_caches(["--run", "--no-prune-caches", "src/lib.rs"])
         )
 
 

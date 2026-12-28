@@ -54,7 +54,13 @@ and applies even with `--cache-dir` set, so shards sharing one
 is `shards * jobs`. Shard reports are combined with `cargo-gamma
 merge` into one `gamma-report.json` per group; if any shard fails,
 the group fails and no merge is attempted (a merge of the survivors
-would silently shrink the population).
+would silently shrink the population). After a successful merge the
+per-shard `cache-*`/`xdg-*` dirs are pruned by default (each holds
+~1.3G of instrumented build and no verdict data), retaining only the
+`shard-*` reports and the merged `gamma-report.{json,html}`; use
+`--no-prune-caches` to keep them, e.g. to promote hints from a shard's
+`last-gamma-run.json`. Pruning happens only on merge success — a
+failed or unmerged group keeps its caches for diagnosis.
 
 Incremental runs are default-on: every cargo-gamma invocation passes
 `--incremental build` (and `gamma.toml` sets the same policy), so gamma
@@ -81,11 +87,13 @@ other validation failures.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 import json
 from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -499,6 +507,28 @@ def merge_argv(group_dir: Path, shard_dirs: list[Path]) -> list[str]:
     ]
 
 
+def prune_group_caches(dirs: Iterable[Path]) -> None:
+    """Delete per-shard cache/xdg dirs, tolerating absent dirs.
+
+    Only the dirs passed in are removed (never a ``cache-*`` glob, so a
+    stale dir from a run with a different shard count is untouched).
+    A cleanup failure warns and continues: a successful merge's exit
+    status must not be masked by a cleanup failure.
+    """
+    removed = 0
+    for directory in dirs:
+        if not directory.is_dir():
+            continue
+        try:
+            shutil.rmtree(directory)
+        except OSError as err:
+            print(f"warning: could not prune {directory}: {err}", file=sys.stderr)
+            continue
+        removed += 1
+    if removed:
+        print(f"pruned {removed} per-shard cache/xdg dir(s)")
+
+
 def run_group_sharded(
     args: argparse.Namespace, root: Path, index: int, package: str, gamma_args: tuple[str, ...], files: list[Path]
 ) -> int:
@@ -572,6 +602,12 @@ def run_group_sharded(
     if proc.returncode != 0:
         print(f"error: cargo-gamma merge for group {index:02d} exited with status {proc.returncode}", file=sys.stderr)
         return 1
+    # Prune only on a successful merge that actually produced the merged
+    # report: the ThreadPoolExecutor has exited and the merge has read
+    # the shard reports, so the caches hold no verdict data any more.
+    # A zero exit without a report keeps the caches for diagnosis.
+    if args.prune_caches and (group_dir / "gamma-report.json").is_file():
+        prune_group_caches([*cache_dirs, *xdg_dirs])
     return 0
 
 
@@ -781,6 +817,14 @@ def main(argv: list[str] | None = None) -> int:
         default=1,
         help="run each group's mutants as this many concurrent shards "
         "with distinct --cache-dir, then merge (default: 1)",
+    )
+    parser.add_argument(
+        "--prune-caches",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="delete per-shard cache-*/xdg-* dirs after a successful "
+        "merge (default: on). Use --no-prune-caches to keep them, "
+        "e.g. to promote hints with `cargo gamma hints --cache-dir`.",
     )
     parser.add_argument(
         "--profile",

@@ -79,7 +79,9 @@ python3 tools/mutants_gate.py --run --all --shards 4  # parallelise each group
 # under the user cache directory even with --cache-dir set), then
 # merges them with `cargo-gamma merge` into
 # mutants.out.gate/group-XX/gamma-report.json; --jobs is per shard, so
-# total concurrency is shards * jobs
+# total concurrency is shards * jobs. Successful sharded runs prune
+# `cache-*`/`xdg-*` after merge; use `--no-prune-caches` when a run's
+# `last-gamma-run.json` is needed for hint promotion.
 ```
 
 The gate writes its artifacts under `mutants.out.gate/group-*/` (gamma

@@ -117,6 +117,9 @@ memory-limit = "128MiB"
 # or use an unsharded learning run as above. The gate deliberately
 # does not auto-promote: promotion dirtying the tree on every run (and
 # racing per-shard caches) is worse than an occasional manual refresh.
+# Sharded caches are pruned after a successful merge by default, so
+# per-shard hint promotion needs `--no-prune-caches` on the gate run;
+# the unsharded learning run above remains the recommended source.
 # Scope note: this file is partial — current for the files measured in
 # #890 (nest.rs, repl/line/editor.rs; 32 records), not tree-wide. It
 # grows as later campaigns promote; a full-population file needs

@@ -17300,3 +17300,22 @@ entry. A `SOCK_CLOEXEC` end that is never `dup`ped is unspoofable by
 construction; gating the drain site cannot tell a pre-exec sender from a
 post-exec one. Pins: `safe/fdshell/tests/report_channel.rs`,
 `safe/fdshell/src/state/report/tests.rs`.
+
+## Per-shard gamma caches are disposable once a group merges (task #902)
+
+A sharded gate run keeps one `--cache-dir` and one `XDG_CACHE_HOME`
+per shard (~1.3G of instrumented build each), so retaining them all
+made `mutants.out.gate/` grow as groups × shards × ~1.3G — 58G for
+13 groups at `--shards 4`, against a 10G hard limit, while the verdict
+data (merged and per-shard reports) was 20M. The caches hold no
+verdicts and are only needed while shards run concurrently, so
+`tools/mutants_gate.py::run_group_sharded` prunes them by default
+after a successful `cargo-gamma merge` that produced the merged
+report, retaining only the `shard-*` reports and the merged report
+(`--no-prune-caches` keeps them, e.g. for hint promotion). Pruning
+must never run on a shard or merge failure or a missing report — an
+unmerged group is then the only record. This supersedes the "no cache
+cleanup is needed" remark in the #895 entry: reusing a cache is fine,
+but retaining every shard's cache is not. Pins:
+`tools/mutants_gate.py::run_group_sharded`,
+`tools/mutants_gate.py::prune_group_caches`.
