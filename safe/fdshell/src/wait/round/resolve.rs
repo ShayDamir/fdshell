@@ -65,8 +65,9 @@ pub(super) fn resolve(
     // pidfd-ready events are the named task's, and the entry carries
     // `finished = true`, so `parent_reap` never keeps and `apply_release`
     // no-ops. With several `finished` arms the first one claims a nameless
-    // fire: entries land in arm order and `run_round`'s `claimed` guard keys
-    // on the raw fd, so each pidfd dispatches at most one arm per round.
+    // fire: entries land in arm order and `run_round` marks only the first
+    // ready entry per raw fd, so each pidfd dispatches at most one arm per
+    // round.
     if finished {
         let (e, m) = events(Kind::Finished, true);
         for (pid, pidfd) in state.jobs.anon_pidfds() {

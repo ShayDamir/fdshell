@@ -284,6 +284,44 @@ fn finished_arm_fires_on_a_nameless_job_and_reaps_it() {
     });
 }
 
+/// Two `finished` arms over the same nameless job: only the first dispatches
+/// (its reap removes the job; a second dispatch would hit `reap_anon`'s
+/// miss), so the second arm's `builtin false` never runs.
+#[test]
+fn finished_arms_on_one_anon_job_dispatch_only_the_first() {
+    in_child(|| {
+        let (child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+        let pidfd = match pidfd_opt {
+            Some(p) => p,
+            None => {
+                sys::exit(42);
+            }
+        };
+        let (rd, _wr) = sys::pipe::pipe2(0).unwrap();
+        let cell = make_cell();
+        {
+            let mut s = cell.borrow_mut().unwrap();
+            s.jobs.push_anon(Task {
+                pidfd,
+                capture_fd: None,
+                child_pid,
+                captures: vec![],
+                cmd: ShortCStr::from(c""),
+                launch_seq: 0,
+            });
+        }
+        insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
+        run_script(
+            b"wait\n finished %rd) builtin true ;;\n finished %rd) builtin false ;;\n done",
+            &cell,
+        )
+        .unwrap();
+        let s = cell.borrow().unwrap();
+        assert_eq!(s.last_status.exit_code(), 0);
+        assert_eq!(s.jobs.anon_len(), 0);
+    });
+}
+
 #[test]
 fn wait_block_requires_done() {
     let cell = make_cell();

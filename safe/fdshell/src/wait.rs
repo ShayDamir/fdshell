@@ -46,15 +46,32 @@ fn run_round(
     let mut pollset = build(block, cell).change_context(CmdError::Wait)?;
     let ready = poll_round(&mut pollset.entries, pollset.timeout).change_context(CmdError::Wait)?;
     let mut last = 0i32;
-    let mut claimed: Vec<i32> = Vec::new();
-    for e in pollset.entries.iter() {
-        if e.revents & e.ready_mask == 0 {
+    // The first ready entry for a given descriptor dispatches its arm; a
+    // later ready entry on the same descriptor does not. Sorting the ready
+    // `(raw, index)` pairs marks exactly those first occurrences, in entry
+    // order below, without a linear scan per entry.
+    let mut order: Vec<(i32, usize)> = pollset
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.revents & e.ready_mask != 0)
+        .map(|(idx, e)| (e.raw, idx))
+        .collect();
+    order.sort_unstable();
+    let mut first: Vec<bool> = (0..pollset.entries.len()).map(|_| false).collect();
+    let mut prev: Option<i32> = None;
+    for (raw, idx) in order {
+        if prev != Some(raw) {
+            if let Some(slot) = first.get_mut(idx) {
+                *slot = true;
+            }
+            prev = Some(raw);
+        }
+    }
+    for (idx, e) in pollset.entries.iter().enumerate() {
+        if e.revents & e.ready_mask == 0 || !first.get(idx).copied().unwrap_or(false) {
             continue;
         }
-        if claimed.contains(&e.raw) {
-            continue;
-        }
-        claimed.push(e.raw);
         let arm = block.arms.get(e.arm).ok_or(CmdError::Never)?;
         last = dispatch(arm, Some(e.raw), &e.release, e.finished, cell)
             .change_context(CmdError::Wait)?;
