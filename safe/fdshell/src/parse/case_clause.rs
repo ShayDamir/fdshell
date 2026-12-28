@@ -8,6 +8,7 @@ pub(crate) mod terminator;
 
 use super::Token;
 use crate::error::parse::ParseError;
+use crate::parse::semi::HeredocStructure;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::ScriptText;
@@ -28,6 +29,9 @@ pub fn parse_clauses(
     text: &ScriptText,
 ) -> Result<Vec<CaseClause>, Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
+    // One structure for every clause (task #837): the `A` clause walks
+    // below would each rescan the statement otherwise.
+    let structure = HeredocStructure::for_tokens(line, tokens);
     let mut clauses = Vec::new();
     let mut pos = start;
     while pos < esac_idx {
@@ -36,7 +40,7 @@ pub fn parse_clauses(
             continue;
         }
         let patterns = patterns::collect_patterns(tokens, line, &mut pos, esac_idx)?;
-        let (body, terminator, next_pos) = extract::body(tokens, text, pos, esac_idx)?;
+        let (body, terminator, next_pos) = extract::body(tokens, text, pos, esac_idx, &structure)?;
         clauses.push(CaseClause {
             patterns,
             body,

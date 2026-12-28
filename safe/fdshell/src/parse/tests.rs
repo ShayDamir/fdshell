@@ -3374,7 +3374,14 @@ fn parse_elifs_empty_pairs() {
     use super::elif::parse_elifs;
     let tokens: Vec<Token> = vec![];
     let pairs: Vec<(usize, usize)> = vec![];
-    let result = parse_elifs(&tokens, &pairs, None, 0, &stext(b""));
+    let result = parse_elifs(
+        &tokens,
+        &pairs,
+        None,
+        0,
+        &stext(b""),
+        &super::semi::HeredocStructure::for_tokens(b"", &tokens),
+    );
     assert!(result.is_ok());
     assert!(result.unwrap().is_empty());
 }
@@ -3387,7 +3394,14 @@ fn parse_elifs_single() {
     let line = b"elif cond; then; body; fi";
     let tokens = token::tokenize(line).unwrap();
     let pairs = vec![(0, 3)];
-    let result = parse_elifs(&tokens, &pairs, None, 7, &stext(line));
+    let result = parse_elifs(
+        &tokens,
+        &pairs,
+        None,
+        7,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    );
     assert!(result.is_ok());
     let elifs = result.unwrap();
     assert_eq!(elifs.len(), 1);
@@ -3403,7 +3417,14 @@ fn parse_elifs_multiple() {
     let line = b"elif c1; then; b1; elif c2; then; b2; fi";
     let tokens = token::tokenize(line).unwrap();
     let pairs = vec![(0, 3), (7, 10)];
-    let result = parse_elifs(&tokens, &pairs, None, 14, &stext(line));
+    let result = parse_elifs(
+        &tokens,
+        &pairs,
+        None,
+        14,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    );
     assert!(result.is_ok());
     let elifs = result.unwrap();
     assert_eq!(elifs.len(), 2);
@@ -3421,7 +3442,14 @@ fn parse_elifs_with_else() {
     let line = b"elif cond; then; body; else; else_body; fi";
     let tokens = token::tokenize(line).unwrap();
     let pairs = vec![(0, 3)];
-    let result = parse_elifs(&tokens, &pairs, Some(7), 10, &stext(line));
+    let result = parse_elifs(
+        &tokens,
+        &pairs,
+        Some(7),
+        10,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    );
     assert!(result.is_ok());
     let elifs = result.unwrap();
     assert_eq!(elifs.len(), 1);
@@ -3436,7 +3464,14 @@ fn parse_else_body_simple() {
     // Indices: 0,      1,        2, 3
     let line = b"else fallback; fi";
     let tokens = token::tokenize(line).unwrap();
-    let result = parse_else_body(&tokens, 0, 3, &stext(line)).unwrap();
+    let result = parse_else_body(
+        &tokens,
+        0,
+        3,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    )
+    .unwrap();
     assert_eq!(result.data, c"fallback".into());
 }
 
@@ -3447,7 +3482,14 @@ fn parse_else_body_multiple_tokens() {
     // Indices: 0,      1,    2, 3,    4, 5
     let line = b"else cmd1; cmd2; fi";
     let tokens = token::tokenize(line).unwrap();
-    let result = parse_else_body(&tokens, 0, 5, &stext(line)).unwrap();
+    let result = parse_else_body(
+        &tokens,
+        0,
+        5,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    )
+    .unwrap();
     assert_eq!(result.data, c"cmd1; cmd2".into());
 }
 
@@ -3459,7 +3501,14 @@ fn parse_elifs_missing_condition_err() {
     let line = b"elif then;";
     let tokens = token::tokenize(line).unwrap();
     let pairs = vec![(0, 1)];
-    let result = parse_elifs(&tokens, &pairs, None, 2, &stext(line));
+    let result = parse_elifs(
+        &tokens,
+        &pairs,
+        None,
+        2,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    );
     assert!(result.is_err());
 }
 
@@ -3471,7 +3520,14 @@ fn parse_elifs_missing_body_err() {
     let line = b"elif cond; then";
     let tokens = token::tokenize(line).unwrap();
     let pairs = vec![(0, 3)];
-    let result = parse_elifs(&tokens, &pairs, None, 3, &stext(line));
+    let result = parse_elifs(
+        &tokens,
+        &pairs,
+        None,
+        3,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    );
     assert!(result.is_err());
 }
 
@@ -3483,7 +3539,15 @@ fn parse_else_body_empty() {
     // Indices: 0,      1
     let line = b"else fi";
     let tokens = token::tokenize(line).unwrap();
-    let err = parse_else_body(&tokens, 0, 1, &stext(line)).err().unwrap();
+    let err = parse_else_body(
+        &tokens,
+        0,
+        1,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    )
+    .err()
+    .unwrap();
     assert_eq!(err.current_context().to_string(), "'else' body is empty");
 }
 
@@ -3496,7 +3560,14 @@ fn parse_elifs_condition_trailing_semi_err() {
     let line = b"elif c; ; then b; fi";
     let tokens = token::tokenize(line).unwrap();
     let pairs = vec![(0, 4)];
-    let result = parse_elifs(&tokens, &pairs, None, 7, &stext(line));
+    let result = parse_elifs(
+        &tokens,
+        &pairs,
+        None,
+        7,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    );
     assert!(result.is_err());
 }
 
@@ -3509,8 +3580,38 @@ fn parse_elifs_body_trailing_semi_err() {
     let line = b"elif c; then b; ; fi";
     let tokens = token::tokenize(line).unwrap();
     let pairs = vec![(0, 3)];
-    let result = parse_elifs(&tokens, &pairs, None, 7, &stext(line));
+    let result = parse_elifs(
+        &tokens,
+        &pairs,
+        None,
+        7,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    );
     assert!(result.is_err());
+}
+
+/// Task #837's base pin: a bare heredoc delimiter word that looks like a
+/// brace (`}`) is structure, so `first_stray`'s walk over a body sub-slice
+/// must answer at the absolute index — a wrong `base` in `block_body`'s call
+/// scores the delimiter as a closer and the `;;` behind it goes unreported.
+/// The `for` shape pins the same base through `do_idx + 1`.
+#[test]
+fn a_bare_brace_delimiter_word_does_not_hide_a_stray_semi_semi() {
+    for line in [
+        b"( cat << } ; echo x ;; )".as_slice(),
+        b"f() { cat << } ; echo x ;; }".as_slice(),
+        b"for i in a; do cat << } ; echo x ;; done".as_slice(),
+        b"for i in a; do cat << { ; echo x ;; done".as_slice(),
+    ] {
+        let Err(err) = parse(line) else {
+            panic!("{line:?} parsed, expected a stray ';;' error");
+        };
+        assert!(
+            matches!(err.current_context(), ParseError::UnexpectedSemiSemi),
+            "{line:?}"
+        );
+    }
 }
 
 #[test]
@@ -3521,7 +3622,13 @@ fn parse_else_body_trailing_semi_err() {
     // fi_idx=4, raw range = 1..3 = [b, ;], last is ';' → MalformedIfBlock
     let line = b"else b; ; fi";
     let tokens = token::tokenize(line).unwrap();
-    let result = parse_else_body(&tokens, 0, 4, &stext(line));
+    let result = parse_else_body(
+        &tokens,
+        0,
+        4,
+        &stext(line),
+        &super::semi::HeredocStructure::for_tokens(line, &tokens),
+    );
     assert!(result.is_err());
 }
 
@@ -4396,7 +4503,8 @@ fn find_preceded_by_semi_start_zero_no_match() {
             line,
             super::semi::Term::Semi,
             None,
-            super::semi::List::Plain
+            super::semi::List::Plain,
+            &super::semi::HeredocStructure::for_tokens(line, &tokens),
         ),
         None
     );
@@ -4447,7 +4555,8 @@ fn find_preceded_by_semi_skips_to_start() {
             line,
             super::semi::Term::Semi,
             None,
-            super::semi::List::Plain
+            super::semi::List::Plain,
+            &super::semi::HeredocStructure::for_tokens(line, &tokens),
         ),
         Some(3)
     );

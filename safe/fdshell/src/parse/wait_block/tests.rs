@@ -8,6 +8,11 @@ use alloc::vec::Vec;
 use error_stack::Report;
 use sys::{Origin, Position, ScriptText};
 
+/// A structure for `tokens` over `text`'s bytes (task #837).
+fn structure(tokens: &[Token], text: &ScriptText) -> crate::parse::semi::HeredocStructure {
+    crate::parse::semi::HeredocStructure::for_tokens(text.as_bytes().unwrap(), tokens)
+}
+
 fn stext(bytes: &[u8]) -> ScriptText {
     ScriptText::new(
         sys::ShortCStr::from_vec(bytes.to_vec()).unwrap(),
@@ -38,7 +43,9 @@ fn walk(script: &[u8]) -> Result<Walk, Report<ParseError>> {
     let (tokens, text, done_idx) = scan(script);
     let mut bodies = Vec::new();
     let mut pos = 1;
-    while let Some((arm, next)) = arm::next_arm(&tokens, &text, pos, done_idx)? {
+    while let Some((arm, next)) =
+        arm::next_arm(&tokens, &text, pos, done_idx, &structure(&tokens, &text))?
+    {
         bodies.push(arm.body.as_bytes().unwrap().to_vec());
         pos = next;
     }
@@ -53,7 +60,13 @@ fn walk(script: &[u8]) -> Result<Walk, Report<ParseError>> {
 fn resume(script: &[u8]) -> Result<Option<(WaitArm, usize)>, Report<ParseError>> {
     let walk = walk(script)?;
     let (tokens, text, _) = scan(script);
-    arm::next_arm(&tokens, &text, walk.pos, walk.done_idx)
+    arm::next_arm(
+        &tokens,
+        &text,
+        walk.pos,
+        walk.done_idx,
+        &structure(&tokens, &text),
+    )
 }
 
 /// An arm whose body runs up to `done` (one `;` behind it, no `;;` pair):
@@ -110,9 +123,15 @@ fn leading_semicolons_are_skipped() {
 fn a_call_at_the_closer_bails() {
     let (tokens, text, done_idx) = scan(b"wait\nreadable %rd) echo hi;\ndone");
     assert!(
-        arm::next_arm(&tokens, &text, done_idx, done_idx)
-            .unwrap()
-            .is_none()
+        arm::next_arm(
+            &tokens,
+            &text,
+            done_idx,
+            done_idx,
+            &structure(&tokens, &text)
+        )
+        .unwrap()
+        .is_none()
     );
 }
 
@@ -163,7 +182,9 @@ fn a_quoted_separator_is_pattern_text_in_the_arm_walk() {
 #[test]
 fn an_array_wildcard_reference_walks_the_arm() {
     let (tokens, text, done_idx) = scan(b"wait\nreadable %var[]) echo hit;\ndone");
-    let (arm, _) = arm::next_arm(&tokens, &text, 1, done_idx).unwrap().unwrap();
+    let (arm, _) = arm::next_arm(&tokens, &text, 1, done_idx, &structure(&tokens, &text))
+        .unwrap()
+        .unwrap();
     assert!(
         matches!(
             arm.pattern,

@@ -2,7 +2,7 @@
 use super::*;
 use crate::parse::cond_bodies::claimed_regions;
 use crate::parse::group_block::split_close;
-use crate::parse::semi::closing_keyword_index;
+use crate::parse::semi::{HeredocStructure, closing_keyword_index};
 use crate::parse::token::tokenize_statement;
 use crate::redirect::{RedirectDef, RedirectDirection, RedirectSource};
 use alloc::format;
@@ -15,7 +15,8 @@ use sys::{Origin, Position, ScriptText, ShortCStr};
 /// glued form split off the brace (`split_close`, the closer's own rule).
 fn tail_of(b: &[u8]) -> Vec<Token> {
     let tokens = tokenize_statement(b).unwrap();
-    let close = closing_keyword_index(&tokens, b).unwrap();
+    let close =
+        closing_keyword_index(&tokens, b, &HeredocStructure::for_tokens(b, &tokens)).unwrap();
     split_close(&tokens, close).into_owned()
 }
 

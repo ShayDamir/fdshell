@@ -10,7 +10,7 @@ use super::Token;
 use crate::error::parse::{CaseError, ParseError};
 use crate::keywords::Closer;
 use crate::parse::block_tail;
-use crate::parse::semi::{List, list_closing_keyword_index_from};
+use crate::parse::semi::{HeredocStructure, List, list_closing_keyword_index_from};
 use alloc::vec::Vec;
 use error_stack::{Report, ensure};
 
@@ -38,8 +38,10 @@ pub(crate) fn literal_indices(tokens: &[Token], line: &[u8]) -> Vec<usize> {
     let Some(in_idx) = opening_in(tokens, &in_word) else {
         return Vec::new();
     };
+    // One walk, so the structure is built locally for `tokens` (task #837).
+    let structure = HeredocStructure::for_tokens(line, tokens);
     let Some(esac_idx) =
-        list_closing_keyword_index_from(tokens, line, Closer::Esac, List::Case, in_idx)
+        list_closing_keyword_index_from(tokens, line, Closer::Esac, List::Case, in_idx, &structure)
     else {
         return Vec::new();
     };
@@ -141,8 +143,16 @@ pub(crate) fn up_to_esac<'a>(
     line: &[u8],
     in_idx: usize,
 ) -> Result<&'a [Token], Report<ParseError>> {
-    let rest = match list_closing_keyword_index_from(tokens, line, Closer::Esac, List::Case, in_idx)
-    {
+    // One walk, so the structure is built locally for `tokens` (task #837).
+    let structure = HeredocStructure::for_tokens(line, tokens);
+    let rest = match list_closing_keyword_index_from(
+        tokens,
+        line,
+        Closer::Esac,
+        List::Case,
+        in_idx,
+        &structure,
+    ) {
         Some(idx) => tokens
             .get(..=idx)
             .ok_or(ParseError::Case(CaseError::MissingEsac))?,

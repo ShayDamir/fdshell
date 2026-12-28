@@ -15,7 +15,7 @@ use crate::error::parse::ParseError;
 use crate::keywords::Closer;
 use crate::keywords::Place;
 use crate::parse::semi::gap::semi_byte;
-use crate::parse::semi::{List, walk_until};
+use crate::parse::semi::{HeredocStructure, List, walk_until};
 use crate::parse::word_quoted::keyword_word;
 use error_stack::{Report, ensure};
 
@@ -142,6 +142,7 @@ fn behind_a_compound(tokens: &[Token], line: &[u8], idx: usize, place: Place, te
 /// depth the caller walks (`for` keeps [`List::Words`], the other callers
 /// [`List::Plain`]). `None` seeds the top level, where every flat input already
 /// sits; the depth arm moves nothing there.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn find_preceded_by(
     tokens: &[Token],
     start: usize,
@@ -150,7 +151,10 @@ pub(crate) fn find_preceded_by(
     term: Term,
     seed: Option<Closer>,
     list: List,
+    structure: &HeredocStructure,
 ) -> Option<usize> {
+    // `structure` was built for `tokens` itself at every call site (the
+    // `closed` prefix shares its indices), so base 0.
     walk_until(
         tokens,
         line,
@@ -167,6 +171,8 @@ pub(crate) fn find_preceded_by(
             let empty_list = matches!(term, Term::SemiOrEmpty) && i == start + 1;
             own_level && is_needle && (preceded || compound || empty_list)
         },
+        structure,
+        0,
     )
 }
 

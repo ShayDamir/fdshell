@@ -13,7 +13,7 @@ mod walk;
 mod word;
 
 pub(crate) use walk::walk_until;
-pub(crate) use word::{List, glue_at};
+pub(crate) use word::{HeredocStructure, List, glue_at};
 
 use super::Token;
 use crate::error::parse::ParseError;
@@ -44,9 +44,13 @@ use error_stack::{Report, bail};
 /// a literal `{`/`}` argument is word data here too, and the byte-level counters
 /// reach the same rule (task #193, `segment/group/depth.rs`):
 /// `tests/group.rs::literal_brace_argument_in_a_block_body` pins the gated shape.
-pub(crate) fn closing_keyword_index(tokens: &[Token], line: &[u8]) -> Option<usize> {
+pub(crate) fn closing_keyword_index(
+    tokens: &[Token],
+    line: &[u8],
+    structure: &HeredocStructure,
+) -> Option<usize> {
     let open = opened_closer(tokens, line);
-    closing_index(tokens, line, open, List::Plain)
+    closing_index(tokens, line, open, List::Plain, structure)
 }
 
 /// The closer the block starting at token 0 requires (task #309): the opener
@@ -76,8 +80,9 @@ pub(crate) fn list_closing_keyword_index(
     line: &[u8],
     open: Closer,
     list: List,
+    structure: &HeredocStructure,
 ) -> Option<usize> {
-    list_closing_keyword_index_from(tokens, line, open, list, 1)
+    list_closing_keyword_index_from(tokens, line, open, list, 1, structure)
 }
 
 /// [`list_closing_keyword_index`] with the walk's first token supplied: a `case`
@@ -90,8 +95,9 @@ pub(crate) fn list_closing_keyword_index_from(
     open: Closer,
     list: List,
     start: usize,
+    structure: &HeredocStructure,
 ) -> Option<usize> {
-    closing_index_from(tokens, line, open, list, start)
+    closing_index_from(tokens, line, open, list, start, structure)
 }
 
 /// The walk of [`walk`], stopped where this search stops: the moment the
@@ -105,14 +111,29 @@ fn closing_index_from(
     open: Closer,
     list: List,
     start: usize,
+    structure: &HeredocStructure,
 ) -> Option<usize> {
-    walk_until(tokens, line, Some(open), list, start, &|_, depth, _, _| {
-        depth == 0
-    })
+    // `structure` was built for `tokens` itself at every call site, so base 0.
+    walk_until(
+        tokens,
+        line,
+        Some(open),
+        list,
+        start,
+        &|_, depth, _, _| depth == 0,
+        structure,
+        0,
+    )
 }
 
-fn closing_index(tokens: &[Token], line: &[u8], open: Closer, list: List) -> Option<usize> {
-    closing_index_from(tokens, line, open, list, 1)
+fn closing_index(
+    tokens: &[Token],
+    line: &[u8],
+    open: Closer,
+    list: List,
+    structure: &HeredocStructure,
+) -> Option<usize> {
+    closing_index_from(tokens, line, open, list, 1, structure)
 }
 
 /// The block's tokens up to and including its closing keyword; `err` when the
@@ -128,8 +149,9 @@ pub(crate) fn up_to_closing<'a>(
     open: Closer,
     list: List,
     err: ParseError,
+    structure: &HeredocStructure,
 ) -> Result<&'a [Token], Report<ParseError>> {
-    let Some(idx) = closing_index(tokens, line, open, list) else {
+    let Some(idx) = closing_index(tokens, line, open, list, structure) else {
         bail!(err);
     };
     Ok(tokens.get(..=idx).ok_or(err)?)

@@ -4,11 +4,11 @@
 //! not an operator), and the depth walk of [`closing_keyword_index`] over
 //! nested blocks, glued closers and a glued pair's payload.
 
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::closing_keyword_index;
 use super::walk::walk_until;
-use super::word::{List, glue_at, is_op, structure_flags};
+use super::word::{HeredocStructure, List, glue_at, is_op};
 use crate::keywords::{Closer, Glue};
 use crate::parse::Token;
 use crate::parse::token::tokenize_statement;
@@ -18,6 +18,23 @@ use alloc::vec::Vec;
 /// The tokens of `line`, as the parse layer hands them to the scan.
 fn toks(line: &[u8]) -> Vec<Token> {
     tokenize_statement(line).unwrap()
+}
+
+/// [`closing_keyword_index`] over `t` with a structure built for `t` itself
+/// (task #837: the walk no longer rebuilds it).
+fn close_of(t: &[Token], line: &[u8]) -> Option<usize> {
+    closing_keyword_index(t, line, &HeredocStructure::for_tokens(line, t))
+}
+
+/// [`super::list_closing_keyword_index`] over `t`, same hoisting.
+fn list_close_of(t: &[Token], line: &[u8], open: Closer, list: List) -> Option<usize> {
+    super::list_closing_keyword_index(t, line, open, list, &HeredocStructure::for_tokens(line, t))
+}
+
+/// [`closing_keyword_index`] straight from `line`.
+fn close_line(line: &[u8]) -> Option<usize> {
+    let t = toks(line);
+    close_of(&t, line)
 }
 
 /// The token index of `word`'s `n`th occurrence, for the glue rows.
@@ -75,26 +92,26 @@ fn glue_at_names_the_split_pair_head_and_tail() {
 fn closing_index_walks_the_block_depth() {
     // A one-level block: the closer is the last token.
     let line = b"if :; then :; fi";
-    assert_eq!(closing_keyword_index(&toks(line), line), Some(6));
+    assert_eq!(close_line(line), Some(6));
     // Nested blocks: the outer closer, not the inner one (kills a `+=` that
     // becomes `-=` and a `depth == 0` test that becomes `!=`).
     let line = b"if :; then if :; then :; fi; fi";
-    assert_eq!(closing_keyword_index(&toks(line), line), Some(12));
+    assert_eq!(close_line(line), Some(12));
     let line = b"if if :; then :; fi; fi";
-    assert_eq!(closing_keyword_index(&toks(line), line), Some(9));
+    assert_eq!(close_line(line), Some(9));
     let line = b"while :; do :; done";
-    assert_eq!(closing_keyword_index(&toks(line), line), Some(6));
+    assert_eq!(close_line(line), Some(6));
     let line = b"case x in a) :;; esac";
-    assert_eq!(closing_keyword_index(&toks(line), line), Some(8));
+    assert_eq!(close_line(line), Some(8));
     // A closer glued to its operator word scores as the closer.
     let line = b"if :; then :; fi&&echo x";
-    assert_eq!(closing_keyword_index(&toks(line), line), Some(6));
+    assert_eq!(close_line(line), Some(6));
     // A pair payload in command position nests: the group-opener word
     // `{&&if` puts its payload `if` in command position, so the block gains a
     // depth no closer of this statement closes — the scan finds no closing
     // keyword. Without the payload arm the two `fi`s would close the block.
     let line = b"if :; then {&&if :; then :; fi; fi";
-    assert_eq!(closing_keyword_index(&toks(line), line), None);
+    assert_eq!(close_line(line), None);
     // The same pair behind an argument word stays data (the in-block place
     // rule, task #236): the payload never nests. Task #309's pairing decides
     // what the walk then closes: the seeded `while` wants `done`, so the
@@ -102,15 +119,15 @@ fn closing_index_walks_the_block_depth() {
     // own `done` (token 13) — the body keeps its tail (the end-to-end twin is
     // `tests/glued_pair.rs`, bash rc 0).
     let line = b"while :; do echo a&&if :; then :; fi; done";
-    assert_eq!(closing_keyword_index(&toks(line), line), Some(13));
+    assert_eq!(close_line(line), Some(13));
     // The pair payload can be the *closer* itself: the group-opener word
     // `{&&fi` scores +1 as the opener and its payload `fi` closes the block,
     // so the scan stops at the pair word's own token, not at a later word.
     let line = b"if :; then {&&fi";
-    assert_eq!(closing_keyword_index(&toks(line), line), Some(4));
+    assert_eq!(close_line(line), Some(4));
     // No closer at all: the block never returns to depth 0.
     let line = b"echo a || if :; then :; fi";
-    assert_eq!(closing_keyword_index(&toks(line), line), None);
+    assert_eq!(close_line(line), None);
 }
 
 /// Task #273: a `case` clause list and a `for` word list are **word** lists, so
@@ -161,15 +178,15 @@ fn word_lists_are_walked_as_words() {
     // the place the list rule owns.
     for (line, plain, case) in cases {
         let t = toks(line);
-        assert_eq!(closing_keyword_index(&t, line), plain, "{line:?}");
+        assert_eq!(close_of(&t, line), plain, "{line:?}");
         assert_eq!(
-            super::list_closing_keyword_index(&t, line, Closer::Esac, super::List::Case),
+            list_close_of(&t, line, Closer::Esac, List::Case),
             case,
             "{line:?}"
         );
         if line.starts_with(b"for") {
             assert_eq!(
-                super::list_closing_keyword_index(&t, line, Closer::Done, super::List::Words,),
+                list_close_of(&t, line, Closer::Done, List::Words),
                 Some(9),
                 "{line:?}"
             );
@@ -183,12 +200,7 @@ fn word_lists_are_walked_as_words() {
     // place rule, and it needs no [`List`] argument at all.
     let line = b"while :; do for i in done; do :; done; done";
     let t = toks(line);
-    assert_eq!(
-        closing_keyword_index(&t, line),
-        Some(14),
-        "{line:?}: {}",
-        t.len()
-    );
+    assert_eq!(close_of(&t, line), Some(14), "{line:?}: {}", t.len());
 }
 
 /// Task #522: the byte-level scan seeds a `for` run in [`Place::Words`] so a
@@ -212,9 +224,9 @@ fn a_closer_shaped_name_of_a_for_block_is_walked_as_the_name() {
         (b"for done do echo x; done".as_slice(), Some(1), Some(6)),
     ] {
         let t = toks(line);
-        assert_eq!(closing_keyword_index(&t, line), plain, "{line:?}");
+        assert_eq!(close_of(&t, line), plain, "{line:?}");
         assert_eq!(
-            super::list_closing_keyword_index(&t, line, Closer::Done, List::Words),
+            list_close_of(&t, line, Closer::Done, List::Words),
             words,
             "{line:?}"
         );
@@ -260,9 +272,9 @@ fn a_nested_case_with_an_empty_clause_list_completes_in_the_words_walk() {
         ),
     ] {
         let t = toks(line);
-        assert_eq!(closing_keyword_index(&t, line), plain, "{line:?}");
+        assert_eq!(close_of(&t, line), plain, "{line:?}");
         assert_eq!(
-            super::list_closing_keyword_index(&t, line, Closer::Done, List::Words),
+            list_close_of(&t, line, Closer::Done, List::Words),
             words,
             "{line:?}"
         );
@@ -287,7 +299,7 @@ fn a_compound_closer_restarts_command_position_in_the_walk() {
     ] {
         let t = toks(line);
         assert_eq!(
-            closing_keyword_index(&t, line),
+            close_of(&t, line),
             Some(t.len() - 1),
             "the walk ends at the block's own closer: {line:?}"
         );
@@ -296,11 +308,11 @@ fn a_compound_closer_restarts_command_position_in_the_walk() {
     // never returns to depth 0 (`echo fi done` runs the body, the block stays
     // open — the rc-1 family of `tests/block_closers.rs`).
     let line = b"while :; do echo fi done";
-    assert_eq!(closing_keyword_index(&toks(line), line), None);
+    assert_eq!(close_line(line), None);
     // A clause keyword in argument position does not restart command position
     // either: the `fi` behind the argument-`else` stays data (task #301).
     let line = b"if :; then echo a else fi";
-    assert_eq!(closing_keyword_index(&toks(line), line), None);
+    assert_eq!(close_line(line), None);
 }
 
 /// Task #309's **seed**: the walk carries the closer of the block token 0 opens,
@@ -328,7 +340,7 @@ fn the_walk_is_seeded_with_the_closer_of_its_own_block() {
         // as rc 1 (bash runs the stage, rc 0).
         b"while :; do echo a&&while :; do break; done; done".as_slice(),
     ];
-    let found = lines.map(|line| closing_keyword_index(&toks(line), line));
+    let found = lines.map(close_line);
     assert_eq!(found, [Some(12), Some(11), None, Some(11)]);
     // A `case` block seeded with `esac` (what [`case_block`] passes) still
     // terminates on a complete `case` with an empty clause list: the seed
@@ -336,7 +348,7 @@ fn the_walk_is_seeded_with_the_closer_of_its_own_block() {
     // (a `done` of a pattern list) is pinned one test above.
     let line = b"case x in esac";
     assert_eq!(
-        super::list_closing_keyword_index(&toks(line), line, Closer::Esac, super::List::Case),
+        list_close_of(&toks(line), line, Closer::Esac, List::Case),
         Some(3),
         "{line:?}"
     );
@@ -349,7 +361,7 @@ fn the_walk_is_seeded_with_the_closer_of_its_own_block() {
 /// unquoted twin, so an ungated walk is dead.
 #[test]
 fn a_quoted_semicolon_word_closes_no_block() {
-    let idx = |line: &[u8]| closing_keyword_index(&toks(line), line);
+    let idx = |line: &[u8]| close_line(line);
     // The real `;` puts the closer in command position; the quoted word does not.
     assert_eq!(idx(b"while false; do echo a; done"), Some(7));
     assert_eq!(
@@ -383,7 +395,7 @@ fn a_quoted_semicolon_word_closes_no_block() {
 /// [`crate::keywords::scores`]' place rule.
 #[test]
 fn a_heredoc_structure_word_never_scores() {
-    let idx = |line: &[u8]| closing_keyword_index(&toks(line), line);
+    let idx = |line: &[u8]| close_line(line);
     // The delimiter word, both directions. Without the gate the `}` row closes at
     // the delimiter word (token 3) and the `{` row never returns to depth 0.
     assert_eq!(idx(b"{ cat << }; }"), Some(5));
@@ -454,23 +466,52 @@ fn an_operator_word_at_index_zero_gets_no_glue() {
     let line = b"| x";
     let t = toks(line);
     assert_eq!(
-        walk_until(&t, line, None, List::Plain, 0, &|i, _, _, _| i == 0),
+        walk_until(
+            &t,
+            line,
+            None,
+            List::Plain,
+            0,
+            &|i, _, _, _| i == 0,
+            &HeredocStructure::for_tokens(line, &t),
+            0,
+        ),
         Some(0)
     );
 }
 
-/// The covered side of [`structure_flags`], pinned as the exact list on both
+/// The covered side of [`HeredocStructure::is_structure`], pinned on both
 /// sides of the boundary: the terminator line's own word sits **inside** its
 /// span, and the word that starts exactly at the span's end sits out — that
-/// equality case is the `<` of `covered`.
+/// equality case is the `<` of the terminator test. The delimiter half is
+/// pinned alongside: the operator's delimiter word is structure, the word
+/// behind it is not, in both the attached and the bare form.
 #[test]
 fn a_word_at_the_span_end_is_not_covered() {
     let line = b"cat <<E\nE\ncat x";
     let tk = toks(line);
-    let got = structure_flags(line, &tk);
+    let structure = HeredocStructure::for_tokens(line, &tk);
+    let got: Vec<bool> = tk
+        .iter()
+        .enumerate()
+        .map(|(i, Token { start, .. })| structure.is_structure(i, *start))
+        .collect();
     assert_eq!(
         got,
         vec![false, true, false, true, false, false, false],
         "tokens {tk:?}"
     );
+    // Attached `<<E`: the delimiter is the operator token itself.
+    let line = b"cat <<E\nbody\nE";
+    let tk = toks(line);
+    let structure = HeredocStructure::for_tokens(line, &tk);
+    assert!(structure.is_structure(1, tk[1].start));
+    assert!(!structure.is_structure(0, tk[0].start));
+    // Bare `<< E`: the delimiter is the next token.
+    let line = b"cat << E\nbody\nE";
+    let tk = toks(line);
+    let structure = HeredocStructure::for_tokens(line, &tk);
+    assert!(!structure.is_structure(1, tk[1].start));
+    assert!(structure.is_structure(2, tk[2].start));
+    assert!(!structure.is_structure(0, tk[0].start));
 }

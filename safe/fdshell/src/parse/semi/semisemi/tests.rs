@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
+use crate::parse::semi::HeredocStructure;
 use crate::parse::token::tokenize;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -17,7 +18,12 @@ fn byte_pair(line: &[u8], state: &ScanState) -> Vec<usize> {
 /// sees it.
 fn stray(line: &[u8]) -> Option<usize> {
     let tokens = tokenize(line).unwrap();
-    first_stray(&tokens, line)
+    first_stray(
+        &tokens,
+        line,
+        &HeredocStructure::for_tokens(line, &tokens),
+        0,
+    )
 }
 
 /// [`first_stray`] on the tokens of `line` between the words `open` and `close`
@@ -32,7 +38,14 @@ fn stray_between(line: &[u8], open: &[u8], close: &[u8]) -> Option<usize> {
         .iter()
         .rposition(|Token { word: t, .. }| t.eq_bytes(close))
         .unwrap();
-    first_stray(tokens.get(o + 1..c).unwrap_or(&[]), line)
+    // The structure is built for the full list, so the sub-slice's base
+    // is `o + 1` (task #837).
+    first_stray(
+        tokens.get(o + 1..c).unwrap_or(&[]),
+        line,
+        &HeredocStructure::for_tokens(line, &tokens),
+        o + 1,
+    )
 }
 
 /// The glue arm: a glued pair answers at its head byte only, and the token

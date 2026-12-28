@@ -15,8 +15,8 @@ mod semisemi;
 mod trim;
 
 pub(crate) use closing::{
-    List, closing_keyword_index, glue_at, list_closing_keyword_index_from, up_to_closing,
-    walk_until,
+    HeredocStructure, List, closing_keyword_index, glue_at, list_closing_keyword_index_from,
+    up_to_closing, walk_until,
 };
 pub(crate) use gap::{gap_run, gap_run_at_end, semi_byte};
 pub(crate) use preceded::{
@@ -83,11 +83,13 @@ pub(crate) fn span_verbatim(
     to: usize,
     line: &[u8],
     err: ParseError,
+    structure: &HeredocStructure,
 ) -> Result<ScriptText, Report<ParseError>> {
     let Some(slice) = tokens.get(from..to) else {
         return Err(err.into());
     };
-    verbatim(text, block_condition(slice, line, err)?)
+    // `slice` starts at `from` in the list `structure` was built for.
+    verbatim(text, block_condition(slice, line, err, structure, from)?)
 }
 
 /// Byte range `(start, end)` covered by the first and last tokens, or `(0, 0)`.

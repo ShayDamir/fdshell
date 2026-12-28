@@ -6,7 +6,7 @@ use super::terminator;
 use crate::error::parse::{CaseError, ParseError, report_case_arm_close_paren};
 use crate::keywords::Closer;
 use crate::parse::part_text::part_text;
-use crate::parse::semi::{List, amp_semi, trim_body, walk_until};
+use crate::parse::semi::{HeredocStructure, List, amp_semi, trim_body, walk_until};
 use error_stack::{Report, ResultExt, bail};
 use sys::ScriptText;
 
@@ -46,6 +46,7 @@ pub(crate) fn body(
     text: &ScriptText,
     body_start: usize,
     esac_idx: usize,
+    structure: &HeredocStructure,
 ) -> Result<(ScriptText, terminator::Terminator, usize), Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
     let body_slice = tokens.get(body_start..esac_idx).unwrap_or(&[]);
@@ -56,6 +57,8 @@ pub(crate) fn body(
         List::Case,
         0,
         &|i, depth, seed, _| depth == seed && terminator::kind_at(body_slice, line, i).is_some(),
+        structure,
+        body_start,
     )
     .map(|i| body_start + i);
     // The bound is the window's index **in the region**, so the next clause's
@@ -99,6 +102,7 @@ pub(crate) fn body(
             let b = part_text(
                 text,
                 trim_body(tokens.get(body_start..end + keep).unwrap_or(&[]), line),
+                structure,
             )?;
             Ok((b, kind, end + terminator::tokens(kind)))
         }
@@ -106,6 +110,7 @@ pub(crate) fn body(
             let b = part_text(
                 text,
                 trim_body(tokens.get(body_start..esac_idx).unwrap_or(&[]), line),
+                structure,
             )?;
             Ok((b, terminator::Terminator::Stop, esac_idx))
         }

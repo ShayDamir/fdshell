@@ -5,8 +5,46 @@
 use super::part_text;
 use crate::parse::Token;
 use crate::parse::semi::{
-    List, Term, closing_keyword_index, find_preceded_by, trim_semi, verbatim,
+    HeredocStructure, List, Term, closing_keyword_index, find_preceded_by, trim_semi, verbatim,
 };
+
+/// [`part_text`] with a structure built for `tokens` itself (task #837).
+fn part(
+    t: &ScriptText,
+    tokens: &[Token],
+) -> Result<sys::ScriptText, error_stack::Report<crate::error::parse::ParseError>> {
+    part_text(
+        t,
+        tokens,
+        &HeredocStructure::for_tokens(t.as_bytes().unwrap_or(&[]), tokens),
+    )
+}
+
+/// [`closing_keyword_index`] / [`find_preceded_by`] with a structure built
+/// for `tokens` itself.
+fn close_of(tokens: &[Token], line: &[u8]) -> Option<usize> {
+    closing_keyword_index(tokens, line, &HeredocStructure::for_tokens(line, tokens))
+}
+fn find_preceded(
+    tokens: &[Token],
+    start: usize,
+    needle: &[u8],
+    line: &[u8],
+    term: Term,
+    seed: Option<crate::keywords::Closer>,
+    list: List,
+) -> Option<usize> {
+    find_preceded_by(
+        tokens,
+        start,
+        needle,
+        line,
+        term,
+        seed,
+        list,
+        &HeredocStructure::for_tokens(line, tokens),
+    )
+}
 use crate::parse::token::tokenize_statement;
 use alloc::vec::Vec;
 use sys::{Origin, Position, ScriptText, ShortCStr};
@@ -19,7 +57,7 @@ fn part_text_appends_the_slice_regions_in_append_mode() {
     let line = b"if true; then cat <<T; fi\nbodyT\nT";
     let text = block_text(line);
     let slice = arm_slice(&text, b"if");
-    let part = part_text(&text, &slice).unwrap();
+    let part = part(&text, &slice).unwrap();
     assert_eq!(part.data.as_bytes().unwrap(), b"cat <<T\nbodyT\nT");
     // The part starts at the slice's first token, not at the block's start.
     let at_cat = line.iter().position(|&b| b == b'c').unwrap();
@@ -34,7 +72,7 @@ fn part_text_is_verbatim_in_extension_mode() {
     let line = b"if true; then cat <<T\nbodyT\nT\nfi";
     let text = block_text(line);
     let slice = arm_slice(&text, b"if");
-    let part = part_text(&text, &slice).unwrap();
+    let part = part(&text, &slice).unwrap();
     assert_eq!(part.data, verbatim(&text, &slice).unwrap().data);
     assert_eq!(part.data.as_bytes().unwrap(), b"cat <<T\nbodyT\nT");
 }
@@ -46,7 +84,7 @@ fn part_text_is_verbatim_without_operators() {
     let line = b"if true; then echo x; fi";
     let text = block_text(line);
     let slice = arm_slice(&text, b"if");
-    let part = part_text(&text, &slice).unwrap();
+    let part = part(&text, &slice).unwrap();
     assert_eq!(part.data, verbatim(&text, &slice).unwrap().data);
     assert_eq!(part.data.as_bytes().unwrap(), b"echo x");
 }
@@ -57,7 +95,7 @@ fn part_text_appends_two_regions_in_operator_order() {
     let line = b"if true; then cat <<A; cat <<B; fi\nbodyA\nA\nbodyB\nB";
     let text = block_text(line);
     let slice = arm_slice(&text, b"if");
-    let part = part_text(&text, &slice).unwrap();
+    let part = part(&text, &slice).unwrap();
     assert_eq!(
         part.data.as_bytes().unwrap(),
         b"cat <<A; cat <<B\nbodyA\nA\nbodyB\nB"
@@ -72,7 +110,7 @@ fn part_text_appends_only_the_regions_the_slice_claims() {
     let line = b"if false; then :; elif cat <<C; then cat <<T; fi\nbodyC\nC\nbodyT\nT";
     let text = block_text(line);
     let slice = arm_slice(&text, b"elif");
-    let part = part_text(&text, &slice).unwrap();
+    let part = part(&text, &slice).unwrap();
     assert_eq!(part.data.as_bytes().unwrap(), b"cat <<T\nbodyT\nT");
 }
 
@@ -85,7 +123,7 @@ fn part_text_of_an_end_of_file_region_travels_with_the_slice() {
     let line = b"if true; then cat <<T; fi\nbodyT";
     let text = block_text(line);
     let slice = arm_slice(&text, b"if");
-    let part = part_text(&text, &slice).unwrap();
+    let part = part(&text, &slice).unwrap();
     assert_eq!(part.data.as_bytes().unwrap(), b"cat <<T\nbodyT");
 }
 
@@ -101,7 +139,7 @@ fn a_region_starting_exactly_at_the_slice_end_still_appends() {
     let line = b"cat <<T \"a\nb\nc\nD\"";
     let text = block_text(line);
     let tokens = tokenize_statement(line).unwrap();
-    let part = part_text(&text, &tokens).unwrap();
+    let part = part(&text, &tokens).unwrap();
     assert_eq!(
         part.data.as_bytes().unwrap(),
         b"cat <<T \"a\nb\nc\nD\"\n",
@@ -123,12 +161,12 @@ fn block_text(line: &[u8]) -> ScriptText {
 fn arm_slice(text: &ScriptText, keyword: &[u8]) -> Vec<Token> {
     let line = text.as_bytes().unwrap();
     let tokens = tokenize_statement(line).unwrap();
-    let closing = closing_keyword_index(&tokens, line).unwrap();
+    let closing = close_of(&tokens, line).unwrap();
     let kw = tokens
         .iter()
         .position(|Token { word: t, .. }| t.eq_bytes(keyword))
         .unwrap();
-    let then = find_preceded_by(
+    let then = find_preceded(
         &tokens,
         kw + 1,
         b"then",
@@ -157,7 +195,7 @@ fn extension_mode_owns_a_terminator_line_whose_word_sits_mid_line() {
     let line = b"if true; then cat <<$(x)\nbody\n$(x)\nfi";
     let text = block_text(line);
     let slice = arm_slice(&text, b"if");
-    let part = part_text(&text, &slice).unwrap();
+    let part = part(&text, &slice).unwrap();
     assert_eq!(
         part.data.as_bytes().unwrap(),
         b"cat <<$(x)\nbody\n$(x)",

@@ -30,7 +30,7 @@
 
 use super::Token;
 use crate::parse::case_clause::terminator::{self, Terminator};
-use crate::parse::semi::{List, walk_until};
+use crate::parse::semi::{HeredocStructure, List, walk_until};
 use crate::scan::ScanState;
 
 /// The scanner's reader: is `i` the **head** byte of a stray `;;`? The walk has
@@ -58,14 +58,28 @@ pub(crate) fn pair_at_byte(line: &[u8], i: usize, state: &ScanState) -> bool {
 /// absorbs — is not a stray one: the leading spellings stay as measured (the
 /// empty-body pins own the rest of that family); a pair with kept content
 /// before it reports.
-pub(crate) fn first_stray(tokens: &[Token], line: &[u8]) -> Option<usize> {
+pub(crate) fn first_stray(
+    tokens: &[Token],
+    line: &[u8],
+    structure: &HeredocStructure,
+    base: usize,
+) -> Option<usize> {
     let lead = tokens.iter().take_while(|t| t.span_word(b";")).count();
-    walk_until(tokens, line, None, List::Plain, 0, &|i, depth, seed, _| {
-        depth == seed
-            && i >= lead
-            && terminator::kind_at(tokens, line, i) == Some(Terminator::Stop)
-            && real_pair_gap(tokens, line, i)
-    })
+    walk_until(
+        tokens,
+        line,
+        None,
+        List::Plain,
+        0,
+        &|i, depth, seed, _| {
+            depth == seed
+                && i >= lead
+                && terminator::kind_at(tokens, line, i) == Some(Terminator::Stop)
+                && real_pair_gap(tokens, line, i)
+        },
+        structure,
+        base,
+    )
 }
 
 /// The walk's word stream cannot tell a real `;` from the newline's `;` the

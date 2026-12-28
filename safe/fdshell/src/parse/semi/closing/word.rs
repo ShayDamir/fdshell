@@ -73,27 +73,59 @@ pub(crate) fn scores_at(
     }
 }
 
-/// Which tokens of `tokens` are **here-doc structure**: an operator's delimiter
-/// word ([`delimiter_token_indices`]) and every word whose span starts inside a
-/// terminator line ([`terminator_spans`], tabs included so the `<<-` form is
-/// covered) — the same set `brace_expand/protect` protects (task #266). Such a
-/// word never scores as brace syntax, so a closer-shaped delimiter word
-/// (`cat <<}`) never closes the block it writes its body in; the walk asks once
-/// per walk, and the word stays a token (its words are what the verbatim
-/// families measure) and still moves the place.
-pub(super) fn structure_flags(line: &[u8], tokens: &[Token]) -> Vec<bool> {
-    let delimiters = delimiter_token_indices(line, tokens);
-    let terminators = terminator_spans(line);
-    tokens
-        .iter()
-        .enumerate()
-        .map(|(i, Token { start, .. })| delimiters.contains(&i) || covered(&terminators, *start))
-        .collect()
+/// The **here-doc structure** of one statement: the token indices that are an
+/// operator's delimiter word ([`delimiter_token_indices`]) and the byte spans
+/// of the terminator lines ([`terminator_spans`], tabs included so the `<<-`
+/// form is covered) — the same set `brace_expand/protect` protects (task
+/// #266). A word whose index or start is in the set never scores as brace
+/// syntax, so a closer-shaped delimiter word (`cat <<}`) never closes the
+/// block it writes its body in; the word stays a token and still moves the
+/// place. Built once per statement and passed into every walk and
+/// `part_text` over it (task #837): both lists arrive sorted ascending and
+/// non-overlapping (`delimiter_token_indices` is operator order,
+/// `terminator_spans` is `body_regions` order), so membership is a binary
+/// search, not a per-token linear scan.
+pub(crate) struct HeredocStructure {
+    delimiters: Vec<usize>,
+    terminators: Vec<(usize, usize)>,
 }
 
-/// Whether `start` sits inside one of the terminator-line spans `spans`.
-fn covered(spans: &[(usize, usize)], start: usize) -> bool {
-    spans.iter().any(|&(s, e)| start >= s && start < e)
+impl HeredocStructure {
+    /// The structure of `tokens` over `line` (its token indices are absolute
+    /// in `tokens`, so a walk over a sub-slice adds its base offset).
+    pub(crate) fn for_tokens(line: &[u8], tokens: &[Token]) -> Self {
+        Self {
+            delimiters: delimiter_token_indices(line, tokens),
+            terminators: terminator_spans(line),
+        }
+    }
+
+    /// Is the token at absolute `index`, starting at byte `start`, a
+    /// here-doc-structure word? The terminator test checks only the last span
+    /// starting at or before `start` — spans are non-overlapping, so `start`
+    /// is inside it iff `start < e`; a word starting exactly at a span's end
+    /// is not covered.
+    pub(crate) fn is_structure(&self, index: usize, start: usize) -> bool {
+        self.delimiters.binary_search(&index).is_ok()
+            || self
+                .terminators
+                .partition_point(|&(s, _)| s <= start)
+                .checked_sub(1)
+                .is_some_and(|i| self.terminators.get(i).is_some_and(|&(_, e)| start < e))
+    }
+
+    /// The largest terminator-span end over spans starting in `[from, to)`,
+    /// or `to` when none — the widening `part_text`'s `owned_span` applies
+    /// so a terminator line's tail bytes stay in the slice.
+    pub(crate) fn terminator_reach(&self, from: usize, to: usize) -> usize {
+        self.terminators
+            .iter()
+            .skip(self.terminators.partition_point(|&(s, _)| s < from))
+            .take_while(|&&(s, _)| s < to)
+            .map(|&(_, e)| e)
+            .max()
+            .unwrap_or(to)
+    }
 }
 
 /// Where token `i` starts in a cond pair ([`Glue`]): the tokenizer splits a

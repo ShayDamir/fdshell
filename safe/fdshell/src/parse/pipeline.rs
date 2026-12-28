@@ -3,7 +3,7 @@
 use super::Token;
 use crate::error::parse::ParseError;
 use crate::parse::heredoc::HeredocBody;
-use crate::parse::semi::closing_keyword_index;
+use crate::parse::semi::{HeredocStructure, closing_keyword_index};
 use crate::parse::subshell_block;
 use crate::parse::word_quoted::keyword_word;
 use crate::parse::{ParsedLine, Pipeline, Stage, pipe_token_span};
@@ -78,7 +78,10 @@ fn inside_stage_text(raw: &[Token], line: &[u8], start: usize, i: usize) -> bool
     }
     let slice = raw.get(start..).unwrap_or(&[]);
     let close = if keyword_word(opener, line, b"{") {
-        closing_keyword_index(slice, line)
+        // One walk, so the structure is built locally for `slice` (task
+        // #837) — only here, since this probe runs once per token.
+        let structure = HeredocStructure::for_tokens(line, slice);
+        closing_keyword_index(slice, line, &structure)
     } else if keyword_word(opener, line, b"(") {
         subshell_block::closing_paren(slice, line, 0)
     } else {

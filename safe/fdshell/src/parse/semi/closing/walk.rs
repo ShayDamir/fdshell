@@ -22,7 +22,7 @@
 //! in command position as always.
 
 use super::Token;
-use super::word::{List, glue_at, next_word, scores_at, seed_place, structure_flags};
+use super::word::{HeredocStructure, List, glue_at, next_word, scores_at, seed_place};
 use crate::bytes::continuation::continuation_free_span;
 use crate::keywords::{Closer, Glue, Pairing, Place, after, pair_payload, scores, word_place};
 
@@ -36,6 +36,15 @@ use crate::keywords::{Closer, Glue, Pairing, Place, after, pair_payload, scores,
 /// `place` is the place the walk is in **before** the current token is applied —
 /// the place the token's own word sits in — which is the state [`after`]'s
 /// clause rows read (task #711).
+///
+/// `structure` is the statement's [`HeredocStructure`], built once by the
+/// caller and passed in (task #837) — never rebuilt per walk. `base` is the
+/// index, in the token list `structure` was built for, of `tokens[0]`, so
+/// `base + i` is the absolute index of the token being walked; `0` when
+/// `structure` was built for `tokens` itself, the sub-slice offset (the
+/// `body_start` of a `case` clause walk) when it was built for a longer list.
+/// The terminator half is byte-based and needs no base.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn walk_until(
     tokens: &[Token],
     line: &[u8],
@@ -43,6 +52,8 @@ pub(crate) fn walk_until(
     list: List,
     start: usize,
     stop: &dyn Fn(usize, usize, usize, Place) -> bool,
+    structure: &HeredocStructure,
+    base: usize,
 ) -> Option<usize> {
     let mut pairing = Pairing::new();
     let seed = match open {
@@ -53,11 +64,10 @@ pub(crate) fn walk_until(
         None => 0,
     };
     let mut place: Place = seed_place(list);
-    // The here-doc structure words, asked once per walk (the walk is O(n)): an
-    // operator's delimiter word and a word of a terminator line never score
-    // (task #432) — `brace_expand/protect` protects the same set for the same
-    // reason (task #266).
-    let structure = structure_flags(line, tokens);
+    // The here-doc structure words (task #432): an operator's delimiter word
+    // and a word of a terminator line never score — `brace_expand/protect`
+    // protects the same set for the same reason (task #266). Asked per token
+    // from the caller's hoisted `structure`, at `base + i`.
     for (i, tok) in tokens.iter().enumerate().skip(start) {
         let Token {
             word: t, end, mask, ..
@@ -91,7 +101,7 @@ pub(crate) fn walk_until(
         // occasionally (`cat <<}`, `cat << {`), and they are structure, not brace
         // syntax. Its place transitions still apply (LESSONS "One clause rule,
         // three scorers", point 2 — they apply to every word, scored or not).
-        let scored = if structure.get(i).is_some_and(|&s| s) {
+        let scored = if structure.is_structure(base + i, tok.start) {
             false
         } else {
             scores_at(word, line, *end, place, list, next_word(tokens, i))

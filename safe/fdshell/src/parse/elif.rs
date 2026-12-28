@@ -4,12 +4,10 @@ use super::Token;
 use super::cond_bodies::condition_bodies;
 use super::if_block::ElifArm;
 use super::part_text::part_text;
-use super::semi::amp_semi;
-use super::semi::block_body;
-use super::semi::block_condition;
-use super::semi::body_end;
-use super::semi::condition_background;
-use super::semi::verbatim;
+use super::semi::{
+    HeredocStructure, amp_semi, block_body, block_condition, body_end, condition_background,
+    verbatim,
+};
 use crate::error::parse::ParseError;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, bail};
@@ -21,6 +19,7 @@ pub fn parse_elifs(
     else_idx: Option<usize>,
     fi_idx: usize,
     text: &ScriptText,
+    structure: &HeredocStructure,
 ) -> Result<Vec<ElifArm>, Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
     elif_pairs
@@ -41,7 +40,8 @@ pub fn parse_elifs(
             // An empty condition (`elif ; then`, `elif & then`, task #299) is a
             // parse error, and the plain-`;` check above keeps its precedence:
             // the `elif ;; then` slice stays `malformed if block`.
-            let cond_trimmed = block_condition(cond, line, ParseError::MissingCondition)?;
+            let cond_trimmed =
+                block_condition(cond, line, ParseError::MissingCondition, structure, ei + 1)?;
             let ec = verbatim(text, cond_trimmed)?;
             let cond_bodies = condition_bodies(text, cond_trimmed);
             let next = elif_pairs
@@ -55,7 +55,8 @@ pub fn parse_elifs(
             if ends_in_plain_semi(raw, line) {
                 bail!(ParseError::MalformedIfBlock);
             }
-            let eb = part_text(text, block_body(raw, line, ParseError::EmptyElifBody)?)?;
+            let body = block_body(raw, line, ParseError::EmptyElifBody, structure, ti + 1)?;
+            let eb = part_text(text, body, structure)?;
             Ok(ElifArm {
                 cond: ec,
                 body: eb,
@@ -71,6 +72,7 @@ pub fn parse_else_body(
     else_idx: usize,
     fi_idx: usize,
     text: &ScriptText,
+    structure: &HeredocStructure,
 ) -> Result<ScriptText, Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
     let raw = tokens
@@ -79,7 +81,14 @@ pub fn parse_else_body(
     if ends_in_plain_semi(raw, line) {
         bail!(ParseError::MalformedIfBlock);
     }
-    part_text(text, block_body(raw, line, ParseError::EmptyElseBody)?)
+    let body = block_body(
+        raw,
+        line,
+        ParseError::EmptyElseBody,
+        structure,
+        else_idx + 1,
+    )?;
+    part_text(text, body, structure)
 }
 
 /// The slice's last token is a `;` **not** glued behind a plain `&`: a body

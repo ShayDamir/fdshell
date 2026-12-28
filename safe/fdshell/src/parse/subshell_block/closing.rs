@@ -11,7 +11,7 @@
 use super::Token;
 use crate::keywords::Place;
 use crate::mask::quoted_at;
-use crate::parse::semi::{List, walk_until};
+use crate::parse::semi::{HeredocStructure, List, walk_until};
 use core::cell::Cell;
 
 /// The index of the `)` that closes the opener at token `open`, `None` when the
@@ -30,6 +30,8 @@ use core::cell::Cell;
 /// subshell's. A glued closer closes: `( echo a)` is bash's spelling and the
 /// report is the subshell's (task #750).
 pub(crate) fn closing_paren(tokens: &[Token], line: &[u8], open: usize) -> Option<usize> {
+    // One walk, so the structure is built locally for `tokens` (task #837).
+    let structure = HeredocStructure::for_tokens(line, tokens);
     let depth = Cell::new(1usize);
     // The `))` pair a `((`-prefixed word owes, skipped as the arithmetic
     // command's own (its `(` bytes are word bytes, so the pair is not the
@@ -82,6 +84,8 @@ pub(crate) fn closing_paren(tokens: &[Token], line: &[u8], open: usize) -> Optio
             }
             false
         },
+        &structure,
+        0,
     )
 }
 

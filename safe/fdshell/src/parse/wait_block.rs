@@ -13,9 +13,10 @@ pub(crate) use gate::is_block;
 use super::Token;
 use crate::capture::Capture;
 use crate::error::parse::{ParseError, WaitError};
+use crate::parse::semi::HeredocStructure;
 use crate::redirect::RedirectDef;
 use alloc::vec::Vec;
-use error_stack::{Report, ensure};
+use error_stack::{Report, ResultExt, ensure};
 use sys::{ScriptText, ShortCStr};
 
 /// An event-case `wait` block: one poll round over fd variables.
@@ -65,6 +66,10 @@ pub(crate) fn tokens_to_wait(
     // The closer is the block's last `done` keyword, not its last token: a
     // redirection written behind it belongs to the block (task #298), and in the
     // single-line spelling the here-doc bodies sit past it as word data.
+    let line = text.as_bytes().change_context(ParseError::Never)?;
+    // One structure for every arm (task #837): the arm walks below would
+    // each rescan the statement otherwise.
+    let structure = HeredocStructure::for_tokens(line, tokens);
     let done_idx =
         crate::parse::block_tail::closer_index(tokens, b"done").ok_or(ParseError::ExpectedDone)?;
     let redirects =
@@ -72,7 +77,7 @@ pub(crate) fn tokens_to_wait(
     let mut arms = Vec::new();
     let mut pos = 1;
     loop {
-        let Some((arm, next)) = arm::next_arm(tokens, text, pos, done_idx)? else {
+        let Some((arm, next)) = arm::next_arm(tokens, text, pos, done_idx, &structure)? else {
             break;
         };
         arms.push(arm);

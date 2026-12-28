@@ -6,8 +6,8 @@ use crate::keywords::Closer;
 use crate::parse::cond_bodies::condition_bodies;
 use crate::parse::semi::verbatim;
 use crate::parse::semi::{
-    List, Term, block_body, block_condition, condition_background, ensure_before_closer,
-    find_preceded_by, up_to_closing,
+    HeredocStructure, List, Term, block_body, block_condition, condition_background,
+    ensure_before_closer, find_preceded_by, up_to_closing,
 };
 use crate::redirect::RedirectDef;
 use alloc::vec::Vec;
@@ -47,12 +47,16 @@ pub(crate) fn tokens_to_loop(
     // A condition-position heredoc's bodies sit in the block text after the
     // closing `done`: the tokens after it are body data, not block structure.
     let line = text.as_bytes().change_context(ParseError::Never)?;
+    // One structure for the whole block (task #837); `closed` is a prefix,
+    // so its indices are the structure's indices.
+    let structure = HeredocStructure::for_tokens(line, tokens);
     let closed = up_to_closing(
         tokens,
         line,
         Closer::Done,
         List::Plain,
         ParseError::ExpectedDone,
+        &structure,
     )?;
     // The closing `done` is the truncated slice's last token.
     let done_idx = closed.len() - 1;
@@ -73,13 +77,14 @@ pub(crate) fn tokens_to_loop(
     // belongs to that block, so the search answers the loop's own `do`.
     let seed = Some(Closer::Done);
     let list = List::Plain;
-    let do_idx = find_preceded_by(closed, 1, b"do", line, Term::SemiAmp, seed, list)
+    let s = &structure;
+    let do_idx = find_preceded_by(closed, 1, b"do", line, Term::SemiAmp, seed, list, s)
         .ok_or(ParseError::ExpectedDo)?;
 
     let cond_slice = closed.get(1..do_idx).ok_or(ParseError::ExpectedDo)?;
     // An empty condition (`while ; do`, `while & do`, `until ; do`: bash rc 2)
     // is true at run time, so the loop would run unbounded (task #299).
-    let cond_tokens = block_condition(cond_slice, line, ParseError::ExpectedCondition)?;
+    let cond_tokens = block_condition(cond_slice, line, ParseError::ExpectedCondition, s, 1)?;
     let cond_background = condition_background(cond_slice, line);
     let condition = verbatim(text, cond_tokens)?;
     let cond_bodies = condition_bodies(text, cond_tokens);
@@ -96,14 +101,9 @@ pub(crate) fn tokens_to_loop(
         ParseError::ExpectedSemicolonBeforeDone,
     )?;
 
-    let body = crate::parse::part_text::part_text(
-        text,
-        block_body(
-            closed.get(do_idx + 1..done_idx).unwrap_or(&[]),
-            line,
-            ParseError::EmptyDoBody,
-        )?,
-    )?;
+    let raw = closed.get(do_idx + 1..done_idx).unwrap_or(&[]);
+    let trimmed = block_body(raw, line, ParseError::EmptyDoBody, s, do_idx + 1)?;
+    let body = crate::parse::part_text::part_text(text, trimmed, s)?;
 
     Ok(LoopBlock {
         condition,

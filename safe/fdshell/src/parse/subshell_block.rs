@@ -15,6 +15,7 @@ use super::Token;
 use super::cond_bodies::all_regions;
 use super::cond_bodies::claimed_regions;
 use super::part_text::part_text;
+use super::semi::HeredocStructure;
 use super::semi::block_body;
 use super::semi::token_range;
 use crate::error::parse::ParseError;
@@ -47,20 +48,27 @@ pub(crate) fn tokens_to_subshell(
     text: &ScriptText,
 ) -> Result<SubshellBlock, Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
+    // One structure for the body validation and `part_text` (task #837);
+    // `closing_paren` builds its own for its single walk.
+    let structure = HeredocStructure::for_tokens(line, tokens);
     let close = closing_paren(tokens, line, 0).ok_or(ParseError::SubshellMissingCloseParen)?;
     let body_tokens = tokens.get(1..close).ok_or(ParseError::Never)?;
     // POSIX #2.9.3's `compound_list` must be non-empty, and the emptiness test
     // is [`block_body`]'s, shared with every block arm (the task #305
     // template). Unlike the group's `}`, the closer needs **no** terminator in
     // front of it: `( echo a )` is bash's own spelling.
-    let trimmed = block_body(body_tokens, line, ParseError::SubshellEmpty)?;
+    let trimmed = block_body(body_tokens, line, ParseError::SubshellEmpty, &structure, 1)?;
     // The **extension** discriminator, at arm granularity (the pair
     // `parse/part_text` applies) — the group builder's rule, task #305.
     let regions = claimed_regions(text, body_tokens);
     let extension = regions
         .first()
         .is_some_and(|&(start, _)| !(start..token_range(body_tokens).1).is_empty());
-    let body = part_text(text, if extension { body_tokens } else { trimmed })?;
+    let body = part_text(
+        text,
+        if extension { body_tokens } else { trimmed },
+        &structure,
+    )?;
     // The tail cut is the group builder's (task #187's append mode, keyed on
     // the line's regions by task #710): an appended region's heredoc structure
     // is not something the subshell's own text wrote after `)`.

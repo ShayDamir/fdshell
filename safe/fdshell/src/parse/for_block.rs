@@ -12,7 +12,7 @@ use crate::error::parse::ParseError;
 use crate::keywords::Closer;
 use crate::parse::part_text::part_text;
 use crate::parse::semi::{
-    List, Term, block_body, ensure_before_closer, find_preceded_by, up_to_closing,
+    HeredocStructure, List, Term, block_body, ensure_before_closer, find_preceded_by, up_to_closing,
 };
 use error_stack::{Report, ResultExt, bail, ensure};
 use sys::ScriptText;
@@ -22,6 +22,9 @@ pub(crate) fn tokens_to_for(
     text: &ScriptText,
 ) -> Result<ForBlock, Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
+    // One structure for the whole block (task #837); `closed` is a prefix,
+    // so its indices are the structure's indices.
+    let structure = HeredocStructure::for_tokens(line, tokens);
     // The `for` keyword, its variable name and the `in` that opens the word
     // list are the head, and their three errors are the head's contract.
     let (var, in_pos) = head::head(tokens, line)?;
@@ -53,7 +56,7 @@ pub(crate) fn tokens_to_for(
     // (here-doc body data, the tail of the statement) out of the answer.
     let seed = Some(Closer::Done);
     let list = List::Words;
-    let do_idx = find_preceded_by(tokens, anchor, b"do", line, term, seed, list)
+    let do_idx = find_preceded_by(tokens, anchor, b"do", line, term, seed, list, &structure)
         .ok_or(ParseError::ExpectedDo)?;
 
     // An operator word is the async/cond/pipeline operator, not a word: bash's word
@@ -78,7 +81,14 @@ pub(crate) fn tokens_to_for(
     // `Closer::Done`, the closer a `for` requires, so a `fi`/`esac` written in
     // the body is a word too (#309).
     let expected_done = ParseError::ExpectedDone;
-    let closed = up_to_closing(tokens, line, Closer::Done, List::Words, expected_done)?;
+    let closed = up_to_closing(
+        tokens,
+        line,
+        Closer::Done,
+        List::Words,
+        expected_done,
+        &structure,
+    )?;
     // The closing `done` is the truncated slice's last token.
     let done_idx = closed.len() - 1;
     let redirects =
@@ -107,7 +117,10 @@ pub(crate) fn tokens_to_for(
             closed.get(do_idx + 1..done_idx).unwrap_or(&[]),
             line,
             ParseError::EmptyDoBody,
+            &structure,
+            do_idx + 1,
         )?,
+        &structure,
     )?;
 
     let ws = words::collect_words(closed, anchor, do_idx)?;

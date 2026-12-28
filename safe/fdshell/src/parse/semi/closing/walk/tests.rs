@@ -2,13 +2,35 @@
 
 use super::walk_until;
 use crate::keywords::Closer;
-use crate::parse::semi::List;
+use crate::parse::semi::{HeredocStructure, List};
 use crate::parse::token::tokenize_statement;
 use alloc::vec::Vec;
 
 /// The tokens of `line`, as the parse layer hands them to a walk.
 fn toks(line: &[u8]) -> Vec<crate::parse::Token> {
     tokenize_statement(line).unwrap()
+}
+
+/// [`walk_until`] over `t` with a structure built for `t` itself, base 0
+/// (task #837).
+fn walk(
+    t: &[crate::parse::Token],
+    line: &[u8],
+    open: Option<Closer>,
+    list: List,
+    start: usize,
+    stop: &dyn Fn(usize, usize, usize, crate::keywords::Place) -> bool,
+) -> Option<usize> {
+    walk_until(
+        t,
+        line,
+        open,
+        list,
+        start,
+        stop,
+        &HeredocStructure::for_tokens(line, t),
+        0,
+    )
 }
 
 /// The walk's own `;;` window test, spelled out for the pins: both arms a
@@ -29,11 +51,11 @@ fn start_is_the_first_token_the_walk_reads() {
     let t = toks(line);
     let at_zero = &|i, _, _, _| i == 0;
     assert_eq!(
-        walk_until(&t, line, Some(Closer::Esac), List::Case, 0, at_zero),
+        walk(&t, line, Some(Closer::Esac), List::Case, 0, at_zero),
         Some(0)
     );
     assert_eq!(
-        walk_until(&t, line, Some(Closer::Esac), List::Case, 1, at_zero),
+        walk(&t, line, Some(Closer::Esac), List::Case, 1, at_zero),
         None
     );
 }
@@ -50,19 +72,19 @@ fn the_seed_is_part_of_the_stop_answer() {
     // walk seeded with nothing never reaches depth 2.
     let at_two = &|_, depth, _, _| depth == 2;
     assert_eq!(
-        walk_until(&t, line, Some(Closer::Esac), List::Case, 0, at_two),
+        walk(&t, line, Some(Closer::Esac), List::Case, 0, at_two),
         Some(0)
     );
-    assert_eq!(walk_until(&t, line, None, List::Case, 0, at_two), None);
+    assert_eq!(walk(&t, line, None, List::Case, 0, at_two), None);
     // Back at the seed: for the seeded walk that is its `esac` (the nested
     // clause's terminator, `List::Case`'s own rule), for the top-level walk it is
     // the same token, reached from depth 0 by the same pop.
     let at_seed = &|_, depth, seed, _| depth == seed;
     assert_eq!(
-        walk_until(&t, line, Some(Closer::Esac), List::Case, 0, at_seed),
+        walk(&t, line, Some(Closer::Esac), List::Case, 0, at_seed),
         Some(9)
     );
-    assert_eq!(walk_until(&t, line, None, List::Case, 0, at_seed), Some(9));
+    assert_eq!(walk(&t, line, None, List::Case, 0, at_seed), Some(9));
 }
 
 /// The clause walk's stop test is a `;;` window **at the walk's own level**:
@@ -77,12 +99,12 @@ fn the_window_test_reads_the_walk_s_own_level() {
     let blind = &|i, _, _, _| window(&t, i);
     let at_seed = &|i, depth, seed, _| depth == seed && window(&t, i);
     assert_eq!(
-        walk_until(&t, line, Some(Closer::Esac), List::Case, 0, blind),
+        walk(&t, line, Some(Closer::Esac), List::Case, 0, blind),
         Some(7),
         "the first window is the nested clause's own — the bug this task fixed"
     );
     assert_eq!(
-        walk_until(&t, line, Some(Closer::Esac), List::Case, 0, at_seed),
+        walk(&t, line, Some(Closer::Esac), List::Case, 0, at_seed),
         Some(10),
         "the arm's own window, past the nested block"
     );
@@ -91,7 +113,7 @@ fn the_window_test_reads_the_walk_s_own_level() {
     let region = toks(b"case b in b) echo y");
     let at_seed = &|i, depth, seed, _| depth == seed && window(&region, i);
     assert_eq!(
-        walk_until(&region, line, Some(Closer::Esac), List::Case, 0, at_seed),
+        walk(&region, line, Some(Closer::Esac), List::Case, 0, at_seed),
         None
     );
 }

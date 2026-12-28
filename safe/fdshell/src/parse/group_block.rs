@@ -1,12 +1,9 @@
 // mutants: --include-test fdshell --include-test group
 
 use super::Token;
-use super::cond_bodies::all_regions;
-use super::cond_bodies::claimed_regions;
+use super::cond_bodies::{all_regions, claimed_regions};
 use super::part_text::part_text;
-use super::semi::block_body;
-use super::semi::closing_keyword_index;
-use super::semi::token_range;
+use super::semi::{HeredocStructure, block_body, closing_keyword_index, token_range};
 use super::value_spans;
 use crate::error::parse::ParseError;
 use crate::redirect::RedirectDef;
@@ -41,11 +38,14 @@ pub(crate) fn tokens_to_group(
         .is_some_and(|Token { word: t, .. }| t.eq_bytes(b"{"));
     ensure!(opens_with_brace, ParseError::MalformedGroupBlock);
     let line = text.as_bytes().change_context(ParseError::Never)?;
-    let close = closing_keyword_index(tokens, line).ok_or(ParseError::GroupMissingCloseBrace)?;
+    // One structure for the whole group (task #837).
+    let structure = HeredocStructure::for_tokens(line, tokens);
+    let s = &structure;
+    let close = closing_keyword_index(tokens, line, s).ok_or(ParseError::GroupMissingCloseBrace)?;
     let body_tokens = tokens.get(1..close).ok_or(ParseError::Never)?;
     // POSIX #1.2's `compound_list` must be non-empty, and the emptiness test is
     // [`block_body`]'s, shared with every block arm (the task #305 template).
-    let trimmed = block_body(body_tokens, line, ParseError::GroupEmpty)?;
+    let trimmed = block_body(body_tokens, line, ParseError::GroupEmpty, s, 1)?;
     // POSIX #1.2: `}` must be preceded by a command-list terminator, read through
     // the shared closer-predecessor set `semi::preceded` — so the terminator after a
     // **compound command** is optional at the group too (task #301's rule, adopted
@@ -73,7 +73,7 @@ pub(crate) fn tokens_to_group(
     let extension = regions
         .first()
         .is_some_and(|&(start, _)| !(start..token_range(body_tokens).1).is_empty());
-    let body = part_text(text, if extension { body_tokens } else { trimmed })?;
+    let body = part_text(text, if extension { body_tokens } else { trimmed }, s)?;
     // A body region's words are blanked by the tokenizer (task #266) and a
     // terminator line's words are not, so an appended region leaves heredoc
     // **structure** in the tail; `tail::command_tail` cuts it off, and the tail

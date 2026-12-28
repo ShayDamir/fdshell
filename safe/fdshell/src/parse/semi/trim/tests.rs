@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
 use crate::error::parse::ParseError;
-use crate::parse::semi::token_range;
+use crate::parse::semi::{HeredocStructure, token_range};
 use crate::parse::token::tokenize;
 use alloc::string::String;
 
@@ -157,6 +157,8 @@ fn block_condition_rejects_a_trimmed_empty_slice() {
             tokens.get(from..to).unwrap_or(&[]),
             line,
             ParseError::MissingCondition,
+            &HeredocStructure::for_tokens(line, &tokens),
+            from,
         )
         .ok()?;
         let (s, e) = token_range(c);

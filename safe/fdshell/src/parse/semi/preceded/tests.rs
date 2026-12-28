@@ -1,7 +1,30 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
+use crate::parse::semi::HeredocStructure;
 use crate::parse::token::tokenize;
 use alloc::string::ToString;
+
+/// [`find_preceded_by`] with a structure built for `toks` itself (task #837).
+fn find_preceded(
+    toks: &[Token],
+    start: usize,
+    needle: &[u8],
+    line: &[u8],
+    term: Term,
+    seed: Option<crate::keywords::Closer>,
+    list: List,
+) -> Option<usize> {
+    find_preceded_by(
+        toks,
+        start,
+        needle,
+        line,
+        term,
+        seed,
+        list,
+        &HeredocStructure::for_tokens(line, toks),
+    )
+}
 
 /// `find_preceded_by` reads `needle` through the keyword gate (`keyword_word`,
 /// task #247): a quoted `then`/`done` is a command word, so the block finds no
@@ -10,7 +33,7 @@ use alloc::string::ToString;
 #[test]
 fn preceded_by_semi_needs_an_unquoted_keyword_word() {
     let find = |line: &[u8], start: usize, needle: &[u8]| {
-        find_preceded_by(
+        find_preceded(
             &tokenize(line).unwrap(),
             start,
             needle,
@@ -38,7 +61,7 @@ fn preceded_by_semi_needs_an_unquoted_keyword_word() {
 #[test]
 fn the_amp_is_a_list_terminator_for_a_compound_list_only() {
     let find = |line: &[u8], start: usize, needle: &[u8], term: Term| {
-        find_preceded_by(
+        find_preceded(
             &tokenize(line).unwrap(),
             start,
             needle,
@@ -92,7 +115,7 @@ fn the_amp_is_a_list_terminator_for_a_compound_list_only() {
 fn a_quoted_clause_keyword_behind_the_amp_is_no_keyword() {
     let tokens = tokenize(b"if true & 'then' echo x; fi").unwrap();
     assert_eq!(
-        find_preceded_by(
+        find_preceded(
             &tokens,
             1,
             b"then",
@@ -237,7 +260,7 @@ fn ensure_before_closer_reports_the_predicate_failure() {
 #[test]
 fn a_quoted_terminator_word_terminates_no_list() {
     let find = |line: &[u8], term: Term| {
-        find_preceded_by(
+        find_preceded(
             &tokenize(line).unwrap(),
             1,
             b"then",
@@ -318,7 +341,7 @@ fn a_quoted_terminator_word_terminates_no_list() {
 fn a_needle_at_token_zero_has_no_predecessor() {
     let line = b"then x";
     assert_eq!(
-        find_preceded_by(
+        find_preceded(
             &tokenize(line).unwrap(),
             0,
             b"then",
@@ -347,7 +370,7 @@ fn a_needle_at_token_zero_has_no_predecessor() {
 #[test]
 fn a_needle_inside_a_nested_block_belongs_to_that_block() {
     let find = |line: &[u8], start: usize, needle: &[u8], seed: Option<Closer>| {
-        find_preceded_by(
+        find_preceded(
             &tokenize(line).unwrap(),
             start,
             needle,
@@ -413,7 +436,7 @@ fn a_needle_inside_a_nested_block_belongs_to_that_block() {
     // needle, the same start and the same word-list rule — only the seed moves.
     let past_the_closer = b"for x in 1; \"do\" :; done; do echo tail; done";
     assert_eq!(
-        find_preceded_by(
+        find_preceded(
             &tokenize(past_the_closer).unwrap(),
             2,
             b"do",
@@ -426,7 +449,7 @@ fn a_needle_inside_a_nested_block_belongs_to_that_block() {
         "past the closer the walk is no longer at the builder's seed"
     );
     assert_eq!(
-        find_preceded_by(
+        find_preceded(
             &tokenize(past_the_closer).unwrap(),
             2,
             b"do",
@@ -452,7 +475,7 @@ fn a_needle_inside_a_nested_block_belongs_to_that_block() {
 #[test]
 fn semi_or_empty_admits_the_first_slot_behind_the_clause_word() {
     let find = |line: &[u8], start: usize, needle: &[u8], term: Term| {
-        find_preceded_by(
+        find_preceded(
             &tokenize(line).unwrap(),
             start,
             needle,
@@ -509,7 +532,7 @@ fn semi_or_empty_admits_the_first_slot_behind_the_clause_word() {
 #[test]
 fn a_clause_keyword_behind_a_compound_closer_is_found_in_clause_position() {
     let find = |line: &[u8], start: usize, needle: &[u8]| {
-        find_preceded_by(
+        find_preceded(
             &tokenize(line).unwrap(),
             start,
             needle,

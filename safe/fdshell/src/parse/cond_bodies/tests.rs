@@ -8,8 +8,35 @@ use super::claimed_regions;
 use super::condition_bodies;
 use crate::parse::Token;
 use crate::parse::semi::{
-    List, Term, closing_keyword_index, find_preceded_by, token_range, trim_semi,
+    HeredocStructure, List, Term, closing_keyword_index, find_preceded_by, token_range, trim_semi,
 };
+
+/// [`find_preceded_by`] with a structure built for `toks` itself (task #837).
+fn find_preceded(
+    toks: &[Token],
+    start: usize,
+    needle: &[u8],
+    line: &[u8],
+    term: Term,
+    seed: Option<crate::keywords::Closer>,
+    list: List,
+) -> Option<usize> {
+    find_preceded_by(
+        toks,
+        start,
+        needle,
+        line,
+        term,
+        seed,
+        list,
+        &HeredocStructure::for_tokens(line, toks),
+    )
+}
+
+/// [`closing_keyword_index`] with a structure built for `toks` itself.
+fn close_of(toks: &[Token], line: &[u8]) -> Option<usize> {
+    closing_keyword_index(toks, line, &HeredocStructure::for_tokens(line, toks))
+}
 use crate::parse::token::tokenize_statement;
 use crate::scan::heredoc::body_regions;
 use alloc::vec;
@@ -28,7 +55,7 @@ fn condition_bodies_extracted_from_block_text() {
     );
     let tokens = tokenize_statement(line).unwrap();
     let first_then =
-        find_preceded_by(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
+        find_preceded(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
     let cond_tokens = trim_semi(tokens.get(1..first_then).unwrap());
     let bodies = condition_bodies(&text, cond_tokens);
     assert_eq!(
@@ -52,7 +79,7 @@ fn condition_bodies_extracted_from_an_io_number_operator() {
     );
     let tokens = tokenize_statement(line).unwrap();
     let first_then =
-        find_preceded_by(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
+        find_preceded(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
     let cond_tokens = trim_semi(tokens.get(1..first_then).unwrap());
     assert_eq!(
         condition_bodies(&text, cond_tokens),
@@ -71,7 +98,7 @@ fn condition_bodies_no_operators_is_empty() {
     );
     let tokens = tokenize_statement(line).unwrap();
     let first_then =
-        find_preceded_by(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
+        find_preceded(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
     let cond_tokens = trim_semi(tokens.get(1..first_then).unwrap());
     assert!(condition_bodies(&text, cond_tokens).is_empty());
 }
@@ -87,7 +114,7 @@ fn condition_bodies_multiple_operators_are_in_order() {
     );
     let tokens = tokenize_statement(line).unwrap();
     let first_then =
-        find_preceded_by(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
+        find_preceded(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
     let cond_tokens = trim_semi(tokens.get(1..first_then).unwrap());
     let bodies = condition_bodies(&text, cond_tokens);
     assert_eq!(
@@ -208,7 +235,7 @@ fn condition_bodies_claim_the_mid_line_region_of_a_multi_line_condition() {
         Origin::Shell,
     );
     let tokens = tokenize_statement(line).unwrap();
-    let do_idx = find_preceded_by(&tokens, 1, b"do", line, Term::Semi, None, List::Plain).unwrap();
+    let do_idx = find_preceded(&tokens, 1, b"do", line, Term::Semi, None, List::Plain).unwrap();
     let cond_tokens = trim_semi(tokens.get(1..do_idx).unwrap());
     assert_eq!(
         condition_bodies(&text, cond_tokens),
@@ -232,7 +259,7 @@ fn condition_bodies_of_a_pre_sliced_block_text() {
     );
     let tokens = tokenize_statement(line).unwrap();
     let first_then =
-        find_preceded_by(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
+        find_preceded(&tokens, 1, b"then", line, Term::Semi, None, List::Plain).unwrap();
     let cond_tokens = trim_semi(tokens.get(1..first_then).unwrap());
     assert_eq!(
         condition_bodies(&text, cond_tokens),
@@ -436,7 +463,7 @@ fn cond_bodies_of(line: &[u8], keyword: &[u8]) -> Vec<ShortCStr> {
         .iter()
         .position(|Token { word: t, .. }| t.eq_bytes(keyword))
         .unwrap();
-    let then = find_preceded_by(
+    let then = find_preceded(
         &tokens,
         kw + 1,
         b"then",
@@ -468,12 +495,12 @@ fn arm_token_range_end(line: &[u8], keyword: &[u8]) -> usize {
 
 fn arm_slice(line: &[u8], keyword: &[u8]) -> Vec<Token> {
     let tokens = tokenize_statement(line).unwrap();
-    let closing = closing_keyword_index(&tokens, line).unwrap();
+    let closing = close_of(&tokens, line).unwrap();
     let kw = tokens
         .iter()
         .position(|Token { word: t, .. }| t.eq_bytes(keyword))
         .unwrap();
-    let then = find_preceded_by(
+    let then = find_preceded(
         &tokens,
         kw + 1,
         b"then",

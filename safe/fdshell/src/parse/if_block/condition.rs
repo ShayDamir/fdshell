@@ -7,9 +7,9 @@
 use crate::error::parse::ParseError;
 use crate::parse::Token;
 use crate::parse::cond_bodies::condition_bodies;
-use crate::parse::semi::condition_background;
 use crate::parse::semi::span_verbatim;
 use crate::parse::semi::trim_condition;
+use crate::parse::semi::{HeredocStructure, condition_background};
 use alloc::vec::Vec;
 use error_stack::Report;
 use sys::ScriptText;
@@ -38,6 +38,7 @@ pub(super) fn condition(
     text: &ScriptText,
     first_then: usize,
     line: &[u8],
+    structure: &HeredocStructure,
 ) -> Result<Condition, Report<ParseError>> {
     let cond_slice = closed
         .get(1..first_then)
@@ -52,6 +53,7 @@ pub(super) fn condition(
         first_then,
         line,
         ParseError::MissingCondition,
+        structure,
     )?;
     let bodies = condition_bodies(text, cond_tokens);
 

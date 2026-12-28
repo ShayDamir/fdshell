@@ -9,10 +9,9 @@
 
 use super::Token;
 use super::cond_bodies::{claimed_bodies, claimed_regions};
-use super::semi::token_range;
+use super::semi::{HeredocStructure, token_range};
 use crate::cond::part::reconstruct;
 use crate::error::parse::ParseError;
-use crate::scan::heredoc::terminator_spans;
 use error_stack::{Report, ResultExt};
 use sys::ScriptText;
 
@@ -22,6 +21,7 @@ use sys::ScriptText;
 pub(crate) fn part_text(
     text: &ScriptText,
     tokens: &[Token],
+    structure: &HeredocStructure,
 ) -> Result<ScriptText, Report<ParseError>> {
     let (start, end) = token_range(tokens);
     // The block scanner's discriminator at arm granularity: regions that start
@@ -29,7 +29,7 @@ pub(crate) fn part_text(
     // Below that (extension mode, and the no-operator case) they are inline.
     let regions = claimed_regions(text, tokens);
     if regions.first().is_none_or(|&(s, _)| !(s..end).is_empty()) {
-        return owned_span(text, tokens);
+        return owned_span(text, tokens, structure);
     }
     let bodies = claimed_bodies(text, tokens);
     let line = text.as_bytes().change_context(ParseError::Never)?;
@@ -47,16 +47,16 @@ pub(crate) fn part_text(
 /// no-op there, and the newline behind the terminator stays out of the slice
 /// exactly as it does on a plain word terminator (the `;` it tokenizes as drops
 /// out of the body).
-fn owned_span(text: &ScriptText, tokens: &[Token]) -> Result<ScriptText, Report<ParseError>> {
+fn owned_span(
+    text: &ScriptText,
+    tokens: &[Token],
+    structure: &HeredocStructure,
+) -> Result<ScriptText, Report<ParseError>> {
     let (start, end) = token_range(tokens);
-    let line = text.as_bytes().change_context(ParseError::Never)?;
-    let reach = terminator_spans(line)
-        .into_iter()
-        .filter(|&(s, _)| (start..end).contains(&s))
-        .map(|(_, e)| e)
-        .max()
-        .unwrap_or(end);
-    let end = end.max(reach);
+    // Byte-based only: the terminator spans of the hoisted `structure`
+    // (task #837) answer the same question `terminator_spans(line)` did,
+    // without rescanning the statement.
+    let end = end.max(structure.terminator_reach(start, end));
     text.subslice(start, end.saturating_sub(start))
         .ok_or(ParseError::Never.into())
 }
