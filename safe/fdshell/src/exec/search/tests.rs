@@ -13,7 +13,7 @@ use sys::fcntl::O_PATH;
 
 use crate::error::child_process::ChildProcessError;
 use crate::exec::search::path::entry;
-use crate::exec::search::{open_checked, search_path_str};
+use crate::exec::search::{open_checked, search_path};
 use crate::exec::{resolve_path, resolve_path_str, resolve_std_path};
 use crate::state::ShellState;
 use testutil::Scratch;
@@ -96,7 +96,7 @@ fn strict_bans_absolute_pin() {
 /// naming the entry); the entry name is what the error carries.
 #[test]
 fn strict_bans_absolute_path_entry() {
-    let err = search_path_str(&word("/usr/bin/ls"), &strict_state())
+    let err = search_path(&word("/usr/bin/ls"), &strict_state())
         .err()
         .unwrap();
     assert!(matches!(
@@ -203,12 +203,12 @@ fn stale_pin_falls_back_to_path_search() {
 /// An empty name is never "found" through a directory entry (`dir/` opens).
 #[test]
 fn empty_name_is_not_found() {
-    let err = search_path_str(&ShortCStr::new(), &state()).err().unwrap();
+    let err = search_path(&ShortCStr::new(), &state()).err().unwrap();
     assert!(matches!(
         err.current_context(),
         ChildProcessError::NotFound(_)
     ));
-    let err = search_path_str(&ShortCStr::new(), &strict_state())
+    let err = search_path(&ShortCStr::new(), &strict_state())
         .err()
         .unwrap();
     assert!(matches!(
@@ -363,6 +363,19 @@ fn assigned_path_value_reaches_the_search() {
     assert_eq!(name.as_bytes().unwrap(), format!("{dir}/mybin").as_bytes());
 }
 
+/// The PATH-search arm returns the winning open itself: `resolve_path`
+/// for a bare name found through `$PATH` yields a live fd (task #847 — no
+/// second resolution of the returned name).
+#[test]
+fn resolve_path_via_path_search_returns_live_fd() {
+    let dir = scratch();
+    let dir = dir.to_string_lossy().to_string();
+    let mut state = state();
+    state.set_var(c"PATH".into(), ImportedStr::shell(word(&dir)));
+    let fd = resolve_path(&word("mybin"), &state).unwrap();
+    fd.verify().unwrap();
+}
+
 /// An **empty** `PATH` value searches the working directory only — POSIX leaves
 /// the empty list implementation-defined, bash searches `.` (task #738). The
 /// forked child moves the process CWD, so the `.` entry is the scratch dir.
@@ -381,8 +394,9 @@ fn empty_path_value_searches_the_working_dir() {
                 let mut state = state();
                 state.set_var(c"PATH".into(), ImportedStr::shell(ShortCStr::new()));
                 assert_eq!(
-                    search_path_str(&word("mybin"), &state)
+                    search_path(&word("mybin"), &state)
                         .unwrap()
+                        .0
                         .as_bytes()
                         .unwrap(),
                     b"mybin"

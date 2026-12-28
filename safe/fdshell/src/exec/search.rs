@@ -11,7 +11,7 @@ use sys::{AtFd, LocalFd, ShortCStr};
 use crate::error::child_process::ChildProcessError;
 use crate::state::ShellState;
 
-use path::search_path_str;
+use path::search_path;
 
 pub(crate) use stdpath::resolve_std_path;
 
@@ -57,7 +57,7 @@ fn base(strict: bool, cwd: Option<&LocalFd>) -> AtFd<'_> {
 fn pinned_path(
     bin: &ShortCStr,
     state: &ShellState,
-) -> Result<Option<ShortCStr>, Report<ChildProcessError>> {
+) -> Result<Option<(ShortCStr, LocalFd)>, Report<ChildProcessError>> {
     let strict = state.strict();
     let Some(pinned) = state.hash_table.get(bin).cloned() else {
         return Ok(None);
@@ -65,39 +65,46 @@ fn pinned_path(
     if strict && pinned.starts_with(b"/") {
         bail!(ChildProcessError::StrictPath(pinned));
     }
-    let opens = open_checked(&pinned, strict, state.strict_base_fd()).is_ok();
-    Ok(opens.then(|| pinned.clone()))
+    match open_checked(&pinned, strict, state.strict_base_fd()) {
+        Ok(fd) => Ok(Some((pinned, fd))),
+        Err(_) => Ok(None),
+    }
 }
 
-/// The path `bin` would exec, honoring the hash table: a bare name with a
-/// table entry opens the pinned path; a pin that no longer exists falls back
-/// to the PATH search (self-heal). Names containing `/` bypass the table.
-/// Strict bans an absolute program word, an absolute pinned path and an
-/// absolute PATH entry; relative lookups resolve against the `cwd` base fd.
+/// The path `bin` would exec, honoring the hash table, with its opened fd:
+/// a bare name with a table entry opens the pinned path; a pin that no
+/// longer exists falls back to the PATH search (self-heal). Names
+/// containing `/` bypass the table. Strict bans an absolute program word,
+/// an absolute pinned path and an absolute PATH entry; relative lookups
+/// resolve against the `cwd` base fd. The returned fd is the only open —
+/// callers exec or keep it directly instead of re-resolving the name
+/// (task #847).
+fn resolve_with_fd(
+    bin: &ShortCStr,
+    state: &ShellState,
+) -> Result<(ShortCStr, LocalFd), Report<ChildProcessError>> {
+    if bin.contains(b'/') {
+        let fd = open_checked(bin, state.strict(), state.strict_base_fd())?;
+        return Ok((bin.clone(), fd));
+    }
+    if let Some(found) = pinned_path(bin, state)? {
+        return Ok(found);
+    }
+    search_path(bin, state)
+}
+
 pub fn resolve_path_str(
     bin: &ShortCStr,
     state: &ShellState,
 ) -> Result<ShortCStr, Report<ChildProcessError>> {
-    let strict = state.strict();
-    if bin.contains(b'/') {
-        open_checked(bin, strict, state.strict_base_fd())?;
-        return Ok(bin.clone());
-    }
-    if let Some(pinned) = pinned_path(bin, state)? {
-        return Ok(pinned);
-    }
-    search_path_str(bin, state)
+    resolve_with_fd(bin, state).map(|(name, _fd)| name)
 }
 
 pub fn resolve_path(
     bin: &ShortCStr,
     state: &ShellState,
 ) -> Result<LocalFd, Report<ChildProcessError>> {
-    open_checked(
-        &resolve_path_str(bin, state)?,
-        state.strict(),
-        state.strict_base_fd(),
-    )
+    resolve_with_fd(bin, state).map(|(_, fd)| fd)
 }
 
 #[cfg(test)]

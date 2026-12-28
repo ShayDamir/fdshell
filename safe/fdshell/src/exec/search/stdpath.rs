@@ -28,6 +28,5 @@ pub(crate) fn resolve_std_path(
     }
     let fallback: ShortCStr = c"/bin:/usr/bin".into();
     let list = sys::env::cs_path().unwrap_or(fallback);
-    search_path_in(bin, &list, strict, cwd)
-        .and_then(|pathname| open_checked(&pathname, strict, cwd))
+    search_path_in(bin, &list, strict, cwd).map(|(_, fd)| fd)
 }

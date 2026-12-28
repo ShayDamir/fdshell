@@ -32,20 +32,23 @@ pub(super) fn entry(dir: ShortCStr) -> ShortCStr {
 
 /// The openable pathname built from one PATH entry, opened against the
 /// strict resolution base when `strict` (non-strict: the process CWD).
+/// The opened fd is the winning open — callers keep it instead of
+/// re-resolving the pathname (task #847).
 fn search_entry(
     dir: &ShortCStr,
     bin: &ShortCStr,
     strict: bool,
     cwd: Option<&LocalFd>,
-) -> Result<ShortCStr, Report<ChildProcessError>> {
+) -> Result<(ShortCStr, LocalFd), Report<ChildProcessError>> {
     let pathname = join(dir, bin);
-    open_checked(&pathname, strict, cwd)?;
-    Ok(pathname)
+    let fd = open_checked(&pathname, strict, cwd)?;
+    Ok((pathname, fd))
 }
 
 /// Search a directory list for `bin`: the first entry that yields an openable
-/// pathname. Strict bans an absolute `bin` outright and bans an absolute entry the
-/// moment the loop reaches it — a root-escaping list fails loudly instead of
+/// pathname, returned with its opened fd. Strict bans an absolute `bin`
+/// outright and bans an absolute entry the moment the loop reaches it — a
+/// root-escaping list fails loudly instead of
 /// half-working. The strict-symlink ban **escapes the loop** too: a symlinked
 /// program is reported, not silently degraded to `NotFound` (LESSONS: "a ban
 /// inside a search loop must escape the loop"); every other open error keeps
@@ -55,7 +58,7 @@ pub(super) fn search_path_in(
     list: &ShortCStr,
     strict: bool,
     cwd: Option<&LocalFd>,
-) -> Result<ShortCStr, Report<ChildProcessError>> {
+) -> Result<(ShortCStr, LocalFd), Report<ChildProcessError>> {
     // An empty name resolves to no file: `dir/` is openable, so without this
     // the search would "find" a directory and fail later in execveat.
     if bin.is_empty() {
@@ -69,7 +72,7 @@ pub(super) fn search_path_in(
             bail!(ChildProcessError::StrictPath(dir));
         }
         match search_entry(&dir, bin, strict, cwd) {
-            Ok(pathname) => return Ok(pathname),
+            Ok(found) => return Ok(found),
             Err(report)
                 if matches!(
                     report.current_context(),
@@ -91,10 +94,10 @@ pub(super) fn search_path_in(
 /// **empty** value is one `.` entry: POSIX leaves it implementation-defined,
 /// bash searches the working directory, so `PATH=` finds the program beside it in
 /// both modes. The built-in fallback stands in for the absent name.
-pub(super) fn search_path_str(
+pub(super) fn search_path(
     bin: &ShortCStr,
     state: &ShellState,
-) -> Result<ShortCStr, Report<ChildProcessError>> {
+) -> Result<(ShortCStr, LocalFd), Report<ChildProcessError>> {
     let name: ShortCStr = c"PATH".into();
     let path = state
         .var_value(&name)

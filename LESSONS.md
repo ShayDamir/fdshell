@@ -5920,7 +5920,7 @@ in the launch dir that *cannot* be exec'd
 its exit 42. Same species as the "pin with a test that diverges the state"
 entries.
 
-Rule: a ban inside a search loop must *escape* the loop. `search_path_str`
+Rule: a ban inside a search loop must *escape* the loop. `search_path`
 probes entries with `if let Ok(..)`; the strict absolute-`PATH`-entry ban
 returns an `Err` from inside that arm, so the loop swallowed it and the search
 ended in a plain `NotFound` — the ban compiled, ran, and was unobservable
@@ -7186,7 +7186,7 @@ fallback row is pinned by an inherited-only `HOME` (and by clearing
 `state.environ` in the unit rows), never by an unassignment. The
 `Origin::EnvVar(HOME)` provenance of the moved CWD stays as-is, so the explain
 wording carries that same known gap. The same rule governs `PATH` (task #738):
-the search reads `ShellState::var_value` (`exec/search/path.rs::search_path_str`),
+the search reads `ShellState::var_value` (`exec/search/path.rs::search_path`),
 not `sys::env::getenv`, so an in-script `PATH=x` reaches the lookup — every
 resolve call site passes the state it already holds, the empty-`PATH` edge is
 settled with it (an empty value searches the working directory, bash's reading)
