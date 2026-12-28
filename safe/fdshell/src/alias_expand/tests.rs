@@ -39,6 +39,35 @@ fn chained_shrinking_alias() {
 }
 
 #[test]
+fn chained_alias_grows_then_shrinks() {
+    // `a` grows to `longname`, then shrinks to `x`: only the final value
+    // lands, with the delta of the original word only.
+    assert_eq!(
+        run("a now", &[("a", "longname"), ("longname", "x")]),
+        b"x now"
+    );
+    assert_eq!(
+        run(
+            "a | b",
+            &[("a", "longname"), ("longname", "x"), ("b", "yy")]
+        ),
+        b"x | yy"
+    );
+}
+
+#[test]
+fn chained_alias_stops_at_a_reserved_word() {
+    // `a` -> `if`: the chain stops at the reserved word and `if` stays.
+    assert_eq!(run("a now", &[("a", "if")]), b"if now");
+    assert_eq!(run("a now", &[("a", "bb"), ("bb", "done")]), b"done now");
+}
+
+#[test]
+fn self_alias_is_capped_and_stable() {
+    assert_eq!(run("a now", &[("a", "a")]), b"a now");
+}
+
+#[test]
 fn shrink_shifts_later_pipeline_word() {
     assert_eq!(
         run("ls | grep x", &[("ls", "l"), ("grep", "g")]),

@@ -53,8 +53,9 @@ pub(super) fn expand_at(
     e0: usize,
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
-    let s = s0 as isize + *delta;
-    let mut e = e0 as isize + *delta;
+    // Resolve the chain on word values first: each hop overwrote the
+    // previous replacement, so only the last found value matters.
+    let mut found: Option<ShortCStr> = None;
     for _ in 0..MAX_ALIAS_DEPTH {
         if RESERVED.iter().any(|r| word.eq_bytes(r)) {
             break;
@@ -65,12 +66,17 @@ pub(super) fn expand_at(
         let Some(value) = value else {
             break;
         };
-        let pre = current.get(..(s as usize)).ok_or(CmdError::Never)?;
-        let post = current.get(e as usize..).ok_or(CmdError::Never)?;
-        *delta += value.len() as isize - (e - s);
-        *current = ShortCStr::concat(&[&pre, &value, &post]);
-        e = s + value.len() as isize;
+        found = Some(value.clone());
         word = value;
     }
+    let Some(value) = found else {
+        return Ok(());
+    };
+    let s = s0 as isize + *delta;
+    let e = e0 as isize + *delta;
+    let pre = current.get(..(s as usize)).ok_or(CmdError::Never)?;
+    let post = current.get(e as usize..).ok_or(CmdError::Never)?;
+    *delta += value.len() as isize - (e - s);
+    *current = ShortCStr::concat(&[&pre, &value, &post]);
     Ok(())
 }
