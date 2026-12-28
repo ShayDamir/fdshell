@@ -44,12 +44,18 @@ pub(super) fn protected(line: &[u8], tokens: &[Token]) -> Vec<usize> {
 /// word. It is heredoc structure, never a command word, so it stays literal.
 fn heredoc_terminator_indices(line: &[u8], tokens: &[Token]) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
+    let mut cursor = 0usize;
     for (_start, end) in body_regions(line) {
-        if let Some(i) = tokens
-            .iter()
-            .position(|Token { start: ts, .. }| terminator_word(line, end, *ts))
+        // Tokens are start-sorted and the regions ascend, so one forward
+        // cursor suffices: a token starting before `end` can never be the
+        // terminator (`terminator_word` needs `end..ts`).
+        while tokens.get(cursor).is_some_and(|t| t.start < end) {
+            cursor += 1;
+        }
+        if let Some(tok) = tokens.get(cursor)
+            && terminator_word(line, end, tok.start)
         {
-            out.push(i);
+            out.push(cursor);
         }
     }
     out

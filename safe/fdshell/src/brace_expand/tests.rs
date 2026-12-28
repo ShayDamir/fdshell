@@ -612,6 +612,30 @@ fn heredoc_terminator_line_protected() {
 }
 
 #[test]
+fn two_heredoc_terminator_lines_protected() {
+    // Both delimiter lines are brace words; the cursor pass must reach the
+    // second region past the first terminator's token.
+    let line = b"cat <<{a,b}; cat <<{c,d}\nBODY\n{a,b}\nBODY\n{c,d}";
+    let tokens = tokenize_statement(line).unwrap();
+    let prot = protected(line, &tokens);
+    for off in [30usize, 41] {
+        let Some(ti) = tokens.iter().position(|Token { start: s, .. }| *s == off) else {
+            panic!("no token at the terminator offset {off}");
+        };
+        assert!(prot.contains(&ti), "prot={prot:?} at {off}");
+    }
+    // The `<<-` tab-indented form: the gap between region end and token is
+    // tabs only, and the cursor still lands on the terminator.
+    let line = b"cat <<-{a,b}\n\tBODY\n\t{a,b}";
+    let tokens = tokenize_statement(line).unwrap();
+    let prot = protected(line, &tokens);
+    let Some(ti) = tokens.iter().position(|Token { start: s, .. }| *s == 20) else {
+        panic!("no token at the terminator offset");
+    };
+    assert!(prot.contains(&ti), "prot={prot:?}");
+}
+
+#[test]
 fn here_string_word_protected() {
     let line = b"cat <<< {a,b}";
     let tokens = tokenize_statement(line).unwrap();
