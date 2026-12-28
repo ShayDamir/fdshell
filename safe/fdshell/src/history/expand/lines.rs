@@ -25,6 +25,16 @@ pub(super) fn physical_lines(text: &[u8]) -> Vec<Range<usize>> {
 }
 
 /// Whether the line starting at `at` lies inside one of the opaque heredoc body `regions`.
+///
+/// `regions` come from `scan::heredoc::body_regions`: ascending and disjoint,
+/// so the last region whose start is at or before `at` is the only one that
+/// could contain it.
 pub(super) fn in_region(regions: &[(usize, usize)], at: usize) -> bool {
-    regions.iter().any(|(from, to)| *from <= at && at < *to)
+    let idx = regions.partition_point(|(from, _)| *from <= at);
+    idx.checked_sub(1)
+        .and_then(|i| regions.get(i))
+        .is_some_and(|(_, to)| at < *to)
 }
+
+#[cfg(test)]
+mod tests;
