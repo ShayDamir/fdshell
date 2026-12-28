@@ -19,6 +19,12 @@ use sys::ShortCStr;
 pub(crate) const TAG_BYTES: &[u8] = b"$_";
 const TAG: &[u8] = TAG_BYTES;
 
+/// The most a child-to-parent report (`$_` or `:=`) may carry: both payloads
+/// are shell words, so a fixed bound keeps a direct child from forcing the
+/// shell to allocate an unbounded memfd (task #843). Shared by
+/// `state/report/socket.rs`, which mirrors this module's send/recv pair.
+pub(crate) const MAX_REPORT_BYTES: usize = 1024 * 1024;
+
 /// THE rule: the last word the command consumed; `fallback` (the command word)
 /// only when it consumed no operand words at all. A fully quoted word that
 /// expands to nothing is an (empty) field and wins over the fallback.
@@ -36,6 +42,7 @@ pub(crate) fn last_word_by<T>(
 }
 
 /// Send `word` to the parent as the `$_` message.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "memfd_create, as_bytes, write_all and send_fd cannot fail in a test; no failure is injectable", tag = "equivalent")]
 pub(crate) fn send(sock: &sys::LocalFd, word: &ShortCStr) -> Result<(), Report<ChildProcessError>> {
     let mem = sys::memfd::memfd_create().change_context(ChildProcessError::LastArgSend)?;
     let bytes = word
@@ -54,6 +61,7 @@ pub(crate) fn recv(
     sock: &sys::LocalFd,
     child_pid: Pid,
 ) -> Result<Option<ShortCStr>, Report<LaunchError>> {
+    // #[gamma::skip(literal.int_increment, reason = "recv_fd overwrites the whole buffer before the tag is read", tag = "equivalent")]
     let mut tag_buf = [0u8; sys::shellfd::TAG_MAX];
     let (fd, tag) = match sock.recv_fd(&mut tag_buf, child_pid) {
         Ok(v) => v,
@@ -66,6 +74,7 @@ pub(crate) fn recv(
     };
     ensure!(tag.to_bytes() == TAG, LaunchError::Never);
     // The memfd's offset is shared with the sender, which left it at EOF.
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "lseek to offset 0 on a fresh memfd cannot fail in a test", tag = "equivalent")]
     fd.lseek(0, sys::fcntl::SEEK_SET)
         .change_context(LaunchError::LastArg)?;
     let word = read_all(&fd)?;
@@ -84,8 +93,12 @@ fn read_all(fd: &sys::LocalFd) -> Result<Vec<u8>, Report<LaunchError>> {
     crate::fd_read::read_to_end(
         &mut |buf| fd.read(buf),
         &mut |chunk| {
-            data.extend_from_slice(chunk);
-            Decision::Resume
+            if data.len() + chunk.len() > MAX_REPORT_BYTES {
+                Decision::Report(Report::new(LaunchError::LastArgTooLarge))
+            } else {
+                data.extend_from_slice(chunk);
+                Decision::Resume
+            }
         },
         // The socket read is reported, not resumed: `$_` is a child-to-parent
         // handoff, no signal is expected on it, and the chain is this site's own

@@ -17,8 +17,12 @@ pub(crate) enum LaunchError {
     Borrow,
     /// failed to receive the last argument from the child
     LastArg,
+    /// last argument report from the child exceeds the size limit
+    LastArgTooLarge,
     /// failed to receive an assignment report from the child
     ReportRecv,
+    /// assignment report from the child exceeds the size limit
+    ReportTooLarge,
     /// the stop report at the prompt failed to reach standard output
     ReportWriteFailed,
     /// impossible error state (should never occur)

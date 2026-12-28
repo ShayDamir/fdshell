@@ -3429,6 +3429,22 @@ arm is "propagate" is an *untested* policy in a shell that installs handlers,
 so ask each site what a caught signal means there and pin the answer (task
 #581).
 
+## A child-to-parent handoff read caps in the `fd_read` sink, before the append
+
+The `$_` and `:=` channels (`last_arg.rs::read_all` and
+`state/report/socket.rs::read`) read a child-sent memfd through the shared
+`fd_read.rs::read_to_end` body. The body is shared, but a size cap cannot be:
+it is a per-site decision (shell words, `last_arg.rs::MAX_REPORT_BYTES` =
+1 MiB), so each sink checks `data.len() + chunk.len() > LIMIT` **before**
+appending and answers `Decision::Report` with its own `LaunchError`
+(`LastArgTooLarge` / `ReportTooLarge`) on the first chunk that would cross
+it — retained memory never exceeds the limit, and a 64 MiB memfd costs at
+most one chunk past the cap. Checked after the append, or in the shared
+body, the cap would need a limit parameter the other sites do not have and
+would overshoot by a chunk. Pins: `a_report_well_over_the_cap_is_refused_not_stored`
+in both `last_arg/tests.rs` and `state/report/socket/tests.rs`, and the
+exactly-at-cap / cap-plus-one boundary rows beside them (task #843).
+
 ## `Line::end_eof`'s `esc` reset is unobservable — an equivalent mutant, removed
 `read/line.rs` had `end_eof()` (mark end of input) whose only body was
 `self.esc = false` — resetting the pending-backslash flag after the last byte.

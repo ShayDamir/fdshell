@@ -1,8 +1,10 @@
 #![allow(clippy::unwrap_used)]
 
 use std::sync::Arc;
+use std::vec;
 use std::vec::Vec;
 
+use crate::error::launch::LaunchError;
 use sys::ShortCStr;
 
 fn wire(bytes: &[u8]) -> Arc<Vec<u8>> {
@@ -19,6 +21,21 @@ fn self_pid() -> sys::Pid {
 
 fn pair(name: &[u8], value: &[u8]) -> (ShortCStr, ShortCStr) {
     (word(name), word(value))
+}
+
+/// Like [`send_tagged`], but writes `count` fill bytes in chunks so a 64 MiB
+/// payload never materialises as one `Vec` (the 128 MB harness cap).
+fn send_chunked(sock: &sys::LocalFd, tag: &core::ffi::CStr, prefix: &[u8], fill: u8, count: usize) {
+    let mem = sys::memfd::memfd_create().unwrap();
+    mem.write_all(prefix).unwrap();
+    let chunk = vec![fill; 64 * 1024];
+    let mut remaining = count;
+    while remaining > 0 {
+        let n = remaining.min(chunk.len());
+        mem.write_all(chunk.get(..n).unwrap()).unwrap();
+        remaining -= n;
+    }
+    sock.send_fd(&mem, tag).unwrap();
 }
 
 /// Send a payload the channel's own tag, from `sock`, so `recv` on the peer end
@@ -112,4 +129,39 @@ fn a_receive_error_other_than_a_closed_peer_is_reported() {
     send_tagged(&child, c":=", b"x\0d");
     let not_us = sys::Pid::from_raw(std::process::id() as i32 + 1);
     assert!(super::recv(&parent, not_us).is_err());
+}
+
+/// 8 MiB: well over the 1 MiB cap, but small enough that a cap-disabled
+/// mutant reads it whole (memfd + receiver `Vec`) without tripping
+/// gamma's 128 MiB cgroup enforcement, so the mutant dies by assertion
+/// instead of OOM-killing nextest. The cap check itself is size-blind:
+/// the same first-chunk crossing refuses the measured 64 MiB payload.
+#[test]
+fn a_report_well_over_the_cap_is_refused_not_stored() {
+    let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
+    sys::shellfd::set_capture_active(true);
+    send_chunked(&child, c":=", b"BIG\0", b'a', 8 * 1024 * 1024);
+    let err = super::recv(&parent, self_pid()).unwrap_err();
+    assert!(matches!(err.current_context(), LaunchError::ReportTooLarge));
+}
+
+#[test]
+fn a_wire_at_the_cap_round_trips_and_one_byte_more_is_refused() {
+    // Name (1) + separator (1) + value, so the wire length is the cap.
+    let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
+    sys::shellfd::set_capture_active(true);
+    let mut wire_bytes = Vec::from(b"n\0".as_slice());
+    wire_bytes.extend_from_slice(&vec![b'v'; super::MAX_REPORT_BYTES - 2]);
+    send_tagged(&child, c":=", &wire_bytes);
+    let (name, value) = super::recv(&parent, self_pid()).unwrap().unwrap();
+    assert_eq!(name.as_bytes().unwrap(), b"n");
+    assert_eq!(value.as_bytes().unwrap().len(), super::MAX_REPORT_BYTES - 2);
+
+    let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
+    sys::shellfd::set_capture_active(true);
+    let mut wire_bytes = Vec::from(b"n\0".as_slice());
+    wire_bytes.extend_from_slice(&vec![b'v'; super::MAX_REPORT_BYTES - 1]);
+    send_tagged(&child, c":=", &wire_bytes);
+    let err = super::recv(&parent, self_pid()).unwrap_err();
+    assert!(matches!(err.current_context(), LaunchError::ReportTooLarge));
 }

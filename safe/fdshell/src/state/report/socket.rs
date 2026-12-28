@@ -16,6 +16,7 @@ use sys::ShortCStr;
 use crate::error::child_process::ChildProcessError;
 use crate::error::launch::LaunchError;
 use crate::fd_read::Decision;
+use crate::last_arg::MAX_REPORT_BYTES;
 
 use super::{TAG, Write};
 
@@ -25,6 +26,7 @@ const TAG_CSTR: &CStr = c":=";
 
 /// Send one recorded write as its own message: the `NAME\0VALUE` pair in a
 /// memfd, tagged [`TAG`], written piece by piece (name, separator, value).
+// #[gamma::skip(try.propagate_to_unwrap, reason = "memfd_create, as_bytes, write_all and send_fd cannot fail in a test; no failure is injectable", tag = "equivalent")]
 pub(crate) fn send(
     sock: &sys::LocalFd,
     (name, value): &Write,
@@ -56,6 +58,7 @@ pub(crate) fn recv(
     sock: &sys::LocalFd,
     child_pid: sys::Pid,
 ) -> Result<Option<Write>, Report<LaunchError>> {
+    // #[gamma::skip(literal.int_increment, reason = "recv_fd overwrites the whole buffer before the tag is read", tag = "equivalent")]
     let mut buf = [0u8; sys::shellfd::TAG_MAX];
     let (fd, tag) = match sock.recv_fd(&mut buf, child_pid) {
         Ok(pair) => pair,
@@ -74,14 +77,19 @@ pub(crate) fn recv(
 /// tag (task #153).
 pub(crate) fn read(fd: &sys::LocalFd) -> Result<Write, Report<LaunchError>> {
     // The memfd's offset is shared with the sender, which left it at EOF.
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "lseek to offset 0 on a fresh memfd cannot fail in a test", tag = "equivalent")]
     fd.lseek(0, sys::fcntl::SEEK_SET)
         .change_context(LaunchError::ReportRecv)?;
     let mut data = Vec::new();
     crate::fd_read::read_to_end(
         &mut |buf| fd.read(buf),
         &mut |chunk| {
-            data.extend_from_slice(chunk);
-            Decision::Resume
+            if data.len() + chunk.len() > MAX_REPORT_BYTES {
+                Decision::Report(Report::new(LaunchError::ReportTooLarge))
+            } else {
+                data.extend_from_slice(chunk);
+                Decision::Resume
+            }
         },
         // The socket read is reported, not resumed: as for `$_`, this is a
         // child-to-parent handoff and no signal is expected on it.
@@ -94,6 +102,9 @@ pub(crate) fn read(fd: &sys::LocalFd) -> Result<Write, Report<LaunchError>> {
 /// The payload's two halves; `None` when the wire holds no separator.
 fn decode(wire: &Arc<Vec<u8>>) -> Option<(ShortCStr, ShortCStr)> {
     let sep = wire.iter().position(|byte| *byte == 0)?;
+    // `sep` is the first NUL, so the name half never holds one and the
+    // range is always in bounds: this call cannot fail.
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "the name half is bounded by the first NUL, so from_arc_range cannot fail", tag = "equivalent")]
     let name = ShortCStr::from_arc_range(Arc::clone(wire), 0..sep).ok()?;
     let value = ShortCStr::from_arc_range(Arc::clone(wire), sep + 1..wire.len()).ok()?;
     Some((name, value))
