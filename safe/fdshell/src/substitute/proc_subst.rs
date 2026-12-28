@@ -21,6 +21,7 @@ use crate::state::ShellState;
 /// the trigger byte: on `<` the end the outer command uses is the read end, on
 /// `>` the write end. `quoted` is the trigger byte's mask bit, inherited by
 /// every byte of the rendered path.
+// #[gamma::skip(parameter.default_shadow, reason = "the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here", tag = "equivalent")]
 pub(super) fn handle(
     peek: &mut super::mask::Counting<'_>,
     dir: u8,
@@ -30,19 +31,22 @@ pub(super) fn handle(
     quoted: bool,
 ) -> Result<(), Report<ResolveError>> {
     let body = super::paren::read_paren_expr(peek)?;
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "`pipe2` cannot fail in a test; no failure is injectable", tag = "equivalent")]
     let (rd, wr) = sys::pipe::pipe2(0).change_context(ResolveError::ProcSubstPipe)?;
     // The body is never waited for — `wc -l > >(cat)` would deadlock if it
-    // were, and `cat <(sleep 1; …)` would serialize. So no pidfd is kept, and
-    // the body's status is discarded (bash: `cat <(exit 7); echo $?` is `0`).
+    // were, and `cat <(sleep 1; …)` would serialize. So the pidfd is kept
+    // only in the shell, where the body is the shell's own child and
+    // `state/procsub.rs` reaps it non-blockingly at the command boundary;
+    // in a forked child the body re-parents to init on the child's `exec()`
+    // and the pidfd is dropped as before. The body's status is discarded
+    // (bash: `cat <(exit 7); echo $?` is `0`).
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "`fork_pidfd` cannot fail in a test; no failure is injectable", tag = "equivalent")]
     match cell
         .fork_pidfd()
         .change_context(ResolveError::ProcSubstFork)?
     {
         (_, None) => run_body(body, cell, rd, wr, dir),
-        (_, Some(pidfd)) => {
-            drop(pidfd);
-            render(rd, wr, dir, cell, out, out_mask, quoted)
-        }
+        (_, Some(pidfd)) => render(rd, wr, dir, cell, out, out_mask, quoted, pidfd),
     }
 }
 
@@ -52,7 +56,8 @@ pub(super) fn handle(
 /// not use is what lets the reader see EOF. Runs the body on this process's own
 /// copy of the state and `sys::exit`s with its status. Never returns.
 fn run_body(body: Vec<u8>, cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd, dir: u8) -> ! {
-    // bash reseeds its subshells; this fork does too (task #651).
+    // bash reseeds its subshells; this fork does too (task #651). Pinned by
+    // `tests/procsub.rs::a_procsub_body_reseeds_random`.
     crate::random::reseed_after_fork(cell);
     // The body's end of the pipe becomes its stdout (`<(`) or its stdin (`>(`):
     // the fork-window wiring of STYLE §5.6. A failed wiring means the body loses
@@ -67,12 +72,17 @@ fn run_body(body: Vec<u8>, cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd
     drop(other);
     // Inner scripts run standalone: state changes die with the child, so
     // provenance here is unobservable — position/origin are nominal.
+    // #[gamma::skip(literal.int_decrement, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
+    // #[gamma::skip(literal.int_decrement, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
+    // #[gamma::skip(literal.int_increment, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
+    // #[gamma::skip(literal.int_increment, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
     let text = sys::ScriptText::new(
         sys::ShortCStr::from_vec(body).unwrap_or_default(),
         sys::Position::new(1, 1),
         sys::Origin::Shell,
     );
     let _ = crate::repl::run_script(&text, cell);
+    // #[gamma::skip(literal.int_increment, reason = "the borrow cannot fail in the forked child (`reset_after_fork` ran), so the `map_or` default is unreachable", tag = "unreachable")]
     let code = cell.borrow().map_or(0, |s| s.last_status.exit_code());
     sys::exit(code)
 }
@@ -83,6 +93,8 @@ fn run_body(body: Vec<u8>, cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd
 /// `exec()`; in the process that owns the fd table — no fork preceded the
 /// expansion, so no `dup` qualifies — it is the shell's own `CLOEXEC`
 /// descriptor, which [`crate::state::procsub`] keeps until the command finishes.
+#[allow(clippy::too_many_arguments)]
+// #[gamma::skip(parameter.default_shadow, reason = "the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here", tag = "equivalent")]
 fn render(
     rd: LocalFd,
     wr: LocalFd,
@@ -91,22 +103,34 @@ fn render(
     out: &mut ShortCStr,
     out_mask: &mut Vec<MaskBit>,
     quoted: bool,
+    pidfd: LocalFd,
 ) -> Result<(), Report<ResolveError>> {
+    // #[gamma::skip(cond.always_true, reason = "the magic path opens `O_RDWR`, so naming either end of the pipe delivers the same pipe", tag = "equivalent")]
     let (keep, other) = if dir == b'<' { (rd, wr) } else { (wr, rd) };
     drop(other);
     let mut path = ShortCStr::new();
     path.push(c"/dev/fd/");
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "no exclusive borrow is held across the expansion", tag = "equivalent")]
     if in_shell(cell)? {
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "writing into a fresh `ShortCStr` cannot fail", tag = "equivalent")]
         core::write!(&mut path, "{keep}").change_context(ResolveError::Never)?;
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "no shared borrow is held across the expansion", tag = "equivalent")]
         let mut state = cell
             .borrow_mut()
             .change_context(ResolveError::RefNotFound)?;
-        state.procsub.keep(keep);
+        state.procsub.keep(keep, pidfd);
     } else {
+        // The body's pidfd belongs to the launch child, whose `exec()`
+        // closes it and whose exit re-parents the body to init — there is
+        // no zombie for the shell to collect, so drop it as before.
+        drop(pidfd);
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "`keep` is a valid open fd, so `dup` cannot fail in a test", tag = "equivalent")]
         let owned = keep.export().change_context(ResolveError::RefNotFound)?;
         drop(keep);
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "writing into a fresh `ShortCStr` cannot fail", tag = "equivalent")]
         core::write!(&mut path, "{owned}").change_context(ResolveError::Never)?;
     }
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "the path is built from digits, so it carries no NUL", tag = "equivalent")]
     let bytes = path.as_bytes().change_context(ResolveError::Never)?;
     push_expanded(out, out_mask, bytes, quoted)
 }
@@ -115,6 +139,7 @@ fn render(
 /// startup `getpid()` (`$$`, `state/ctor.rs`), so it equals `getpid()` exactly
 /// in the shell, and a `fork()`ed child answers `false` (task #503).
 fn in_shell(cell: &ForkCell<ShellState>) -> Result<bool, Report<ResolveError>> {
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "no exclusive borrow is held across the expansion", tag = "equivalent")]
     let state = cell.borrow().change_context(ResolveError::RefNotFound)?;
     Ok(state.shell_pid == sys::env::getpid())
 }

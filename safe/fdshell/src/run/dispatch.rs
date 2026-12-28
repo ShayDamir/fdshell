@@ -1,4 +1,4 @@
-// mutants: --include-test fdshell --include-test trap --include-test pipeline --include-test loops --include-test time --include-test group
+// mutants: --include-test fdshell --include-test trap --include-test pipeline --include-test loops --include-test time --include-test group --include-test procsub
 
 //! The dispatch half of [`super::run_one`]: which arm of an already-parsed
 //! statement runs it, and how its result becomes the caller's control flow.
@@ -27,6 +27,28 @@ use super::{
 /// so the group's redirect scope opens **in the child** (LESSONS: "A field-based
 /// background guard recurses in the fork child").
 pub(crate) fn run_parsed(
+    parsed: &ParsedLine,
+    text: &ScriptText,
+    cell: &ForkCell<ShellState>,
+    background: bool,
+) -> Result<Option<LoopControl>, Report<CmdError>> {
+    let result = run_parsed_inner(parsed, text, cell, background);
+    // The command boundary: reap, non-blockingly, any process-substitution
+    // body forked in the shell itself that has already exited. This runs
+    // for every arm — parent-side handlers already reap through
+    // `Scope::restore`, but assignments, prefix expansions and launches
+    // have no scope, and a forked child's copy of the pidfd list is gated
+    // out by `reap_procsub_bodies`. Reaping a body whose pipe an outer
+    // command still reads is harmless: an exited body has already closed
+    // its end. The result (including traps, which run inside the inner
+    // call) propagates untouched.
+    if let Ok(mut state) = cell.borrow_mut() {
+        state.reap_procsub_bodies();
+    }
+    result
+}
+
+fn run_parsed_inner(
     parsed: &ParsedLine,
     text: &ScriptText,
     cell: &ForkCell<ShellState>,

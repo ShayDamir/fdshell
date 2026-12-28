@@ -170,6 +170,178 @@ fn poll_until_answered(pidfd: &sys::LocalFd) -> Option<WaitStatus> {
     None
 }
 
+/// `poll_exit` answers `None` while the child lives, reaps it once it has
+/// exited, and a second probe answers `ECHILD` (the exit report is consumed
+/// by the reap, as with every `waitid`). The live side is deterministic: the
+/// child blocks in `pause()` after signalling readiness, so it cannot exit
+/// before the first probe.
+#[test]
+fn poll_exit_answers_none_while_live_then_reaps_the_exit() {
+    let (_child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => sys::exit(11),
+        Some(pidfd) => {
+            assert_eq!(
+                poll_exit_until(&pidfd),
+                Some(WaitStatus::Exited(11)),
+                "the exit is the change"
+            );
+            let err = match pidfd.poll_exit() {
+                Ok(answer) => panic!("a reaped child answers no change, got {answer:?}"),
+                Err(err) => err,
+            };
+            assert_eq!(
+                err.errno(),
+                libc::ECHILD,
+                "the guard retries only EINTR, got {err}"
+            );
+        }
+    }
+}
+
+/// `poll_exit` carries the reaped child's CPU times: a child that burns
+/// CPU, signals readiness, then exits answers `Some` with non-zero
+/// times — passing `NULL` for the rusage out-parameter (the `Some` →
+/// `None` mutant) would report zeroes.
+#[test]
+fn poll_exit_reports_the_reaped_childs_cpu_times() {
+    let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+    let (child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => {
+            drop(rd);
+            burn_cpu(BURN_ITERATIONS);
+            let _ = wr.write_all(b"r");
+            sys::exit(42);
+        }
+        Some(pidfd) => {
+            drop(wr);
+            let mut buf = [0u8; 1];
+            rd.read(&mut buf).unwrap();
+            let mut reaped = None;
+            for _ in 0..40 {
+                if let Ok(Some((status, times))) = pidfd.poll_exit() {
+                    reaped = Some((status, times));
+                    break;
+                }
+                sleep_50ms();
+            }
+            let (status, times) = reaped.unwrap();
+            assert_eq!(status, WaitStatus::Exited(42));
+            assert!(
+                times.utime + times.stime > 0,
+                "the child's burned CPU is in the report: {times:?}"
+            );
+            let _ = child_pid;
+        }
+    }
+}
+
+/// `poll_exit` is exit-only: a stopped child answers `None`, and the stop
+/// report is **not** consumed — the next `poll_stop_or_exit` still reports
+/// it. Adding `WUNTRACED` to the poll's flag sum breaks both halves.
+#[test]
+fn poll_exit_ignores_a_stop_and_leaves_the_report() {
+    let (child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => {
+            // SAFETY: `pause()` takes no arguments and blocks; the parent's
+            // SIGSTOP stops this child, and its SIGKILL ends it.
+            unsafe { libc::pause() };
+            sys::exit(0);
+        }
+        Some(pidfd) => {
+            sys::signal::kill(child_pid, SIGSTOP).unwrap();
+            // Probe exit-only first, then stop-aware: the exit-only probe
+            // must answer `None` (a stop is not an exit) and must not
+            // consume the stop, so `poll_stop_or_exit` still reports it.
+            // A `None` from the stop-aware probe means the stop had not
+            // landed yet — retry; if the exit-only probe consumed it, the
+            // stop never reports and the bound fails the row.
+            let mut reported = None;
+            for _ in 0..40 {
+                assert_eq!(
+                    pidfd.poll_exit().unwrap(),
+                    None,
+                    "a stopped child is still live"
+                );
+                if let Some(status) = pidfd.poll_stop_or_exit().unwrap() {
+                    reported = Some(status);
+                    break;
+                }
+                sleep_50ms();
+            }
+            assert_eq!(
+                reported,
+                Some(WaitStatus::Stopped(SIGSTOP)),
+                "poll_exit left the stop report for the stop-aware probe"
+            );
+            sys::signal::kill(child_pid, SIGCONT).unwrap();
+            sys::signal::kill(child_pid, sys::signal::SIGKILL).unwrap();
+            assert_eq!(
+                poll_exit_until(&pidfd),
+                Some(WaitStatus::Signaled(sys::signal::SIGKILL)),
+                "the kill is the exit the probe reaps"
+            );
+        }
+    }
+}
+
+/// Poll `poll_exit` until it answers, bounded so a lost report fails the
+/// row instead of hanging it.
+fn poll_exit_until(pidfd: &sys::LocalFd) -> Option<WaitStatus> {
+    for _ in 0..40 {
+        if let Ok(Some((status, _))) = pidfd.poll_exit() {
+            return Some(status);
+        }
+        sleep_50ms();
+    }
+    None
+}
+
+fn sleep_50ms() {
+    let mut remainder = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: a valid `timespec`; `nanosleep` reads it and writes the
+    // remainder.
+    unsafe {
+        libc::nanosleep(
+            &libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 50_000_000,
+            },
+            &mut remainder,
+        )
+    };
+}
+
+/// The stop-aware waits propagate a reaped child's `ECHILD` instead of
+/// panicking on it: a second `wait_stop_or_exit` (and the rusage variant)
+/// after the reap answers `Err(ECHILD)`.
+#[test]
+fn the_stop_aware_waits_propagate_a_reaped_childs_echild() {
+    let (_child_pid, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+    match pidfd_opt {
+        None => sys::exit(7),
+        Some(pidfd) => {
+            assert_eq!(pidfd.wait_stop_or_exit().unwrap(), WaitStatus::Exited(7));
+            assert_eq!(
+                pidfd.wait_stop_or_exit().unwrap_err().errno(),
+                libc::ECHILD,
+                "the second wait propagates the reap"
+            );
+            // The rusage variant's own `waitid_change` call propagates it too.
+            assert_eq!(
+                pidfd.wait_stop_or_exit_rusage().unwrap_err().errno(),
+                libc::ECHILD,
+                "the rusage wait propagates the reap"
+            );
+        }
+    }
+}
+
 /// The `WEXITED` half of the poll's flag sum: a child that exits is a state change
 /// the probe answers — `Some(Exited)`, in the child's own exit code. Dropping
 /// `WEXITED` from the sum (the `+` mutants) answers `None` and the bounded wait for

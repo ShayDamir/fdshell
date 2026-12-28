@@ -14740,6 +14740,37 @@ Pins: `safe/fdshell/tests/procsub.rs`
 `the_body_status_never_reaches_the_shell`),
 `safe/fdshell/src/substitute/proc_subst/tests.rs::the_read_direction_expands_to_a_path_that_reads_back`.
 
+## A forked body whose pidfd is dropped is a zombie — reap it non-blockingly at the boundary (task #841)
+
+The shell never waits for a process-substitution body, but a body forked
+**in the shell itself** is the shell's own child, so dropping its pidfd
+leaves it a zombie forever — 300 `defunct` children after a 300-round
+`: <(true)` loop. The fix keeps the pidfd in `state/procsub.rs` beside
+the kept pipe ends and polls it with `waitid(WEXITED + WNOHANG)`
+(`unsafe/sys/src/localfd/wait_pidfd/wait_nowait.rs::poll_exit`) at the command
+boundary: `run_parsed` sweeps every statement, and `Scope::restore`'s
+drain sweeps the parent-side handlers first. Two asymmetries carry the
+rule. A still-running body is **retained** — unlike the pipe ends, which
+the drain always closes — so the next boundary can still reap it; a
+reaped body drops and its `CpuTimes` accrue through `add_child_times`
+(LESSONS: "Report-then-forget removal must reap"), while its status is
+discarded. And the poll is exit-only: no `WUNTRACED`, so it never
+consumes a stop report, and no blocking wait, so `wc -l > >(cat)` still
+cannot deadlock. Only the in-shell expansion keeps the pidfd — a forked
+child's body re-parents to init on its `exec()`, and a forked copy of
+the state must never poll the parent's bodies.
+
+Pins: `safe/fdshell/src/state/procsub/tests.rs`
+(`an_exited_body_is_reaped_by_the_drain`,
+`a_live_body_survives_the_drain_until_it_exits`,
+`an_already_reaped_body_drops_on_echild`),
+`safe/fdshell/src/substitute/proc_subst/tests.rs::an_in_shell_expansion_keeps_a_pidfd_the_drain_reaps`,
+`unsafe/sys/tests/kill.rs` (`poll_exit_answers_none_while_live_then_reaps_the_exit`,
+`poll_exit_ignores_a_stop_and_leaves_the_report`),
+`safe/fdshell/tests/procsub.rs`
+(`in_shell_bodies_do_not_accumulate_as_zombies`,
+`assignment_and_prefix_bodies_do_not_accumulate_as_zombies`).
+
 ## A sandbox `chmod` cannot set the special bits, so bash-parity rows that depend on them are derived (task #665)
 
 `test -u` / `-g` / `-O` / `-G` read like plain measurements on this machine —

@@ -61,7 +61,28 @@ fn the_read_direction_expands_to_a_path_that_reads_back() {
         "the rendered path is unquoted"
     );
     assert_eq!(read_back(&path), "hi\n");
-    cell.borrow_mut().unwrap().procsub.drain();
+    let _ = cell.borrow_mut().unwrap().procsub.drain();
+}
+
+// An in-shell expansion keeps the body's pidfd (task #841): the body is
+// the shell's own child, so dropping the pidfd would leave it a zombie.
+// The drain at the command boundary reaps it non-blockingly — bounded
+// polling, because the body exits asynchronously.
+#[test]
+fn an_in_shell_expansion_keeps_a_pidfd_the_drain_reaps() {
+    let cell = cell();
+    let mask = vec![Unquoted; "<(echo hi)".len()];
+    let (path, _) = expand(b"<(echo hi)", &mask, &cell);
+    assert!(is_path(&text_of(&path)), "the arm renders the path");
+    let mut reaped = Vec::new();
+    for _ in 0..40 {
+        reaped = cell.borrow_mut().unwrap().procsub.drain();
+        if !reaped.is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(reaped.len(), 1, "the drain reaped the body");
 }
 
 // The write direction: the arm renders the same spelling for `>(`, and the
@@ -84,7 +105,7 @@ fn the_write_direction_expands_to_the_same_shape() {
         .write(true)
         .open(&text)
         .unwrap_or_else(|e| panic!("open {text} for writing: {e}"));
-    cell.borrow_mut().unwrap().procsub.drain();
+    let _ = cell.borrow_mut().unwrap().procsub.drain();
 }
 
 // The trigger byte's mask bit is inherited by every byte of the rendered path
@@ -118,7 +139,7 @@ fn a_region_glued_mid_word_expands_in_place() {
         text.starts_with("a/dev/fd/") && text.ends_with('b'),
         "the surrounding bytes stay, got {text}"
     );
-    cell.borrow_mut().unwrap().procsub.drain();
+    let _ = cell.borrow_mut().unwrap().procsub.drain();
 }
 
 // An unclosed region is the existing unclosed-paren report: the arm reads its

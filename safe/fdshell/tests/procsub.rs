@@ -10,6 +10,7 @@
 //! `/dev/fd/<digits>` and the data read through it are what is pinned. Ordering of
 //! asynchronous output is never pinned either (the repo refuses wall-clock pins).
 
+use std::io::BufRead;
 use std::process::Command;
 use std::str;
 use testutil::scratch;
@@ -492,4 +493,162 @@ fn a_same_command_redirection_of_the_low_range_can_clobber_fdshells_own_fd() {
     assert_ne!(out, "hi\n", "bash answers hi");
     assert!(err.contains("last argument"), "stderr={err} code={code}");
     assert_ne!(code, 0);
+}
+
+// ------------------------------------------------------- reaping (task #841)
+
+// The zombie count of `pid`'s children: the `children` list of each of
+// its threads names its child processes, and a child's state is the
+// token after the closing paren of its `comm` in `/proc/<child>/stat`.
+// (`/proc/<pid>/task/*` itself lists threads, not children.)
+fn zombie_children(pid: u32) -> usize {
+    let Ok(entries) = std::fs::read_dir(format!("/proc/{pid}/task")) else {
+        return 0;
+    };
+    let mut children = Vec::new();
+    for entry in entries.flatten() {
+        if let Ok(content) = std::fs::read_to_string(entry.path().join("children")) {
+            children.extend(
+                content
+                    .split_whitespace()
+                    .filter_map(|p| p.parse::<u32>().ok()),
+            );
+        }
+    }
+    children
+        .into_iter()
+        .filter(|child| {
+            let Ok(content) = std::fs::read_to_string(format!("/proc/{child}/stat")) else {
+                return false;
+            };
+            content
+                .rfind(')')
+                .and_then(|end| content[end + 1..].split_whitespace().next())
+                .is_some_and(|state| state == "Z")
+        })
+        .count()
+}
+
+/// Spawn `script` through the fd-closing wrapper (LESSONS #740/#786), read
+/// one `done` marker line from its stdout — the script's own ordering
+/// guarantees the loop finished and every body had a boundary after it
+/// exited — and count zombie children. The shell is killed afterwards.
+fn assert_no_zombies(script: &str) {
+    let mut child = Command::new("sh")
+        .args([
+            "-c",
+            "for f in /proc/self/fd/*; do n=${f##*/}; [ \"$n\" -gt 2 ] && eval \"exec $n>&-\"; done; exec \"$0\" -c \"$1\"",
+            BIN,
+            script,
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    let read = stdout.read_line(&mut line).unwrap();
+    assert_eq!(read, 5, "the script reached the marker, got {line:?}");
+    assert_eq!(line.trim(), "done", "the script reached the marker");
+    let zombies = zombie_children(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(zombies, 0, "in-shell bodies must be reaped at a boundary");
+}
+
+/// 300 parent-side bodies, each consumed by a `read` that waits for EOF —
+/// so each body has exited before its own drain — must leave no zombie
+/// (task #841's repro shape, with the consumption making the count
+/// deterministic).
+#[test]
+fn in_shell_bodies_do_not_accumulate_as_zombies() {
+    assert_no_zombies(
+        "i=0; while [ $i -lt 300 ]; do read -r _ < <(true); i=$((i+1)); done; echo done; sleep 30",
+    );
+}
+
+/// A prefix body on an external launch is reaped by the statement sweep,
+/// not by a scope drain (there is none on the launch path): the body is
+/// forked in the shell, and the `sh -c 'sleep 2'` launch that follows
+/// outlasts it, so the body has exited before that launch returns. The
+/// `sh -c 'sleep 30'` that follows must find no zombie. Waiting for the
+/// `sleep 30` child in `/proc` is the ordering guarantee — the sweep
+/// for the launch statement runs before the next statement forks.
+#[test]
+fn a_prefix_body_is_reaped_before_the_next_statement() {
+    let mut child = Command::new("sh")
+        .args([
+            "-c",
+            "for f in /proc/self/fd/*; do n=${f##*/}; [ \"$n\" -gt 2 ] && eval \"exec $n>&-\"; done; exec \"$0\" -c \"$1\"",
+            BIN,
+            "FOO=<(echo hi) cat /dev/null; sh -c 'sleep 2'; sh -c 'sleep 30'",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut asleep = false;
+    for _ in 0..60 {
+        let mut children = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(format!("/proc/{}/task", child.id())) {
+            for entry in entries.flatten() {
+                if let Ok(content) = std::fs::read_to_string(entry.path().join("children")) {
+                    children.extend(
+                        content
+                            .split_whitespace()
+                            .filter_map(|p| p.parse::<u32>().ok()),
+                    );
+                }
+            }
+        }
+        if children.iter().any(|pid| {
+            std::fs::read_to_string(format!("/proc/{pid}/cmdline")).is_ok_and(|c| {
+                let mut fields = c.split('\0');
+                fields.next().is_some_and(|prog| prog == "sleep")
+                    && fields.next().is_some_and(|arg| arg == "30")
+            })
+        }) {
+            asleep = true;
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(asleep, "the sleep 30 statement launched");
+    let zombies = zombie_children(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(zombies, 0, "the launch statement's sweep reaped the body");
+}
+
+/// A procsub body reseeds `$RANDOM` like every other fork (task #651):
+/// with the parent seeded to 5, the parent's draws are pinned, and the
+/// body's draws come from a fresh seed, so they differ (1 in 2^45 by
+/// chance). Without the reseed the body would draw the pinned tuple.
+#[test]
+fn a_procsub_body_reseeds_random() {
+    let script = "RANDOM=5; cat <(printf \"%s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"); \
+                  printf \"P %s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"";
+    let (out, err, code) = run(script);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 2, "stderr={err} code={code}");
+    assert_eq!(lines[1], "P 14187 32549 29024", "the parent's seeded draws");
+    assert_ne!(
+        lines[0], "14187 32549 29024",
+        "the body reseeded; out={out}"
+    );
+    assert_eq!(code, 0);
+}
+
+/// The surfaces with no redirect scope — a bare assignment, a scoped
+/// prefix on an external launch, and a parent-side `:` — reap at the
+/// statement boundary too: 100 rounds of each, then a one-second launch
+/// (which outlasts every loop body) and a consuming `read` before the
+/// marker, leave no zombie.
+#[test]
+fn assignment_and_prefix_bodies_do_not_accumulate_as_zombies() {
+    assert_no_zombies(
+        "i=0; while [ $i -lt 100 ]; do : <(true); x=<(true); FOO=<(true) cat /dev/null; i=$((i+1)); done; sh -c 'sleep 1'; read -r _ < <(true); echo done; sleep 30",
+    );
 }

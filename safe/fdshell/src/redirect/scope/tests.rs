@@ -682,3 +682,36 @@ fn two_nested_scopes_on_one_fd_return_the_entry_once() {
         .unwrap();
     assert_eq!(take_tail(&cell), vec![b't', b'\n'], "returned exactly once");
 }
+
+/// The drain at `restore` reaps an exited process-substitution body and
+/// accrues its CPU times (task #841): the body burns CPU in a loop, the
+/// handler reads the rendered path to EOF — so the body has exited —
+/// and `restore`'s drain collects it. Deleting the accrual loses the
+/// times, though the body is still reaped.
+#[test]
+fn restore_reaps_a_procsub_body_and_accrues_its_times() {
+    let cell = cell();
+    let scope = Scope::open(&[], &cell).unwrap();
+    let word =
+        sys::ShortCStr::from_vec(b"<(n=0; while [ $n -lt 500 ]; do n=$((n+1)); done)".to_vec())
+            .unwrap();
+    let mask = alloc::vec![
+        crate::mask::MaskBit::Unquoted;
+        word.as_bytes().unwrap().len()
+    ];
+    let (path, _) =
+        crate::substitute::substitute_arg(&word, &mask, &[], &mut hashbrown::HashMap::new(), &cell)
+            .unwrap();
+    let text = std::str::from_utf8(path.as_bytes().unwrap())
+        .unwrap()
+        .to_string();
+    let _ = std::fs::read(&text).unwrap();
+    scope.restore().unwrap();
+    let state = cell.borrow().unwrap();
+    assert!(
+        state.child_utime + state.child_stime > 0,
+        "the reaped body accrued its CPU times: utime={} stime={}",
+        state.child_utime,
+        state.child_stime
+    );
+}

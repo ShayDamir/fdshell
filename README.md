@@ -2736,7 +2736,9 @@ The shell **never waits** for the body — that is the whole point:
 `cat <(sleep 0.3; echo hi)` reads as soon as the data lands, and
 `wc -l > >(cat)` would deadlock if the shell waited. The body's status is
 discarded (`cat <(exit 7); echo status=$?` is `status=0`, as bash's is) and the
-body is not a job. The body's child closes the pipe end it does **not** use, so
+body is not a job. A body forked in the shell itself is reaped non-blockingly
+at the command boundary, so finished bodies do not linger as zombies. The
+body's child closes the pipe end it does **not** use, so
 the reader sees EOF, and sees only its own stdios plus the fd the pipe became.
 
 The descriptor lives as long as the command that used the path and dies with it,
