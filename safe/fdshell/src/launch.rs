@@ -31,8 +31,9 @@ pub fn launch(
     prehash(&cmd, cell);
 
     // Every launch gets a dedicated report socket for `$_` and the `:=`
-    // reports (task #842) and a capture socket, for the fd hand-off and the
-    // fatal-expansion tag (task #798). The report socket is created first
+    // reports (task #842) and a capture socket, for the fd hand-off. The
+    // fatal-expansion tag (task #798) travels on the report socket. The
+    // report socket is created first
     // and never exported, so its child end is fd 5 — the last-argument
     // report channel `cat <(echo hi) 5>z` has always clobbered (README,
     // "Process substitution") — and no exec'd program can reach the
