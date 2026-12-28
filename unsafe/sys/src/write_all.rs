@@ -13,9 +13,6 @@
 
 use crate::SyscallError;
 
-#[cfg(test)]
-mod tests;
-
 /// Write all of `buf` through `write`, retrying on short writes and on
 /// `EINTR` (a handled signal consumes no bytes, so resuming from
 /// `remaining` is sound). A 0-byte write on a non-empty remainder is
@@ -36,3 +33,6 @@ pub(crate) fn write_all_with(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
