@@ -43,7 +43,7 @@ impl Jobs {
         for (name, task) in &self.named {
             rows.push(row(Some(name.clone()), task)?);
         }
-        for task in &self.anon {
+        for task in self.anon.iter() {
             rows.push(row(None, task)?);
         }
         rows.sort_by_key(|row| row.launch_seq);

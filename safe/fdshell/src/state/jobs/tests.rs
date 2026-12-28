@@ -298,3 +298,70 @@ fn the_inserters_return_the_stamp_they_gave() {
     let named = jobs.drain_named();
     reap(named);
 }
+
+/// Re-inserting a name under a new pid invalidates the old pid's lookup:
+/// the old task is replaced (its pidfd drops), so `remove_by_pid` with the
+/// old pid must miss, and only the new pid resolves.
+#[test]
+fn reinserting_a_name_invalidates_the_old_pid_lookup() {
+    let mut jobs = Jobs::new();
+    let name = ShortCStr::from(c"job");
+    let (old, new) = (child_task(), child_task());
+    let (pold, pnew) = (old.child_pid, new.child_pid);
+    jobs.insert_named(name.clone(), old);
+    // The entry about to be replaced is reaped here: the replace drops its
+    // pidfd, so the test must have waited for its child already.
+    let _ = jobs.get_named(&name).unwrap().pidfd.wait_pidfd_rusage();
+    jobs.insert_named(name.clone(), new);
+    assert!(jobs.remove_by_pid(pold).is_none());
+    let got = jobs.remove_by_pid(pnew).unwrap();
+    assert_eq!(got.child_pid, pnew);
+    assert_eq!(jobs.named_len(), 0);
+    reap([got]);
+}
+
+/// `remove_named` invalidates the pid lookup for the removed task.
+#[test]
+fn remove_named_invalidates_the_pid_lookup() {
+    let mut jobs = Jobs::new();
+    let name = ShortCStr::from(c"job");
+    let task = child_task();
+    let pid = task.child_pid;
+    jobs.insert_named(name.clone(), task);
+    let got = jobs.remove_named(&name).unwrap();
+    reap([got]);
+    assert!(jobs.remove_by_pid(pid).is_none());
+}
+
+/// `drain_named` clears the pid index: every drained pid misses afterwards.
+#[test]
+fn drain_named_clears_the_pid_index() {
+    let mut jobs = Jobs::new();
+    let (a, b) = (child_task(), child_task());
+    let (pa, pb) = (a.child_pid, b.child_pid);
+    jobs.insert_named(ShortCStr::from(c"a"), a);
+    jobs.insert_named(ShortCStr::from(c"b"), b);
+    reap(jobs.drain_named());
+    assert!(jobs.remove_by_pid(pa).is_none());
+    assert!(jobs.remove_by_pid(pb).is_none());
+}
+
+/// Removing a middle anon job preserves FIFO order and `anon_len` of the
+/// rest; a second removal of the same pid misses.
+#[test]
+fn removing_a_middle_anon_job_preserves_fifo_order() {
+    let mut jobs = Jobs::new();
+    let (a, b, c) = (child_task(), child_task(), child_task());
+    let (pa, pb, pc) = (a.child_pid, b.child_pid, c.child_pid);
+    jobs.push_anon(a);
+    jobs.push_anon(b);
+    jobs.push_anon(c);
+    let got = jobs.remove_by_pid(pb).unwrap();
+    assert_eq!(got.child_pid, pb);
+    assert_eq!(jobs.anon_len(), 2);
+    assert_eq!(jobs.anon_pids(), vec![pa, pc]);
+    reap([got]);
+    assert!(jobs.remove_by_pid(pb).is_none());
+    reap(jobs.drain_anon());
+    assert_eq!(jobs.anon_len(), 0);
+}

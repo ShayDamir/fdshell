@@ -19,7 +19,7 @@ impl Jobs {
     ) -> Option<&sys::LocalFd> {
         let task = match name {
             Some(name) => self.named.get(name),
-            None => self.anon.iter().find(|task| task.child_pid == pid),
+            None => self.anon.find_by_pid(pid),
         };
         Some(&task?.pidfd)
     }
