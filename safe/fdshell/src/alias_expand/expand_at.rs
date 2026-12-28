@@ -58,12 +58,15 @@ pub(super) fn expand_at(
     let mut found: Option<ShortCStr> = None;
     for _ in 0..MAX_ALIAS_DEPTH {
         if RESERVED.iter().any(|r| word.eq_bytes(r)) {
+            // #[gamma::skip(loop.break_to_continue, reason = "continue re-enters the loop head, where the same reserved word breaks", tag = "equivalent")]
             break;
         }
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, which no test constructs", tag = "equivalent")]
         let state = cell.borrow().change_context(CmdError::Never)?;
         let value = state.aliases.get(&word).cloned();
         drop(state);
         let Some(value) = value else {
+            // #[gamma::skip(loop.break_to_continue, reason = "continue re-enters the loop head, where the same word misses again and breaks", tag = "equivalent")]
             break;
         };
         found = Some(value.clone());

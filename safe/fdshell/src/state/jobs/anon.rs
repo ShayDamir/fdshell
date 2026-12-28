@@ -69,6 +69,7 @@ impl Anon {
         self.by_pid.remove(&pid);
         // #[gamma::skip(try.propagate_to_unwrap, reason = "by_pid only ever records positions of slots it pushed, so get_mut cannot miss", tag = "equivalent")]
         let taken = self.slots.get_mut(at)?.take();
+        // #[gamma::skip(cond.always_true, reason = "by_pid records only live slots, so take() always yields Some and the decrement always runs", tag = "equivalent")]
         if taken.is_some() {
             self.live -= 1;
         }
