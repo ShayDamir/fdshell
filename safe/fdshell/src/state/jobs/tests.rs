@@ -12,6 +12,7 @@ fn child_task() -> Task {
         Some(pidfd) => Task {
             pidfd,
             capture_fd: None,
+            report_fd: None,
             child_pid: pid,
             captures: Vec::new(),
             cmd: ShortCStr::from(c""),

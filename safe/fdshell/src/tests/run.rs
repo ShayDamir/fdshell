@@ -187,6 +187,7 @@ fn waitpid_one_task() {
                     Task {
                         pidfd,
                         capture_fd: None,
+                        report_fd: None,
                         child_pid: ret,
                         captures: Vec::new(),
                         cmd: ShortCStr::from(c""),
@@ -224,6 +225,7 @@ fn waitpid_all_tasks_returns_zero() {
             Task {
                 pidfd: pidfd1,
                 capture_fd: None,
+                report_fd: None,
                 child_pid: ret1,
                 captures: Vec::new(),
                 cmd: ShortCStr::from(c""),
@@ -235,6 +237,7 @@ fn waitpid_all_tasks_returns_zero() {
             Task {
                 pidfd: pidfd2,
                 capture_fd: None,
+                report_fd: None,
                 child_pid: ret2,
                 captures: Vec::new(),
                 cmd: ShortCStr::from(c""),
@@ -1300,6 +1303,7 @@ fn last_bg_pid_set_on_background_task() {
             let outcome = LaunchOutcome {
                 pidfd,
                 capture_fd: None,
+                report_fd: None,
                 child_pid: ret,
             };
             {
