@@ -5336,6 +5336,14 @@ dies silently when its reader goes away (`seq 1000000 | echo got` prints
 `got` and nothing else), while the interactive shell itself survives a closed
 stdout.
 
+The `:=`/`$_` report channel is a dedicated socketpair per launch that the
+shell's own expansion machinery alone can reach: it is never exported (no
+`FDSHELL_SOCKET` name, no `dup` into an `exec`), so an exec'd program —
+including a prompt decorator — cannot inject a variable assignment or a
+last-argument report into the parent shell. The capture socket
+(`FDSHELL_SOCKET`) carries only fd hand-offs and the fatal-expansion tag
+(#32 owns its protocol spec).
+
 * Data-driven recursion — the arithmetic evaluator/parser, `test` expressions
   and brace expansion — is capped at 1 000 levels of nesting. bash computes
   deeper input; fdshell reports a clean error instead of aborting on a stack

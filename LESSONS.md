@@ -17280,3 +17280,23 @@ already retained in `remaining`, so resuming is always sound). Pins:
 `unsafe/sys/src/write_all/tests.rs::zero_write_on_non_empty_is_error`,
 `unsafe/sys/src/write_all/tests.rs::eintr_retries_then_full_write`,
 `unsafe/sys/tests/syscall_error.rs::display_zero_write`.
+
+## A child-to-parent report channel must never be exported (task #842)
+
+The `:=`/`$_` report channel once rode the capture socket, whose `dup`
+into an `exec` (`safe/fdshell/src/exec.rs::prepare_envp` via
+`safe/fdshell/src/exec/environ.rs`, rendered as `FDSHELL_SOCKET`) survives
+the `execve` and hands any exec'd program — including a `PROMPT_COMMAND`
+decorator — a live descriptor on the parent's report channel: the pid
+check passes (the injector *is* the direct child), so a `:=` message
+became an arbitrary variable assignment in the parent, `PATH` included.
+A secret cannot fix this — anything the forked child can read, the
+exec'd program can read too — so the channel moved to a dedicated
+`socketpair_with_passcred` per launch (`safe/fdshell/src/launch.rs`),
+created before the capture pair so its child end keeps fd 5 (the
+last-argument report channel `tests/procsub.rs` pins), and never
+stored in `state.shell_sock`, passed to `exec_*`, or named in an env
+entry. A `SOCK_CLOEXEC` end that is never `dup`ped is unspoofable by
+construction; gating the drain site cannot tell a pre-exec sender from a
+post-exec one. Pins: `safe/fdshell/tests/report_channel.rs`,
+`safe/fdshell/src/state/report/tests.rs`.
