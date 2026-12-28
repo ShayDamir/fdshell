@@ -365,3 +365,81 @@ fn removing_a_middle_anon_job_preserves_fifo_order() {
     reap(jobs.drain_anon());
     assert_eq!(jobs.anon_len(), 0);
 }
+
+/// A `remove_named` that leaves a stale pid entry would let a later
+/// `remove_by_pid` for the old pid delete the *new* job under the name.
+#[test]
+fn remove_named_then_reinsert_keeps_the_new_job() {
+    let mut jobs = Jobs::new();
+    let name = ShortCStr::from(c"job");
+    let (old, new) = (child_task(), child_task());
+    let (pold, pnew) = (old.child_pid, new.child_pid);
+    jobs.insert_named(name.clone(), old);
+    let _ = jobs.remove_named(&name).unwrap().pidfd.wait_pidfd_rusage();
+    jobs.insert_named(name.clone(), new);
+    assert!(jobs.remove_by_pid(pold).is_none());
+    assert!(jobs.get_named(&name).is_some());
+    let got = jobs.remove_by_pid(pnew).unwrap();
+    assert_eq!(got.child_pid, pnew);
+    reap([got]);
+}
+
+/// Same stale-entry shape through `remove_by_pid` itself: after removing by
+/// pid and re-inserting the name, the old pid must not resolve again.
+#[test]
+fn remove_by_pid_then_reinsert_keeps_the_new_job() {
+    let mut jobs = Jobs::new();
+    let name = ShortCStr::from(c"job");
+    let (old, new) = (child_task(), child_task());
+    let (pold, pnew) = (old.child_pid, new.child_pid);
+    jobs.insert_named(name.clone(), old);
+    let _ = jobs.remove_by_pid(pold).unwrap().pidfd.wait_pidfd_rusage();
+    jobs.insert_named(name.clone(), new);
+    assert!(jobs.remove_by_pid(pold).is_none());
+    assert!(jobs.get_named(&name).is_some());
+    let got = jobs.remove_by_pid(pnew).unwrap();
+    assert_eq!(got.child_pid, pnew);
+    reap([got]);
+}
+
+/// Same stale-entry shape through `drain_named`.
+#[test]
+fn drain_named_then_reinsert_keeps_the_new_job() {
+    let mut jobs = Jobs::new();
+    let name = ShortCStr::from(c"job");
+    let (old, new) = (child_task(), child_task());
+    let (pold, pnew) = (old.child_pid, new.child_pid);
+    jobs.insert_named(name.clone(), old);
+    reap(jobs.drain_named());
+    jobs.insert_named(name.clone(), new);
+    assert!(jobs.remove_by_pid(pold).is_none());
+    assert!(jobs.get_named(&name).is_some());
+    let got = jobs.remove_by_pid(pnew).unwrap();
+    assert_eq!(got.child_pid, pnew);
+    reap([got]);
+}
+
+/// `drain` clears the pid index: a drained pid must not tombstone a job
+/// pushed after the drain (positions restart at 0).
+#[test]
+fn anon_remove_by_pid_after_drain_misses_the_drained_pid() {
+    let mut jobs = Jobs::new();
+    let (old, new) = (child_task(), child_task());
+    let (pold, pnew) = (old.child_pid, new.child_pid);
+    jobs.push_anon(old);
+    reap(jobs.drain_anon());
+    jobs.push_anon(new);
+    assert!(jobs.remove_by_pid(pold).is_none());
+    assert_eq!(jobs.anon_pids(), vec![pnew]);
+    reap(jobs.drain_anon());
+}
+
+/// `is_empty` answers false when either table holds a job.
+#[test]
+fn is_empty_is_false_with_only_a_named_job() {
+    let mut jobs = Jobs::new();
+    jobs.insert_named(ShortCStr::from(c"job"), child_task());
+    assert!(!jobs.is_empty());
+    reap(jobs.drain_named());
+    assert!(jobs.is_empty());
+}

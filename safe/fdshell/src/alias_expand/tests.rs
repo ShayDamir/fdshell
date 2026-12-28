@@ -1,6 +1,8 @@
 #![allow(clippy::unwrap_used)]
 use super::expand_alias;
 use crate::state::ShellState;
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 use sys::fork_cell::ForkCell;
 use sys::{Origin, Position, ScriptText, ShortCStr};
@@ -65,6 +67,26 @@ fn chained_alias_stops_at_a_reserved_word() {
 #[test]
 fn self_alias_is_capped_and_stable() {
     assert_eq!(run("a now", &[("a", "a")]), b"a now");
+}
+
+#[test]
+fn chained_alias_stops_at_a_reserved_alias_target() {
+    // `a` -> `if`, and `if` itself has an alias: the chain stops at the
+    // reserved word, so the final value is `if`, not its alias.
+    assert_eq!(run("a now", &[("a", "if"), ("if", "echo")]), b"if now");
+}
+
+#[test]
+fn alias_chain_is_capped_at_sixteen_hops() {
+    // a0 -> a1 -> ... -> a16 -> a17: the cap stops at a16.
+    let owned: Vec<(String, String)> = (0..=16)
+        .map(|n| (format!("a{n}"), format!("a{}", n + 1)))
+        .collect();
+    let aliases: Vec<(&str, &str)> = owned
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(run("a0 now", &aliases), b"a16 now");
 }
 
 #[test]
