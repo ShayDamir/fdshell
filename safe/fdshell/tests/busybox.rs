@@ -121,3 +121,18 @@ fn busybox_nonbuiltin_is_shell() {
     assert!(out.status.success());
     assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "shellran");
 }
+
+/// A busybox builtin that must talk back through the shell socket (`bind`
+/// sends the new fd to the parent) only works when the nested socket is
+/// handed over: `busybox::run` receives `Some(fd)`, not `None`.
+#[test]
+fn busybox_bind_reports_through_the_nested_socket() {
+    let dir = scratch("busybox");
+    let out = busybox("bind", "@fdshell-busybox-bind", &dir);
+    assert!(
+        out.status.success(),
+        "bind: exit={:?} stderr={}",
+        out.status.code(),
+        str::from_utf8(&out.stderr).unwrap()
+    );
+}

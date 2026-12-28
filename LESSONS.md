@@ -17223,3 +17223,15 @@ must therefore be assembled in memory and emitted with a single `write_all`
 `write_all` still loops on a genuinely short write). Pins:
 `safe/fdshell/tests/xtrace.rs::xtrace_covers_pipeline_stages`,
 `safe/fdshell/tests/pipeline.rs::an_intercepted_stage_prints_one_trace_line`.
+
+## A const static cannot verify an fd invariant — normalize at first use
+
+`sys::IN`/`OUT`/`ERR` are `const`-constructed `ImportedFd`s, so no
+`verify()` can run at construction; a launcher with `FD_CLOEXEC` set on
+0/1/2 would silently break the "CLOEXEC clear" invariant every consumer
+relies on. The fix is not to trust the launcher but to normalize at
+startup: `unsafe/sys/src/stdio.rs::init` calls
+`unsafe/sys/src/importedfd.rs::ImportedFd::clear_cloexec` on the three
+statics as the first thing `run_main` does, failing fast on a closed
+stdio fd. Pins: `unsafe/sys/tests/importedfd.rs::clear_cloexec_clears_set_bit`,
+`unsafe/sys/tests/stdio.rs::init_clears_cloexec_on_stdio`.

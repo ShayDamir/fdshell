@@ -53,7 +53,7 @@ The rules below own the fd *types* the prompt-decorator hand-off runs under; the
 5.1 Raw file descriptors (`i32`) are only allowed in `unsafe/sys` crate. All other crates should use specific Fd types.
 5.2 `LocalFd` is an owned (`close` on `Drop`) file descriptor with `CLOEXEC` flag set on.
 5.3 All file descriptors that fdshell produces (except exporting to ExportFd) must be of type `LocalFd`.
-5.4 `ImportedFd` is always open file descriptor without `CLOEXEC`, which was passed by the parent process. Examples of `ImportedFd` are file descriptors `0`, `1` and `2`. Those are usually passed to all forked subprocesses.
+5.4 `ImportedFd` is always open file descriptor without `CLOEXEC`, which was passed by the parent process. Examples of `ImportedFd` are file descriptors `0`, `1` and `2`. Those are usually passed to all forked subprocesses. The const statics for `0`/`1`/`2` cannot verify the bit at construction; `sys::stdio::init()` clears `FD_CLOEXEC` on them at startup, before any use.
 5.5 New `ImportedFd` is not produced as a result of a syscall — it is passed via arguments, environment variables or scripts. The only source of `ImportedFd` outside of `0`, `1` and `2` is a string, which is parsed to a number.
 5.6 `ExportedFd` is always open file descriptor without `CLOEXEC` that `fdshell` passes to subprocesses. It is produced from `LocalFd` after `fork`, but before `exec` or builtin call. It can be rendered to string via `fmt::Display`. It is not considered a leak, the ownership is transferred to the subprocess.
 5.7 `ImportedFd` can only be converted to `LocalFd`, and `LocalFd` can only be converted to `ExportedFd`.

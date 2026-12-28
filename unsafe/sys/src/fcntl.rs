@@ -19,6 +19,7 @@ pub use libc::AT_EMPTY_PATH;
 pub use libc::AT_SYMLINK_NOFOLLOW;
 pub use libc::F_DUPFD_CLOEXEC;
 pub use libc::F_GETFD;
+pub use libc::F_SETFD;
 pub use libc::FD_CLOEXEC;
 pub use libc::LOCK_EX;
 pub use libc::LOCK_NB;

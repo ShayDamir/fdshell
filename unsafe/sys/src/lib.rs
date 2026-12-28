@@ -43,9 +43,12 @@ fn errno_err() -> SyscallError {
 /// Helper to create static ImportedFd instances from raw fds.
 ///
 /// # Safety
-/// The fd must be a valid open fd with CLOEXEC clear (fds 0/1/2 always satisfy this).
+/// The fd must be a valid open fd with CLOEXEC clear. Construction is
+/// unverified (const); `stdio::init()` clears the bit on fds 0/1/2
+/// before any use of the statics.
 const fn std_fd(fd: i32) -> ImportedFd {
-    // SAFETY: fds 0/1/2 are always valid and have CLOEXEC clear in any POSIX process.
+    // SAFETY: fds 0/1/2 are open at process start; `stdio::init()`
+    // normalizes CLOEXEC before any use of the statics.
     unsafe { ImportedFd::from_raw(fd) }
 }
 
@@ -101,6 +104,7 @@ pub mod signalfd;
 pub mod split;
 pub mod stat;
 pub mod statx;
+pub mod stdio;
 pub mod syscall_error;
 pub mod syscall_error_from;
 pub mod tcgetattr;

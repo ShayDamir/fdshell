@@ -377,6 +377,164 @@ fn read_all_fills_buffer_across_reads() {
 }
 
 #[test]
+fn from_bytes_stdin() {
+    let fd = ImportedFd::from_bytes(b"0").expect("test");
+    assert_eq!(fd.as_raw(), 0);
+}
+
+#[test]
+fn from_bytes_invalid_number() {
+    let result = ImportedFd::from_bytes(b"notanumber");
+    assert!(matches!(
+        result,
+        Err(ref e) if matches!(e.current_context(), ImportedFdError::NotANumber)
+    ));
+}
+
+#[test]
+fn from_bytes_non_utf8() {
+    let result = ImportedFd::from_bytes(&[0xff, 0xfe]);
+    assert!(matches!(
+        result,
+        Err(ref e) if matches!(e.current_context(), ImportedFdError::NotANumber)
+    ));
+}
+
+#[test]
+fn from_bytes_negative() {
+    let result = ImportedFd::from_bytes(b"-1");
+    assert!(matches!(
+        result,
+        Err(ref e) if matches!(e.current_context(), ImportedFdError::Negative)
+    ));
+}
+
+#[test]
+fn from_bytes_internal_fd_rejected() {
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY|O_CLOEXEC are valid flags.
+    let fd = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+    assert!(fd >= 0);
+    let result = ImportedFd::from_bytes(format!("{}", fd).as_bytes());
+    assert!(matches!(
+        result,
+        Err(ref e) if matches!(e.current_context(), ImportedFdError::InternalFd)
+    ));
+    // SAFETY: `fd` is a valid open fd from the test above.
+    unsafe { libc::close(fd) };
+}
+
+#[test]
+fn from_number_internal_fd_rejected() {
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY|O_CLOEXEC are valid flags.
+    let fd = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+    assert!(fd >= 0);
+    let result = ImportedFd::from_number(fd);
+    assert!(matches!(
+        result,
+        Err(ref e) if matches!(e.current_context(), ImportedFdError::InternalFd)
+    ));
+    // SAFETY: `fd` is a valid open fd from the test above.
+    unsafe { libc::close(fd) };
+}
+
+#[test]
+fn verify_closed_fd_errors_getflags() {
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY is a valid flag.
+    let fd = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) };
+    assert!(fd >= 0);
+    // SAFETY: `fd` is a valid open fd from the test above.
+    unsafe { libc::close(fd) };
+    // SAFETY: `fd` is now closed; fcntl on an invalid fd returns
+    // -1/EBADF safely, which verify() reports as GetFlags.
+    let d = unsafe { ImportedFd::from_raw(fd) };
+    let result = d.verify();
+    assert!(matches!(
+        result,
+        Err(ref e) if matches!(e.current_context(), ImportedFdError::GetFlags)
+    ));
+}
+
+#[test]
+fn try_into_local_closed_fd_errors_setflags() {
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY is a valid flag.
+    let fd = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) };
+    assert!(fd >= 0);
+    // SAFETY: `fd` is a valid open fd from the test above.
+    unsafe { libc::close(fd) };
+    // SAFETY: `fd` is now closed; F_SETFD on an invalid fd returns
+    // -1/EBADF safely, which try_into_local() reports as SetFlags.
+    let d = unsafe { ImportedFd::from_raw(fd) };
+    let result = d.try_into_local();
+    assert!(matches!(
+        result,
+        Err(ref e) if matches!(e.current_context(), ImportedFdError::SetFlags)
+    ));
+}
+
+/// Lowest fd number not currently open in this process.
+fn lowest_free_fd() -> i32 {
+    let mut fd = 0;
+    loop {
+        // SAFETY: F_GETFD on any fd returns -1/EBADF when closed.
+        if unsafe { libc::fcntl(fd, libc::F_GETFD) } == -1 {
+            return fd;
+        }
+        fd += 1;
+    }
+}
+
+#[test]
+fn try_dup_above_lands_on_lowest_free() {
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY is a valid flag.
+    let src = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) };
+    assert!(src >= 0);
+    // SAFETY: `src` is a valid open fd with CLOEXEC clear.
+    let imported = unsafe { ImportedFd::from_raw(src) };
+    let min = lowest_free_fd();
+    assert!(min > src);
+    let dup = imported.try_dup_above(min).expect("dup above");
+    // Exact landing: kills min_fd +/-1 and ret +/-1 mutants.
+    assert_eq!(dup.as_raw(), min);
+    drop(dup);
+    // Original untouched.
+    assert!(imported.verify().is_ok());
+    // SAFETY: `src` is a valid open fd from the test above.
+    unsafe { libc::close(src) };
+}
+
+#[test]
+fn try_dup_above_respects_min_fd() {
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY is a valid flag.
+    let src = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) };
+    assert!(src >= 0);
+    // SAFETY: `src` is a valid open fd with CLOEXEC clear.
+    let imported = unsafe { ImportedFd::from_raw(src) };
+    let min = lowest_free_fd() + 5;
+    let dup = imported.try_dup_above(min).expect("dup above");
+    assert!(dup.as_raw() >= min);
+    drop(dup);
+    // SAFETY: `src` is a valid open fd from the test above.
+    unsafe { libc::close(src) };
+}
+
+#[test]
+fn try_dup_above_closed_fd_errors_setflags() {
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY is a valid flag.
+    let fd = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) };
+    assert!(fd >= 0);
+    // SAFETY: `fd` is a valid open fd from the test above.
+    unsafe { libc::close(fd) };
+    // SAFETY: `fd` is now closed; F_DUPFD_CLOEXEC on an invalid fd
+    // returns -1/EBADF safely, reported as SetFlags.
+    let d = unsafe { ImportedFd::from_raw(fd) };
+    let result = d.try_dup_above(10);
+    assert!(matches!(
+        result,
+        Err(ref e) if matches!(e.current_context(), ImportedFdError::SetFlags)
+    ));
+}
+
+#[test]
 fn from_number_negative() {
     let result = ImportedFd::from_number(-1);
     assert!(matches!(
@@ -412,6 +570,52 @@ fn is_tty_dev_null_is_false() {
     assert!(!imported.is_tty().unwrap());
     // SAFETY: `fd` is the valid open fd created above.
     unsafe { libc::close(fd) };
+}
+
+#[test]
+fn clear_cloexec_clears_set_bit() {
+    // Open /dev/null with O_CLOEXEC — the bit is set, so verify() must
+    // reject it and clear_cloexec() must make it pass.
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY|O_CLOEXEC are valid flags.
+    let fd = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC) };
+    assert!(fd >= 0);
+    // SAFETY: `fd` is a valid open fd; CLOEXEC is set, so the from_raw
+    // invariant is violated — clear_cloexec() exists to repair exactly this.
+    let d = unsafe { ImportedFd::from_raw(fd) };
+    assert!(d.clear_cloexec().is_ok());
+    assert!(d.verify().is_ok());
+    // SAFETY: `fd` is a valid open fd from the test above.
+    unsafe { libc::close(fd) };
+}
+
+#[test]
+fn clear_cloexec_already_clear_is_noop() {
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY is a valid flag.
+    let fd = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) };
+    assert!(fd >= 0);
+    // SAFETY: `fd` is a valid open fd with CLOEXEC clear (O_CLOEXEC not passed).
+    let imported = unsafe { ImportedFd::from_raw(fd) };
+    assert!(imported.clear_cloexec().is_ok());
+    assert!(imported.verify().is_ok());
+    // SAFETY: `fd` is a valid open fd from the test above.
+    unsafe { libc::close(fd) };
+}
+
+#[test]
+fn clear_cloexec_closed_fd_errors_getflags() {
+    // SAFETY: `/dev/null` is a valid path; O_RDONLY is a valid flag.
+    let fd = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDONLY) };
+    assert!(fd >= 0);
+    // SAFETY: `fd` is a valid open fd from the test above.
+    unsafe { libc::close(fd) };
+    // SAFETY: `fd` is now closed; fcntl on an invalid fd returns
+    // -1/EBADF safely, which clear_cloexec() reports as GetFlags.
+    let d = unsafe { ImportedFd::from_raw(fd) };
+    let result = d.clear_cloexec();
+    assert!(matches!(
+        result,
+        Err(ref e) if matches!(e.current_context(), ImportedFdError::GetFlags)
+    ));
 }
 
 #[test]

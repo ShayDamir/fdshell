@@ -76,6 +76,27 @@ impl ImportedFd {
         Ok(())
     }
 
+    /// Clear `FD_CLOEXEC` on this fd, if set, making the `ImportedFd`
+    /// invariant hold for an fd inherited with the bit set. No-op when
+    /// the bit is already clear.
+    pub fn clear_cloexec(&self) -> Result<(), Report<crate::ImportedFdError>> {
+        // SAFETY: `self.0` is a valid fd by `ImportedFd` invariant;
+        // fcntl on invalid fd returns -1/EBADF safely.
+        let flags = crate::cvt(unsafe { libc::fcntl(self.0, crate::fcntl::F_GETFD) as isize })
+            .change_context(crate::ImportedFdError::GetFlags)?;
+        // #[gamma::skip(bitwise.and_to_or, reason = "the `|` form never short-circuits, so it always issues F_SETFD 0; on an already-clear fd that is a no-op", tag = "equivalent")]
+        // #[gamma::skip(cond.always_false, reason = "always issuing F_SETFD 0 is observably identical to issuing it only when the bit is set", tag = "equivalent")]
+        if flags & crate::fcntl::FD_CLOEXEC as isize == 0 {
+            return Ok(());
+        }
+        // SAFETY: `self.0` is a valid fd (just queried above); F_SETFD
+        // with 0 clears only the close-on-exec flag.
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "F_GETFD succeeded just above, so F_SETFD on the same valid fd cannot fail; the GetFlags arm answers first on an invalid fd", tag = "unreachable")]
+        crate::cvt(unsafe { libc::fcntl(self.0, crate::fcntl::F_SETFD, 0) as isize })
+            .change_context(crate::ImportedFdError::SetFlags)?;
+        Ok(())
+    }
+
     pub fn as_raw(&self) -> i32 {
         self.0
     }
@@ -84,6 +105,7 @@ impl ImportedFd {
     pub fn is_tty(&self) -> Result<bool, crate::SyscallError> {
         // SAFETY: `isatty` only inspects an open fd; the `ImportedFd`
         // invariant guarantees the fd is open.
+        // #[gamma::skip(try.propagate_to_unwrap, reason = "isatty returns 0, never -1, for a closed fd, so the error arm is unreachable", tag = "unreachable")]
         let ret = crate::cvt(unsafe { libc::isatty(self.0) as isize })?;
         Ok(ret != 0)
     }

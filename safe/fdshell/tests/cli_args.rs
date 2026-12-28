@@ -318,3 +318,95 @@ fn explain_index_and_arity_rows() {
         str::from_utf8(&out.stderr).unwrap()
     );
 }
+
+/// `--dirfd` with no script path is a usage error at the process level:
+/// rc 1 and a report naming the missing script path.
+#[test]
+fn dirfd_without_script_path_errors_at_rc_1() {
+    let output = Command::new(BIN)
+        .args(["--dirfd", "0"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    let stderr = str::from_utf8(&output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "stderr={stderr}");
+    assert!(
+        stderr.contains("missing script path"),
+        "expected the missing-script-path report, stderr={stderr}"
+    );
+}
+
+/// `--dirfd` with a script path runs the script: the `is_some()` half
+/// of the missing-path guard must not error when a positional exists.
+#[test]
+fn dirfd_with_script_path_runs_the_script() {
+    let dir = scratch("cli-args-dirfd-script");
+    let path = dir.join("d.sh");
+    std::fs::write(&path, "echo from-script\n").unwrap();
+    let output = Command::new(BIN)
+        .args(["--dirfd", "0", path.to_str().unwrap()])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "stderr={:?}", output.stderr);
+    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "from-script\n");
+}
+
+/// A `--dirfd` value that is not an fd number is a usage error at rc 1.
+#[test]
+fn bad_dirfd_value_errors_at_rc_1() {
+    let output = Command::new(BIN)
+        .args(["--dirfd", "badfd"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    let stderr = str::from_utf8(&output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "stderr={stderr}");
+    assert!(
+        stderr.contains("invalid fd number"),
+        "expected the invalid-fd report, stderr={stderr}"
+    );
+}
+
+/// A missing script file is a load error at rc 1.
+#[test]
+fn nonexistent_script_file_errors_at_rc_1() {
+    let output = Command::new(BIN)
+        .arg("no-such-script-9f3d.sh")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1), "stderr={:?}", output.stderr);
+    assert!(!output.stderr.is_empty());
+}
+
+/// A parse error printed by the binary carries the debug-hook caret
+/// and position report (installed at startup), not a bare message.
+#[test]
+fn parse_error_shows_the_debug_hook_position_report() {
+    let output = Command::new(BIN)
+        .args(["-c", "echo \"unclosed"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .unwrap();
+    let stderr = str::from_utf8(&output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "stderr={stderr}");
+    assert!(
+        stderr.contains("unmatched quote"),
+        "expected the unmatched-quote report, stderr={stderr}"
+    );
+    assert!(
+        stderr.contains("echo \"unclosed"),
+        "expected the debug-hook input line, stderr={stderr}"
+    );
+    assert!(
+        stderr.contains('^'),
+        "expected the debug-hook caret, stderr={stderr}"
+    );
+}
