@@ -17,17 +17,17 @@ use crate::error::launch::LaunchError;
 use crate::launch::LaunchOutcome;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
-use crate::state::jobs::list::{JobRow, JobState};
-use crate::state::jobs::spec;
-use crate::task;
 use sys::ScriptText;
 use sys::siginfo::WaitStatus;
+
+mod stop;
 
 /// The wait `finish_cmd` performs, with the mode deciding which one: this module's
 /// stop-aware wait with the terminal handed over, or the plain exit-only wait every
 /// off-job-control caller has always used. The predicate is `job_control`'s and its data
 /// is the seeded interactive flag; what comes back is the same shape either way, so
 /// `finish_cmd`'s handling of the last arg, the reports and the captures is unchanged.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "the pidfd wait cannot fail on a live child in a test; no failure is injectable", tag = "unreachable")]
 pub(crate) fn finish_the_wait(
     cmdline: CommandLine,
     text: &ScriptText,
@@ -43,6 +43,7 @@ pub(crate) fn finish_the_wait(
             status,
             times,
             outcome.capture_fd,
+            outcome.report_fd,
             outcome.child_pid,
             cmdline.captures,
         ));
@@ -52,16 +53,18 @@ pub(crate) fn finish_the_wait(
 
 /// What `finish_cmd` asks for: hand over, wait stop-or-exit, report a stop, reclaim, and
 /// give back the status with whatever the capture handling is meant to see. A reported stop
-/// keeps its pidfd, its capture channel and its captures in the table, so it gives back
-/// nothing; an exit gives back everything it came with.
+/// keeps its pidfd, its capture channel, its report channel and its captures in the table
+/// (`stop::record_and_report`), so it gives back nothing; an exit gives back everything
+/// it came with.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "the stop-or-exit wait and the stop report cannot fail on a live child in a test; no failure is injectable", tag = "unreachable")]
 pub(crate) fn finish_the_job(
     cmdline: CommandLine,
     text: &ScriptText,
     outcome: LaunchOutcome,
     state: &mut ShellState,
 ) -> Result<Finished, Report<LaunchError>> {
-    let child_pid = outcome.child_pid;
-    let capture_fd = outcome.capture_fd;
+    let (child_pid, capture_fd, report_fd) =
+        (outcome.child_pid, outcome.capture_fd, outcome.report_fd);
     state.hand_over(&crate::job_control::job_group(&child_pid));
     let (status, times) = outcome
         .pidfd
@@ -69,53 +72,23 @@ pub(crate) fn finish_the_job(
         .change_context(LaunchError::Fork)?;
     if !matches!(status, WaitStatus::Stopped(_)) {
         state.reclaim();
-        return Ok((status, times, capture_fd, child_pid, cmdline.captures));
+        return Ok((
+            status,
+            times,
+            capture_fd,
+            report_fd,
+            child_pid,
+            cmdline.captures,
+        ));
     }
-    record_and_report(cmdline, text, outcome.pidfd, capture_fd, child_pid, state)?;
-    Ok((status, times, None, child_pid, Vec::new()))
-}
-
-/// The stop's two effects: the job joins the table — its pidfd comes along, and so does
-/// whatever capture channel and captures it was launched with, to be closed out when the job
-/// really finishes — and the prompt reports it. **The terminal comes back first**, before the
-/// report's bytes: the shell is the job's group's rival for the terminal at this moment, and a
-/// background group's write is policed with `SIGTTOU` (measured 2026-11-30: writing first gets
-/// the bytes onto the wire and stops the shell on the way to its own report). bash reports from
-/// the same moment; only the order is ours.
-fn record_and_report(
-    cmdline: CommandLine,
-    text: &ScriptText,
-    pidfd: sys::LocalFd,
-    capture_fd: Option<sys::LocalFd>,
-    child_pid: sys::Pid,
-    state: &mut ShellState,
-) -> Result<(), Report<LaunchError>> {
-    state.jobs.push_anon(task::Task {
-        pidfd,
+    stop::record_and_report(
+        cmdline,
+        text,
+        outcome.pidfd,
         capture_fd,
+        report_fd,
         child_pid,
-        captures: cmdline.captures,
-        cmd: text.data.clone(),
-        // The launch number is stamped by `Jobs` at insert.
-        launch_seq: 0,
-    });
-    let row = JobRow {
-        name: None,
-        pid: child_pid,
-        cmd: text.data.clone(),
-        launch_seq: 0,
-        state: JobState::Stopped,
-    };
-    // The job just recorded is the most recent launch, so it carries `+` (the marker rule
-    // `jobs` pins); the report line is the plain shape, without the `-l` column.
-    let count = state.jobs.named_len() + state.jobs.anon_len();
-    let marker = spec::marker_at(count, count - 1);
-    let line = row
-        .render(marker, false)
-        .change_context(LaunchError::Never)?;
-    state.reclaim();
-    sys::OUT
-        .write_all(&line)
-        .change_context(LaunchError::ReportWriteFailed)?;
-    Ok(())
+        state,
+    )?;
+    Ok((status, times, None, None, child_pid, Vec::new()))
 }

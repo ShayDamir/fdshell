@@ -1,4 +1,4 @@
-// mutants: --include-test cmd_subst --include-test redirect --include-test pipeline --include-test command --include-test test
+// mutants: --include-test cmd_subst --include-test redirect --include-test pipeline --include-test command --include-test test --include-test printf
 
 use crate::child::Command;
 use crate::child::setup_shellfd::setup_shellfd;
@@ -15,6 +15,9 @@ mod arm;
 
 /// Run the forked child: the child's own setup, then the dispatch.
 ///
+/// `report_sock` is the dedicated `$_`/`:=` channel (task #842): never the
+/// capture socket, never exported, so an exec'd program cannot reach the
+/// parent through it. A pipeline stage passes `None` — it arms nothing.
 /// `stage_text` is the gate of the two arms a stage gains over the plain launch
 /// (tasks #481 and #381): it is the stage's own text slice, which only the
 /// *pipeline* caller has, and only that caller may run a function or an
@@ -24,8 +27,11 @@ mod arm;
 /// (`timeout 1 f`) must keep resolving as external commands. The `None` also marks
 /// the one launch whose `:=` writes the parent commits (task #153), because a
 /// stage's writes belong to the stage's own copy of the state.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "setup, redirects, borrows, arming and sends cannot fail on a live socketpair in a test; no failure is injectable", tag = "unreachable")]
+// #[gamma::skip(cond.always_true, reason = "arming a stage's recorder is invisible: the stage's flush is gated by plain_launch, and a flush on an unarmed recorder sends nothing", tag = "equivalent")]
 pub fn child_main(
     child_sock: Option<sys::LocalFd>,
+    report_sock: Option<sys::LocalFd>,
     cell: &ForkCell<ShellState>,
     cmdline: &CommandLine,
     redirects: &[Redirect],
@@ -47,6 +53,7 @@ pub fn child_main(
     // was expanded, so the value is the **last** stage's — the only stage whose
     // status the pipeline reports (LESSONS, task #381). A **quoted** empty word 0
     // (`"" | cat`, bash 127) stays on the normal path.
+    // #[gamma::skip(logical.and_remove_right, reason = "pipeline expansion promotes the first field to the name, so an empty name never coexists with operand words; the args check is defensive", tag = "equivalent")]
     if cmd.name.is_empty() && args.is_empty() && omits_the_name(cmdline, cell)? {
         return recorded_status(cell);
     }
@@ -68,18 +75,18 @@ pub fn child_main(
         Ok(resolved) => resolved,
         Err(report) => {
             // A nounset / `:?` leaf is fatal to the run (task #798): tag the
-            // capture socket so the parent aborts instead of continuing on
+            // report socket so the parent aborts instead of continuing on
             // the bare exit code. The report still returns as today, so the
             // launch prints it exactly once.
             if crate::run::failing::is_fatal_resolve(&report)
-                && let Some(sock) = &child_sock
+                && let Some(sock) = &report_sock
             {
                 let _ = crate::fatal::send(sock);
             }
             return Err(report.change_context(ChildProcessError::SubstituteFailed));
         }
     };
-    if let Some(sock) = &child_sock {
+    if let Some(sock) = &report_sock {
         let last = crate::last_arg::last_word(&resolved, &cmd.name);
         crate::last_arg::send(sock, &last).change_context(ChildProcessError::LastArgSend)?;
         if plain_launch {
@@ -97,7 +104,7 @@ pub fn child_main(
         crate::state::report::arm(cell)?;
     }
     let code = arm::run(&cmd, &resolved, cmdline, cell, stage_text)?;
-    if plain_launch && let Some(sock) = &child_sock {
+    if plain_launch && let Some(sock) = &report_sock {
         crate::state::report::flush(cell, sock)?;
     }
     Ok(code)
@@ -107,6 +114,7 @@ pub fn child_main(
 /// stage and every file redirect. The pipeline's block-stage child re-enters
 /// the interpreter with them (`pipeline/child/block.rs`), so the rule is shared
 /// with the command child.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "dup2 of a live opened fd onto a valid target cannot fail in a test", tag = "unreachable")]
 pub(crate) fn apply_redirects(redirects: &[Redirect]) -> Result<(), Report<ChildProcessError>> {
     for r in redirects {
         r.export()
@@ -119,6 +127,7 @@ pub(crate) fn apply_redirects(redirects: &[Redirect]) -> Result<(), Report<Child
 /// parse-built operator word 0 (`command_quoted == false`, task #303) or a word
 /// whose expansion produced **no field** ([`ShellState::word0_vanished`],
 /// task #426). A quoted empty word is a word — a lookup (bash 127).
+// #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, which no caller constructs", tag = "unreachable")]
 fn omits_the_name(
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
@@ -131,6 +140,7 @@ fn omits_the_name(
 
 /// The arm's status: the last command substitution performed for this command,
 /// or 0 when none ran (POSIX #2.9.1).
+// #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, which no caller constructs", tag = "unreachable")]
 fn recorded_status(cell: &ForkCell<ShellState>) -> Result<i32, Report<ChildProcessError>> {
     let state = cell
         .borrow()

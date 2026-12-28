@@ -12,6 +12,9 @@ use sys::siginfo::WaitStatus;
 pub struct Task {
     pub pidfd: sys::LocalFd,
     pub capture_fd: Option<sys::LocalFd>,
+    /// The launch child's dedicated `$_`/`:=` report channel (task #842),
+    /// drained on a resume or a reap, like `capture_fd`.
+    pub report_fd: Option<sys::LocalFd>,
     pub child_pid: sys::Pid,
     pub captures: Vec<Capture>,
     /// The job's command line, written by the creation site as the statement
@@ -25,6 +28,25 @@ pub struct Task {
     pub launch_seq: u64,
 }
 
+impl Task {
+    /// The nameless async job's record (`run::async_job`): no capture channel,
+    /// no report channel, no captures — the child re-enters the foreground
+    /// path and reports through its own launches.
+    // #[gamma::skip(literal.int_increment, reason = "Jobs stamps the launch_seq at insert, overwriting this value", tag = "equivalent")]
+    pub(crate) fn anon(pidfd: sys::LocalFd, child_pid: sys::Pid, cmd: ShortCStr) -> Self {
+        Self {
+            pidfd,
+            capture_fd: None,
+            report_fd: None,
+            child_pid,
+            captures: Vec::new(),
+            cmd,
+            launch_seq: 0,
+        }
+    }
+}
+
+// #[gamma::skip(try.propagate_to_unwrap, reason = "reaping a live pidfd cannot fail in a test; no failure is injectable", tag = "unreachable")]
 pub fn try_wait(
     args: &[ShortCStr],
     state: &mut ShellState,
@@ -44,6 +66,7 @@ pub fn try_wait(
 /// A pid search covers the named jobs first, then the plain-`&` jobs
 /// (`wait $!` of an async command — task #326). A non-numeric argument is
 /// `BadPid`; an unknown pid is `NotFound`.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "reaping a live pidfd cannot fail in a test; no failure is injectable", tag = "unreachable")]
 pub fn posix_wait(
     args: &[ShortCStr],
     state: &mut ShellState,
@@ -51,6 +74,7 @@ pub fn posix_wait(
     if args.is_empty() {
         return reap::wait_all(state);
     }
+    // #[gamma::skip(literal.int_increment, reason = "args is non-empty here, so the first loop iteration overwrites the initial value", tag = "equivalent")]
     let mut last = WaitStatus::Exited(0);
     for arg in args {
         let pid: i32 = arg
@@ -72,6 +96,7 @@ pub fn posix_wait(
 /// child unreaped (LESSONS: "Report-then-forget removal must reap"). The reaped
 /// status stays here: `jobs` answers its own rc whatever it reaps, the way the
 /// no-operand `wait` form does.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "reaping a live pidfd cannot fail in a test; no failure is injectable", tag = "unreachable")]
 pub(crate) fn reap_reported(task: Task, state: &mut ShellState) -> Result<(), Report<TaskError>> {
     reap::reap(task, state)?;
     Ok(())

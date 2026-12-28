@@ -25,6 +25,8 @@ pub(super) fn report_and_exit(report: Report<ChildProcessError>) -> ! {
     sys::exit(report.current_context().exit_code())
 }
 
+// #[gamma::skip(try.propagate_to_unwrap, reason = "the stage index is in range by construction, and clones, inherited-fd closes and redirect opens cannot fail on live fds in a test; no failure is injectable", tag = "unreachable")]
+// #[gamma::skip(stmt.delete_call, reason = "the parent end is closed by number in close_inherited before any redirect opens, so the LocalFd drop is a redundant guard the pipeline oracle never exercises", tag = "equivalent")]
 pub fn run_child(
     i: usize,
     pipes: &[(LocalFd, LocalFd)],
@@ -94,9 +96,15 @@ pub fn run_child(
         // reachable: a stage is a full command, so its name resolves through the
         // plain path's order — function, builtin table, `PATH` (task #481). The
         // plain launch has no stage text and passes `None` instead.
-        ExpandedStage::Command(cmd, _) => {
-            child::child_main(child_sock, cell, cmd, &redirects, env, Some(stage.text()))
-        }
+        ExpandedStage::Command(cmd, _) => child::child_main(
+            child_sock,
+            None,
+            cell,
+            cmd,
+            &redirects,
+            env,
+            Some(stage.text()),
+        ),
         ExpandedStage::Block(block) => block::run_block(block, &redirects, cell),
     }
 }

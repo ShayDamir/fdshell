@@ -35,10 +35,8 @@ pub struct Capture {
 /// append to an array var up to `n` entries in total, closing excess fds.
 /// Commit the result with `commit_captured`.
 ///
-/// The loop is also the reader of the tail of the socket, so it owns the messages
-/// that arrive there: `$_` is skipped, and the `:=` reports are committed here —
-/// the child that made the write is the one that sends the capture, so the reports
-/// and the capture fds share the stream (task #153).
+/// `$_` and the `:=` reports travel on a dedicated socketpair (task #842),
+/// so every message on this stream is a capture's own.
 pub fn do_captures(
     capture_fd: LocalFd,
     expected_pid: sys::Pid,
@@ -51,7 +49,9 @@ pub fn do_captures(
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut pending = slots.iter().filter(|s| s.needs_more()).count();
+    // #[gamma::skip(relational.gt_to_ge, reason = "the socket is non-blocking, so at pending == 0 the next recv_fd answers EAGAIN, which recv_fd maps to Closed and the loop breaks on either way", tag = "equivalent")]
     while pending > 0 {
+        // #[gamma::skip(literal.int_increment, reason = "recv_fd overwrites the whole buffer before the tag is read", tag = "equivalent")]
         let mut buf = [0u8; sys::shellfd::TAG_MAX];
         let (fd, rtag) = match capture_fd.recv_fd(&mut buf, expected_pid) {
             Ok(v) => v,
@@ -63,20 +63,16 @@ pub fn do_captures(
                 return Err(e).change_context(CaptureError::ReceiveFailed);
             }
         };
-        if crate::state::report::consume(&fd, rtag.to_bytes(), state)
-            .change_context(CaptureError::ReceiveFailed)?
-        {
-            continue;
-        }
-        if crate::last_arg::is_tag(rtag) {
-            continue;
-        }
         let idx = slots.iter().position(|s| s.needs_more() && s.matches(rtag));
         if let Some(i) = idx
             && let Some(slot) = slots.get_mut(i)
         {
             slot.take(fd, rtag);
+            // #[gamma::skip(cond.always_false, reason = "the socket is non-blocking, so a pending count that never drops still ends at the next EAGAIN, mapped to Closed; the caller drops capture_fd either way", tag = "equivalent")]
             if !slot.needs_more() {
+                // #[gamma::skip(assign.sub_to_add, reason = "same non-blocking end as the always_false mutant: the loop still exits at EAGAIN and the slots are all filled", tag = "equivalent")]
+                // #[gamma::skip(literal.int_decrement, reason = "subtracting 0 leaves pending unchanged, with the same non-blocking end as the delete mutant", tag = "equivalent")]
+                // #[gamma::skip(stmt.delete_assign, reason = "same non-blocking end: the loop still exits at EAGAIN once the slots are filled", tag = "equivalent")]
                 pending -= 1;
             }
         }
@@ -91,6 +87,7 @@ pub fn do_captures(
         });
     }
     let mut out = Vec::with_capacity(slots.len());
+    // #[gamma::skip(try.propagate_to_unwrap, reason = "the unmet check above guarantees every unbounded slot holds an entry, so finish() never sees the Never arm", tag = "unreachable")]
     for slot in slots {
         out.push(slot.finish()?);
     }

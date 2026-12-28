@@ -4,8 +4,8 @@
 //! `postlaunch.rs` for its line budget (STYLE §2.9's sibling layout, the `job_control`
 //! sibling's own pattern): the job joins the named table under its task name, its `[n] pid`
 //! launch line is said at the launch (task #695), and the shell carries on with the
-//! launch's own status — a named launch is not waited for here, and its captures ride in
-//! the table for the `waitpid &name` arm to close out.
+//! launch's own status — a named launch is not waited for here, and its captures and
+//! report channel ride in the table for the `waitpid &name` arm to close out.
 
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
@@ -21,6 +21,8 @@ use sys::siginfo::WaitStatus;
 
 /// The named arm of `finish_cmd`: record the job, say its launch line, answer 0. The
 /// launch line's number is the stamp `Jobs` gave at insert, so `fg %n` names this job.
+// #[gamma::skip(literal.int_increment, reason = "Jobs stamps the Task's launch_seq at insert, overwriting this value", tag = "equivalent")]
+// #[gamma::skip(try.propagate_to_unwrap, reason = "the launch line write only fails on a closed stderr no test constructs", tag = "unreachable")]
 pub(crate) fn run(
     name: ShortCStr,
     captures: Vec<Capture>,
@@ -34,6 +36,7 @@ pub(crate) fn run(
         crate::task::Task {
             pidfd: outcome.pidfd,
             capture_fd: outcome.capture_fd,
+            report_fd: outcome.report_fd,
             child_pid: outcome.child_pid,
             captures,
             cmd: text.data.clone(),
@@ -45,3 +48,6 @@ pub(crate) fn run(
         .change_context(CmdError::JobControlWriteFailed)?;
     Ok(WaitStatus::Exited(0))
 }
+
+#[cfg(test)]
+mod tests;

@@ -62,14 +62,6 @@ fn recv_eof_is_none() {
 }
 
 #[test]
-fn is_tag_matches_reserved_tag_only() {
-    let reserved: &core::ffi::CStr = c"$_";
-    let other: &core::ffi::CStr = c"openat2";
-    assert!(super::is_tag(reserved));
-    assert!(!super::is_tag(other));
-}
-
-#[test]
 fn last_word_returns_the_last_field() {
     let fallback = ShortCStr::from(c"cmd");
     let words = [ShortCStr::from(c"one"), ShortCStr::from(c"two")];

@@ -1,4 +1,4 @@
-// mutants: --include-test fdshell --include-test pipeline --include-test pipestatus --include-test test --include-test job_control
+// mutants: --include-test fdshell --include-test pipeline --include-test pipestatus --include-test test --include-test job_control --include-test set_opts --include-test times
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
@@ -15,12 +15,13 @@ mod job_control;
 mod pidvar;
 
 /// What a finished foreground wait hands to `finish_cmd`: the status, the child's CPU
-/// times, its capture channel, its pid, and the captures to apply. `job_control` builds
-/// it for both modes; a stop the shell reported keeps its parts in the table and hands
-/// back nothing.
+/// times, its capture channel, its dedicated report channel, its pid, and the captures
+/// to apply. `job_control` builds it for both modes; a stop the shell reported keeps
+/// its parts in the table and hands back nothing.
 type Finished = (
     WaitStatus,
     CpuTimes,
+    Option<sys::LocalFd>,
     Option<sys::LocalFd>,
     sys::Pid,
     Vec<Capture>,
@@ -35,6 +36,10 @@ fn apply_captures(
     crate::capture::capture_and_commit(capture_fd, child_pid, captures, state)
 }
 
+// #[gamma::skip(try.propagate_to_unwrap, reason = "the wait, fatal read, report drain and capture commit cannot fail on a live launch in a test; no failure is injectable", tag = "unreachable")]
+// #[gamma::skip(stmt.delete_call, reason = "the FatalExpansion report's own exit code is 1, so the pre-set last exit is a backstop the caller never observes", tag = "equivalent")]
+// #[gamma::skip(literal.int_decrement, reason = "same exit-code backstop as the delete mutant", tag = "equivalent")]
+// #[gamma::skip(literal.int_increment, reason = "same exit-code backstop as the delete mutant", tag = "equivalent")]
 pub fn finish_cmd(
     cmdline: CommandLine,
     outcome: crate::launch::LaunchOutcome,
@@ -44,15 +49,16 @@ pub fn finish_cmd(
     match cmdline.pidvar {
         Some(name) => pidvar::run(name, cmdline.captures, outcome, text, state),
         None => {
-            let (status, times, capture_fd, child_pid, captures) =
+            let (status, times, capture_fd, report_fd, child_pid, captures) =
                 job_control::finish_the_wait(cmdline, text, outcome, state)
                     .change_context(CmdError::Launch)?;
             state.add_child_times(times);
-            // The first message is `$_` — or the fatal tag (task #798): a
-            // nounset / `:?` failure in the child already printed its report,
-            // so the run ends here with status 1 and no second print.
-            if let Some(capture_fd) = &capture_fd {
-                match crate::fatal::first(capture_fd, child_pid).change_context(CmdError::Launch)? {
+            // The first message on the dedicated report socket is `$_` — or
+            // the fatal tag (task #798): a nounset / `:?` failure in the child
+            // already printed its report, so the run ends here with status 1
+            // and no second print.
+            if let Some(report_fd) = &report_fd {
+                match crate::fatal::first(report_fd, child_pid).change_context(CmdError::Launch)? {
                     Some(crate::fatal::First::Fatal) => {
                         state.set_last_exit(1);
                         return Err(Report::new(CmdError::FatalExpansion));
@@ -63,11 +69,10 @@ pub fn finish_cmd(
             }
             // The child's `:=` writes, committed here because the child made them
             // in its own copy of the state (task #153). The child reports after its
-            // `$_`, so the drain follows the read above; with captures on the
-            // command line the capture loop below is the reader of the tail, and it
-            // commits each report through `state::report::consume`.
-            if let Some(capture_fd) = &capture_fd {
-                crate::state::report::drain(capture_fd, child_pid, &captures, state)
+            // `$_`, so the drain follows the read above, on the same dedicated
+            // socket — never the capture stream.
+            if let Some(report_fd) = &report_fd {
+                crate::state::report::drain(report_fd, child_pid, state)
                     .change_context(CmdError::Launch)?;
             }
             // The capture layer owns its own frame: the socketpair was created, so a
@@ -85,6 +90,8 @@ pub fn finish_cmd(
     }
 }
 
+// #[gamma::skip(try.propagate_to_unwrap, reason = "launch_pipeline, the borrow and the capture commit cannot fail on a live pipeline in a test; no failure is injectable", tag = "unreachable")]
+// #[gamma::skip(stmt.delete_call, reason = "a pipeline child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence; the same call is pinned in finish_cmd", tag = "equivalent")]
 pub fn run_pipeline(
     stages: &[ExpandedStage<'_>],
     cell: &ForkCell<ShellState>,

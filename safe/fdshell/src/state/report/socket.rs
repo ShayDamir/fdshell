@@ -1,6 +1,6 @@
 //! The transport of the `:=` report channel (task #153): one memfd per recorded
-//! write, tagged `:=`, over the capture socket the `$_` report already uses (see
-//! [`crate::last_arg`], whose `send`/`recv` pair this mirrors). The payload is the
+//! write, tagged `:=`, over the dedicated report socket the `$_` report uses too
+//! (see [`crate::last_arg`], whose `send`/`recv` pair this mirrors). The payload is the
 //! `NAME\0VALUE` pair — `ShortCStr` never holds a NUL (STYLE §6.3), so the
 //! separator is unique and the pair round-trips through [`decode`].
 
@@ -53,7 +53,7 @@ pub(crate) fn send(
 /// Receive one report message; `Ok(None)` ends the drain — either the peer has
 /// closed (the child exited or execed, so its socket end is gone) or the message
 /// carries a tag that is not ours, which the drain's caller guarantees cannot
-/// happen on the tail it owns.
+/// happen on the dedicated socket it owns.
 pub(crate) fn recv(
     sock: &sys::LocalFd,
     child_pid: sys::Pid,
@@ -72,9 +72,7 @@ pub(crate) fn recv(
     Ok(Some(write))
 }
 
-/// Read one received message's payload back into the pair it carries. The capture
-/// loop calls this on an fd it has already received and matched to the channel's
-/// tag (task #153).
+/// Read one received message's payload back into the pair it carries.
 pub(crate) fn read(fd: &sys::LocalFd) -> Result<Write, Report<LaunchError>> {
     // The memfd's offset is shared with the sender, which left it at EOF.
     // #[gamma::skip(try.propagate_to_unwrap, reason = "lseek to offset 0 on a fresh memfd cannot fail in a test", tag = "equivalent")]

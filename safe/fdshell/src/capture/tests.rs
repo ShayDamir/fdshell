@@ -116,35 +116,6 @@ fn test_captures_success() {
 }
 
 #[test]
-fn test_captures_skips_last_arg_tag() {
-    // A `$_`-tagged message (last-arg report) must be skipped, not captured.
-    let (shell_a, shell_b) = socketpair().expect("socketpair");
-    shell_a.verify().expect("verify shell_a");
-    let receiver = shell_b;
-    sys::shellfd::set_capture_active(true);
-
-    shell_a.export().expect("export shell_a");
-    let shell_sock = shell_a.try_clone().expect("clone shell");
-    drop(shell_a);
-
-    send_one(&shell_sock, c"$_");
-    send_one(&shell_sock, c"openat2");
-
-    let captures = vec![Capture {
-        var: short_cstr(b"OUT"),
-        tag: Some(short_cstr(b"openat2")),
-        force: false,
-        cap: None,
-        set_at: pos(),
-    }];
-
-    let result = do_captures(receiver, self_pid(), captures, &mut ShellState::new());
-    let captured = result.expect("captures should succeed past the $_ tag");
-    assert_eq!(captured.len(), 1);
-    assert_eq!(captured[0].var.as_bytes().expect("as_bytes"), b"OUT");
-}
-
-#[test]
 fn test_captures_incomplete_zero() {
     // Socket closes before any fd is sent — expect Incomplete { expected: 1, received: 0 }
     let (shell_a, shell_b) = socketpair().expect("socketpair");
@@ -594,27 +565,22 @@ fn test_multi_slot_full_slot_does_not_steal_matching_tag() {
     assert_eq!(count(&captured[1]), 1);
 }
 
-/// A command with both a capture and a `:=` word: the child reports its write
-/// first and sends the capture afterwards, so the capture loop is the reader of
-/// both — it commits the report and keeps its own tag for the slot (task #153).
+// `:=` reports no longer share the capture stream (task #842): the rows
+// that pinned the sharing live in `state/report/tests.rs`, on the dedicated
+// socketpair.
+
+/// The loop ends when the slots fill, not at the peer's close: with the
+/// sender still open, `do_captures` returns once the capture has landed.
 #[test]
-fn test_report_and_capture_share_the_stream() {
+fn captures_return_without_the_peers_close() {
     let (shell_a, shell_b) = socketpair().expect("socketpair");
     shell_a.verify().expect("verify shell_a");
     let receiver = shell_b;
     sys::shellfd::set_capture_active(true);
-
     shell_a.export().expect("export shell_a");
     let shell_sock = shell_a.try_clone().expect("clone shell");
     drop(shell_a);
-
-    let mem = sys::memfd::memfd_create().expect("memfd");
-    mem.write_all(b"x\0d").expect("write payload");
-    shell_sock.send_fd(&mem, c":=").expect("send_fd");
-    drop(mem);
     send_one(&shell_sock, c"openat2");
-    drop(shell_sock);
-
     let captures = vec![Capture {
         var: short_cstr(b"OUT"),
         tag: Some(short_cstr(b"openat2")),
@@ -622,14 +588,37 @@ fn test_report_and_capture_share_the_stream() {
         cap: None,
         set_at: pos(),
     }];
-    let mut state = ShellState::new();
-    let captured = do_captures(receiver, self_pid(), captures, &mut state)
-        .expect("the capture lands past the report message");
+    let captured = do_captures(receiver, self_pid(), captures, &mut ShellState::new())
+        .expect("the capture lands while the sender is still open");
     assert_eq!(captured.len(), 1);
-    assert_eq!(captured[0].var.as_bytes().expect("as_bytes"), b"OUT");
-    let row = state
-        .strings
-        .get(&short_cstr(b"x"))
-        .expect("the report was committed");
-    assert_eq!(row.value.as_bytes().expect("as_bytes"), b"d");
+    drop(shell_sock);
+}
+
+/// A receive failure other than a closed peer (here: the credential's pid
+/// is this process, not the one asked for) is a `ReceiveFailed` error,
+/// not a quiet end of the stream.
+#[test]
+fn a_receive_error_other_than_a_closed_peer_is_reported() {
+    // The passcred end is the first: the receiver is `sender`, the shell
+    // side is a clone of the second end.
+    let (receiver, sender) = sys::net::socketpair_with_passcred().unwrap();
+    sys::shellfd::set_capture_active(true);
+    let shell_sock = sender.try_clone().expect("clone sender");
+    drop(sender);
+    send_one(&shell_sock, c"openat2");
+    let captures = vec![Capture {
+        var: short_cstr(b"OUT"),
+        tag: Some(short_cstr(b"openat2")),
+        force: false,
+        cap: None,
+        set_at: pos(),
+    }];
+    let not_us = sys::Pid::from_raw(self_pid().as_raw() + 1);
+    let result = do_captures(receiver, not_us, captures, &mut ShellState::new());
+    match result {
+        Err(e) if matches!(*e.current_context(), CaptureError::ReceiveFailed) => {}
+        Err(e) => panic!("expected ReceiveFailed, got {e:?}"),
+        Ok(_) => panic!("expected ReceiveFailed, got a capture"),
+    }
+    drop(shell_sock);
 }

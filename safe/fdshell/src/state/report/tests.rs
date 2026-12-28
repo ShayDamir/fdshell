@@ -4,7 +4,6 @@ use sys::Origin;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
-use crate::capture::Capture;
 use crate::state::ShellState;
 
 fn word(bytes: &[u8]) -> ShortCStr {
@@ -17,16 +16,6 @@ fn self_pid() -> sys::Pid {
 
 fn stored<'s>(state: &'s ShellState, name: &[u8]) -> Option<&'s ShortCStr> {
     state.strings.get(&word(name)).map(|row| &row.value)
-}
-
-fn capture() -> Capture {
-    Capture {
-        var: word(b"OUT"),
-        tag: Some(word(b"openat2")),
-        force: false,
-        cap: None,
-        set_at: sys::Position::new(1, 1),
-    }
 }
 
 /// The recorder is the arm's memory of what it wrote: armed, it keeps the pair;
@@ -71,7 +60,7 @@ fn a_reported_write_lands_in_the_parent_state() {
     super::flush(&cell, &child).unwrap();
 
     let mut state = ShellState::new();
-    super::drain(&parent, self_pid(), &[], &mut state).unwrap();
+    super::drain(&parent, self_pid(), &mut state).unwrap();
     assert_eq!(stored(&state, b"x").unwrap().as_bytes().unwrap(), b"second");
     let row = state.strings.get(&word(b"x")).unwrap();
     assert!(matches!(row.trace.origin, Origin::Shell));
@@ -87,14 +76,38 @@ fn an_unarmed_expansion_reports_nothing() {
     super::flush(&cell, &child).unwrap();
 
     let mut state = ShellState::new();
-    super::drain(&parent, self_pid(), &[], &mut state).unwrap();
+    super::drain(&parent, self_pid(), &mut state).unwrap();
     assert!(stored(&state, b"x").is_none());
 }
 
 /// With a capture on the command line the capture loop owns the rest of the
 /// socket, so the drain keeps its hands off the reports in it (task #153).
+/// The dedicated socket is the whole tail: every report the flush sent is
+/// committed, in order, whatever the command's capture list holds — the
+/// capture stream no longer carries reports at all (task #842).
 #[test]
-fn the_drain_leaves_the_stream_to_the_capture_loop() {
+fn the_drain_commits_every_report_on_the_dedicated_socket() {
+    let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
+    sys::shellfd::set_capture_active(true);
+    let cell = ForkCell::new(ShellState::new());
+    super::arm(&cell).unwrap();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.record_report(word(b"x"), word(b"first"));
+        state.record_report(word(b"y"), word(b"second"));
+    }
+    super::flush(&cell, &child).unwrap();
+
+    let mut state = ShellState::new();
+    super::drain(&parent, self_pid(), &mut state).unwrap();
+    assert_eq!(stored(&state, b"x").unwrap().as_bytes().unwrap(), b"first");
+    assert_eq!(stored(&state, b"y").unwrap().as_bytes().unwrap(), b"second");
+}
+
+/// A report for a name the parent holds as a string array lands in
+/// element 0, not as a scalar store (task #721's `printf -v` shape).
+#[test]
+fn a_report_for_an_array_name_lands_in_element_zero() {
     let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
     sys::shellfd::set_capture_active(true);
     let cell = ForkCell::new(ShellState::new());
@@ -106,15 +119,28 @@ fn the_drain_leaves_the_stream_to_the_capture_loop() {
     super::flush(&cell, &child).unwrap();
 
     let mut state = ShellState::new();
-    super::drain(&parent, self_pid(), &[capture()], &mut state).unwrap();
-    assert!(stored(&state, b"x").is_none());
+    state.str_arrays.insert(word(b"x"), Default::default());
+    super::drain(&parent, self_pid(), &mut state).unwrap();
+    let Some(element) = state
+        .str_arrays
+        .get(&word(b"x"))
+        .and_then(|store| store.get(&0))
+    else {
+        panic!("element 0 carries the report");
+    };
+    assert_eq!(element.value.as_bytes().unwrap(), b"d");
+    assert!(
+        stored(&state, b"x").is_none(),
+        "no scalar store for an array name"
+    );
 }
 
-/// A message the capture loop has received: ours is committed, a slot's tag is
-/// handed back.
+/// A receive failure other than a closed peer (here: the credential's
+/// pid is this process, not the one asked for) is reported by `drain`,
+/// not mistaken for the child having exited.
 #[test]
-fn consume_commits_our_tag_and_hands_back_a_slot_tag() {
-    let (sender, receiver) = sys::net::socketpair_with_passcred().unwrap();
+fn drain_reports_a_receive_error_other_than_a_closed_peer() {
+    let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
     sys::shellfd::set_capture_active(true);
     let cell = ForkCell::new(ShellState::new());
     super::arm(&cell).unwrap();
@@ -122,21 +148,64 @@ fn consume_commits_our_tag_and_hands_back_a_slot_tag() {
         let mut state = cell.borrow_mut().unwrap();
         state.record_report(word(b"x"), word(b"d"));
     }
-    super::flush(&cell, &sender).unwrap();
+    super::flush(&cell, &child).unwrap();
+    let not_us = sys::Pid::from_raw(self_pid().as_raw() + 1);
+    assert!(super::drain(&parent, not_us, &mut ShellState::new()).is_err());
+}
+
+/// `drain_resumed` reports a receive error the same way: the first
+/// message's pid mismatch crosses as an error, not a silent skip.
+#[test]
+fn drain_resumed_reports_a_receive_error_other_than_a_closed_peer() {
+    let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
+    sys::shellfd::set_capture_active(true);
+    let last = word(b"last");
+    let mem = sys::memfd::memfd_create().unwrap();
+    mem.write_all(last.as_bytes().unwrap()).unwrap();
+    child.send_fd(&mem, c"$_").unwrap();
+    let not_us = sys::Pid::from_raw(self_pid().as_raw() + 1);
+    assert!(super::drain_resumed(&parent, not_us, &mut ShellState::new()).is_err());
+}
+
+/// `flush` reports a send failure: with the parent end closed, the send
+/// cannot land, and the error crosses instead of being swallowed.
+#[test]
+fn flush_reports_a_send_failure() {
+    let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
+    sys::shellfd::set_capture_active(true);
+    let cell = ForkCell::new(ShellState::new());
+    super::arm(&cell).unwrap();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.record_report(word(b"x"), word(b"d"));
+    }
+    drop(parent);
+    assert!(super::flush(&cell, &child).is_err());
+}
+
+/// A resumed child's reports land the same way: the first message (`$_`)
+/// is consumed, then the `:=` tail is drained.
+#[test]
+fn drain_resumed_consumes_the_first_message_then_drains() {
+    let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
+    sys::shellfd::set_capture_active(true);
+    let last = word(b"last");
+    let mem = sys::memfd::memfd_create().unwrap();
+    mem.write_all(last.as_bytes().unwrap()).unwrap();
+    child.send_fd(&mem, c"$_").unwrap();
+    let cell = ForkCell::new(ShellState::new());
+    super::arm(&cell).unwrap();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.record_report(word(b"x"), word(b"d"));
+    }
+    super::flush(&cell, &child).unwrap();
 
     let mut state = ShellState::new();
-    let mut buf = [0u8; sys::shellfd::TAG_MAX];
-    let (fd, tag) = receiver.recv_fd(&mut buf, self_pid()).unwrap();
-    assert!(super::consume(&fd, tag.to_bytes(), &mut state).unwrap());
+    super::drain_resumed(&parent, self_pid(), &mut state).unwrap();
     assert_eq!(
         stored(&state, b"x").unwrap().as_bytes().unwrap(),
         b"d",
         "the pair the child recorded is the parent's own write"
     );
-
-    sender
-        .send_fd(&sender.try_clone().unwrap(), c"openat2")
-        .unwrap();
-    let (fd, tag) = receiver.recv_fd(&mut buf, self_pid()).unwrap();
-    assert!(!super::consume(&fd, tag.to_bytes(), &mut state).unwrap());
 }

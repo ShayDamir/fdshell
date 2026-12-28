@@ -1,13 +1,13 @@
 //! `$_` reporting: a foreground child reports its last expanded word (or the
-//! command name when it has no arguments) to the parent over the capture
-//! socket, as a memfd tagged `$_`. The parent stores it in the `_` variable.
+//! command name when it has no arguments) to the parent over its dedicated
+//! report socket (task #842), as a memfd tagged `$_`. The parent stores it in
+//! the `_` variable.
 //! The rule itself lives here as one function ([`last_word`]), shared by every
 //! surface that reports `$_`.
 
 // mutants: --include-test fdshell --include-test last_arg
 
 use alloc::vec::Vec;
-use core::ffi::CStr;
 use error_stack::{Report, ResultExt, ensure};
 
 use crate::error::child_process::ChildProcessError;
@@ -81,11 +81,6 @@ pub(crate) fn recv(
     ShortCStr::from_vec(word)
         .map(Some)
         .change_context(LaunchError::LastArg)
-}
-
-/// Reserved tag: capture matching must never treat it as a user capture.
-pub(crate) fn is_tag(tag: &CStr) -> bool {
-    tag.to_bytes() == TAG
 }
 
 fn read_all(fd: &sys::LocalFd) -> Result<Vec<u8>, Report<LaunchError>> {

@@ -6,9 +6,9 @@
 //! assignment does. A top-level simple command expands its words in the forked
 //! launch child, so the write lands in the child's copy of the state and dies
 //! there at `execve`. The recorder arms for that one expansion, the arm appends
-//! each write it makes, and the child reports them over the same capture socket
-//! that carries `$_` — the report-back architecture [`crate::last_arg`] already
-//! uses — one message per write, tagged `:=`.
+//! each write it makes, and the child reports them over a dedicated socketpair
+//! that also carries `$_` — the report-back architecture [`crate::last_arg`]
+//! already uses — one message per write, tagged `:=`.
 //!
 //! The recorder is armed for the plain launch only, so every other context keeps
 //! its transient write: pipeline stages, `$( … )`, backticks, subshells and
@@ -18,11 +18,11 @@
 //! writes, so the idiom answers bash's value and the trap boundary sees it — traps
 //! run after the launch is reaped.
 //!
-//! The parent drains the tail of the socket only while it owns it: with no
-//! captures on the command line the reports are the whole tail, and EOF — the
-//! child's socket end closes at its exit or exec — ends the drain. When the
-//! command does carry captures the capture loop is the sole reader of the tail, so
-//! it offers each message to [`consume`] and matches only the tags left over.
+//! The reports travel on a dedicated socketpair per plain launch (task #842),
+//! never on the capture socket the `FDSHELL_SOCKET` hand-off exports: the
+//! report socket is `SOCK_CLOEXEC` and is never `dup`ped into an exec, so no
+//! exec'd program can reach the parent's report channel. The parent drains
+//! the whole tail once the child has exited — EOF ends the drain.
 //!
 //! A `:=` arm that bails mid-expansion (an unbound name inside a word under
 //! `set -u`) has written the names before the bail; the channel reports only
@@ -37,7 +37,6 @@ use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 use sys::{ImportedStr, Origin, ShortCStr, Trace};
 
-use crate::capture::Capture;
 use crate::error::child_process::ChildProcessError;
 use crate::error::launch::LaunchError;
 
@@ -75,6 +74,7 @@ impl ShellState {
 
 /// Arm the recorder in the child's own copy of the state; the borrow ends inside
 /// this call, before the expansion re-borrows the cell (LESSONS).
+// #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, which no caller constructs", tag = "unreachable")]
 pub(crate) fn arm(cell: &ForkCell<ShellState>) -> Result<(), Report<ChildProcessError>> {
     let mut state = cell
         .borrow_mut()
@@ -86,6 +86,7 @@ pub(crate) fn arm(cell: &ForkCell<ShellState>) -> Result<(), Report<ChildProcess
 /// Report every recorded write to the parent, one message each, in the order the
 /// arms made them: the child sends these beside its `$_` report, after the
 /// expansion recorded them and before the command itself runs.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "the borrow only fails on a poisoned cell, which no caller constructs; the send error is pinned by `flush_reports_a_send_failure`", tag = "unreachable")]
 pub(crate) fn flush(
     cell: &ForkCell<ShellState>,
     sock: &sys::LocalFd,
@@ -102,39 +103,34 @@ pub(crate) fn flush(
     Ok(())
 }
 
-/// Apply the reports the child left on the socket, after `$_` was read — the
-/// child sends `$_` first, so the order is preserved. `captures` is the command's
-/// own capture list: with no captures the reports are the whole tail and EOF ends
-/// the drain; with captures the capture loop reads the tail and offers each
-/// message to [`consume`].
+/// Apply the reports the child left on its dedicated report socket, after the
+/// first message (`$_` or the fatal tag) was read — the child sends that first,
+/// so the order is preserved. The reports are the whole tail; EOF, at the
+/// child's exit or exec, ends the drain.
 pub(crate) fn drain(
     sock: &sys::LocalFd,
     child_pid: sys::Pid,
-    captures: &[Capture],
     state: &mut ShellState,
 ) -> Result<(), Report<LaunchError>> {
-    if captures.is_empty() {
-        while let Some(write) = socket::recv(sock, child_pid)? {
-            apply(state, write);
-        }
+    while let Some(write) = socket::recv(sock, child_pid)? {
+        apply(state, write);
     }
     Ok(())
 }
 
-/// Commit one report the capture loop has already received, if its tag is ours;
-/// `false` means the tag belongs to a slot, and the loop keeps it. The read error
-/// is the launch channel's own [`LaunchError`]: the capture site names its frame
-/// at the call (§4.5).
-pub(crate) fn consume(
-    fd: &sys::LocalFd,
-    tag: &[u8],
+/// Commit the reports a stopped or background launch child left on its
+/// dedicated report socket, once a resume or a reap has waited it out: consume
+/// the first message (`$_` or a fatal tag — the child already printed a fatal
+/// report, and a stopped child sent neither) and drain the `:=` tail. The
+/// `$_` word is discarded: a resumed job's last word was never committed by
+/// the capture loop either, and a background job's must not reach the parent.
+pub(crate) fn drain_resumed(
+    sock: &sys::LocalFd,
+    child_pid: sys::Pid,
     state: &mut ShellState,
-) -> Result<bool, Report<LaunchError>> {
-    let consumed = tag == TAG;
-    if consumed {
-        apply(state, socket::read(fd)?);
-    }
-    Ok(consumed)
+) -> Result<(), Report<LaunchError>> {
+    let _ = crate::fatal::first(sock, child_pid)?;
+    drain(sock, child_pid, state)
 }
 
 /// Commit one reported write the way the parent-side `:=` arm commits its own —

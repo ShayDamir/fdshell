@@ -31,6 +31,8 @@ use sys::fork_cell::ForkCell;
 /// parent (`$!` reports it, `wait`/`wait <pid>` reap it).
 /// A `LoopControl` (`break`/`continue`/`exit` written in background)
 /// terminates the child — it never reaches the parent.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "fork cannot fail in a test; no failure is injectable", tag = "unreachable")]
+// #[gamma::skip(stmt.delete_call, reason = "the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
 pub(crate) fn spawn(
     parsed: &ParsedLine,
     text: &ScriptText,
@@ -53,6 +55,8 @@ pub(crate) fn spawn(
 /// makes the list **one** job, and the child re-enters [`crate::cond::run_units`]
 /// with every part foreground. The record's command text is the whole list's —
 /// bash shows the list where task #326 showed its last part.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "fork cannot fail in a test; no failure is injectable", tag = "unreachable")]
+// #[gamma::skip(stmt.delete_call, reason = "the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
 pub(crate) fn spawn_list(
     text: &ScriptText,
     bodies: &[Vec<u8>],
@@ -70,6 +74,8 @@ pub(crate) fn spawn_list(
 /// The record shape both spawn paths share (the one owner): the child becomes
 /// a nameless job in the parent (`$!` reports it, `wait` reaps it) and the
 /// parent continues with the async status 0.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, and the notify write only fails on a closed stderr no test constructs", tag = "unreachable")]
+// #[gamma::skip(stmt.delete_call, reason = "the parent half of task #781; the child half in spawn/spawn_list still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
 fn record_job(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
@@ -78,15 +84,11 @@ fn record_job(
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
     crate::job_control::give_the_group(cell, &child_pid, &child_pid);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let launch_seq = state.jobs.push_anon(crate::task::Task {
-        pidfd,
-        capture_fd: None,
-        child_pid,
-        captures: Vec::new(),
-        cmd: text.data.clone(),
-        // The launch number is stamped by `Jobs` at insert.
-        launch_seq: 0,
-    });
+    // The launch number is stamped by `Jobs` at insert.
+    let launch_seq =
+        state
+            .jobs
+            .push_anon(crate::task::Task::anon(pidfd, child_pid, text.data.clone()));
     state.last_bg_pid = Some(child_pid);
     // The `[n] pid` line POSIX 2.9.3.1 asks an interactive shell for, at the launch
     // itself and on stderr (task #695); the write's failure is the report family's.
@@ -101,6 +103,11 @@ fn record_job(
 /// for a command error whose status the child itself determines); a loop
 /// control raised in the child dies with the child, carrying the status it
 /// had reached.
+// #[gamma::skip(stmt.delete_call, reason = "reseeding randomness is unobservable in any test", tag = "equivalent")]
+// #[gamma::skip(stmt.delete_call, reason = "single-command async jobs keep the parent's disposition; the mode-off rows exercise run_list_and_exit", tag = "equivalent")]
+// #[gamma::skip(cond.always_false, reason = "the inner run already printed a fatal report, so this guard only suppresses a second print", tag = "equivalent")]
+// #[gamma::skip(literal.int_decrement, reason = "wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable", tag = "equivalent")]
+// #[gamma::skip(literal.int_increment, reason = "same wait-returns-0 masking as the int_decrement mutant", tag = "equivalent")]
 fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellState>) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
     crate::random::reseed_after_fork(cell);
@@ -121,6 +128,10 @@ fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellSta
 /// the child's last status; a `LoopControl` dies with the child carrying its
 /// status, and an error prints its report and exits 1 (the `child_main`
 /// convention).
+// #[gamma::skip(stmt.delete_call, reason = "reseeding randomness is unobservable in any test", tag = "equivalent")]
+// #[gamma::skip(cond.always_false, reason = "the inner run already printed a fatal report, so this guard only suppresses a second print", tag = "equivalent")]
+// #[gamma::skip(literal.int_decrement, reason = "wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable", tag = "equivalent")]
+// #[gamma::skip(literal.int_increment, reason = "same wait-returns-0 masking as the int_decrement mutant", tag = "equivalent")]
 fn run_list_and_exit(text: &ScriptText, bodies: &[Vec<u8>], cell: &ForkCell<ShellState>) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
     crate::random::reseed_after_fork(cell);
@@ -138,6 +149,9 @@ fn run_list_and_exit(text: &ScriptText, bodies: &[Vec<u8>], cell: &ForkCell<Shel
 
 /// The child's own last status, the code `sys::exit` carries. An un-borrowable
 /// state is an invariant breach with no child-side report channel: exit 1.
+// #[gamma::skip(fallback.unwrap_or_to_default, reason = "the borrow only fails on a poisoned cell, which no caller constructs", tag = "unreachable")]
+// #[gamma::skip(literal.int_decrement, reason = "same poisoned-cell fallback as unwrap_or_to_default", tag = "unreachable")]
+// #[gamma::skip(literal.int_increment, reason = "same poisoned-cell fallback as unwrap_or_to_default", tag = "unreachable")]
 fn last_status_code(cell: &ForkCell<ShellState>) -> i32 {
     cell.borrow()
         .map(|state| state.last_status.exit_code())

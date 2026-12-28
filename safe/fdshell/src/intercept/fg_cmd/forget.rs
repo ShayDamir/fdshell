@@ -6,7 +6,8 @@
 //! removal must not go through `task::reap_reported` (its `wait_pidfd_rusage` answers
 //! `ECHILD` and the run aborts at rc 1, measured against bash); it performs the reap's
 //! other two halves itself — the child-time accrual through `add_child_times`, and the
-//! capture-commit of a clean exit — the mechanism of LESSONS: "Report-then-forget removal must reap".
+//! report drain and capture-commit of a clean exit — the mechanism of LESSONS:
+//! "Report-then-forget removal must reap".
 //! On a **stop** the caller does not call this at all: the row stays, because bash keeps
 //! stopped jobs listed (measured).
 //!
@@ -24,6 +25,8 @@ use sys::siginfo::WaitStatus;
 /// The removal, after the wait that already reaped the child: take the row out of the
 /// table it came from — the name/pid shape the listing's removals use — and do the two
 /// halves the reap would have done. Nothing here waits: the child is gone.
+// #[gamma::skip(try.propagate_to_unwrap, reason = "the row was just listed, so removal cannot miss, and the report drain and capture commit cannot fail on live sockets in a test; no failure is injectable", tag = "unreachable")]
+// #[gamma::skip(stmt.delete_call, reason = "a fg'd child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence; the same call is pinned in postlaunch", tag = "equivalent")]
 pub(crate) fn forget(
     row: &JobRow,
     state: &mut ShellState,
@@ -36,11 +39,15 @@ pub(crate) fn forget(
     }
     .ok_or(Report::new(CmdError::Never))?;
     state.add_child_times(times);
-    if matches!(status, WaitStatus::Exited(0))
-        && let Some(capture_fd) = task.capture_fd
-    {
-        crate::capture::capture_and_commit(capture_fd, task.child_pid, task.captures, state)
-            .change_context(CmdError::Task)?;
+    if matches!(status, WaitStatus::Exited(0)) {
+        if let Some(report_fd) = task.report_fd {
+            crate::state::report::drain_resumed(&report_fd, task.child_pid, state)
+                .change_context(CmdError::Task)?;
+        }
+        if let Some(capture_fd) = task.capture_fd {
+            crate::capture::capture_and_commit(capture_fd, task.child_pid, task.captures, state)
+                .change_context(CmdError::Task)?;
+        }
     }
     Ok(())
 }

@@ -18,6 +18,7 @@ fn spawn_task(state: &mut ShellState, name: &[u8], cmd: &ShortCStr) -> sys::Pid 
                 Task {
                     pidfd,
                     capture_fd: None,
+                    report_fd: None,
                     child_pid: ret,
                     captures: Vec::new(),
                     cmd: cmd.clone(),
@@ -121,4 +122,36 @@ fn reap_reported_reaps_the_reported_child() {
         sys::signal::kill(pid, 0).is_err(),
         "the child was reaped, so its pid is gone: pid {pid}"
     );
+}
+
+/// `try_wait` takes the first argument only: the second job stays in the
+/// table until its own wait.
+#[test]
+fn try_wait_takes_the_first_argument_only() {
+    let mut state = ShellState::new();
+    let first = spawn_task(&mut state, b"first", &ShortCStr::from(c"true"));
+    let second = spawn_task(&mut state, b"second", &ShortCStr::from(c"true"));
+    let args = [
+        ShortCStr::from_vec(b"&first".to_vec()).unwrap(),
+        ShortCStr::from_vec(b"&second".to_vec()).unwrap(),
+    ];
+    let status = try_wait(&args, &mut state).unwrap();
+    assert!(matches!(status, WaitStatus::Exited(0)));
+    assert_eq!(state.jobs.named_len(), 1, "only the first job was reaped");
+    assert!(
+        state
+            .jobs
+            .contains_named(&ShortCStr::from_vec(b"second".to_vec()).unwrap())
+    );
+    let _ = (first, second);
+}
+
+/// An argument without the `&` prefix is a bad argument, not a job name.
+#[test]
+fn try_wait_rejects_an_argument_without_the_prefix() {
+    let mut state = ShellState::new();
+    let err = try_wait(&[ShortCStr::from_vec(b"job".to_vec()).unwrap()], &mut state)
+        .err()
+        .unwrap();
+    assert!(matches!(err.current_context(), TaskError::BadArg));
 }
