@@ -27,7 +27,6 @@ mod stop;
 /// off-job-control caller has always used. The predicate is `job_control`'s and its data
 /// is the seeded interactive flag; what comes back is the same shape either way, so
 /// `finish_cmd`'s handling of the last arg, the reports and the captures is unchanged.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "the pidfd wait cannot fail on a live child in a test; no failure is injectable", tag = "unreachable")]
 pub(crate) fn finish_the_wait(
     cmdline: CommandLine,
     text: &ScriptText,
@@ -56,7 +55,6 @@ pub(crate) fn finish_the_wait(
 /// keeps its pidfd, its capture channel, its report channel and its captures in the table
 /// (`stop::record_and_report`), so it gives back nothing; an exit gives back everything
 /// it came with.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "the stop-or-exit wait and the stop report cannot fail on a live child in a test; no failure is injectable", tag = "unreachable")]
 pub(crate) fn finish_the_job(
     cmdline: CommandLine,
     text: &ScriptText,

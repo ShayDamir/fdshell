@@ -91,7 +91,6 @@ impl ImportedFd {
         }
         // SAFETY: `self.0` is a valid fd (just queried above); F_SETFD
         // with 0 clears only the close-on-exec flag.
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "F_GETFD succeeded just above, so F_SETFD on the same valid fd cannot fail; the GetFlags arm answers first on an invalid fd", tag = "unreachable")]
         crate::cvt(unsafe { libc::fcntl(self.0, crate::fcntl::F_SETFD, 0) as isize })
             .change_context(crate::ImportedFdError::SetFlags)?;
         Ok(())
@@ -105,7 +104,6 @@ impl ImportedFd {
     pub fn is_tty(&self) -> Result<bool, crate::SyscallError> {
         // SAFETY: `isatty` only inspects an open fd; the `ImportedFd`
         // invariant guarantees the fd is open.
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "isatty returns 0, never -1, for a closed fd, so the error arm is unreachable", tag = "unreachable")]
         let ret = crate::cvt(unsafe { libc::isatty(self.0) as isize })?;
         Ok(ret != 0)
     }

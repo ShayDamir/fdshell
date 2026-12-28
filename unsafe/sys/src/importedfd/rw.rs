@@ -25,7 +25,6 @@ impl ImportedFd {
 
     /// Write a ShortCStr to the fd.
     pub fn write_str(&self, s: &ShortCStr) -> Result<(), Report<SyscallError>> {
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "`as_bytes` fails only on a BadState ShortCStr, which no constructor produces", tag = "unreachable")]
         Ok(self.write_all(s.as_bytes().change_context(SyscallError::Never)?)?)
     }
 
@@ -33,7 +32,6 @@ impl ImportedFd {
     pub fn read_all(&self, buf: &mut [u8]) -> Result<usize, SyscallError> {
         let mut offset = 0;
         loop {
-            // #[gamma::skip(try.propagate_to_unwrap, reason = "`offset` never exceeds `buf.len()` — each read is capped by the remaining slice — so `get_mut` always answers `Some`", tag = "unreachable")]
             let slice = buf.get_mut(offset..).ok_or(SyscallError::Never)?;
             match self.read(slice)? {
                 0 => break,

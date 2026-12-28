@@ -25,7 +25,6 @@ pub(super) fn report_and_exit(report: Report<ChildProcessError>) -> ! {
     sys::exit(report.current_context().exit_code())
 }
 
-// #[gamma::skip(try.propagate_to_unwrap, reason = "the stage index is in range by construction, and clones, inherited-fd closes and redirect opens cannot fail on live fds in a test; no failure is injectable", tag = "unreachable")]
 // #[gamma::skip(stmt.delete_call, reason = "the parent end is closed by number in close_inherited before any redirect opens, so the LocalFd drop is a redundant guard the pipeline oracle never exercises", tag = "equivalent")]
 pub fn run_child(
     i: usize,

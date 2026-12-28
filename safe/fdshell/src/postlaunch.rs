@@ -36,7 +36,6 @@ fn apply_captures(
     crate::capture::capture_and_commit(capture_fd, child_pid, captures, state)
 }
 
-// #[gamma::skip(try.propagate_to_unwrap, reason = "the wait, fatal read, report drain and capture commit cannot fail on a live launch in a test; no failure is injectable", tag = "unreachable")]
 // #[gamma::skip(stmt.delete_call, reason = "the FatalExpansion report's own exit code is 1, so the pre-set last exit is a backstop the caller never observes", tag = "equivalent")]
 // #[gamma::skip(literal.int_decrement, reason = "same exit-code backstop as the delete mutant", tag = "equivalent")]
 // #[gamma::skip(literal.int_increment, reason = "same exit-code backstop as the delete mutant", tag = "equivalent")]
@@ -90,7 +89,6 @@ pub fn finish_cmd(
     }
 }
 
-// #[gamma::skip(try.propagate_to_unwrap, reason = "launch_pipeline, the borrow and the capture commit cannot fail on a live pipeline in a test; no failure is injectable", tag = "unreachable")]
 // #[gamma::skip(stmt.delete_call, reason = "a pipeline child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence; the same call is pinned in finish_cmd", tag = "equivalent")]
 pub fn run_pipeline(
     stages: &[ExpandedStage<'_>],

@@ -23,7 +23,6 @@ impl LocalFd {
         match pending {
             None => Ok(None),
             Some(info) => {
-                // #[gamma::skip(try.propagate_to_unwrap, reason = "a `Some` pending report carries a `WEXITED` `si_code`, all of which `status_change` maps, so the `None` arm is unreachable", tag = "unreachable")]
                 // #[gamma::skip(literal.str_to_empty, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
                 // #[gamma::skip(literal.str_to_xyzzy, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
                 let status = status_change(&info).ok_or(SyscallError::EINVAL("waitid"))?;

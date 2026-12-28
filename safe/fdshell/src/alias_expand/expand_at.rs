@@ -61,7 +61,6 @@ pub(super) fn expand_at(
             // #[gamma::skip(loop.break_to_continue, reason = "continue re-enters the loop head, where the same reserved word breaks", tag = "equivalent")]
             break;
         }
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, which no test constructs", tag = "equivalent")]
         let state = cell.borrow().change_context(CmdError::Never)?;
         let value = state.aliases.get(&word).cloned();
         drop(state);

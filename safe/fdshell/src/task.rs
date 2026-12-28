@@ -46,7 +46,6 @@ impl Task {
     }
 }
 
-// #[gamma::skip(try.propagate_to_unwrap, reason = "reaping a live pidfd cannot fail in a test; no failure is injectable", tag = "unreachable")]
 pub fn try_wait(
     args: &[ShortCStr],
     state: &mut ShellState,
@@ -66,7 +65,6 @@ pub fn try_wait(
 /// A pid search covers the named jobs first, then the plain-`&` jobs
 /// (`wait $!` of an async command — task #326). A non-numeric argument is
 /// `BadPid`; an unknown pid is `NotFound`.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "reaping a live pidfd cannot fail in a test; no failure is injectable", tag = "unreachable")]
 pub fn posix_wait(
     args: &[ShortCStr],
     state: &mut ShellState,
@@ -96,7 +94,6 @@ pub fn posix_wait(
 /// child unreaped (LESSONS: "Report-then-forget removal must reap"). The reaped
 /// status stays here: `jobs` answers its own rc whatever it reaps, the way the
 /// no-operand `wait` form does.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "reaping a live pidfd cannot fail in a test; no failure is injectable", tag = "unreachable")]
 pub(crate) fn reap_reported(task: Task, state: &mut ShellState) -> Result<(), Report<TaskError>> {
     reap::reap(task, state)?;
     Ok(())

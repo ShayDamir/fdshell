@@ -42,7 +42,6 @@ pub(crate) fn last_word_by<T>(
 }
 
 /// Send `word` to the parent as the `$_` message.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "memfd_create, as_bytes, write_all and send_fd cannot fail in a test; no failure is injectable", tag = "equivalent")]
 pub(crate) fn send(sock: &sys::LocalFd, word: &ShortCStr) -> Result<(), Report<ChildProcessError>> {
     let mem = sys::memfd::memfd_create().change_context(ChildProcessError::LastArgSend)?;
     let bytes = word
@@ -74,7 +73,6 @@ pub(crate) fn recv(
     };
     ensure!(tag.to_bytes() == TAG, LaunchError::Never);
     // The memfd's offset is shared with the sender, which left it at EOF.
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "lseek to offset 0 on a fresh memfd cannot fail in a test", tag = "equivalent")]
     fd.lseek(0, sys::fcntl::SEEK_SET)
         .change_context(LaunchError::LastArg)?;
     let word = read_all(&fd)?;

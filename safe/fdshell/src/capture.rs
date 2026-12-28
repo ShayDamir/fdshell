@@ -87,7 +87,6 @@ pub fn do_captures(
         });
     }
     let mut out = Vec::with_capacity(slots.len());
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "the unmet check above guarantees every unbounded slot holds an entry, so finish() never sees the Never arm", tag = "unreachable")]
     for slot in slots {
         out.push(slot.finish()?);
     }

@@ -17319,3 +17319,32 @@ cleanup is needed" remark in the #895 entry: reusing a cache is fine,
 but retaining every shard's cache is not. Pins:
 `tools/mutants_gate.py::run_group_sharded`,
 `tools/mutants_gate.py::prune_group_caches`.
+
+## Disable a noisy mutator by name instead of suppressing its mutants (task #903)
+
+`try.propagate_to_unwrap` generated more suppression noise than bug
+findings: 75 `// #[gamma::skip(try.propagate_to_unwrap, …)]`
+directives in 29 files at HEAD, mostly for `?` sites (syscalls,
+`ForkCell` borrows, `ShortCStr` invariants) that cannot fail in a
+test under the no-mock/no-injection test architecture, and
+function-level directives hid every `?` in the function. The fix is
+one config line, not 75 annotations: `mutators = ["@default",
+"!try.propagate_to_unwrap"]` in `gamma.toml` — the `!` prefix
+subtracts exactly that mutator from the preset (selectors apply left
+to right; use the exact name, not the `try` family, so a future
+family member is not silently disabled). There is no `exclude` key
+for mutators in cargo-gamma 0.4.0 and `--mutators` replaces the
+whole list, so the exclusion must live in `gamma.toml`; the gate
+picks it up without a script change because
+`tools/mutants_gate.py::gamma_argv` never passes `--mutators` and
+`tools/mutants_gate.py::mutated_files` runs a bare
+`cargo-gamma list mutants` — both read `gamma.toml` from the
+workspace root. `gamma.toml` itself is invisible to the gate's
+`--changed` selection (`*.rs` only), so prove the config with
+`cargo gamma list mutants --file <path>` on a sample (zero
+`try.propagate_to_unwrap` rows, other mutators still listed) before
+deleting any directives, then re-prove after. Stale
+`gamma-hints.yaml` entries for vanished mutants need no regeneration:
+hints are scheduling guesses and stale ones fall back to cold
+scheduling. Pins: `gamma.toml`, `tools/mutants_gate.py::gamma_argv`,
+`cargo gamma list mutants --file safe/fdshell/src/fatal.rs`.

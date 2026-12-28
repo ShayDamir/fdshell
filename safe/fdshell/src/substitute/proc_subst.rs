@@ -31,7 +31,6 @@ pub(super) fn handle(
     quoted: bool,
 ) -> Result<(), Report<ResolveError>> {
     let body = super::paren::read_paren_expr(peek)?;
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "`pipe2` cannot fail in a test; no failure is injectable", tag = "equivalent")]
     let (rd, wr) = sys::pipe::pipe2(0).change_context(ResolveError::ProcSubstPipe)?;
     // The body is never waited for — `wc -l > >(cat)` would deadlock if it
     // were, and `cat <(sleep 1; …)` would serialize. So the pidfd is kept
@@ -40,7 +39,6 @@ pub(super) fn handle(
     // in a forked child the body re-parents to init on the child's `exec()`
     // and the pidfd is dropped as before. The body's status is discarded
     // (bash: `cat <(exit 7); echo $?` is `0`).
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "`fork_pidfd` cannot fail in a test; no failure is injectable", tag = "equivalent")]
     match cell
         .fork_pidfd()
         .change_context(ResolveError::ProcSubstFork)?
@@ -110,11 +108,8 @@ fn render(
     drop(other);
     let mut path = ShortCStr::new();
     path.push(c"/dev/fd/");
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "no exclusive borrow is held across the expansion", tag = "equivalent")]
     if in_shell(cell)? {
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "writing into a fresh `ShortCStr` cannot fail", tag = "equivalent")]
         core::write!(&mut path, "{keep}").change_context(ResolveError::Never)?;
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "no shared borrow is held across the expansion", tag = "equivalent")]
         let mut state = cell
             .borrow_mut()
             .change_context(ResolveError::RefNotFound)?;
@@ -124,13 +119,10 @@ fn render(
         // closes it and whose exit re-parents the body to init — there is
         // no zombie for the shell to collect, so drop it as before.
         drop(pidfd);
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "`keep` is a valid open fd, so `dup` cannot fail in a test", tag = "equivalent")]
         let owned = keep.export().change_context(ResolveError::RefNotFound)?;
         drop(keep);
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "writing into a fresh `ShortCStr` cannot fail", tag = "equivalent")]
         core::write!(&mut path, "{owned}").change_context(ResolveError::Never)?;
     }
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "the path is built from digits, so it carries no NUL", tag = "equivalent")]
     let bytes = path.as_bytes().change_context(ResolveError::Never)?;
     push_expanded(out, out_mask, bytes, quoted)
 }
@@ -139,7 +131,6 @@ fn render(
 /// startup `getpid()` (`$$`, `state/ctor.rs`), so it equals `getpid()` exactly
 /// in the shell, and a `fork()`ed child answers `false` (task #503).
 fn in_shell(cell: &ForkCell<ShellState>) -> Result<bool, Report<ResolveError>> {
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "no exclusive borrow is held across the expansion", tag = "equivalent")]
     let state = cell.borrow().change_context(ResolveError::RefNotFound)?;
     Ok(state.shell_pid == sys::env::getpid())
 }

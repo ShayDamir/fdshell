@@ -21,7 +21,6 @@ use crate::task;
 use sys::ScriptText;
 
 // #[gamma::skip(literal.int_increment, reason = "Jobs stamps the Task's launch_seq at insert, overwriting this value; the JobRow's is unused by render", tag = "equivalent")]
-// #[gamma::skip(try.propagate_to_unwrap, reason = "render fails only on a BadState ShortCStr no constructor produces, and the write only on a closed stdout no test constructs", tag = "unreachable")]
 pub(super) fn record_and_report(
     cmdline: CommandLine,
     text: &ScriptText,

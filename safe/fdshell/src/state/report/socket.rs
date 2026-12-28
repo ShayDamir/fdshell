@@ -26,7 +26,6 @@ const TAG_CSTR: &CStr = c":=";
 
 /// Send one recorded write as its own message: the `NAME\0VALUE` pair in a
 /// memfd, tagged [`TAG`], written piece by piece (name, separator, value).
-// #[gamma::skip(try.propagate_to_unwrap, reason = "memfd_create, as_bytes, write_all and send_fd cannot fail in a test; no failure is injectable", tag = "equivalent")]
 pub(crate) fn send(
     sock: &sys::LocalFd,
     (name, value): &Write,
@@ -75,7 +74,6 @@ pub(crate) fn recv(
 /// Read one received message's payload back into the pair it carries.
 pub(crate) fn read(fd: &sys::LocalFd) -> Result<Write, Report<LaunchError>> {
     // The memfd's offset is shared with the sender, which left it at EOF.
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "lseek to offset 0 on a fresh memfd cannot fail in a test", tag = "equivalent")]
     fd.lseek(0, sys::fcntl::SEEK_SET)
         .change_context(LaunchError::ReportRecv)?;
     let mut data = Vec::new();
@@ -102,7 +100,6 @@ fn decode(wire: &Arc<Vec<u8>>) -> Option<(ShortCStr, ShortCStr)> {
     let sep = wire.iter().position(|byte| *byte == 0)?;
     // `sep` is the first NUL, so the name half never holds one and the
     // range is always in bounds: this call cannot fail.
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "the name half is bounded by the first NUL, so from_arc_range cannot fail", tag = "equivalent")]
     let name = ShortCStr::from_arc_range(Arc::clone(wire), 0..sep).ok()?;
     let value = ShortCStr::from_arc_range(Arc::clone(wire), sep + 1..wire.len()).ok()?;
     Some((name, value))

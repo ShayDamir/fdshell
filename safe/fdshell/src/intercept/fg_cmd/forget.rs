@@ -25,7 +25,6 @@ use sys::siginfo::WaitStatus;
 /// The removal, after the wait that already reaped the child: take the row out of the
 /// table it came from — the name/pid shape the listing's removals use — and do the two
 /// halves the reap would have done. Nothing here waits: the child is gone.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "the row was just listed, so removal cannot miss, and the report drain and capture commit cannot fail on live sockets in a test; no failure is injectable", tag = "unreachable")]
 // #[gamma::skip(stmt.delete_call, reason = "a fg'd child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence; the same call is pinned in postlaunch", tag = "equivalent")]
 pub(crate) fn forget(
     row: &JobRow,

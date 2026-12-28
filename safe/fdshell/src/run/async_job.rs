@@ -31,7 +31,6 @@ use sys::fork_cell::ForkCell;
 /// parent (`$!` reports it, `wait`/`wait <pid>` reap it).
 /// A `LoopControl` (`break`/`continue`/`exit` written in background)
 /// terminates the child — it never reaches the parent.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "fork cannot fail in a test; no failure is injectable", tag = "unreachable")]
 // #[gamma::skip(stmt.delete_call, reason = "the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
 pub(crate) fn spawn(
     parsed: &ParsedLine,
@@ -55,7 +54,6 @@ pub(crate) fn spawn(
 /// makes the list **one** job, and the child re-enters [`crate::cond::run_units`]
 /// with every part foreground. The record's command text is the whole list's —
 /// bash shows the list where task #326 showed its last part.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "fork cannot fail in a test; no failure is injectable", tag = "unreachable")]
 // #[gamma::skip(stmt.delete_call, reason = "the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
 pub(crate) fn spawn_list(
     text: &ScriptText,
@@ -74,7 +72,6 @@ pub(crate) fn spawn_list(
 /// The record shape both spawn paths share (the one owner): the child becomes
 /// a nameless job in the parent (`$!` reports it, `wait` reaps it) and the
 /// parent continues with the async status 0.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, and the notify write only fails on a closed stderr no test constructs", tag = "unreachable")]
 // #[gamma::skip(stmt.delete_call, reason = "the parent half of task #781; the child half in spawn/spawn_list still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
 fn record_job(
     text: &ScriptText,

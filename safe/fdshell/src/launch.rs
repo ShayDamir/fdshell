@@ -15,7 +15,6 @@ pub struct LaunchOutcome {
     pub child_pid: sys::Pid,
 }
 
-// #[gamma::skip(try.propagate_to_unwrap, reason = "redirect opening, socketpair creation and fork cannot fail in a test; no failure is injectable", tag = "unreachable")]
 pub fn launch(
     cell: &ForkCell<ShellState>,
     cmdline: &CommandLine,

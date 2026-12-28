@@ -51,7 +51,6 @@ impl LocalFd {
             }
         }
 
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "a blocking `WEXITED` waitid answers only a report, so `status_change` never sees an unmapped `si_code`", tag = "unreachable")]
         // #[gamma::skip(literal.str_to_empty, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
         // #[gamma::skip(literal.str_to_xyzzy, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
         let status = status_change(&info).ok_or(SyscallError::EINVAL("waitid"))?;
@@ -76,13 +75,11 @@ impl LocalFd {
         let mut raw: libc::rusage = unsafe { core::mem::zeroed() };
         // A blocking `waitid` never answers without a report, so the `None` here
         // is the impossible-state path (STYLE §4.10, the arm above).
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "a blocking waitid never answers `None`, so the `ok_or` error arm is unreachable", tag = "unreachable")]
         // #[gamma::skip(literal.str_to_empty, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
         // #[gamma::skip(literal.str_to_xyzzy, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
         let info = self
             .waitid_change(libc::WEXITED + libc::WUNTRACED, Some(&mut raw))?
             .ok_or(SyscallError::EINVAL("waitid"))?;
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "a blocking `WEXITED` waitid answers only a report, so `status_change` never sees an unmapped `si_code`", tag = "unreachable")]
         // #[gamma::skip(literal.str_to_empty, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
         // #[gamma::skip(literal.str_to_xyzzy, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
         let status = status_change(&info).ok_or(SyscallError::EINVAL("waitid"))?;

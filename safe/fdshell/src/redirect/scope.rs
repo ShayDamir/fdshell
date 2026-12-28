@@ -74,7 +74,6 @@ impl<'a> Scope<'a> {
             super::open_redirect_files(redirects, cell).change_context(CmdError::Redirect)?;
         let resolved = super::resolve_redirects(redirects, &opened, &[], cell)
             .change_context(CmdError::Redirect)?;
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "`max_target` is a `usize` count of parsed targets, so `checked_add(1)` cannot overflow in a test", tag = "equivalent")]
         // #[gamma::skip(literal.int_decrement, reason = "`max_target` is occupied at save time, so `try_dup_above` returns at least `max_target + 1` whether the floor is `max_target` or `max_target + 1`", tag = "equivalent")]
         // #[gamma::skip(literal.int_increment, reason = "raising the save floor by one still clears every target and the shell floor, so no observable fd changes", tag = "equivalent")]
         let min_fd = MIN_SHELL_FD.max(
@@ -85,8 +84,6 @@ impl<'a> Scope<'a> {
         let mut saved = Vec::new();
         for r in &resolved {
             let target = r.target();
-            // #[gamma::skip(try.propagate_to_unwrap, reason = "no borrow is held across the scope open in any caller", tag = "equivalent")]
-            // #[gamma::skip(try.propagate_to_unwrap, reason = "`park_read_pending` cannot fail for a target the resolve just accepted", tag = "equivalent")]
             let entry = cell
                 .borrow_mut()
                 .change_context(CmdError::Redirect)?
@@ -118,7 +115,6 @@ impl<'a> Scope<'a> {
     {
         match f() {
             Ok(value) => {
-                // #[gamma::skip(try.propagate_to_unwrap, reason = "a restore after a successful handler cannot fail in a test; its failure arm is exercised by the lost-copy tests through the other paths", tag = "equivalent")]
                 self.restore()?;
                 Ok(value)
             }
@@ -156,7 +152,6 @@ impl<'a> Scope<'a> {
         // A parent-side process substitution's pipe is a per-command resource
         // exactly like a redirection, so it closes at this boundary: the
         // `/dev/fd/<n>` path a word rendered is dead after this (task #19).
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "no borrow is held across the restore in any caller", tag = "equivalent")]
         let mut state = self.cell.borrow_mut().change_context(CmdError::Redirect)?;
         for times in state.procsub.drain() {
             state.add_child_times(times);

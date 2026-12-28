@@ -6,7 +6,6 @@ use error_stack::{Report, ResultExt};
 use sys::siginfo::WaitStatus;
 
 /// Block on `task`'s pidfd and commit its captures on a clean exit.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "the pidfd wait, report drain and capture commit cannot fail on a live job in a test; no failure is injectable", tag = "unreachable")]
 // #[gamma::skip(stmt.delete_call, reason = "a background child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence", tag = "equivalent")]
 pub(super) fn reap(task: Task, state: &mut ShellState) -> Result<WaitStatus, Report<TaskError>> {
     let (status, times) = task
@@ -30,7 +29,6 @@ pub(super) fn reap(task: Task, state: &mut ShellState) -> Result<WaitStatus, Rep
 /// Reap every background job: the named table, then the plain-`&` deque in
 /// FIFO order. POSIX: `wait` with no operands returns 0 (measured against
 /// bash), so the reaped statuses feed only the accumulated child times.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "reaping a live pidfd cannot fail in a test; no failure is injectable", tag = "unreachable")]
 // #[gamma::skip(loop.continue_to_break, reason = "remove_named only misses for a key named_keys just handed back, which cannot happen", tag = "equivalent")]
 pub(super) fn wait_all(state: &mut ShellState) -> Result<WaitStatus, Report<TaskError>> {
     for key in state.jobs.named_keys() {

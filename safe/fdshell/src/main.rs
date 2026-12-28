@@ -25,13 +25,10 @@ fn main() -> ! {
 }
 
 fn run_main() -> Result<(), Report<AppError>> {
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "stdio::init() fails only on a closed stdio fd; execve closes FD_CLOEXEC stdio and the loader reopens 0/1/2 before main, so no launch leaves stdio closed at run_main", tag = "unreachable")]
     sys::stdio::init().change_context(AppError::Init)?;
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "detect_nested() returns Some only after from_shortcstr() verified the socket fd open with CLOEXEC clear, so try_into_local() on it cannot fail", tag = "unreachable")]
     let mode = init_shellfd().change_context(AppError::Init)?;
     sys::umask::init();
 
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "read_cmdline() fails only if /proc/self/cmdline is unreadable; no test can unmount /proc or hide the file", tag = "unreachable")]
     let cmdline = sys::cmdline::read_cmdline().change_context(AppError::Init)?;
     let all_args: Vec<sys::ShortCStr> = cmdline.iter().skip(1).cloned().collect();
 
@@ -54,9 +51,7 @@ fn run_main() -> Result<(), Report<AppError>> {
     }
     let state = ForkCell::new(state_inner);
     {
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "no borrow is held when run_main first borrows; a ForkCell borrow fails only on a poisoned or already-borrowed cell, neither reachable at startup", tag = "unreachable")]
         let mut state = state.borrow_mut().change_context(AppError::Borrow)?;
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "openat2(\".\") fails only if the process's cwd is deleted between execve and this open; no test can delete it deterministically in that window", tag = "unreachable")]
         let cwd = sys::openat2::open(c".", O_DIRECTORY).change_context(AppError::Cwd)?;
         state.insert_cwd(cwd);
     }
@@ -75,7 +70,6 @@ fn run_main() -> Result<(), Report<AppError>> {
     match fdshell::script_loader::load_script_source(&parsed) {
         Ok(Some((script_content, mut positional, origin))) => {
             {
-                // #[gamma::skip(try.propagate_to_unwrap, reason = "the borrow above is dropped before this one; a ForkCell borrow fails only on a poisoned or already-borrowed cell, neither reachable here", tag = "unreachable")]
                 let mut state = state.borrow_mut().change_context(AppError::Borrow)?;
                 // bash: in file mode `$0` is the script path (argv[1]) and is
                 // not a positional; `--fd` mode leaves the default `$0`.

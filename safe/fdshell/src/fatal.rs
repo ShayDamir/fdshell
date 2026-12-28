@@ -24,7 +24,6 @@ const TAG: &[u8] = b"fatal";
 const TAG_CSTR: &CStr = c"fatal";
 
 /// Send the fatal tag as an empty memfd over the report socket.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "memfd_create and send_fd cannot fail in a test; no failure is injectable", tag = "equivalent")]
 pub(crate) fn send(sock: &sys::LocalFd) -> Result<(), Report<ChildProcessError>> {
     let mem = sys::memfd::memfd_create().change_context(ChildProcessError::LastArgSend)?;
     sock.send_fd(&mem, TAG_CSTR)
@@ -39,7 +38,6 @@ pub(crate) enum First {
 
 /// Read the first message: `Ok(None)` when the child exited without
 /// sending one, `Fatal` for the fatal tag, `Word` for the `$_` handoff.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "lseek to offset 0 on a fresh memfd cannot fail in a test; read_all fails only on an fd error no test can inject", tag = "unreachable")]
 pub(crate) fn first(
     sock: &sys::LocalFd,
     child_pid: Pid,
@@ -70,7 +68,6 @@ pub(crate) fn first(
         .change_context(LaunchError::LastArg)
 }
 
-// #[gamma::skip(try.propagate_to_unwrap, reason = "read_to_end fails only on an fd error no test can inject, and the on_never arm it guards is unreachable", tag = "unreachable")]
 fn read_all(fd: &sys::LocalFd) -> Result<Vec<u8>, Report<LaunchError>> {
     let mut data = Vec::new();
     crate::fd_read::read_to_end(

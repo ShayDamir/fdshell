@@ -67,7 +67,6 @@ impl Anon {
         let at = *self.by_pid.get(&pid)?;
         // #[gamma::skip(stmt.delete_call, reason = "a stale entry is harmless: the tombstoned slot's take() returns None, so a repeat removal still misses and drain clears the index", tag = "equivalent")]
         self.by_pid.remove(&pid);
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "by_pid only ever records positions of slots it pushed, so get_mut cannot miss", tag = "equivalent")]
         let taken = self.slots.get_mut(at)?.take();
         // #[gamma::skip(cond.always_true, reason = "by_pid records only live slots, so take() always yields Some and the decrement always runs", tag = "equivalent")]
         if taken.is_some() {
@@ -92,7 +91,6 @@ impl Anon {
     /// The live job with `pid`, if any.
     pub(crate) fn find_by_pid(&self, pid: sys::Pid) -> Option<&Task> {
         let at = *self.by_pid.get(&pid)?;
-        // #[gamma::skip(try.propagate_to_unwrap, reason = "by_pid only ever records positions of slots it pushed, so get cannot miss", tag = "equivalent")]
         self.slots.get(at)?.as_ref()
     }
 }

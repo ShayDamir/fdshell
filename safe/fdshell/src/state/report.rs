@@ -74,7 +74,6 @@ impl ShellState {
 
 /// Arm the recorder in the child's own copy of the state; the borrow ends inside
 /// this call, before the expansion re-borrows the cell (LESSONS).
-// #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, which no caller constructs", tag = "unreachable")]
 pub(crate) fn arm(cell: &ForkCell<ShellState>) -> Result<(), Report<ChildProcessError>> {
     let mut state = cell
         .borrow_mut()
@@ -86,7 +85,6 @@ pub(crate) fn arm(cell: &ForkCell<ShellState>) -> Result<(), Report<ChildProcess
 /// Report every recorded write to the parent, one message each, in the order the
 /// arms made them: the child sends these beside its `$_` report, after the
 /// expansion recorded them and before the command itself runs.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "the borrow only fails on a poisoned cell, which no caller constructs; the send error is pinned by `flush_reports_a_send_failure`", tag = "unreachable")]
 pub(crate) fn flush(
     cell: &ForkCell<ShellState>,
     sock: &sys::LocalFd,

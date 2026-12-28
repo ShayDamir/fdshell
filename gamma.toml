@@ -17,13 +17,31 @@
 # Mutators: start with the @default preset (the main catalog). Focused
 # or pedantic selections belong on the command line, not here.
 #
+# try.propagate_to_unwrap: excluded (task #903). The mutator replaces
+# every `expr?` with a panic-on-failure probe, but the test architecture
+# is no-mock / no-injection, so most `?` sites (syscalls, `ForkCell`
+# borrows, `ShortCStr` invariants) cannot fail in a test and the
+# mutants were suppression noise, not bug findings — 75 function- and
+# statement-level `gamma::skip(try.propagate_to_unwrap, …)` directives
+# in 29 files at HEAD, with the 16 unannotated `parse/*` survivors as
+# pending noise. The `!` prefix subtracts exactly this mutator from
+# `@default` (selectors apply left to right; the `try` family has only
+# this one mutator in cargo-gamma 0.4.0, and the exact name is used so
+# a future `try.*` mutator is not silently disabled). There is no
+# `exclude` key for mutators in 0.4.0 and no per-key CLI override
+# (`--mutators` replaces the whole list), so the exclusion lives here;
+# the gate picks it up without a script change because
+# `tools/mutants_gate.py::gamma_argv` never passes `--mutators` and
+# `mutated_files()` runs a bare `cargo-gamma list mutants` — both read
+# this file from the workspace root.
+#
 # cd_path: no gamma exclusion. The old .cargo/mutants.toml exclude_re
 # for "replace | with ^" is vacuous here — cd.rs:94 uses `+`, and
 # gamma 0.4.0 has no |->^ mutator (bitwise catalog: and_to_or,
 # or_to_and, xor_to_and, and_to_xor; verified with
 # `cargo gamma list mutants --file 'safe/fdshell/src/cd.rs'` — the
 # flag combination yields only arith.add_to_mul / arith.add_to_sub).
-mutators = ["@default"]
+mutators = ["@default", "!try.propagate_to_unwrap"]
 
 # Run test binaries through cargo nextest for per-test process
 # isolation, as the suite requires (fork()/pty rows; see

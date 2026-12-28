@@ -27,7 +27,6 @@ mod arm;
 /// (`timeout 1 f`) must keep resolving as external commands. The `None` also marks
 /// the one launch whose `:=` writes the parent commits (task #153), because a
 /// stage's writes belong to the stage's own copy of the state.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "setup, redirects, borrows, arming and sends cannot fail on a live socketpair in a test; no failure is injectable", tag = "unreachable")]
 // #[gamma::skip(cond.always_true, reason = "arming a stage's recorder is invisible: the stage's flush is gated by plain_launch, and a flush on an unarmed recorder sends nothing", tag = "equivalent")]
 pub fn child_main(
     child_sock: Option<sys::LocalFd>,
@@ -114,7 +113,6 @@ pub fn child_main(
 /// stage and every file redirect. The pipeline's block-stage child re-enters
 /// the interpreter with them (`pipeline/child/block.rs`), so the rule is shared
 /// with the command child.
-// #[gamma::skip(try.propagate_to_unwrap, reason = "dup2 of a live opened fd onto a valid target cannot fail in a test", tag = "unreachable")]
 pub(crate) fn apply_redirects(redirects: &[Redirect]) -> Result<(), Report<ChildProcessError>> {
     for r in redirects {
         r.export()
@@ -127,7 +125,6 @@ pub(crate) fn apply_redirects(redirects: &[Redirect]) -> Result<(), Report<Child
 /// parse-built operator word 0 (`command_quoted == false`, task #303) or a word
 /// whose expansion produced **no field** ([`ShellState::word0_vanished`],
 /// task #426). A quoted empty word is a word — a lookup (bash 127).
-// #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, which no caller constructs", tag = "unreachable")]
 fn omits_the_name(
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
@@ -140,7 +137,6 @@ fn omits_the_name(
 
 /// The arm's status: the last command substitution performed for this command,
 /// or 0 when none ran (POSIX #2.9.1).
-// #[gamma::skip(try.propagate_to_unwrap, reason = "a ForkCell borrow only fails on a poisoned cell, which no caller constructs", tag = "unreachable")]
 fn recorded_status(cell: &ForkCell<ShellState>) -> Result<i32, Report<ChildProcessError>> {
     let state = cell
         .borrow()

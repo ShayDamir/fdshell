@@ -33,9 +33,7 @@ pub(super) fn push(
     let Some(value) = state.param_value(name)? else {
         return Ok(());
     };
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "as_bytes fails only on corrupt length state, unreachable for API-built values", tag = "unreachable")]
     let bytes = value.as_bytes().change_context(ResolveError::Never)?;
-    // #[gamma::skip(try.propagate_to_unwrap, reason = "expand never emits a NUL byte, so the rebuild from its bytes cannot fail", tag = "unreachable")]
     out.push(&ShortCStr::from_vec(expand(bytes)).change_context(ResolveError::Never)?);
     Ok(())
 }
