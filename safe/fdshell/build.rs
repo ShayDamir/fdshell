@@ -29,4 +29,5 @@ fn main() {
     compile("env_print");
     compile("arg_print");
     compile("fd_probe");
+    compile("report_injector");
 }

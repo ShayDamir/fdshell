@@ -1302,3 +1302,18 @@ fn a_block_stage_reports_its_status_and_non_fatal_errors() {
         "a non-fatal block error prints its chain: {err:?}"
     );
 }
+
+/// An empty command name with operand words is a lookup (bash 127), not the
+/// recorded-status arm: the `args.is_empty()` half of the empty-word gate
+/// (task #426) keeps it on the normal path.
+#[test]
+fn a_vanished_name_with_operands_is_a_lookup_not_the_recorded_status() {
+    let dir = scratch();
+    let out = run(&dir, "$(true) arg | cat");
+    let err = str::from_utf8(&out.stderr).unwrap().to_string();
+    assert!(
+        err.contains("failed to resolve command path"),
+        "the vanished name with operands takes the lookup path: {err:?}"
+    );
+    let _ = std::fs::remove_file(dir.join("g"));
+}

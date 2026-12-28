@@ -223,6 +223,7 @@ fn finished_task_preloads_status_and_reaps() {
                 Task {
                     pidfd,
                     capture_fd: None,
+                    report_fd: None,
                     child_pid,
                     captures: vec![],
                     cmd: ShortCStr::from(c""),
@@ -238,6 +239,22 @@ fn finished_task_preloads_status_and_reaps() {
         let s = cell.borrow().unwrap();
         assert_eq!(s.last_status.exit_code(), 0);
         assert!(!s.jobs.contains_named(&ShortCStr::from(c"job")));
+    });
+}
+
+/// A `finished` arm releases its fd even when the arm exits 0: the
+/// `finished` flag, not the status, decides the release.
+#[test]
+fn finished_fd_releases_on_a_clean_exit() {
+    in_child(|| {
+        let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+        drop(wr);
+        let cell = make_cell();
+        insert_rd(&cell, &ShortCStr::from(c"conn"), rd);
+        run_script(b"wait\n finished %conn) builtin true ;;\n done", &cell).unwrap();
+        let s = cell.borrow().unwrap();
+        assert_eq!(s.last_status.exit_code(), 0);
+        assert!(!s.fds.contains_key(&ShortCStr::from(c"conn")));
     });
 }
 
@@ -264,6 +281,7 @@ fn finished_arm_fires_on_a_nameless_job_and_reaps_it() {
             s.jobs.push_anon(Task {
                 pidfd,
                 capture_fd: None,
+                report_fd: None,
                 child_pid,
                 captures: vec![],
                 cmd: ShortCStr::from(c""),
@@ -304,6 +322,7 @@ fn finished_arms_on_one_anon_job_dispatch_only_the_first() {
             s.jobs.push_anon(Task {
                 pidfd,
                 capture_fd: None,
+                report_fd: None,
                 child_pid,
                 captures: vec![],
                 cmd: ShortCStr::from(c""),
