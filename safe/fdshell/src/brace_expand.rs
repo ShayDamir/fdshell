@@ -41,7 +41,12 @@ pub(crate) fn expand(text: &ScriptText) -> Result<ScriptText, Report<CmdError>> 
 
 /// Rebuild the line byte-exact except for the expanded words.
 fn rebuild(line: &[u8], tokens: &[Token]) -> Result<ShortCStr, Report<CmdError>> {
-    let protected = protect::protected(line, tokens);
+    let mut mask: Vec<bool> = (0..tokens.len()).map(|_| false).collect();
+    for i in protect::protected(line, tokens) {
+        if let Some(slot) = mask.get_mut(i) {
+            *slot = true;
+        }
+    }
     let mut out: Vec<u8> = Vec::with_capacity(line.len());
     let mut pos = 0usize;
     for (i, Token { start, end, .. }) in tokens.iter().enumerate() {
@@ -51,7 +56,7 @@ fn rebuild(line: &[u8], tokens: &[Token]) -> Result<ShortCStr, Report<CmdError>>
         if let Some(gap) = line.get(pos..*start) {
             out.extend_from_slice(gap);
         }
-        if protected.contains(&i) || !span.contains(&b'{') {
+        if mask.get(i).copied().unwrap_or(false) || !span.contains(&b'{') {
             out.extend_from_slice(span);
         } else if let Some(words) = word::expand_word(span, 0).change_context(CmdError::Parse)? {
             // A redirect word is bash's `worddef` subject: an operand that
