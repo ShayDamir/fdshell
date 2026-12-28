@@ -50,7 +50,8 @@ pub fn do_captures(
         .map(|c| slot::Slot::new(c, state))
         .collect::<Result<Vec<_>, _>>()?;
 
-    while slots.iter().any(slot::Slot::needs_more) {
+    let mut pending = slots.iter().filter(|s| s.needs_more()).count();
+    while pending > 0 {
         let mut buf = [0u8; sys::shellfd::TAG_MAX];
         let (fd, rtag) = match capture_fd.recv_fd(&mut buf, expected_pid) {
             Ok(v) => v,
@@ -75,6 +76,9 @@ pub fn do_captures(
             && let Some(slot) = slots.get_mut(i)
         {
             slot.take(fd, rtag);
+            if !slot.needs_more() {
+                pending -= 1;
+            }
         }
     }
 
