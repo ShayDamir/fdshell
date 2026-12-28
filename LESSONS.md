@@ -17266,3 +17266,17 @@ startup: `unsafe/sys/src/stdio.rs::init` calls
 statics as the first thing `run_main` does, failing fast on a closed
 stdio fd. Pins: `unsafe/sys/tests/importedfd.rs::clear_cloexec_clears_set_bit`,
 `unsafe/sys/tests/stdio.rs::init_clears_cloexec_on_stdio`.
+
+## A write_all that breaks on 0 reports success with data dropped
+
+`write` returning 0 for a non-empty buffer is observable on special
+files (POSIX), so a loop that `break`s on `n == 0` and returns `Ok(())`
+silently drops the unwritten bytes — a 0-write is a `ZeroWrite` error,
+never a `Never` invariant. The two fd types' `write_all` loops were
+duplicated near-identical shapes, so the fix shares one closure-based
+loop (`unsafe/sys/src/write_all.rs::write_all_with`) that also retries
+`EINTR` (handlers install without `SA_RESTART`, and a partial count is
+already retained in `remaining`, so resuming is always sound). Pins:
+`unsafe/sys/src/write_all/tests.rs::zero_write_on_non_empty_is_error`,
+`unsafe/sys/src/write_all/tests.rs::eintr_retries_then_full_write`,
+`unsafe/sys/tests/syscall_error.rs::display_zero_write`.

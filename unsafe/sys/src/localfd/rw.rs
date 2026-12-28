@@ -1,4 +1,4 @@
-// mutants: --include-test localfd
+// mutants: --include-test rw --include-test localfd
 use crate::{LocalFd, SyscallError};
 
 impl LocalFd {
@@ -8,15 +8,9 @@ impl LocalFd {
             .map(|n| n as usize)
     }
 
-    /// Write all of `buf`, retrying on partial writes.
+    /// Write all of `buf`, retrying on partial writes and `EINTR`.
     pub fn write_all(&self, buf: &[u8]) -> Result<(), SyscallError> {
-        let mut off = 0usize;
-        while off < buf.len() {
-            let slice = buf.get(off..).ok_or(SyscallError::Never)?;
-            let n = self.write(slice)?;
-            off = off.checked_add(n).ok_or(SyscallError::Never)?;
-        }
-        Ok(())
+        crate::write_all::write_all_with(&mut |b| self.write(b), buf)
     }
 
     /// Move the file offset; return the new absolute position.

@@ -100,6 +100,29 @@ fn display_never() {
 }
 
 #[test]
+fn never_accessors() {
+    // `Never` is an invariant violation, not an errno (STYLE 4.10): both
+    // accessors answer their neutral values.
+    assert_eq!(SyscallError::Never.errno(), 0);
+    assert_eq!(SyscallError::Never.syscall(), "Never");
+}
+
+#[test]
+fn display_zero_write() {
+    // A 0-byte write has no errno either: the call returned 0.
+    assert_eq!(
+        format!("{}", SyscallError::ZeroWrite),
+        "write returned 0 bytes for a non-empty buffer"
+    );
+}
+
+#[test]
+fn zero_write_accessors() {
+    assert_eq!(SyscallError::ZeroWrite.errno(), 0);
+    assert_eq!(SyscallError::ZeroWrite.syscall(), "write");
+}
+
+#[test]
 fn from_errno_known() {
     let e: SyscallError = libc::EEXIST.into();
     assert_eq!(e.errno(), libc::EEXIST);

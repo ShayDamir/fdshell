@@ -71,3 +71,15 @@ fn cvt64_passes_through_and_maps_minus_one_to_error() {
     assert_eq!(sys::cvt64(123), Ok(123));
     assert!(sys::cvt64(-1).is_err());
 }
+
+#[test]
+fn lseek_seek_end_and_seek_cur_use_whence() {
+    let fd = sys::memfd::memfd_create().unwrap();
+    fd.write_all(b"abcdef").unwrap();
+    assert_eq!(fd.lseek(0, sys::fcntl::SEEK_END).unwrap(), 6);
+    assert_eq!(fd.lseek(-2, sys::fcntl::SEEK_END).unwrap(), 4);
+    assert_eq!(fd.lseek(1, sys::fcntl::SEEK_CUR).unwrap(), 5);
+    let mut buf = [0u8; 1];
+    assert_eq!(fd.read(&mut buf).unwrap(), 1);
+    assert_eq!(&buf, b"f");
+}

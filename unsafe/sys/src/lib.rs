@@ -113,3 +113,4 @@ pub mod timerfd;
 pub mod tiocgwinsz;
 pub mod umask;
 pub mod unistd;
+pub(crate) mod write_all;

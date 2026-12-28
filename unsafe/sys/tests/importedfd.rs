@@ -641,3 +641,76 @@ fn is_tty_pty_slave_is_true() {
     // SAFETY: `slave` is a valid open fd created above.
     unsafe { libc::close(slave) };
 }
+
+#[test]
+fn write_reports_exact_count() {
+    let mut fds: [i32; 2] = [0; 2];
+    // SAFETY: pipe() with valid array.
+    unsafe { libc::pipe(fds.as_mut_ptr()) };
+    assert!(fds[0] >= 0 && fds[1] >= 0);
+
+    // SAFETY: fds[1] is a valid fd with CLOEXEC clear.
+    let imported = unsafe { ImportedFd::from_raw(fds[1]) };
+    let payload = b"exact count";
+    assert_eq!(imported.write(payload).unwrap(), payload.len());
+
+    // SAFETY: fds[1] is a valid open fd from the test above.
+    unsafe { libc::close(fds[1]) };
+    // SAFETY: fds[0] is a valid fd with CLOEXEC clear.
+    let reader = unsafe { ImportedFd::from_raw(fds[0]) };
+    let mut buf = [0u8; 128];
+    let n = reader.read_all(&mut buf).unwrap();
+    assert_eq!(n, payload.len());
+    assert_eq!(&buf[..n], payload);
+
+    // SAFETY: fds[0] is a valid open fd from the test above.
+    unsafe { libc::close(fds[0]) };
+}
+
+#[test]
+fn read_all_stops_at_full_buffer_with_data_remaining() {
+    let mut fds: [i32; 2] = [0; 2];
+    // SAFETY: pipe() with valid array.
+    unsafe { libc::pipe(fds.as_mut_ptr()) };
+    assert!(fds[0] >= 0 && fds[1] >= 0);
+
+    // SAFETY: fds[1] is a valid fd.
+    let written = unsafe { libc::write(fds[1], b"abcdefgh".as_ptr().cast(), 8 as libc::size_t) };
+    assert_eq!(written, 8);
+
+    // SAFETY: fds[0] is a valid fd with CLOEXEC clear.
+    let imported = unsafe { ImportedFd::from_raw(fds[0]) };
+    let mut buf = [0u8; 4];
+    let n = imported.read_all(&mut buf).unwrap();
+    assert_eq!(n, 4);
+    assert_eq!(&buf, b"abcd");
+
+    let mut rest = [0u8; 4];
+    // SAFETY: fds[0] is a valid open fd from the test above.
+    let rest_n =
+        unsafe { libc::read(fds[0], rest.as_mut_ptr().cast(), rest.len() as libc::size_t) };
+    assert_eq!(rest_n as usize, 4);
+    assert_eq!(&rest, b"efgh");
+
+    // SAFETY: fds[0] and fds[1] are valid open fds from the test above.
+    unsafe {
+        libc::close(fds[0]);
+        libc::close(fds[1]);
+    }
+}
+
+#[test]
+fn read_all_errors_on_closed_fd() {
+    let mut fds: [i32; 2] = [0; 2];
+    // SAFETY: pipe() with valid array.
+    unsafe { libc::pipe(fds.as_mut_ptr()) };
+    assert!(fds[0] >= 0 && fds[1] >= 0);
+    // SAFETY: fds[0] is a valid open fd from the test above.
+    unsafe { libc::close(fds[0]) };
+    // SAFETY: `fds[0]` was just closed; the error path is the point.
+    let imported = unsafe { ImportedFd::from_raw(fds[0]) };
+    let mut buf = [0u8; 16];
+    assert!(imported.read_all(&mut buf).is_err());
+    // SAFETY: fds[1] is a valid open fd from the test above.
+    unsafe { libc::close(fds[1]) };
+}
