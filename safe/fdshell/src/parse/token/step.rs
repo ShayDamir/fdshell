@@ -2,6 +2,7 @@
 
 mod comment;
 mod keyword;
+mod quote;
 mod region;
 mod sep;
 
@@ -39,16 +40,8 @@ impl State {
                     self.start = self.pos;
                 }
             }
-            QUOTE => {
-                if self.cur.is_empty() {
-                    self.fq = true;
-                }
-                self.word_quoted = true;
-                self.in_quotes = true;
-                self.word_started = true;
-                self.span_open = self.cur.len();
-                self.quote_start = Some(self.pos - 1);
-            }
+            // A `"` span is quoted word content, like the `'…'` span below.
+            QUOTE => self.open_double_quote(),
             // A `'…'` span is literal word content: both quote bytes are
             // stripped and its bytes are masked, like a double-quoted span.
             SQUOTE => self.open_single(),
