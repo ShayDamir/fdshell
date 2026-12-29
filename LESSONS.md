@@ -375,6 +375,22 @@ reflects that the flags have no observable effect. If the flags ever do matter
 (e.g. to reject a symlink race), add them back with a test that exercises the
 failure mode.
 
+## An fd pins the inode; a path does not
+
+When a file is re-read after an untrusted program has run, re-opening the
+name and reading whatever it then resolves to executes content the shell
+never validated: the program can unlink and replace the name between the
+create and the re-read. `fc`'s edit file (task #848) instead re-opens by
+name (unavoidable — a write-and-rename editor would leave a held create fd
+on a stale unlinked inode), `fstat`s the re-opened fd, requires the create
+fd's `(dev, ino)` or a regular file owned by the effective uid, and reads
+from that fd (`safe/fdshell/src/intercept/fc_cmd/edit/validate.rs`); a
+symlink answers `ELOOP` under `O_NOFOLLOW`. The classification rides the
+opened description, never the path, and the same-user replacement that
+passes the owner arm is a documented ceiling, pinned by
+`tests/history.rs::fc_symlink_swap_refuses_and_runs_nothing` — bash follows
+the swapped name and runs it, so the refusal is a deliberate divergence.
+
 ## `while cond` with an invariant condition produces equivalent mutants
 In `read_paren_expr`, `while depth > 0` was always true at the loop top (depth
 starts at 1 and the only path to 0 breaks immediately), so `>`→`>=` was

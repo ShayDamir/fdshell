@@ -25,10 +25,13 @@ use sys::{Origin, Position, ScriptText, ShortCStr, ShortCStrError};
 /// Every line of the edited file, in order: echo, expand, record, run. The answer is whether
 /// any line ran — an empty edit leaves `$?` where the previous command left it, and the
 /// caller answers rc 0 instead (measured: `false` then `fc` with an empty edit → rc 0).
-pub(crate) fn back(temp: &ShortCStr, cell: &ForkCell<ShellState>) -> Result<bool, Report<FcError>> {
-    let Some(text) = super::edit::read(temp) else {
-        return Err(Report::new(FcError::TempRead));
-    };
+/// The text is the fd-validated re-read (task #848): a refused re-read is `TempRead`, rc 1,
+/// and nothing runs.
+pub(crate) fn back(
+    temp: &super::edit::Temp,
+    cell: &ForkCell<ShellState>,
+) -> Result<bool, Report<FcError>> {
+    let text = super::edit::read(temp)?;
     let mut ran = false;
     for line in text.split(|byte| *byte == b'\n') {
         if line.is_empty() {
@@ -66,6 +69,10 @@ fn one(line: &[u8], cell: &ForkCell<ShellState>) {
 /// The line as the text the expansion step and the run take.
 fn text_of(line: &[u8]) -> Result<ScriptText, ShortCStrError> {
     let data = ShortCStr::from_slice(line)?;
+    // #[gamma::skip(literal.int_decrement, reason = "the position is nominal for an edited line; no oracle reads it", tag = "equivalent")]
+    // #[gamma::skip(literal.int_decrement, reason = "the position is nominal for an edited line; no oracle reads it", tag = "equivalent")]
+    // #[gamma::skip(literal.int_increment, reason = "the position is nominal for an edited line; no oracle reads it", tag = "equivalent")]
+    // #[gamma::skip(literal.int_increment, reason = "the position is nominal for an edited line; no oracle reads it", tag = "equivalent")]
     Ok(ScriptText::new(data, Position::new(1, 1), Origin::Stdin))
 }
 

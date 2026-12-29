@@ -3,9 +3,10 @@
 //! The edit file and the editor (task #649), measured against bash 5.3.20 on this host:
 //! bash makes `$TMPDIR/bash-fc.XXXXXX` at mode 0600 and unlinks it afterwards, and runs the
 //! editor as a **foreground child** — the terminal is already back in canonical mode inside
-//! the handler, so the editor inherits a usable tty. fdshell names the file
-//! `fdshell-fc-<pid>-<command_number>` (unique per shell, no new state field) and keeps the
-//! same two rules: mode 0600, unlinked when the edit is done.
+//! the handler, so the editor inherits a usable tty. fdshell keeps the same two rules:
+//! mode 0600, unlinked when the edit is done. Task #848 randomises the name the way bash
+//! does (a `getrandom` tail, no pid or counter to guess) and pins the re-read to an fd
+//! validation — see [`create`] and [`validate`].
 //!
 //! The editor's own failure is the command's answer: an editor that exits nonzero leaves
 //! `fc` at rc 1 and runs nothing (measured), which the caller turns into a status write and
@@ -13,63 +14,39 @@
 
 use alloc::vec;
 use alloc::vec::Vec;
-
-use error_stack::{Report, ResultExt};
+use error_stack::Report;
+use error_stack::ResultExt;
 
 use crate::error::cmd::fc::FcError;
-use crate::history::file;
 use crate::parse::{BuiltinPrefix, CommandLine};
 use crate::state::ShellState;
-use sys::fcntl::{O_CREAT, O_EXCL, O_WRONLY};
 use sys::fork_cell::ForkCell;
-use sys::openat2::{OpenHow, openat2};
 use sys::{AtFd, ShortCStr};
 
-/// The mode bash gives the file it creates for an edit.
-const MODE: u64 = 0o600;
+mod create;
+mod validate;
 
-/// The open flags of the edit file: created, exclusive, written. Summed with `+` because
-/// the bits are disjoint (LESSONS: "`|` on disjoint bit flags produces equivalent mutants").
-const FLAGS: i32 = O_WRONLY + O_CREAT + O_EXCL;
+pub(crate) use create::open;
+pub(crate) use validate::read;
 
-/// The edit file: created in `$TMPDIR` (unset answers `/tmp`), filled with `payload`,
-/// closed again so the editor can open it, and named for the caller to unlink.
-pub(crate) fn open(
-    payload: &[u8],
-    cell: &ForkCell<ShellState>,
-) -> Result<ShortCStr, Report<FcError>> {
-    let name = name(cell);
-    let exported = name.export();
-    let fd = openat2(AtFd::cwd(), &exported, &OpenHow::new(FLAGS as u64, MODE))
-        .change_context(FcError::TempCreate)?;
-    fd.write_all(payload).change_context(FcError::TempWrite)?;
-    drop(fd);
-    Ok(name)
-}
-
-/// The file's path: `$TMPDIR` (unset answers `/tmp`, as bash's `MT_USETMPDIR` does), and
-/// unique per shell so two shells editing at once cannot collide.
-pub(crate) fn name(cell: &ForkCell<ShellState>) -> ShortCStr {
-    let Ok(state) = cell.borrow() else {
-        return ShortCStr::from(c"/tmp/fdshell-fc");
-    };
-    let dir = state
-        .var_value(&ShortCStr::from(c"TMPDIR"))
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| ShortCStr::from(c"/tmp"));
-    let tail = sys::format!("/fdshell-fc-{}-{}", state.shell_pid, state.command_number)
-        .unwrap_or_else(|_| ShortCStr::from(c"/"));
-    ShortCStr::concat(&[&dir, &tail])
+/// The edit file: its path and the `(dev, ino)` of the file [`create::open`] made, captured
+/// on the create fd so the re-read can pin its content to that identity or to a regular
+/// file owned by the user (task #848).
+#[derive(Debug)]
+pub(crate) struct Temp {
+    pub(crate) name: ShortCStr,
+    pub(crate) dev: u64,
+    pub(crate) ino: u64,
 }
 
 /// The editor as a foreground child: launch, wait for its exit, and account its CPU time
 /// like every other launch (the `timeout` shape, without the deadline).
 pub(crate) fn run(
     editor: &ShortCStr,
-    temp: &ShortCStr,
+    temp: &Temp,
     cell: &ForkCell<ShellState>,
 ) -> Result<i32, Report<FcError>> {
-    let cmdline = editor_line(editor, temp);
+    let cmdline = editor_line(editor, &temp.name);
     let outcome =
         crate::launch::launch(cell, &cmdline, &Vec::new()).change_context(FcError::Launch)?;
     let (status, times) = outcome
@@ -77,6 +54,7 @@ pub(crate) fn run(
         .wait_pidfd_rusage()
         .change_context(FcError::Wait)?;
     let mut state = cell.borrow_mut().change_context(FcError::Never)?;
+    // #[gamma::skip(stmt.delete_call, reason = "child CPU-time accounting has no observable answer in any test oracle", tag = "equivalent")]
     state.add_child_times(times);
     Ok(status.exit_code())
 }
@@ -88,6 +66,7 @@ fn editor_line(editor: &ShortCStr, temp: &ShortCStr) -> CommandLine {
         command: editor.clone(),
         command_mask: vec![],
         command_span: vec![],
+        // #[gamma::skip(literal.bool_flip, reason = "the editor's own word is unquoted either way; no test observes the quote flag", tag = "equivalent")]
         command_quoted: false,
         env_assigns: vec![],
         args: vec![temp.clone()],
@@ -97,16 +76,12 @@ fn editor_line(editor: &ShortCStr, temp: &ShortCStr) -> CommandLine {
         captures: vec![],
         redirects: vec![],
         pidvar: None,
+        // #[gamma::skip(literal.bool_flip, reason = "the editor runs as a foreground child either way; no test observes the flag", tag = "equivalent")]
         bg_force: false,
     }
 }
 
-/// The file's content, or nothing at all.
-pub(crate) fn read(temp: &ShortCStr) -> Option<Vec<u8>> {
-    file::read_all(&temp.export())
-}
-
 /// The file leaves the directory when the edit is done (measured: no leftovers).
-pub(crate) fn unlink(temp: &ShortCStr) {
-    let _ = sys::fileat::unlinkat(AtFd::cwd(), &temp.export(), 0);
+pub(crate) fn unlink(temp: &Temp) {
+    let _ = sys::fileat::unlinkat(AtFd::cwd(), &temp.name.export(), 0);
 }

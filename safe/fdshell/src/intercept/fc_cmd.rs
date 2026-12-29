@@ -88,8 +88,9 @@ fn edit_cell(
         exit(cell, 1);
         return Ok(());
     }
-    let ran = run::back(&temp, cell)?;
+    let outcome = run::back(&temp, cell);
     edit::unlink(&temp);
+    let ran = outcome?;
     if !ran {
         exit(cell, 0);
     }

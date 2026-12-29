@@ -4672,7 +4672,12 @@ oldest entry, a last one the newest), and a specification that finds nothing ans
 `fc: no command found` (`src/intercept/fc_cmd/tests.rs::an_out_of_range_specification_clamps`,
 `the_defaults_take_the_newest_end`, `a_reversed_pair_walks_from_the_newest_end`); an edited
 line whose designator finds nothing prints its message and the loop goes on
-(`…::a_line_whose_designator_finds_nothing_reports_and_the_loop_goes_on`).
+(`…::a_line_whose_designator_finds_nothing_reports_and_the_loop_goes_on`). The edit file
+is named with a random suffix (not a pid and counter) and, after the editor runs, the
+re-read is fd-validated — the re-opened file must be the created file itself or a regular
+file owned by the effective uid, opened without following symlinks — with the content read
+from that fd (`src/intercept/fc_cmd/edit/validate.rs`,
+`tests/history.rs::fc_symlink_swap_refuses_and_runs_nothing`).
 
 The accepted divergences, all of them subsets: `history -p` (expansion print) is #21's
 surface and `--help` is the invalid-option row; a count word after a flag word is bash's
@@ -4681,7 +4686,10 @@ surface and `--help` is the invalid-option row; a count word after a flag word i
 then `-d`) rather than bash's own order; `fc` reads **numbers only** — no `-s`, no
 `old=new`, no string specification — and answers `no command found` for anything else;
 `fc -l` numbers entries `1...len` where bash carries a `history_base` that grows with the
-trimmed entries (the list's own numbering is #644's); and bash's `history` listing prints
+trimmed entries (the list's own numbering is #644's); `fc`'s re-read refuses a swapped-in
+symlink, directory, or foreign-owned file at rc 1 and runs nothing where bash follows the
+name and runs whatever it finds (`tests/history.rs::fc_symlink_swap_refuses_and_runs_nothing`,
+`src/intercept/fc_cmd/edit/validate/tests.rs::a_foreign_owned_regular_file_is_refused`); and bash's `history` listing prints
 the `history` command's own entry too, which fdshell does as well because its record point
 is the same one bash's is. The **status** of the usage class differs too: bash answers rc
 **2** for `history -x` and `history abc` (and rc 1 for `-an` and `-d 9`, which fdshell

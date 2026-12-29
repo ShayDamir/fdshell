@@ -1114,19 +1114,27 @@ fn fc_lists_the_selection_without_editing() {
     let path = format!("{dir}/hist");
     let ed = editor(&dir, "exit 3");
     let seen = run_tty_with(
-        &format!("echo one{ENTER}echo two{ENTER}fc -l{ENTER}exit{ENTER}"),
+        &format!(
+            "echo one{ENTER}echo two{ENTER}false{ENTER}fc -l{ENTER}echo status=$?{ENTER}exit{ENTER}"
+        ),
         Some(&path),
         Some(&ed),
         Some(&dir),
     )
     .0;
     appears_in_order(&seen_lines(&seen), &["1\t echo one", "2\t echo two"]);
+    assert!(
+        seen.contains("status=0"),
+        "a listing answers rc 0 over the previous command's: {seen:?}"
+    );
     assert_eq!(
         lines_of(&path),
         vec![
             "echo one".to_string(),
             "echo two".to_string(),
+            "false".to_string(),
             "fc -l".to_string(),
+            "echo status=$?".to_string(),
             "exit".to_string(),
         ],
         "nothing was recorded beyond the rows themselves"
@@ -1154,6 +1162,11 @@ fn fc_answers_the_editor_rows() {
         "an editor that fails answers rc 1: {seen:?}"
     );
     assert!(!seen.contains("echo EDITED"), "and nothing runs: {seen:?}");
+    let leftovers = read_dir(&dir)
+        .iter()
+        .filter(|name| name.starts_with("fdshell-fc-"))
+        .count();
+    assert_eq!(leftovers, 0, "a failed editor still unlinks the edit file");
     let other = format!("{dir}/hist2");
     let seen = run_tty_with(
         &format!("echo one{ENTER}fc{ENTER}echo status=$?{ENTER}exit{ENTER}"),
@@ -1189,6 +1202,27 @@ fn an_empty_edit_answers_zero_and_runs_nothing() {
         "an empty edit answers rc 0: {seen:?}"
     );
     assert!(!seen.contains("EDITED"), "and nothing runs: {seen:?}");
+}
+
+/// A non-empty edit answers with its **last line's** status, not rc 0: an editor that
+/// appends `false` leaves `fc` at rc 1 (the `ran` gate in `edit_cell` — a mutant that
+/// answers rc 0 for every non-empty edit is caught here).
+#[test]
+fn fc_answers_with_the_last_edited_lines_status() {
+    let (dir, _guard) = scratch("fc-last-status");
+    let path = format!("{dir}/hist");
+    let ed = editor(&dir, "printf 'false\\n' >> \"$1\"");
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}fc{ENTER}echo status=$?{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    )
+    .0;
+    assert!(
+        seen.contains("status=1"),
+        "the last edited line's status is the command's: {seen:?}"
+    );
 }
 
 /// `fc` on an **empty list** still runs the editor (measured: bash invoked it on a cleared
@@ -1242,6 +1276,96 @@ fn fc_ln_lists_without_the_number_column() {
             "exit".to_string(),
         ],
         "the listing ran no editor"
+    );
+}
+
+/// A swapped edit file (task #848): an editor that replaces the file with a symlink to a
+/// marker file — bash 5.3.20 follows it and runs the marker (measured), fdshell must refuse
+/// and run nothing, answering rc 1. The swap is deterministic, inside the editor itself.
+#[test]
+fn fc_symlink_swap_refuses_and_runs_nothing() {
+    let (dir, _guard) = scratch("fc-symlink-swap");
+    let path = format!("{dir}/hist");
+    let marker = format!("{dir}/marker");
+    std::fs::write(&marker, "echo PWNED_MARKER\n").unwrap();
+    let ed = editor(&dir, &format!("rm -f \"$1\"; ln -s {marker} \"$1\""));
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}fc{ENTER}echo status=$?{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    )
+    .0;
+    assert!(
+        !seen.contains("PWNED_MARKER"),
+        "the swapped-in content is never executed: {seen:?}"
+    );
+    assert!(
+        seen.contains("status=1"),
+        "a refused re-read answers rc 1: {seen:?}"
+    );
+    let leftovers = read_dir(&dir)
+        .iter()
+        .filter(|name| name.starts_with("fdshell-fc-"))
+        .count();
+    assert_eq!(leftovers, 0, "the swapped name is still unlinked");
+}
+
+/// A write-and-rename editor (task #848): the editor writes a new file and renames it over
+/// `$1` — a legitimate editor shape the fd-pinned re-read must keep green, via the
+/// regular-file-owned-by-the-user arm.
+#[test]
+fn fc_write_and_rename_editor_runs() {
+    let (dir, _guard) = scratch("fc-rename");
+    let path = format!("{dir}/hist");
+    let ed = editor(
+        &dir,
+        "printf 'echo RENAMED\\n' > \"$1.new\"; mv \"$1.new\" \"$1\"",
+    );
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}fc{ENTER}echo status=$?{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    )
+    .0;
+    assert!(seen.contains("RENAMED"), "the renamed edit runs: {seen:?}");
+    assert!(
+        seen.contains("status=0"),
+        "a renamed edit answers rc 0: {seen:?}"
+    );
+}
+
+/// A racing swapper (task #848): a background loop in the editor repeatedly unlinks `$1`
+/// and replaces it with a symlink to a marker file while the editor sleeps; whatever the
+/// timing, the re-read sees a symlink or a missing file and must refuse — the marker never
+/// executes and `fc` answers rc 1. Bounded iterations, so the loop cannot hang the suite.
+#[test]
+fn fc_race_swapper_never_executes_foreign_content() {
+    let (dir, _guard) = scratch("fc-race");
+    let path = format!("{dir}/hist");
+    let marker = format!("{dir}/marker");
+    std::fs::write(&marker, "echo PWNED_MARKER\n").unwrap();
+    let ed = editor(
+        &dir,
+        &format!(
+            "(for i in 1 2 3 4 5 6 7 8 9 10; do rm -f \"$1\"; ln -s {marker} \"$1\"; sleep 0.1; done) & sleep 1"
+        ),
+    );
+    let seen = run_tty_with(
+        &format!("echo one{ENTER}fc{ENTER}echo status=$?{ENTER}exit{ENTER}"),
+        Some(&path),
+        Some(&ed),
+        Some(&dir),
+    )
+    .0;
+    assert!(
+        !seen.contains("PWNED_MARKER"),
+        "the racing swapper's content is never executed: {seen:?}"
+    );
+    assert!(
+        seen.contains("status=1"),
+        "a raced re-read refuses with rc 1: {seen:?}"
     );
 }
 
