@@ -43,13 +43,17 @@ fn prehash_records_only_a_bare_resolvable_name() {
     copy_helper(&dir, "mybin");
     let cell = cell_with_path(&dir);
 
-    super::prehash(&command(b"mybin", BuiltinPrefix::None), &cell);
+    super::prehash::prehash(&command(b"mybin", BuiltinPrefix::None), &cell);
+    let guard = cell.borrow().unwrap();
+    let pin = guard.hash_table.get(&word(b"mybin")).unwrap();
+    assert_eq!(
+        pin.path.as_bytes().unwrap(),
+        dir.join("mybin").to_str().unwrap().as_bytes()
+    );
+    let fd = pin.fd.as_ref().unwrap();
     assert!(
-        cell.borrow()
-            .unwrap()
-            .hash_table
-            .contains_key(&word(b"mybin")),
-        "the bare resolvable name is recorded"
+        fd.as_raw() >= crate::redirect::MIN_SHELL_FD,
+        "the pin fd sits above the shell's fd floor, not just the name (task #849)"
     );
 }
 
@@ -63,7 +67,7 @@ fn prehash_skips_a_slash_name_that_resolves() {
     let old = std::env::current_dir().unwrap();
     std::env::set_current_dir(&*dir).unwrap();
     let cell = cell_with_path(&dir);
-    super::prehash(&command(b"mybin/x", BuiltinPrefix::None), &cell);
+    super::prehash::prehash(&command(b"mybin/x", BuiltinPrefix::None), &cell);
     std::env::set_current_dir(old).unwrap();
     assert!(cell.borrow().unwrap().hash_table.is_empty());
 }
@@ -81,7 +85,7 @@ fn prehash_skips_a_builtin_name_under_builtin_first() {
         ImportedStr::shell(word(dir.to_str().unwrap().as_bytes())),
     );
     let cell = ForkCell::new(state);
-    super::prehash(&command(b"echo", BuiltinPrefix::None), &cell);
+    super::prehash::prehash(&command(b"echo", BuiltinPrefix::None), &cell);
     assert!(cell.borrow().unwrap().hash_table.is_empty());
 }
 
@@ -91,6 +95,6 @@ fn prehash_skips_a_builtin_prefix() {
     let dir = testutil::scratch("launch-prehash-prefix");
     copy_helper(&dir, "mybin");
     let cell = cell_with_path(&dir);
-    super::prehash(&command(b"mybin", BuiltinPrefix::Builtin), &cell);
+    super::prehash::prehash(&command(b"mybin", BuiltinPrefix::Builtin), &cell);
     assert!(cell.borrow().unwrap().hash_table.is_empty());
 }

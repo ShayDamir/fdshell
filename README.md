@@ -2943,6 +2943,12 @@ escapes"). Pins: the `for_list_*` family in
 
 `hash` is the table of resolved program paths: a successful `PATH` search
 records its result there, and a later run of the same name skips the scan.
+A pin produced by a real search holds the validated `O_PATH` fd, so the
+exec runs the pinned inode even if the name is unlinked or replaced,
+until an explicit `hash -r` / re-pin; display (`hash`, `hash -t`, `type`)
+keeps reporting the stored name. The explicit pin forms (`hash NAME PATH`,
+`hash -p PATHNAME NAME…`) store the name only, until a real search
+validates them.
 
 ```shell
 hash                         # list the table, one `name<TAB>path` line per entry
@@ -3004,7 +3010,9 @@ the attached `-pVALUE` form is a usage error (bash
 accepts it), `-l` with names keeps fdshell's name shapes (bash re-hashes each
 name silently), and a byte ≥ 0x80 that is not valid UTF-8 prints verbatim in
 a `-l` line where bash octal-escapes it (valid UTF-8 such as `aéb` lists
-verbatim in both). `hash -d NAME` on a name with no entry reports
+verbatim in both), and a validated pin execs the pinned inode even if
+the name is unlinked or replaced (bash re-resolves and runs the new
+file). `hash -d NAME` on a name with no entry reports
 `hash: NAME: not found` and exits 1, as bash does.
 
 ### Brace expansion

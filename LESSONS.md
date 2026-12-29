@@ -17401,3 +17401,45 @@ deleting any directives, then re-prove after. Stale
 hints are scheduling guesses and stale ones fall back to cold
 scheduling. Pins: `gamma.toml`, `tools/mutants_gate.py::gamma_argv`,
 `cargo gamma list mutants --file safe/fdshell/src/fatal.rs`.
+
+## A hash pin holds the validated fd, not the name it was found by (task #849)
+
+`state.hash_table` used to cache path **names**, and every exec
+re-resolved them: `pinned_path` verify-opened the pinned path and
+discarded the fd, then `resolve_path` opened the name again. The
+validation happened at pin time and the use at exec time, arbitrarily
+later — the one exec surface that still cached a name in a
+capability-over-name shell. The entry is now `HashPin { path, fd }`:
+a pin produced by a real search/open stores the validated `O_PATH` fd
+(`HashPin::validated`), and exec clones it (`try_clone`) instead of
+re-resolving; the stored name is display only (`hash`, `hash -t`,
+`type`, `command -v`) and is never re-read from the filesystem.
+`resolve_path_str` answers an fd pin from the stored name with no
+open at all.
+
+Two honest boundaries keep the guarantee exact. The explicit pin
+forms (`hash NAME PATH`, `hash -p PATHNAME NAME…`) are measured to
+insert with no existence or slash check, so they stay `fd: None`
+(`HashPin::name_only`) until a real search validates them — and a
+name-only pin keeps today's verify-open-and-fall-back (self-heal)
+behaviour. And a validated pin survives unlink/replacement of the
+name: the exec runs the pinned inode until an explicit `hash -r` /
+re-pin, where bash re-resolves and runs the new file — a documented
+divergence (README, POSIX_COMPATIBILITY), pinned by
+`tests/hash.rs::validated_pin_execs_the_pinned_inode_after_replacement`
+and `::validated_pin_survives_unlinking_the_name`, with the inode
+identity unit row in `exec/search/tests.rs`. `prehash` and
+`hash name` / the per-name loop store validated pins; `prehash`
+upgrades a same-path name-only pin on its first run, which is what
+makes the replacement row's first `cap` fd-bound. Pins in `hash_table`
+ride `ForkCell` like `%CWD`/`state.fds` — the child's address-space
+copy holds its own fd-table entries — so no fork-time clone is
+needed, but a pin fd stored by `prehash`/`hash` is raised above
+`MIN_SHELL_FD` (`exec::raise_pin_fd`): a low pin fd in the parent
+would shift the launch's socketpair numbering (the fd-5 report
+channel the `procsub` clobber row pins) and be inherited by the
+child. The exec-time clone in `pinned_path` deliberately takes the
+lowest free fd like the other arms, so a script-closed 0/1/2 is
+consumed by the exec fd before `prepare_envp` dups its env exports. Pins: `safe/fdshell/src/state/hash_pin.rs::HashPin`,
+`safe/fdshell/src/exec/search/pin.rs::pinned_path`,
+`safe/fdshell/src/launch/prehash.rs::prehash`.

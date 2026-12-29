@@ -1028,6 +1028,12 @@ measurement (bash 5.3.20 on this host, 2026-12-07 and 2026-12-15) in four places
   bypasses the table on the next `-p`; fdshell's search consults no entry and fills
   none, so `hash -p /bin/sh x; command -p x` misses in both and the divergence is
   that fdshell's table stays untouched (README's `command` paragraph).
+- **A validated `hash` pin holds the fd.** POSIX gives `hash` no capability
+  semantics, and bash hashes the path and re-resolves it at `execve`; fdshell's
+  search-produced pins hold the validated `O_PATH` fd, so a replaced or unlinked
+  name still execs the pinned inode until `hash -r` / a re-pin (README's `hash`
+  paragraph). The explicit pin forms store the name only, until a real search
+  validates them.
 - **`type`'s letters are bash extensions.** XCU 2.95 gives `type` no options, so
   `afptP` and their meanings are measured against bash: `-f` drops the function arm
   alone, `-p` answers the path arm only, `-P` forces the `PATH` + hash lookup, and

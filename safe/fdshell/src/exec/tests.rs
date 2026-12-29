@@ -2,7 +2,7 @@
 
 use super::{exec_fd, resolve_path};
 use crate::error::child_process::ChildProcessError;
-use crate::state::ShellState;
+use crate::state::{HashPin, ShellState};
 use hashbrown::HashMap;
 use std::ffi::CString;
 use std::os::unix::fs::PermissionsExt;
@@ -226,7 +226,9 @@ fn resolve_path_hash_pin_hit_without_path_entry() {
     let mut path = ShortCStr::new();
     path.push(abs.as_ref());
     let mut pinned = state();
-    pinned.hash_table.insert(name.clone(), path);
+    pinned
+        .hash_table
+        .insert(name.clone(), HashPin::name_only(path));
     // No `mybin` on PATH: resolution succeeds only through the pin.
     let report = match resolve_path(&name, &state()) {
         Err(report) => report,
@@ -249,7 +251,9 @@ fn resolve_path_hash_bypassed_for_paths() {
     let mut pinned = state();
     let mut junk = ShortCStr::new();
     junk.push(c"/nonexistent-hash-pin");
-    pinned.hash_table.insert(name.clone(), junk);
+    pinned
+        .hash_table
+        .insert(name.clone(), HashPin::name_only(junk));
     // A name containing `/` bypasses the table: the pin must be ignored.
     let fd = resolve_path(&name, &pinned).unwrap();
     fd.verify().unwrap();

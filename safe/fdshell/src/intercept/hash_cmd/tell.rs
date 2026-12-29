@@ -21,7 +21,7 @@ pub(super) fn translate(
     let mut missing = false;
     for name in names {
         match state.hash_table.get(name) {
-            Some(path) => super::write_line(&line(name, path, portable, multiple))?,
+            Some(pin) => super::write_line(&line(name, &pin.path, portable, multiple))?,
             None => {
                 super::pin::report_not_found(name);
                 missing = true;

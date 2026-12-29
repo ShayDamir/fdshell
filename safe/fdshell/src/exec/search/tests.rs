@@ -3,7 +3,7 @@
 use alloc::ffi::CString;
 use alloc::format;
 use alloc::string::{String, ToString};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
 use sys::ImportedStr;
 use sys::LocalFd;
@@ -15,7 +15,7 @@ use crate::error::child_process::ChildProcessError;
 use crate::exec::search::path::entry;
 use crate::exec::search::{open_checked, search_path};
 use crate::exec::{resolve_path, resolve_path_str, resolve_std_path};
-use crate::state::ShellState;
+use crate::state::{HashPin, ShellState};
 use testutil::Scratch;
 
 /// A scratch dir holding an executable `mybin`. The search's directory list is
@@ -84,7 +84,9 @@ fn strict_bans_absolute_program_word() {
 #[test]
 fn strict_bans_absolute_pin() {
     let mut state = strict_state();
-    state.hash_table.insert(word("prog"), word("/bin/sh"));
+    state
+        .hash_table
+        .insert(word("prog"), HashPin::name_only(word("/bin/sh")));
     let err = resolve_path_str(&word("prog"), &state).err().unwrap();
     assert!(matches!(
         err.current_context(),
@@ -113,14 +115,18 @@ fn strict_relative_join_needs_no_dot_prefix() {
     let dir = scratch();
     let mut state = strict_state();
     state.insert_cwd(dir_fd(&dir));
-    state.hash_table.insert(word("prog"), word("mybin"));
+    state
+        .hash_table
+        .insert(word("prog"), HashPin::name_only(word("mybin")));
     let name = resolve_path_str(&word("prog"), &state).unwrap();
     assert_eq!(name.as_bytes().unwrap(), b"mybin");
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     std::fs::copy(dir.join("mybin"), dir.join("sub").join("mybin")).unwrap();
     let mut state = strict_state();
     state.insert_cwd(dir_fd(&dir));
-    state.hash_table.insert(word("prog"), word("sub/mybin"));
+    state
+        .hash_table
+        .insert(word("prog"), HashPin::name_only(word("sub/mybin")));
     let name = resolve_path_str(&word("prog"), &state).unwrap();
     assert_eq!(name.as_bytes().unwrap(), b"sub/mybin");
 }
@@ -189,7 +195,7 @@ fn stale_pin_falls_back_to_path_search() {
     let mut state = state();
     state.hash_table.insert(
         word("fdshell-absent-task136"),
-        word("/nonexistent-fdshell-task136/x"),
+        HashPin::name_only(word("/nonexistent-fdshell-task136/x")),
     );
     let err = resolve_path_str(&word("fdshell-absent-task136"), &state)
         .err()
@@ -414,6 +420,105 @@ fn empty_path_value_searches_the_working_dir() {
             );
         }
     }
+}
+
+/// Strict bans an absolute fd pin's stored path, on both the
+/// `resolve_path_str` display arm and the exec arm (task #849).
+#[test]
+fn strict_bans_absolute_fd_pin() {
+    let dir = scratch();
+    let abs = format!("{}/mybin", dir.to_string_lossy());
+    let fd = open_checked(&word(&abs), false, None).unwrap();
+    let mut state = strict_state();
+    state
+        .hash_table
+        .insert(word("mybin"), HashPin::validated(word(&abs), fd));
+    let err = resolve_path_str(&word("mybin"), &state).err().unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::StrictPath(_)
+    ));
+    let err = resolve_path(&word("mybin"), &state).err().unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::StrictPath(_)
+    ));
+}
+
+/// A symlink loop is `ELOOP` under both modes, but only strict calls it
+/// a violation: the non-strict open stays `NotFound` (task #229's
+/// `strict &&` gate, not the errno alone).
+#[test]
+fn non_strict_symlink_loop_is_not_found_not_a_strict_ban() {
+    let dir = scratch();
+    std::os::unix::fs::symlink("loop_b", dir.join("loop_a")).unwrap();
+    std::os::unix::fs::symlink("loop_a", dir.join("loop_b")).unwrap();
+    let err = open_checked(&word("loop_a"), false, Some(&dir_fd(&dir)))
+        .err()
+        .unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::NotFound(_)
+    ));
+    let err = open_checked(&word("loop_a"), true, Some(&dir_fd(&dir)))
+        .err()
+        .unwrap();
+    assert!(matches!(
+        err.current_context(),
+        ChildProcessError::StrictSymlink(_)
+    ));
+}
+
+/// A validated pin execs the pinned inode even after the name is replaced
+/// (task #849): the pin holds the fd, so `resolve_path` clones it instead
+/// of re-resolving the name — the replacement's inode is never seen.
+#[test]
+fn validated_pin_execs_the_pinned_inode_after_replacement() {
+    let dir = scratch();
+    let abs = format!("{}/mybin", dir.to_string_lossy());
+    let fd = open_checked(&word(&abs), false, None).unwrap();
+    let original_ino = fd.fstat().unwrap().ino;
+    let mut state = state();
+    state
+        .hash_table
+        .insert(word("mybin"), HashPin::validated(word(&abs), fd));
+    // Replace the file at the path with a new inode (rename-over).
+    let replacement = dir.join("mybin.new");
+    std::fs::write(&replacement, b"#!/bin/sh\necho REPLACED\n").unwrap();
+    std::fs::rename(&replacement, dir.join("mybin")).unwrap();
+    assert_ne!(
+        std::fs::metadata(dir.join("mybin")).unwrap().ino(),
+        original_ino,
+        "the rename-over must have produced a new inode"
+    );
+    let resolved = resolve_path(&word("mybin"), &state).unwrap();
+    assert_eq!(resolved.fstat().unwrap().ino, original_ino);
+    // Display still reports the stored name, with no open.
+    assert_eq!(
+        resolve_path_str(&word("mybin"), &state)
+            .unwrap()
+            .as_bytes()
+            .unwrap(),
+        abs.as_bytes()
+    );
+}
+
+/// A validated pin survives unlinking the name (task #849): the fd stays
+/// valid where a name-only pin would fall back to the PATH search.
+#[test]
+fn validated_pin_survives_unlinking_the_name() {
+    let dir = scratch();
+    let abs = format!("{}/mybin", dir.to_string_lossy());
+    let fd = open_checked(&word(&abs), false, None).unwrap();
+    let mut state = state();
+    state
+        .hash_table
+        .insert(word("mybin"), HashPin::validated(word(&abs), fd));
+    std::fs::remove_file(dir.join("mybin")).unwrap();
+    resolve_path(&word("mybin"), &state)
+        .unwrap()
+        .verify()
+        .unwrap();
 }
 
 /// An absent `PATH` takes the built-in default list, not an empty one: a name

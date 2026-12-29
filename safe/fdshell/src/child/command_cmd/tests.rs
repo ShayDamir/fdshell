@@ -9,7 +9,7 @@ use sys::fork_cell::ForkCell;
 use sys::{Origin, Position, ScriptText};
 
 use crate::child::Ctx;
-use crate::state::ShellState;
+use crate::state::{HashPin, ShellState};
 
 use super::handle_command;
 use testutil::scratch;
@@ -129,7 +129,7 @@ fn the_hash_table_is_bypassed_by_the_default_path_run() {
     {
         let mut st = cell.borrow_mut().unwrap();
         st.hash_table
-            .insert(s(b"fdshell_absent_704"), s(b"/bin/sh"));
+            .insert(s(b"fdshell_absent_704"), HashPin::name_only(s(b"/bin/sh")));
     }
     let mut state = cell.borrow_mut().unwrap();
     assert_eq!(run(&["-p", "fdshell_absent_704"], &mut state), 127);

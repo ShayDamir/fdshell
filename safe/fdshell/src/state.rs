@@ -17,6 +17,7 @@ use jobs::Jobs;
 use read_pending::ReadKey;
 
 pub use fds::{FdArrayEntry, FdVar};
+pub(crate) use hash_pin::HashPin;
 pub(crate) use traps::{EXIT, TrapDisposition};
 
 pub struct ShellState {
@@ -161,7 +162,7 @@ pub struct ShellState {
     /// because the draw runs under a shared borrow of the state.
     pub(crate) random_value: RefCell<ShortCStr>,
     pub(crate) capture_limit: usize,
-    pub(crate) hash_table: HashMap<ShortCStr, ShortCStr>,
+    pub(crate) hash_table: HashMap<ShortCStr, HashPin>,
     pub(crate) aliases: HashMap<ShortCStr, ShortCStr>,
     pub(crate) functions: HashMap<ShortCStr, functions::StoredFunction>,
     /// The trap table: condition number → disposition (task #583). The key is a
@@ -204,6 +205,7 @@ mod cwd;
 pub(crate) mod fds;
 pub(crate) mod frames;
 pub(crate) mod functions;
+mod hash_pin;
 pub(crate) mod jobs;
 mod options;
 pub(crate) mod procsub;

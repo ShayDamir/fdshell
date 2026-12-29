@@ -16,8 +16,8 @@ pub(super) fn list(state: &ShellState, portable: bool) -> Result<i32, Report<Cmd
     if state.hash_table.is_empty() {
         return empty(portable);
     }
-    for (name, path) in &state.hash_table {
-        row(name, path, portable)?;
+    for (name, pin) in &state.hash_table {
+        row(name, &pin.path, portable)?;
     }
     Ok(0)
 }

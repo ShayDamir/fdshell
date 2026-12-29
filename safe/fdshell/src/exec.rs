@@ -3,6 +3,7 @@ mod environ;
 mod search;
 
 pub(crate) use search::resolve_std_path;
+pub(crate) use search::{raise_pin_fd, resolve_with_fd};
 pub use search::{resolve_path, resolve_path_str};
 
 use alloc::vec::Vec;

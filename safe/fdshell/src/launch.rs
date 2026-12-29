@@ -4,7 +4,7 @@ use core::fmt::Write;
 use error_stack::{Report, ResultExt};
 
 use crate::child::{self, Command};
-use crate::parse::{BuiltinPrefix, CommandLine};
+use crate::parse::CommandLine;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
@@ -27,7 +27,7 @@ pub fn launch(
     let resolved = crate::redirect::resolve_redirects(&cmdline.redirects, &opened, &[], cell)
         .change_context(crate::error::launch::LaunchError::Redirect)?;
 
-    prehash(&cmd, cell);
+    prehash::prehash(&cmd, cell);
 
     // Every launch gets a dedicated report socket for `$_` and the `:=`
     // reports (task #842) and a capture socket, for the fd hand-off. The
@@ -83,33 +83,7 @@ pub fn launch(
     }
 }
 
-/// Best-effort: resolve an external command name (hash table, then PATH) and
-/// store the result, so real runs populate the table like bash. A failure
-/// here is not an error — the child re-resolves and reports it.
-fn prehash(cmd: &Command, cell: &ForkCell<ShellState>) {
-    if cmd.prefix == BuiltinPrefix::Builtin || cmd.name.contains(b'/') {
-        return;
-    }
-    let path = {
-        let Ok(state) = cell.borrow() else {
-            return;
-        };
-        if child::dispatch::builtin_first(&cmd.name, &state) {
-            return;
-        }
-        crate::exec::resolve_path_str(&cmd.name, &state).ok()
-    };
-    let Some(path) = path else {
-        return;
-    };
-    let Ok(mut state) = cell.borrow_mut() else {
-        return;
-    };
-    // #[gamma::skip(cond.always_true, reason = "re-inserting the same path the guard already matched is observably identical", tag = "equivalent")]
-    if state.hash_table.get(&cmd.name) != Some(&path) {
-        state.hash_table.insert(cmd.name.clone(), path);
-    }
-}
+mod prehash;
 
 #[cfg(test)]
 mod tests;

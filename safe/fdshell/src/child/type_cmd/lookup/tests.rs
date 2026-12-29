@@ -14,8 +14,8 @@ fn stored(body: &'static core::ffi::CStr) -> StoredFunction {
         redirects: alloc::vec::Vec::new(),
     }
 }
-use crate::state::ShellState;
 use crate::state::functions::StoredFunction;
+use crate::state::{HashPin, ShellState};
 
 const FULL: &[Arm] = &[
     Arm::Alias,
@@ -42,8 +42,10 @@ fn the_full_set_answers_every_arm_in_order() {
             .insert(ShortCStr::from(c"both"), ShortCStr::from(c"echo"));
         st.functions
             .insert(ShortCStr::from(c"both"), stored(c"true"));
-        st.hash_table
-            .insert(ShortCStr::from(c"hashhit"), ShortCStr::from(c"/bin/sh"));
+        st.hash_table.insert(
+            ShortCStr::from(c"hashhit"),
+            HashPin::name_only(ShortCStr::from(c"/bin/sh")),
+        );
     }
     let state = cell.borrow().unwrap();
     assert!(matches!(
@@ -90,8 +92,10 @@ fn the_command_set_answers_its_own_arms() {
         let mut st = cell.borrow_mut().unwrap();
         st.functions
             .insert(ShortCStr::from(c"myfunc"), stored(c"true"));
-        st.hash_table
-            .insert(ShortCStr::from(c"hashhit"), ShortCStr::from(c"/bin/sh"));
+        st.hash_table.insert(
+            ShortCStr::from(c"hashhit"),
+            HashPin::name_only(ShortCStr::from(c"/bin/sh")),
+        );
     }
     let state = cell.borrow().unwrap();
     assert!(matches!(

@@ -1,9 +1,10 @@
 // mutants: --include-test fdshell --include-test strict
 
 mod path;
+mod pin;
 mod stdpath;
 
-use error_stack::{Report, bail};
+use error_stack::{Report, ResultExt, bail};
 use sys::fcntl::O_PATH;
 use sys::openat2::OpenHow;
 use sys::{AtFd, LocalFd, ShortCStr};
@@ -12,6 +13,7 @@ use crate::error::child_process::ChildProcessError;
 use crate::state::ShellState;
 
 use path::search_path;
+use pin::pinned_path;
 
 pub(crate) use stdpath::resolve_std_path;
 
@@ -51,35 +53,24 @@ fn base(strict: bool, cwd: Option<&LocalFd>) -> AtFd<'_> {
     AtFd::cwd()
 }
 
-/// The pinned table entry, if strict allows it and it opens. A pin that no
-/// longer exists returns `None` and the caller falls back to the PATH search
-/// (self-heal).
-fn pinned_path(
-    bin: &ShortCStr,
-    state: &ShellState,
-) -> Result<Option<(ShortCStr, LocalFd)>, Report<ChildProcessError>> {
-    let strict = state.strict();
-    let Some(pinned) = state.hash_table.get(bin).cloned() else {
-        return Ok(None);
-    };
-    if strict && pinned.starts_with(b"/") {
-        bail!(ChildProcessError::StrictPath(pinned));
-    }
-    match open_checked(&pinned, strict, state.strict_base_fd()) {
-        Ok(fd) => Ok(Some((pinned, fd))),
-        Err(_) => Ok(None),
-    }
+/// A clone of `fd` above the shell's fd floor (`MIN_SHELL_FD`): a pin fd
+/// the forked child inherits must sit out of the range a redirect's
+/// dup2/close can name, or the child's `apply_redirects` could clobber
+/// the pin before `resolve_path` clones it (task #849).
+pub(crate) fn raise_pin_fd(fd: &LocalFd) -> Result<LocalFd, Report<ChildProcessError>> {
+    fd.try_clone_above(crate::redirect::MIN_SHELL_FD)
+        .change_context(ChildProcessError::ExportFailed)
 }
 
 /// The path `bin` would exec, honoring the hash table, with its opened fd:
-/// a bare name with a table entry opens the pinned path; a pin that no
-/// longer exists falls back to the PATH search (self-heal). Names
-/// containing `/` bypass the table. Strict bans an absolute program word,
-/// an absolute pinned path and an absolute PATH entry; relative lookups
-/// resolve against the `cwd` base fd. The returned fd is the only open —
-/// callers exec or keep it directly instead of re-resolving the name
-/// (task #847).
-fn resolve_with_fd(
+/// a bare name with an fd pin clones the pin's validated fd; a name-only
+/// pin opens the pinned path, and a pin that no longer exists falls back
+/// to the PATH search (self-heal, name-only only). Names containing `/`
+/// bypass the table. Strict bans an absolute program word, an absolute
+/// pinned path and an absolute PATH entry; relative lookups resolve
+/// against the `cwd` base fd. The returned fd is the only open — callers
+/// exec or keep it directly instead of re-resolving the name (task #847).
+pub(crate) fn resolve_with_fd(
     bin: &ShortCStr,
     state: &ShellState,
 ) -> Result<(ShortCStr, LocalFd), Report<ChildProcessError>> {
@@ -93,10 +84,19 @@ fn resolve_with_fd(
     search_path(bin, state)
 }
 
+/// The name `bin` would exec, honoring the hash table. An fd pin reports
+/// its stored name with no open at all; a name-only pin verify-opens and
+/// falls back to the PATH search, as [`resolve_with_fd`] does.
 pub fn resolve_path_str(
     bin: &ShortCStr,
     state: &ShellState,
 ) -> Result<ShortCStr, Report<ChildProcessError>> {
+    if let Some(pin) = state.hash_table.get(bin).filter(|pin| pin.fd.is_some()) {
+        if state.strict() && pin.path.starts_with(b"/") {
+            bail!(ChildProcessError::StrictPath(pin.path.clone()));
+        }
+        return Ok(pin.path.clone());
+    }
     resolve_with_fd(bin, state).map(|(name, _fd)| name)
 }
 

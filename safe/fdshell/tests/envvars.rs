@@ -396,6 +396,27 @@ fn the_exec_builtin_hands_the_same_number_to_the_program() {
     );
 }
 
+/// The `exec_at` builtin rides the same plumbing as the forked child:
+/// `shell_sock` and the pinned `%CWD` fd are passed, so the program the
+/// builtin execs gets the `FDSHELL_DIRFD` row (task #849's exec.rs gate).
+#[test]
+fn the_exec_at_builtin_hands_the_same_number_to_the_program() {
+    let dir = scratch("envvars-dirfd-exec-at");
+    let script = format!(
+        "builtin symlinkat {HELPER} --dirfd %CWD env_print; builtin openat2 --dirfd %CWD . --flags O_DIRECTORY %>%foo; builtin exec_at %foo env_print"
+    );
+    let (out, err, code) = run(&dir, &[("FDSHELL_DIRFD", "\0")], &script);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        is_decimal(&row_value(&out, "FDSHELL_DIRFD").unwrap_or_default()),
+        "the exec_at builtin names a number too: {out:?}"
+    );
+    assert!(
+        is_decimal(&row_value(&out, "FDSHELL_SOCKET").unwrap_or_default()),
+        "the exec_at builtin names the socket too: {out:?}"
+    );
+}
+
 /// `exec`/`become` replace the shell **without** a fork, so they hand over
 /// nothing: neither the dirfd nor the socket row is there, while the `FDSHELL_PID`
 /// row is — the row names the exec'd image's own pid, which is also the proof the

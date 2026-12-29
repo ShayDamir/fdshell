@@ -740,3 +740,62 @@ fn hash_three_names_loop_with_a_hit() {
         "the hit stays stored, stdout={out:?}"
     );
 }
+
+/// A validated pin execs the pinned inode after the name is replaced
+/// (task #849): `hash cap <path>` is an explicit (name-only) pin, the
+/// first `cap` upgrades it to a validated fd pin via `prehash`, and the
+/// rename-over then swaps the path for a new inode. bash's `hash -p`
+/// pin re-resolves and runs `NEW` second (measured); fdshell runs the
+/// pinned `OLD` twice. Display stays on the stored name throughout.
+#[test]
+fn validated_pin_execs_the_pinned_inode_after_replacement() {
+    let dir = scratch("hash-pin-capability");
+    let cap = dir.join("cap");
+    let cap2 = dir.join("cap2");
+    for (path, word) in [(&cap, "OLD"), (&cap2, "NEW")] {
+        std::fs::write(path, format!("#!/bin/sh\necho {word}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (out, err, code) = run_with_bin(
+        &dir,
+        &format!(
+            "hash cap {}; cap; builtin renameat2 {} {}; cap; hash cap; hash -t cap; hash",
+            cap.display(),
+            cap2.display(),
+            cap.display()
+        ),
+    );
+    assert_eq!(code, 0, "stderr={err:?}");
+    let cap_str = cap.display().to_string();
+    assert_eq!(
+        out.lines().map(str::to_owned).collect::<Vec<_>>(),
+        vec![
+            "OLD".to_owned(),
+            "OLD".to_owned(),
+            cap_str.clone(),
+            cap_str.clone(),
+            format!("cap\t{cap_str}"),
+        ],
+        "the pinned inode runs twice and display keeps the stored name, stdout={out:?}"
+    );
+}
+
+/// A validated pin survives unlinking the name (task #849): the first
+/// `exec_ok` (exit 42) prehashes a validated fd pin, `builtin unlinkat`
+/// removes the name, and the second run still exits 42 through the fd
+/// — a name-only pin would fall back to the PATH search and fail.
+#[test]
+fn validated_pin_survives_unlinking_the_name() {
+    let dir = scratch("hash-pin-unlink");
+    let copy = dir.join("exec_ok");
+    std::fs::copy(HELPER, &copy).unwrap();
+    let (out, err, code) = run_with_bin(
+        &dir,
+        &format!(
+            "exec_ok; builtin unlinkat {}; exec_ok; echo rc=$?",
+            copy.display()
+        ),
+    );
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out.trim(), "rc=42", "stdout={out:?}");
+}

@@ -7,6 +7,7 @@ use crate::parse::{BuiltinPrefix, CommandLine};
 use alloc::format;
 use alloc::vec;
 use alloc::vec::Vec;
+use std::os::unix::fs::PermissionsExt;
 use sys::{ImportedStr, Origin, Position, ShortCStr};
 
 fn s(text: &str) -> ShortCStr {
@@ -67,7 +68,7 @@ fn set_var(cell: &ForkCell<ShellState>, name: &str, value: &str) {
 /// The table's entry for `name`, if any.
 fn entry(cell: &ForkCell<ShellState>, name: &str) -> Option<Vec<u8>> {
     let state = cell.borrow().unwrap();
-    state.hash_table.get(&s(name)).map(bytes)
+    state.hash_table.get(&s(name)).map(|pin| bytes(&pin.path))
 }
 
 /// The status `hash` left in the state (the rc the shell reports).
@@ -269,6 +270,39 @@ fn three_names_run_the_per_name_loop() {
         "the hit stays stored"
     );
     assert!(entry(&cell, "zzz1").is_none(), "a miss stores nothing");
+}
+
+/// `hash name path` pins and exits 0 — the pin form's rc, not just its
+/// table write (task #849).
+#[test]
+fn insert_pins_and_exits_zero() {
+    let cell = ForkCell::new(ShellState::new());
+    run(&["ls", "/bin/true"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
+    assert_eq!(entry(&cell, "ls").as_deref(), Some(b"/bin/true".as_slice()));
+}
+
+/// 3+ bare names with only hits store every name and exit 0 (the
+/// per-name loop's `missing` starts false and stays so — task #849).
+#[test]
+fn rehash_each_hits_only_stores_and_exits_zero() {
+    let dir = testutil::scratch("hash-rehash-hits");
+    for name in ["aaa", "bbb", "ccc"] {
+        let path = dir.join(name);
+        std::fs::write(&path, "#!/bin/sh\necho ran\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let cell = ForkCell::new(ShellState::new());
+    set_var(&cell, "PATH", dir.to_str().unwrap());
+    run(&["aaa", "bbb", "ccc"], &cell).unwrap();
+    assert_eq!(status(&cell), 0);
+    for name in ["aaa", "bbb", "ccc"] {
+        assert_eq!(
+            entry(&cell, name).as_deref(),
+            Some(format!("{}/{}", dir.display(), name).as_bytes()),
+            "{name} must be stored by the per-name loop"
+        );
+    }
 }
 
 /// `hash -p pathname name…` inserts each name → pathname.
