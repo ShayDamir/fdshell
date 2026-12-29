@@ -1227,6 +1227,59 @@ fn colon_word_positional_join_rows() {
             "<ab>",
         ),
         (r#"set -- a b; IFS=; u=; printf "<%s>" ${u:=${@}}"#, "<a b>"),
+        (
+            r#"set -- a b; IFS=,; u=; printf "%s|%s" "${u:=${@}}" "$u""#,
+            "a b|a b",
+        ),
+        // A trailing empty positional keeps its joiner (task #853).
+        (
+            r#"set -- a ""; IFS=,; u=; printf "<%s>" "${u:=${@}}""#,
+            "<a >",
+        ),
+        (
+            r#"set -- a ""; IFS=,; u=; printf "<%s>" "${u:=${*}}""#,
+            "<a,>",
+        ),
+        // A set parameter keeps its value: the word is not expanded.
+        (
+            r#"set -- a b; IFS=,; u=set; printf "<%s>" "${u:=${@}}""#,
+            "<set>",
+        ),
+        // A quoted nested spelling joins the same way (task #853).
+        (
+            r#"set -- a b; IFS=,; u=; printf "<%s>" "${u:="${@}"}""#,
+            "<a b>",
+        ),
+        (
+            r#"set -- a b; IFS=,; u=; printf "<%s>" "${u:="${*}"}""#,
+            "<a,b>",
+        ),
+        // The non-colon `=` twin joins like the colon one (task #853).
+        (
+            r#"set -- a b; IFS=,; unset u; printf "<%s>" "${u=${@}}""#,
+            "<a b>",
+        ),
+        (
+            r#"set -- a b; IFS=,; unset u; printf "<%s>" "${u=${*}}""#,
+            "<a,b>",
+        ),
+        // `:-` / `:+` keep the argument join (task #795, control rows).
+        (
+            r#"set -- a b; IFS=,; u=; printf "<%s>" "${u:-${@}}""#,
+            "<a><b>",
+        ),
+        (
+            r#"set -- a b; IFS=,; u=; printf "<%s>" "${u:-${*}}""#,
+            "<a,b>",
+        ),
+        (
+            r#"set -- a b; IFS=,; u=set; printf "<%s>" "${u:+${@}}""#,
+            "<a><b>",
+        ),
+        (
+            r#"set -- a b; IFS=,; u=set; printf "<%s>" "${u:+${*}}""#,
+            "<a,b>",
+        ),
     ] {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), (want, 0), "{script:?}: stderr={err}");
@@ -1247,6 +1300,15 @@ fn colon_word_positional_join_rows() {
         ),
         (
             r#"set -- a b; IFS=; u=; printf "%s" "${u:?${*}}""#,
+            "u: a b",
+        ),
+        // The non-colon `?` twin space-joins the message too (task #853).
+        (
+            r#"set -- a b; IFS=,; unset u; printf "%s" "${u?${@}}""#,
+            "u: a b",
+        ),
+        (
+            r#"set -- a b; IFS=,; unset u; printf "%s" "${u?${*}}""#,
             "u: a b",
         ),
     ] {
