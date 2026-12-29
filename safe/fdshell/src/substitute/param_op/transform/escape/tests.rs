@@ -15,7 +15,7 @@ fn named_escapes_mid_string_keep_the_following_byte() {
         (b"a\\rb".as_slice(), [b'a', 0x0d, b'b'].as_slice()),
         (b"a\\tb".as_slice(), [b'a', 0x09, b'b'].as_slice()),
         (b"a\\vb".as_slice(), [b'a', 0x0b, b'b'].as_slice()),
-        (b"a\\\\b".as_slice(), [b'a', b'\\', b'b'].as_slice()),
+        (b"a\\\\b".as_slice(), b"a\\b".as_slice()),
     ] {
         assert_eq!(expand(input), want, "{input:?}");
     }

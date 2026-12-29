@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+// mutants: --test-lib
 use super::marks::is_stray_closer;
 use super::*;
 use crate::keywords::{Closer, Place};
@@ -43,7 +44,6 @@ fn scan_time_prefixed_keyword_block() {
                 block_start,
                 end_pos,
                 closed,
-                bodies: _,
                 ..
             } => {
                 assert_eq!(*block_start, 0, "{:?}", line);
@@ -70,7 +70,6 @@ fn scan_time_prefixed_group_span_starts_at_the_prefix() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -97,7 +96,6 @@ fn scan_if_block_end_pos() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -121,7 +119,6 @@ fn scan_for_block_end_pos() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -145,7 +142,6 @@ fn scan_case_block_end_pos() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -227,7 +223,6 @@ fn scan_if_with_leading_whitespace() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -251,7 +246,6 @@ fn scan_for_with_leading_whitespace() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -364,7 +358,6 @@ fn scan_comment_on_block_line() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -413,7 +406,6 @@ fn scan_block_not_closed() {
             block_start,
             end_pos: _,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -750,7 +742,6 @@ fn scan_block_heredoc_body_fi_does_not_close() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -854,7 +845,6 @@ fn scan_wait_block_opens_on_subsequent_line() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -879,7 +869,6 @@ fn scan_wait_block_opens_on_same_line_keyword() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);
@@ -907,7 +896,6 @@ fn scan_function_block_keyword_form_span() {
                 block_start,
                 end_pos,
                 closed,
-                bodies: _,
                 ..
             },
             Segment::Statement { cmd, off, .. },
@@ -1285,7 +1273,6 @@ fn check_block(line: &[u8], want: (usize, usize, bool)) {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => assert_eq!((*block_start, *end_pos, *closed), want, "{line:?}"),
         Segment::Statement { .. } => panic!("{line:?} must be a group block"),
@@ -1305,7 +1292,6 @@ fn check_segments(line: &[u8], want: &[(usize, usize, bool)]) {
                 block_start,
                 end_pos,
                 closed,
-                bodies: _,
                 ..
             } => Some((*block_start, *end_pos, *closed)),
             Segment::Statement { .. } => None,
@@ -1982,7 +1968,6 @@ fn scan_for_block_with_a_closer_shaped_list_word() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(*block_start, 0);

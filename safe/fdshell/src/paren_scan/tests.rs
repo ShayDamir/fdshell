@@ -33,7 +33,7 @@ fn unescaped_parens_still_track_depth() {
 
 #[test]
 fn iterator_form_skips_the_escape_pair() {
-    let mut bytes = [b'a', b'\\', b')', b'b', b')'].into_iter().peekable();
+    let mut bytes = (*b"a\\)b)").into_iter().peekable();
     let got = scan_paren_body(&mut bytes, 1);
     assert_eq!(got, Some(vec![b'a', b'\\', b')', b'b']));
     // The closing paren is consumed, so the iterator is drained after it.
@@ -44,7 +44,7 @@ fn iterator_form_skips_the_escape_pair() {
 fn trailing_backslash_never_closes_the_body() {
     // The pair needs a second byte: a trailing `\` ends the scan with `None`.
     assert_eq!(scan_at(b"a\\", 0, 1), None);
-    let mut bytes = [b'a', b'\\'].into_iter().peekable();
+    let mut bytes = (*b"a\\").into_iter().peekable();
     assert_eq!(scan_paren_body(&mut bytes, 1), None);
 }
 

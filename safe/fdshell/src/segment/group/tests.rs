@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+// mutants: --test-lib
 use super::*;
 use crate::scan::{Quotes, ScanState};
 use crate::segment::Segment;
@@ -77,7 +78,6 @@ fn unclosed_group_is_open() {
             end_pos,
             closed,
             midrun_open,
-            bodies: _,
             ..
         } => {
             assert_eq!((block_start, end_pos), (0, 8));
@@ -112,7 +112,6 @@ fn group_resume_never_reopens_the_group_body() {
             block_start,
             end_pos,
             closed,
-            bodies: _,
             ..
         } => {
             assert_eq!(block_start, 19);

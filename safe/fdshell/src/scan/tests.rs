@@ -195,11 +195,11 @@ fn advance_top_level_parens_reset_word() {
 
 #[test]
 fn is_word_break_chars() {
-    let breaks = [b' ', b'\t', b'\n', b';', b'|', b'&', b'<', b'>'];
+    let breaks = *b" \t\n;|&<>";
     for &b in &breaks {
         assert!(super::advance::is_word_break(b));
     }
-    let words = [b'a', b'0', b'_', b'-', b'.', b'/', b'{', b'"', b'#'];
+    let words = *b"a0_-./{\"#";
     for &b in &words {
         assert!(!super::advance::is_word_break(b));
     }

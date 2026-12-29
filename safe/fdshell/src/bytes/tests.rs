@@ -42,7 +42,7 @@ fn escape_pair_applies_inside_an_ansi_c_span() {
 // directions.
 #[test]
 fn word_break_answers_both_operand_classes() {
-    for b in [b' ', b'\t', b'\n', b';', b'|', b'&', b'<', b'>', b'(', b')'] {
+    for b in *b" \t\n;|&<>()" {
         assert!(word_break(b), "{} breaks a keyword word", b as char);
     }
     for b in [

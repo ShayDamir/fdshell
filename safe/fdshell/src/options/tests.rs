@@ -175,7 +175,7 @@ fn flag_lookup_rejects_bytes_that_are_not_flags() {
     // `F` is fdshell's fd-list word, not an option; the POSIX short flags
     // fdshell has no option for (`a`, `T`) and the case neighbours (`c` is not
     // `C`, `V` is not `v`) stay unknown.
-    for flag in [b'F', b'c', b'V', b'a', b'T', b'-', b'0', b' '] {
+    for flag in *b"FcVaT-0 " {
         assert_eq!(
             flag_lookup(flag),
             None,

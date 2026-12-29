@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used)]
+// mutants: --test-lib
 
 //! The epic's byte-level golden output lives here: every row feeds a scripted key
 //! sequence (or raw bytes through the decoder) and asserts the exact bytes the
@@ -506,8 +507,8 @@ fn the_ring_holds_the_measured_ten_slots_and_drops_the_oldest() {
         editor.handle(Key::Home);
     }
     assert_eq!(editor.ring.len(), 10);
-    assert_eq!(editor.ring.slot(0), Some(&[b'k'][..]));
-    assert_eq!(editor.ring.slot(9), Some(&[b'b'][..]));
+    assert_eq!(editor.ring.slot(0), Some(&(*b"k")[..]));
+    assert_eq!(editor.ring.slot(9), Some(&(*b"b")[..]));
 }
 
 // Wrapping, the wide and zero-width units, the screen width.

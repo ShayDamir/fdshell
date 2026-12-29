@@ -25,9 +25,7 @@ use crate::mask::{MaskBit, quoted_at};
 /// because the byte splitters break words on raw operator bytes and a quoted
 /// operator keeps its quote bytes.
 pub(crate) fn pair_payload<'a>(word: &'a [u8], mask: &[MaskBit]) -> Option<&'a [u8]> {
-    let op = word
-        .windows(2)
-        .position(|w| w == [b'|', b'|'] || w == [b'&', b'&'])?;
+    let op = word.windows(2).position(|w| w == *b"||" || w == *b"&&")?;
     if quoted_at(mask, op) {
         return None;
     }

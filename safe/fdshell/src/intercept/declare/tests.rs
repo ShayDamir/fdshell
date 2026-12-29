@@ -38,7 +38,7 @@ fn the_mode_carries_the_prefix_and_the_filters() {
     assert!(!plain.prefixed && !plain.arrays && !plain.exports && !plain.readonly);
     let display = list::Mode::of(specs::of(b"declare").unwrap(), b"p");
     assert!(display.prefixed && !display.arrays && !display.exports && !display.readonly);
-    for letter in [b'a', b'r', b'x'] {
+    for letter in *b"arx" {
         let mode = list::Mode::of(specs::of(b"declare").unwrap(), &[letter]);
         assert!(mode.prefixed, "-{letter} displays the prefixed form");
     }
