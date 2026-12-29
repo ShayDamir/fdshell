@@ -31,6 +31,7 @@ pub(super) fn prehash(cmd: &Command, cell: &ForkCell<ShellState>) {
     let Ok(mut state) = cell.borrow_mut() else {
         return;
     };
+    // gamma-equivalent: cond.always_true on `if !matches!(` -> `true`; invariant: re-inserting a validated pin with the same path is observably identical — a fresh clone of the same inode; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(cond.always_true, reason = "re-inserting a validated pin with the same path is observably identical — a fresh clone of the same inode", tag = "equivalent")]
     if !matches!(
         state.hash_table.get(&cmd.name),

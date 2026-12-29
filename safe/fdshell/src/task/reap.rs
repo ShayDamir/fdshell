@@ -6,6 +6,7 @@ use error_stack::{Report, ResultExt};
 use sys::siginfo::WaitStatus;
 
 /// Block on `task`'s pidfd and commit its captures on a clean exit.
+// gamma-equivalent: stmt.delete_call on `state.add_child_times(times)` -> ``; invariant: a background child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(stmt.delete_call, reason = "a background child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence", tag = "equivalent")]
 pub(super) fn reap(task: Task, state: &mut ShellState) -> Result<WaitStatus, Report<TaskError>> {
     let (status, times) = task
@@ -29,6 +30,7 @@ pub(super) fn reap(task: Task, state: &mut ShellState) -> Result<WaitStatus, Rep
 /// Reap every background job: the named table, then the plain-`&` deque in
 /// FIFO order. POSIX: `wait` with no operands returns 0 (measured against
 /// bash), so the reaped statuses feed only the accumulated child times.
+// gamma-equivalent: loop.continue_to_break on `continue` -> `break`; invariant: remove_named only misses for a key named_keys just handed back, which cannot happen; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(loop.continue_to_break, reason = "remove_named only misses for a key named_keys just handed back, which cannot happen", tag = "equivalent")]
 pub(super) fn wait_all(state: &mut ShellState) -> Result<WaitStatus, Report<TaskError>> {
     for key in state.jobs.named_keys() {

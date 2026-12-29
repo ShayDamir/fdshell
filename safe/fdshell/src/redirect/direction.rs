@@ -38,6 +38,7 @@ impl RedirectDirection {
     /// the opened fd is classified and a dangling symlink answers the
     /// kernel's `ENOENT` instead of creating its target.
     pub fn noclobber_existing_flags(&self) -> i32 {
+        // gamma-equivalent: arith.add_to_sub on `O_EXCL + O_TRUNC` -> `(O_EXCL) - (O_TRUNC)`; invariant: `open_flags` never sets `O_EXCL`, so the mask's `O_EXCL` bit is dead on every reachable input: `(O_EXCL + O_TRUNC) - O_CREAT` clears the same bits; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(arith.add_to_sub, reason = "`open_flags` never sets `O_EXCL`, so the mask's `O_EXCL` bit is dead on every reachable input: `(O_EXCL + O_TRUNC) - O_CREAT` clears the same bits", tag = "equivalent")]
         self.open_flags() & !(O_EXCL + O_TRUNC + O_CREAT)
     }

@@ -36,6 +36,7 @@ pub(super) fn open_noclobber(
     let name = path.export();
     match sys::openat2::open(&name, RedirectDirection::noclobber_flags()) {
         Ok(fd) => Ok(fd),
+        // gamma-equivalent: match_guard.always_true on `e.errno() == sys::errno::EEXIST` -> `true`; invariant: the second attempt re-issues the same open, so every non-EEXIST errno re-answers identically; only a mid-window deletion differs, which no deterministic test can pin; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(match_guard.always_true, reason = "the second attempt re-issues the same open, so every non-EEXIST errno re-answers identically; only a mid-window deletion differs, which no deterministic test can pin", tag = "equivalent")]
         Err(e) if e.errno() == sys::errno::EEXIST => {
             let fd = sys::openat2::open(&name, def.direction.noclobber_existing_flags())

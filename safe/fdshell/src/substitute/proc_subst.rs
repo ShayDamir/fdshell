@@ -21,6 +21,7 @@ use crate::state::ShellState;
 /// the trigger byte: on `<` the end the outer command uses is the read end, on
 /// `>` the write end. `quoted` is the trigger byte's mask bit, inherited by
 /// every byte of the rendered path.
+// gamma-equivalent: parameter.default_shadow on `) -> Result<(), Report<ResolveError>> {` -> ``; invariant: the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(parameter.default_shadow, reason = "the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here", tag = "equivalent")]
 pub(super) fn handle(
     peek: &mut super::mask::Counting<'_>,
@@ -70,9 +71,13 @@ fn run_body(body: Vec<u8>, cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd
     drop(other);
     // Inner scripts run standalone: state changes die with the child, so
     // provenance here is unobservable — position/origin are nominal.
+    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the position is nominal and unobservable for an inner script; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(literal.int_decrement, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
+    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the position is nominal and unobservable for an inner script; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(literal.int_decrement, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
+    // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the position is nominal and unobservable for an inner script; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(literal.int_increment, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
+    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: the position is nominal and unobservable for an inner script; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(literal.int_increment, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
     let text = sys::ScriptText::new(
         sys::ShortCStr::from_vec(body).unwrap_or_default(),
@@ -80,6 +85,7 @@ fn run_body(body: Vec<u8>, cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd
         sys::Origin::Shell,
     );
     let _ = crate::repl::run_script(&text, cell);
+    // gamma-unreachable: literal.int_increment on `sys::Position::new(1, 1),` -> `2`; invariant: the borrow cannot fail in the forked child (`reset_after_fork` ran), so the `map_or` default is unreachable; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(literal.int_increment, reason = "the borrow cannot fail in the forked child (`reset_after_fork` ran), so the `map_or` default is unreachable", tag = "unreachable")]
     let code = cell.borrow().map_or(0, |s| s.last_status.exit_code());
     sys::exit(code)
@@ -92,6 +98,7 @@ fn run_body(body: Vec<u8>, cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd
 /// expansion, so no `dup` qualifies — it is the shell's own `CLOEXEC`
 /// descriptor, which [`crate::state::procsub`] keeps until the command finishes.
 #[allow(clippy::too_many_arguments)]
+// gamma-equivalent: parameter.default_shadow on `) -> Result<(), Report<ResolveError>> {` -> ``; invariant: the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(parameter.default_shadow, reason = "the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here", tag = "equivalent")]
 fn render(
     rd: LocalFd,
@@ -103,6 +110,7 @@ fn render(
     quoted: bool,
     pidfd: LocalFd,
 ) -> Result<(), Report<ResolveError>> {
+    // gamma-equivalent: cond.always_true on `let (keep, other) = if dir == b'<' { (rd, wr) } else { (wr, rd) };` -> `true`; invariant: the magic path opens `O_RDWR`, so naming either end of the pipe delivers the same pipe; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(cond.always_true, reason = "the magic path opens `O_RDWR`, so naming either end of the pipe delivers the same pipe", tag = "equivalent")]
     let (keep, other) = if dir == b'<' { (rd, wr) } else { (wr, rd) };
     drop(other);

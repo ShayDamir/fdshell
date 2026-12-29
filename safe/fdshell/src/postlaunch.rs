@@ -36,8 +36,11 @@ fn apply_captures(
     crate::capture::capture_and_commit(capture_fd, child_pid, captures, state)
 }
 
+// gamma-equivalent: stmt.delete_call on `state.add_child_times(times)` -> ``; invariant: the FatalExpansion report's own exit code is 1, so the pre-set last exit is a backstop the caller never observes; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(stmt.delete_call, reason = "the FatalExpansion report's own exit code is 1, so the pre-set last exit is a backstop the caller never observes", tag = "equivalent")]
+// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: same exit-code backstop as the delete mutant; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(literal.int_decrement, reason = "same exit-code backstop as the delete mutant", tag = "equivalent")]
+// gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: same exit-code backstop as the delete mutant; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(literal.int_increment, reason = "same exit-code backstop as the delete mutant", tag = "equivalent")]
 pub fn finish_cmd(
     cmdline: CommandLine,
@@ -89,6 +92,7 @@ pub fn finish_cmd(
     }
 }
 
+// gamma-equivalent: stmt.delete_call on `state.add_child_times(times)` -> ``; invariant: a pipeline child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence; the same call is pinned in finish_cmd; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(stmt.delete_call, reason = "a pipeline child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence; the same call is pinned in finish_cmd", tag = "equivalent")]
 pub fn run_pipeline(
     stages: &[ExpandedStage<'_>],

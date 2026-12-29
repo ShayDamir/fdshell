@@ -57,6 +57,7 @@ pub(crate) fn recv(
     sock: &sys::LocalFd,
     child_pid: sys::Pid,
 ) -> Result<Option<Write>, Report<LaunchError>> {
+    // gamma-equivalent: literal.int_increment on `0u8` -> `1`; invariant: recv_fd overwrites the whole buffer before the tag is read; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(literal.int_increment, reason = "recv_fd overwrites the whole buffer before the tag is read", tag = "equivalent")]
     let mut buf = [0u8; sys::shellfd::TAG_MAX];
     let (fd, tag) = match sock.recv_fd(&mut buf, child_pid) {

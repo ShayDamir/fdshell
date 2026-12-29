@@ -84,7 +84,9 @@ impl ImportedFd {
         // fcntl on invalid fd returns -1/EBADF safely.
         let flags = crate::cvt(unsafe { libc::fcntl(self.0, crate::fcntl::F_GETFD) as isize })
             .change_context(crate::ImportedFdError::GetFlags)?;
+        // gamma-equivalent: bitwise.and_to_or on `if flags & crate::fcntl::FD_CLOEXEC as isize == 0 {` -> ``; invariant: the `|` form never short-circuits, so it always issues F_SETFD 0; on an already-clear fd that is a no-op; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(bitwise.and_to_or, reason = "the `|` form never short-circuits, so it always issues F_SETFD 0; on an already-clear fd that is a no-op", tag = "equivalent")]
+        // gamma-equivalent: cond.always_false on `if flags & crate::fcntl::FD_CLOEXEC as isize == 0 {` -> `false`; invariant: always issuing F_SETFD 0 is observably identical to issuing it only when the bit is set; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(cond.always_false, reason = "always issuing F_SETFD 0 is observably identical to issuing it only when the bit is set", tag = "equivalent")]
         if flags & crate::fcntl::FD_CLOEXEC as isize == 0 {
             return Ok(());

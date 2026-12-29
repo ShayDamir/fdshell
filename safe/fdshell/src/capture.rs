@@ -49,8 +49,10 @@ pub fn do_captures(
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut pending = slots.iter().filter(|s| s.needs_more()).count();
+    // gamma-equivalent: relational.gt_to_ge on `pending > 0` -> `(pending) >= (0)`; invariant: the socket is non-blocking, so at pending == 0 the next recv_fd answers EAGAIN, which recv_fd maps to Closed and the loop breaks on either way; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(relational.gt_to_ge, reason = "the socket is non-blocking, so at pending == 0 the next recv_fd answers EAGAIN, which recv_fd maps to Closed and the loop breaks on either way", tag = "equivalent")]
     while pending > 0 {
+        // gamma-equivalent: literal.int_increment on `0u8` -> `1`; invariant: recv_fd overwrites the whole buffer before the tag is read; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(literal.int_increment, reason = "recv_fd overwrites the whole buffer before the tag is read", tag = "equivalent")]
         let mut buf = [0u8; sys::shellfd::TAG_MAX];
         let (fd, rtag) = match capture_fd.recv_fd(&mut buf, expected_pid) {
@@ -68,10 +70,14 @@ pub fn do_captures(
             && let Some(slot) = slots.get_mut(i)
         {
             slot.take(fd, rtag);
+            // gamma-equivalent: cond.always_false on `!slot.needs_more()` -> `false`; invariant: the socket is non-blocking, so a pending count that never drops still ends at the next EAGAIN, mapped to Closed; the caller drops capture_fd either way; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(cond.always_false, reason = "the socket is non-blocking, so a pending count that never drops still ends at the next EAGAIN, mapped to Closed; the caller drops capture_fd either way", tag = "equivalent")]
             if !slot.needs_more() {
+                // gamma-equivalent: assign.sub_to_add on `pending -= 1` -> `pending += (1)`; invariant: same non-blocking end as the always_false mutant: the loop still exits at EAGAIN and the slots are all filled; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(assign.sub_to_add, reason = "same non-blocking end as the always_false mutant: the loop still exits at EAGAIN and the slots are all filled", tag = "equivalent")]
+                // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: subtracting 0 leaves pending unchanged, with the same non-blocking end as the delete mutant; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(literal.int_decrement, reason = "subtracting 0 leaves pending unchanged, with the same non-blocking end as the delete mutant", tag = "equivalent")]
+                // gamma-equivalent: stmt.delete_assign on `pending -= 1;` -> ``; invariant: same non-blocking end: the loop still exits at EAGAIN once the slots are filled; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(stmt.delete_assign, reason = "same non-blocking end: the loop still exits at EAGAIN once the slots are filled", tag = "equivalent")]
                 pending -= 1;
             }

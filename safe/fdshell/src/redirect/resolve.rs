@@ -83,28 +83,34 @@ fn resolve_one(
 ) -> Result<(Redirect, Option<Redirect>), Report<OpenRedirectError>> {
     match &r.source {
         super::RedirectSource::Var(var) => {
+            // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
             arms::resolve_var(var, r.export_to, r.extra_to, min_fd, cell)
         }
         super::RedirectSource::Path { .. } => {
             let entry = opened_iter.next().ok_or(OpenRedirectError::Open)?;
+            // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
             arms::resolve_path(r, entry, min_fd, built, seed, noclobber && r.write_flag())
         }
         super::RedirectSource::HereString { word, mask, spans } => {
+            // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
             here::resolve_string(r, word, mask, spans, min_fd, cache, cell)
         }
         super::RedirectSource::HereDoc { body, expand } => {
+            // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
             here::resolve_doc(r, body, *expand, min_fd, cache, cell)
         }
         super::RedirectSource::Dup(from) => {
+            // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
             arms::resolve_dup(r.export_to, min_fd, *from, built, seed)
         }
         super::RedirectSource::DupWord { .. } => {
             let entry = opened_iter.next().ok_or(OpenRedirectError::Open)?;
+            // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
             arms::resolve_dup_word(r, entry, min_fd, built, seed, noclobber && r.write_flag())
         }

@@ -104,6 +104,7 @@ pub(crate) fn unit_width(bytes: &[u8]) -> usize {
 /// so the scan for the incomplete one simply ends where the ESC sits.
 fn escape_len(bytes: &[u8], start: usize) -> usize {
     let mut pos = start + 1;
+    // gamma-equivalent: literal.int_decrement on `0x40` -> `63`; invariant: the only byte 0x3F is in both bands, so it is consumed by the parameter step either way, and every byte below it answers the same; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(literal.int_decrement, reason = "the only byte 0x3F is in both bands, so it is consumed by the parameter step either way, and every byte below it answers the same", tag = "equivalent")]
     let lo = 0x40;
     let introducer = bytes.get(pos).is_some_and(|&b| (lo..=0x5F).contains(&b));
@@ -113,6 +114,7 @@ fn escape_len(bytes: &[u8], start: usize) -> usize {
     while bytes.get(pos).is_some_and(|&b| (0x20..=0x3F).contains(&b)) {
         pos += 1;
     }
+    // gamma-equivalent: literal.int_decrement on `0x40` -> `63`; invariant: a 0x3F byte reaching the final check would already have been consumed by the parameter loop, so the 0x40 lower bound is unreachable there; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(literal.int_decrement, reason = "a 0x3F byte reaching the final check would already have been consumed by the parameter loop, so the 0x40 lower bound is unreachable there", tag = "equivalent")]
     let lo = 0x40;
     let final_byte = bytes.get(pos).is_some_and(|&b| (lo..=0x7E).contains(&b));
@@ -146,12 +148,17 @@ fn codepoint(bytes: &[u8], pos: usize) -> Option<(usize, usize)> {
     // `the_ascii_lead_has_its_own_decode_answer` pins that answer.
     let mut cp = u32::from(lead)
         & match len {
+            // gamma-equivalent: literal.int_decrement on `0x1F` -> `30`; invariant: the only table range a two-byte codepoint reaches is 0x300-0x36F, and dropping the lead low bit shifts by 64 only where both sides stay inside or outside it; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(literal.int_decrement, reason = "the only table range a two-byte codepoint reaches is 0x300-0x36F, and dropping the lead low bit shifts by 64 only where both sides stay inside or outside it", tag = "equivalent")]
             2 => 0x1F,
             3 => 0x0F,
+            // gamma-equivalent: literal.int_decrement on `0x07` -> `6`; invariant: four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(literal.int_decrement, reason = "four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer", tag = "equivalent")]
+            // gamma-equivalent: literal.int_increment on `0x07` -> `8`; invariant: four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(literal.int_increment, reason = "four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer", tag = "equivalent")]
+            // gamma-equivalent: literal.int_to_one on `0x07` -> `1`; invariant: four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(literal.int_to_one, reason = "four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer", tag = "equivalent")]
+            // gamma-equivalent: literal.int_to_zero on `0x07` -> `0`; invariant: four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(literal.int_to_zero, reason = "four-byte codepoints are at least 0x10000, above every table range, so the lead mask never moves a width answer", tag = "equivalent")]
             _ => 0x07,
         };

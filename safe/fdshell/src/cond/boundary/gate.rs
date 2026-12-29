@@ -56,6 +56,7 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
                     // never resumes ungated inside comment text). Landing **on**
                     // the newline that ends the comment lets the `\n` arm below
                     // end the gate at depth 0 (task #296).
+                    // gamma-equivalent: expr.increment on `i` -> `(i) + 1`; invariant: comment_end scans forward to the next newline from anywhere inside the comment; re-derive when: the reason's invariant stops holding
                     // #[gamma::skip(expr.increment, reason = "comment_end scans forward to the next newline from anywhere inside the comment", tag = "equivalent")]
                     i = comment_end(line, i);
                     continue;
@@ -64,6 +65,7 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
                     line,
                     i,
                     &mut pairing,
+                    // gamma-equivalent: expr.increment on `run_start` -> `(run_start) + 1`; invariant: read only when the pairing is closed, where run_start is the scan start or a heredoc newline, so a +1 shift leaves the trimmed run unchanged; re-derive when: the reason's invariant stops holding
                     // #[gamma::skip(expr.increment, reason = "read only when the pairing is closed, where run_start is the scan start or a heredoc newline, so a +1 shift leaves the trimmed run unchanged", tag = "equivalent")]
                     run_start,
                     place,
@@ -76,6 +78,7 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
             // opener restarts the run, so the two scans cannot disagree.
             if opens_at(line, i) && depth::opens(line, run_start, i) {
                 group_depth += 1;
+                // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(literal.int_increment, reason = "the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run", tag = "equivalent")]
                 run_start = i + 1;
             } else if b == b'}' && depth::closes(line, run_start, i) {
@@ -85,6 +88,7 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
             match subshell::step(
                 line,
                 i,
+                // gamma-equivalent: expr.increment on `run_start` -> `(run_start) + 1`; invariant: at_run reads the run's trimmed text; a shift matters only when run_start sits on a word's first byte, where the pairing or group depth already masks the opener; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(expr.increment, reason = "at_run reads the run's trimmed text; a shift matters only when run_start sits on a word's first byte, where the pairing or group depth already masks the opener", tag = "equivalent")]
                 run_start,
                 &mut opened,
@@ -93,6 +97,7 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
             ) {
                 Step::Opener => {
                     subshell_depth += 1;
+                    // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run; re-derive when: the reason's invariant stops holding
                     // #[gamma::skip(literal.int_increment, reason = "the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run", tag = "equivalent")]
                     run_start = i + 1;
                 }
@@ -101,8 +106,10 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
             }
             if let Some(body::Step::Skip(resume)) = body::step(
                 line,
+                // gamma-equivalent: expr.increment on `run_start` -> `(run_start) + 1`; invariant: the window start is line_start, invariant under a +1 shift; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(expr.increment, reason = "the window start is line_start, invariant under a +1 shift", tag = "equivalent")]
                 run_start,
+                // gamma-equivalent: expr.increment on `i` -> `(i) + 1`; invariant: the window end needs both < bytes to form a region, so a +1 shift never creates one a call early; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(expr.increment, reason = "the window end needs both < bytes to form a region, so a +1 shift never creates one a call early", tag = "equivalent")]
                 i,
                 pairing.is_open(),
@@ -112,7 +119,9 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
                 // inside one, it resumes at the last delimiter's newline.
                 i = resume;
                 run_start = i;
+                // gamma-equivalent: stmt.delete_assign on `state.word_active = false` -> ``; invariant: the resume lands on the delimiter's newline, whose separator arm resets word_active before any word-start decision; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(stmt.delete_assign, reason = "the resume lands on the delimiter's newline, whose separator arm resets word_active before any word-start decision", tag = "equivalent")]
+                // gamma-equivalent: literal.bool_flip on `false` -> `true`; invariant: the resume lands on the delimiter's newline, whose separator arm resets word_active before any word-start decision; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(literal.bool_flip, reason = "the resume lands on the delimiter's newline, whose separator arm resets word_active before any word-start decision", tag = "equivalent")]
                 state.word_active = false;
                 continue;
@@ -122,7 +131,9 @@ pub(crate) fn gate_end(line: &[u8], from: usize, state: &mut ScanState) -> usize
                 // top-level `&&`/`||` is part of the operator token, so it does
                 // not end the gated list either — the gate spans it exactly as it
                 // spans the same-line spelling. A `;` still ends it.
+                // gamma-equivalent: expr.decrement on `i` -> `(i) - 1`; invariant: the walk only needs the operator token: one byte either side of the newline still reaches it; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(expr.decrement, reason = "the walk only needs the operator token: one byte either side of the newline still reaches it", tag = "equivalent")]
+                // gamma-equivalent: expr.increment on `i` -> `(i) + 1`; invariant: the walk only needs the operator token: one byte either side of the newline still reaches it; re-derive when: the reason's invariant stops holding
                 // #[gamma::skip(expr.increment, reason = "the walk only needs the operator token: one byte either side of the newline still reaches it", tag = "equivalent")]
                 let terminator = b == b'\n' && last_op::ends_on_operator(line, i);
                 if group_depth == 0 && subshell_depth == 0 && !pairing.is_open() && !terminator {

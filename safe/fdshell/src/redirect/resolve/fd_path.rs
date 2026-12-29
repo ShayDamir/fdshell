@@ -31,6 +31,7 @@ use error_stack::{Report, ResultExt};
 /// on the open, as bash's does. The open failure **names** the magic word
 /// (bash 5.3.20: `2> /dev/fd/7: No such file or directory`); the number lookup
 /// and the clone above the floor keep the unnamed `Open` — neither has a path.
+// gamma-equivalent: parameter.default_shadow on `) -> Result<(Redirect, Option<Redirect>), Report<OpenRedirectError>> {` -> ``; invariant: the floor is unit-pinned exact in redirect/tests.rs; shadowing it to the default only moves the clone above the targets, which every downstream test asserts only as a lower bound; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(parameter.default_shadow, reason = "the floor is unit-pinned exact in redirect/tests.rs; shadowing it to the default only moves the clone above the targets, which every downstream test asserts only as a lower bound", tag = "equivalent")]
 pub(super) fn resolve(
     def: &RedirectDef,
@@ -55,9 +56,11 @@ pub(super) fn resolve(
             .change_context(OpenRedirectError::OpenTarget { name: word.clone() })?
     };
     let local = src
+        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         .try_clone_above(min_fd)
         .change_context(OpenRedirectError::Open)?;
+    // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
     let pair = arms::pair_of(&src, def.extra_to, min_fd)?;
     Ok((Redirect::new(def.export_to, local), pair))

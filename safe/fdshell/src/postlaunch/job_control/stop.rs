@@ -20,6 +20,7 @@ use crate::state::jobs::spec;
 use crate::task;
 use sys::ScriptText;
 
+// gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: Jobs stamps the Task's launch_seq at insert, overwriting this value; the JobRow's is unused by render; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(literal.int_increment, reason = "Jobs stamps the Task's launch_seq at insert, overwriting this value; the JobRow's is unused by render", tag = "equivalent")]
 pub(super) fn record_and_report(
     cmdline: CommandLine,

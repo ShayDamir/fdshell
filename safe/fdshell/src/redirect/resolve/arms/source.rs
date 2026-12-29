@@ -20,6 +20,7 @@ pub(crate) fn pair_of(
         return Ok(None);
     };
     let local = src
+        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         .try_clone_above(min_fd)
         .change_context(OpenRedirectError::Open)?;
@@ -35,9 +36,11 @@ pub(crate) fn adopt(
     min_fd: i32,
 ) -> Result<(Redirect, Option<Redirect>), Report<OpenRedirectError>> {
     let local = src
+        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         .try_clone_above(min_fd)
         .change_context(OpenRedirectError::Open)?;
+    // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
     let pair = pair_of(src, extra_to, min_fd)?;
     Ok((Redirect::new(export_to, local), pair))
@@ -57,6 +60,7 @@ pub(crate) fn resolve_var(
         .get(var)
         .ok_or_else(|| OpenRedirectError::VarNotFound { var: var.clone() })?
         .fd;
+    // gamma-equivalent: expr.increment on `export_to` -> `(export_to) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
     adopt(export_to, extra_to, src, min_fd)
 }

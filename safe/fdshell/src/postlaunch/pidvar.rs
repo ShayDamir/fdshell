@@ -21,6 +21,7 @@ use sys::siginfo::WaitStatus;
 
 /// The named arm of `finish_cmd`: record the job, say its launch line, answer 0. The
 /// launch line's number is the stamp `Jobs` gave at insert, so `fg %n` names this job.
+// gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: Jobs stamps the Task's launch_seq at insert, overwriting this value; re-derive when: the reason's invariant stops holding
 // #[gamma::skip(literal.int_increment, reason = "Jobs stamps the Task's launch_seq at insert, overwriting this value", tag = "equivalent")]
 pub(crate) fn run(
     name: ShortCStr,

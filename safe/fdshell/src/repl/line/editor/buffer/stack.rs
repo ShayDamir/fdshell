@@ -54,6 +54,7 @@ impl Buffer {
     /// Move the cursor to `index`, pushing and popping between the stacks.
     /// An index past an end stops at that end.
     pub(crate) fn move_to(&mut self, index: usize) {
+        // gamma-equivalent: relational.lt_to_le on `self.left.len() < index` -> `(self.left.len()) <= (index)`; invariant: at left.len() == index the first loop moves one unit and the second moves it back; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(relational.lt_to_le, reason = "at left.len() == index the first loop moves one unit and the second moves it back", tag = "equivalent")]
         while self.left.len() < index {
             let Some(unit) = self.pop_right() else {
@@ -61,6 +62,7 @@ impl Buffer {
             };
             self.push_left(unit);
         }
+        // gamma-equivalent: loop.break_to_continue on `break` -> `continue`; invariant: pop_left cannot fail while left.len() > index, so the break is unreachable; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(loop.break_to_continue, reason = "pop_left cannot fail while left.len() > index, so the break is unreachable", tag = "equivalent")]
         while self.left.len() > index {
             let Some(unit) = self.pop_left() else {

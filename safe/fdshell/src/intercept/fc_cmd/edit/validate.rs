@@ -24,15 +24,18 @@ const CHUNK: usize = 4096;
 
 /// The file's content, validated against the create identity before a byte is read.
 pub(crate) fn read(temp: &Temp) -> Result<Vec<u8>, Report<FcError>> {
+    // gamma-equivalent: arith.add_to_sub on `O_CLOEXEC + O_NOFOLLOW` -> `(O_CLOEXEC) - (O_NOFOLLOW)`; invariant: O_CLOEXEC - O_NOFOLLOW still sets O_NOFOLLOW (0x7e000 includes 0x2000), so the symlink arm answers identically; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(arith.add_to_sub, reason = "O_CLOEXEC - O_NOFOLLOW still sets O_NOFOLLOW (0x7e000 includes 0x2000), so the symlink arm answers identically", tag = "equivalent")]
     let fd = sys::openat2::open(temp.name.export(), O_CLOEXEC + O_NOFOLLOW)
         .change_context(FcError::TempRead)?;
     let stat = fd.fstat().change_context(FcError::TempRead)?;
+    // gamma-unreachable: cond.always_false on `!accept(&stat, temp)` -> `false`; invariant: accept=false is observable only for a foreign-owned regular file, unproducible as the test user; a symlink dies at open and a directory at read; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(cond.always_false, reason = "accept=false is observable only for a foreign-owned regular file, unproducible as the test user; a symlink dies at open and a directory at read", tag = "unreachable")]
     if !accept(&stat, temp) {
         return Err(Report::new(FcError::TempRead));
     }
     let mut out = Vec::new();
+    // gamma-equivalent: literal.int_increment on `0u8` -> `1`; invariant: the buffer is overwritten by read before any byte is taken from it; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(literal.int_increment, reason = "the buffer is overwritten by read before any byte is taken from it", tag = "equivalent")]
     let mut buf = [0u8; CHUNK];
     loop {
@@ -40,6 +43,7 @@ pub(crate) fn read(temp: &Temp) -> Result<Vec<u8>, Report<FcError>> {
         if read == 0 {
             break;
         }
+        // gamma-unreachable: result.err_to_ok on `Err(Report::new(FcError::TempRead))` -> `Ok(Default::default())`; invariant: read returns at most buf.len(), so the slice is always present; re-derive when: the reason's invariant stops holding
         // #[gamma::skip(result.err_to_ok, reason = "read returns at most buf.len(), so the slice is always present", tag = "unreachable")]
         let Some(slice) = buf.get(..read) else {
             return Err(Report::new(FcError::TempRead));

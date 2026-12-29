@@ -58,6 +58,7 @@ pub(super) fn expand_at(
     let mut found: Option<ShortCStr> = None;
     for _ in 0..MAX_ALIAS_DEPTH {
         if RESERVED.iter().any(|r| word.eq_bytes(r)) {
+            // gamma-equivalent: loop.break_to_continue on `break` -> `continue`; invariant: continue re-enters the loop head, where the same reserved word breaks; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(loop.break_to_continue, reason = "continue re-enters the loop head, where the same reserved word breaks", tag = "equivalent")]
             break;
         }
@@ -65,6 +66,7 @@ pub(super) fn expand_at(
         let value = state.aliases.get(&word).cloned();
         drop(state);
         let Some(value) = value else {
+            // gamma-equivalent: loop.break_to_continue on `break` -> `continue`; invariant: continue re-enters the loop head, where the same word misses again and breaks; re-derive when: the reason's invariant stops holding
             // #[gamma::skip(loop.break_to_continue, reason = "continue re-enters the loop head, where the same word misses again and breaks", tag = "equivalent")]
             break;
         };

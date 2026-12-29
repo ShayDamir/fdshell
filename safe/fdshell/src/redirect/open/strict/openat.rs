@@ -68,11 +68,13 @@ pub(super) fn noclobber_open(
     base: &LocalFd,
 ) -> Result<LocalFd, Report<OpenRedirectError>> {
     let mut how = OpenHow::new(RedirectDirection::noclobber_flags() as u64, 0o666);
+    // gamma-equivalent: stmt.delete_assign on `how.resolve = sys::openat2::RESOLVE_NO_SYMLINKS` -> ``; invariant: without the flag the exclusive attempt answers EEXIST for a link itself, and the second attempt re-checks with RESOLVE_NO_SYMLINKS, so the strict violation still answers; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(stmt.delete_assign, reason = "without the flag the exclusive attempt answers EEXIST for a link itself, and the second attempt re-checks with RESOLVE_NO_SYMLINKS, so the strict violation still answers", tag = "equivalent")]
     how.resolve = sys::openat2::RESOLVE_NO_SYMLINKS;
     match open(name, path, &how, base) {
         Ok(fd) => Ok(fd),
         Err(report) => match report.downcast_ref::<SyscallError>() {
+            // gamma-equivalent: match_guard.always_true on `e.errno() == sys::errno::EEXIST` -> `true`; invariant: the second attempt re-issues the same open through open(), so every non-EEXIST errno re-answers identically (ELOOP as the strict violation, ENOENT as OpenTarget); re-derive when: the reason's invariant stops holding
             // #[gamma::skip(match_guard.always_true, reason = "the second attempt re-issues the same open through open(), so every non-EEXIST errno re-answers identically (ELOOP as the strict violation, ENOENT as OpenTarget)", tag = "equivalent")]
             Some(e) if e.errno() == sys::errno::EEXIST => {
                 let mut how = OpenHow::new(def.direction.noclobber_existing_flags() as u64, 0);

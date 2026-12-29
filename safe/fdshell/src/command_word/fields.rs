@@ -49,6 +49,7 @@ pub(crate) fn fields(
     // `as_bytes` errors only on corrupt length state, unreachable for
     // API-built values.
     let bytes = word.as_bytes().unwrap_or(&[]);
+    // gamma-equivalent: cond.always_false on `if !crate::substitute::surface::has_trigger(bytes, PercentArm::Fires) {` -> `false`; invariant: substitute_one folds escape pairs itself, so the trigger-free fast path answers identically; re-derive when: the reason's invariant stops holding
     // #[gamma::skip(cond.always_false, reason = "substitute_one folds escape pairs itself, so the trigger-free fast path answers identically", tag = "equivalent")]
     if !crate::substitute::surface::has_trigger(bytes, PercentArm::Fires) {
         let (folded, folded_mask) = fold_word(word, mask).change_context(CmdError::Never)?;
