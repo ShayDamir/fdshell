@@ -291,12 +291,17 @@ fn a_nested_single_arm_keeps_its_group() {
 /// data-driven one (`depth::guarded`, `MAX_DATA_DEPTH`). The cap's depth is past
 /// what a **debug** build's stack frames fit in the test thread's default stack
 /// (the shipped release build fits it — the nix binary answers the same pattern
-/// with the guard, not a crash), so the descent runs on a thread with a wide
-/// stack; the guard must fire before the stack gives out.
+/// with the guard, not a crash), so the descent runs on a thread with a sized
+/// stack; the guard must fire before the stack gives out. Measured in a debug
+/// build, the guard fires at 3,120,000 bytes and overflows at 3,110,000 bytes
+/// (~3.12 MiB, ~3.1 KiB per nesting level for the 1,001-deep pattern), so
+/// 8 MiB — the smallest power of two at least twice that minimum (~2.6x
+/// headroom over the measured descent) — reserves only 1/16 of the 128 MiB
+/// address-space cap the test wrapper imposes.
 #[test]
 fn nesting_past_the_data_depth_cap_reports_too_deep() {
     std::thread::Builder::new()
-        .stack_size(64 * 1024 * 1024)
+        .stack_size(8 * 1024 * 1024)
         .spawn(|| {
             let err = match_ere(&vec![b'('; 1_001], &Vec::new(), b"a").unwrap_err();
             assert!(matches!(err.current_context(), CmdError::NestingTooDeep));
