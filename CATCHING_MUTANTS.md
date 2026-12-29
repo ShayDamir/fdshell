@@ -4,10 +4,26 @@ Reusable recipes for turning missed mutants into caught ones. Keep this file
 short. Add a rule whenever a probe kills a mutant or disproves an
 "accepted equivalent" entry.
 
-Active accepted equivalents are recorded as in-source
-`// #[gamma::skip(<mutator>, reason = "…", tag = "equivalent")]` directives
-directly above the suppressed statement; `LESSONS.md` keeps the reusable
-proof. A "registry" below means those directives.
+Active accepted equivalents are recorded as a paired marker +
+`// #[gamma::skip(<mutator>, reason = "…", tag = "equivalent")]` directive
+directly above the suppressed statement, at the narrowest placement that
+covers the site:
+
+```rust
+// gamma-equivalent: <mutator> on `<original expr>` -> `<replacement>`; invariant: <what makes it equivalent>; re-derive when: <change that invalidates the proof>
+// #[gamma::skip(<mutator>, reason = "<proof>", tag = "equivalent")]
+```
+
+Use `// gamma-unreachable:` when the skip's tag is `unreachable`. The
+marker is documentation only — gamma ignores it; only the `gamma::skip`
+directive suppresses the mutant, reported as `Ignored`. One marker per
+skip, directly above it, same indent; the marker's mutator and
+original/replacement must match the skip and the `gamma-report.json` row
+(`mutatorName`, `location`, `replacement`, `description`). A marker is a
+claim, not a verdict: prove it by rule 1 (apply the mutant as source) or
+a boundary pin passing on both forms; a stale marker after a refactor is
+a finding — re-derive or delete it. `LESSONS.md` keeps the reusable
+proof. A "registry" below means those marker + skip pairs.
 
 1. **Apply the mutant as source.** For an identity-shaped mutant (`x + 1` →
    `x * 1`, `x - 0`, `x * 1`, `x | 0`, `x && true`), replace the original with

@@ -59,19 +59,39 @@ no `-E` filterset; its per-case reachability inference replaces the filter,
 so a payload in the old cargo-mutants `-C`/`-E` form is reported as
 *unmigrated* and fails the gate until migrated.
 
-An equivalent mutant is recorded as an in-source suppression directive
-directly above the suppressed statement, at the narrowest placement that
-covers the site: by default the comment form
+An equivalent or unreachable mutant is recorded as a paired marker +
+suppression directive directly above the suppressed statement, at the
+narrowest placement that covers the site: by default the comment form
 `// #[gamma::skip(<mutator>, reason = "…", tag = "equivalent")]` (a real
 `#[gamma::skip(...)]` only if `cargo-gamma list mutants` shows the comment
-form does not suppress the site). The directive names the exact mutator —
-never a family — with a `reason` carrying the proof. `LESSONS.md` keeps the
-reusable lesson and pins. Remove a directive as soon as the site changes —
-a stale proof is a new finding, not a licence — and audit the set with
-`cargo gamma unsuppress` (preview) before committing. (#888 retired
-`tools/mutants_allowlist.toml`; the gate never read it. `--run` fails if
-the aggregate score of this invocation's reports falls below
-`--min-score` — see `gamma.toml` for the measured ratchet.)
+form does not suppress the site). The marker is documentation only — gamma
+ignores it; only the `gamma::skip` directive suppresses the mutant, and
+gamma then reports it as `Ignored` (excluded from the gate's score
+denominator):
+
+```rust
+// gamma-equivalent: <mutator> on `<original expr>` -> `<replacement>`; invariant: <what makes it equivalent>; re-derive when: <change that invalidates the proof>
+// #[gamma::skip(<mutator>, reason = "<proof>", tag = "equivalent")]
+```
+
+Use `// gamma-unreachable:` instead of `// gamma-equivalent:` when the
+skip's tag is `unreachable`. One marker per `gamma::skip`, directly above
+it, same indent — never a family-wide or file-wide marker, and never a
+marker without its skip (it suppresses nothing). The marker's mutator and
+original/replacement must match the skip and the `gamma-report.json` row
+(`mutatorName`, `location`, `replacement`, `description`). The directive
+names the exact mutator — never a family — with a `reason` carrying the
+proof. A marker is a claim, not a verdict: prove it by applying the
+mutant as source and running the suite (CATCHING_MUTANTS rule 1) or by a
+boundary pin that passes on both forms. A stale marker after a refactor
+is a finding — re-derive it or delete it; do not carry it forward.
+`LESSONS.md` keeps the reusable lesson and pins. Remove a directive as
+soon as the site changes — a stale proof is a new finding, not a licence
+— and audit the set with `cargo gamma unsuppress` (preview) before
+committing. (#888 retired `tools/mutants_allowlist.toml`; the gate never
+read it. `--run` fails if the aggregate score of this invocation's
+reports falls below `--min-score` — see `gamma.toml` for the measured
+ratchet.)
 
 ## Commands
 
@@ -135,14 +155,14 @@ the executor's full run's job. For each miss:
 2. Kill it with a test (tests live in separate `<module>/tests.rs` files per
    AGENTS.md), or refactor the source if the mutant is equivalent. Apply the
    recipes in `CATCHING_MUTANTS.md` first.
-3. Only after a proof of equivalence, add the in-source
-   `// #[gamma::skip(...)]` directive for the exact mutator.
+   3. Only after a proof of equivalence, add the in-source marker +
+     `// #[gamma::skip(...)]` pair for the exact mutator.
 4. Re-run the gate for the changed files.
 
 ## Full sweep loop (Chore; gamma gate only)
 
 Repeat until every `Survived` mutant in the merged `gamma-report.json`
-files has an in-source `// #[gamma::skip(...)]` directive with its proof:
+files has an in-source marker + `// #[gamma::skip(...)]` pair with its proof:
 
 1. **Pick the worst file.** Rank files by `Survived` count over the merged
    reports:
@@ -157,10 +177,10 @@ files has an in-source `// #[gamma::skip(...)]` directive with its proof:
    mutant, either:
    - **Add a test** that kills it, or
    - **Refactor the source** if the mutant is *equivalent* to the original
-     code (unkillable). Remove the source of the equivalence rather than
-      accepting it; if the equivalence remains, add the exact
-      `// #[gamma::skip(...)]` directive and record the generalized rule in
-      `LESSONS.md` (see existing entries on equivalent mutants there).
+       code (unkillable). Remove the source of the equivalence rather than
+        accepting it; if the equivalence remains, add the marker + exact
+        `// #[gamma::skip(...)]` pair and record the generalized rule in
+        `LESSONS.md` (see existing entries on equivalent mutants there).
    Apply the recipes in `CATCHING_MUTANTS.md` first; add a new rule there when
    a probe shape proves useful.
 
@@ -186,7 +206,7 @@ files has an in-source `// #[gamma::skip(...)]` directive with its proof:
 ## Stopping
 
 Stop the loop when every remaining `Survived` entry has an in-source
-`// #[gamma::skip(...)]` directive with its proof. Put any new catching
+marker + `// #[gamma::skip(...)]` pair with its proof. Put any new catching
 recipe in `CATCHING_MUTANTS.md`, and a reusable lesson in `LESSONS.md` when the
 equivalence teaches one. `git add` and commit those docs and the changed
 sources on the task branch `taskN` (the Judge merges the branch via the
