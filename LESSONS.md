@@ -1679,6 +1679,27 @@ a bounded *event* to be sweep-safe — the fix made both rows decide by one:
 the detector a fixed sleep can never pass: 50 runs of the binary while the
 full package suite runs concurrently.
 
+## EOF does not mean a process-substitution body has exited — a reap poll must be bounded and retried at the next boundary
+
+A body forked for `<(…)` is reaped **non-blockingly, once**, at the command
+boundary (`safe/fdshell/src/state/procsub.rs::reap_bodies`, via
+`safe/fdshell/src/redirect/scope.rs::restore`'s drain and
+`safe/fdshell/src/run/dispatch.rs::run_parsed`'s sweep): a body still
+running at that poll is retained for the next boundary, by design — the
+shell never waits for a body. So a test that reads the rendered path to
+EOF and then asserts on a single `restore`, or reads the `done` marker
+and counts zombies once, races the body: under load the poll lands
+before the exit (measured: the first retry 20 ms after `restore`
+reaped it), and the marker itself flushes before its own statement's
+boundary reap runs. **Rule:** after EOF, poll the reap at fresh
+boundaries, boundedly (40 × 50 ms, as `state/procsub/tests.rs` does),
+and in a shell script put a *waited* launch (`sh -c 'sleep 1'`) after
+the last body and another after the marker before counting — the
+waited launch is the ordering guarantee a single drain is not
+(task #912: `safe/fdshell/tests/procsub.rs::assert_no_zombies` and
+`safe/fdshell/src/redirect/scope/tests.rs::restore_reaps_a_procsub_body_and_accrues_its_times`
+were load-flaky at 6/10 and 4/6 loaded runs).
+
 ## `git checkout <file>` on an intent-to-add file wipes the file
 `git add -N` (intent-to-add) records an *empty* blob for the path.
 `git checkout <file>` restores the worktree from the index, so it replaces the

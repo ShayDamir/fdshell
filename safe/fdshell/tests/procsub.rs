@@ -533,6 +533,15 @@ fn zombie_children(pid: u32) -> usize {
 /// one `done` marker line from its stdout — the script's own ordering
 /// guarantees the loop finished and every body had a boundary after it
 /// exited — and count zombie children. The shell is killed afterwards.
+///
+/// The scripts put a *waited* launch (`sh -c 'sleep 1'`) after the last
+/// body before the marker, and another after it: a boundary reaps
+/// non-blockingly, so a body still running when its own boundary polls
+/// is retained for the next one, and only a waited launch's 1 s outlasts
+/// a body that EOF does not guarantee has exited (task #912). Counting
+/// right after the marker without those launches raced the last body's
+/// exit — and the marker itself flushes before its own statement's
+/// boundary reap runs.
 fn assert_no_zombies(script: &str) {
     let mut child = Command::new("sh")
         .args([
@@ -551,20 +560,34 @@ fn assert_no_zombies(script: &str) {
     let read = stdout.read_line(&mut line).unwrap();
     assert_eq!(read, 5, "the script reached the marker, got {line:?}");
     assert_eq!(line.trim(), "done", "the script reached the marker");
-    let zombies = zombie_children(child.id());
+    // The marker flushes as soon as `echo done` writes it, before the
+    // echo statement's own boundary reap has run — so poll, boundedly,
+    // until the count drains: the trailing `sleep 1` launch in the
+    // scripts gives that reap (and the launch's own) a second to run.
+    let mut zombies = zombie_children(child.id());
+    for _ in 0..60 {
+        if zombies == 0 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        zombies = zombie_children(child.id());
+    }
     let _ = child.kill();
     let _ = child.wait();
     assert_eq!(zombies, 0, "in-shell bodies must be reaped at a boundary");
 }
 
-/// 300 parent-side bodies, each consumed by a `read` that waits for EOF —
-/// so each body has exited before its own drain — must leave no zombie
-/// (task #841's repro shape, with the consumption making the count
-/// deterministic).
+/// 300 parent-side bodies, each consumed by a `read` that waits for EOF,
+/// followed by a waited launch that outlasts every body and a second one
+/// after the marker, must leave no zombie (task #841's repro shape;
+/// task #912: EOF does not guarantee a body has exited before its own
+/// drain, so the waited launches — not the last `read` — are what make
+/// the count deterministic).
 #[test]
 fn in_shell_bodies_do_not_accumulate_as_zombies() {
     assert_no_zombies(
-        "i=0; while [ $i -lt 300 ]; do read -r _ < <(true); i=$((i+1)); done; echo done; sleep 30",
+        "i=0; while [ $i -lt 300 ]; do read -r _ < <(true); i=$((i+1)); done; \
+         sh -c 'sleep 1'; echo done; sh -c 'sleep 1'; sleep 30",
     );
 }
 
@@ -644,11 +667,12 @@ fn a_procsub_body_reseeds_random() {
 /// The surfaces with no redirect scope — a bare assignment, a scoped
 /// prefix on an external launch, and a parent-side `:` — reap at the
 /// statement boundary too: 100 rounds of each, then a one-second launch
-/// (which outlasts every loop body) and a consuming `read` before the
-/// marker, leave no zombie.
+/// (which outlasts every loop body), a consuming `read`, a second
+/// one-second launch (which outlasts the `read`'s body) before the
+/// marker, and a third after it, leave no zombie.
 #[test]
 fn assignment_and_prefix_bodies_do_not_accumulate_as_zombies() {
     assert_no_zombies(
-        "i=0; while [ $i -lt 100 ]; do : <(true); x=<(true); FOO=<(true) cat /dev/null; i=$((i+1)); done; sh -c 'sleep 1'; read -r _ < <(true); echo done; sleep 30",
+        "i=0; while [ $i -lt 100 ]; do : <(true); x=<(true); FOO=<(true) cat /dev/null; i=$((i+1)); done; sh -c 'sleep 1'; read -r _ < <(true); sh -c 'sleep 1'; echo done; sh -c 'sleep 1'; sleep 30",
     );
 }

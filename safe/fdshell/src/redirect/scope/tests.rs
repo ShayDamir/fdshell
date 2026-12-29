@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used)]
+// mutants: --test-lib
 use super::*;
 use crate::redirect::{RedirectDirection, RedirectSource};
 use crate::state::read_pending::Identity;
@@ -707,6 +708,21 @@ fn restore_reaps_a_procsub_body_and_accrues_its_times() {
         .to_string();
     let _ = std::fs::read(&text).unwrap();
     scope.restore().unwrap();
+    // Reading to EOF does not guarantee the body has exited: `restore`'s
+    // drain is a single non-blocking poll, and a body still running at that
+    // boundary is retained for the next one (`state/procsub.rs`). Re-open an
+    // empty scope and restore again, boundedly, until the reap accrues — the
+    // next-boundary shape every asynchronous reap uses
+    // (`state/procsub/tests.rs`).
+    for _ in 0..40 {
+        let state = cell.borrow().unwrap();
+        if state.child_utime + state.child_stime > 0 {
+            break;
+        }
+        drop(state);
+        Scope::open(&[], &cell).unwrap().restore().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     let state = cell.borrow().unwrap();
     assert!(
         state.child_utime + state.child_stime > 0,

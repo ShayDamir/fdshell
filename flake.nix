@@ -72,6 +72,10 @@
             pkgs.starship
             # git: the gate's --changed mode shells out to it.
             pkgs.git
+            # stress-ng: load generator for the flaky-tests loop (#912),
+            # started before `cargo nextest` and killed after it; not a test
+            # dependency, so devshell only, not package.nix.
+            pkgs.stress-ng
             self.packages.${system}.cargo-gamma
           ];
         };
