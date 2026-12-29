@@ -12214,6 +12214,41 @@ accepted/reported half of the rule stays pinned by
 `safe/fdshell/tests/timeout.rs::builtin_prefix_on_timeout_prints_the_message_twice`
 and the `echo a | command cd sub` row of `safe/fdshell/tests/pipeline.rs`.
 
+## The noclobber check rides the opened fd, not the path (task #846)
+
+**Rule:** the `set -C` decision is made on the **opened fd**, never on a
+path stat. The exclusive create (`O_WRONLY|O_CREAT|O_EXCL`, mode `0o666`) is
+the only probe; on `EEXIST` the target is opened with the direction's flags
+**minus `O_EXCL`, `O_TRUNC` and `O_CREAT`** and `fstat`ed: regular → close
+and refuse, non-regular → keep. A swap between the attempts can change
+*which* file is opened, but no regular file is ever truncated or written
+before its refusal — the check and the use are one object. Dropping
+`O_CREAT` on attempt two makes a dangling symlink answer the kernel's
+`ENOENT` (non-strict) or `ELOOP` → `StrictSymlinkTarget` (strict) instead of
+creating the link's target; that divergence from bash (bash refuses via its
+exclusive arm) is pinned deliberately, not by accident. The magic-word
+resolver runs attempt two alone (an exclusive create on `/dev/fd/<n>` is
+meaningless) against the fd state the preceding defs leave. The
+`RedirectDirection::noclobber_existing_flags()` mask and the shared
+`redirect/open/noclobber.rs::classify` carry this for both routes and the
+resolver.
+
+The stat-gate half of the #480 entry below is **superseded** by this rule:
+bash's `stat()` is bash's mechanism, and copying it imported the TOCTOU the
+project exists to avoid. The #480 entry's harness-coupling half still stands.
+
+Pins: `redirect/open/noclobber/tests.rs` (the classifier arms),
+`redirect/open/tests.rs` (the both-route matrix, including the dangling-link
+pins), `redirect/resolve/tests.rs` (magic-word regular/pipe classification),
+`safe/fdshell/tests/redirect.rs` (`set_c_on_a_pipe_backed_magic_target_writes_through`,
+`set_c_on_a_character_device_target_opens_it`,
+`set_c_on_a_directory_target_reports_the_errno`,
+`set_c_on_a_symlink_to_a_regular_file_refuses`,
+`set_c_on_a_dangling_symlink_reports_no_such_file`,
+`strict_set_c_on_a_dangling_symlink_reports_the_symlink`), and
+`safe/fdshell/tests/noclobber_race.rs` (the concurrent swapper: no
+truncation, no write-to-regular ever lands).
+
 ## The noclobber refusal is bash's own stat gate, not kernel leniency (task #480)
 
 **Rule:** bash's `noclobber_open` (`redir.c`) **stats** the target before it
@@ -12224,14 +12259,14 @@ with the direction's flags and `O_EXCL` off. The kernel is **not** lenient —
 `O_WRONLY|O_CREAT|O_EXCL|O_TRUNC` answers `EEXIST` for a FIFO, a character
 device and a pipe reached through `/proc/self/fd/1` alike (measured with
 Python and bash 5.3.9) — so an errno-based rule cannot express bash's rows and
-fdshell must classify the target itself: the shared decision in
-`redirect/open/noclobber.rs` feeds both routes (the process-CWD path and the
-strict/`openat2` route), each with its own anchor (`stat` on the path, `statx`
-through the pinned `%CWD` fd — both follow symlinks, like bash). A divergence
-doc that attributes behaviour to the kernel must itself be measured: this
-entry's doc line said "Linux ignores `O_EXCL` for a non-regular file", which
-was wrong, and it had pinned fdshell's refusal where bash opens — the
-mechanism decides the implementation (task #480 flipped the row to parity).
+fdshell must classify the target itself. The classification mechanism is
+now the opened fd, not the stat (task #846, the entry above): this entry's
+rule text describes bash's mechanism and why errno alone fails; it no longer
+describes fdshell's implementation. A divergence doc that attributes
+behaviour to the kernel must itself be measured: this entry's doc line said
+"Linux ignores `O_EXCL` for a non-regular file", which was wrong, and it had
+pinned fdshell's refusal where bash opens — the mechanism decides the
+implementation (task #480 flipped the row to parity).
 
 The harness-coupling half: a **unit** test must not assert on the type of the
 harness's fd 1 — it must own the fd it redirects to. nextest's fd 1 is a pipe,
@@ -12239,9 +12274,8 @@ so the magic-word row backed by it flipped the moment the gate matched bash;
 that row now opens a regular file in its scratch dir and spells its word
 `/dev/fd/<n>`, and the pipe row builds its own `pipe2`.
 
-Pins: `redirect/open/noclobber/tests.rs` (the pure-decision arms),
-`redirect/open/tests.rs` (the both-route matrix and the re-backed magic row),
-and `safe/fdshell/tests/redirect.rs`
+Pins: `redirect/open/tests.rs` (the both-route matrix and the re-backed magic
+row), and `safe/fdshell/tests/redirect.rs`
 (`set_c_on_a_pipe_backed_magic_target_writes_through`,
 `set_c_on_a_character_device_target_opens_it`,
 `set_c_on_a_directory_target_reports_the_errno`,

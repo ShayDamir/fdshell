@@ -62,6 +62,11 @@ fn single_match_target_opens_the_match() {
     };
     let fds = open_redirect_files(&[def], &cell).unwrap();
     assert_eq!(fds.len(), 1);
+    // The re-home lands exactly on the anti-clobber floor for a fd-1 def.
+    let OpenedTarget::File { fd, .. } = fds.first().unwrap() else {
+        panic!("a single match is a file entry");
+    };
+    assert_eq!(fd.as_ref().unwrap().as_raw(), MIN_SHELL_FD);
 }
 
 /// A cell with `%CWD` pinned to `dir` and the given options set: the launcher
@@ -179,6 +184,47 @@ fn noclobber_rejects_existing_combined_target() {
     );
 }
 
+/// `noclobber` gates only a plain write: a **read** def on an existing file
+/// opens, even with the option set.
+#[test]
+fn noclobber_does_not_gate_a_read_def() {
+    let (dir, _scratch) = scratch();
+    let cell = ForkCell::new(ShellState::new());
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.options |= NOCLOBBER;
+    }
+    let abs = format!("{dir}/a1");
+    let fds = open_redirect_files(&[read_def(&abs)], &cell).unwrap();
+    assert_eq!(fds.len(), 1, "a read def opens under `noclobber`");
+}
+
+/// The exclusive create is `O_WRONLY`: the fresh target's fd refuses a read
+/// (`EBADF`), so a flag mutant flipping the access mode is observable.
+#[test]
+fn noclobber_fresh_target_opens_write_only() {
+    let (dir, _scratch) = scratch();
+    std::fs::remove_file(format!("{dir}/a1")).unwrap();
+    let cell = ForkCell::new(ShellState::new());
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.options |= NOCLOBBER;
+    }
+    let abs = format!("{dir}/a1");
+    let fds = open_redirect_files(&[write_def(&abs)], &cell).unwrap();
+    let OpenedTarget::File { fd, .. } = fds.first().unwrap() else {
+        panic!("a fresh target is a file entry");
+    };
+    let mut buf = [0u8; 1];
+    assert!(
+        matches!(
+            fd.as_ref().unwrap().read(&mut buf),
+            Err(sys::SyscallError::EBADF(_))
+        ),
+        "the exclusive create opens write-only"
+    );
+}
+
 /// The fresh target under `noclobber` is created **once**: a second exclusive
 /// open of the same path would hit the file the first open just created and
 /// report `Noclobber` (the two-open bug, task #251).
@@ -205,6 +251,12 @@ fn strict_relative_target_opens_through_the_base_fd() {
     let fds = open_redirect_files(&[write_def("a1")], &cell_with(&dir, STRICT)).unwrap();
     assert_eq!(fds.len(), 1);
     assert!(std::path::Path::new(&format!("{dir}/a1")).exists());
+    // The strict re-home lands exactly on the anti-clobber floor for a
+    // fd-1 def, threading `min_fd` unchanged.
+    let OpenedTarget::File { fd, .. } = fds.first().unwrap() else {
+        panic!("a strict target is a file entry");
+    };
+    assert_eq!(fd.as_ref().unwrap().as_raw(), MIN_SHELL_FD);
 }
 
 /// The strict write redirect creates its target with the `open()` wrapper's
@@ -369,6 +421,84 @@ fn strict_noclobber_creates_fresh_target() {
         open_redirect_files(&[write_def("fresh")], &cell_with(&dir, STRICT | NOCLOBBER)).unwrap();
     assert_eq!(fds.len(), 1);
     assert!(std::path::Path::new(&format!("{dir}/fresh")).exists());
+}
+
+/// The strict exclusive create is `O_WRONLY`: the fresh target's fd refuses
+/// a read, so a flag mutant flipping the access mode is observable.
+#[test]
+fn strict_noclobber_fresh_target_opens_write_only() {
+    let (dir, _scratch) = scratch();
+    let fds =
+        open_redirect_files(&[write_def("fresh")], &cell_with(&dir, STRICT | NOCLOBBER)).unwrap();
+    let OpenedTarget::File { fd, .. } = fds.first().unwrap() else {
+        panic!("a fresh target is a file entry");
+    };
+    let mut buf = [0u8; 1];
+    assert!(
+        matches!(
+            fd.as_ref().unwrap().read(&mut buf),
+            Err(sys::SyscallError::EBADF(_))
+        ),
+        "the strict exclusive create opens write-only"
+    );
+}
+
+/// The strict exclusive create carries the `open()` wrapper's create mode
+/// (`0o666`): under a zero umask the fresh file's mode is exactly `0o666`.
+#[test]
+fn strict_noclobber_fresh_target_mode_is_0o666() {
+    sys::umask::init();
+    let old = sys::umask::set(0);
+    let (dir, _scratch) = scratch();
+    let _fds =
+        open_redirect_files(&[write_def("fresh")], &cell_with(&dir, STRICT | NOCLOBBER)).unwrap();
+    let mode = std::fs::metadata(format!("{dir}/fresh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    sys::umask::set(old);
+    assert_eq!(mode & 0o7777, 0o666, "the exclusive create's mode is 0o666");
+}
+
+/// The strict second attempt opens write-only: a FIFO under strict
+/// `noclobber` (a drainer thread unblocks the write open) accepts a write
+/// and refuses a read, so a stripped-flag mutant flipping the access mode
+/// is observable.
+#[test]
+fn strict_noclobber_second_attempt_opens_write_only() {
+    let (dir, _scratch) = scratch();
+    sys::fileat::mkfifoat(
+        sys::AtFd::cwd(),
+        CString::new(format!("{dir}/fifo")).unwrap().as_c_str(),
+        0o666,
+    )
+    .unwrap();
+    let fifo = format!("{dir}/fifo");
+    let drainer_fifo = fifo.clone();
+    std::thread::spawn(move || {
+        if let Ok(mut f) = std::fs::File::open(&drainer_fifo) {
+            let mut buf = [0u8; 16];
+            loop {
+                match std::io::Read::read(&mut f, &mut buf) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(_) => break,
+                }
+            }
+        }
+    });
+    let fds =
+        open_redirect_files(&[write_def("fifo")], &cell_with(&dir, STRICT | NOCLOBBER)).unwrap();
+    let OpenedTarget::File { fd, .. } = fds.first().unwrap() else {
+        panic!("a FIFO is a file entry");
+    };
+    let fd = fd.as_ref().unwrap();
+    fd.write_all(b"x").unwrap();
+    let mut buf = [0u8; 1];
+    assert!(
+        matches!(fd.read(&mut buf), Err(sys::SyscallError::EBADF(_))),
+        "the strict second attempt opens write-only"
+    );
 }
 
 /// A strict noclobber open that fails with an errno other than `EEXIST` (here
@@ -707,7 +837,7 @@ fn an_expanded_magic_word_flags_the_entry_and_opens_nothing() {
         panic!("a magic word is a file entry");
     };
     assert_eq!(*magic, Some(("/dev/fd/", 1)));
-    assert!(fd.is_none(), "the plain arm's open is the resolver's");
+    assert!(fd.is_none(), "the magic word's open is the resolver's");
 }
 
 /// The other arm of the decision: an ordinary word leaves the flag `None` and
@@ -779,15 +909,16 @@ fn strict_bans_the_expanded_magic_word_before_the_flag() {
     ));
 }
 
-/// `set -C` on an **expanded** magic word whose fd is a **regular** file the
-/// test owns: the pass's own pre-open judges the exclusive create against the
-/// pre-command fds and refuses — the open-decides-success boundary, so the
-/// magic reading does not move this refusal (fdshell policy). The harness's
-/// fd 1 backs no unit test (LESSONS: "The noclobber refusal is bash's own stat
-/// gate, not kernel leniency"): a pipe-backed magic word now **opens** (bash
-/// parity — the rows below), so this one spells its word with an fd it owns.
+/// `set -C` on an **expanded** magic word: the pass flags the entry and
+/// opens nothing — the refusal itself is the resolver's, run at its point
+/// in the walk against the fd state the preceding defs leave (task #482,
+/// task #846). The resolver-side refusal on a regular-backed word and the
+/// pipe-backed open are pinned in `redirect/resolve/tests.rs`; the harness's
+/// fd 1 backs no unit test (LESSONS: "The noclobber check rides the opened
+/// fd, not the path"), so this row spells its word with an fd it owns and
+/// asserts only the flag, never the verdict.
 #[test]
-fn noclobber_refuses_an_expanded_magic_word() {
+fn noclobber_flags_an_expanded_magic_word_and_opens_nothing() {
     let (dir, _scratch) = scratch();
     let cell = ForkCell::new(ShellState::new());
     {
@@ -801,30 +932,26 @@ fn noclobber_refuses_an_expanded_magic_word() {
     .unwrap();
     let word = format!("/dev/fd/{}", backed.as_raw());
     set_var(&cell, "p", &word);
-    let report = open_redirect_files(&[word_def("$p", false)], &cell)
-        .err()
-        .unwrap();
-    let OpenRedirectError::Noclobber { name } = report.current_context() else {
-        panic!(
-            "expected a noclobber refusal, got {:?}",
-            report.current_context()
-        );
+    let entries = open_redirect_files(&[word_def("$p", false)], &cell).unwrap();
+    let OpenedTarget::File { fd, magic } = entries.first().unwrap() else {
+        panic!("a magic word is a file entry");
     };
-    assert_eq!(name.as_bytes().unwrap(), word.as_bytes());
+    assert_eq!(*magic, Some(("/dev/fd/", backed.as_raw())));
+    assert!(fd.is_none(), "the noclobber magic open is the resolver's");
 }
 
-// --- noclobber's stat gate on non-regular targets (task #480) ---------------
+// --- noclobber's fd classification on non-regular targets (tasks #480, #846)
 //
-// bash refuses only **regular** files; every other existing target opens with
-// the direction's own flags (rows measured 2026-11-10 against bash 5.3.9 —
-// the kernel answers `EEXIST` to `O_CREAT|O_EXCL` for **all** of these types,
-// so bash's own stat is the gate, not kernel leniency). A FIFO has no unit
-// row: its open blocks without a reader. Each non-strict row has a strict
-// twin through `cell_with(&dir, STRICT | NOCLOBBER)` with a relative word;
-// the twin reaches the same target **type** through a symlink in the scratch
-// dir (strict bans absolute words; the link bodies may be absolute — `statx`
-// follows and `openat2` runs with `resolve: 0`, one consistent pair). The
-// end-to-end rows live in `safe/fdshell/tests/redirect.rs`.
+// bash refuses only **regular** files (rows measured 2026-11-10 against bash
+// 5.3.9 — the kernel answers `EEXIST` to `O_CREAT|O_EXCL` for **all** of
+// these types, so the gate is a classification of the opened fd, not kernel
+// leniency). A FIFO has no unit row: its open blocks without a reader. Each
+// non-strict row has a strict twin through `cell_with(&dir, STRICT |
+// NOCLOBBER)` with a relative word; the twin reaches the same target **type**
+// through a symlink in the scratch dir (strict bans absolute words; the link
+// bodies may be absolute, and `openat2` runs with `RESOLVE_NO_SYMLINKS`, so
+// the link itself is the strict violation). The end-to-end rows live in
+// `safe/fdshell/tests/redirect.rs`.
 
 /// A non-strict cell with `noclobber` set (the pattern of the rows above).
 fn noclobber_cell() -> ForkCell<ShellState> {
@@ -833,9 +960,10 @@ fn noclobber_cell() -> ForkCell<ShellState> {
     cell
 }
 
-/// The gate judges the symlink **through** the link (bash's `stat`, not
-/// `lstat`): the refusal, and the file keeps its bytes — an `lstat` would
-/// plain-open the link and truncate the existing file.
+/// The classification judges the symlink **through** the link: the second
+/// attempt follows it and the opened fd's `fstat` is a regular file, so the
+/// refusal, and the file keeps its bytes — an `lstat`-style probe would
+/// open the link and truncate the existing file.
 #[test]
 fn noclobber_refuses_a_symlink_to_a_regular_file() {
     let (dir, _scratch) = scratch();
@@ -855,8 +983,11 @@ fn noclobber_refuses_a_symlink_to_a_regular_file() {
     );
 }
 
+/// Strict: the second attempt carries `RESOLVE_NO_SYMLINKS`, so the link
+/// itself answers `ELOOP` before any `fstat` — the strict violation, not a
+/// `Noclobber` refusal (task #846).
 #[test]
-fn strict_noclobber_refuses_a_symlink_to_a_regular_file() {
+fn strict_noclobber_rejects_a_symlink_to_a_regular_file() {
     let (dir, _scratch) = scratch();
     std::fs::write(format!("{dir}/a1"), b"keep").unwrap();
     std::os::unix::fs::symlink("a1", format!("{dir}/link")).unwrap();
@@ -865,7 +996,7 @@ fn strict_noclobber_refuses_a_symlink_to_a_regular_file() {
         .unwrap();
     assert!(matches!(
         report.current_context(),
-        OpenRedirectError::Noclobber { .. }
+        OpenRedirectError::StrictSymlinkTarget { .. }
     ));
     assert_eq!(
         std::fs::read_to_string(format!("{dir}/a1")).unwrap(),
@@ -874,19 +1005,24 @@ fn strict_noclobber_refuses_a_symlink_to_a_regular_file() {
 }
 
 /// An existing **character device** opens, not refused (bash rc 0, measured):
-/// the refusal is bash's stat gate, and the kernel's `EEXIST` is not.
+/// the second attempt's `fstat` is not regular, and the kernel's `EEXIST` is
+/// not a refusal.
 #[test]
 fn noclobber_opens_an_existing_character_device() {
     let (_dir, _scratch) = scratch();
     let fds = open_redirect_files(&[write_def("/dev/null")], &noclobber_cell()).unwrap();
-    assert_eq!(fds.len(), 1, "the plain arm opens the character device");
+    assert_eq!(
+        fds.len(),
+        1,
+        "the second attempt opens the character device"
+    );
 }
 
-/// An existing **character device** is not refused by the stat gate (bash rc 0,
-/// measured) — but under strict's resolve flag the symlink itself is the
-/// violation: the stat gate's plain arm reaches the open, and the open rejects
-/// the link with `ELOOP` → the strict violation (task #229). The non-strict
-/// twin above still opens through the link.
+/// An existing **character device** is not refused by the fd classification
+/// (bash rc 0, measured) — but under strict's resolve flag the symlink itself
+/// is the violation: the second attempt rejects the link with `ELOOP` → the
+/// strict violation (task #229). The non-strict twin above still opens
+/// through the link.
 #[test]
 fn strict_noclobber_rejects_a_symlink_to_the_character_device() {
     let (dir, _scratch) = scratch();
@@ -900,13 +1036,12 @@ fn strict_noclobber_rejects_a_symlink_to_the_character_device() {
     ));
 }
 
-/// A **pipe** reached through the magic form passes the stat gate on the plain
-/// arm (the task's row: bash rc 0, prints `e`) — and the pass **flags, does not
-/// open**: the entry is pushed without an fd, the def's open being the
-/// resolver's (task #482). The test owns the pipe (`pipe2`, the pattern the
-/// crate's tests use) — the harness's fd 1 is not a test's to assert on
-/// (LESSONS: "The noclobber refusal is bash's own stat gate, not kernel
-/// leniency").
+/// A **pipe** reached through the magic form is not refused (the task's row:
+/// bash rc 0, prints `e`) — and the pass **flags, does not open**: the entry
+/// is pushed without an fd, the def's open being the resolver's (task #482).
+/// The test owns the pipe (`pipe2`, the pattern the crate's tests use) — the
+/// harness's fd 1 is not a test's to assert on (LESSONS: "The noclobber check
+/// rides the opened fd, not the path").
 #[test]
 fn noclobber_opens_a_pipe_reached_through_the_magic_form() {
     let (_dir, _scratch) = scratch();
@@ -920,8 +1055,8 @@ fn noclobber_opens_a_pipe_reached_through_the_magic_form() {
     );
 }
 
-/// The non-strict pipe row's strict twin: the stat gate's plain arm reaches
-/// the open, and under strict's resolve flag the open rejects the link — the
+/// The non-strict pipe row's strict twin: the second attempt reaches the
+/// open, and under strict's resolve flag the open rejects the link — the
 /// symlink is the violation, whatever it points at (task #229).
 #[test]
 fn strict_noclobber_rejects_a_symlink_to_the_pipe() {
@@ -941,7 +1076,7 @@ fn strict_noclobber_rejects_a_symlink_to_the_pipe() {
     ));
 }
 
-/// A **directory** is not refused either: the plain arm opens it and the
+/// A **directory** is not refused either: the second attempt opens it and the
 /// kernel's own errno answers (bash: `Is a directory`, rc 1), under a frame
 /// that names the target (task #462).
 #[test]
@@ -957,15 +1092,15 @@ fn noclobber_reports_the_errno_on_a_directory() {
             report.current_context(),
             OpenRedirectError::OpenTarget { name } if name.eq_bytes(abs.as_bytes())
         ),
-        "the plain open of a directory names it: {:?}",
+        "the second-attempt open of a directory names it: {:?}",
         report.current_context()
     );
 }
 
-/// The non-strict directory row's strict twin: the stat gate's plain arm
-/// (a directory is not refused) reaches the open, and under strict's resolve
-/// flag the open rejects the link — the symlink is the violation, so the
-/// kernel's `EISDIR` no longer answers here (task #229).
+/// The non-strict directory row's strict twin: the second attempt reaches
+/// the open, and under strict's resolve flag the open rejects the link — the
+/// symlink is the violation, so the kernel's `EISDIR` no longer answers here
+/// (task #229).
 #[test]
 fn strict_noclobber_rejects_a_symlink_to_a_directory() {
     let (dir, _scratch) = scratch();
@@ -980,31 +1115,38 @@ fn strict_noclobber_rejects_a_symlink_to_a_directory() {
     ));
 }
 
-/// The exclusive-create arm, made deterministic by a **dangling symlink**: the
-/// stat fails (bash's "the file was not present" arm) and the kernel's own
-/// exclusivity check then hits the existing link (bash measures the same row —
-/// refusal, nothing created — bash 5.3.9, measured 2026-11-10). The `EEXIST`
-/// guard lives exactly here: the race the exclusive create exists for.
+/// A **dangling symlink**, pinned deliberately against bash (bash refuses
+/// via its exclusive arm; task #846): the exclusive create answers `EEXIST`
+/// for the link itself, and the second attempt — `O_CREAT` masked off —
+/// follows the link and answers the kernel's `ENOENT`, under a frame naming
+/// the target. Nothing is created either way.
 #[test]
-fn noclobber_refuses_a_dangling_symlink() {
+fn noclobber_reports_enoent_on_a_dangling_symlink() {
     let (dir, _scratch) = scratch();
     std::os::unix::fs::symlink("ghost", format!("{dir}/link")).unwrap();
     let abs = format!("{dir}/link");
     let report = open_redirect_files(&[write_def(&abs)], &noclobber_cell())
         .err()
         .unwrap();
-    assert!(matches!(
-        report.current_context(),
-        OpenRedirectError::Noclobber { .. }
-    ));
+    assert!(
+        matches!(
+            report.current_context(),
+            OpenRedirectError::OpenTarget { name } if name.eq_bytes(abs.as_bytes())
+        ),
+        "the dangling link answers ENOENT: {:?}",
+        report.current_context()
+    );
     assert!(
         !std::path::Path::new(&format!("{dir}/ghost")).exists(),
-        "the refusal happens before the create"
+        "nothing is created through the dangling link"
     );
 }
 
+/// The strict dangling-symlink pin: the second attempt carries
+/// `RESOLVE_NO_SYMLINKS`, so the link answers `ELOOP` and the strict
+/// violation — still nothing created.
 #[test]
-fn strict_noclobber_refuses_a_dangling_symlink() {
+fn strict_noclobber_reports_symlink_target_on_a_dangling_symlink() {
     let (dir, _scratch) = scratch();
     std::os::unix::fs::symlink("ghost", format!("{dir}/ldang")).unwrap();
     let report = open_redirect_files(&[write_def("ldang")], &cell_with(&dir, STRICT | NOCLOBBER))
@@ -1012,11 +1154,11 @@ fn strict_noclobber_refuses_a_dangling_symlink() {
         .unwrap();
     assert!(matches!(
         report.current_context(),
-        OpenRedirectError::Noclobber { .. }
+        OpenRedirectError::StrictSymlinkTarget { .. }
     ));
     assert!(
         !std::path::Path::new(&format!("{dir}/ghost")).exists(),
-        "the refusal happens before the create"
+        "nothing is created through the dangling link"
     );
 }
 

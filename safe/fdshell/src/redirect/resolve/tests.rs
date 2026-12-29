@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used)]
 use super::*;
 use crate::mask::MaskBit::{Quoted, Unquoted};
-use crate::redirect::{OpenedTarget, RedirectDirection, RedirectSource};
+use crate::redirect::{MIN_SHELL_FD, OpenedTarget, RedirectDirection, RedirectSource};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -73,6 +73,9 @@ fn dup_redirect_clones_open_fd() {
     let r = resolved.first().unwrap();
     assert!(matches!(r, Redirect::Dup { export_to: 7, .. }));
     assert!(dup_of(r).verify().is_ok());
+    // The clone lands exactly on the anti-clobber floor for a fd-7 def
+    // (max_target + 1 is below the shell floor).
+    assert_eq!(dup_of(r).as_raw(), MIN_SHELL_FD);
 }
 
 #[test]
@@ -127,6 +130,8 @@ fn here_string_expands_word_and_appends_newline() {
     let resolved = resolve_redirects(&redirects, &[], &[], &c).unwrap();
     let r = resolved.first().unwrap();
     assert!(matches!(r, Redirect::Dup { export_to: 0, .. }));
+    // The here-string source lands exactly on the anti-clobber floor.
+    assert_eq!(dup_of(r).as_raw(), MIN_SHELL_FD);
     let mut buf = [0u8; 16];
     let n = dup_of(r).read(&mut buf).unwrap();
     assert_eq!(buf.get(..n).unwrap(), b"hello\n");
@@ -226,12 +231,14 @@ fn numbered_here_string_source_sits_above_the_export_targets() {
 
 #[test]
 fn here_doc_body_is_a_quoted_context() {
-    // An expandable body is expanded as a quoted context (POSIX 2.2 "the
+    // A heredoc body is expanded as a quoted context (POSIX 2.2 "the
     // here-document is equivalent to double-quoting"): `a\ b` keeps its
     // backslash, and `$( … )` still runs (bash: `a\ b`).
     let c = cell();
     let redirects = vec![RedirectDef::here_doc(0, c"a\\ b\n", true)];
     let resolved = resolve_redirects(&redirects, &[], &[], &c).unwrap();
+    // The here-doc source lands exactly on the anti-clobber floor.
+    assert_eq!(dup_of(resolved.first().unwrap()).as_raw(), MIN_SHELL_FD);
     let mut buf = [0u8; 16];
     let n = dup_of(resolved.first().unwrap()).read(&mut buf).unwrap();
     assert_eq!(buf.get(..n).unwrap(), b"a\\ b\n");
@@ -457,6 +464,10 @@ fn combined_path_def_resolves_to_a_pair_from_one_open() {
         RedirectSource::path(cstr(&path), Vec::new()),
     )];
     let resolved = resolve_redirects(&redirects, &src, &[], &c).unwrap();
+    // The adopted fd and its pair land exactly on the floor and the next
+    // free fd above it (max_target + 1 is below the shell floor).
+    assert_eq!(dup_of(resolved.first().unwrap()).as_raw(), MIN_SHELL_FD);
+    assert_eq!(dup_of(resolved.get(1).unwrap()).as_raw(), MIN_SHELL_FD + 1);
     let (fd1, fd2) = pair_of(&resolved, 1, 2);
     assert!(
         fd1.as_raw() >= 3 && fd2.as_raw() >= 3,
@@ -493,6 +504,10 @@ fn combined_var_def_resolves_to_a_pair_from_one_table_fd() {
         RedirectSource::Var(c"log".into()),
     )];
     let resolved = resolve_redirects(&redirects, &[], &[], &c).unwrap();
+    // The var adoption and its pair land exactly on the floor and the next
+    // free fd above it.
+    assert_eq!(dup_of(resolved.first().unwrap()).as_raw(), MIN_SHELL_FD);
+    assert_eq!(dup_of(resolved.get(1).unwrap()).as_raw(), MIN_SHELL_FD + 1);
     let (fd1, fd2) = pair_of(&resolved, 1, 2);
     assert!(fd1.as_raw() >= 3 && fd2.as_raw() >= 3);
     fd1.write_all(b"hi\n").unwrap();
@@ -785,6 +800,8 @@ fn dev_fd_target_is_a_fresh_open_of_the_named_fd_s_file() {
     let opened = vec![OpenedTarget::file(None, Some(("/dev/fd/", 1)))];
     let redirects = vec![RedirectDef::write_path(2, cstr("/dev/fd/1"))];
     let resolved = resolve_redirects(&redirects, &opened, &seed, &c).unwrap();
+    // The magic def's local clone lands exactly on the anti-clobber floor.
+    assert_eq!(dup_of(resolved.first().unwrap()).as_raw(), MIN_SHELL_FD);
     let fd2 = dup_of(resolved.first().unwrap());
     fd2.write_all(b"e\n").unwrap();
     seed_fd.write_all(b"xy").unwrap();
@@ -865,6 +882,10 @@ fn a_magic_def_opens_through_the_fd_an_earlier_def_left() {
     ];
     let resolved = resolve_redirects(&redirects, &src, &[], &c).unwrap();
     assert_eq!(resolved.len(), 2, "one entry per def, zipped in order");
+    // The first def's adoption lands on the floor; the magic def's local
+    // clone lands on the next free fd above it.
+    assert_eq!(dup_of(resolved.first().unwrap()).as_raw(), MIN_SHELL_FD);
+    assert_eq!(dup_of(resolved.get(1).unwrap()).as_raw(), MIN_SHELL_FD + 1);
     let fd2 = dup_of(resolved.get(1).unwrap());
     fd2.write_all(b"e\n").unwrap();
     drop(resolved);
@@ -873,6 +894,175 @@ fn a_magic_def_opens_through_the_fd_an_earlier_def_left() {
         "e\n",
         "the magic def's open went through the table's answer for fd 3"
     );
+}
+
+fn noclobber_cell() -> ForkCell<ShellState> {
+    let c = cell();
+    c.borrow_mut().unwrap().options |= crate::options::NOCLOBBER;
+    c
+}
+
+/// `noclobber` on a magic word naming a **regular** file: the resolver's
+/// stripped-flag open succeeds, but the opened fd's `fstat` refuses with the
+/// magic word named — the #482-family row the stat gate used to lose to the
+/// pipe (task #846). The file keeps its bytes.
+#[test]
+fn noclobber_magic_word_naming_a_regular_file_refuses() {
+    let (path, _scratch) = temp_path("noclobber_magic_regular");
+    let backed = open_file(&path);
+    backed.write_all(b"keep").unwrap();
+    let word = format!("/dev/fd/{}", backed.as_raw());
+    let opened = vec![OpenedTarget::file(
+        None,
+        Some(("/dev/fd/", backed.as_raw())),
+    )];
+    let redirects = vec![RedirectDef::write_path(2, cstr(&word))];
+    let report = resolve_redirects(&redirects, &opened, &[], &noclobber_cell())
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            report.current_context(),
+            OpenRedirectError::Noclobber { name } if name.eq_bytes(word.as_bytes())
+        ),
+        "the refusal names the magic word: {:?}",
+        report.current_context()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "keep",
+        "the refusal happens before the write"
+    );
+}
+
+/// `noclobber` on a magic word naming a **pipe** opens: the opened fd's
+/// `fstat` is not regular, so the write goes through (bash rc 0, measured).
+#[test]
+fn noclobber_magic_word_naming_a_pipe_opens() {
+    let (_rd, wr) = sys::pipe::pipe2(0).unwrap();
+    let word = format!("/dev/fd/{}", wr.as_raw());
+    let opened = vec![OpenedTarget::file(None, Some(("/dev/fd/", wr.as_raw())))];
+    let redirects = vec![RedirectDef::write_path(2, cstr(&word))];
+    let resolved = resolve_redirects(&redirects, &opened, &[], &noclobber_cell()).unwrap();
+    dup_of(resolved.first().unwrap()).write_all(b"e\n").unwrap();
+    drop(resolved);
+    let mut buf = [0u8; 8];
+    let n = _rd.read(&mut buf).unwrap();
+    assert_eq!(buf.get(..n).unwrap(), b"e\n", "the write reached the pipe");
+}
+
+/// `noclobber` gates only a plain write at resolve too: a **read** magic word
+/// naming a regular file opens under the option.
+#[test]
+fn noclobber_read_magic_word_naming_a_regular_file_opens() {
+    let (path, _scratch) = temp_path("noclobber_magic_read");
+    let backed = open_file(&path);
+    let word = format!("/dev/fd/{}", backed.as_raw());
+    let opened = vec![OpenedTarget::file(
+        None,
+        Some(("/dev/fd/", backed.as_raw())),
+    )];
+    let mut def = RedirectDef::write_path(0, cstr(&word));
+    def.direction = RedirectDirection::Read;
+    let resolved = resolve_redirects(&[def], &opened, &[], &noclobber_cell()).unwrap();
+    assert_eq!(resolved.len(), 1);
+}
+
+/// Without `noclobber`, a magic word naming a regular file opens (the
+/// stripped-flag classification is gated on the option, not the direction
+/// alone).
+#[test]
+fn magic_word_naming_a_regular_file_opens_without_noclobber() {
+    let (path, _scratch) = temp_path("magic_regular_no_noclobber");
+    let backed = open_file(&path);
+    backed.write_all(b"keep").unwrap();
+    let word = format!("/dev/fd/{}", backed.as_raw());
+    let opened = vec![OpenedTarget::file(
+        None,
+        Some(("/dev/fd/", backed.as_raw())),
+    )];
+    let redirects = vec![RedirectDef::write_path(2, cstr(&word))];
+    let resolved = resolve_redirects(&redirects, &opened, &[], &cell()).unwrap();
+    dup_of(resolved.first().unwrap()).write_all(b"new").unwrap();
+}
+
+/// A `&`-word classified as a file carries the `noclobber` gate into the
+/// magic arm too — and only for a plain write: a **read** DupWord magic
+/// word naming a regular file opens under the option.
+#[test]
+fn noclobber_dup_word_read_magic_naming_a_regular_file_opens() {
+    let (path, _scratch) = temp_path("noclobber_dupword_read");
+    let backed = open_file(&path);
+    let word = format!("/dev/fd/{}", backed.as_raw());
+    let opened = vec![OpenedTarget::file(
+        None,
+        Some(("/dev/fd/", backed.as_raw())),
+    )];
+    let def = RedirectDef {
+        export_to: 0,
+        extra_to: None,
+        direction: RedirectDirection::Read,
+        source: RedirectSource::dup_word(cstr(&word), Vec::new(), Vec::new(), false, false),
+    };
+    let resolved = resolve_redirects(&[def], &opened, &[], &noclobber_cell()).unwrap();
+    assert_eq!(resolved.len(), 1);
+}
+
+/// A `&`-word classified as a file carries the `noclobber` flag into the
+/// magic arm too: a regular-backed word refuses.
+#[test]
+fn noclobber_dup_word_magic_naming_a_regular_file_refuses() {
+    let (path, _scratch) = temp_path("noclobber_dupword_magic");
+    let backed = open_file(&path);
+    backed.write_all(b"keep").unwrap();
+    let opened = vec![OpenedTarget::file(
+        None,
+        Some(("/dev/fd/", backed.as_raw())),
+    )];
+    let redirects = vec![dup_word_def(2)];
+    let report = resolve_redirects(&redirects, &opened, &[], &noclobber_cell())
+        .err()
+        .unwrap();
+    assert!(
+        matches!(
+            report.current_context(),
+            OpenRedirectError::Noclobber { .. }
+        ),
+        "the dup-word magic arm refuses a regular file: {:?}",
+        report.current_context()
+    );
+}
+
+/// Without `noclobber`, a DupWord magic word naming a regular file opens:
+/// the gate is the option, not the write direction alone.
+#[test]
+fn dup_word_magic_naming_a_regular_file_opens_without_noclobber() {
+    let (path, _scratch) = temp_path("dupword_magic_no_noclobber");
+    let backed = open_file(&path);
+    backed.write_all(b"keep").unwrap();
+    let opened = vec![OpenedTarget::file(
+        None,
+        Some(("/dev/fd/", backed.as_raw())),
+    )];
+    let resolved = resolve_redirects(&[dup_word_def(2)], &opened, &[], &cell()).unwrap();
+    dup_of(resolved.first().unwrap()).write_all(b"new").unwrap();
+}
+
+/// A magic def with `extra_to` feeds fd 2 from a **second clone of the same
+/// source**: both clones land exactly on the floor and the next free fd
+/// above it.
+#[test]
+fn a_magic_def_with_extra_to_feeds_its_pair_from_the_same_source() {
+    let (path, _scratch) = temp_path("magic_pair");
+    let seed_fd = open_file(&path);
+    let seed = vec![Redirect::new(1, seed_fd.try_clone().unwrap())];
+    let opened = vec![OpenedTarget::file(None, Some(("/dev/fd/", 1)))];
+    let mut def = RedirectDef::write_path(2, cstr("/dev/fd/1"));
+    def.extra_to = Some(3);
+    let resolved = resolve_redirects(&[def], &opened, &seed, &cell()).unwrap();
+    assert_eq!(resolved.len(), 2, "one def, two targets");
+    assert_eq!(dup_of(resolved.first().unwrap()).as_raw(), MIN_SHELL_FD);
+    assert_eq!(dup_of(resolved.get(1).unwrap()).as_raw(), MIN_SHELL_FD + 1);
 }
 
 /// The floor pin for the resolve pass: this command's highest target is fd 1, so
@@ -940,6 +1130,11 @@ fn a_dup_word_resolves_through_the_entry_the_open_pass_classified() {
     ];
     let resolved = resolve_redirects(&redirects, &src, &[], &c).unwrap();
     assert_eq!(resolved.len(), 4, "one entry per word-carrying def");
+    // The adoption, the dup and the file adoption land exactly on the floor
+    // and the next free fds above it, in def order.
+    assert_eq!(dup_of(resolved.first().unwrap()).as_raw(), MIN_SHELL_FD);
+    assert_eq!(dup_of(resolved.get(1).unwrap()).as_raw(), MIN_SHELL_FD + 1);
+    assert_eq!(dup_of(resolved.get(3).unwrap()).as_raw(), MIN_SHELL_FD + 2);
     let fd2 = dup_of(resolved.get(1).unwrap()).try_clone().unwrap();
     fd2.write_all(b"e\n").unwrap();
     drop(fd2);

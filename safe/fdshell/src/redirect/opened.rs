@@ -15,11 +15,12 @@ pub enum OpenedTarget {
     /// A path def (or a `&`-word classified as a file): `fd` is the pass's own
     /// pre-open — `None` for a magic word, whose open belongs to the resolver
     /// (`redirect/resolve/fd_path.rs`, judged at its own point in the walk —
-    /// task #482); `Some` for an ordinary name and for the noclobber gate's
-    /// exclusive create (its errno *is* the decision). A `Some` fd stays owned by
-    /// the pass and is dropped after resolve. `magic` is `Some((prefix, n))` when
-    /// the final expanded name is the magic form; the flag applies uniformly to
-    /// literal, quoted, escape-folded, globbed and expanded words.
+    /// task #482); `Some` for an ordinary name and for the `noclobber` open
+    /// (exclusive create plus `fstat` classification). A `Some` fd stays
+    /// owned by the pass and is dropped after resolve. `magic` is
+    /// `Some((prefix, n))` when the final expanded name is the magic form;
+    /// the flag applies uniformly to literal, quoted, escape-folded, globbed
+    /// and expanded words.
     File {
         fd: Option<LocalFd>,
         magic: Option<(&'static str, i32)>,

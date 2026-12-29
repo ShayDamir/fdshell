@@ -30,6 +30,17 @@ use crate::error::redirect::OpenRedirectError;
 /// (`max_target + 1`) still raises this floor for commands that name high fds.
 pub(crate) const MIN_SHELL_FD: i32 = 10;
 
+/// The anti-clobber floor for a command's redirect sources: above every
+/// target of the command and at or above the shell's fd floor, so a `dup2`
+/// into a target fd never clobbers a source.
+pub(crate) fn min_fd(redirects: &[RedirectDef]) -> Result<i32, Report<OpenRedirectError>> {
+    Ok(MIN_SHELL_FD.max(
+        RedirectDef::max_target(redirects)
+            .checked_add(1)
+            .ok_or(OpenRedirectError::FdNumberOutOfRange)?,
+    ))
+}
+
 /// A resolved redirection: either a local fd to dup2 onto `export_to`,
 /// or a request to close `export_to` (`N>&-`).
 pub enum Redirect {
@@ -64,6 +75,7 @@ impl Redirect {
                 // Only a live fd answers another errno here (`EIO`/`ENOSPC`/`EINTR`
                 // on real devices); that close keeps its chain (§4.5).
                 Err(e) => {
+                    // #[gamma::skip(result.err_to_ok, reason = "closing a live fd cannot fail in a test; the only observable errno, EBADF, is already Ok, so the error arm is unreachable there", tag = "equivalent")]
                     Err(Report::new(e).change_context(OpenRedirectError::CloseFd { n: *export_to }))
                 }
             },

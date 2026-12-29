@@ -3,11 +3,11 @@
 mod cwd;
 mod dupword;
 mod file;
-mod noclobber;
+pub(crate) mod noclobber;
 mod strict;
 mod target;
 
-use super::{MIN_SHELL_FD, RedirectDef};
+use super::{RedirectDef, min_fd};
 use crate::error::redirect::OpenRedirectError;
 use crate::redirect::OpenedTarget;
 use crate::state::ShellState;
@@ -34,11 +34,7 @@ pub fn open_redirect_files(
         let state = cell.borrow().change_context(OpenRedirectError::Never)?;
         state.option_on(crate::options::NOCLOBBER)
     };
-    let min_fd = MIN_SHELL_FD.max(
-        RedirectDef::max_target(redirects)
-            .checked_add(1)
-            .ok_or(OpenRedirectError::FdNumberOutOfRange)?,
-    );
+    let min_fd = min_fd(redirects)?;
     let mut fds = Vec::new();
     // One `%fd` cache per open call: the target word runs through the
     // substitution pipeline, whose `%name` arm looks fds up in a cache exactly

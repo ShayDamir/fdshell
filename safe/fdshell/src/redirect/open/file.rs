@@ -3,10 +3,9 @@
 //! One def's open (task #370): resolve the operand **word** once through the
 //! shared target pipeline, classify a `&`-operator's word, and run the file
 //! machinery — the noclobber flag, the strict branch, the magic reading, the
-//! stat gate, `cwd::open` and the re-home.
+//! `noclobber` open and the re-home.
 
 use super::dupword::{self, Class};
-use super::noclobber::Decision;
 use super::{cwd, strict, target};
 use crate::error::redirect::OpenRedirectError;
 use crate::redirect::{OpenedTarget, RedirectDef, RedirectSource};
@@ -76,29 +75,31 @@ fn file(
     // word (fast path) or every expanded field (substitution path) **before**
     // the walk, so a magic name — always absolute — can never exist here.
     if let Some(base) = base {
+        // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         let opened = strict::target(def, &name, base, min_fd, noclobber)?;
         return Ok(OpenedTarget::file(Some(opened), None));
     }
     let magic = target::magic(&name);
-    let decision = if noclobber {
-        cwd::gate(&name)
-    } else {
-        Decision::Plain
-    };
-    // A magic word's plain-arm open belongs to the resolver, run at its own
-    // point in the walk against the fd state the preceding defs leave
+    // A magic word's open belongs to the resolver, run at its own point in
+    // the walk against the fd state the preceding defs leave
     // (`redirect/resolve/fd_path.rs`): the pass flags the entry and opens
-    // nothing (task #482). Only the gate's own arms stay here — the refusal,
-    // and the exclusive create whose errno *is* the decision (task #480).
-    if magic.is_some() && matches!(decision, Decision::Plain) {
+    // nothing (task #482). Under `noclobber` the resolver runs the same
+    // stripped-flag open and `fstat` classification, so the flag is the only
+    // hand-off either way.
+    if magic.is_some() {
         return Ok(OpenedTarget::file(None, magic));
     }
-    let opened = cwd::open(def, &name, decision)?;
+    let opened = if noclobber {
+        cwd::open_noclobber(def, &name)
+    } else {
+        cwd::open(def, &name)
+    }?;
     // Re-home the freshly opened fd above every redirect target of this
     // command (and above the floor): a `dup2` of another redirect must never
     // clobber the open fd and then have this descriptor's drop close the
     // target.
     let rehomed = opened
+        // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         .try_clone_above(min_fd)
         .change_context(OpenRedirectError::Open)?;
     drop(opened);

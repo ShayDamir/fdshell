@@ -1,68 +1,51 @@
-//! The `noclobber` decision shared by both redirect-open routes (`cwd.rs` and
-//! `strict.rs`): **refuse only a regular file**. bash's `noclobber_open`
-//! (`redir.c`) stats the target first — a regular file is the refusal; nothing
-//! there opens **exclusively** (the create stays atomic); an existing
-//! non-regular target opens with the direction's flags, `O_EXCL` off.
+//! The `noclobber` classification shared by both redirect-open routes
+//! (`cwd.rs` and `strict.rs`) and the magic-word resolver
+//! (`redirect/resolve/fd_path.rs`): **refuse only a regular file**, and judge
+//! it on the **opened fd**, never on the path (LESSONS: "The noclobber check
+//! rides the opened fd").
 //!
-//! The kernel is not lenient here (measured 2026-11-10, bash 5.3.9 and Python
-//! `os.open`, same rows): `O_WRONLY|O_CREAT|O_EXCL|O_TRUNC` answers `EEXIST` for
-//! a pipe, a character device, a FIFO, a socket and a directory alike, so the
-//! refusal cannot live in the open's errno — fdshell must classify the target,
-//! exactly like bash. bash's measured rows for a `set -C` write (`e` below):
-//! regular file and a symlink to one (stat **follows** the symlink) refuse;
-//! `/dev/null`, a pipe via `/dev/fd/N` and a nonexistent target succeed; a FIFO
-//! open blocks without a reader; a directory answers `Is a directory`; a socket
-//! answers `No such device or address`. `O_TRUNC` drops on the plain arm, which
-//! is invisible: the kernel ignores it for every non-regular type, and every
-//! regular case is refused before the open.
+//! The scheme is two attempts. First an exclusive create
+//! (`O_WRONLY|O_CREAT|O_EXCL`, mode `0o666`): success is a fresh file, done
+//! atomically. On `EEXIST` the target exists in some form, so it is opened
+//! again with the direction's flags **minus `O_EXCL`, `O_TRUNC` and
+//! `O_CREAT`** and [`classify`] `fstat`s the opened fd: a regular file is
+//! dropped and refused, a non-regular one is kept. Dropping `O_TRUNC` is the
+//! safety core — a path swap between the attempts can change *which* file is
+//! opened, but no regular file is ever truncated or written before its
+//! refusal, and dropping `O_CREAT` makes a dangling symlink answer the
+//! kernel's `ENOENT` instead of creating its target and refusing after the
+//! fact. bash's measured rows (2026-11-10, bash 5.3.9) hold: regular file
+//! and a symlink to one refuse; `/dev/null`, a pipe via `/dev/fd/N` and a
+//! nonexistent target open; a FIFO open blocks without a reader; a directory
+//! answers `Is a directory`; a socket answers `No such device or address`.
+//! A dangling symlink is pinned deliberately differently from bash (bash
+//! refuses via its exclusive arm): non-strict, the second attempt follows
+//! the link and answers `ENOENT` under a frame naming the target; strict,
+//! `RESOLVE_NO_SYMLINKS` answers `ELOOP` and the strict violation. Nothing
+//! is created either way.
 //!
-//! The strict route's stat follows symlinks out of the base (`statx` flags
-//! `0`, like bash's `stat()`), but the `openat2` it feeds does **not**: it
-//! carries `RESOLVE_NO_SYMLINKS` (task #229), so a symlink target the stat
-//! gate let through is refused by the open as the strict violation. The pair is
-//! deliberately asymmetric — the stat classifies (bash's rule), the open
-//! enforces the strict symlink ban.
+//! The kernel is not lenient here (measured 2026-11-10): `O_WRONLY|O_CREAT|
+//! O_EXCL|O_TRUNC` answers `EEXIST` for a pipe, a character device, a FIFO,
+//! a socket and a directory alike, so the refusal cannot live in the open's
+//! errno — fdshell classifies the opened fd, exactly where bash's `stat`
+//! used to sit.
 
 // mutants: --include-test fdshell --include-test strict
 
+use crate::error::redirect::OpenRedirectError;
+use error_stack::Report;
 use sys::stat::{S_IFMT, S_IFREG};
-use sys::{AtFd, ExportedCStr, LocalFd};
+use sys::{LocalFd, ShortCStr};
 
-/// What bash's stat gate makes of the target: the refusal, the plain open with
-/// the direction's own flags, or the exclusive create (bash's "the file was not
-/// present" arm — a failed stat lands there, so a create that fails with an
-/// errno other than `EEXIST` still propagates its own errno).
-#[derive(Clone, Copy)]
-#[cfg_attr(test, derive(Debug, PartialEq))]
-pub(super) enum Decision {
-    Refuse,
-    Plain,
-    Exclusive,
-}
-
-/// The decision on the process-CWD route: bash's `stat()` on the path, which
-/// follows symlinks.
-pub(super) fn decide_from_path(name: &ExportedCStr) -> Decision {
-    decide(sys::stat::stat(name).ok().map(|st| st.mode))
-}
-
-/// The decision on the strict route: `statx` through the pinned `%CWD` fd,
-/// flags `0` = follow, like bash's `stat()`.
-pub(super) fn decide_from_base(base: &LocalFd, name: &ExportedCStr) -> Decision {
-    decide(
-        sys::statx::statx(AtFd::from(base), name.as_ref(), 0)
-            .ok()
-            .map(|st| st.mode),
-    )
-}
-
-/// One rule, both routes: a **regular** mode is the refusal, any other mode the
-/// plain arm, no mode at all (failed stat) the exclusive create (§4.12).
-fn decide(mode: Option<u32>) -> Decision {
-    match mode {
-        Some(mode) if mode & S_IFMT == S_IFREG => Decision::Refuse,
-        Some(_) => Decision::Plain,
-        None => Decision::Exclusive,
+/// Classify an already-opened `noclobber` target by its `fstat`: a regular
+/// file is dropped (the `LocalFd` drop closes it) and refused with the
+/// expanded target named; every other type is kept. An `fstat` failure
+/// answers `OpenTarget` with the errno attached, naming the target.
+pub(crate) fn classify(fd: LocalFd, name: ShortCStr) -> Result<LocalFd, Report<OpenRedirectError>> {
+    match fd.fstat() {
+        Ok(st) if st.mode & S_IFMT == S_IFREG => Err(OpenRedirectError::Noclobber { name }.into()),
+        Ok(_) => Ok(fd),
+        Err(e) => Err(Report::new(OpenRedirectError::OpenTarget { name }).attach(e)),
     }
 }
 

@@ -31,6 +31,16 @@ impl RedirectDirection {
         // Disjoint flags summed, as in `open_flags` (LESSONS.md).
         O_WRONLY + O_CREAT + O_EXCL
     }
+
+    /// The direction's flags for the `noclobber` second attempt — the open
+    /// that runs after the exclusive create answered `EEXIST`: `O_EXCL`,
+    /// `O_TRUNC` and `O_CREAT` masked off, so nothing is truncated before
+    /// the opened fd is classified and a dangling symlink answers the
+    /// kernel's `ENOENT` instead of creating its target.
+    pub fn noclobber_existing_flags(&self) -> i32 {
+        // #[gamma::skip(arith.add_to_sub, reason = "`open_flags` never sets `O_EXCL`, so the mask's `O_EXCL` bit is dead on every reachable input: `(O_EXCL + O_TRUNC) - O_CREAT` clears the same bits", tag = "equivalent")]
+        self.open_flags() & !(O_EXCL + O_TRUNC + O_CREAT)
+    }
 }
 
 #[cfg(test)]

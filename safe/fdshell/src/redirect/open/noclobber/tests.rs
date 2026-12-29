@@ -1,28 +1,49 @@
 #![allow(clippy::unwrap_used)]
 
-use super::{Decision, decide};
-use sys::stat::{S_IFCHR, S_IFIFO, S_IFREG};
+use alloc::borrow::ToOwned;
 
-/// The stat gate answers the **mode**, not the errno: a regular file — with its
-/// permission bits set, so the `S_IFMT` mask comparison is exercised — is the
-/// refusal arm.
-#[test]
-fn a_regular_mode_is_refused() {
-    assert_eq!(decide(Some(S_IFREG | 0o644)), Decision::Refuse);
+use super::classify;
+use crate::error::redirect::OpenRedirectError;
+use std::ffi::CString;
+use sys::ShortCStr;
+use testutil::{Scratch, scratch};
+
+fn name(s: &str) -> ShortCStr {
+    ShortCStr::from_vec(s.as_bytes().to_vec()).unwrap()
 }
 
-/// Every other file type goes to the plain arm (measured bash rows: the pipe,
-/// the character device, the FIFO, the socket, the directory — all open, and
-/// the kernel, not bash, decides the errno).
+/// A regular file's fd is refused, naming the target — the classification
+/// rides the opened fd, so a regular case is refused however the path was
+/// reached (symlink included).
 #[test]
-fn a_non_regular_mode_goes_to_the_plain_arm() {
-    assert_eq!(decide(Some(S_IFIFO | 0o644)), Decision::Plain);
-    assert_eq!(decide(Some(S_IFCHR | 0o666)), Decision::Plain);
+fn a_regular_fd_is_refused() {
+    let guard: Scratch = scratch("noclobber-classify");
+    let path = guard.join("reg").to_str().unwrap().to_owned();
+    std::fs::write(&path, b"keep").unwrap();
+    let fd = sys::openat2::open(
+        CString::new(path.clone()).unwrap().as_c_str(),
+        sys::fcntl::O_WRONLY,
+    )
+    .unwrap();
+    let report = classify(fd, name(&path)).err().unwrap();
+    assert!(
+        matches!(
+            report.current_context(),
+            OpenRedirectError::Noclobber { name } if name.eq_bytes(path.as_bytes())
+        ),
+        "the refusal names the target: {:?}",
+        report.current_context()
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "keep");
 }
 
-/// The failed-stat arm stays the exclusive create (bash's "the file was not
-/// present"): it keeps a create's atomicity and its own errno on failure.
+/// A non-regular fd is kept: `/dev/null` is the measured row, and the
+/// returned fd is the very one handed in.
 #[test]
-fn no_mode_stays_the_exclusive_arm() {
-    assert_eq!(decide(None), Decision::Exclusive);
+fn a_character_device_fd_is_kept() {
+    let fd = sys::openat2::open(c"/dev/null", sys::fcntl::O_WRONLY).unwrap();
+    let raw = fd.as_raw();
+    let kept = classify(fd, name("/dev/null")).unwrap();
+    assert_eq!(kept.as_raw(), raw, "the opened fd is kept, not re-opened");
+    kept.verify().unwrap();
 }

@@ -1,13 +1,13 @@
 //! The `openat2` plumbing behind a strict-mode redirect open: the `open_how`
 //! the direction asks for (every open carries `RESOLVE_NO_SYMLINKS`), the open
-//! through the strict base fd, and the noclobber decision's own open. The
-//! decision gate itself is `redirect/open/noclobber.rs`; the entry points stay
-//! in `strict.rs`.
+//! through the strict base fd, and the noclobber open. The classification
+//! itself is `redirect/open/noclobber.rs`; the entry points stay in
+//! `strict.rs`.
 
 // mutants: --include-test fdshell --include-test strict
 
 use crate::error::redirect::OpenRedirectError;
-use crate::redirect::open::noclobber::{Decision, decide_from_base};
+use crate::redirect::open::noclobber;
 use crate::redirect::{RedirectDef, RedirectDirection};
 use error_stack::Report;
 use sys::AtFd;
@@ -54,35 +54,33 @@ pub(super) fn open(
     }
 }
 
-/// bash's stat gate through the pinned dirfd: refuse a regular file, open every
-/// other existing target with the direction's own flags, and keep the exclusive
-/// create for "not there" (redirect/open/noclobber.rs). The refusal names the
-/// **expanded** target (bash: `set -C; n=f; echo hi > $n` → `f: cannot
-/// overwrite`). The stat gate follows symlinks (its `statx` flags `0`), but the
-/// opens it feeds carry `RESOLVE_NO_SYMLINKS`, so a symlink target the gate let
-/// through is refused by the open as the strict violation.
+/// The `noclobber` open through the pinned dirfd: an exclusive create first,
+/// and on `EEXIST` a second open with the direction's flags minus `O_EXCL`,
+/// `O_TRUNC` and `O_CREAT`, classified by `fstat` on the opened fd
+/// (redirect/open/noclobber.rs). The refusal names the **expanded** target
+/// (bash: `set -C; n=f; echo hi > $n` → `f: cannot overwrite`). Both attempts
+/// carry `RESOLVE_NO_SYMLINKS`, so a symlink target answers `ELOOP` and the
+/// strict violation at either attempt — a dangling link included.
 pub(super) fn noclobber_open(
     def: &RedirectDef,
     name: &ExportedCStr,
     path: &ShortCStr,
     base: &LocalFd,
 ) -> Result<LocalFd, Report<OpenRedirectError>> {
-    match decide_from_base(base, name) {
-        Decision::Refuse => Err(OpenRedirectError::Noclobber { name: path.clone() }.into()),
-        Decision::Plain => open(name, path, &open_how(def), base),
-        // The exclusive create through the pinned dirfd: `EEXIST` is the refusal.
-        Decision::Exclusive => {
-            let mut how = OpenHow::new(RedirectDirection::noclobber_flags() as u64, 0o666);
-            how.resolve = sys::openat2::RESOLVE_NO_SYMLINKS;
-            match open(name, path, &how, base) {
-                Ok(fd) => Ok(fd),
-                Err(report) => match report.downcast_ref::<SyscallError>() {
-                    Some(e) if e.errno() == sys::errno::EEXIST => {
-                        Err(OpenRedirectError::Noclobber { name: path.clone() }.into())
-                    }
-                    Some(_) | None => Err(report),
-                },
+    let mut how = OpenHow::new(RedirectDirection::noclobber_flags() as u64, 0o666);
+    // #[gamma::skip(stmt.delete_assign, reason = "without the flag the exclusive attempt answers EEXIST for a link itself, and the second attempt re-checks with RESOLVE_NO_SYMLINKS, so the strict violation still answers", tag = "equivalent")]
+    how.resolve = sys::openat2::RESOLVE_NO_SYMLINKS;
+    match open(name, path, &how, base) {
+        Ok(fd) => Ok(fd),
+        Err(report) => match report.downcast_ref::<SyscallError>() {
+            // #[gamma::skip(match_guard.always_true, reason = "the second attempt re-issues the same open through open(), so every non-EEXIST errno re-answers identically (ELOOP as the strict violation, ENOENT as OpenTarget)", tag = "equivalent")]
+            Some(e) if e.errno() == sys::errno::EEXIST => {
+                let mut how = OpenHow::new(def.direction.noclobber_existing_flags() as u64, 0);
+                how.resolve = sys::openat2::RESOLVE_NO_SYMLINKS;
+                let fd = open(name, path, &how, base)?;
+                noclobber::classify(fd, path.clone())
             }
-        }
+            Some(_) | None => Err(report),
+        },
     }
 }

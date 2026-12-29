@@ -1322,22 +1322,17 @@ fn dev_fd_target_expands_to_the_magic_form() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// The boundary this task **flips**: the pre-open pass still judges the magic
-/// open's success against the pre-command fds, and the harness's fd 1 is a
-/// pipe — so bash's stat gate (regular files only,
-/// `redirect/open/noclobber.rs`) opens it and fdshell lands exactly on its
-/// no-`set -C` twin `dev_fd_target_expands_to_the_magic_form` (measured this
-/// round in the same harness: rc 0, `z` = `e\n\n`, stderr empty). bash's
-/// refusal here is the regular-file case (its redirection step applies `> z`
-/// first, so by the second def the magic name lands on `z` — bash rc 1 for the
-/// command, `cannot overwrite existing file`, `z` left created empty, and the
-/// script prints `rc=1`; LESSONS: "POSIX redirect order is observable" (task
-/// #337)). The pre-open pass judges success against the pre-command fds — the
-/// same rule, now observable for the refusal
-/// (POSIX_COMPATIBILITY's **#482** bullet). Measured 2026-11-10 against bash
-/// 5.3.9 in this harness; the error wording is fdshell's.
+/// The boundary task #846 **closes**: the resolver's stripped-flag open lands
+/// on the regular file the first def created (`> z` applies first, so by the
+/// second def the magic name lands on `z` — bash rc 1 for the command,
+/// `cannot overwrite existing file`, `z` left created empty; LESSONS: "POSIX
+/// redirect order is observable" (task #337)). The resolver's `fstat`
+/// classification now refuses where the old stat gate lost the refusal to the
+/// harness's pipe-backed fd 1, and fdshell lands on bash's row: rc 1, `z`
+/// empty. Measured 2026-11-10 against bash 5.3.9; the error wording is
+/// fdshell's.
 #[test]
-fn set_c_on_an_expanded_magic_target_loses_the_refusal_to_the_pipe() {
+fn set_c_on_an_expanded_magic_target_refuses_the_regular_file() {
     let (path, _spath) = temp_path("devfd_noclobber");
     let script = format!(
         "set -o noclobber; f(){{ echo hi; echo e >&2; }}; p=/dev/fd/1; f > {path} 2> $p; echo rc=$?"
@@ -1345,26 +1340,25 @@ fn set_c_on_an_expanded_magic_target_loses_the_refusal_to_the_pipe() {
     let (out, err, code) = run(&script);
     assert_eq!(
         (out.as_str(), code),
-        ("rc=0\n", 0),
+        ("rc=1\n", 0),
         "{script}: stderr={err:?}"
     );
-    assert!(err.is_empty(), "{script}: stderr={err:?}");
+    assert!(err.contains("noclobber"), "{script}: stderr={err:?}");
     assert_eq!(
         std::fs::read(&path).unwrap(),
-        b"e\n\n",
-        "the magic open ran at apply time against `z`, as the twin pins"
+        b"",
+        "the magic open's refusal leaves the first def's fresh file empty"
     );
     let _ = std::fs::remove_file(&path);
 }
 
 /// The task's headline row, now parity: `set -C` on a magic target whose
-/// descriptor is a **pipe** — bash's stat gate refuses only regular files, so
-/// bash opens the pipe with the direction's flags and `echo` writes through
-/// (bash 5.3.9, measured 2026-11-10 in this harness: rc 0, stdout `e\n`,
-/// stderr empty). The kernel answers `EEXIST` to `O_EXCL` for pipes too, so
-/// the gate is bash's own stat, not kernel leniency
-/// (LESSONS: "The noclobber refusal is bash's own stat gate, not kernel
-/// leniency").
+/// descriptor is a **pipe** — the `fstat` classification refuses only regular
+/// files, so bash opens the pipe with the direction's flags and `echo` writes
+/// through (bash 5.3.9, measured 2026-11-10 in this harness: rc 0, stdout
+/// `e\n`, stderr empty). The kernel answers `EEXIST` to `O_EXCL` for pipes
+/// too, so the gate is the opened fd's classification, not kernel leniency
+/// (LESSONS: "The noclobber check rides the opened fd, not the path").
 #[test]
 fn set_c_on_a_pipe_backed_magic_target_writes_through() {
     let (out, err, code) = run("set -o noclobber; echo e > /dev/fd/1");
@@ -1372,9 +1366,9 @@ fn set_c_on_a_pipe_backed_magic_target_writes_through() {
     assert!(err.is_empty(), "stderr={err:?}");
 }
 
-/// A **character device** target: the stat gate passes it to the plain open —
-/// measured row, rc 0 in both shells (the script prints `rc=0`); the kernel
-/// ignores `O_TRUNC` for a non-regular target and `echo` writes into the void.
+/// A **character device** target: the `fstat` classification passes it to the
+/// second attempt — measured row, rc 0 in both shells (the script prints
+/// `rc=0`); `echo` writes into the void.
 #[test]
 fn set_c_on_a_character_device_target_opens_it() {
     let (out, err, code) = run("set -o noclobber; echo e > /dev/null; echo rc=$?");
@@ -1396,10 +1390,11 @@ fn set_c_on_a_directory_target_reports_the_errno() {
     assert!(err.contains(dir), "the frame names the directory: {err:?}");
 }
 
-/// A symlink to a **regular** file is judged **through** the link (bash's
-/// `stat`, not `lstat`): both shells refuse at rc 1 — bash names the symlink
-/// with `cannot overwrite existing file`, fdshell's chain carries `noclobber
-/// is set` — and the file keeps its bytes. Measured 2026-11-10, bash 5.3.9.
+/// A symlink to a **regular** file is judged **through** the link: the second
+/// attempt follows it and the opened fd's `fstat` refuses. Both shells refuse
+/// at rc 1 — bash names the symlink with `cannot overwrite existing file`,
+/// fdshell's chain carries `noclobber is set` — and the file keeps its bytes.
+/// Measured 2026-11-10, bash 5.3.9.
 #[test]
 fn set_c_on_a_symlink_to_a_regular_file_refuses() {
     let (path, sp) = temp_path("noclobber_symlink");
@@ -1417,6 +1412,46 @@ fn set_c_on_a_symlink_to_a_regular_file_refuses() {
         "the refusal happens before the open"
     );
     let _ = std::fs::remove_file(&path);
+}
+
+/// A **dangling symlink** under `set -C`, pinned deliberately against bash
+/// (bash refuses via its exclusive arm): the second attempt follows the link
+/// and answers the kernel's `ENOENT`, under a frame naming the target, and
+/// creates nothing (task #846).
+#[test]
+fn set_c_on_a_dangling_symlink_reports_no_such_file() {
+    let (path, sp) = temp_path("noclobber_dangling");
+    let link = sp.join("link");
+    let link = link.to_str().unwrap().to_string();
+    let ghost = sp.join("ghost");
+    std::os::unix::fs::symlink("ghost", &link).unwrap();
+    let (_out, err, code) = run(&format!("set -o noclobber; echo e > {link}"));
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(err.contains("No such file or directory"), "stderr={err:?}");
+    assert!(err.contains(&link), "the frame names the link: {err:?}");
+    assert!(
+        !ghost.exists(),
+        "nothing is created through the dangling link"
+    );
+    let _ = path;
+}
+
+/// The strict dangling-symlink pin: `RESOLVE_NO_SYMLINKS` answers `ELOOP`
+/// and the strict violation, still creating nothing (task #846).
+#[test]
+fn strict_set_c_on_a_dangling_symlink_reports_the_symlink() {
+    let dir = scratch("noclobber_strict_dangling");
+    let dir = dir.to_str().unwrap().to_string();
+    std::os::unix::fs::symlink("ghost", format!("{dir}/link")).unwrap();
+    let (_out, err, code) = run(&format!(
+        "cd {dir}; shopt -s strict; set -o noclobber; echo e > link"
+    ));
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(err.contains("symlink"), "stderr={err:?}");
+    assert!(
+        !std::path::Path::new(&format!("{dir}/ghost")).exists(),
+        "nothing is created through the dangling link"
+    );
 }
 
 #[test]
@@ -1688,11 +1723,10 @@ fn dev_fd_target_names_an_fd_a_here_string_def_opened() {
 /// file` (its stat at apply time lands on `z`, a regular file) and leaves `z`
 /// empty. fdshell's side, pinned: the pass opens the later defs first, and its
 /// failing def fails the command (status 1) while the shell continues (task
-/// #179, at bash's rc) — except the `set -C` row, whose
-/// stat gate on the **expanded** word decides through the pre-command fd 3
-/// (the pinned `%CWD` directory — non-regular, so the plain arm defers the open
-/// to the resolver, whose table answer makes it succeed), so the command runs
-/// and prints `e` and `rc=0`. The `set -C` gate divergence family is
+/// #179, at bash's rc) — and the `set -C` row now agrees with bash too: the
+/// resolver's stripped-flag open lands on `z` (the preceding def's fd, through
+/// the table) and its `fstat` refuses, so the command fails with `rc=1` and
+/// `z` stays empty. The magic-target row that used to lose the refusal is
 /// `set_c_on_an_expanded_magic_target_loses_the_refusal_to_the_pipe`.
 #[test]
 fn a_failing_magic_open_no_longer_stops_a_later_target() {
@@ -1732,10 +1766,10 @@ fn a_failing_magic_open_no_longer_stops_a_later_target() {
     ));
     assert_eq!(
         (out.as_str(), code),
-        ("e\nrc=0\n", 0),
-        "bash refuses at rc=1 for the command; fdshell's gate decides on the expanded word"
+        ("rc=1\n", 0),
+        "bash and fdshell both refuse at rc=1 for the command"
     );
-    assert!(err.is_empty(), "stderr={err:?}");
+    assert!(err.contains("noclobber"), "stderr={err:?}");
     assert_eq!(
         std::fs::read(std::path::Path::new(dir).join("z")).unwrap(),
         b"",

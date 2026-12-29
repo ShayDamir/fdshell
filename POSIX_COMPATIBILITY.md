@@ -687,36 +687,34 @@ reached parity with task #480:
   only the empty `z`, the failing def stopping it before `w`; fdshell creates
   `z` **and** `w` empty and stops at rc 1. `echo e 1>&- 2> /dev/fd/1 > w` —
   bash prints `rc=1` and creates nothing; fdshell creates the empty `w` and
-  stops at rc 1. `set -C; echo e 3> z 2> /dev/fd/3` — bash refuses (its
-  apply-time stat lands on the regular `z`) and leaves `z` empty; fdshell's
-  gate decides on the **expanded** word against the **pre-command** fd 3 —
-  fdshell's own pinned `%CWD` fd, non-regular, so the plain arm defers the open
-  to the resolver, whose table answer makes it succeed — and the command runs,
-  printing `e` and `rc=0`. Pins:
+  stops at rc 1.   `set -C; echo e 3> z 2> /dev/fd/3` — bash refuses (its
+  apply-time stat lands on the regular `z`) and leaves `z` empty; fdshell
+  agrees since task #846: the resolver's `fstat` classification on the
+  preceding def's fd refuses and the command fails at rc 1. Pins:
   `tests/redirect.rs::a_failing_magic_open_no_longer_stops_a_later_target`
   (bash's columns in the doc comment, fdshell's side pinned).
-- The rule reads through the `set -C` gate too (task #480): with noclobber on,
-  the pass's stat gate judges the magic word against the **pre-command** fd 1 —
-  a pipe, so bash's stat gate opens it and the command runs (`z` = `e\n\n`,
-  rc 0), while bash applies `> z` first and its stat lands on the regular file
-  — refusal, rc 1, `z` created empty (measured 2026-11-10;
-  `tests/redirect.rs::set_c_on_an_expanded_magic_target_loses_the_refusal_to_the_pipe`).
-  Owning task: **#482** (measured on this task's tree, 2026-11-11: unchanged).
+- With noclobber on, the magic word's classification now rides the opened fd
+  (task #846): `set -C; f() { echo hi; echo e >&2; }; p=/dev/fd/1; f > z 2> $p`
+  — bash applies `> z` first and its stat lands on the regular file — refusal,
+  rc 1, `z` created empty — and fdshell's resolver `fstat` refuses the same
+  way (measured 2026-11-10 against bash 5.3.9;
+  `tests/redirect.rs::set_c_on_an_expanded_magic_target_refuses_the_regular_file`).
 - `set -C` on a magic target whose descriptor is a **pipe** is parity since
   task #480 (`set -C; echo e > /dev/fd/1` → both shells rc 0, stdout `e`,
   measured 2026-11-10): bash's `noclobber_open` **stats** the target and refuses
   only a **regular** file; the kernel is not lenient — it answers `EEXIST` to
   `O_CREAT|O_EXCL` for a pipe, a character device, a FIFO, a socket and a
   directory alike — so fdshell classifies the target itself
-  (`redirect/open/noclobber.rs`). On a regular-file target both shells refuse,
-  which is the pinned shape. Pins:
+  (`redirect/open/noclobber.rs`), since task #846 on the opened fd. On a
+  regular-file target both shells refuse, which is the pinned shape. Pins:
   `tests/redirect.rs::set_c_on_a_pipe_backed_magic_target_writes_through`,
   `set_c_on_a_character_device_target_opens_it`,
   `set_c_on_a_directory_target_reports_the_errno` (rc 1 both shells, bash's
   `Is a directory` echoed by fdshell's chain),
-  `set_c_on_a_symlink_to_a_regular_file_refuses` (the stat **follows** the
-  link); a **FIFO** row stays documented only — its open blocks without a
-  reader (measured with a background reader: bash delivers `e` at rc 0).
+  `set_c_on_a_symlink_to_a_regular_file_refuses` (the second attempt
+  **follows** the link); a **FIFO** row stays documented only — its open blocks
+  without a reader (measured with a background reader: bash delivers `e` at
+  rc 0).
 
 On a descriptor a here-document/here-string opened, this section's rules are
 **decided** (#459): the fresh open truncates and `<` starts at byte 0 for both

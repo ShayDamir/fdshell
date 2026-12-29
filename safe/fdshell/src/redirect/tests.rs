@@ -12,6 +12,16 @@ fn own_fd() -> LocalFd {
     sys::dup::dup_cloexec(0).unwrap()
 }
 
+/// The anti-clobber floor is exact: the shell's floor for a low-target
+/// command, `max_target + 1` once a target passes it.
+#[test]
+fn min_fd_is_the_shell_floor_then_the_highest_target_plus_one() {
+    let low = RedirectDef::write_path(1, c"f");
+    assert_eq!(min_fd(&[low]).unwrap(), MIN_SHELL_FD);
+    let high = RedirectDef::write_path(20, c"f");
+    assert_eq!(min_fd(&[high]).unwrap(), 21);
+}
+
 #[test]
 fn close_of_a_never_opened_fd_is_silent() {
     // The def asks for the state the fd is already in. `close(2)` answers `EBADF`,
