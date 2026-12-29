@@ -333,6 +333,27 @@ fn fg_is_traced_with_its_own_name() {
     );
 }
 
+/// A capture on `fg` is rejected by the validation wrapper before any job is
+/// touched, and the traced wrapper prints the trace first — so the trace
+/// line names `fg` (the literal the wrapper is called with). Only the
+/// rejection path prints it: a plain `fg` traces through the expanded
+/// fields instead, which is why the row pins the capture shape.
+#[test]
+fn fg_capture_rejection_is_traced_with_its_own_name() {
+    let out = run("set -x; set -m; fg %1 %>%fd");
+    assert_eq!(rc(&out), 1, "stderr={}", stderr(&out));
+    assert!(
+        stderr(&out).contains("+ fg %1"),
+        "the rejection trace names `fg`: {}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("fg: captures are not supported"),
+        "stderr={}",
+        stderr(&out)
+    );
+}
+
 /// The default operand (no argument) with a **suspended** job in the list: XBD's current-job
 /// sentences give a suspended job the current slot, and neither shell applies that sentence
 /// off a prompt — both answer the newest launch (measured against bash 5.3.20 on this host,

@@ -318,6 +318,38 @@ fn bg_is_traced_with_its_own_name() {
     );
 }
 
+/// A successful `bg` leaves `$?` at 0 even when the command just before it
+/// failed: the `false` here runs *after* the launch (the launch itself
+/// records status 0, so a failure before it proves nothing), and only
+/// `bg`'s own `set_last_exit(0)` answers the `echo`.
+#[test]
+fn bg_leaves_zero_in_dollar_question_after_a_failure_after_the_launch() {
+    let out = run("set -m; sleep 2 & false; bg %1; echo rc=$?");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    assert!(stdout(&out).contains("rc=0"), "{}", stdout(&out));
+}
+
+/// A capture on `bg` is rejected by the validation wrapper before any job
+/// is touched, and the traced wrapper prints the trace first — so the
+/// trace line names `bg` (the literal the wrapper is called with). Only
+/// the rejection path prints it: a plain `bg` traces through the expanded
+/// fields instead, which is why the row pins the capture shape.
+#[test]
+fn bg_capture_rejection_is_traced_with_its_own_name() {
+    let out = run("set -x; set -m; bg %1 %>%fd");
+    assert_eq!(rc(&out), 1, "stderr={}", stderr(&out));
+    assert!(
+        stderr(&out).contains("+ bg %1"),
+        "the rejection trace names `bg`: {}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("bg: captures are not supported"),
+        "stderr={}",
+        stderr(&out)
+    );
+}
+
 /// The default operand's twin of the `fg` row: with a suspended job in the list, no operand
 /// still means the newest launch on both shells (measured against bash 5.3.20 on this host,
 /// 2026-12-03: bash answers `bg: job 2 already in background` — the newest launch, which it

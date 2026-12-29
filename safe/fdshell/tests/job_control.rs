@@ -702,6 +702,55 @@ fn fg_reports_a_stop_during_the_run_it_brought_forward() {
     );
 }
 
+/// A stop during the run `fg` brought forward, on the **newest of two
+/// jobs**: the report's marker is computed over the whole snapshot the
+/// run resolved, so bringing forward `%2` (index 1 of 2 rows) answers
+/// `+`, not the `-` an index-0 shadow would print. The first job stays
+/// backgrounded throughout; only the second is stopped, twice — once at
+/// the prompt, once inside `fg`'s own wait.
+#[test]
+fn fg_reports_a_stop_during_the_run_it_brought_forward_with_the_newest_jobs_marker() {
+    let mut child = Command::new("script")
+        .args(["-qec", BIN, "/dev/null"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut observed: Vec<u8> = Vec::new();
+    pace_first_output(&mut child, &mut observed);
+    type_into(&mut child, "sleep 20 &\n");
+    settle(&mut child, &mut observed, 600);
+    type_into(&mut child, "sleep 20\n");
+    settle(&mut child, &mut observed, 600);
+    type_into(&mut child, "\u{1a}");
+    wait_for(&mut child, &mut observed, "] + Stopped sleep 20", 1);
+    type_into(&mut child, "fg %2\n");
+    settle(&mut child, &mut observed, 700);
+    type_into(&mut child, "\u{1a}");
+    wait_for(&mut child, &mut observed, "] + Stopped sleep 20", 2);
+    type_into(&mut child, "echo MARK1\n");
+    wait_for(&mut child, &mut observed, "MARK1", 2);
+    type_into(&mut child, "exit\n");
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "the shell's exit code");
+    observed.extend_from_slice(&output.stdout);
+    let stream = lossy(&observed);
+    assert_eq!(
+        occurrences(&stream, "] + Stopped sleep 20"),
+        2,
+        "two stops, two `+` reports — the prompt's and `fg`'s own: {stream}"
+    );
+    assert!(
+        !stream.contains("] - Stopped sleep 20"),
+        "the marker is the brought-forward job's own (index 1 of 2), not index 0: {stream}"
+    );
+    assert!(
+        stream.lines().any(|line| line.trim_end() == "MARK1"),
+        "the shell served the line after the second stop: {stream}"
+    );
+}
+
 /// A job that changes the terminal settings **during the run `fg` brought forward** (task
 /// #681): the snapshot line first — a pty's termios baseline is host state, so the row pins
 /// a **delta against the snapshot** (LESSONS entry, and the file's bounded-event discipline
