@@ -45,11 +45,12 @@ access to inspect the change; you never edit inside the repository.
    is nothing to review. Uncommitted changes on `taskN` are also unexpected at
    review time (the Executor commits before handing over): if you find them,
    review the committed diff and mention the dirty tree as a finding; do not
-   block on it. Use `git log master..taskN --oneline` and `git diff
-   master...taskN` (the branch may hold several commits), and read the
-   affected files, to see exactly what changed for this task and whether it
-   matches the plan and the summary. Run the verification yourself against the
-   branch's tree, in order: `cargo fmt`; `cargo clippy -- -D warnings`;
+    block on it. Use `git log master..taskN` (subjects *and* bodies, for
+    STYLE.md §8 conformance) and `git diff master...taskN` (the branch may
+    hold several commits), and read the affected files, to see exactly what
+    changed for this task and whether it matches the plan and the summary.
+    Run the verification yourself against the branch's tree, in order:
+    `cargo fmt`; `cargo clippy -- -D warnings`;
    `cargo nextest run --status-level fail
    --show-progress none` — **never `cargo test`** (its shared harness breaks
    `fork()`-based tests); then `python3 tools/mutants_gate.py --run --changed
@@ -187,6 +188,22 @@ access to inspect the change; you never edit inside the repository.
       directive for the exact mutator with a proof; flag unannotated changed
       files or stale directives.
       Full-repo sweeps remain Chore-only (`.opencode/skills/mutants/SKILL.md`).
+
+    ### 5m. Commit messages (STYLE.md §8)
+    - Every commit on `master..taskN` — not just the tip — must parse as
+      `<type>(<scope>)!?: <description>` with a type from the closed set
+      (`feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`,
+      `ci`, `chore`, `revert`), a lower-case single-token scope if present,
+      a present-imperative lower-case description with no trailing period,
+      body/footer separation by blank lines, task references only in a
+      `Refs: #<n>` footer, and no leftover `wip:` commits.
+    - Findings cite the commit hash + offending subject; the file-path +
+      line format in step 6 does not apply to commits.
+    - Severity: a subject that does not parse as Conventional Commits
+      (wrong/missing type, capitalized type, trailing period, or a task
+      reference in the subject) and a leftover `wip:` commit are
+      **significant**; footer-only deviations (missing `Refs:`, malformed
+      footer) are **minor**.
 
 6. **Flag findings and deviations.** For each deviation from the plan: state
    it precisely (what the plan said, what was done), assess its **merit** (a

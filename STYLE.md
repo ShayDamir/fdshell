@@ -85,7 +85,9 @@ The rules below own the fd *types* the prompt-decorator hand-off runs under; the
 
 ## 8 Commits
 
-8.1 One line only — no body, no trailers. The rationale for a change lives in the subject.
-8.2 Capitalized present-imperative verb, no trailing period.
-8.3 Use the established shapes from `git log`, e.g. `Add <name> builtin: <semantics>`, `Catch all mutants in <target>`, `Fix`/`Track`/`Use`/`Preserve` `<x> so <why>`, `Refactor`/`Extract`/`Split` `<x> into <y>`, `Document <x> in README`.
-8.4 One logical change per commit; join the few clauses of one topic with `;`. Keep the `: <why>` detail — with no body it is the whole rationale.
+8.1 Commit messages follow Conventional Commits v1.0.0 (https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>)!?: <description>`. The scope is optional and the `!` marks a breaking change.
+8.2 The type is one of the closed set `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`. `revert` is `revert: <reverted subject>`.
+8.3 The scope, when present, is lower-case and one token naming the crate or module the change touches (e.g. `substitute`, `parse`, `sys`, `gamma`, `nix`). Omit it when the change is diffuse (e.g. `docs: …`). There is no scope registry.
+8.4 A breaking change is marked with `!` before the colon and may carry a `BREAKING CHANGE: <description>` footer. Reserve it for user-visible breakage (shell behavior, flags, builtins); internal refactors are not breaking.
+8.5 The body is optional and separated from the subject by a blank line; it carries the *why* the subject cannot. Footers are `Token: value` or `Token #value`, separated from the body by a blank line. Task references go in a `Refs: #<n>` footer, never embedded in the subject.
+8.6 One logical change per commit; join the few clauses of one topic with `;`. The description is present imperative, lower-case initial letter (proper nouns and file names excepted), and has no trailing period.

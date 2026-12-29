@@ -286,8 +286,8 @@ the repository:
   returns nothing, the next dispatch for the same task resumes it; the
   resume-state rule above is the whole recovery procedure. Blocking is for
   *missing information*, never for *interrupted work*.
-- The **Executor** commits the work on `taskN`: one or several commits,
-  concise conventional messages (match recent `git log` style), only this
+- The **Executor** commits the work on `taskN`: one or several commits
+  following Conventional Commits as defined in `STYLE.md` §8, only this
   task's files.
 - The **Judge never creates commits.** When moving a task to `Done` it
   rebases `taskN` onto `master` (a conflict is a verdict: abort the rebase,

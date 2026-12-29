@@ -124,8 +124,8 @@ Orchestrator and stop.
 
 7. **Commit on the task branch.** Stage and commit exactly this task's files
    (implementation + tests + docs, including new files) on `taskN` — one or
-   several commits with concise conventional messages (match recent `git log`
-   style). Do not commit unrelated work, never commit on `master`. When you
+   several commits following Conventional Commits as defined in `STYLE.md`
+   §8. Do not commit unrelated work, never commit on `master`. When you
    are done the working tree is clean and every change lives on `taskN`.
 
 8. **Attach the session summary.** Write `/tmp/opencode/summary-<n>.md` and
