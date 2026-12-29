@@ -790,6 +790,7 @@ fn empty_indirect_name_with_a_pattern_operator_rows() {
         r#"set -u; printf "[%s]" "${!%a}""#,
         r#"set -u; printf "[%s]" "${!%%a}""#,
         r#"set -u; printf "[%s]" "${!%}""#,
+        r#"set -u; printf "[%s]" "${!%%}""#,
     ] {
         let (out, err, code) = run(script);
         assert_eq!(code, 1, "{script:?} stderr={err}");
