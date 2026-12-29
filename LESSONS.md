@@ -14176,8 +14176,11 @@ something.
 The budget is **bytes**, the configured capture limit, not display columns:
 the width math counts display and the cap counts bytes, which is why an
 ANSI-heavy decorator can pass one and fail the other. Over cap keeps its rule
-on both paths — the `$( … )` in `PS1` and the same shape inside
-`PROMPT_COMMAND`, where the hook stops at the failing command.
+on both paths — the `$( … )` in `PS1` (report, unexpanded draw, keep
+prompting) and the same shape inside `PROMPT_COMMAND`, where the converted
+report lets the hook run on and the element completes on its last command
+(task #771; pinned by
+`an_over_cap_capture_in_the_hook_is_reported_and_the_prompt_keeps_drawing`).
 
 Completion is an **EOF gate**: it waits for every holder of the capture pipe,
 so any decorator that leaves a holder open — its own background child, a

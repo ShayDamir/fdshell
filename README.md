@@ -4848,9 +4848,10 @@ all and the shell keeps prompting
 on screen, because the width math counts display while the cap counts bytes
 (`src/cmd_subst/tests.rs::max_captured_is_64_mib`). A decorator must stay inside the configured
 limit, and the over-cap rule stands as the prompt-time-expansion section states it — report, draw
-the prompt as the unexpanded text, keep prompting — on both paths: the `$( … )` in `PS1`
-(`tests/repl.rs::an_over_cap_command_substitution_keeps_the_shell`) and the same shape inside
-`PROMPT_COMMAND`, where the hook stops at the failing command
+the prompt as the unexpanded text, keep prompting — on the `$( … )` in `PS1`
+(`tests/repl.rs::an_over_cap_command_substitution_keeps_the_shell`); on the same shape inside
+`PROMPT_COMMAND` the report converts instead (task #771): the hook runs on past the failing
+command and the element completes on its last command
 (`tests/repl.rs::an_over_cap_capture_in_the_hook_is_reported_and_the_prompt_keeps_drawing`).
 
 **A decorator killed by a signal keeps the bytes it printed before it died, and its status carries
