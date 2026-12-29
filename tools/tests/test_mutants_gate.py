@@ -1197,7 +1197,174 @@ class ReplayTests(unittest.TestCase):
     def test_control_argv_filters_named_killers(self):
         argv = mutants_gate.control_argv("fdshell", ["m::tests::a", "m::tests::b"])
         self.assertEqual(argv[-1], "test(m::tests::a) | test(m::tests::b)")
-        self.assertIn("--no-tests", argv)
+        # No --no-tests allowance: an absent killer must fail the control.
+        self.assertNotIn("--no-tests", argv)
+
+    def test_control_argv_workspace(self):
+        argv = mutants_gate.control_argv("fdshell", ["m::tests::a"], test_workspace=True)
+        self.assertIn("--workspace", argv)
+        self.assertNotIn("-p", argv)
+
+    def test_replay_argv_hinted_uses_incremental_build(self):
+        argv = mutants_gate.replay_argv(
+            "fdshell", [Path("src/lib.rs")], ("--test-lib",),
+            ["aa"], ["m::tests::killer"], jobs=4, profile="dev",
+            artifact_dir=Path("out/group-00"), incremental="build",
+        )
+        self.assertEqual(argv[argv.index("--incremental") + 1], "build")
+        self.assertNotIn("no", argv[argv.index("--incremental") + 1 :])
+
+    def test_replay_argv_test_workspace(self):
+        argv = mutants_gate.replay_argv(
+            "fdshell", [Path("src/lib.rs")], ("--test-lib",),
+            ["aa"], ["m::tests::killer"], jobs=4, profile="dev",
+            artifact_dir=Path("out/group-00"), test_workspace=True,
+        )
+        self.assertIn("--test-workspace", argv)
+
+    def test_compare_replay_accepts_unattributed_kill(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = write_mutant_report(
+                Path(tmp) / "gamma-report.json",
+                [{"id": "aa", "status": "Killed"}],
+            )
+            manifest = {
+                "version": 1,
+                "mutants": [{"id": "aa", "status": "Killed", "killedBy": []}],
+            }
+            self.assertIsNone(mutants_gate.compare_replay(manifest, report))
+
+    def test_compare_replay_flags_attributed_kill_without_killer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = write_mutant_report(
+                Path(tmp) / "gamma-report.json",
+                [{"id": "aa", "status": "Killed"}],
+            )
+            manifest = {
+                "version": 1,
+                "mutants": [
+                    {"id": "aa", "status": "Killed", "killedBy": ["m::tests::killer"]}
+                ],
+            }
+            self.assertIsNotNone(mutants_gate.compare_replay(manifest, report))
+
+
+class BatchTests(unittest.TestCase):
+    def test_union_gamma_args_mixes_test_lib_and_includes(self):
+        mappings = [
+            mutants_gate.Mapping(Path("a.rs"), "fdshell", True, ()),
+            mutants_gate.Mapping(
+                Path("b.rs"), "fdshell", False, ("fdshell", "arith", "set_opts")
+            ),
+            mutants_gate.Mapping(
+                Path("c.rs"), "fdshell", False, ("arith", "redirect")
+            ),
+        ]
+        self.assertEqual(
+            mutants_gate.union_gamma_args(mappings),
+            ("--test-lib", "--include-test", "fdshell", "--include-test", "arith",
+             "--include-test", "set_opts", "--include-test", "redirect"),
+        )
+
+    def test_batch_groups_one_per_package_sorted(self):
+        mappings = [
+            mutants_gate.Mapping(Path("z.rs"), "sys", False, ("shellfd",)),
+            mutants_gate.Mapping(Path("a.rs"), "fdshell", True, ()),
+            mutants_gate.Mapping(Path("m.rs"), "fdshell", False, ("fdshell",)),
+        ]
+        batches = mutants_gate.batch_groups(mappings)
+        self.assertEqual([b[0] for b in batches], ["fdshell", "sys"])
+        self.assertEqual(batches[0][2], [Path("a.rs"), Path("m.rs")])
+        # `--test-lib` absorbed: the lib target is already named.
+        self.assertEqual(batches[0][1], ("--include-test", "fdshell"))
+
+    def test_batch_groups_splits_when_lib_target_not_named(self):
+        mappings = [
+            mutants_gate.Mapping(Path("a.rs"), "fdshell", True, ()),
+            mutants_gate.Mapping(Path("m.rs"), "fdshell", False, ("arith",)),
+        ]
+        batches = mutants_gate.batch_groups(mappings)
+        self.assertEqual(
+            [(b[0], b[1], b[2]) for b in batches],
+            [
+                ("fdshell", ("--test-lib",), [Path("a.rs")]),
+                ("fdshell", ("--include-test", "arith"), [Path("m.rs")]),
+            ],
+        )
+
+
+class ManifestHardeningTests(unittest.TestCase):
+    def test_build_manifest_records_versions_and_classes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "src/lib.rs", "pub fn f() {}\n")
+            report = write_mutant_report(
+                root / "out" / "gamma-report.json",
+                [
+                    {"id": "aa", "status": "Killed", "killedBy": ["m::tests::killer"]},
+                    {"id": "bb", "status": "Timeout", "killedBy": []},
+                    {"id": "cc", "status": "CompileError", "killedBy": []},
+                ],
+            )
+            with mock.patch.object(
+                mutants_gate, "tool_versions",
+                return_value={"gamma": "cargo-gamma 0.9.3", "rustc": "rustc 1.99.0"},
+            ), mock.patch.object(
+                mutants_gate, "hints_sha256", return_value="abc"
+            ):
+                manifest = mutants_gate.build_manifest(
+                    root, "fdshell", ("--test-lib",), [Path("src/lib.rs")], report
+                )
+            self.assertEqual(manifest["gamma_version"], "cargo-gamma 0.9.3")
+            self.assertEqual(manifest["toolchain"], "rustc 1.99.0")
+            self.assertEqual(manifest["hints_sha256"], "abc")
+            classes = {m["id"]: m["class"] for m in manifest["mutants"]}
+            self.assertEqual(classes, {"aa": "denominator", "bb": "denominator", "cc": "excluded"})
+
+    def test_versions_match_rejects_drift(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "src/lib.rs", "pub fn f() {}\n")
+            with mock.patch.object(
+                mutants_gate, "tool_versions",
+                return_value={"gamma": "cargo-gamma 0.9.4", "rustc": "rustc 1.99.0"},
+            ):
+                self.assertFalse(
+                    mutants_gate.versions_match(
+                        root, {"gamma_version": "cargo-gamma 0.9.3", "toolchain": "rustc 1.99.0"}
+                    )
+                )
+                self.assertTrue(mutants_gate.versions_match(root, {"mutants": []}))
+
+
+class CliFlagTests(unittest.TestCase):
+    def captured_batch(self, argv: list[str]) -> bool:
+        captured: dict[str, bool] = {}
+
+        def fake_run_gate(args, root, mappings):
+            captured["batch"] = args.batch
+            return 0
+
+        mapping = mutants_gate.Mapping(Path("src/lib.rs"), "fdshell", True, ())
+        with mock.patch.object(
+            mutants_gate, "select_files", return_value=([Path("src/lib.rs")], {Path("src/lib.rs")})
+        ), mock.patch.object(
+            mutants_gate, "collect_mappings", return_value=([mapping], 0, 0)
+        ), mock.patch.object(
+            mutants_gate, "run_gate", side_effect=fake_run_gate
+        ):
+            self.assertEqual(mutants_gate.main(argv), 0)
+        return captured["batch"]
+
+    def test_batch_default_off(self):
+        self.assertFalse(self.captured_batch(["--run", "src/lib.rs"]))
+
+    def test_batch_flag_on(self):
+        self.assertTrue(self.captured_batch(["--run", "--batch", "src/lib.rs"]))
+
+    def test_reviewer_incremental_rejects_other_values(self):
+        with self.assertRaises(SystemExit):
+            mutants_gate.main(["--reviewer", "--reviewer-incremental", "maybe", "src/lib.rs"])
 
 
 if __name__ == "__main__":

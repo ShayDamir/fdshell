@@ -26,17 +26,21 @@ full nextest suite (because `gamma.toml` sets `no-baseline = true`)
 and only then invokes `cargo-gamma` per group, promotes the run's
 killers into the checked-in `gamma-hints.yaml` (`--update-hints`), and
 writes one `group-XX/executor-manifest.json` per group (file sha256
-fingerprints plus every mutant's id/status/`killedBy`); the Reviewer
-re-verifies that manifest with `--reviewer --changed master` (same
-`--output`, default `mutants.out.gate`) — fingerprint check, an
-independent `cargo-gamma list mutants --json-report` population diff,
-an unmutated control of the unique named killers, then a cold
+fingerprints, tool versions, hints hash, plus every mutant's
+id/status/class/`killedBy`); the Reviewer re-verifies that manifest
+with `--reviewer --changed master` (same `--output`, default
+`mutants.out.gate`) — fingerprint and version check, an independent
+`cargo-gamma list mutants --json-report` population diff, an
+unmutated control of the unique named killers, then a cold
 `--incremental no` replay of every mutant with
-`--mutant <id> … -- --exact <killers>`. A purely replayable reviewer
-run skips the full nextest suite; any group that cannot replay falls
-back to a full run (suite baseline included). Plain `--run` remains a
-valid gate run but writes no manifest, so a later `--reviewer` run
-falls back for every group. Run the gate inside `nix develop`
+`--mutant <id> … -- --exact <killers>` (a replay disagreement
+retries once, then falls back to a full run). A purely replayable
+reviewer run skips the full nextest suite; any group that cannot
+replay falls back to a full run (suite baseline included). `--batch`
+runs one gamma invocation per package with the union oracle instead
+of one per (package, gamma_args) group (measured −30% executor wall
+on a 6-file sweep). Plain `--run` remains a valid gate run but writes
+no manifest, so a later `--reviewer` run falls back for every group. Run the gate inside `nix develop`
 (`devShells.default` puts `cargo-gamma`, `cargo-nextest` and
 `python3` on PATH — do not `nix build .#cargo-gamma` and prepend
 `result/bin` instead). `--shards N` runs each group as N concurrent
