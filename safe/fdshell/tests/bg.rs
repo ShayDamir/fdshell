@@ -72,6 +72,10 @@ fn bg_with_monitor_on_answers_through_the_resolver_at_rc_1() {
         ("set -m; bg", "bg: 'current': no such job"),
         ("set -m; bg %99", "bg: '%99': no such job"),
         ("set -m; bg 12345", "bg: '12345': no such job"),
+        // A bare word is no job-ID form at all, so the rejection is the
+        // parse, not the resolver — the command name in its line is the
+        // gate's own.
+        ("set -m; bg foo", "bg: 'foo': no such job"),
     ] {
         let out = run(script);
         assert_eq!(rc(&out), 1, "`{script}`: stderr={}", stderr(&out));
@@ -256,6 +260,61 @@ fn the_job_stays_in_the_list_after_bg() {
     assert!(
         stdout.contains("] + Running sleep 3"),
         "the job is still listed after `bg`: {stdout}"
+    );
+}
+
+/// The `bg` twin of the `fg` terminated-job row (task #850): the foreground
+/// `sleep 0.5` lets the `sleep 0.1` job die before `bg` runs, and no prompt
+/// boundary intervenes, so the job is still listed — bash 5.3.20 answers
+/// `bg: job has terminated` at rc 1 (measured 2026-12-29) and carries on, the
+/// converted report landing `rc=1` in the next command's `$?` at script rc 0.
+/// A `wait` first would drop the row and the resolver's `no such job` would
+/// answer instead, as with `fg`.
+#[test]
+fn bg_on_a_job_that_terminated_on_the_same_line_answers_job_has_terminated() {
+    let out = run("set -m; sleep 0.1 & sleep 0.5; bg %1; echo rc=$?");
+    assert_eq!(
+        rc(&out),
+        0,
+        "the report converts and the run continues: stderr={}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("bg: job has terminated"),
+        "stderr={}",
+        stderr(&out)
+    );
+    assert!(
+        !stderr(&out).contains("no such job"),
+        "the terminated gate, not the resolver: {}",
+        stderr(&out)
+    );
+    assert!(stdout(&out).contains("rc=1"), "{}", stdout(&out));
+}
+
+/// A successful `bg` leaves `$?` at 0 whatever came before it (measured
+/// against bash 5.3.20 on this host, 2026-12-29: `rc=0` after a `false`):
+/// the rc-0 report is the success family, and the launch's status does not
+/// leak through it.
+#[test]
+fn bg_leaves_zero_in_dollar_question_after_a_failure() {
+    let out = run("set -m; false; sleep 1 & bg %1; echo rc=$?");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    assert!(stdout(&out).contains("rc=0"), "{}", stdout(&out));
+}
+
+/// `bg` is traced under `set -x` with its own name (measured against bash
+/// 5.3.20 on this host, 2026-12-29: `+ bg %99` before the error; fdshell
+/// also traces the enabling `set -x` itself, the divergence `xtrace.rs`
+/// records).
+#[test]
+fn bg_is_traced_with_its_own_name() {
+    let out = run("set -x; set -m; bg %99");
+    assert_eq!(rc(&out), 1, "stderr={}", stderr(&out));
+    assert!(
+        stderr(&out).contains("+ bg %99"),
+        "the trace line names `bg`: {}",
+        stderr(&out)
     );
 }
 

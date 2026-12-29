@@ -82,6 +82,10 @@ fn fg_with_monitor_on_answers_through_the_resolver_at_rc_1() {
         ("set -m; fg", "fg: 'current': no such job"),
         ("set -m; fg %99", "fg: '%99': no such job"),
         ("set -m; fg 12345", "fg: '12345': no such job"),
+        // A bare word is no job-ID form at all, so the rejection is the
+        // parse, not the resolver — the command name in its line is the
+        // gate's own.
+        ("set -m; fg foo", "fg: 'foo': no such job"),
     ] {
         let out = run(script);
         assert_eq!(rc(&out), 1, "`{script}`: stderr={}", stderr(&out));
@@ -251,6 +255,81 @@ fn an_ambiguous_match_through_fg_is_one_line_at_bashs_rc() {
         stdout(&out),
         "after rc=1\n",
         "the converted report lets the run continue"
+    );
+}
+
+/// A job that terminated on the same line it was launched on (task #850): the
+/// foreground `sleep 0.5` lets the `sleep 0.1` job die before `fg` runs, and no
+/// prompt boundary intervenes, so the job is still listed — bash 5.3.20 answers
+/// `fg: job has terminated` at rc 1 (measured 2026-12-29) and carries on, the
+/// converted report landing `rc=1` in the next command's `$?` at script rc 0.
+/// The gate is reachable because the listing still reports the row as
+/// `Terminated`; a `wait` first would drop the row and the resolver's
+/// `no such job` would answer instead (bash's bare-`wait` shape, measured too).
+#[test]
+fn fg_on_a_job_that_terminated_on_the_same_line_answers_job_has_terminated() {
+    let out = run("set -m; sleep 0.1 & sleep 0.5; fg %1; echo rc=$?");
+    assert_eq!(
+        rc(&out),
+        0,
+        "the report converts and the run continues: stderr={}",
+        stderr(&out)
+    );
+    assert!(
+        stderr(&out).contains("fg: job has terminated"),
+        "stderr={}",
+        stderr(&out)
+    );
+    assert!(
+        !stderr(&out).contains("no such job"),
+        "the terminated gate, not the resolver: {}",
+        stderr(&out)
+    );
+    assert!(stdout(&out).contains("rc=1"), "{}", stdout(&out));
+}
+
+/// `fg` takes the first operand and ignores the rest (measured against bash
+/// 5.3.20 on this host, 2026-12-29: the announcement is the first job's
+/// command line, then `rc=0`): the second job is never brought forward.
+#[test]
+fn fg_takes_the_first_operand_and_ignores_the_rest() {
+    let out = run("set -m; sleep 0.5 & sleep 0.9 & fg %1 %2; echo rc=$?");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    let stdout = stdout(&out);
+    assert_eq!(
+        stdout.lines().next(),
+        Some("sleep 0.5"),
+        "the announcement names the first operand's job: {stdout}"
+    );
+    assert!(stdout.contains("rc=0"), "{stdout}");
+}
+
+/// The status `fg` leaves in `$?` is the job's own (measured against bash
+/// 5.3.20 on this host, 2026-12-29: `rc=3`): the record is what the wait
+/// answered, not the launch's.
+#[test]
+fn fg_leaves_the_jobs_own_status_in_dollar_question() {
+    let out = run("set -m; sh -c 'exit 3' & fg %1; echo rc=$?");
+    assert_eq!(rc(&out), 0, "stderr={}", stderr(&out));
+    assert!(
+        stdout(&out).contains("rc=3"),
+        "the job's exit status, not the launch's: {}",
+        stdout(&out)
+    );
+}
+
+/// `fg` is traced under `set -x` with its own name (measured against bash
+/// 5.3.20 on this host, 2026-12-29: `+ fg %99` before the error; fdshell
+/// also traces the enabling `set -x` itself, the divergence `xtrace.rs`
+/// records).
+#[test]
+fn fg_is_traced_with_its_own_name() {
+    let out = run("set -x; set -m; fg %99");
+    assert_eq!(rc(&out), 1, "stderr={}", stderr(&out));
+    assert!(
+        stderr(&out).contains("+ fg %99"),
+        "the trace line names `fg`: {}",
+        stderr(&out)
     );
 }
 

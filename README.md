@@ -698,9 +698,14 @@ shells then **print and carry on** — the interactive-error rule — pinned by
   `safe/fdshell/tests/job_control.rs::the_run_fg_brought_forward_changes_the_tty_and_the_change_persists`.
 - **A job already in the background gets a report at rc 0**, not the rc-1 error family
   (measured); bash names it by the job number it has, fdshell by the word as typed — `&name`,
-  a pid, or `current`. A termination is nothing to resume, and bash has forgotten it by the
-  time its next command runs, so the resolver's `no such job` answers that too. Pins:
-  `safe/fdshell/tests/job_control.rs::bg_on_an_already_backgrounded_job_is_a_report_at_rc_0`
+  a pid, or `current`. A termination is nothing to resume or bring forward: on the same
+  line it died on both shells still list it and answer `job has terminated` at rc 1
+  (measured; task **#850**), and only after a prompt boundary, when the report has
+  forgotten the job, does the resolver's `no such job` answer. Pins:
+  `safe/fdshell/tests/fg.rs::fg_on_a_job_that_terminated_on_the_same_line_answers_job_has_terminated`
+  and
+  `safe/fdshell/tests/bg.rs::bg_on_a_job_that_terminated_on_the_same_line_answers_job_has_terminated`,
+  and `safe/fdshell/tests/job_control.rs::bg_on_an_already_backgrounded_job_is_a_report_at_rc_0`
   and `::with_no_jobs_both_answer_the_current_job`.
 - **`bg` signals the group, not the leader.** A background job is a subshell plus the command
   it runs, and the leader alone is not the job: the resume is `SIGCONT` to the process group
