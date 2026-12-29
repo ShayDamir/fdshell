@@ -1234,6 +1234,24 @@ class ReplayTests(unittest.TestCase):
             }
             self.assertIsNone(mutants_gate.compare_replay(manifest, report))
 
+    def test_compare_replay_skips_excluded_statuses(self):
+        # Ignored/CompileError mutants are unselectable via --mutant, so
+        # the replay report need not contain them.
+        with tempfile.TemporaryDirectory() as tmp:
+            report = write_mutant_report(
+                Path(tmp) / "gamma-report.json",
+                [{"id": "aa", "status": "Killed", "killedBy": ["m::tests::killer"]}],
+            )
+            manifest = {
+                "version": 1,
+                "mutants": [
+                    {"id": "aa", "status": "Killed", "killedBy": ["m::tests::killer"]},
+                    {"id": "bb", "status": "Ignored", "killedBy": []},
+                    {"id": "cc", "status": "CompileError", "killedBy": []},
+                ],
+            }
+            self.assertIsNone(mutants_gate.compare_replay(manifest, report))
+
     def test_compare_replay_flags_attributed_kill_without_killer(self):
         with tempfile.TemporaryDirectory() as tmp:
             report = write_mutant_report(

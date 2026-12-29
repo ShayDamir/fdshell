@@ -1020,9 +1020,15 @@ def compare_replay(manifest: dict[str, object], replay_report: Path) -> str | No
     if not isinstance(recorded, list):
         return "manifest mutants list is malformed"
     replayed = report_mutants(replay_report)
-    if set(replayed) != {entry.get("id") for entry in recorded}:
+    # Only denominator-status mutants are replayed: excluded verdicts
+    # (Ignored suppressions, CompileError) are build/suppression
+    # determined and unselectable via `--mutant`.
+    replayable = [
+        entry for entry in recorded if entry.get("status") in DENOMINATOR_STATUSES
+    ]
+    if set(replayed) != {entry.get("id") for entry in replayable}:
         return "replay population differs from the manifest"
-    for entry in recorded:
+    for entry in replayable:
         mutant_id = entry.get("id")
         if not isinstance(mutant_id, str):
             return "manifest has a mutant without an id"
@@ -1116,12 +1122,18 @@ def _run_strict_replay(
     """
     by_killer: dict[str, list[str]] = {}
     for entry in recorded:
+        if entry.get("status") not in DENOMINATOR_STATUSES:
+            continue  # excluded verdicts are unselectable via `--mutant`
         if entry.get("status") == "Killed":
             if not entry.get("killedBy"):
                 return 3, f"mutant {entry.get('id')}: unattributed kill cannot be strictly replayed"
             for killer in entry["killedBy"]:
                 by_killer.setdefault(killer, []).append(entry["id"])
-    survivor_ids = [entry["id"] for entry in recorded if entry.get("status") != "Killed"]
+    survivor_ids = [
+        entry["id"]
+        for entry in recorded
+        if entry.get("status") in DENOMINATOR_STATUSES and entry.get("status") != "Killed"
+    ]
     plan: list[tuple[list[str], list[str]]] = [
         (mutant_ids, [killer]) for killer, mutant_ids in sorted(by_killer.items())
     ]
@@ -1142,6 +1154,8 @@ def _run_strict_replay(
         print(f"reviewer group {index:02d}: {err}", file=sys.stderr)
         return 2, str(err)
     for entry in recorded:
+        if entry.get("status") not in DENOMINATOR_STATUSES:
+            continue  # excluded verdicts are unselectable via `--mutant`
         mutant_id = entry.get("id")
         if mutant_id not in replayed:
             return 3, f"mutant {mutant_id}: missing from strict replay"
@@ -1169,9 +1183,12 @@ def run_replay(
     if not isinstance(recorded, list):
         print(f"reviewer group {index:02d}: malformed manifest", file=sys.stderr)
         return 1
-    killers = sorted({killer for entry in recorded for killer in (entry.get("killedBy") or [])})
-    mutant_ids = [entry["id"] for entry in recorded if isinstance(entry.get("id"), str)]
-    if len(mutant_ids) != len(recorded) or not killers:
+    # Excluded-status mutants (Ignored, CompileError) are unselectable
+    # via `--mutant`; only denominator-status mutants are replayed.
+    replayable = [entry for entry in recorded if entry.get("status") in DENOMINATOR_STATUSES]
+    killers = sorted({killer for entry in replayable for killer in (entry.get("killedBy") or [])})
+    mutant_ids = [entry["id"] for entry in replayable if isinstance(entry.get("id"), str)]
+    if len(mutant_ids) != len(replayable) or not killers:
         print(f"reviewer group {index:02d}: manifest has no replayable kills", file=sys.stderr)
         return 1
     try:
