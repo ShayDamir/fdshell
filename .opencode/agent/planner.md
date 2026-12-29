@@ -67,9 +67,10 @@ files the plan will touch; the plan must name their `// mutants:` maps.
    `filename: plan.md`). Cover: objective and scope, chosen approach and
    rationale, files to touch and what each change does, verification plan
    (`cargo fmt`, `cargo clippy -- -D warnings`, `cargo nextest run
-   --status-level fail --show-progress none`, `python3
-   tools/mutants_gate.py --run --changed master`, `nix flake check
-   --build-all`, `nix build .#coverage` for coverage-sensitive work), risks
+    --status-level fail --show-progress none`, `python3
+    tools/mutants_gate.py --executor --changed master` (Executor) and
+    `--reviewer --changed master` (Reviewer replay), `nix flake check
+    --build-all`, `nix build .#coverage` for coverage-sensitive work), risks
    and open questions.
 
 7. **Move the task to `In progress`.** `yask_move_task`; confirm the

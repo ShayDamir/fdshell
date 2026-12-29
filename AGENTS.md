@@ -18,12 +18,27 @@ Deny: `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `undocumented_un
 `cargo build`; `cargo fmt`; `cargo clippy -- -D warnings`; `python3 tools/complexity.py` (line-budget report; `--check` exits 1 if any non-test Rust file is >90 tokei LoC — enforced by the nix flake check); `python3 tools/lessons_check.py` (LESSONS.md health report: `LESSONS: "<heading prefix>"` citations, `*.rs` references, and `path.rs::ident` references in `*.rs` comments; `--check` exits 1 on a dangling citation, an unresolved path or a dangling code-comment ident — enforced by the nix flake check); `nix build` (→ `result/bin/fdshell`); `nix flake check --build-all` (fmt + clippy + complexity + lessons + nextest). Version from `safe/fdshell/Cargo.toml`; `git add` nix files first. `package.nix` params: `doFmt`, `doClippy`, `doTests`, `doCoverage`, `doComplexity`, `doLessons`.
 
 `python3 tools/mutants_gate.py --check --changed master` validates the
-`// mutants:` maps of changed files against `cargo metadata`; `--run
---changed master` runs the changed-file mutation gate, first running the
-full nextest suite (because `gamma.toml` sets `no-baseline = true`) and
-only then invoking `cargo-gamma` per group. Run the gate inside
-`nix develop` (`devShells.default` puts `cargo-gamma`, `cargo-nextest`
-and `python3` on PATH — do not `nix build .#cargo-gamma` and prepend
+`// mutants:` maps of changed files against `cargo metadata`. The
+changed-file mutation gate runs twice per task, through two modes
+(both default to `--profile dev` with `CARGO_PROFILE_DEV_DEBUG=0`):
+the Executor runs `--executor --changed master`, which first runs the
+full nextest suite (because `gamma.toml` sets `no-baseline = true`)
+and only then invokes `cargo-gamma` per group, promotes the run's
+killers into the checked-in `gamma-hints.yaml` (`--update-hints`), and
+writes one `group-XX/executor-manifest.json` per group (file sha256
+fingerprints plus every mutant's id/status/`killedBy`); the Reviewer
+re-verifies that manifest with `--reviewer --changed master` (same
+`--output`, default `mutants.out.gate`) — fingerprint check, an
+independent `cargo-gamma list mutants --json-report` population diff,
+an unmutated control of the unique named killers, then a cold
+`--incremental no` replay of every mutant with
+`--mutant <id> … -- --exact <killers>`. A purely replayable reviewer
+run skips the full nextest suite; any group that cannot replay falls
+back to a full run (suite baseline included). Plain `--run` remains a
+valid gate run but writes no manifest, so a later `--reviewer` run
+falls back for every group. Run the gate inside `nix develop`
+(`devShells.default` puts `cargo-gamma`, `cargo-nextest` and
+`python3` on PATH — do not `nix build .#cargo-gamma` and prepend
 `result/bin` instead). `--shards N` runs each group as N concurrent
 gamma shards, each with a distinct `--cache-dir` and `XDG_CACHE_HOME`
 (gamma clones the workspace into its cache, and its per-workspace
@@ -31,10 +46,12 @@ lock lives under the user cache directory even with `--cache-dir`
 set, so both must differ per shard) and merges them into
 one `gamma-report.json` per group
 (`mutants.out.gate/group-XX/gamma-report.json`); `--jobs` is per shard, so
-total concurrency is `shards * jobs`. `--run` then checks the aggregate
-assertion-killed score of this invocation's group reports against
-`--min-score` (default `MIN_SCORE` in `tools/mutants_gate.py`, the
-ratchet recorded in `gamma.toml`) — gamma itself exits 0 on survivors.
+total concurrency is `shards * jobs`. Reviewer replay needs
+`--shards 1`; sharded reviewer groups fall back to a full run. The
+gate checks the aggregate assertion-killed score of this invocation's
+group reports against `--min-score` (default `MIN_SCORE` in
+`tools/mutants_gate.py`, the ratchet recorded in `gamma.toml`) —
+gamma itself exits 0 on survivors.
 The accepted-equivalents
 equivalents are recorded as in-source `// #[gamma::skip(...)]` directives
 (#888 retired `tools/mutants_allowlist.toml`); the gate does not read an
@@ -98,7 +115,10 @@ target names, not globs) for a mixed or test-only oracle — never combined
 with `--test-lib`. A payload in the old cargo-mutants `-C`/`-E` form is
 reported as unmigrated and fails the gate. Add the map when the task first
 touches the file; the full set accrues task by task, so do not bulk-annotate
-unrelated files. A task must leave every changed mutated file gate-clean.
+unrelated files. A task must leave every changed mutated file gate-clean:
+the Executor passes with `--executor`, the Reviewer re-verifies with
+`--reviewer` (see Commands). The Executor commits `gamma-hints.yaml`
+when `--executor`'s `--update-hints` promotion changes it.
 Unkillable equivalents are recorded as in-source `// #[gamma::skip(...)]`
 directives (#888).
 Full-repo sweeps stay Chore-only.
@@ -197,6 +217,9 @@ is impractical to run on every task:
   --run --all` + the `mutants` skill; once every mutated file has a gamma
   map) — the
   per-task gate covers only changed files; full sweeps run only inside a Chore;
+  per-file verification inside a Chore uses `--executor` so the Reviewer
+  can replay it, while sharded `--all` sweeps cannot be replay-verified
+  and fall back to a full run.
 - the **80–90 LoC complexity refactor** (the `complexity` skill /
   `tools/complexity.py`) — files in that band are no longer flagged as
   follow-up work on other tasks (STYLE.md §2.3); they are a Chore's work list.

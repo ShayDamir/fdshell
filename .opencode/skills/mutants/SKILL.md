@@ -12,19 +12,31 @@ works or a recorded equivalence is disproved.
 
 There are two scopes:
 
-- **Changed-file gate (every task).** This is the only run an ordinary task
-  needs: `python3 tools/mutants_gate.py --run --changed master` uses each
-  changed file's `// mutants:` map. It must be clean before Review. Run
-  every gate command inside `nix develop` (or prefix it with
-  `nix develop --command`), which puts `cargo-gamma`, `cargo-nextest` and
-  `python3` on PATH — do not `nix build .#cargo-gamma` and prepend
-  `result/bin` instead.
+- **Changed-file gate (every task).** The Executor runs the full search
+  with `python3 tools/mutants_gate.py --executor --changed master` (it
+  uses each changed file's `// mutants:` map, promotes hints via
+  `--update-hints`, and writes one `executor-manifest.json` per group);
+  the Reviewer independently re-verifies it with
+  `python3 tools/mutants_gate.py --reviewer --changed master` (same
+  `--output`, default `mutants.out.gate`), replaying every manifest
+  mutant with only its named killers instead of a full search. Both
+  must be clean. Plain `--run` is a valid gate run but produces no
+  manifest, so a later `--reviewer` run falls back to a full run for
+  every group. Run every gate command inside `nix develop` (or prefix
+  it with `nix develop --command`), which puts `cargo-gamma`,
+  `cargo-nextest` and `python3` on PATH — do not `nix build
+  .#cargo-gamma` and prepend `result/bin` instead. `--executor` and
+  `--reviewer` both default to `--profile dev` with
+  `CARGO_PROFILE_DEV_DEBUG=0` (measured on `envvars.rs`: 85.5 s +
+  41.1 s vs 213.0 s for two full `--run`s — see
+  `~/wiki/mutants/raw/executor-reviewer-speedup.md`).
 - **Full sweep (Chore only).** A full gamma sweep via
   `python3 tools/mutants_gate.py --run --all` is too slow to gate
   every task, so it lives only inside a Chore (AGENTS.md "Chore workflow"). The
   Chore flows through the normal pipeline; when the Judge moves it to `Done`
   it re-spawns a fresh copy in `Backlog`, so the sweep recurs without anyone
-  re-creating it.
+  re-creating it. Reviewer replay requires `--shards 1`, so sharded
+  sweeps cannot be replay-verified — they fall back to a full run.
 
 ## Maps and suppressions
 
@@ -66,10 +78,22 @@ the aggregate score of this invocation's reports falls below
 ```
 # changed-file gate (ordinary task) — run inside `nix develop`
 python3 tools/mutants_gate.py --check --changed master  # validate maps only
-python3 tools/mutants_gate.py --run --changed master    # run the gate
+python3 tools/mutants_gate.py --executor --changed master  # Executor: full search
+python3 tools/mutants_gate.py --reviewer --changed master  # Reviewer: replay manifest
 python3 tools/mutants_gate.py --run --dry-run --changed master  # print argv only
-# --run always runs the full nextest suite first (gamma.toml sets
-# no-baseline = true) and only then invokes cargo-gamma per group
+# --executor/--run always run the full nextest suite first (gamma.toml
+# sets no-baseline = true) and only then invoke cargo-gamma per group.
+# --executor also runs gamma with --update-hints (promoting killers into
+# gamma-hints.yaml — commit that file if it changed) and writes
+# mutants.out.gate/group-XX/executor-manifest.json.
+# --reviewer skips the suite baseline when every group replays: it
+# checks the manifest fingerprints, regenerates the population with
+# `cargo-gamma list mutants --json-report`, runs the unique named
+# killers unmutated, then replays every mutant cold
+# (--incremental no, `--mutant <id> … -- --exact <killers>`). Any
+# mismatch falls back to a full run for that group (suite baseline
+# included). Use the same --output for --executor and --reviewer, or
+# point --reviewer at the executor's with --executor-output.
 
 # full sweep (Chore)
 python3 tools/mutants_gate.py --run --all  # once every mutated file has a map
@@ -87,17 +111,25 @@ python3 tools/mutants_gate.py --run --all --shards 4  # parallelise each group
 The gate writes its artifacts under `mutants.out.gate/group-*/` (gamma
 reports); with `--shards N > 1` the per-shard reports live under
 `group-XX/shard-*` and the merged report is
-`mutants.out.gate/group-XX/gamma-report.json`. A file's verdicts are read
-from that JSON (`files[].mutants[].status`: `Killed` / `Survived` /
-`CompileError` / `Ignored`).
+`mutants.out.gate/group-XX/gamma-report.json`. An `--executor` run also
+writes `group-XX/executor-manifest.json` (package, gamma args, sha256 of
+each mutated file, and every mutant's `id`/`status`/`killedBy`) — the
+Reviewer's replay input. A file's verdicts are read from that JSON
+(`files[].mutants[].status`: `Killed` / `Survived` / `CompileError` /
+`Ignored`).
 
 ## Changed-file gate
 
-Run `python3 tools/mutants_gate.py --run --changed master`. A missing or
-unmigrated `// mutants:` map is a failure; add it (in the gamma form above)
-when the task first touches the file, and do not bulk-annotate unrelated
-files. The gate runs the full nextest suite first and only invokes
-`cargo-gamma` if it passes — never proceed on a red baseline. For each miss:
+The Executor runs `python3 tools/mutants_gate.py --executor --changed
+master`; the Reviewer re-verifies with `--reviewer` (same `--output`).
+A missing or unmigrated `// mutants:` map is a failure; add it (in the
+gamma form above) when the task first touches the file, and do not
+bulk-annotate unrelated files. The executor gate runs the full nextest
+suite first and only invokes `cargo-gamma` if it passes — never proceed
+on a red baseline. The reviewer's replay is a claim check, not a
+re-search: it proves every claimed kill with its named killer and that
+no named killer touches a claimed survivor; undiscovered killers remain
+the executor's full run's job. For each miss:
 
 1. Read the row and the source.
 2. Kill it with a test (tests live in separate `<module>/tests.rs` files per
@@ -133,9 +165,10 @@ files has an in-source `// #[gamma::skip(...)]` directive with its proof:
    a probe shape proves useful.
 
 3. **Verify** the file is clean:
-   `python3 tools/mutants_gate.py --run --min-score 0 --output mutants.out.sweep <file>`
+   `python3 tools/mutants_gate.py --executor --min-score 0 --output mutants.out.sweep <file>`
    (inside `nix develop`; `--min-score 0` so a single-file tally does not
-   trip the tree-wide ratchet) and confirm the file has no `Survived`
+   trip the tree-wide ratchet; `--executor` writes the manifest the
+   Reviewer will replay) and confirm the file has no `Survived`
    mutants in `mutants.out.sweep/group-*/gamma-report.json`.
 
 4. **Finish the file.** When the file is fully caught:

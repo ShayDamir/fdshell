@@ -1075,5 +1075,130 @@ class CollectMappingsTests(unittest.TestCase):
         self.assertEqual(unmigrated, 1)  # old.rs
 
 
+def write_mutant_report(path: Path, mutants: list[dict]) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"files": {"src/lib.rs": {"mutants": mutants}}}), encoding="utf-8"
+    )
+    return path
+
+
+class ExecutorManifestTests(unittest.TestCase):
+    def test_build_and_match_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "src/lib.rs", "pub fn f() {}\n")
+            report = write_mutant_report(
+                root / "out" / "gamma-report.json",
+                [
+                    {"id": "aa", "status": "Killed", "killedBy": ["m::tests::killer"]},
+                    {"id": "bb", "status": "Survived", "killedBy": []},
+                ],
+            )
+            manifest = mutants_gate.build_manifest(
+                root, "fdshell", ("--test-lib",), [Path("src/lib.rs")], report
+            )
+            self.assertTrue(
+                mutants_gate.manifest_matches(
+                    root, manifest, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
+                )
+            )
+            self.assertEqual(manifest["mutants"][0]["killedBy"], ["m::tests::killer"])
+
+    def test_match_rejects_changed_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "src/lib.rs", "pub fn f() {}\n")
+            report = write_mutant_report(
+                root / "out" / "gamma-report.json",
+                [{"id": "aa", "status": "Killed", "killedBy": []}],
+            )
+            manifest = mutants_gate.build_manifest(
+                root, "fdshell", ("--test-lib",), [Path("src/lib.rs")], report
+            )
+            write_source(root, "src/lib.rs", "pub fn f() { let _ = 1; }\n")
+            self.assertFalse(
+                mutants_gate.manifest_matches(
+                    root, manifest, "fdshell", ("--test-lib",), [Path("src/lib.rs")]
+                )
+            )
+
+    def test_match_rejects_other_package_or_args(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "src/lib.rs", "pub fn f() {}\n")
+            report = write_mutant_report(
+                root / "out" / "gamma-report.json",
+                [{"id": "aa", "status": "Killed", "killedBy": []}],
+            )
+            manifest = mutants_gate.build_manifest(
+                root, "fdshell", ("--test-lib",), [Path("src/lib.rs")], report
+            )
+            self.assertFalse(
+                mutants_gate.manifest_matches(
+                    root, manifest, "builtins", ("--test-lib",), [Path("src/lib.rs")]
+                )
+            )
+            self.assertFalse(
+                mutants_gate.manifest_matches(
+                    root, manifest, "fdshell", ("--include-test", "fdshell"), [Path("src/lib.rs")]
+                )
+            )
+
+    def test_load_manifest_rejects_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(mutants_gate.GateError):
+                mutants_gate.load_manifest(Path(tmp) / "nope.json")
+
+
+class ReplayTests(unittest.TestCase):
+    def test_replay_argv_is_cold_exact_and_mutant_per_id(self):
+        argv = mutants_gate.replay_argv(
+            "fdshell", [Path("src/lib.rs")], ("--test-lib",),
+            ["aa", "bb"], ["m::tests::killer"], jobs=4, profile="dev",
+            artifact_dir=Path("out/group-00"),
+        )
+        self.assertEqual(argv[argv.index("--incremental") + 1], "no")
+        self.assertEqual(argv[argv.index("--") + 1:], ["--exact", "m::tests::killer"])
+        self.assertEqual([argv[i + 1] for i, a in enumerate(argv) if a == "--mutant"], ["aa", "bb"])
+
+    def test_compare_replay_accepts_same_verdicts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = write_mutant_report(
+                Path(tmp) / "gamma-report.json",
+                [
+                    {"id": "aa", "status": "Killed", "killedBy": ["m::tests::killer"]},
+                    {"id": "bb", "status": "Survived", "killedBy": []},
+                ],
+            )
+            manifest = {
+                "version": 1,
+                "mutants": [
+                    {"id": "aa", "status": "Killed", "killedBy": ["m::tests::killer"]},
+                    {"id": "bb", "status": "Survived", "killedBy": []},
+                ],
+            }
+            self.assertIsNone(mutants_gate.compare_replay(manifest, report))
+
+    def test_compare_replay_flags_flipped_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = write_mutant_report(
+                Path(tmp) / "gamma-report.json",
+                [{"id": "aa", "status": "Survived", "killedBy": []}],
+            )
+            manifest = {
+                "version": 1,
+                "mutants": [{"id": "aa", "status": "Killed", "killedBy": ["m::tests::killer"]}],
+            }
+            reason = mutants_gate.compare_replay(manifest, report)
+            self.assertIsNotNone(reason)
+            self.assertIn("aa", reason)
+
+    def test_control_argv_filters_named_killers(self):
+        argv = mutants_gate.control_argv("fdshell", ["m::tests::a", "m::tests::b"])
+        self.assertEqual(argv[-1], "test(m::tests::a) | test(m::tests::b)")
+        self.assertIn("--no-tests", argv)
+
+
 if __name__ == "__main__":
     unittest.main()

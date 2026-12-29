@@ -52,11 +52,18 @@ access to inspect the change; you never edit inside the repository.
     Run the verification yourself against the branch's tree, in order:
     `cargo fmt`; `cargo clippy -- -D warnings`;
    `cargo nextest run --status-level fail
-   --show-progress none` — **never `cargo test`** (its shared harness breaks
-   `fork()`-based tests); then `python3 tools/mutants_gate.py --run --changed
-   master` (the gate runs the full nextest suite first — `gamma.toml` sets
-   `no-baseline = true` — and only then invokes `cargo-gamma`; every
-   changed mutated file must be mapped and clean); then `python3
+    --show-progress none` — **never `cargo test`** (its shared harness breaks
+    `fork()`-based tests); then `python3 tools/mutants_gate.py --reviewer
+    --changed master` (the Reviewer's gate: it verifies the Executor's
+    `executor-manifest.json` under the same `--output`, default
+    `mutants.out.gate`, by fingerprint check, independent population
+    regeneration, an unmutated control of the named killers, and a cold
+    `--mutant … -- --exact …` replay — it skips the full nextest suite
+    when every group replays, and falls back to a full run, suite
+    baseline included, for any group it cannot replay; every changed
+    mutated file must be mapped and clean; never use `--executor` or
+    plain `--run` as the primary check — a replay discrepancy is a
+    finding for the Executor, not something to fix); then `python3
    tools/lessons_check.py --check` when the diff touches `LESSONS.md` or any
    `*.rs` (a dangling citation, an unresolved `*.rs` reference or a dangling
    `path.rs::ident` reference in a comment is a finding on this
@@ -179,15 +186,18 @@ access to inspect the change; you never edit inside the repository.
     ### 5l. Coverage and mutation gate
     - New code: 100% line, 90% region coverage. Suggest tests to fill gaps
       (`nix build .#coverage` → `result/coverage-report.txt`).
-    - The changed-file mutation gate is mandatory: every modified/new file that
-      `cargo-gamma list mutants` reports must have exactly one `// mutants:` map
-      (gamma form: `--test-lib` or `--include-test` entries naming exact cargo
-      targets), and `python3 tools/mutants_gate.py --run --changed master` must
-      be clean.
-      An accepted equivalent needs an in-source `// #[gamma::skip(...)]`
-      directive for the exact mutator with a proof; flag unannotated changed
-      files or stale directives.
-      Full-repo sweeps remain Chore-only (`.opencode/skills/mutants/SKILL.md`).
+     - The changed-file mutation gate is mandatory: every modified/new file that
+       `cargo-gamma list mutants` reports must have exactly one `// mutants:` map
+       (gamma form: `--test-lib` or `--include-test` entries naming exact cargo
+       targets), and `python3 tools/mutants_gate.py --reviewer --changed master`
+       must be clean (replay reproduces the Executor's manifest, or the
+       fallback full run is clean). Flag a missing `executor-manifest.json`,
+       a fingerprint/population mismatch, or a replay discrepancy as a
+       finding; the reviewer run never writes `gamma-hints.yaml`.
+       An accepted equivalent needs an in-source `// #[gamma::skip(...)]`
+       directive for the exact mutator with a proof; flag unannotated changed
+       files or stale directives.
+       Full-repo sweeps remain Chore-only (`.opencode/skills/mutants/SKILL.md`).
 
     ### 5m. Commit messages (STYLE.md §8)
     - Every commit on `master..taskN` — not just the tip — must parse as

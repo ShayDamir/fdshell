@@ -78,6 +78,30 @@ Commands:
     tools/mutants_gate.py --run --changed [BASE]
     tools/mutants_gate.py --run --all
 
+Executor/Reviewer split (experiment, branch
+`experiment-mutant-gate-speedup`): `--executor` runs the full search
+(plus `--update-hints`, which promotes the run's killers into the
+checked-in `gamma-hints.yaml`), then writes one `executor-manifest.json`
+per group — package, gamma args, sha256 of every mutated file, and
+every mutant's id/status/`killedBy`. `--reviewer` re-verifies that
+manifest without a full search: it requires the file fingerprints to
+still match, independently regenerates the mutant population with
+`cargo-gamma list mutants --json-report` and diffs the id sets, runs
+the unique named killers unmutated as a control, then replays every
+manifest mutant with `--mutant <id> ... -- --exact <killers>` and
+`--incremental no` (no hint or verdict adoption). Any mismatch —
+stale manifest, population drift, control failure, replay verdict
+disagreement — falls back to a full run for that group. The replay
+run is only a *claim check*: it proves each claimed kill with its
+named killer and that no named killer touches a claimed survivor;
+it does not re-search for undiscovered killers, which remains the
+executor's full run's job. Executor and reviewer both default to
+`--profile dev` with `CARGO_PROFILE_DEV_DEBUG=0` (measured 71s vs
+87s on `safe/fdshell/src/envvars.rs`); the reviewer also skips the
+full nextest suite baseline, replaced by the named-killer control.
+Reviewer replay needs `--shards 1`; sharded reviewer groups fall
+back to a full run.
+
 Exit codes: 0 = clean, 1 = validation or mutation failure, 2 = usage or
 environment error (missing tooling, bad root, no files selected).
 Unmigrated files fail with exit 1 and are reported separately from
@@ -88,6 +112,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Iterable
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -96,6 +121,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import NamedTuple
 
@@ -473,12 +499,18 @@ def gamma_argv(
     shard_index: int | None = None,
     shard_count: int | None = None,
     cache_dir: Path | None = None,
+    update_hints: bool = False,
+    mutants: Iterable[str] | None = None,
+    test_args: Iterable[str] | None = None,
+    incremental_no: bool = False,
 ) -> list[str]:
     """Build one `cargo-gamma run` argv for a (package, gamma_args) group.
 
     With `shard_index`/`shard_count` set this is one shard of a sharded
     group; `cache_dir` must then be distinct per shard, or the shards
-    would share gamma's synced workspace.
+    would share gamma's synced workspace. `mutants`/`test_args` build
+    a reviewer replay: one `--mutant` per id, then `--` and the
+    `--exact` killer names.
     """
     argv = ["cargo-gamma", "run", "-p", package]
     for file in files:
@@ -493,7 +525,24 @@ def gamma_argv(
         argv.extend(["--profile", profile])
     if incremental:
         argv.extend(["--incremental", "build"])
+    if incremental_no:
+        argv.extend(["--incremental", "no"])
+    if update_hints:
+        argv.append("--update-hints")
+    if mutants:
+        for mutant_id in mutants:
+            argv.extend(["--mutant", mutant_id])
+    if test_args:
+        argv.append("--")
+        argv.extend(test_args)
     return argv
+
+
+def gamma_env(profile: str | None) -> dict[str, str] | None:
+    """Environment for a gamma invocation, or None to inherit as-is."""
+    if profile == "dev":
+        return {**os.environ, "CARGO_PROFILE_DEV_DEBUG": "0"}
+    return None
 
 
 def merge_argv(group_dir: Path, shard_dirs: list[Path]) -> list[str]:
@@ -555,15 +604,18 @@ def run_group_sharded(
             files,
             gamma_args,
             jobs=args.jobs,
-            profile=args.profile,
+            profile=getattr(args, "profile", None),
             incremental=args.incremental,
             artifact_dir=shard_dirs[shard],
             shard_index=shard,
             shard_count=args.shards,
             cache_dir=cache_dirs[shard],
+            update_hints=bool(getattr(args, "executor", False)),
         )
         print(f"$ {shlex.join(argv)}")
         env = {**os.environ, "XDG_CACHE_HOME": str(xdg_dirs[shard])}
+        if getattr(args, "profile", None) == "dev":
+            env["CARGO_PROFILE_DEV_DEBUG"] = "0"
         return shard, run(argv, root, env=env)
 
     try:
@@ -610,6 +662,11 @@ def run_group_sharded(
     # A zero exit without a report keeps the caches for diagnosis.
     if args.prune_caches and (group_dir / "gamma-report.json").is_file():
         prune_group_caches([*cache_dirs, *xdg_dirs])
+    if getattr(args, "executor", False) and (group_dir / "gamma-report.json").is_file():
+        manifest = build_manifest(root, package, gamma_args, files, group_dir / "gamma-report.json")
+        manifest_path = manifest_path_for(args.output, index)
+        manifest_path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        print(f"executor manifest: {manifest_path}")
     return 0
 
 
@@ -682,6 +739,208 @@ def check_reports(paths: list[Path], min_score: float) -> int:
     return 0
 
 
+def file_sha256(root: Path, path: Path) -> str:
+    """Hex sha256 of one mutated file, for manifest fingerprints."""
+    return hashlib.sha256((root / path).read_bytes()).hexdigest()
+
+
+def report_mutants(report_path: Path) -> dict[str, dict[str, object]]:
+    """Return `{id: {"status": ..., "killedBy": [...]}}` from a gamma report."""
+    try:
+        data = json.loads(report_path.read_text(encoding="utf-8"))
+    except FileNotFoundError as err:
+        raise GateError(f"missing gamma report `{report_path}`") from err
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise GateError(f"cannot read gamma report `{report_path}`: {err}") from err
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, dict):
+        raise GateError(f"gamma report `{report_path}` has no `files` mapping")
+    mutants: dict[str, dict[str, object]] = {}
+    for file_entry in files.values():
+        entries = file_entry.get("mutants") if isinstance(file_entry, dict) else None
+        if not isinstance(entries, list):
+            raise GateError(f"gamma report `{report_path}` has a file entry without a `mutants` list")
+        for mutant in entries:
+            if not isinstance(mutant, dict) or not isinstance(mutant.get("id"), str):
+                raise GateError(f"gamma report `{report_path}` has a mutant without an id")
+            killed_by = mutant.get("killedBy") or []
+            if not isinstance(killed_by, list) or not all(isinstance(item, str) for item in killed_by):
+                raise GateError(f"gamma report `{report_path}`: mutant {mutant['id']} has a malformed killedBy")
+            mutants[mutant["id"]] = {"status": mutant.get("status"), "killedBy": list(killed_by)}
+    return mutants
+
+
+def build_manifest(
+    root: Path, package: str, gamma_args: tuple[str, ...], files: list[Path], report_path: Path
+) -> dict[str, object]:
+    """Build an executor manifest from a completed gamma report."""
+    return {
+        "version": 1,
+        "package": package,
+        "gamma_args": list(gamma_args),
+        "files": {str(path): file_sha256(root, path) for path in files},
+        "mutants": [
+            {"id": mutant_id, "status": info["status"], "killedBy": info["killedBy"]}
+            for mutant_id, info in sorted(report_mutants(report_path).items())
+        ],
+    }
+
+
+def manifest_path_for(output: Path, index: int) -> Path:
+    """Path of group `index`'s executor manifest under `output`."""
+    return output / f"group-{index:02d}" / "executor-manifest.json"
+
+
+def load_manifest(path: Path) -> dict[str, object]:
+    """Load an executor manifest, raising GateError when unusable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as err:
+        raise GateError(f"missing executor manifest `{path}`") from err
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as err:
+        raise GateError(f"cannot read executor manifest `{path}`: {err}") from err
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise GateError(f"executor manifest `{path}` has an unsupported version")
+    if not isinstance(data.get("mutants"), list) or not isinstance(data.get("files"), dict):
+        raise GateError(f"executor manifest `{path}` is malformed")
+    return data
+
+
+def manifest_matches(
+    root: Path, manifest: dict[str, object], package: str, gamma_args: tuple[str, ...], files: list[Path]
+) -> bool:
+    """True when the manifest was recorded for exactly this group and sources."""
+    if manifest.get("package") != package or manifest.get("gamma_args") != list(gamma_args):
+        return False
+    recorded = manifest.get("files")
+    if not isinstance(recorded, dict):
+        return False
+    return all(recorded.get(str(path)) == file_sha256(root, path) for path in files)
+
+
+def population_ids(root: Path, package: str, files: list[Path]) -> set[str]:
+    """Independently regenerate the mutant id set for one group (no builds)."""
+    argv = ["cargo-gamma", "list", "mutants", "--json-report"]
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
+        report = Path(handle.name)
+    try:
+        argv.append(str(report))
+        argv.extend(["-p", package])
+        for file in files:
+            argv.extend(["--file", str(file)])
+        proc = run(argv, root)
+        if proc.returncode != 0:
+            raise GateError(f"`cargo-gamma list mutants` failed:\n{proc.stderr.strip()}")
+        return set(report_mutants(report))
+    finally:
+        report.unlink(missing_ok=True)
+
+
+def control_argv(package: str, killers: list[str]) -> list[str]:
+    """Unmutated nextest run of exactly the named killers, package-wide."""
+    filter_expr = " | ".join(f"test({killer})" for killer in killers)
+    return [
+        "cargo", "nextest", "run", "-p", package,
+        "--status-level", "fail", "--show-progress", "none",
+        "--no-tests", "pass", "-E", filter_expr,
+    ]
+
+
+def run_control(root: Path, package: str, killers: list[str]) -> None:
+    """Run the named killers unmutated; GateError when any fails or is absent."""
+    argv = control_argv(package, killers)
+    print(f"$ {shlex.join(argv)}")
+    proc = run(argv, root, capture=False)
+    if proc.returncode != 0:
+        raise GateError(f"named-killer control failed with status {proc.returncode}")
+
+
+def replay_argv(
+    package: str, files: list[Path], gamma_args: tuple[str, ...], mutant_ids: list[str],
+    killers: list[str], *, jobs: int, profile: str | None, artifact_dir: Path,
+) -> list[str]:
+    """Gamma argv replaying every manifest mutant with only its named killers."""
+    return gamma_argv(
+        package, files, gamma_args, jobs=jobs, profile=profile, incremental=False,
+        artifact_dir=artifact_dir, mutants=mutant_ids,
+        test_args=["--exact", *killers], incremental_no=True,
+    )
+
+
+def compare_replay(manifest: dict[str, object], replay_report: Path) -> str | None:
+    """None when the replay reproduces every manifest verdict, else a reason."""
+    recorded = manifest.get("mutants")
+    if not isinstance(recorded, list):
+        return "manifest mutants list is malformed"
+    replayed = report_mutants(replay_report)
+    if set(replayed) != {entry.get("id") for entry in recorded}:
+        return "replay population differs from the manifest"
+    for entry in recorded:
+        mutant_id = entry.get("id")
+        if not isinstance(mutant_id, str):
+            return "manifest has a mutant without an id"
+        if replayed[mutant_id]["status"] != entry.get("status"):
+            return f"mutant {mutant_id}: manifest {entry.get('status')} vs replay {replayed[mutant_id]['status']}"
+        if entry.get("status") == "Killed" and not replayed[mutant_id]["killedBy"]:
+            return f"mutant {mutant_id}: replay killed with no named killer"
+    return None
+
+
+def run_replay(
+    args: argparse.Namespace, root: Path, index: int, package: str,
+    gamma_args: tuple[str, ...], files: list[Path], manifest: dict[str, object],
+) -> int:
+    """Verify one group's manifest by replaying its named killers.
+
+    Returns 0 when the replay reproduces every manifest verdict, 1
+    when the replay run fails or disagrees (the caller counts a
+    failure; a disagreement is reported, never silently absorbed),
+    and 2 on a missing executable.
+    """
+    recorded = manifest.get("mutants")
+    if not isinstance(recorded, list):
+        print(f"reviewer group {index:02d}: malformed manifest", file=sys.stderr)
+        return 1
+    killers = sorted({killer for entry in recorded for killer in (entry.get("killedBy") or [])})
+    mutant_ids = [entry["id"] for entry in recorded if isinstance(entry.get("id"), str)]
+    if len(mutant_ids) != len(recorded) or not killers:
+        print(f"reviewer group {index:02d}: manifest has no replayable kills", file=sys.stderr)
+        return 1
+    try:
+        run_control(root, package, killers)
+    except GateError as err:
+        print(f"reviewer group {index:02d}: {err}", file=sys.stderr)
+        return 1
+    artifact_dir = args.output / f"group-{index:02d}"
+    argv = replay_argv(
+        package, files, gamma_args, mutant_ids, killers, jobs=args.jobs,
+        profile=getattr(args, "profile", None), artifact_dir=artifact_dir,
+    )
+    print(f"$ {shlex.join(argv)}")
+    try:
+        proc = run(argv, root, capture=False, env=gamma_env(getattr(args, "profile", None)))
+    except GateError as err:
+        print(f"error: {err}", file=sys.stderr)
+        return 2
+    if proc.returncode != 0:
+        print(
+            f"error: reviewer replay group {index:02d} exited with status "
+            f"{proc.returncode} (see {artifact_dir})",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        reason = compare_replay(manifest, artifact_dir / "gamma-report.json")
+    except GateError as err:
+        print(f"reviewer group {index:02d}: {err}", file=sys.stderr)
+        return 2
+    if reason:
+        print(f"reviewer group {index:02d}: discrepancy — {reason}; gate fails", file=sys.stderr)
+        return 1
+    print(f"reviewer group {index:02d}: replay reproduces the manifest")
+    return 0
+
+
 def run_gate(
     args: argparse.Namespace, root: Path, mappings: list[Mapping]
 ) -> int:
@@ -689,10 +948,46 @@ def run_gate(
     groups: dict[tuple[str, tuple[str, ...]], list[Mapping]] = {}
     for mapping in mappings:
         groups.setdefault((mapping.package, mapping.gamma_args), []).append(mapping)
+    executor = bool(getattr(args, "executor", False))
+    reviewer = bool(getattr(args, "reviewer", False))
+    if (executor or reviewer) and args.profile is None:
+        args.profile = "dev"
+
+    # Reviewer replay preflight: a group is replayable only with a fresh
+    # manifest, a matching population, and at least one named killer.
+    replayable: dict[int, dict[str, object]] = {}
+    if reviewer and not args.dry_run and args.shards == 1:
+        executor_output = getattr(args, "executor_output", None) or args.output
+        for index, ((package, gamma_args), group) in enumerate(sorted(groups.items())):
+            files = sorted(mapping.path for mapping in group)
+            try:
+                manifest = load_manifest(manifest_path_for(executor_output, index))
+                if not manifest_matches(root, manifest, package, gamma_args, files):
+                    print(f"reviewer group {index:02d}: manifest fingerprint mismatch; full run")
+                    continue
+                recorded = manifest.get("mutants")
+                if not isinstance(recorded, list) or not recorded:
+                    print(f"reviewer group {index:02d}: empty manifest; full run")
+                    continue
+                if {entry.get("id") for entry in recorded} != population_ids(root, package, files):
+                    print(f"reviewer group {index:02d}: population differs from manifest; full run")
+                    continue
+                killers = sorted({killer for entry in recorded for killer in (entry.get("killedBy") or [])})
+                if not killers:
+                    print(f"reviewer group {index:02d}: no named killers; full run")
+                    continue
+            except GateError as err:
+                print(f"reviewer group {index:02d}: {err}; full run")
+                continue
+            replayable[index] = manifest
+            print(f"reviewer group {index:02d}: replaying {len(recorded)} mutants against {len(killers)} named killers")
 
     if args.dry_run:
         print(f"# suite baseline would run first: $ {shlex.join(suite_baseline_argv())}")
-    elif mappings:
+    elif mappings and (not reviewer or len(replayable) < len(groups)):
+        # A reviewer group that cannot replay falls back to a full run,
+        # which still needs the suite baseline gamma.toml's no-baseline
+        # relies on. Purely replayable reviewers skip it (control instead).
         try:
             suite_baseline(root)
         except GateError as err:
@@ -703,6 +998,15 @@ def run_gate(
     report_paths: list[Path] = []
     for index, ((package, gamma_args), group) in enumerate(sorted(groups.items())):
         files = sorted(mapping.path for mapping in group)
+        if index in replayable:
+            status = run_replay(args, root, index, package, gamma_args, files, replayable[index])
+            if status == 2:
+                return 2
+            if status == 0:
+                report_paths.append(args.output / f"group-{index:02d}" / "gamma-report.json")
+            else:
+                failures += 1
+            continue
         if args.shards > 1:
             if args.dry_run:
                 for shard in range(args.shards):
@@ -740,12 +1044,13 @@ def run_gate(
             profile=args.profile,
             incremental=args.incremental,
             artifact_dir=artifact_dir,
+            update_hints=executor,
         )
         print(f"$ {shlex.join(argv)}")
         if args.dry_run:
             continue
         try:
-            proc = run(argv, root, capture=False)
+            proc = run(argv, root, capture=False, env=gamma_env(args.profile))
         except GateError as err:
             print(f"error: {err}", file=sys.stderr)
             return 2
@@ -758,6 +1063,11 @@ def run_gate(
             failures += 1
         else:
             report_paths.append(artifact_dir / "gamma-report.json")
+            if executor:
+                manifest = build_manifest(root, package, gamma_args, files, artifact_dir / "gamma-report.json")
+                manifest_path = manifest_path_for(args.output, index)
+                manifest_path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+                print(f"executor manifest: {manifest_path}")
 
     if args.dry_run:
         print(f"dry run: {len(groups)} group(s)")
@@ -869,10 +1179,32 @@ def main(argv: list[str] | None = None) -> int:
         help="aggregate mutation score the gate requires "
         f"(default: {MIN_SCORE:g})",
     )
+    parser.add_argument(
+        "--executor",
+        action="store_true",
+        help="full search plus --update-hints and an executor manifest "
+        "per group (implies --run)",
+    )
+    parser.add_argument(
+        "--reviewer",
+        action="store_true",
+        help="verify the executor manifest by replaying named killers "
+        "instead of a full search (implies --run)",
+    )
+    parser.add_argument(
+        "--executor-output",
+        default=None,
+        help="directory holding the executor's group-XX/executor-manifest.json "
+        "(default: --output)",
+    )
     args = parser.parse_args(argv)
 
-    if args.check and args.run:
-        parser.error("--check and --run are mutually exclusive")
+    if args.executor and args.reviewer:
+        parser.error("--executor and --reviewer are mutually exclusive")
+    if args.check and (args.run or args.executor or args.reviewer):
+        parser.error("--check is mutually exclusive with --run/--executor/--reviewer")
+    if args.executor or args.reviewer:
+        args.run = True
     if args.jobs < 1:
         parser.error("--jobs must be at least 1")
     if args.shards < 1:
