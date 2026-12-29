@@ -35,7 +35,21 @@ use crate::state::ShellState;
 /// a pair spliced in by a substitution afterwards stays literal bytes.
 pub(crate) fn eval(body: &[u8], cell: &ForkCell<ShellState>) -> Result<i64, Report<ResolveError>> {
     let folded = fold::fold_pairs(body);
-    eval_expanded(&folded, cell, true)
+    eval_expanded(&folded, cell, true, false)
+}
+
+/// The `$((…))` word entry: its paren scan starts on the second `(` and ends
+/// at the first of the two closing `)`s, so the scanned body carries that
+/// wrapper pair — an empty `$(( ))` (or one spliced to empty) expands to a
+/// bare `( )` that is bash's empty-expression `0`. The other arithmetic
+/// surfaces call the unwrapped entries, where a written `( )` stays a
+/// syntax error.
+pub(crate) fn eval_wrapped(
+    body: &[u8],
+    cell: &ForkCell<ShellState>,
+) -> Result<i64, Report<ResolveError>> {
+    let folded = fold::fold_pairs(body);
+    eval_expanded(&folded, cell, true, true)
 }
 
 /// The no-fold entry for already-substituted words (`let`): `$(…)` and
@@ -51,28 +65,28 @@ pub(crate) fn eval_no_fold(
     body: &[u8],
     cell: &ForkCell<ShellState>,
 ) -> Result<i64, Report<ResolveError>> {
-    eval_expanded(body, cell, false)
+    eval_expanded(body, cell, false, false)
 }
 
 fn eval_expanded(
     body: &[u8],
     cell: &ForkCell<ShellState>,
     fold: bool,
+    wrapped: bool,
 ) -> Result<i64, Report<ResolveError>> {
     let expanded = expand::expand_body(body, cell, fold)?;
-    // A `$((…))` body arrives wrapped in the paren scan's own pair, so an
-    // empty `$(( ))` (or one spliced to empty) expands to a bare `( )` —
-    // the wrapper, not an empty token list. That is bash's empty-expression
-    // `0`; a user-written `( )` inside the wrapper (`$(( ( ) ))`, expanded
-    // `(( ))`) keeps its syntax error, as does `let "( )"` on `eval_body`.
-    if is_empty_wrapper(&expanded) {
+    // Only the `$((…))` scan wrapper can be the empty body; a written `( )`
+    // on `let`, `((…))`, the arithmetic `for` or substring stays a syntax
+    // error, and `$(( ( ) ))` expands to `( ( ) )` which keeps its error too.
+    if wrapped && is_empty_wrapper(&expanded) {
         return Ok(0);
     }
     eval_body(&expanded, cell, 0)
 }
 
-/// The expanded body is exactly one `(` … `)` pair with only whitespace
-/// between the parens (the `$((…))` scan's wrapper around an empty body).
+/// The wrapped expanded body is exactly one `(` … `)` pair with only
+/// whitespace between the parens (the `$((…))` scan's wrapper around an
+/// empty body).
 fn is_empty_wrapper(expanded: &[u8]) -> bool {
     let mut bytes = expanded
         .iter()

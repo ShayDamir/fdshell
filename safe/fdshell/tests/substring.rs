@@ -148,6 +148,16 @@ fn arithmetic_operands_match_bash() {
     );
 }
 
+#[test]
+fn bare_paren_operand_is_a_syntax_error() {
+    // bash 5.3.20: `${v:( )}` is an arithmetic syntax error, rc 1. A bare
+    // `( )` is not the `$((…))` scan's empty wrapper, so it stays an error.
+    let (out, err, code) = run("v=abc; printf \"[%s]\" \"${v:( )}\"");
+    assert_eq!(code, 1, "out={out} err={err}");
+    assert_eq!(out, "");
+    assert!(err.contains("syntax error"), "err={err}");
+}
+
 // --- names, unset names, nounset ---
 
 #[test]

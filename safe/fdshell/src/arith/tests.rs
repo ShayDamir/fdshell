@@ -28,6 +28,10 @@ fn eval_err(cell: &ForkCell<ShellState>, body: &str) -> error_stack::Report<Reso
     }
 }
 
+fn eval_wrapped(cell: &ForkCell<ShellState>, body: &str) -> i64 {
+    crate::arith::eval_wrapped(body.as_bytes(), cell).unwrap()
+}
+
 fn set_var(cell: &ForkCell<ShellState>, name: &'static CStr, value: &'static CStr) {
     cell.borrow_mut()
         .unwrap()
@@ -1386,10 +1390,23 @@ fn arith_empty_body_is_zero() {
     assert_eq!(eval(&cell(), ""), 0);
     assert_eq!(eval(&cell(), "   "), 0);
     // A `$((…))` body arrives wrapped in the paren scan's own pair, so an
-    // empty `$(( ))` is `( )` here — still `0`. A user-written `( )`
-    // *inside* the wrapper is `(( ))`, which stays a syntax error.
-    assert_eq!(eval(&cell(), "( )"), 0);
-    assert_eq!(eval(&cell(), " ( ) "), 0);
+    // empty `$(( ))` is `( )` on the wrapped entry — still `0`. Through the
+    // unwrapped entries (`let`, `((…))`, `for`, substring) a written `( )`
+    // is an empty parenthesized expression and stays a syntax error.
+    assert_eq!(eval_wrapped(&cell(), "( )"), 0);
+    assert_eq!(eval_wrapped(&cell(), "(\t\n )"), 0);
+    for body in ["( )", " ( ) "] {
+        assert!(matches!(
+            eval_err(&cell(), body).current_context(),
+            ResolveError::ArithSyntax
+        ));
+        assert!(matches!(
+            crate::arith::eval_no_fold(body.as_bytes(), &cell())
+                .unwrap_err()
+                .current_context(),
+            ResolveError::ArithSyntax
+        ));
+    }
     assert!(matches!(
         eval_err(&cell(), "(( ))").current_context(),
         ResolveError::ArithSyntax

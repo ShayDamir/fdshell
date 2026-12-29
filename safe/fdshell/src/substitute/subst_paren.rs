@@ -31,7 +31,8 @@ pub(super) fn handle_dollar_paren(
 }
 
 /// `$((…))`: the body scan starts at depth 2 — the inner `(` and the `)` that
-/// re-enters depth 2 stay inside the body (grouping the parser understands).
+/// re-enters depth 2 stay inside the body as its wrapper pair, which
+/// `eval_wrapped` recognizes when the body is empty.
 fn arith_body(
     peek: &mut super::mask::Counting<'_>,
     cell: &ForkCell<ShellState>,
@@ -42,7 +43,7 @@ fn arith_body(
     let Some(body) = scan_paren_body(peek, 2) else {
         bail!(ResolveError::UnclosedParen);
     };
-    let value = crate::arith::eval(&body, cell)?;
+    let value = crate::arith::eval_wrapped(&body, cell)?;
     let text = crate::arith::render(value)?;
     // A rendered number is always valid byte content.
     let bytes = text.as_bytes().change_context(ResolveError::Never)?;

@@ -17461,12 +17461,18 @@ and only then reports `ArithSyntax`; an evaluation error in the prefix
 failure *inside* the expression (`x = 1 +`) still bails before any side
 effect. A body that lexes to zero tokens after expansion is `0` with no
 report — callers derive status from the value, so `let ""` and `(( ))` go
-silent at rc 1 while `$(( ))` prints `0`. Both rules live in the one
-shared entry, so `$((…))`, `((…))`, `let`, the arithmetic `for` and the
-`[[ … ]]` intcmp paths inherit them at once; a bad byte still lex-bails
-before the empty check.
+silent at rc 1 while `$(( ))` prints `0`; all surfaces share `eval_body`'s
+empty-token rule, and a bad byte still lex-bails before the check. The
+`$((…))` scan keeps its own `( … )` wrapper pair in the body, so that one
+surface reaches `safe/fdshell/src/arith.rs::eval_wrapped` (from
+`safe/fdshell/src/substitute/subst_paren.rs::arith_body`), where an empty
+wrapper is `0`; a user-written `( )` on `let`, `((…))`, the arithmetic
+`for` or substring stays a syntax error (bash 5.3.20).
 
-Pins: `safe/fdshell/src/arith/tests.rs` (the trailing-prefix, inside-parse
-and div-by-zero-wins rows) and `safe/fdshell/tests/arith.rs`
+Pins: `safe/fdshell/src/arith/tests.rs` (the trailing-prefix, inside-parse,
+div-by-zero-wins and empty-body rows), `safe/fdshell/src/run/for_run/tests.rs`
+(`bare_paren_init_is_a_resolve_error`), `safe/fdshell/tests/arith.rs`
 (`arith_empty_expression_is_silent_zero`,
-`arith_trailing_tokens_evaluate_the_prefix`).
+`arith_trailing_tokens_evaluate_the_prefix`,
+`arith_bare_paren_body_is_a_syntax_error`) and
+`safe/fdshell/tests/substring.rs` (`bare_paren_operand_is_a_syntax_error`).

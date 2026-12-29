@@ -183,6 +183,16 @@ fn condition_arith_error_is_a_resolve_error() {
     assert!(run(&block, &cell).is_err());
 }
 
+/// A bare `( )` init is a syntax error, not the empty `$((…))` body: the loop
+/// aborts before any body runs (task #785; `break` keeps a regression bounded).
+#[test]
+fn bare_paren_init_is_a_resolve_error() {
+    let cell = make_cell();
+    let block = arith_block(b"for (( ( ) ;; )); do once=1; break; done");
+    assert!(run(&block, &cell).is_err());
+    assert!(!is_set(&cell, "once"));
+}
+
 /// Trailing tokens in the init evaluate the prefix first (task #785): the
 /// assignment stands before the syntax error aborts the loop.
 #[test]

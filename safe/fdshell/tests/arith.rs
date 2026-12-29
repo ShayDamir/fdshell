@@ -527,6 +527,36 @@ fn arith_empty_expression_is_silent_zero() {
     assert_eq!(str::from_utf8(&out.stdout).unwrap().trim(), "rc=1 x=5");
 }
 
+/// A user-written bare `( )` is not the `$((…))` scan's empty wrapper: it
+/// stays a syntax error on `let` and `((…))`, and a bounded arithmetic `for`
+/// reports it without running a body (bash 5.3.20 measured).
+#[test]
+fn arith_bare_paren_body_is_a_syntax_error() {
+    for script in [r#"let "( )"; echo "rc=$?""#, r#"(( ( ) )); echo "rc=$?""#] {
+        let out = run(script);
+        assert_eq!(
+            str::from_utf8(&out.stdout).unwrap().trim(),
+            "rc=1",
+            "{script}"
+        );
+        let stderr = str::from_utf8(&out.stderr).unwrap();
+        assert!(
+            stderr.contains("arithmetic expression has a syntax error"),
+            "{script}: stderr={stderr}"
+        );
+    }
+    // The condition bounds a regression that answers `0` for the init: the
+    // body runs once and the loop ends, never spins forever.
+    let out = run(r#"for (( ( ) ; i++ < 1 ; )); do echo body; done"#);
+    let stderr = str::from_utf8(&out.stderr).unwrap();
+    assert!(!out.status.success(), "stderr={stderr}");
+    assert!(str::from_utf8(&out.stdout).unwrap().is_empty());
+    assert!(
+        stderr.contains("arithmetic expression has a syntax error"),
+        "stderr={stderr}"
+    );
+}
+
 /// Trailing tokens evaluate the complete prefix first: the side effects
 /// stand, then the syntax error is reported (task #785).
 #[test]
