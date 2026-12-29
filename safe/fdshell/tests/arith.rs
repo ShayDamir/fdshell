@@ -1076,6 +1076,9 @@ fn let_arguments_are_ordinary_words() {
     // fdshell's report converts (task #771), the status line carries 1.
     for script in [
         r#"set --; let "$@"; echo "rc=$?""#,
+        // The braced spelling (task #854): `"${@}"` with no positionals is no
+        // word at all, so `let` gets zero arguments like the bare one.
+        r#"set --; let "${@}"; echo "rc=$?""#,
         r#"shopt -s nullglob; let nope*; echo "rc=$?""#,
         r#"let; echo "rc=$?""#,
     ] {
