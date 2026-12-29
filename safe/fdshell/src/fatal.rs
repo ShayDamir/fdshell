@@ -42,7 +42,7 @@ pub(crate) fn first(
     sock: &sys::LocalFd,
     child_pid: Pid,
 ) -> Result<Option<First>, Report<LaunchError>> {
-    // gamma-equivalent: literal.int_increment on `0u8` -> `1`; invariant: recv_fd overwrites the whole buffer before the tag is read; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: literal.int_increment on `0u8` -> `1`; invariant: recv_fd overwrites the whole buffer before the tag is read
     // #[gamma::skip(literal.int_increment, reason = "recv_fd overwrites the whole buffer before the tag is read", tag = "equivalent")]
     let mut tag_buf = [0u8; sys::shellfd::TAG_MAX];
     let (fd, tag) = match sock.recv_fd(&mut tag_buf, child_pid) {

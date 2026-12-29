@@ -75,7 +75,7 @@ fn file(
     // word (fast path) or every expanded field (substitution path) **before**
     // the walk, so a magic name — always absolute — can never exist here.
     if let Some(base) = base {
-        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes
         // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         let opened = strict::target(def, &name, base, min_fd, noclobber)?;
         return Ok(OpenedTarget::file(Some(opened), None));
@@ -100,7 +100,7 @@ fn file(
     // clobber the open fd and then have this descriptor's drop close the
     // target.
     let rehomed = opened
-        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes
         // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         .try_clone_above(min_fd)
         .change_context(OpenRedirectError::Open)?;

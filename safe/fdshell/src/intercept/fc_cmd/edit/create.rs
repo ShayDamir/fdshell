@@ -34,18 +34,18 @@ const ATTEMPTS: u32 = 16;
 /// The edit file: created in `$TMPDIR` (unset answers `/tmp`), filled with `payload`,
 /// closed again so the editor can open it, and named for the caller to unlink.
 pub(crate) fn open(payload: &[u8], cell: &ForkCell<ShellState>) -> Result<Temp, Report<FcError>> {
-    // gamma-unreachable: literal.int_increment on `0` -> `1`; invariant: a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests; re-derive when: the reason's invariant stops holding
+    // gamma-unreachable: literal.int_increment on `0` -> `1`; invariant: a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests
     // #[gamma::skip(literal.int_increment, reason = "a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests", tag = "unreachable")]
-    // gamma-unreachable: range.exclusive_to_inclusive on `0..ATTEMPTS` -> `(0)..((ATTEMPTS) + 1)`; invariant: a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests; re-derive when: the reason's invariant stops holding
+    // gamma-unreachable: range.exclusive_to_inclusive on `0..ATTEMPTS` -> `(0)..((ATTEMPTS) + 1)`; invariant: a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests
     // #[gamma::skip(range.exclusive_to_inclusive, reason = "a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests", tag = "unreachable")]
-    // gamma-unreachable: expr.decrement on `ATTEMPTS` -> `(ATTEMPTS) - 1`; invariant: a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests; re-derive when: the reason's invariant stops holding
+    // gamma-unreachable: expr.decrement on `ATTEMPTS` -> `(ATTEMPTS) - 1`; invariant: a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests
     // #[gamma::skip(expr.decrement, reason = "a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests", tag = "unreachable")]
-    // gamma-unreachable: expr.increment on `ATTEMPTS` -> `(ATTEMPTS) + 1`; invariant: a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests; re-derive when: the reason's invariant stops holding
+    // gamma-unreachable: expr.increment on `ATTEMPTS` -> `(ATTEMPTS) + 1`; invariant: a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests
     // #[gamma::skip(expr.increment, reason = "a 32-bit random tail collides only by chance, so the retry loop's shape is unobservable in tests", tag = "unreachable")]
     for _ in 0..ATTEMPTS {
         match attempt(payload, cell) {
             Attempt::Created(temp) => return Ok(temp),
-            // gamma-unreachable: loop.continue_to_break on `continue` -> `break`; invariant: the retry arm fires only on a 32-bit random-tail collision; re-derive when: the reason's invariant stops holding
+            // gamma-unreachable: loop.continue_to_break on `continue` -> `break`; invariant: the retry arm fires only on a 32-bit random-tail collision
             // #[gamma::skip(loop.continue_to_break, reason = "the retry arm fires only on a 32-bit random-tail collision", tag = "unreachable")]
             Attempt::Collision => continue,
             Attempt::Failed(report) => return Err(report),
@@ -68,18 +68,18 @@ fn attempt(payload: &[u8], cell: &ForkCell<ShellState>) -> Attempt {
     let fd = match openat2(
         AtFd::cwd(),
         name.export(),
-        // gamma-equivalent: expr.increment on `FLAGS as u64` -> `(FLAGS as u64) + 1`; invariant: FLAGS + 1 is O_RDWR instead of O_WRONLY, unobservable: the fd is only written; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: expr.increment on `FLAGS as u64` -> `(FLAGS as u64) + 1`; invariant: FLAGS + 1 is O_RDWR instead of O_WRONLY, unobservable: the fd is only written
         // #[gamma::skip(expr.increment, reason = "FLAGS + 1 is O_RDWR instead of O_WRONLY, unobservable: the fd is only written", tag = "equivalent")]
         &OpenHow::new(FLAGS as u64, MODE),
     ) {
         Ok(fd) => fd,
-        // gamma-unreachable: match_guard.always_false on `err.errno() == sys::errno::EEXIST` -> `false`; invariant: the EEXIST arm fires only on a 32-bit random-tail collision; re-derive when: the reason's invariant stops holding
+        // gamma-unreachable: match_guard.always_false on `err.errno() == sys::errno::EEXIST` -> `false`; invariant: the EEXIST arm fires only on a 32-bit random-tail collision
         // #[gamma::skip(match_guard.always_false, reason = "the EEXIST arm fires only on a 32-bit random-tail collision", tag = "unreachable")]
-        // gamma-unreachable: match_guard.always_true on `err.errno() == sys::errno::EEXIST` -> `true`; invariant: the EEXIST arm fires only on a 32-bit random-tail collision; re-derive when: the reason's invariant stops holding
+        // gamma-unreachable: match_guard.always_true on `err.errno() == sys::errno::EEXIST` -> `true`; invariant: the EEXIST arm fires only on a 32-bit random-tail collision
         // #[gamma::skip(match_guard.always_true, reason = "the EEXIST arm fires only on a 32-bit random-tail collision", tag = "unreachable")]
-        // gamma-unreachable: match_guard.negate on `Err(err) if err.errno() == sys::errno::EEXIST => return Attempt::Collision,` -> ``; invariant: the EEXIST arm fires only on a 32-bit random-tail collision; re-derive when: the reason's invariant stops holding
+        // gamma-unreachable: match_guard.negate on `Err(err) if err.errno() == sys::errno::EEXIST => return Attempt::Collision,` -> ``; invariant: the EEXIST arm fires only on a 32-bit random-tail collision
         // #[gamma::skip(match_guard.negate, reason = "the EEXIST arm fires only on a 32-bit random-tail collision", tag = "unreachable")]
-        // gamma-unreachable: relational.eq_to_ne on `Err(err) if err.errno() == sys::errno::EEXIST => return Attempt::Collision,` -> ``; invariant: the EEXIST arm fires only on a 32-bit random-tail collision; re-derive when: the reason's invariant stops holding
+        // gamma-unreachable: relational.eq_to_ne on `Err(err) if err.errno() == sys::errno::EEXIST => return Attempt::Collision,` -> ``; invariant: the EEXIST arm fires only on a 32-bit random-tail collision
         // #[gamma::skip(relational.eq_to_ne, reason = "the EEXIST arm fires only on a 32-bit random-tail collision", tag = "unreachable")]
         Err(err) if err.errno() == sys::errno::EEXIST => return Attempt::Collision,
         Err(_) => return Attempt::Failed(Report::new(FcError::TempCreate)),
@@ -119,13 +119,13 @@ fn dir(cell: &ForkCell<ShellState>) -> ShortCStr {
 
 /// The random tail: `fdshell-fc-` plus eight hex digits, one `getrandom` draw.
 fn tail() -> Result<ShortCStr, Report<FcError>> {
-    // gamma-equivalent: literal.int_increment on `0u8` -> `1`; invariant: the buffer is overwritten by getrandom before any byte is taken from it; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: literal.int_increment on `0u8` -> `1`; invariant: the buffer is overwritten by getrandom before any byte is taken from it
     // #[gamma::skip(literal.int_increment, reason = "the buffer is overwritten by getrandom before any byte is taken from it", tag = "equivalent")]
     let mut bytes = [0u8; 4];
-    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: GRND_NONBLOCK answers identically on an initialised pool, where a 4-byte draw never blocks; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: GRND_NONBLOCK answers identically on an initialised pool, where a 4-byte draw never blocks
     // #[gamma::skip(literal.int_increment, reason = "GRND_NONBLOCK answers identically on an initialised pool, where a 4-byte draw never blocks", tag = "equivalent")]
     let filled = sys::getrandom::fill(&mut bytes, 0).change_context(FcError::TempCreate)?;
-    // gamma-unreachable: cond.always_false on `filled != bytes.len()` -> `false`; invariant: a 4-byte draw from an initialised pool is always complete, so the short-read arm cannot fire; re-derive when: the reason's invariant stops holding
+    // gamma-unreachable: cond.always_false on `filled != bytes.len()` -> `false`; invariant: a 4-byte draw from an initialised pool is always complete, so the short-read arm cannot fire
     // #[gamma::skip(cond.always_false, reason = "a 4-byte draw from an initialised pool is always complete, so the short-read arm cannot fire", tag = "unreachable")]
     if filled != bytes.len() {
         return Err(Report::new(FcError::TempCreate));

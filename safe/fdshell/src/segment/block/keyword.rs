@@ -88,7 +88,7 @@ pub(super) fn keyword_block<'a>(
     // resumes there — the scanner's own `&` arm then marks this closed block as
     // the job ([`Segment::Block::background`], task #705; #352's family). The
     // byte predicate is [`crate::scan::bg::is_bg`]'s, the one owner of the rule.
-    // gamma-equivalent: logical.and_remove_left on `let tail_async = closed && crate::scan::bg::is_bg(line, block_start_pos - 1);` -> ``; invariant: for an unclosed span the anchor sits at the & itself, so the bare test reads the preceding byte and answers false; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: logical.and_remove_left on `let tail_async = closed && crate::scan::bg::is_bg(line, block_start_pos - 1);` -> ``; invariant: for an unclosed span the anchor sits at the & itself, so the bare test reads the preceding byte and answers false
     // #[gamma::skip(logical.and_remove_left, reason = "for an unclosed span the anchor sits at the & itself, so the bare test reads the preceding byte and answers false", tag = "equivalent")]
     let tail_async = closed && crate::scan::bg::is_bg(line, block_start_pos - 1);
     // The span's exclusive end: the byte the closing keyword's run ended at —
@@ -102,12 +102,12 @@ pub(super) fn keyword_block<'a>(
         line.len()
     };
     let (resume, floor, bodies) = if closed {
-        // gamma-equivalent: expr.increment on `start` -> `(start) + 1`; invariant: line_end_after scans forward to the next bare newline from anywhere in the keyword; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: expr.increment on `start` -> `(start) + 1`; invariant: line_end_after scans forward to the next bare newline from anywhere in the keyword
         // #[gamma::skip(expr.increment, reason = "line_end_after scans forward to the next bare newline from anywhere in the keyword", tag = "equivalent")]
         let line_end = heredoc::line_end_after(line, start);
         // `line_resume` is the resume floor's anchor: the end of the line's
         // last body region (the line end when the bodies are missing).
-        // gamma-equivalent: expr.increment on `start` -> `(start) + 1`; invariant: the stream start is a line-start bound, invariant under a +1 shift; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: expr.increment on `start` -> `(start) + 1`; invariant: the stream start is a line-start bound, invariant under a +1 shift
         // #[gamma::skip(expr.increment, reason = "the stream start is a line-start bound, invariant under a +1 shift", tag = "equivalent")]
         let (_, line_resume) = heredoc::line_bodies_for_line(line, start, line_end);
         // The append/extension claim shared with the function-definition branch
@@ -120,10 +120,10 @@ pub(super) fn keyword_block<'a>(
         // (`tests::skip_is_bounded_to_the_blocks_physical_line`).
         let (claimed, extended) = claim::claimed_bodies(
             line,
-            // gamma-equivalent: expr.increment on `line_start` -> `(line_start) + 1`; invariant: claimed_bodies reads the stream from line_start only to bound the physical line; a +1 shift drops one byte of the line head, never an operator site; re-derive when: the reason's invariant stops holding
+            // gamma-equivalent: expr.increment on `line_start` -> `(line_start) + 1`; invariant: claimed_bodies reads the stream from line_start only to bound the physical line; a +1 shift drops one byte of the line head, never an operator site
             // #[gamma::skip(expr.increment, reason = "claimed_bodies reads the stream from line_start only to bound the physical line; a +1 shift drops one byte of the line head, never an operator site", tag = "equivalent")]
             line_start,
-            // gamma-equivalent: expr.increment on `start` -> `(start) + 1`; invariant: operator sites sit past the keyword, so a +1 shift of the block start drops one keyword byte, never a site; re-derive when: the reason's invariant stops holding
+            // gamma-equivalent: expr.increment on `start` -> `(start) + 1`; invariant: operator sites sit past the keyword, so a +1 shift of the block start drops one keyword byte, never a site
             // #[gamma::skip(expr.increment, reason = "operator sites sit past the keyword, so a +1 shift of the block start drops one keyword byte, never a site", tag = "equivalent")]
             start,
             end,

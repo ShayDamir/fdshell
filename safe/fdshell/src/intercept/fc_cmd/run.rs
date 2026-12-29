@@ -69,13 +69,13 @@ fn one(line: &[u8], cell: &ForkCell<ShellState>) {
 /// The line as the text the expansion step and the run take.
 fn text_of(line: &[u8]) -> Result<ScriptText, ShortCStrError> {
     let data = ShortCStr::from_slice(line)?;
-    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the position is nominal for an edited line; no oracle reads it; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the position is nominal for an edited line; no oracle reads it
     // #[gamma::skip(literal.int_decrement, reason = "the position is nominal for an edited line; no oracle reads it", tag = "equivalent")]
-    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the position is nominal for an edited line; no oracle reads it; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the position is nominal for an edited line; no oracle reads it
     // #[gamma::skip(literal.int_decrement, reason = "the position is nominal for an edited line; no oracle reads it", tag = "equivalent")]
-    // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the position is nominal for an edited line; no oracle reads it; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the position is nominal for an edited line; no oracle reads it
     // #[gamma::skip(literal.int_increment, reason = "the position is nominal for an edited line; no oracle reads it", tag = "equivalent")]
-    // gamma-equivalent: literal.int_increment on `Ok(ScriptText::new(data, Position::new(1, 1), Origin::Stdin))` -> `2`; invariant: the position is nominal for an edited line; no oracle reads it; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: literal.int_increment on `Ok(ScriptText::new(data, Position::new(1, 1), Origin::Stdin))` -> `2`; invariant: the position is nominal for an edited line; no oracle reads it
     // #[gamma::skip(literal.int_increment, reason = "the position is nominal for an edited line; no oracle reads it", tag = "equivalent")]
     Ok(ScriptText::new(data, Position::new(1, 1), Origin::Stdin))
 }

@@ -51,9 +51,9 @@ impl LocalFd {
             }
         }
 
-        // gamma-equivalent: literal.str_to_empty on `"waitid"` -> `""`; invariant: the error string is only ever rendered on the unreachable arm above; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.str_to_empty on `"waitid"` -> `""`; invariant: the error string is only ever rendered on the unreachable arm above
         // #[gamma::skip(literal.str_to_empty, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
-        // gamma-equivalent: literal.str_to_xyzzy on `"waitid"` -> `"xyzzy"`; invariant: the error string is only ever rendered on the unreachable arm above; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.str_to_xyzzy on `"waitid"` -> `"xyzzy"`; invariant: the error string is only ever rendered on the unreachable arm above
         // #[gamma::skip(literal.str_to_xyzzy, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
         let status = status_change(&info).ok_or(SyscallError::EINVAL("waitid"))?;
         Ok((status, CpuTimes::from_rusage(&raw)))
@@ -77,16 +77,16 @@ impl LocalFd {
         let mut raw: libc::rusage = unsafe { core::mem::zeroed() };
         // A blocking `waitid` never answers without a report, so the `None` here
         // is the impossible-state path (STYLE §4.10, the arm above).
-        // gamma-equivalent: literal.str_to_empty on `"waitid"` -> `""`; invariant: the error string is only ever rendered on the unreachable arm above; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.str_to_empty on `"waitid"` -> `""`; invariant: the error string is only ever rendered on the unreachable arm above
         // #[gamma::skip(literal.str_to_empty, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
-        // gamma-equivalent: literal.str_to_xyzzy on `"waitid"` -> `"xyzzy"`; invariant: the error string is only ever rendered on the unreachable arm above; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.str_to_xyzzy on `"waitid"` -> `"xyzzy"`; invariant: the error string is only ever rendered on the unreachable arm above
         // #[gamma::skip(literal.str_to_xyzzy, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
         let info = self
             .waitid_change(libc::WEXITED + libc::WUNTRACED, Some(&mut raw))?
             .ok_or(SyscallError::EINVAL("waitid"))?;
-        // gamma-equivalent: literal.str_to_empty on `"waitid"` -> `""`; invariant: the error string is only ever rendered on the unreachable arm above; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.str_to_empty on `"waitid"` -> `""`; invariant: the error string is only ever rendered on the unreachable arm above
         // #[gamma::skip(literal.str_to_empty, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
-        // gamma-equivalent: literal.str_to_xyzzy on `"waitid"` -> `"xyzzy"`; invariant: the error string is only ever rendered on the unreachable arm above; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.str_to_xyzzy on `"waitid"` -> `"xyzzy"`; invariant: the error string is only ever rendered on the unreachable arm above
         // #[gamma::skip(literal.str_to_xyzzy, reason = "the error string is only ever rendered on the unreachable arm above", tag = "equivalent")]
         let status = status_change(&info).ok_or(SyscallError::EINVAL("waitid"))?;
         Ok((status, CpuTimes::from_rusage(&raw)))

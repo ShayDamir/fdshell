@@ -31,7 +31,7 @@ use sys::fork_cell::ForkCell;
 /// parent (`$!` reports it, `wait`/`wait <pid>` reap it).
 /// A `LoopControl` (`break`/`continue`/`exit` written in background)
 /// terminates the child — it never reaches the parent.
-// gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged
 // #[gamma::skip(stmt.delete_call, reason = "the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
 pub(crate) fn spawn(
     parsed: &ParsedLine,
@@ -55,7 +55,7 @@ pub(crate) fn spawn(
 /// makes the list **one** job, and the child re-enters [`crate::cond::run_units`]
 /// with every part foreground. The record's command text is the whole list's —
 /// bash shows the list where task #326 showed its last part.
-// gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged
 // #[gamma::skip(stmt.delete_call, reason = "the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
 pub(crate) fn spawn_list(
     text: &ScriptText,
@@ -74,7 +74,7 @@ pub(crate) fn spawn_list(
 /// The record shape both spawn paths share (the one owner): the child becomes
 /// a nameless job in the parent (`$!` reports it, `wait` reaps it) and the
 /// parent continues with the async status 0.
-// gamma-equivalent: stmt.delete_call on `crate::job_control::give_the_group(cell, &child_pid, &child_pid);` -> ``; invariant: the parent half of task #781; the child half in spawn/spawn_list still sets the group, so the observable outcome is unchanged; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: stmt.delete_call on `crate::job_control::give_the_group(cell, &child_pid, &child_pid);` -> ``; invariant: the parent half of task #781; the child half in spawn/spawn_list still sets the group, so the observable outcome is unchanged
 // #[gamma::skip(stmt.delete_call, reason = "the parent half of task #781; the child half in spawn/spawn_list still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
 fn record_job(
     text: &ScriptText,
@@ -103,15 +103,15 @@ fn record_job(
 /// for a command error whose status the child itself determines); a loop
 /// control raised in the child dies with the child, carrying the status it
 /// had reached.
-// gamma-equivalent: stmt.delete_call on `state.record_status(sys::siginfo::WaitStatus::Exited(0));` -> ``; invariant: reseeding randomness is unobservable in any test; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: stmt.delete_call on `state.record_status(sys::siginfo::WaitStatus::Exited(0));` -> ``; invariant: reseeding randomness is unobservable in any test
 // #[gamma::skip(stmt.delete_call, reason = "reseeding randomness is unobservable in any test", tag = "equivalent")]
-// gamma-equivalent: stmt.delete_call on `crate::random::reseed_after_fork(cell)` -> ``; invariant: single-command async jobs keep the parent's disposition; the mode-off rows exercise run_list_and_exit; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: stmt.delete_call on `crate::random::reseed_after_fork(cell)` -> ``; invariant: single-command async jobs keep the parent's disposition; the mode-off rows exercise run_list_and_exit
 // #[gamma::skip(stmt.delete_call, reason = "single-command async jobs keep the parent's disposition; the mode-off rows exercise run_list_and_exit", tag = "equivalent")]
-// gamma-equivalent: cond.always_false on `if !crate::run::failing::is_fatal_expansion(&report) {` -> `false`; invariant: the inner run already printed a fatal report, so this guard only suppresses a second print; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: cond.always_false on `if !crate::run::failing::is_fatal_expansion(&report) {` -> `false`; invariant: the inner run already printed a fatal report, so this guard only suppresses a second print
 // #[gamma::skip(cond.always_false, reason = "the inner run already printed a fatal report, so this guard only suppresses a second print", tag = "equivalent")]
-// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable
 // #[gamma::skip(literal.int_decrement, reason = "wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable", tag = "equivalent")]
-// gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: same wait-returns-0 masking as the int_decrement mutant; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: same wait-returns-0 masking as the int_decrement mutant
 // #[gamma::skip(literal.int_increment, reason = "same wait-returns-0 masking as the int_decrement mutant", tag = "equivalent")]
 fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellState>) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
@@ -133,13 +133,13 @@ fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellSta
 /// the child's last status; a `LoopControl` dies with the child carrying its
 /// status, and an error prints its report and exits 1 (the `child_main`
 /// convention).
-// gamma-equivalent: stmt.delete_call on `crate::random::reseed_after_fork(cell)` -> ``; invariant: reseeding randomness is unobservable in any test; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: stmt.delete_call on `crate::random::reseed_after_fork(cell)` -> ``; invariant: reseeding randomness is unobservable in any test
 // #[gamma::skip(stmt.delete_call, reason = "reseeding randomness is unobservable in any test", tag = "equivalent")]
-// gamma-equivalent: cond.always_false on `if !crate::run::failing::is_fatal_expansion(&report) {` -> `false`; invariant: the inner run already printed a fatal report, so this guard only suppresses a second print; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: cond.always_false on `if !crate::run::failing::is_fatal_expansion(&report) {` -> `false`; invariant: the inner run already printed a fatal report, so this guard only suppresses a second print
 // #[gamma::skip(cond.always_false, reason = "the inner run already printed a fatal report, so this guard only suppresses a second print", tag = "equivalent")]
-// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable
 // #[gamma::skip(literal.int_decrement, reason = "wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable", tag = "equivalent")]
-// gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: same wait-returns-0 masking as the int_decrement mutant; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: same wait-returns-0 masking as the int_decrement mutant
 // #[gamma::skip(literal.int_increment, reason = "same wait-returns-0 masking as the int_decrement mutant", tag = "equivalent")]
 fn run_list_and_exit(text: &ScriptText, bodies: &[Vec<u8>], cell: &ForkCell<ShellState>) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
@@ -158,11 +158,11 @@ fn run_list_and_exit(text: &ScriptText, bodies: &[Vec<u8>], cell: &ForkCell<Shel
 
 /// The child's own last status, the code `sys::exit` carries. An un-borrowable
 /// state is an invariant breach with no child-side report channel: exit 1.
-// gamma-unreachable: fallback.unwrap_or_to_default on `cell.borrow()` -> ``; invariant: the borrow only fails on a poisoned cell, which no caller constructs; re-derive when: the reason's invariant stops holding
+// gamma-unreachable: fallback.unwrap_or_to_default on `cell.borrow()` -> ``; invariant: the borrow only fails on a poisoned cell, which no caller constructs
 // #[gamma::skip(fallback.unwrap_or_to_default, reason = "the borrow only fails on a poisoned cell, which no caller constructs", tag = "unreachable")]
-// gamma-unreachable: literal.int_decrement on `1` -> `0`; invariant: same poisoned-cell fallback as unwrap_or_to_default; re-derive when: the reason's invariant stops holding
+// gamma-unreachable: literal.int_decrement on `1` -> `0`; invariant: same poisoned-cell fallback as unwrap_or_to_default
 // #[gamma::skip(literal.int_decrement, reason = "same poisoned-cell fallback as unwrap_or_to_default", tag = "unreachable")]
-// gamma-unreachable: literal.int_increment on `1` -> `2`; invariant: same poisoned-cell fallback as unwrap_or_to_default; re-derive when: the reason's invariant stops holding
+// gamma-unreachable: literal.int_increment on `1` -> `2`; invariant: same poisoned-cell fallback as unwrap_or_to_default
 // #[gamma::skip(literal.int_increment, reason = "same poisoned-cell fallback as unwrap_or_to_default", tag = "unreachable")]
 fn last_status_code(cell: &ForkCell<ShellState>) -> i32 {
     cell.borrow()

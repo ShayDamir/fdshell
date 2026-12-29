@@ -29,10 +29,10 @@ pub(super) fn resolve_path(
         return Err(Report::new(OpenRedirectError::Never));
     };
     match (magic, fd) {
-        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes
         // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         (Some((prefix, n)), _) => fd_path::resolve(def, prefix, *n, min_fd, built, seed, noclobber),
-        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes
         // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         (None, Some(f)) => source::adopt(def.export_to, def.extra_to, f, min_fd),
         (None, None) => Err(Report::new(OpenRedirectError::Never)),
@@ -57,7 +57,7 @@ pub(super) fn resolve_dup(
 /// A `&`-operator's operand word, classified by the open pass
 /// (`redirect/open/dupword.rs`): `Dup` and `Close` need no fd from the pass, a
 /// `File` entry is an ordinary path def and resolves like one.
-// gamma-equivalent: parameter.default_shadow on `) -> Result<(Redirect, Option<Redirect>), Report<OpenRedirectError>> {` -> ``; invariant: the floor is unit-pinned exact in redirect/tests.rs; shadowing it to the default only moves the clone above the targets, which every downstream test asserts only as a lower bound; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: parameter.default_shadow on `) -> Result<(Redirect, Option<Redirect>), Report<OpenRedirectError>> {` -> ``; invariant: the floor is unit-pinned exact in redirect/tests.rs; shadowing it to the default only moves the clone above the targets, which every downstream test asserts only as a lower bound
 // #[gamma::skip(parameter.default_shadow, reason = "the floor is unit-pinned exact in redirect/tests.rs; shadowing it to the default only moves the clone above the targets, which every downstream test asserts only as a lower bound", tag = "equivalent")]
 pub(super) fn resolve_dup_word(
     def: &RedirectDef,
@@ -68,7 +68,7 @@ pub(super) fn resolve_dup_word(
     noclobber: bool,
 ) -> Result<(Redirect, Option<Redirect>), Report<OpenRedirectError>> {
     match entry {
-        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes
         // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         OpenedTarget::Dup(from) => resolve_dup(def.export_to, min_fd, *from, built, seed),
         OpenedTarget::Close => Ok((
@@ -77,7 +77,7 @@ pub(super) fn resolve_dup_word(
             },
             None,
         )),
-        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: expr.increment on `min_fd` -> `(min_fd) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes
         // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
         OpenedTarget::File { .. } => resolve_path(def, entry, min_fd, built, seed, noclobber),
     }

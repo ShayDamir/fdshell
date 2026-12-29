@@ -32,7 +32,7 @@ impl Task {
     /// The nameless async job's record (`run::async_job`): no capture channel,
     /// no report channel, no captures — the child re-enters the foreground
     /// path and reports through its own launches.
-    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: Jobs stamps the launch_seq at insert, overwriting this value; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: Jobs stamps the launch_seq at insert, overwriting this value
     // #[gamma::skip(literal.int_increment, reason = "Jobs stamps the launch_seq at insert, overwriting this value", tag = "equivalent")]
     pub(crate) fn anon(pidfd: sys::LocalFd, child_pid: sys::Pid, cmd: ShortCStr) -> Self {
         Self {
@@ -73,7 +73,7 @@ pub fn posix_wait(
     if args.is_empty() {
         return reap::wait_all(state);
     }
-    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: args is non-empty here, so the first loop iteration overwrites the initial value; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: args is non-empty here, so the first loop iteration overwrites the initial value
     // #[gamma::skip(literal.int_increment, reason = "args is non-empty here, so the first loop iteration overwrites the initial value", tag = "equivalent")]
     let mut last = WaitStatus::Exited(0);
     for arg in args {

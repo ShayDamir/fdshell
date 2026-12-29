@@ -26,15 +26,15 @@ pub(crate) fn skip_to_or(
     let mut pos = from;
     loop {
         let (p, is_or) = boundary::next_boundary(line, pos, state);
-        // gamma-equivalent: call_result.default on `take_bodies(line, pos, p, bodies, body_idx);` -> ``; invariant: the return value is discarded; only the body_idx side effect matters and the default form still performs the call; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: call_result.default on `take_bodies(line, pos, p, bodies, body_idx);` -> ``; invariant: the return value is discarded; only the body_idx side effect matters and the default form still performs the call
         // #[gamma::skip(call_result.default, reason = "the return value is discarded; only the body_idx side effect matters and the default form still performs the call", tag = "equivalent")]
         take_bodies(line, pos, p, bodies, body_idx);
         if is_or || p == line.len() {
             return p;
         }
-        // gamma-equivalent: literal.int_decrement on `2` -> `1`; invariant: the next boundary scan rescans forward from any byte of the operator run and lands on the same next operator; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.int_decrement on `2` -> `1`; invariant: the next boundary scan rescans forward from any byte of the operator run and lands on the same next operator
         // #[gamma::skip(literal.int_decrement, reason = "the next boundary scan rescans forward from any byte of the operator run and lands on the same next operator", tag = "equivalent")]
-        // gamma-equivalent: literal.int_increment on `2` -> `3`; invariant: the next boundary scan rescans forward from any byte of the operator run and lands on the same next operator; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.int_increment on `2` -> `3`; invariant: the next boundary scan rescans forward from any byte of the operator run and lands on the same next operator
         // #[gamma::skip(literal.int_increment, reason = "the next boundary scan rescans forward from any byte of the operator run and lands on the same next operator", tag = "equivalent")]
         pos = p + 2;
     }
@@ -96,7 +96,7 @@ pub(crate) fn empty_left_side(line: &[u8], at_line_start: bool) -> Option<ShortC
         if is_empty_part(line, start, i) && !is_empty_part(line, i + 2, line.len()) {
             return op_name(line, i);
         }
-        // gamma-equivalent: literal.int_increment on `2` -> `3`; invariant: a non-returning operator leaves a whitespace-only right side or a non-empty left side, so starting one byte later scans the same next boundary; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.int_increment on `2` -> `3`; invariant: a non-returning operator leaves a whitespace-only right side or a non-empty left side, so starting one byte later scans the same next boundary
         // #[gamma::skip(literal.int_increment, reason = "a non-returning operator leaves a whitespace-only right side or a non-empty left side, so starting one byte later scans the same next boundary", tag = "equivalent")]
         start = i + 2;
     }
@@ -106,7 +106,7 @@ pub(crate) fn empty_left_side(line: &[u8], at_line_start: bool) -> Option<ShortC
 /// by the scanner's own literals (STYLE §6.3). Both halves of the both-sides rule
 /// answer with it.
 fn op_name(line: &[u8], at: usize) -> Option<ShortCStr> {
-    // gamma-equivalent: expr.increment on `at` -> `(at) + 1`; invariant: the operator is two identical bytes, so one byte either side of the start reads the same byte; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: expr.increment on `at` -> `(at) + 1`; invariant: the operator is two identical bytes, so one byte either side of the start reads the same byte
     // #[gamma::skip(expr.increment, reason = "the operator is two identical bytes, so one byte either side of the start reads the same byte", tag = "equivalent")]
     match line.get(at).copied() {
         Some(b'&') => Some(ShortCStr::from(c"&&")),
@@ -130,7 +130,7 @@ pub(crate) fn dangling_operator(line: &[u8]) -> Option<ShortCStr> {
     // separator arm never touches `last_op`, so the `+ 1` that includes it (the
     // REPL's bound) is last_op-neutral here — the operator's own start is the
     // answer either way (CATCHING_MUTANTS rule 24).
-    // gamma-equivalent: expr.increment on `line.len()` -> `(line.len()) + 1`; invariant: the end-of-input byte is last_op-neutral: the operator's own start is the answer either way; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: expr.increment on `line.len()` -> `(line.len()) + 1`; invariant: the end-of-input byte is last_op-neutral: the operator's own start is the answer either way
     // #[gamma::skip(expr.increment, reason = "the end-of-input byte is last_op-neutral: the operator's own start is the answer either way", tag = "equivalent")]
     let (start, _len) = last_op::walk(line, line.len()).1?;
     // Bash's and-list is `command (AND-IF-TERMINATOR command) …`, so an operator

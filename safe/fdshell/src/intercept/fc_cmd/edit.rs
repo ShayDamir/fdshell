@@ -54,7 +54,7 @@ pub(crate) fn run(
         .wait_pidfd_rusage()
         .change_context(FcError::Wait)?;
     let mut state = cell.borrow_mut().change_context(FcError::Never)?;
-    // gamma-equivalent: stmt.delete_call on `state.add_child_times(times)` -> ``; invariant: child CPU-time accounting has no observable answer in any test oracle; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: stmt.delete_call on `state.add_child_times(times)` -> ``; invariant: child CPU-time accounting has no observable answer in any test oracle
     // #[gamma::skip(stmt.delete_call, reason = "child CPU-time accounting has no observable answer in any test oracle", tag = "equivalent")]
     state.add_child_times(times);
     Ok(status.exit_code())
@@ -67,7 +67,7 @@ fn editor_line(editor: &ShortCStr, temp: &ShortCStr) -> CommandLine {
         command: editor.clone(),
         command_mask: vec![],
         command_span: vec![],
-        // gamma-equivalent: literal.bool_flip on `false` -> `true`; invariant: the editor's own word is unquoted either way; no test observes the quote flag; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.bool_flip on `false` -> `true`; invariant: the editor's own word is unquoted either way; no test observes the quote flag
         // #[gamma::skip(literal.bool_flip, reason = "the editor's own word is unquoted either way; no test observes the quote flag", tag = "equivalent")]
         command_quoted: false,
         env_assigns: vec![],
@@ -78,7 +78,7 @@ fn editor_line(editor: &ShortCStr, temp: &ShortCStr) -> CommandLine {
         captures: vec![],
         redirects: vec![],
         pidvar: None,
-        // gamma-equivalent: literal.bool_flip on `false` -> `true`; invariant: the editor runs as a foreground child either way; no test observes the flag; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.bool_flip on `false` -> `true`; invariant: the editor runs as a foreground child either way; no test observes the flag
         // #[gamma::skip(literal.bool_flip, reason = "the editor runs as a foreground child either way; no test observes the flag", tag = "equivalent")]
         bg_force: false,
     }

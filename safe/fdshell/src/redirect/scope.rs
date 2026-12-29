@@ -74,9 +74,9 @@ impl<'a> Scope<'a> {
             super::open_redirect_files(redirects, cell).change_context(CmdError::Redirect)?;
         let resolved = super::resolve_redirects(redirects, &opened, &[], cell)
             .change_context(CmdError::Redirect)?;
-        // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: `max_target` is occupied at save time, so `try_dup_above` returns at least `max_target + 1` whether the floor is `max_target` or `max_target + 1`; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: `max_target` is occupied at save time, so `try_dup_above` returns at least `max_target + 1` whether the floor is `max_target` or `max_target + 1`
         // #[gamma::skip(literal.int_decrement, reason = "`max_target` is occupied at save time, so `try_dup_above` returns at least `max_target + 1` whether the floor is `max_target` or `max_target + 1`", tag = "equivalent")]
-        // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: raising the save floor by one still clears every target and the shell floor, so no observable fd changes; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: raising the save floor by one still clears every target and the shell floor, so no observable fd changes
         // #[gamma::skip(literal.int_increment, reason = "raising the save floor by one still clears every target and the shell floor, so no observable fd changes", tag = "equivalent")]
         let min_fd = MIN_SHELL_FD.max(
             RedirectDef::max_target(redirects)
@@ -168,7 +168,7 @@ impl<'a> Scope<'a> {
 /// Copy the shell fd `target` into a fresh `CLOEXEC` fd above `min_fd`; `None`
 /// when `target` is closed.
 fn save(target: i32, min_fd: i32) -> Option<LocalFd> {
-    // gamma-equivalent: expr.increment on `target` -> `(target) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: expr.increment on `target` -> `(target) + 1`; invariant: the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes
     // #[gamma::skip(expr.increment, reason = "the caller passes `min_fd` as a floor already above every target; one more still clears them, so no observable fd changes", tag = "equivalent")]
     ImportedFd::from_number(target)
         .ok()?

@@ -32,7 +32,7 @@ impl Buffer {
     /// prefix widths the pushes keep, clamped to the line's end.
     pub(crate) fn width_before(&self, index: usize) -> usize {
         let index = index.min(self.len());
-        // gamma-equivalent: relational.le_to_lt on `index <= self.left.len()` -> `(index) < (self.left.len())`; invariant: at index == left.len() both branches answer left_width(): the last left prefix, or left + right - right; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: relational.le_to_lt on `index <= self.left.len()` -> `(index) < (self.left.len())`; invariant: at index == left.len() both branches answer left_width(): the last left prefix, or left + right - right
         // #[gamma::skip(relational.le_to_lt, reason = "at index == left.len() both branches answer left_width(): the last left prefix, or left + right - right", tag = "equivalent")]
         if index <= self.left.len() {
             index
@@ -49,7 +49,7 @@ impl Buffer {
                 self.right_widths
                     .get(self.right.len() - steps - 1)
                     .copied()
-                    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: steps < right.len() and the prefix array tracks the stack, so the get always lands; re-derive when: the reason's invariant stops holding
+                    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: steps < right.len() and the prefix array tracks the stack, so the get always lands
                     // #[gamma::skip(literal.int_increment, reason = "steps < right.len() and the prefix array tracks the stack, so the get always lands", tag = "equivalent")]
                     .unwrap_or(0)
             };
@@ -60,7 +60,7 @@ impl Buffer {
     /// The bytes of the units from `index` on — the tail the redraw prints from
     /// the first changed column.
     pub(crate) fn bytes_from(&self, index: usize) -> Vec<u8> {
-        // gamma-equivalent: relational.gt_to_ge on `index > self.len()` -> `(index) >= (self.len())`; invariant: index == len appends an empty range either way; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: relational.gt_to_ge on `index > self.len()` -> `(index) >= (self.len())`; invariant: index == len appends an empty range either way
         // #[gamma::skip(relational.gt_to_ge, reason = "index == len appends an empty range either way", tag = "equivalent")]
         if index > self.len() {
             return Vec::new();
@@ -73,7 +73,7 @@ impl Buffer {
     /// Append the bytes of the units from `index` on to `out` — the tail the
     /// redraw prints from the first changed column, without allocating one.
     pub(crate) fn append_bytes_from(&self, index: usize, out: &mut Vec<u8>) {
-        // gamma-equivalent: relational.le_to_lt on `index <= self.len()` -> `(index) < (self.len())`; invariant: at index == len the range is empty either way; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: relational.le_to_lt on `index <= self.len()` -> `(index) < (self.len())`; invariant: at index == len the range is empty either way
         // #[gamma::skip(relational.le_to_lt, reason = "at index == len the range is empty either way", tag = "equivalent")]
         if index <= self.len() {
             self.append_range(index, self.len(), out);
@@ -82,7 +82,7 @@ impl Buffer {
 
     /// The bytes of the units in `from..to` — the word the provider is asked about.
     pub(crate) fn bytes_in(&self, from: usize, to: usize) -> Vec<u8> {
-        // gamma-equivalent: relational.gt_to_ge on `from > to` -> `(from) >= (to)`; invariant: from == to appends an empty range either way; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: relational.gt_to_ge on `from > to` -> `(from) >= (to)`; invariant: from == to appends an empty range either way
         // #[gamma::skip(relational.gt_to_ge, reason = "from == to appends an empty range either way", tag = "equivalent")]
         if from > to {
             return Vec::new();
@@ -101,9 +101,9 @@ impl Buffer {
     }
 
     fn append_range(&self, from: usize, to: usize, out: &mut Vec<u8>) {
-        // gamma-equivalent: cond.always_true on `from < self.left.len()` -> `true`; invariant: from == left.len() takes an empty slice; from past it takes none; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: cond.always_true on `from < self.left.len()` -> `true`; invariant: from == left.len() takes an empty slice; from past it takes none
         // #[gamma::skip(cond.always_true, reason = "from == left.len() takes an empty slice; from past it takes none", tag = "equivalent")]
-        // gamma-equivalent: relational.lt_to_le on `from < self.left.len()` -> `(from) <= (self.left.len())`; invariant: from == left.len() takes an empty slice; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: relational.lt_to_le on `from < self.left.len()` -> `(from) <= (self.left.len())`; invariant: from == left.len() takes an empty slice
         // #[gamma::skip(relational.lt_to_le, reason = "from == left.len() takes an empty slice", tag = "equivalent")]
         if from < self.left.len() {
             let end = to.min(self.left.len());
@@ -111,7 +111,7 @@ impl Buffer {
                 unit::append_bytes(slice, out);
             }
         }
-        // gamma-equivalent: relational.gt_to_ge on `to > self.left.len()` -> `(to) >= (self.left.len())`; invariant: to == left.len() takes zero units either way; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: relational.gt_to_ge on `to > self.left.len()` -> `(to) >= (self.left.len())`; invariant: to == left.len() takes zero units either way
         // #[gamma::skip(relational.gt_to_ge, reason = "to == left.len() takes zero units either way", tag = "equivalent")]
         if to > self.left.len() {
             let start = from.max(self.left.len());

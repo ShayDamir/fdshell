@@ -10,7 +10,7 @@ directly above the suppressed statement, at the narrowest placement that
 covers the site:
 
 ```rust
-// gamma-equivalent: <mutator> on `<original expr>` -> `<replacement>`; invariant: <what makes it equivalent>; re-derive when: <change that invalidates the proof>
+// gamma-equivalent: <mutator> on `<original expr>` -> `<replacement>`; invariant: <what makes it equivalent>
 // #[gamma::skip(<mutator>, reason = "<proof>", tag = "equivalent")]
 ```
 

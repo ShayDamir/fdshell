@@ -37,14 +37,14 @@ impl ImportedFd {
                 0 => break,
                 n => offset += n,
             }
-            // gamma-equivalent: cond.always_false on `offset >= buf.len()` -> `false`; invariant: a full buffer re-reads an empty slice, and `read` on an empty slice answers 0, breaking via the arm above; re-derive when: the reason's invariant stops holding
+            // gamma-equivalent: cond.always_false on `offset >= buf.len()` -> `false`; invariant: a full buffer re-reads an empty slice, and `read` on an empty slice answers 0, breaking via the arm above
             // #[gamma::skip(cond.always_false, reason = "a full buffer re-reads an empty slice, and `read` on an empty slice answers 0, breaking via the arm above", tag = "equivalent")]
-            // gamma-equivalent: relational.ge_to_gt on `offset >= buf.len()` -> `(offset) > (buf.len())`; invariant: `offset` never exceeds `buf.len()`, so `>` and `>=` part only at exactly full, where the empty-slice read answers 0; re-derive when: the reason's invariant stops holding
+            // gamma-equivalent: relational.ge_to_gt on `offset >= buf.len()` -> `(offset) > (buf.len())`; invariant: `offset` never exceeds `buf.len()`, so `>` and `>=` part only at exactly full, where the empty-slice read answers 0
             // #[gamma::skip(relational.ge_to_gt, reason = "`offset` never exceeds `buf.len()`, so `>` and `>=` part only at exactly full, where the empty-slice read answers 0", tag = "equivalent")]
             if offset >= buf.len() {
-                // gamma-equivalent: loop.break_to_continue on `break` -> `continue`; invariant: continuing re-reads an empty slice, and `read` on an empty slice answers 0, breaking via the arm above; re-derive when: the reason's invariant stops holding
+                // gamma-equivalent: loop.break_to_continue on `break` -> `continue`; invariant: continuing re-reads an empty slice, and `read` on an empty slice answers 0, breaking via the arm above
                 // #[gamma::skip(loop.break_to_continue, reason = "continuing re-reads an empty slice, and `read` on an empty slice answers 0, breaking via the arm above", tag = "equivalent")]
-                // gamma-equivalent: loop.delete_break on `break` -> ``; invariant: without the break the next read takes an empty slice and answers 0, breaking via the arm above; re-derive when: the reason's invariant stops holding
+                // gamma-equivalent: loop.delete_break on `break` -> ``; invariant: without the break the next read takes an empty slice and answers 0, breaking via the arm above
                 // #[gamma::skip(loop.delete_break, reason = "without the break the next read takes an empty slice and answers 0, breaking via the arm above", tag = "equivalent")]
                 break;
             }

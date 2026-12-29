@@ -97,7 +97,7 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
                     // comment, never past it: the region arm above and the
                     // run-reset arm below are keyed on that byte, and the
                     // comment's run must reach them (task #296).
-                    // gamma-equivalent: expr.increment on `i` -> `(i) + 1`; invariant: comment_end scans forward to the next newline from anywhere inside the comment; re-derive when: the reason's invariant stops holding
+                    // gamma-equivalent: expr.increment on `i` -> `(i) + 1`; invariant: comment_end scans forward to the next newline from anywhere inside the comment
                     // #[gamma::skip(expr.increment, reason = "comment_end scans forward to the next newline from anywhere inside the comment", tag = "equivalent")]
                     i = comment_end(line, i);
                     continue;
@@ -121,13 +121,13 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
             if opens_at(line, i)
                 && depth::opens(
                     line,
-                    // gamma-equivalent: expr.increment on `run_start` -> `(run_start) + 1`; invariant: opens only fires on an empty run or a keyword tail, where the pairing or group depth already masks the opener; re-derive when: the reason's invariant stops holding
+                    // gamma-equivalent: expr.increment on `run_start` -> `(run_start) + 1`; invariant: opens only fires on an empty run or a keyword tail, where the pairing or group depth already masks the opener
                     // #[gamma::skip(expr.increment, reason = "opens only fires on an empty run or a keyword tail, where the pairing or group depth already masks the opener", tag = "equivalent")]
                     run_start, i,
                 )
             {
                 group_depth += 1;
-                // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run; re-derive when: the reason's invariant stops holding
+                // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run
                 // #[gamma::skip(literal.int_increment, reason = "the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run", tag = "equivalent")]
                 run_start = i + 1;
             } else if b == b'}' && depth::closes(line, run_start, i) {
@@ -144,7 +144,7 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
             match subshell::step(
                 line,
                 i,
-                // gamma-equivalent: expr.increment on `run_start` -> `(run_start) + 1`; invariant: at_run reads the run's trimmed text; a shift matters only when run_start sits on a word's first byte, where the pairing or group depth already masks the opener; re-derive when: the reason's invariant stops holding
+                // gamma-equivalent: expr.increment on `run_start` -> `(run_start) + 1`; invariant: at_run reads the run's trimmed text; a shift matters only when run_start sits on a word's first byte, where the pairing or group depth already masks the opener
                 // #[gamma::skip(expr.increment, reason = "at_run reads the run's trimmed text; a shift matters only when run_start sits on a word's first byte, where the pairing or group depth already masks the opener", tag = "equivalent")]
                 run_start,
                 &mut opened,
@@ -175,12 +175,12 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
                         // heredoc body begins with a command word. The flag's
                         // restart needs no line here — the plain arm below
                         // meets that newline again and resets it (task #236).
-                        // gamma-equivalent: stmt.delete_assign on `state.word_active = false` -> ``; invariant: the resume lands on the delimiter's newline, whose plain arm resets word_active before any word-start decision; re-derive when: the reason's invariant stops holding
+                        // gamma-equivalent: stmt.delete_assign on `state.word_active = false` -> ``; invariant: the resume lands on the delimiter's newline, whose plain arm resets word_active before any word-start decision
                         // #[gamma::skip(stmt.delete_assign, reason = "the resume lands on the delimiter's newline, whose plain arm resets word_active before any word-start decision", tag = "equivalent")]
-                        // gamma-equivalent: literal.bool_flip on `false` -> `true`; invariant: the resume lands on the delimiter's newline, whose plain arm resets word_active before any word-start decision; re-derive when: the reason's invariant stops holding
+                        // gamma-equivalent: literal.bool_flip on `false` -> `true`; invariant: the resume lands on the delimiter's newline, whose plain arm resets word_active before any word-start decision
                         // #[gamma::skip(literal.bool_flip, reason = "the resume lands on the delimiter's newline, whose plain arm resets word_active before any word-start decision", tag = "equivalent")]
                         state.word_active = false;
-                        // gamma-equivalent: loop.delete_continue on `continue` -> ``; invariant: falling through reaches the same plain arm, which resets i, run_start and word_active past the delimiter's newline; re-derive when: the reason's invariant stops holding
+                        // gamma-equivalent: loop.delete_continue on `continue` -> ``; invariant: falling through reaches the same plain arm, which resets i, run_start and word_active past the delimiter's newline
                         // #[gamma::skip(loop.delete_continue, reason = "falling through reaches the same plain arm, which resets i, run_start and word_active past the delimiter's newline", tag = "equivalent")]
                         continue;
                     }

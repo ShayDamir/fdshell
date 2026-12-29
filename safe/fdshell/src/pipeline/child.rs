@@ -25,7 +25,7 @@ pub(super) fn report_and_exit(report: Report<ChildProcessError>) -> ! {
     sys::exit(report.current_context().exit_code())
 }
 
-// gamma-equivalent: stmt.delete_call on `redirects.push(Redirect::new(0, fd))` -> ``; invariant: the parent end is closed by number in close_inherited before any redirect opens, so the LocalFd drop is a redundant guard the pipeline oracle never exercises; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: stmt.delete_call on `redirects.push(Redirect::new(0, fd))` -> ``; invariant: the parent end is closed by number in close_inherited before any redirect opens, so the LocalFd drop is a redundant guard the pipeline oracle never exercises
 // #[gamma::skip(stmt.delete_call, reason = "the parent end is closed by number in close_inherited before any redirect opens, so the LocalFd drop is a redundant guard the pipeline oracle never exercises", tag = "equivalent")]
 pub fn run_child(
     i: usize,

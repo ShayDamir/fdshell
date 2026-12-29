@@ -46,9 +46,9 @@ pub fn mkfifoat_parse<'a>(
                 mode = Some(
                     crate::argparse::parse_mode(s)
                         .change_context(BuiltinError::InvalidArgument("mode"))
- // gamma-equivalent: literal.str_to_empty on `"Use octal without prefix (e.g. 755) or hex with 0x prefix (e.g. 0x1ff)",` -> `""`; invariant: opaque attachment: no hook renders Suggestion text; re-derive when: the reason's invariant stops holding
+ // gamma-equivalent: literal.str_to_empty on `"Use octal without prefix (e.g. 755) or hex with 0x prefix (e.g. 0x1ff)",` -> `""`; invariant: opaque attachment: no hook renders Suggestion text
 // #[gamma::skip(literal.str_to_empty, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
- // gamma-equivalent: literal.str_to_xyzzy on `"Use octal without prefix (e.g. 755) or hex with 0x prefix (e.g. 0x1ff)",` -> `"xyzzy"`; invariant: opaque attachment: no hook renders Suggestion text; re-derive when: the reason's invariant stops holding
+ // gamma-equivalent: literal.str_to_xyzzy on `"Use octal without prefix (e.g. 755) or hex with 0x prefix (e.g. 0x1ff)",` -> `"xyzzy"`; invariant: opaque attachment: no hook renders Suggestion text
 // #[gamma::skip(literal.str_to_xyzzy, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
                         .attach_opaque(Suggestion(
                             "Use octal without prefix (e.g. 755) or hex with 0x prefix (e.g. 0x1ff)",
@@ -59,9 +59,9 @@ pub fn mkfifoat_parse<'a>(
                 let s = crate::argparse::next_val(args, &mut i, val)?;
                 resolve = crate::resolve::parse_resolve_flags(s)
                     .change_context(BuiltinError::InvalidArgument("resolve"))
- // gamma-equivalent: literal.str_to_empty on `"Use RESOLVE_NO_SYMLINKS, RESOLVE_NO_MAGICLINKS, RESOLVE_NO_XDEV, \` -> `""`; invariant: opaque attachment: no hook renders Suggestion text; re-derive when: the reason's invariant stops holding
+ // gamma-equivalent: literal.str_to_empty on `"Use RESOLVE_NO_SYMLINKS, RESOLVE_NO_MAGICLINKS, RESOLVE_NO_XDEV, \` -> `""`; invariant: opaque attachment: no hook renders Suggestion text
 // #[gamma::skip(literal.str_to_empty, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
- // gamma-equivalent: literal.str_to_xyzzy on `"Use RESOLVE_NO_SYMLINKS, RESOLVE_NO_MAGICLINKS, RESOLVE_NO_XDEV, \` -> `"xyzzy"`; invariant: opaque attachment: no hook renders Suggestion text; re-derive when: the reason's invariant stops holding
+ // gamma-equivalent: literal.str_to_xyzzy on `"Use RESOLVE_NO_SYMLINKS, RESOLVE_NO_MAGICLINKS, RESOLVE_NO_XDEV, \` -> `"xyzzy"`; invariant: opaque attachment: no hook renders Suggestion text
 // #[gamma::skip(literal.str_to_xyzzy, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
                     .attach_opaque(Suggestion(
                         "Use RESOLVE_NO_SYMLINKS, RESOLVE_NO_MAGICLINKS, RESOLVE_NO_XDEV, \
@@ -95,9 +95,9 @@ pub fn mkfifoat_parse<'a>(
     // guard below rejects modes the reopen cannot survive, before mkfifoat runs.
     let mode = mode.unwrap_or(crate::mode::CREATE_MODE);
     crate::mode::require_reopenable(mode, crate::mode::FIFO_REOPEN)
-        // gamma-equivalent: literal.str_to_empty on `"Pass --mode with the owner read+write bits (e.g. 600), or widen the umask's effect: \` -> `""`; invariant: opaque attachment: no hook renders Suggestion text; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.str_to_empty on `"Pass --mode with the owner read+write bits (e.g. 600), or widen the umask's effect: \` -> `""`; invariant: opaque attachment: no hook renders Suggestion text
         // #[gamma::skip(literal.str_to_empty, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
-        // gamma-equivalent: literal.str_to_xyzzy on `"Pass --mode with the owner read+write bits (e.g. 600), or widen the umask's effect: \` -> `"xyzzy"`; invariant: opaque attachment: no hook renders Suggestion text; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: literal.str_to_xyzzy on `"Pass --mode with the owner read+write bits (e.g. 600), or widen the umask's effect: \` -> `"xyzzy"`; invariant: opaque attachment: no hook renders Suggestion text
         // #[gamma::skip(literal.str_to_xyzzy, reason = "opaque attachment: no hook renders Suggestion text", tag = "equivalent")]
         .attach_opaque(Suggestion(
             "Pass --mode with the owner read+write bits (e.g. 600), or widen the umask's effect: \

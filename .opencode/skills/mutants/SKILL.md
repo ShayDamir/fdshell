@@ -70,12 +70,15 @@ gamma then reports it as `Ignored` (excluded from the gate's score
 denominator):
 
 ```rust
-// gamma-equivalent: <mutator> on `<original expr>` -> `<replacement>`; invariant: <what makes it equivalent>; re-derive when: <change that invalidates the proof>
+// gamma-equivalent: <mutator> on `<original expr>` -> `<replacement>`; invariant: <what makes it equivalent>
 // #[gamma::skip(<mutator>, reason = "<proof>", tag = "equivalent")]
 ```
 
 Use `// gamma-unreachable:` instead of `// gamma-equivalent:` when the
-skip's tag is `unreachable`. One marker per `gamma::skip`, directly above
+skip's tag is `unreachable`. The marker has no re-derive-when field: a
+"when the invariant stops holding" clause restates the invariant and
+proves nothing, so a concrete trigger goes in the invariant itself or
+is not written. One marker per `gamma::skip`, directly above
 it, same indent — never a family-wide or file-wide marker, and never a
 marker without its skip (it suppresses nothing). The marker's mutator and
 original/replacement must match the skip and the `gamma-report.json` row

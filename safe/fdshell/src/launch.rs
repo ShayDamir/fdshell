@@ -52,7 +52,7 @@ pub fn launch(
 
     match pidfd_opt {
         None => {
-            // gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: the child half of task #781; the parent half below still sets the group, so the observable outcome is unchanged; re-derive when: the reason's invariant stops holding
+            // gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: the child half of task #781; the parent half below still sets the group, so the observable outcome is unchanged
             // #[gamma::skip(stmt.delete_call, reason = "the child half of task #781; the parent half below still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
             crate::job_control::take_the_job_group(controlled, None);
             match child::child_main(
@@ -72,7 +72,7 @@ pub fn launch(
             }
         }
         Some(pidfd) => {
-            // gamma-equivalent: stmt.delete_call on `crate::job_control::give_the_group(cell, &child_pid, &child_pid);` -> ``; invariant: the parent half of task #781; the child half above still sets the group, so the observable outcome is unchanged; re-derive when: the reason's invariant stops holding
+            // gamma-equivalent: stmt.delete_call on `crate::job_control::give_the_group(cell, &child_pid, &child_pid);` -> ``; invariant: the parent half of task #781; the child half above still sets the group, so the observable outcome is unchanged
             // #[gamma::skip(stmt.delete_call, reason = "the parent half of task #781; the child half above still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
             crate::job_control::give_the_group(cell, &child_pid, &child_pid);
             Ok(LaunchOutcome {

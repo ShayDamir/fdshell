@@ -65,11 +65,11 @@ impl Anon {
     /// Remove the live job with `pid`, tombstoning its slot.
     pub(crate) fn remove_by_pid(&mut self, pid: sys::Pid) -> Option<Task> {
         let at = *self.by_pid.get(&pid)?;
-        // gamma-equivalent: stmt.delete_call on `self.by_pid.remove(&pid)` -> ``; invariant: a stale entry is harmless: the tombstoned slot's take() returns None, so a repeat removal still misses and drain clears the index; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: stmt.delete_call on `self.by_pid.remove(&pid)` -> ``; invariant: a stale entry is harmless: the tombstoned slot's take() returns None, so a repeat removal still misses and drain clears the index
         // #[gamma::skip(stmt.delete_call, reason = "a stale entry is harmless: the tombstoned slot's take() returns None, so a repeat removal still misses and drain clears the index", tag = "equivalent")]
         self.by_pid.remove(&pid);
         let taken = self.slots.get_mut(at)?.take();
-        // gamma-equivalent: cond.always_true on `taken.is_some()` -> `true`; invariant: by_pid records only live slots, so take() always yields Some and the decrement always runs; re-derive when: the reason's invariant stops holding
+        // gamma-equivalent: cond.always_true on `taken.is_some()` -> `true`; invariant: by_pid records only live slots, so take() always yields Some and the decrement always runs
         // #[gamma::skip(cond.always_true, reason = "by_pid records only live slots, so take() always yields Some and the decrement always runs", tag = "equivalent")]
         if taken.is_some() {
             self.live -= 1;

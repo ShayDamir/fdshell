@@ -27,7 +27,7 @@ mod arm;
 /// (`timeout 1 f`) must keep resolving as external commands. The `None` also marks
 /// the one launch whose `:=` writes the parent commits (task #153), because a
 /// stage's writes belong to the stage's own copy of the state.
-// gamma-equivalent: cond.always_true on `if cmd.name.is_empty() && args.is_empty() && omits_the_name(cmdline, cell)? {` -> `true`; invariant: arming a stage's recorder is invisible: the stage's flush is gated by plain_launch, and a flush on an unarmed recorder sends nothing; re-derive when: the reason's invariant stops holding
+// gamma-equivalent: cond.always_true on `if cmd.name.is_empty() && args.is_empty() && omits_the_name(cmdline, cell)? {` -> `true`; invariant: arming a stage's recorder is invisible: the stage's flush is gated by plain_launch, and a flush on an unarmed recorder sends nothing
 // #[gamma::skip(cond.always_true, reason = "arming a stage's recorder is invisible: the stage's flush is gated by plain_launch, and a flush on an unarmed recorder sends nothing", tag = "equivalent")]
 pub fn child_main(
     child_sock: Option<sys::LocalFd>,
@@ -53,7 +53,7 @@ pub fn child_main(
     // was expanded, so the value is the **last** stage's — the only stage whose
     // status the pipeline reports (LESSONS, task #381). A **quoted** empty word 0
     // (`"" | cat`, bash 127) stays on the normal path.
-    // gamma-equivalent: logical.and_remove_right on `cmd.name.is_empty() && args.is_empty()` -> `(cmd.name.is_empty())`; invariant: pipeline expansion promotes the first field to the name, so an empty name never coexists with operand words; the args check is defensive; re-derive when: the reason's invariant stops holding
+    // gamma-equivalent: logical.and_remove_right on `cmd.name.is_empty() && args.is_empty()` -> `(cmd.name.is_empty())`; invariant: pipeline expansion promotes the first field to the name, so an empty name never coexists with operand words; the args check is defensive
     // #[gamma::skip(logical.and_remove_right, reason = "pipeline expansion promotes the first field to the name, so an empty name never coexists with operand words; the args check is defensive", tag = "equivalent")]
     if cmd.name.is_empty() && args.is_empty() && omits_the_name(cmdline, cell)? {
         return recorded_status(cell);
