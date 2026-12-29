@@ -1,14 +1,14 @@
-# cargo-gamma 0.4.0 is the latest release compatible with the pinned
-# Rust 1.95.0 (rust-toolchain.toml); 0.5.0+ requires Rust 1.97 via
-# cargo-gamma-rt. Do not bump past 0.4.0 without an MSRV raise.
+# cargo-gamma 0.9.3 (MSRV Rust 1.97) is built with the pinned Rust
+# 1.99.0 (rust-toolchain.toml); the 0.5.0+ MSRV floor is satisfied.
+# Do not bump past the pinned toolchain's MSRV without raising it first.
 { lib, pkgs, src }: let
   toolchain = pkgs.rust-bin.fromRustupToolchainFile (src + "/rust-toolchain.toml");
   rustPlatform' = pkgs.makeRustPlatform { rustc = toolchain; cargo = toolchain; };
-  version = "0.4.0";
+  version = "0.9.3";
   crateSrc = pkgs.fetchCrate {
     pname = "cargo-gamma";
     inherit version;
-    hash = "sha256-03aPY1uafO+qCNSJgwZ39LU8oXaiUdKJow63nTORkiw=";
+    hash = "sha256-bCZj+ILCDWLWn33kQmErbBiyRIHSYj63j9a6enXNbR4=";
   };
 in
 rustPlatform'.buildRustPackage {

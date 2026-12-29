@@ -71,12 +71,11 @@ implementation"), and drop the row when the owner reaches `Done`:
 
 - The host now honours `rust-toolchain.toml` (resolved by #726): rustup is
   installed via `nix profile install nixpkgs#rustup` — its proxies land in
-  `~/.nix-profile/bin`, already on PATH ahead of the user profile's 1.99
-  cargo — the 1.95.0 toolchain auto-installed on first use, `rustup default
-  1.95.0` set. Local `cargo clippy`/`cargo nextest`/`cargo fmt` run the pinned
-  1.95.0 and match `nix flake check`'s preCheck; the 1.99 clippy false red
-  (`byte_char_slices` at `pair.rs:29`) is gone. On a new host: `nix profile
-  install nixpkgs#rustup && rustup toolchain install 1.95.0`, with the proxies
+  `~/.nix-profile/bin`, already on PATH ahead of the user profile's cargo —
+  the 1.99.0 toolchain auto-installed on first use, `rustup default
+  1.99.0` set. Local `cargo clippy`/`cargo nextest`/`cargo fmt` run the pinned
+  1.99.0 and match `nix flake check`'s preCheck. On a new host: `nix profile
+  install nixpkgs#rustup && rustup toolchain install 1.99.0`, with the proxies
   ahead of the profile cargo in PATH; the documented alternative is a
   `devShells.default` from `pkgs.rust-bin.fromRustupToolchainFile`.
 - A pty row whose event is the `ignoreeof` hint can lose the pty's end of input

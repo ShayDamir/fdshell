@@ -112,7 +112,9 @@ MIN_SCORE = 90.5
 
 # `gamma-report.json` (schemaVersion 2) status spellings. A fresh
 # cargo-gamma 0.4.0 probe run in this repo observed only `Killed`,
-# `Survived`, `CompileError`, and `Ignored`; gamma's documented status
+# `Survived`, `CompileError`, and `Ignored`; a cargo-gamma 0.9.3 run
+# (#910, 3 files, 167 mutants) observed only `Killed` and `Survived`;
+# gamma's documented status
 # set adds `Timeout`, `NoCoverage`, `RuntimeError`, and `Pending`,
 # which are not observed live here (hangs and runaway allocations are
 # absorbed as `Killed` by nextest's slow-timeout / memory abort).
