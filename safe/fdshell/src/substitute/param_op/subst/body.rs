@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C pattern_subst -- -E 'test(/^substitute::/) | binary(pattern_subst)'
+// mutants: --include-test fdshell --include-test pattern_subst
 
 use sys::ShortCStr;
 

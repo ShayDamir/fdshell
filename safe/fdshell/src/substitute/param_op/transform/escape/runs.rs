@@ -81,7 +81,6 @@ fn hex_digits(bytes: &[u8], start: usize, max: usize) -> (Option<u32>, usize) {
     ((digits > 0).then_some(value), j)
 }
 
-
 fn octal_digit(c: u8) -> Option<u8> {
     let d = c.checked_sub(b'0')?;
     (d <= 7).then_some(d)

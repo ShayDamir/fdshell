@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C transform -- -E 'test(/^substitute::/) | binary(transform)'
+// mutants: --include-test fdshell --include-test transform
 
 //! One escape of the `@E` expansion: the bytes it answers and the index past
 //! it, plus whether the answer was NUL (the walk truncates there). An unknown
@@ -55,12 +55,11 @@ fn ctrl_c(bytes: &[u8], i: usize, out: &mut Vec<u8>) -> (usize, bool) {
             (i + 3, false)
         }
         Some(n) => {
-            let v = n & 0x1f;
-            if v == 0 {
+            if n & 0x1f == 0 {
                 // The index is dropped on the truncate — nothing follows.
                 return (i, true);
             }
-            out.push(v);
+            out.push(n & 0x1f);
             (i + 3, false)
         }
     }
@@ -70,3 +69,6 @@ fn octal_digit(c: u8) -> Option<u8> {
     let d = c.checked_sub(b'0')?;
     (d <= 7).then_some(d)
 }
+
+#[cfg(test)]
+mod tests;

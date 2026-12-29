@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C loops -C --test -C backslash -C --test -C cond_blocks -C --test -C procsub -- -E 'test(/^parse::/) | binary(loops) | binary(backslash) | binary(cond_blocks) | binary(procsub)'
+// mutants: --include-test fdshell --include-test loops --include-test backslash --include-test cond_blocks --include-test procsub
 
 //! The `"` arm of the unquoted-byte dispatcher: an opening double quote
 //! marks the word as quoted content and records where its span opened.

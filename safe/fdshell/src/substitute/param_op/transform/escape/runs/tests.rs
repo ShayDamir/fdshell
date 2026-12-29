@@ -2,7 +2,7 @@
 
 use alloc::vec::Vec;
 
-use super::{cp_run, hex_digits, hex_run, octal_digit, octal_run, push_cp};
+use super::{cp_run, hex_digits, hex_run, octal_digit, octal_run};
 
 /// The runners answer `(next, stop)`: a NUL answer stops the walk, every
 /// other answer does not — the `false` halves the output-only rows cannot
@@ -67,34 +67,6 @@ fn the_max_digit_cap_leaves_the_extra_digit() {
     assert_eq!(hex_digits(b"414", 0, 2), (Some(0x41), 2));
     assert_eq!(hex_digits(b"4", 0, 2), (Some(4), 1));
     assert_eq!(hex_digits(b"z", 0, 2), (None, 0));
-}
-
-/// `push_cp` at every width's lower and upper edge, with a head bit set in
-/// each width so the head mask's low bit is exercised: the encoding is
-/// exact, byte by byte.
-#[test]
-fn push_cp_answers_every_width_edge_exactly() {
-    let cases: &[(u32, &[u8])] = &[
-        (0x7f, &[0x7f]),
-        (0xff, &[0xc3, 0xbf]),
-        (0x7ff, &[0xdf, 0xbf]),
-        (0x800, &[0xe0, 0xa0, 0x80]),
-        (0x1000, &[0xe1, 0x80, 0x80]),
-        (0x3000, &[0xe3, 0x80, 0x80]),
-        (0xffff, &[0xef, 0xbf, 0xbf]),
-        (0x10000, &[0xf0, 0x90, 0x80, 0x80]),
-        (0xc0000, &[0xf3, 0x80, 0x80, 0x80]),
-        (0x1_fffff, &[0xf7, 0xbf, 0xbf, 0xbf]),
-        (0x200000, &[0xf8, 0x88, 0x80, 0x80, 0x80]),
-        (0x3_ffffff, &[0xfb, 0xbf, 0xbf, 0xbf, 0xbf]),
-        (0x4000000, &[0xfc, 0x84, 0x80, 0x80, 0x80, 0x80]),
-        (0x7fff_ffff, &[0xfd, 0xbf, 0xbf, 0xbf, 0xbf, 0xbf]),
-    ];
-    for &(cp, want) in cases {
-        let mut out = Vec::new();
-        push_cp(&mut out, cp);
-        assert_eq!(out, want, "cp {cp:#x}");
-    }
 }
 
 /// Past the six-byte range the codepoint answers NUL (stop), never a byte.

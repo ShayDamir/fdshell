@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C xtrace -- -E 'test(/^intercept::getopts::/) | binary(xtrace)'
+// mutants: --include-test fdshell --include-test xtrace
 
 //! Committing one `getopts` call: the counters and the cursor, then `OPTARG`,
 //! then the **name** and its status, the diagnostic printed at its own moment.

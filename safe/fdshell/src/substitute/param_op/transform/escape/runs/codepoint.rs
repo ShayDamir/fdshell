@@ -1,4 +1,4 @@
-// mutants: -C --lib -C --test -C transform -- -E 'test(/^substitute::/) | binary(transform)'
+// mutants: --include-test fdshell --include-test transform
 
 //! The codepoint encoder of the `@E` expansion: UTF-8 at the smallest width
 //! that holds the value (measured on bash 5.3.20, [`super`]’s header).
@@ -29,3 +29,6 @@ pub(super) fn push_cp(out: &mut Vec<u8>, cp: u32) {
         out.push(0x80 + ((cp >> shift) & 0x3f) as u8);
     }
 }
+
+#[cfg(test)]
+mod tests;
