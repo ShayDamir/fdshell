@@ -30,8 +30,8 @@ fn a_stopped_job_is_resumed_and_a_running_one_is_reported() {
 }
 
 /// A termination answers no action at all: `bg` cannot put a finished job in the
-/// background, and bash has forgotten it by the time its next command runs (measured:
-/// `no such job` at rc 1), so the resolver's error stands for it.
+/// background, and bash still lists it on the same line it died on (measured:
+/// `job has terminated` at rc 1), which the gate raises as `JobTerminated`.
 #[test]
 fn a_terminated_job_answers_no_action() {
     assert_eq!(action(&JobState::Terminated), None);

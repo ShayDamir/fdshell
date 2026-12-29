@@ -22,8 +22,8 @@ fn word(text: &str) -> ShortCStr {
 
 /// Everything still alive can be brought forward — a stopped job and a backgrounded one
 /// alike (bash runs both, and a job that is already running simply ignores the resume). A
-/// termination cannot, and bash's answer for it is the resolver's error: `no such job`
-/// at rc 1 (measured).
+/// termination cannot: bash still lists it on the same line it died on and answers
+/// `job has terminated` at rc 1 (measured), which the gate raises as `JobTerminated`.
 #[test]
 fn every_live_job_can_be_brought_forward() {
     assert!(can_bring_forward(&JobState::Stopped));

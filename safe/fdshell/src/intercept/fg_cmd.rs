@@ -30,8 +30,10 @@ use sys::fork_cell::ForkCell;
 use sys::siginfo::WaitStatus;
 
 /// The job `fg` can bring forward: anything still alive. A termination is not a job to
-/// run, and bash has forgotten it by the time its next command runs (measured: `no such
-/// job` at rc 1), so the resolver's error stands for it — pinned in-process here.
+/// run: on the same line it died on bash still lists it and answers `job has
+/// terminated` at rc 1 (measured), so the gate raises `JobTerminated`; only after a
+/// prompt boundary, when the report has forgotten the job, does the resolver's
+/// `no such job` answer — pinned in-process here.
 pub(crate) fn can_bring_forward(state: &JobState) -> bool {
     !matches!(state, JobState::Terminated)
 }
@@ -61,7 +63,7 @@ pub(crate) fn run_fg(
     let index = state.jobs.select(&rows, &job, "fg")?;
     let row = rows.get(index).ok_or(Report::new(CmdError::Never))?;
     if !can_bring_forward(&row.state) {
-        bail!(CmdError::NoSuchJob("fg", job.word().clone()));
+        bail!(CmdError::JobTerminated("fg"));
     }
     bring_forward(&mut state, row, &rows, index)?;
     Ok(fields)

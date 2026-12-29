@@ -13,8 +13,10 @@
 //! operand prints one report line, in argument order, and no operand is the default job —
 //! measured to agree (`bg %1 %2` prints two lines). A job already in the background gets
 //! a **report** at rc 0 (measured), not the rc-1 error family; a job this shell has
-//! already reported as terminated is nothing to resume, and bash has forgotten it by the
-//! time its next command runs, so the resolver's `no such job` answers that too.
+//! already reported as terminated is nothing to resume, and bash still lists it on the
+//! same line it died on, answering `job has terminated` at rc 1 (measured) — only after
+//! a prompt boundary, when the report has forgotten it, does the resolver's `no such job`
+//! answer.
 
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
@@ -37,8 +39,10 @@ pub(crate) enum Action {
 }
 
 /// The action a job's state asks for. `None` is a termination: `bg` cannot put a
-/// finished job in the background, and bash has forgotten it by the time its next command
-/// runs (measured: `no such job` at rc 1), so the resolver's error stands.
+/// finished job in the background, and bash still lists it on the same line it died on
+/// (measured: `job has terminated` at rc 1), so the gate raises `JobTerminated`; only
+/// after a prompt boundary, when the report has forgotten it, does the resolver's
+/// `no such job` answer.
 pub(crate) fn action(state: &JobState) -> Option<Action> {
     match state {
         JobState::Stopped => Some(Action::Resume),
@@ -82,7 +86,7 @@ fn act(state: &mut ShellState, job: &Spec, rows: &[JobRow]) -> Result<(), Report
     let index = state.jobs.select(rows, job, "bg")?;
     let row = rows.get(index).ok_or(Report::new(CmdError::Never))?;
     match action(&row.state) {
-        None => bail!(CmdError::NoSuchJob("bg", job.word().clone())),
+        None => bail!(CmdError::JobTerminated("bg")),
         Some(Action::Already) => report(&already_line(job)?),
         Some(Action::Resume) => {
             resume(row)?;
