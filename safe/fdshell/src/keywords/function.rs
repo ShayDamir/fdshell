@@ -7,7 +7,7 @@
 mod tail;
 mod walk;
 
-use super::quoted_word;
+use super::{quoted_word, time_prefix_len};
 pub(crate) use tail::claimed_tail_len;
 use walk::{region_end, skip_word};
 
@@ -75,6 +75,17 @@ pub(crate) fn name_len(word: &[u8]) -> Option<usize> {
 /// own bytes: the head minus its `(` in the POSIX form, the name word's own end
 /// in the keyword form.
 pub(crate) fn function_def_name<'a>(word: &'a [u8], line: &[u8], start: usize) -> Option<&'a [u8]> {
+    // A `time [-p]` prefix is a statement prefix, never a word of its own:
+    // `time f() { … }` is the same definition `f() { … }` is (task #861),
+    // exactly as `time { …; }` is the same group. Strip the prefix run
+    // once here — the one implementation every definer consumer shares —
+    // and the `start` walks on `line` from the definer word behind it.
+    // `strip_time_prefix` answers `None` for a glued `time()`: the prefix
+    // rule needs a word boundary after `time`, so that definer keeps its
+    // name (and a quoted `'time'` strips nowhere, as every other scorer's
+    // quote gate does). No prefix: the word stands (on a shift overflow
+    // the checked arithmetic below answers `None` on its own).
+    let (word, start, _) = strip_time_prefix(word, start).unwrap_or((word, start, 0));
     let (head, second) = def_words(word);
     let head_len = head?.len();
     let head_end = start.checked_add(leading_ws(word))?.checked_add(head_len)?;
@@ -100,12 +111,18 @@ pub(crate) fn function_def_name<'a>(word: &'a [u8], line: &[u8], start: usize) -
 /// implementation (task #235).
 pub(crate) fn definer_len(word: &[u8], line: &[u8], start: usize) -> Option<usize> {
     function_def_name(word, line, start)?;
+    // Prefix-inclusive: `start + definer_len` must land past the definer
+    // words in `line` (the seed `brace/definer_body.rs::span` walks from,
+    // and the filler test `segment/group/prefix.rs::opens_definer` reads
+    // behind), so the `time [-p]` prefix and the leading whitespace it
+    // rides on count, and the stripped word is measured on its own.
+    let (word, _, prefix) = strip_time_prefix(word, start).unwrap_or((word, start, 0));
     let (head, rest) = skip_word(word);
     if head.is_some_and(|w| w == b"function") {
-        return Some(word.len() - skip_word(rest).1.len());
+        return Some(word.len() - skip_word(rest).1.len() + prefix);
     }
     // POSIX: the `)` closing the name word's `(` is part of the definer text.
-    Some(word.len() - rest.len() + usize::from(rest.first() == Some(&b')')))
+    Some(word.len() - rest.len() + usize::from(rest.first() == Some(&b')')) + prefix)
 }
 
 /// The definer word with its trailing POSIX `(` stripped.
@@ -142,6 +159,21 @@ pub(crate) fn leading_ws(word: &[u8]) -> usize {
 /// first word's end, plus the `)` it stops at (the keyword form's `name)` split).
 fn gap(rest: &[u8]) -> usize {
     leading_ws(rest) + usize::from(rest.first() == Some(&b')'))
+}
+
+/// Strip a leading `time [-p]` prefix run (after the word's leading
+/// whitespace): the text behind the run, its byte offset in `line`, and
+/// the bytes consumed (`leading_ws + prefix_len`). `None` when `word`
+/// opens no prefix — a glued `time()` or a quoted `'time'` never strips,
+/// by [`time_prefix_len`]'s word-boundary rule — or when the shift
+/// overflows.
+fn strip_time_prefix(word: &[u8], start: usize) -> Option<(&[u8], usize, usize)> {
+    let ws = leading_ws(word);
+    let after_ws = word.get(ws..)?;
+    let prefix_len = time_prefix_len(after_ws)?;
+    let stripped = after_ws.get(prefix_len..)?;
+    let shifted = start.checked_add(ws)?.checked_add(prefix_len)?;
+    Some((stripped, shifted, ws + prefix_len))
 }
 
 /// The first two definer words of `word`, split at whitespace and `)`.

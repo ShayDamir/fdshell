@@ -170,6 +170,87 @@ fn glued_close_paren_after_the_keyword_is_its_own_word() {
     assert_eq!(def(b"function f)g {"), Some(b"f".to_vec()));
 }
 
+/// Task #861: a `time [-p]` prefix is transparent to the definer gate —
+/// `time f() { … }` is the same definition `f() { … }` is, in both
+/// spellings and repeated, and the gate's `start` walks `line` from the
+/// definer word behind the prefix (the shifted-start rows pin that).
+#[test]
+fn time_prefix_is_transparent_to_the_definer_gate() {
+    assert_eq!(def(b"time f() { echo hi"), Some(b"f".to_vec()));
+    assert_eq!(def(b"time -p f() { echo hi"), Some(b"f".to_vec()));
+    assert_eq!(def(b"time time -p f() { echo hi"), Some(b"f".to_vec()));
+    assert_eq!(
+        def(b"time -p time -p function f { echo hi"),
+        Some(b"f".to_vec())
+    );
+    assert_eq!(def(b"time function f { echo hi"), Some(b"f".to_vec()));
+    assert_eq!(def(b"time function f() { echo hi"), Some(b"f".to_vec()));
+    // The prefix is not a definer on its own, and a word after the
+    // prefix is not a definer word either.
+    assert_eq!(def(b"time { echo hi"), None);
+    assert_eq!(def(b"time"), None);
+    assert_eq!(def(b"time ls"), None);
+    // A quoted `time` is word data, not the prefix (the quote gate
+    // rides on the stripped word, exactly as the unprefixed rows do).
+    assert_eq!(def(b"'time' f() { echo hi"), None);
+    assert_eq!(def(b"time 'function' f { echo hi"), None);
+    assert_eq!(def(b"time function 'f' { echo hi"), None);
+    assert_eq!(def(b"time f'oo'() { echo hi"), None);
+    // A glued `time()` keeps its name: the prefix rule needs a word
+    // boundary after `time`, so the strip never fires on the `(`.
+    assert_eq!(def(b"time() { echo hi"), Some(b"time".to_vec()));
+    assert_eq!(def(b"time() {"), Some(b"time".to_vec()));
+    // The shifted start: an indented / after-`;` prefixed definer
+    // measures the quote gate from the definer word, not from `time`.
+    assert_eq!(
+        super::function_def_name(b"time f() {", b"  time f() {", 2),
+        Some(b"f".as_slice())
+    );
+    assert_eq!(
+        super::function_def_name(b"time function f {", b"  time function f {", 2),
+        Some(b"f".as_slice())
+    );
+    assert_eq!(
+        super::function_def_name(b"time function 'f' {", b"  time function 'f' {", 2),
+        None
+    );
+    assert_eq!(
+        super::function_def_name(b"time f'oo'() {", b"  time f'oo'() {", 2),
+        None
+    );
+}
+
+/// Task #861: `definer_len` is prefix-inclusive — `start + definer_len`
+/// lands past the definer words in `line` (the seed
+/// `brace/definer_body.rs::span` walks from, and the filler test
+/// `segment/group/prefix.rs::opens_definer` reads behind), so the
+/// `time [-p]` prefix and the leading whitespace it rides on count.
+#[test]
+fn definer_len_is_prefix_inclusive() {
+    assert_eq!(definer_len(b"time f()", b"time f()", 0), Some(8));
+    assert_eq!(definer_len(b"time -p f()", b"time -p f()", 0), Some(11));
+    assert_eq!(
+        definer_len(b"time time -p function f", b"time time -p function f", 0),
+        Some(23)
+    );
+    assert_eq!(definer_len(b"  time f()", b"  time f()", 0), Some(10));
+    assert_eq!(
+        definer_len(b"  time -p function f", b"  time -p function f", 0),
+        Some(20)
+    );
+    // A prefixed definer at a shifted start: the length still lands
+    // past the definer words in `line`.
+    assert_eq!(definer_len(b"time f()", b"  time f()", 2), Some(8));
+    // The keyword form's split parens stay filler, prefix or not.
+    assert_eq!(
+        definer_len(b"time function f ( )", b"time function f ( )", 0),
+        Some(15)
+    );
+    // A non-definer behind a prefix stays rejected.
+    assert_eq!(definer_len(b"time ls", b"time ls", 0), None);
+    assert_eq!(definer_len(b"time", b"time", 0), None);
+}
+
 // Task #235: the definer's byte length — the definer words the parse layer
 // consumes; the text after them is `definer_at_run`'s filler test.
 #[test]

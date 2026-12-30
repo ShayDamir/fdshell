@@ -211,6 +211,51 @@ fn prefix_after_the_inner_is_not_stripped() {
     assert!(detect_line(b"echo time ls").is_none());
 }
 
+/// Task #861: a function definition behind the prefix is a block shape
+/// too — the inner text is the segment behind the prefix (the token
+/// span stops at the first `;` inside the body), and the inner parse
+/// stores the definition, timed.
+#[test]
+fn function_definition_is_timed_whole() {
+    let block = detect_line(b"time f() { echo x; }").unwrap();
+    assert!(matches!(
+        block.inner.as_deref(),
+        Some(ParsedLine::Function(_))
+    ));
+    assert_eq!(inner(&block), b"f() { echo x; }");
+    let block = detect_line(b"time -p function f { echo x; }").unwrap();
+    assert!(block.posix);
+    assert!(matches!(
+        block.inner.as_deref(),
+        Some(ParsedLine::Function(_))
+    ));
+    assert_eq!(inner(&block), b"function f { echo x; }");
+    let block = detect_line(b"time f() ( echo x )").unwrap();
+    assert!(matches!(
+        block.inner.as_deref(),
+        Some(ParsedLine::Function(_))
+    ));
+    assert_eq!(inner(&block), b"f() ( echo x )");
+    // A redirect tail behind the closing brace travels with the
+    // definition, as it does unprefixed.
+    let block = detect_line(b"time f() { echo x; } > /dev/null").unwrap();
+    assert!(matches!(
+        block.inner.as_deref(),
+        Some(ParsedLine::Function(_))
+    ));
+    assert_eq!(inner(&block), b"f() { echo x; } > /dev/null");
+    // Repeated prefixes collapse before the definition.
+    let block = detect_line(b"time time -p f() { echo x; }").unwrap();
+    assert!(block.posix);
+    assert_eq!(inner(&block), b"f() { echo x; }");
+    // A quoted definer word is word data, not a definition.
+    let block = detect_line(b"time function 'f' { echo x; }").unwrap();
+    assert!(!matches!(
+        block.inner.as_deref(),
+        Some(ParsedLine::Function(_))
+    ));
+}
+
 /// The inner text's span ends at the last token, not at the end of the text:
 /// the bytes a statement's tokens do not cover (trailing whitespace) belong to
 /// the block span, which only a block opener takes. `wait` is the word that

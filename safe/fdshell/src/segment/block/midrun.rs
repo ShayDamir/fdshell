@@ -9,9 +9,9 @@
 //! rule (`cond/boundary/block.rs`).
 
 use super::length::{list_seed, opener_closer, opener_len};
-use crate::bytes::continuation::leading_pair_gap;
+use crate::bytes::continuation::{leading_gap, leading_pair_gap};
 use crate::comment::scan_block;
-use crate::keywords::{keyword_delta, time_prefix_len};
+use crate::keywords::{function_def_name, keyword_delta, time_prefix_len};
 use crate::scan::Quotes;
 use crate::segment::book::Book;
 use crate::segment::group;
@@ -43,7 +43,17 @@ pub(in crate::segment) fn skip(line: &[u8], book: &mut Book<'_>) -> Option<usize
     }
     let tail = line.get(book.i..).unwrap_or(b"");
     let mut quotes = book.state.quotes();
-    let (resume, closed) = span_end(line, tail, book.i, &mut quotes)?;
+    // `group_at_run`'s `Some(false)` covers both a cond part (`&&`/`||`)
+    // and a pipeline stage (`|`); the stage's `time [-p]` prefix is not
+    // transparent for a *definition* (task #861), so the flag tells
+    // `span_end` which of the two this word is.
+    let (resume, closed) = span_end(
+        line,
+        tail,
+        book.i,
+        &mut quotes,
+        group::stage_at_run(line, book.start, book.i),
+    )?;
     book.state.set_quotes(quotes);
     book.state.word_active = false;
     book.midrun_open |= !closed;
@@ -64,8 +74,10 @@ pub(in crate::segment) fn skip(line: &[u8], book: &mut Book<'_>) -> Option<usize
 /// claims **no** span here, so the run keeps its `;` split. An unclosed span ends
 /// at the end of input.
 ///
-/// The stage arm [`super::stage`] reuses this span rule verbatim: only the
-/// command-position gate in front of it differs between the two arms.
+/// The stage arm [`super::stage`] reuses this span rule, with one
+/// difference: its `stage` flag refuses a `time [-p]`-prefixed definer
+/// (task #861, the definer arm below) — the command-position gate in
+/// front of the two arms is otherwise the only difference.
 ///
 /// The keyword branch is gated on the **shared run-start scorer**
 /// [`keyword_delta`] `== Some(1)` — `opener_len` only measures the word. The
@@ -84,6 +96,7 @@ pub(super) fn span_end(
     tail: &[u8],
     i: usize,
     quotes: &mut Quotes,
+    stage: bool,
 ) -> Option<(usize, bool)> {
     // bash removed every `\<newline>` pair **before tokenizing**, so the head
     // word starts behind them and the seed counts their bytes (task #765) — the
@@ -127,6 +140,25 @@ pub(super) fn span_end(
     // the quote state carries out of the body like `skip_group`'s does.
     let word_at = i + head;
     let word = tail.get(head..).unwrap_or(b"");
+    // A pipeline stage's `time [-p]` prefix is not transparent for a
+    // *definition* (task #861): bash rejects `echo a | time f() { … }`
+    // (rc 2) while `x && time f() { … }` runs, and the central definer
+    // gate in `function_def_name` now claims the prefixed shape, so a
+    // stage refuses it here — the run keeps its `;` split and the
+    // body's `}` stays a stray closer. The keyword arm above already
+    // seeded past the prefix for `time while` and keeps doing so: the
+    // parse layer runs `time` as the stage's word 0 (rc 127, the
+    // documented stage asymmetry), not a definition. The prefix test
+    // reads past the leading gap: `open_at_word` can reach this arm
+    // at the space behind the `|` (word start is the cursor's own
+    // business, task #816), so `word` may lead with whitespace.
+    let gap = leading_gap(tail);
+    if stage
+        && time_prefix_len(tail.get(gap..).unwrap_or(b"")).is_some()
+        && function_def_name(word, line, word_at).is_some()
+    {
+        return None;
+    }
     let (close, closed) = crate::brace::scan_definer_body(line, word, word_at, quotes)?;
     Some((if closed { close } else { line.len() }, closed))
 }

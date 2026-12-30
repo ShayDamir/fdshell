@@ -37,6 +37,10 @@ fn every_block_opener_run_opens() {
         b"f()(".as_slice(),
         // The `time [-p]` prefix is transparent for the scorer.
         b"time case x in x) echo a & ".as_slice(),
+        // Task #861: a prefixed definer opens the same as an unprefixed one.
+        b"time f(){ echo hi & }".as_slice(),
+        b"time -p function f { echo hi & }".as_slice(),
+        b"time time -p f() ( echo hi & )".as_slice(),
         // A block-opening `wait` (a pattern keyword on a later line).
         b"wait\n readable %rd) echo r ;;\ndone".as_slice(),
         // Leading whitespace is not part of the run's first word.
@@ -54,6 +58,34 @@ fn every_block_opener_run_opens() {
     ] {
         assert!(opens(raw), "{:?}", raw);
     }
+}
+
+/// Task #861: a `time [-p]`-prefixed definer does not open as a
+/// pipeline stage — bash rejects `echo a | time f() { … }` (rc 2)
+/// while the unprefixed stage definer opens (bash accepts it) and a
+/// prefixed definer at a run start opens, as before.
+#[test]
+fn a_time_prefixed_definer_does_not_open_as_a_stage() {
+    let line: &[u8] = b"echo a | time f() { echo x; }; f";
+    assert!(!opens_run(line, &line[8..26], 8, Quotes::new()));
+    assert!(!opens_run(
+        b"echo a | time -p function f { echo x; }",
+        &b" time -p function f { echo x"[..],
+        8,
+        Quotes::new()
+    ));
+    assert!(opens_run(
+        b"echo a | f() { echo x; }",
+        &b" f() { echo x"[..],
+        8,
+        Quotes::new()
+    ));
+    assert!(opens_run(
+        b"time f() { echo x; }",
+        b"time f() { echo x; }",
+        0,
+        Quotes::new()
+    ));
 }
 
 /// A run that opens no block: the POSIX `wait` builtin (no pattern keyword), a

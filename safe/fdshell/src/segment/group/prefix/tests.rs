@@ -183,6 +183,17 @@ fn definer_runs_opens_the_body_group() {
         // An indented run, and a run that starts after `;`.
         (b"  f() { echo a; }".as_slice(), 2, 6),
         (b"x=1; f() { echo a; }".as_slice(), 5, 9),
+        // Task #861: a `time [-p]` prefix is transparent to the definer
+        // run — the prefix sits in the run, the definer words behind it
+        // are the run.
+        (b"time f() { echo a; }".as_slice(), 0, 9),
+        (b"time -p f() { echo a; }".as_slice(), 0, 12),
+        (b"time function f { echo a; }".as_slice(), 0, 16),
+        (b"time -p function f { echo a; }".as_slice(), 0, 19),
+        (b"time time -p f() { echo a; }".as_slice(), 0, 17),
+        (b"  time f() { echo a; }".as_slice(), 2, 11),
+        (b"x=1; time f() { echo a; }".as_slice(), 5, 14),
+        (b"time f() ( ) { echo a; }".as_slice(), 0, 13),
     ] {
         assert!(definer_at_run(line, start, brace), "{line:?}");
     }
@@ -196,6 +207,11 @@ fn definer_mid_run_after_a_cond_operator_opens_the_body_group() {
         (b"false || f() { echo a; }".as_slice(), 13),
         // The scan is quote-blind: the last raw `&&` ends the tail.
         (b"echo 'a && b' && f() { echo a; }".as_slice(), 21),
+        // Task #861: a `time [-p]` prefix behind the operator is
+        // transparent — the tail behind it is the definer run.
+        (b"true && time f() { echo a; }".as_slice(), 17),
+        (b"true && time -p function f { echo a; }".as_slice(), 27),
+        (b"false || time time -p f() { echo a; }".as_slice(), 26),
     ] {
         assert!(definer_at_run(line, 0, brace), "{line:?}");
     }
@@ -253,12 +269,12 @@ fn non_definer_runs_are_no_body_openers() {
         // A *word* filler never joins a definer run: bash rejects these with
         // rc 2 and fdshell keeps the parse error visible.
         (b"f() echo { a && b; }".as_slice(), 0, 9),
+        (b"time f() echo { a && b; }".as_slice(), 0, 14),
         (b"f() x( ) { echo a; }".as_slice(), 0, 9),
         (b"function ) f { echo a; }".as_slice(), 0, 13),
         (b"function)f { echo a; }".as_slice(), 0, 11),
         (b"f} { echo a; }".as_slice(), 0, 3),
         // `time` is not a definer, and an operator ends the run, not a definer.
-        (b"time f() { echo a; }".as_slice(), 0, 9),
         (b"f() && { b; }".as_slice(), 0, 7),
     ] {
         assert!(!definer_at_run(line, start, brace), "{line:?}");

@@ -11,7 +11,8 @@
 use super::{midrun, stage};
 use crate::brace::{scan_arith_for_block, scan_function_block};
 use crate::bytes::continuation::leading_gap;
-use crate::keywords::{first_word_end, keyword_delta, leading_ws};
+use crate::keywords::{first_word_end, keyword_delta, leading_ws, time_prefix_len};
+use crate::parse::pipeline_pipe;
 use crate::scan::Quotes;
 use crate::segment::bg;
 use crate::segment::book::Book;
@@ -39,9 +40,39 @@ pub(in crate::segment) fn opens_run(line: &[u8], raw: &[u8], start: usize, quote
     // The two span owners hand their quote state back through `&mut`, and the
     // caller only asks *whether* a run opens: the state stays the scanner's own.
     let mut carried = quotes;
+    // A pipeline stage's `time [-p]` prefix is not transparent for a
+    // *definition* (task #861): the central definer gate in
+    // `keywords::function_def_name` now claims `time f() { … }`, but
+    // bash rejects `echo a | time f() { … }` (rc 2) while `x && time f() { … }`
+    // runs, so a stage run suppresses the definer claim here — the run
+    // flushes as a statement and the body's `}` stays a stray closer,
+    // as `midrun::span_end` refuses the same shape. The keyword arm
+    // keeps its span (`time while` behind a `|` is the documented
+    // rc-127 stage asymmetry), and an unprefixed stage definer still
+    // opens, as bash accepts it.
+    let definer = scan_function_block(line, word, def_start, &mut carried).is_some();
+    let stage_prefixed_definer =
+        definer && is_stage_run(line, start) && time_prefix_len(word).is_some();
     keyword_delta(word, line, first_word_end(word, def_start)) == Some(1)
-        || scan_function_block(line, word, def_start, &mut carried).is_some()
+        || (definer && !stage_prefixed_definer)
         || scan_arith_for_block(line, word, def_start, &mut carried).is_some()
+}
+
+/// The run starting at `start` is a pipeline stage: the byte before its
+/// first non-whitespace byte is the tokenizer's lone pipe (`stage_at_run`'s
+/// rule, read backwards from the run the `|` flush left behind). A `||`
+/// cond operator, a quoted/escaped `|`, or a `>|`-absorbed pipe is no
+/// stage, by the same byte test.
+fn is_stage_run(line: &[u8], start: usize) -> bool {
+    let mut i = start;
+    while i > 0 && line.get(i - 1).is_some_and(|b| b.is_ascii_whitespace()) {
+        i -= 1;
+    }
+    // `i` is one past the preceding byte; `i == 0` means no preceding byte.
+    if i == 0 || line.get(i - 1) != Some(&b'|') {
+        return false;
+    }
+    (i < 2 || line.get(i - 2) != Some(&b'|')) && pipeline_pipe(line, i - 1)
 }
 
 /// The plain-`&` boundary. A run that opens a block is opened as a **block**:

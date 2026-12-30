@@ -5481,6 +5481,25 @@ asserts the inner text is exactly the line behind `time_prefix_len(line)`, so
 a run of four prefixes with two flags cannot leave a word behind in one scorer
 and not the other.
 
+The **definer** scorer drifted the same way: `keywords/function.rs::function_def_name`
+read the run's first word, so behind a `time [-p]` prefix the head was `time`,
+no definer span was claimed, and the body's `}` was a stray closer
+(`time f() { echo x; }; f` rc 1, bash rc 0, task #861). Rule: strip the
+prefix *inside* `function_def_name`/`definer_len` once (the one
+implementation `brace::scan_function_block`, `brace/definer_body.rs` and
+`segment/group/prefix.rs::definer_at_run` share), with `definer_len`
+prefix-inclusive so `start + definer_len` lands past the definer words;
+`parse/time_block.rs::inner_text` then takes the segment-minus-prefix
+span for a definer too (`is_function_def` on the rest tokens). The one
+place the prefix stays opaque is a pipeline stage: bash rejects
+`echo a | time f() { … }` (rc 2), so `midrun::span_end` and
+`segment/block/opener.rs::opens_run` refuse a *prefixed* definer behind
+a `|` (the keyword arm keeps seeding its span, rc 127 — the stage
+asymmetry above). Pins: `keywords/function/tests.rs::time_prefix_is_transparent_to_the_definer_gate`,
+`segment/group/prefix/tests.rs::definer_runs_opens_the_body_group`,
+`parse/time_block/tests.rs::function_definition_is_timed_whole`,
+`tests/time.rs::function_definition_is_timed`.
+
 ## A verbatim token span cannot reach a block's closing keyword
 `parse::semi::verbatim(text, tokens)` spans the first token's start to the
 last token's end, which is right for commands and pipelines (and carries their

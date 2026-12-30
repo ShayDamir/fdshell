@@ -268,6 +268,54 @@ fn nested_time_in_a_block_prints_two_reports() {
     assert_eq!(real, 2, "stderr={report}");
 }
 
+/// A function definition behind the prefix is timed whole (task #861):
+/// the body is segment text the token span cannot reach, so the inner
+/// parse stores the definition and the call runs it — in both
+/// spellings, with `-p`, repeated, and behind a cond operator. The
+/// controls stay green: a group and a paren body.
+#[test]
+fn function_definition_is_timed() {
+    for script in [
+        "time f() { echo x; }; f",
+        "time -p f() { echo x; }; f",
+        "time function f { echo x; }; f",
+        "time -p function f { echo x; }; f",
+        "time time -p f() { echo x; }; f",
+        "true && time f() { echo x; }; f",
+    ] {
+        let out = run(script);
+        assert_eq!(out.status.code(), Some(0), "{script}: {}", stderr(&out));
+        assert!(
+            stdout(&out).contains("x"),
+            "{script}: stdout={}",
+            stdout(&out)
+        );
+        assert_eq!(fields(&stderr(&out)).len(), 3, "{script}: {}", stderr(&out));
+    }
+    let out = run("time f() ( echo x ); f");
+    assert_eq!(out.status.code(), Some(0));
+    assert!(stdout(&out).contains("x"), "stdout={}", stdout(&out));
+    assert_eq!(fields(&stderr(&out)).len(), 3, "stderr={}", stderr(&out));
+    // An unclosed prefixed definer reports the missing `}`, naming
+    // `f()` behind the prefix (bash: rc 2).
+    let out = run("time f()");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("'f()' is missing its closing"),
+        "stderr={}",
+        stderr(&out)
+    );
+    // A definition behind a `|` is a stage, not a definition: bash
+    // rejects it (rc 2), fdshell keeps the stray `}` (rc 1).
+    let out = run("echo a | time f() { echo x; }; f");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out).contains("stray '}'"),
+        "stderr={}",
+        stderr(&out)
+    );
+}
+
 /// A function call is timed.
 #[test]
 fn function_call_is_timed() {

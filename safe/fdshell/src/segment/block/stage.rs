@@ -44,7 +44,10 @@ pub(in crate::segment) fn skip(line: &[u8], book: &mut Book<'_>) -> Option<usize
     }
     let tail = line.get(book.i..).unwrap_or(b"");
     let mut quotes = book.state.quotes();
-    let (resume, closed) = span_end(line, tail, book.i, &mut quotes)?;
+    // A stage, not a cond part: `span_end`'s definer arm refuses a
+    // `time [-p]`-prefixed definition here (task #861) — the keyword
+    // arm still seeds its span, as before.
+    let (resume, closed) = span_end(line, tail, book.i, &mut quotes, true)?;
     book.state.set_quotes(quotes);
     book.state.word_active = false;
     book.midrun_open |= !closed;

@@ -27,6 +27,28 @@ fn a_paren_body_spans_its_subshell() {
     }
 }
 
+/// Task #861: a `time [-p]` prefix in front of the definer does not
+/// move the body opener — the seed is past the prefix, so the brace
+/// and paren bodies span exactly as unprefixed, and a prefixed
+/// bodyless definer keeps the unclosed claim.
+#[test]
+fn time_prefixed_definers_span_their_bodies() {
+    for line in [
+        &b"time f() { echo x; }"[..],
+        &b"time -p function f { echo x; }"[..],
+        &b"time f() ( echo x )"[..],
+        &b"time -p function f ( echo x )"[..],
+    ] {
+        assert_eq!(
+            scan(line),
+            Some((line.len(), line.len() + 1, true, true)),
+            "{line:?}"
+        );
+    }
+    assert_eq!(scan(b"time f()"), Some((8, 9, true, false)));
+    assert_eq!(scan(b"time -p function f"), Some((18, 19, true, false)));
+}
+
 /// The brace body keeps its reading — the search finds the `{` exactly where the
 /// naive byte search landed.
 #[test]

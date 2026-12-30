@@ -125,6 +125,30 @@ fn time_seeds_the_span_and_stays_the_stages_word_zero() {
     }
 }
 
+/// A `time [-p]` prefix behind the `|` is not transparent for a
+/// *definition* (task #861): bash rejects `echo a | time f() { … }` (rc 2),
+/// so the stage arm refuses the prefixed definer and the run keeps its
+/// `;` split — while an unprefixed definer and a `time` keyword keep
+/// their spans, exactly as `time_seeds_the_span_and_stays_the_stages_word_zero`
+/// pins for keywords.
+#[test]
+fn a_time_prefixed_definer_is_not_a_stage_span() {
+    assert_eq!(stage("time f() { echo b; }"), None);
+    assert_eq!(stage("time -p f() { echo b; }"), None);
+    assert_eq!(stage("time -p function f { echo b; }"), None);
+    assert_eq!(stage("time time -p f() { echo b; }"), None);
+    assert_eq!(stage("time f() ( echo b )"), None);
+    // The unprefixed definer and the prefixed keyword keep their spans.
+    assert_eq!(
+        stage("f() { echo b; }"),
+        Some(line("f() { echo b; }").len())
+    );
+    assert_eq!(
+        stage("time while :; do :; done"),
+        Some(line("time while :; do :; done").len())
+    );
+}
+
 /// The book's mid-run flag after the stage arm has taken (or refused) the word
 /// behind `"echo a | "`.
 fn flag(block: &str) -> bool {

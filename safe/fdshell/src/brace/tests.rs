@@ -92,6 +92,38 @@ fn heredoc_body_brace_does_not_close() {
     assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, true)));
 }
 
+/// Task #861: a `time [-p]` prefix behind the definer keeps the span —
+/// the gate is prefix-transparent and the body seed lands past the
+/// prefix, so the span closes at the body's `}` exactly as unprefixed.
+#[test]
+fn time_prefixed_definers_span_to_the_closing_brace() {
+    for line in [
+        &b"time f() { echo hi; }"[..],
+        &b"time -p f() { echo hi; }"[..],
+        &b"time time -p function f { echo hi; }"[..],
+        &b"time function f() { echo hi; }"[..],
+        &b"time function f ( ) { echo hi; }"[..],
+    ] {
+        assert_eq!(
+            scan(line),
+            Some((line.len(), line.len() + 1, true, true)),
+            "{line:?}"
+        );
+    }
+    // An unclosed prefixed definer keeps the unclosed claim (the
+    // `script/unclosed.rs` report names `f()` behind the prefix).
+    assert_eq!(scan(&b"time f()"[..]), Some((8, 9, true, false)));
+    assert_eq!(
+        scan(&b"time -p function f"[..]),
+        Some((18, 19, true, false))
+    );
+    // The paren body follows the same gate.
+    assert_eq!(
+        scan(&b"time f() ( echo hi )"[..]),
+        Some((20, 21, true, true))
+    );
+}
+
 /// The `function name [()] {` keyword forms: the span is the definer text to the
 /// closing `}`, exactly as the POSIX form's.
 #[test]

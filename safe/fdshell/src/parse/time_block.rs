@@ -110,6 +110,17 @@ fn inner_text(
     {
         return Ok(text.subslice(tok.start, text.data.len().saturating_sub(tok.start)));
     }
+    // A function definition behind the prefix is the same block shape:
+    // its body is segment text the token span cannot reach (the tokens
+    // stop at the first `;` inside the body), so the definer takes the
+    // same segment-minus-prefix span as a keyword block, and the inner
+    // parse re-dispatches into `tokens_to_function`. The body-opener
+    // search starts at token 2 — where `{`/`(` sits in the stripped
+    // rest tokens — and tokenization always stops after the opener, so
+    // the truncated token slice suffices (task #861).
+    if super::function_block::is_function_def(tokens, line) {
+        return Ok(text.subslice(tok.start, text.data.len().saturating_sub(tok.start)));
+    }
     Ok(Some(verbatim(text, tokens)?))
 }
 

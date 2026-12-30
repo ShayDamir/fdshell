@@ -31,7 +31,7 @@ fn flag(line: &[u8]) -> bool {
 fn span_at(line: &[u8], at: usize) -> Option<(usize, bool)> {
     let tail = line.get(at..).unwrap_or(b"");
     let mut quotes = Quotes::new();
-    span_end(line, tail, at, &mut quotes)
+    span_end(line, tail, at, &mut quotes, false)
 }
 
 /// The word at `at` is mid-run (`x && <word>`), so `skip` sees `group_at_run`
@@ -473,6 +473,30 @@ fn a_case_match_word_never_ends_the_mid_run_span() {
     // An unclosed `case` opens the flag; #309's pattern-list row stays closed.
     assert!(flag(b"x && case esac in"));
     assert!(!flag(b"x && case done in done) :;; esac"));
+}
+
+/// Task #861: a `time [-p]`-prefixed definer is a cond part behind
+/// `&&`/`||` (bash rc 0, measured) — the span ends just past the
+/// closing brace, exactly as unprefixed — but the same shape behind a
+/// `|` is a stage, and bash rejects it (rc 2), so `skip` refuses it
+/// there. The space behind the `|` is the scan's own entry (the word
+/// start is the cursor's business), so the stage row is pinned at
+/// both offsets.
+#[test]
+fn time_prefixed_definers_are_cond_parts_but_not_stages() {
+    assert_eq!(midrun(b"x && time f() { echo F; } && f"), Some(25));
+    assert_eq!(midrun(b"x && time -p function g { echo F; }"), Some(35));
+    assert_eq!(midrun(b"x || time f() ( echo F ) && f"), Some(24));
+    // The stage rows: no span at the word, at the space behind `|`,
+    // or past the whole definition.
+    assert_eq!(skip_at(b"echo a | time f() { echo x; }", 9), None);
+    assert_eq!(skip_at(b"echo a | time f() { echo x; }", 8), None);
+    assert_eq!(skip_at(b"echo a | time -p function f { echo x; }", 8), None);
+    // The unprefixed stage definer keeps its span.
+    assert_eq!(
+        skip_at(b"echo a | f() { echo x; }", 8),
+        Some(b"echo a | f() { echo x; }".len())
+    );
 }
 
 /// Task #802: the definer's `( … )` body follows the mid-run arm exactly as its
