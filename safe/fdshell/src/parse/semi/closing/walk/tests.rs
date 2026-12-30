@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use super::terminator_tail::terminator_tail;
 use super::walk_until;
 use crate::keywords::Closer;
 use crate::parse::semi::{HeredocStructure, List};
@@ -116,4 +117,31 @@ fn the_window_test_reads_the_walk_s_own_level() {
         walk(&region, line, Some(Closer::Esac), List::Case, 0, at_seed),
         None
     );
+}
+
+/// [`terminator_tail`] guards an index past the end of the token list:
+/// neither call site (`walk_until` and the stray walk) calls it with an
+/// out-of-range `i` today, so the guard is pinned directly here. The
+/// in-range control is the second `;` of the `;;` behind `echo p` — a
+/// genuine tail, so the `false` answers above are the guard's, not a
+/// token that happens to answer `false` either way.
+#[test]
+fn terminator_tail_past_the_last_token_is_no_tail() {
+    let line = b"case x in a) echo p;; if) echo q;; esac";
+    let t = toks(line);
+    assert!(!terminator_tail(&t, t.len(), &[]));
+    assert!(!terminator_tail(&t, t.len() + 1, &[]));
+    assert!(!terminator_tail(&[], 0, &[]));
+    let tail_idx = t
+        .iter()
+        .enumerate()
+        .filter(|(_, tok)| tok.span_word(b";"))
+        .nth(1)
+        .map(|(i, _)| i)
+        .unwrap();
+    assert!(terminator_tail(
+        &t,
+        tail_idx,
+        &t.get(tail_idx).unwrap().mask
+    ));
 }

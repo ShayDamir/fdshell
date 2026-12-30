@@ -113,3 +113,54 @@ fn opens_with_open_paren_reads_the_two_signals() {
     assert!(!at(b"a \\(b b", 1).opens_with_open_paren());
     assert!(!at(b"a x b", 1).opens_with_open_paren());
 }
+
+/// [`Token::take_amp_prefix`] takes the terminator's `&` off a glued
+/// `;&`/`;;&` pattern word (task #859): only an **unquoted** leading `&`
+/// with content behind it is taken. The two guards are the reading of the
+/// `&` as word data, not a terminator: a quoted `"&if` keeps its `&` (the
+/// mask's first bit is quoted), and a bare `&` token is the terminator's
+/// own word, so there is nothing behind the `&` to take. The positive row
+/// pins the exact shifted tuple, as [`take_open_paren_answers_with_the_exact_shifted_tuple`]
+/// pins its own.
+#[test]
+fn take_amp_prefix_takes_only_an_unquoted_amp_with_content() {
+    let token: Token = Token {
+        word: ShortCStr::from(c"&if"),
+        start: 5,
+        end: 8,
+        fully_quoted: false,
+        mask: vec![MaskBit::Unquoted, MaskBit::QuotedStart, MaskBit::Unquoted],
+        spans: vec![1],
+    };
+    assert_eq!(
+        token.take_amp_prefix(),
+        Some(vec![Token {
+            word: ShortCStr::from(c"if"),
+            start: 6,
+            end: 8,
+            fully_quoted: false,
+            mask: vec![MaskBit::QuotedStart, MaskBit::Unquoted],
+            spans: vec![0],
+        }]),
+    );
+    // A quoted leading `&` is word text, never a terminator.
+    let token: Token = Token {
+        word: ShortCStr::from(c"&if"),
+        start: 5,
+        end: 8,
+        fully_quoted: false,
+        mask: vec![MaskBit::Quoted, MaskBit::Quoted, MaskBit::Quoted],
+        spans: vec![],
+    };
+    assert_eq!(token.take_amp_prefix(), None);
+    // A bare `&` token has no content behind the `&`.
+    let token: Token = Token {
+        word: ShortCStr::from(c"&"),
+        start: 4,
+        end: 5,
+        fully_quoted: false,
+        mask: vec![MaskBit::Unquoted],
+        spans: vec![],
+    };
+    assert_eq!(token.take_amp_prefix(), None);
+}
