@@ -1,5 +1,5 @@
 ---
-description: "Subagent that executes a yask task in the fdshell project: reads the task's plan and attachments, implements the code change on its task branch (taskN), verifies it (fmt, clippy, nextest, changed-file mutation gate, nix flake check), commits it, attaches a session summary, and moves the task to Review."
+description: "Subagent that executes a yask task in the fdshell project: reads the task's plan and attachments, implements the code change on its task branch (taskN), verifies it (fmt, clippy, nextest, coverage metrics, nix flake check), commits it, attaches a session summary, and moves the task to Review."
 mode: subagent
 permission:
   task: deny
@@ -77,30 +77,19 @@ Orchestrator and stop.
    until `--check` passes. Complexity violations are blocking and must be
    resolved before committing.
 
-   **Mutation map.** If the task touches a file that
-   `cargo-gamma list mutants` reports, keep its single `// mutants:` line
-   in sync: the payload is exactly the gamma test-selection arguments —
-   `--test-lib` for a lib-only oracle, or one or more `--include-test
-   <name>` entries (exact cargo target names, never globs) for a mixed
-   oracle; never combine the two forms. Add the map the first time a task
-   touches such a file; do not bulk-annotate unrelated files. An unkillable
-   mutant gets an in-source `// #[gamma::skip(<mutator>, reason = "…",
-   tag = "equivalent")]` directive above the site, naming the exact
-   mutator with its proof (#888 retired `tools/mutants_allowlist.toml`).
+   **Mutation testing is Chore-only.** Ordinary tasks do not run the mutation
+   gate and do not need `// mutants:` maps or `gamma::skip` directives; the
+   periodic mutation Chore owns those files (AGENTS.md, `.opencode/skills/mutants/SKILL.md`).
 
 6. **Verify and polish.** Run the AGENTS.md checks in order: `cargo fmt`;
    `cargo clippy -- -D warnings`; `cargo nextest run --status-level fail
    --show-progress none` — **never `cargo test`** (its shared harness breaks
-    `fork()`-based tests); then `python3 tools/mutants_gate.py --executor
-    --changed master` (the Executor's full-search gate: it runs the full
-    nextest suite first — `gamma.toml` sets `no-baseline = true` — and
-    only then invokes `cargo-gamma`; every changed mutated file must be
-    mapped and clean; `--executor` also promotes hints into
-    `gamma-hints.yaml` via `--update-hints` and writes
-    `mutants.out.gate/group-XX/executor-manifest.json`, which the
-    Reviewer replays — never use `--reviewer` here); then `python3
-   tools/complexity.py --check` (must pass with no non-test Rust file >90
-   LoC); then `python3 tools/lessons_check.py --check` when the change
+    `fork()`-based tests); then for code changes under `safe/` or `unsafe/`
+   run `nix build .#coverage` after `git add` and inspect
+   `result/coverage-report.txt`: new or changed code must reach 100% line and
+   90% region coverage, so add tests to fill any gap before committing; then
+   `python3 tools/complexity.py --check` (must pass with no non-test Rust file
+   >90 LoC); then `python3 tools/lessons_check.py --check` when the change
    touches `LESSONS.md` or any `*.rs` (must pass: no dangling citation, no
    unresolved `*.rs` reference, no dangling `path.rs::ident` reference in a
    comment); then the hermetic check `nix flake check --build-all`.
@@ -121,28 +110,26 @@ Orchestrator and stop.
    sections over budget) are the standing lessons-trimming chore's work list,
    not this task's concern (same convention as the 80–90 band).
 
-   For coverage-sensitive work run `nix build .#coverage` and check
-   `result/coverage-report.txt`. Fix what your own checks surface; make sure
-   the change is clean, tested, matches the plan, and passes the complexity
+   Fix what your own checks surface; make sure the change is clean, tested,
+   meets the coverage gate, matches the plan, and passes the complexity
    check.
 
 7. **Commit on the task branch.** Stage and commit exactly this task's files
    (implementation + tests + docs, including new files) on `taskN` — one or
    several commits following Conventional Commits as defined in `STYLE.md`
-   §8. Include `gamma-hints.yaml` when the `--executor` gate's
-   `--update-hints` promotion changed it. Do not commit unrelated work,
-   never commit on `master`. When you are done the working tree is clean
-   and every change lives on `taskN`.
+   §8. Do not commit unrelated work or `gamma-hints.yaml` changes (the
+   mutation Chore owns that file); never commit on `master`. When you are
+   done the working tree is clean and every change lives on `taskN`.
 
 8. **Attach the session summary.** Write `/tmp/opencode/summary-<n>.md` and
    attach it with `yask_add_attachment` (`file_path`,
    `content_type: text/markdown`, `filename: session-summary.md`): what
    changed and which files were touched, the commits made on `taskN` (hashes +
-   messages), verification results (exact commands and outcomes, including the
-   mutation gate files and counts, and whether `--executor` wrote an
-   `executor-manifest.json` / changed `gamma-hints.yaml`), deviations from the plan and why (the
-   Reviewer will judge them), verdict items addressed (re-work round),
-   anything the Reviewer should know.
+   messages), verification results (exact commands and outcomes, including
+   the coverage metrics for new/changed code and whether they meet 100% line /
+   90% region), deviations from the plan and why (the Reviewer will judge
+   them), verdict items addressed (re-work round), anything the Reviewer
+   should know.
 
 9. **Move the task to `Review`.** `yask_move_task`; confirm the prerequisite
    cascade if asked.

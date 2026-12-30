@@ -1,6 +1,6 @@
 ---
 name: mutants
-description: Kill mutants with the comment-driven cargo-gamma gate. Runs the mutation-testing loop — rank files by surviving mutants, add tests or refactor equivalent-mutant sources, record accepted equivalents as in-source `// #[gamma::skip(...)]` directives, QA-review and commit per file. Use when asked to run mutation testing, catch mutants, or improve mutant coverage.
+description: Kill mutants with the comment-driven cargo-gamma sweep. Runs the periodic full mutation-sweep loop (Chore-only; mutation testing is not a per-task gate) — rank files by surviving mutants, add tests or refactor equivalent-mutant sources, record accepted equivalents as in-source `// #[gamma::skip(...)]` directives, QA-review and commit per file. Use when asked to run mutation testing, catch mutants, or improve mutant coverage.
 ---
 
 # Mutation testing loop
@@ -10,39 +10,30 @@ Before accepting any mutant as equivalent, consult
 recipes for catching missed mutants. Extend it whenever a new probe shape
 works or a recorded equivalence is disproved.
 
-There are two scopes:
+Mutation testing is a periodic Chore, not a per-task gate: ordinary tasks
+are gated by coverage metrics (AGENTS.md "Coverage") and never run
+`tools/mutants_gate.py`, add `// mutants:` lines, or add `gamma::skip`
+directives. A full gamma sweep via `python3 tools/mutants_gate.py --run --all`
+is too slow to gate every task, so it lives only inside a Chore (AGENTS.md
+"Chore workflow"). The Chore flows through the normal pipeline; when the
+Judge moves it to `Done` it re-spawns a fresh copy in `Backlog`, so the sweep
+recurs without anyone re-creating it. Reviewer replay requires `--shards 1`,
+so sharded sweeps cannot be replay-verified — they fall back to a full run.
 
-- **Changed-file gate (every task).** The Executor runs the full search
-  with `python3 tools/mutants_gate.py --executor --changed master` (it
-  uses each changed file's `// mutants:` map, promotes hints via
-  `--update-hints`, and writes one `executor-manifest.json` per group);
-  the Reviewer independently re-verifies it with
-  `python3 tools/mutants_gate.py --reviewer --changed master` (same
-  `--output`, default `mutants.out.gate`), replaying every manifest
-  mutant with only its named killers instead of a full search. Both
-  must be clean. Plain `--run` is a valid gate run but produces no
-  manifest, so a later `--reviewer` run falls back to a full run for
-  every group. Run every gate command inside `nix develop` (or prefix
-  it with `nix develop --command`), which puts `cargo-gamma`,
-  `cargo-nextest` and `python3` on PATH — do not `nix build
-  .#cargo-gamma` and prepend `result/bin` instead. `--executor` and
-  `--reviewer` both default to `--profile dev` with
-  `CARGO_PROFILE_DEV_DEBUG=0` (measured on `envvars.rs`: 85.5 s +
-  41.1 s vs 213.0 s for two full `--run`s — see
-  `~/wiki/mutants/raw/executor-reviewer-speedup.md`).
-- **Full sweep (Chore only).** A full gamma sweep via
-  `python3 tools/mutants_gate.py --run --all` is too slow to gate
-  every task, so it lives only inside a Chore (AGENTS.md "Chore workflow"). The
-  Chore flows through the normal pipeline; when the Judge moves it to `Done`
-  it re-spawns a fresh copy in `Backlog`, so the sweep recurs without anyone
-  re-creating it. Reviewer replay requires `--shards 1`, so sharded
-  sweeps cannot be replay-verified — they fall back to a full run.
+Run the sweep inside `nix develop` (or prefix it with `nix develop
+--command`), which puts `cargo-gamma`, `cargo-nextest` and `python3` on
+PATH — do not `nix build .#cargo-gamma` and prepend `result/bin` instead.
+`--executor` and `--reviewer` default to `--profile dev` with
+`CARGO_PROFILE_DEV_DEBUG=0` (measured on `envvars.rs`: 85.5 s + 41.1 s vs
+213.0 s for two full `--run`s — see
+`~/wiki/mutants/raw/executor-reviewer-speedup.md`).
 
 ## Maps and suppressions
 
-A changed mutated source file must carry exactly one `// mutants:` line (the
-full set accrues task by task; do not bulk-annotate). The payload is exactly
-the cargo-gamma test-selection arguments for that file:
+Every mutated source file must carry exactly one `// mutants:` line for a
+full sweep; the periodic mutation Chore adds maps for unmapped files when it
+touches them (ordinary tasks do not annotate). The payload is exactly the
+cargo-gamma test-selection arguments for that file:
 
 ```
 // mutants: --test-lib
@@ -108,28 +99,13 @@ ratchet.)
 ## Commands
 
 ```
-# changed-file gate (ordinary task) — run inside `nix develop`
-python3 tools/mutants_gate.py --check --changed master  # validate maps only
-python3 tools/mutants_gate.py --executor --changed master  # Executor: full search
-python3 tools/mutants_gate.py --reviewer --changed master  # Reviewer: replay manifest
-python3 tools/mutants_gate.py --run --dry-run --changed master  # print argv only
-# --executor/--run always run the full nextest suite first (gamma.toml
-# sets no-baseline = true) and only then invoke cargo-gamma per group.
-# --executor also runs gamma with --update-hints (promoting killers into
-# gamma-hints.yaml — commit that file if it changed) and writes
-# mutants.out.gate/group-XX/executor-manifest.json.
-# --reviewer skips the suite baseline when every group replays: it
-# checks the manifest fingerprints, regenerates the population with
-# `cargo-gamma list mutants --json-report`, runs the unique named
-# killers unmutated, then replays every mutant cold
-# (--incremental no, `--mutant <id> … -- --exact <killers>`). Any
-# mismatch falls back to a full run for that group (suite baseline
-# included). Use the same --output for --executor and --reviewer, or
-# point --reviewer at the executor's with --executor-output.
-
-# full sweep (Chore)
+# full sweep (periodic mutation Chore) — run inside `nix develop`
+python3 tools/mutants_gate.py --check --all  # validate maps only
 python3 tools/mutants_gate.py --run --all  # once every mutated file has a map
 python3 tools/mutants_gate.py --run --all --shards 4  # parallelise each group
+python3 tools/mutants_gate.py --run --dry-run --all  # print argv only
+# --run always runs the full nextest suite first (gamma.toml sets
+# no-baseline = true) and only then invokes cargo-gamma per group.
 # --shards N runs N concurrent gamma shards per group, each with its
 # own --cache-dir and XDG_CACHE_HOME (gamma's per-workspace lock lives
 # under the user cache directory even with --cache-dir set), then
@@ -138,6 +114,14 @@ python3 tools/mutants_gate.py --run --all --shards 4  # parallelise each group
 # total concurrency is shards * jobs. Successful sharded runs prune
 # `cache-*`/`xdg-*` after merge; use `--no-prune-caches` when a run's
 # `last-gamma-run.json` is needed for hint promotion.
+
+# per-file Chore verification (the periodic mutation Chore only)
+python3 tools/mutants_gate.py --executor --min-score 0 --output mutants.out.sweep <file>
+# --executor runs the full search, promotes killers into gamma-hints.yaml
+# (--update-hints — commit that file if the Chore changed it), and writes
+# mutants.out.gate/group-XX/executor-manifest.json. The Chore's Reviewer
+# may replay it with `--reviewer --changed master` (same --output) to
+# verify claimed kills with their named killers instead of a full search.
 ```
 
 The gate writes its artifacts under `mutants.out.gate/group-*/` (gamma
@@ -148,28 +132,15 @@ writes `group-XX/executor-manifest.json` (package, gamma args, sha256 of
 each mutated file, and every mutant's `id`/`status`/`killedBy`) — the
 Reviewer's replay input. A file's verdicts are read from that JSON
 (`files[].mutants[].status`: `Killed` / `Survived` / `CompileError` /
-`Ignored`).
-
-## Changed-file gate
-
-The Executor runs `python3 tools/mutants_gate.py --executor --changed
-master`; the Reviewer re-verifies with `--reviewer` (same `--output`).
-A missing or unmigrated `// mutants:` map is a failure; add it (in the
-gamma form above) when the task first touches the file, and do not
-bulk-annotate unrelated files. The executor gate runs the full nextest
-suite first and only invokes `cargo-gamma` if it passes — never proceed
-on a red baseline. The reviewer's replay is a claim check, not a
-re-search: it proves every claimed kill with its named killer and that
-no named killer touches a claimed survivor; undiscovered killers remain
-the executor's full run's job. For each miss:
+`Ignored`). For each surviving mutant in the sweep:
 
 1. Read the row and the source.
 2. Kill it with a test (tests live in separate `<module>/tests.rs` files per
    AGENTS.md), or refactor the source if the mutant is equivalent. Apply the
    recipes in `CATCHING_MUTANTS.md` first.
-   3. Only after a proof of equivalence, add the in-source marker +
-     `// #[gamma::skip(...)]` pair for the exact mutator.
-4. Re-run the gate for the changed files.
+3. Only after a proof of equivalence, add the in-source marker +
+   `// #[gamma::skip(...)]` pair for the exact mutator.
+4. Re-run the sweep for the file.
 
 ## Full sweep loop (Chore; gamma gate only)
 

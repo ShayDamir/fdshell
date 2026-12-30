@@ -79,11 +79,10 @@ seeds the next occurrence.
          in LESSONS.md prose, sections over budget) are the trimming chore's
          work list and never a verdict reason.
 
-          The changed-file mutation gate is the Reviewer's evidence; do not
-          re-run the gate or `cargo-gamma` here. A review that does not show a clean
-          `tools/mutants_gate.py --reviewer --changed master` result (replay
-          reproducing the Executor's manifest, or a clean fallback full run)
-          is incomplete: send it back.
+          The coverage check is the Reviewer's evidence; do not re-run
+          `nix build .#coverage` here. A review that does not show the coverage
+          metrics for new/changed code (100% line and 90% region, from
+          `result/coverage-report.txt`) is incomplete: send it back.
       4. **Merge.** `git switch master && git merge --ff-only taskN` (the
          rebase guarantees a fast-forward), then delete the branch: `git
          branch -d taskN`.
