@@ -12,9 +12,10 @@
 //!
 //! 1. **Event, never sleep** — `.config/nextest.toml`'s 10 s `slow-timeout` is the
 //!    suite's bound; every bound below it is a diagnostic, not a wait.
-//! 2. **A bound kills the whole tree** — the child *and* every process it forked
-//!    (`children_of`), so a regression panics with the script instead of leaving
-//!    orphans holding the harness's pipes.
+//! 2. **A bound kills the whole tree** — the child *and* every process it forked,
+//!    recursively (`descendants` walks `children_of` level by level, so a
+//!    `script → $SHELL → fdshell` chain dies to the bottom), so a regression
+//!    panics with the script instead of leaving orphans holding the pipes.
 //! 3. **End of input is a key, re-sent when lost** — closing the harness's stdin is
 //!    not a delivery under load (task #761 measures 1 leg in 8 losing it): the EOF
 //!    key is written with the row's input, and re-sent only when the event is
@@ -86,15 +87,107 @@ pub fn children_of(parent: u32) -> Vec<u32> {
     pids
 }
 
-/// SIGKILL `child` and every process it forked, then reap it. A bound that kills
-/// only the child leaves the grandchildren holding the harness's pipes, which is
-/// what makes a killed row look slow to the next one.
-pub fn kill_tree(child: &mut Child) {
-    for pid in children_of(child.id()) {
+/// Every descendant of `root`, breadth-first: the children, then the children's
+/// children, so a `script → $SHELL → fdshell` chain is walked to the bottom
+/// (task #862: a one-level walk killed only the `$SHELL` and left the shell
+/// spinning on the pty).
+fn descendants(root: u32) -> Vec<u32> {
+    let mut found = children_of(root);
+    let mut next = 0;
+    while let Some(&pid) = found.get(next) {
+        found.extend(children_of(pid));
+        next += 1;
+    }
+    found
+}
+
+/// SIGKILL every descendant of `child`, then `child` itself, but do not reap: the
+/// caller's `wait_with_output` still has to drain the pipes. The descendants are
+/// collected before anything is signalled, so killing the parent first cannot
+/// reparent a grandchild out from under the walk.
+pub fn kill_descendants(child: &mut Child) {
+    for pid in descendants(child.id()) {
         let _ = kill(Pid::from_raw(pid as i32), SIGKILL);
     }
     let _ = child.kill();
+}
+
+/// SIGKILL `child` and every process it forked, recursively, then reap it. A bound
+/// that kills only the child leaves the grandchildren holding the harness's pipes,
+/// which is what makes a killed row look slow to the next one.
+pub fn kill_tree(child: &mut Child) {
+    kill_descendants(child);
     let _ = child.wait();
+}
+
+/// A `Child` that cleans up its own tree on drop: every `script -qec` spawn the
+/// rows drive by hand (`tests/job_control.rs`) ends killed-or-exited, because a
+/// `panic!` in a `wait_for` or a nextest `terminate-after` kill of the test
+/// binary strands the chain otherwise. Disarmed by [`GuardedChild::wait_bounded`]
+/// once the child has exited and been reaped.
+pub struct GuardedChild {
+    inner: Option<Child>,
+    armed: bool,
+}
+
+impl GuardedChild {
+    /// Spawn `cmd`, armed: dropping it before a successful wait kills the tree.
+    pub fn spawn(cmd: &mut Command) -> Self {
+        Self {
+            inner: Some(cmd.spawn().unwrap()),
+            armed: true,
+        }
+    }
+
+    /// Wait for the child up to `budget`, poll-guarded; on expiry the whole tree
+    /// dies and the wait still drains, so a hanging row reports with its stream
+    /// instead of burning nextest's bound. Disarms the guard: the child is reaped
+    /// here, so drop has nothing left to kill.
+    pub fn wait_bounded(&mut self, budget: Duration) -> std::process::Output {
+        // Take stdin out first: `wait_with_output` drops it, which makes
+        // `script` exit before its own child (a `fdshell` still finishing a
+        // background job) — and then the descendant walk finds nobody, the
+        // parent having already reparented the shell to init (task #862).
+        let _stdin = self.inner.as_mut().unwrap().stdin.take();
+        let deadline = Instant::now() + budget;
+        loop {
+            let exited = self.inner.as_mut().unwrap().try_wait().unwrap().is_some();
+            if exited || Instant::now() >= deadline {
+                // Kill descendants either way: on expiry the tree is still
+                // ours to walk, and a `script` that exited does not wait for
+                // its own child either.
+                kill_descendants(self.inner.as_mut().unwrap());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        self.armed = false;
+        self.inner.take().unwrap().wait_with_output().unwrap()
+    }
+}
+
+impl std::ops::Deref for GuardedChild {
+    type Target = Child;
+
+    fn deref(&self) -> &Child {
+        self.inner.as_ref().unwrap()
+    }
+}
+
+impl std::ops::DerefMut for GuardedChild {
+    fn deref_mut(&mut self) -> &mut Child {
+        self.inner.as_mut().unwrap()
+    }
+}
+
+impl Drop for GuardedChild {
+    fn drop(&mut self) {
+        if self.armed
+            && let Some(mut child) = self.inner.take()
+        {
+            kill_tree(&mut child);
+        }
+    }
 }
 
 /// Run `script` with a bounded child: on the bound the whole tree dies and the row
@@ -259,11 +352,25 @@ fn run_child(
     match event {
         Event::Exit => {
             // The row ends with `exit` (or its line replaces the shell): the child's
-            // exit closes the pty's pipes, so the drain itself is the event.
+            // exit closes the pty's pipes, so the drain itself is the event. The wait
+            // is bounded by `budget` (task #862): an unbounded `wait_with_output`
+            // stranded the whole `script` chain when a mutant hung the row, and
+            // nextest's kill of the test binary reaped nothing under it.
             write_and_close(&mut child, input);
+            let deadline = Instant::now() + budget;
+            let mut alive = false;
+            while Instant::now() < deadline && child.try_wait().unwrap().is_none() {
+                poll_into(&mut child, &mut observed);
+            }
+            if child.try_wait().unwrap().is_none() {
+                alive = true;
+            }
+            // Descendants either way: `script` exiting does not wait for its own
+            // child, so a lingering `fdshell` would outlive the row (task #862).
+            kill_descendants(&mut child);
             let output = child.wait_with_output().unwrap();
             observed.extend_from_slice(&output.stdout);
-            return (paced, observed, output.status.code(), false);
+            return (paced, observed, output.status.code(), alive);
         }
         Event::Seen(needle) => {
             write_and_hold(&mut child, input);
@@ -309,9 +416,10 @@ fn run_child(
         }
     }
     let alive = child.try_wait().unwrap().is_none();
-    if alive {
-        let _ = child.kill();
-    }
+    // The whole tree (task #862), not just `child`: a `Seen`/`ExitBounded` row
+    // that leaves the shell alive must not leave the `script` chain, and a
+    // `script` that exited does not wait for its own child either.
+    kill_descendants(&mut child);
     let output = child.wait_with_output().unwrap();
     observed.extend_from_slice(&output.stdout);
     (paced, observed, output.status.code(), alive)
@@ -433,9 +541,10 @@ pub fn run_pty_chunks(mut cmd: Command, chunks: &[&str]) -> (Vec<u8>, Option<i32
     while Instant::now() < deadline && child.try_wait().unwrap().is_none() {
         poll_into(&mut child, &mut observed);
     }
-    if child.try_wait().unwrap().is_none() {
-        let _ = child.kill();
-    }
+    // The whole tree (task #862), not just `child`: the last chunk that did not
+    // end the shell must not leave the `script` chain behind, and a `script`
+    // that exited does not wait for its own child either.
+    kill_descendants(&mut child);
     let output = child.wait_with_output().unwrap();
     observed.extend_from_slice(&output.stdout);
     paced.extend_from_slice(&observed);

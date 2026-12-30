@@ -46,14 +46,26 @@ impl LineReader {
     /// empty on entry (task #630): a line's tail lives in the shared buffer, never in this
     /// reader. Each caller keeps its own report for a failed errno (task #585's per-site
     /// rule): `read_into` for the builtin, [`LineReader::chunk`] for the prompt session —
-    /// except the two errnos [`policy::not_mine_yet`] names, which are the prompt's own turn
-    /// taking and are retried here (task #18).
+    /// except the turn-taking errnos [`policy`] names, which are the prompt's own turn
+    /// taking and are retried here (task #18): `EINTR` always, `EIO` only while another
+    /// group holds the terminal, so a closed pty master reports instead of spinning.
     fn fill(&mut self) -> Result<usize, Report<AppError>> {
+        self.fill_with(|buf| sys::IN.read(buf))
+    }
+
+    /// [`fill`] over a scripted read, so the retry loop is pinned in-process: a
+    /// real `EINTR` needs a `sigaction`ed handler a `no_std` test binary never
+    /// runs (LESSONS: "A real signal handler relies on glibc's `sigaction` to
+    /// fill the restorer"), and a real `EIO` needs a pty another group holds.
+    fn fill_with(
+        &mut self,
+        mut read: impl FnMut(&mut [u8]) -> Result<usize, sys::SyscallError>,
+    ) -> Result<usize, Report<AppError>> {
         loop {
-            match sys::IN.read(&mut self.chunk) {
+            match read(&mut self.chunk) {
                 Ok(read) => return Ok(read),
                 Err(err) => {
-                    if policy::not_mine_yet(err) {
+                    if policy::not_mine_yet(err) || policy::eio_not_mine_yet(err, &sys::IN) {
                         continue;
                     }
                     return Err(err).change_context(AppError::Read);
@@ -109,3 +121,6 @@ impl LineReader {
         Ok(Some(taken.to_vec()))
     }
 }
+
+#[cfg(test)]
+mod tests;

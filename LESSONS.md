@@ -17536,3 +17536,31 @@ nothing. Pins: `safe/fdshell/src/run/async_job.rs::record_job`,
 ## A run-start definer's span extends to its statement only behind a cond operator
 
 A closed definer whose redirect-claimed tail (LESSONS: "Byte-level definer words must be the tokenizer's tokens") is followed, past a whitespace or `\<newline>` gap, by a bare `&&`/`||` takes its span from `segment/group/span.rs::statement_end` — the group's own statement walk — instead of ending at the closer (task #856). The operator then rides one `Segment::Block` text, and the cond layer gates on the definer's status (0), so `f() { echo a; } || echo no` defines `f` and prints nothing. The gate is the whole rule: with no such operator the span stays closer-plus-redirect-tail byte-for-byte, which is what keeps the define-and-call idiom, the glued-byte resume pin, and the arith-`for` twin (whose span stays redirect-only) intact. A plain `statement_end` call without the gate would swallow the word behind the brace (`f() { :; } echo hi`) and break the idiom; a `cond/units` gate on the previous unit's status would need separator information the unit split discards. Mid-run definers never needed this: their run text already carries the operator tail for the cond layer to re-split. Pins: `brace/statement_end/tests.rs::the_span_extends_over_a_cond_operator_tail` (operator, redirect-then-operator, nested group/subshell, bare `&` and newline declines, `\<newline>` gap), `segment/tests.rs::the_definer_span_claims_its_redirect_tail`, `tests/cond_blocks.rs::definer_with_cond_operators_around_it_splits_the_list` and `tests/cond_blocks.rs::a_paren_body_definer_mirrors_the_brace_form_at_a_pipe_or` (brace and `( … )` spellings).
+
+## An unbounded `EIO` retry is a spin on a closed pty master, and a one-level `kill_tree` is not a tree kill (task #862)
+
+`repl/line/reader.rs::fill` retried both `EINTR` and `EIO` forever, on the
+assumption that a terminal handed to a job's group answers `EIO` and comes
+back. When the pty's *master* is gone the kernel answers `EIO` forever too,
+so the shell looped in the kernel (`stime >> utime`, ~99% CPU) instead of
+exiting — the orphan tail a `cargo mutants` run of the job-control group
+left behind. The fix splits the policy in `reader/policy.rs`: `EINTR`
+retries unconditionally (handlers flag, they do not act), `EIO` retries
+only while `tcsetpgrp.rs::tcgetpgrp` on stdin answers a group other than
+`ProcessGroup::of_self()`; a failed probe (non-terminal stdin, closed fd,
+closed master) propagates as `AppError::Read`. Pins:
+`reader/policy/tests.rs::eio_retries_only_while_another_group_holds_the_terminal`
+and `::eio_not_mine_yet_needs_an_eio_and_a_live_probe`.
+
+The harness half is the same shape at process granularity:
+`tests/common/mod.rs::kill_tree` killed only the direct children of the
+`script` child, so the `fdshell` grandchild survived every bound — and the
+pty cleanup paths never called it at all. Descendants are now walked
+breadth-first (`descendants` over `children_of`) and collected *before*
+any signal, so a parent's death cannot reparent a grandchild out from
+under the walk; `GuardedChild` in `common` arms every `script -qec`
+spawn in `tests/job_control.rs` so a `wait_for` panic or a nextest
+`terminate-after` kill reaps the whole chain on drop. Pins: the
+`job_control` suite leaves no spinning stray (a job-waiting shell from
+the `fg` rows exits within the job's own duration, pre-existing on
+`master`).

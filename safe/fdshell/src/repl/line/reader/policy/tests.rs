@@ -2,6 +2,7 @@
 
 use super::*;
 use sys::errno::{EBADF, EISDIR};
+use sys::setpgid::ProcessGroup;
 
 /// The errno as the syscall actually answers it: `errno` has no typed variant of its own, so a
 /// handled signal arrives through the `Other` carrier (the printed chain says `errno 4`), and the
@@ -13,26 +14,53 @@ fn other(errno: i32) -> SyscallError {
     }
 }
 
-/// The two errnos a policed terminal answers mean "ask again" (task #18): `EIO` is the kernel's
-/// answer to a background group's read when the polling signal is blocked or ignored, `EINTR` is
-/// its answer when a handler has flagged it. Both are the reader's own business.
+/// A process group by raw id, for the pure probe predicate.
+fn group(raw: i32) -> Option<ProcessGroup> {
+    Some(ProcessGroup::from_raw(raw))
+}
+
+/// `EINTR` is the one errno that retries unconditionally (task #18): a handler has flagged the
+/// read, the terminal comes back, and the read is asked again. Both roads to it answer — the
+/// typed variant and the `Other` carrier.
 #[test]
-fn the_two_turn_taking_errnos_are_asked_again() {
-    assert!(not_mine_yet(SyscallError::EIO("read")));
-    assert!(not_mine_yet(other(EIO)));
+fn eintr_is_asked_again() {
     assert!(not_mine_yet(other(EINTR)));
 }
 
-/// Every other errno stays the caller's report (task #585's per-site rule): `EBADF` on a closed
-/// input and `EISDIR` on a directory are both the user's to fix, and both are reachable on the
-/// prompt's stdin — `exec 0</some/dir` and a closed fd are enough. A blanket "any error, ask again"
-/// would spin on them, so they are named here; the rows that run the policy end to end are the pty
-/// rows of `tests/job_control.rs`, since a `no_std` test binary never runs a `sigaction`ed handler
-/// (LESSONS: "A real signal handler relies on glibc's `sigaction` to fill the restorer").
+/// Every other errno stays the caller's report (task #585's per-site rule): `EIO` no longer
+/// retries on the errno alone — its retry is the foreground probe's decision, pinned below —
+/// and `EBADF` on a closed input and `EISDIR` on a directory are both the user's to fix, and
+/// both are reachable on the prompt's stdin (`exec 0</some/dir` and a closed fd are enough).
+/// A blanket "any error, ask again" would spin on them.
 #[test]
 fn every_other_errno_stays_the_callers_own_report() {
+    assert!(!not_mine_yet(SyscallError::EIO("read")));
+    assert!(!not_mine_yet(other(EIO)));
     assert!(!not_mine_yet(SyscallError::EBADF("read")));
     assert!(!not_mine_yet(other(EBADF)));
     assert!(!not_mine_yet(other(EISDIR)));
     assert!(!not_mine_yet(SyscallError::Never));
+}
+
+/// The `EIO` retry is the foreground probe: an `EIO` read retries only while another group
+/// holds the terminal (task #862). Ours holding it, or either probe failing — a closed pty
+/// master, a non-terminal stdin, a closed fd — propagates instead of spinning.
+#[test]
+fn eio_retries_only_while_another_group_holds_the_terminal() {
+    assert!(held_by_other(group(10), group(20)));
+    assert!(!held_by_other(group(10), group(10)));
+    assert!(!held_by_other(None, group(20)));
+    assert!(!held_by_other(group(10), None));
+    assert!(!held_by_other(None, None));
+}
+
+/// The `EIO` guard on the errno: `eio_not_mine_yet` answers only for `EIO` itself, and in a
+/// `no_std` test binary stdin is never a terminal, so the probe fails and even a genuine `EIO`
+/// does not retry here — the closed-master shape, pinned end to end without a pty.
+#[test]
+fn eio_not_mine_yet_needs_an_eio_and_a_live_probe() {
+    assert!(!eio_not_mine_yet(SyscallError::EIO("read"), &sys::IN));
+    assert!(!eio_not_mine_yet(other(EIO), &sys::IN));
+    assert!(!eio_not_mine_yet(other(EINTR), &sys::IN));
+    assert!(!eio_not_mine_yet(other(EBADF), &sys::IN));
 }

@@ -49,7 +49,7 @@
 
 mod common;
 
-use common::{pace_first_output, poll_into};
+use common::{GuardedChild, kill_tree, pace_first_output, poll_into};
 use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::str;
@@ -351,6 +351,9 @@ fn wait_for(child: &mut Child, observed: &mut Vec<u8>, token: &str, times: usize
     let until = Instant::now() + Duration::from_secs(4);
     while occurrences(&lossy(observed), token) < times {
         if Instant::now() > until {
+            // Kill the whole tree before panicking: a panic that leaves the
+            // `script` chain alive strands it for the next dispatch (task #862).
+            kill_tree(child);
             panic!("`{token}` never landed {times} times: {}", lossy(observed));
         }
         poll_into(child, observed);
@@ -381,13 +384,13 @@ fn lossy(observed: &[u8]) -> String {
 /// never serves that next line.
 #[test]
 fn a_stop_at_the_prompt_is_reported_and_the_terminal_comes_back() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "echo ping-one\n");
@@ -399,7 +402,7 @@ fn a_stop_at_the_prompt_is_reported_and_the_terminal_comes_back() {
     type_into(&mut child, "echo ping-two\n");
     wait_for(&mut child, &mut observed, "ping-two", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -430,13 +433,13 @@ fn a_stop_at_the_prompt_is_reported_and_the_terminal_comes_back() {
 /// README records the divergence.
 #[test]
 fn a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "cat & a=$!\n");
@@ -450,7 +453,7 @@ fn a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so() {
     type_into(&mut child, "jobs\n");
     wait_for(&mut child, &mut observed, "] + Running cat", 1);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -477,13 +480,13 @@ fn a_job_that_reads_the_terminal_is_stopped_and_the_listing_says_so() {
 /// reported.
 #[test]
 fn the_markers_stay_with_the_launch_order_across_a_stop() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "cat & a=$!\n");
@@ -498,7 +501,7 @@ fn the_markers_stay_with_the_launch_order_across_a_stop() {
     type_into(&mut child, "echo MARK1\n");
     wait_for(&mut child, &mut observed, "MARK1", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -523,13 +526,13 @@ fn the_markers_stay_with_the_launch_order_across_a_stop() {
 /// not an error.
 #[test]
 fn bg_resumes_a_stopped_job_and_reports_it() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "cat &\n");
@@ -543,7 +546,7 @@ fn bg_resumes_a_stopped_job_and_reports_it() {
     type_into(&mut child, "echo MARK1\n");
     wait_for(&mut child, &mut observed, "MARK1", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -570,13 +573,13 @@ fn bg_resumes_a_stopped_job_and_reports_it() {
 /// it is the reason the answer is not the rc-1 error family.
 #[test]
 fn bg_on_an_already_backgrounded_job_is_a_report_at_rc_0() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "sleep 2 &\n");
@@ -593,7 +596,7 @@ fn bg_on_an_already_backgrounded_job_is_a_report_at_rc_0() {
     type_into(&mut child, "echo MARK1\n");
     wait_for(&mut child, &mut observed, "MARK1", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -619,13 +622,13 @@ fn bg_on_an_already_backgrounded_job_is_a_report_at_rc_0() {
 /// next line.
 #[test]
 fn fg_runs_a_stopped_job_with_the_terminal() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "cat &\n");
@@ -640,7 +643,7 @@ fn fg_runs_a_stopped_job_with_the_terminal() {
     type_into(&mut child, "echo MARK1\n");
     wait_for(&mut child, &mut observed, "MARK1", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -667,13 +670,13 @@ fn fg_runs_a_stopped_job_with_the_terminal() {
 /// that cannot be pinned in-process.
 #[test]
 fn fg_reports_a_stop_during_the_run_it_brought_forward() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "sleep 20\n");
@@ -687,7 +690,7 @@ fn fg_reports_a_stop_during_the_run_it_brought_forward() {
     type_into(&mut child, "echo MARK1\n");
     wait_for(&mut child, &mut observed, "MARK1", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -710,13 +713,13 @@ fn fg_reports_a_stop_during_the_run_it_brought_forward() {
 /// the prompt, once inside `fg`'s own wait.
 #[test]
 fn fg_reports_a_stop_during_the_run_it_brought_forward_with_the_newest_jobs_marker() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "sleep 20 &\n");
@@ -732,7 +735,7 @@ fn fg_reports_a_stop_during_the_run_it_brought_forward_with_the_newest_jobs_mark
     type_into(&mut child, "echo MARK1\n");
     wait_for(&mut child, &mut observed, "MARK1", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -766,13 +769,13 @@ fn fg_reports_a_stop_during_the_run_it_brought_forward_with_the_newest_jobs_mark
 /// ECHO bit differs from the snapshot, nothing else.
 #[test]
 fn the_run_fg_brought_forward_changes_the_tty_and_the_change_persists() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "stty -g\n");
@@ -789,7 +792,7 @@ fn the_run_fg_brought_forward_changes_the_tty_and_the_change_persists() {
     type_into(&mut child, "echo MARK1\n");
     wait_for(&mut child, &mut observed, "MARK1", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -833,13 +836,13 @@ fn the_run_fg_brought_forward_changes_the_tty_and_the_change_persists() {
 /// shell is alive afterwards.
 #[test]
 fn with_no_jobs_both_answer_the_current_job() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "fg\n");
@@ -849,7 +852,7 @@ fn with_no_jobs_both_answer_the_current_job() {
     type_into(&mut child, "echo MARK1\n");
     wait_for(&mut child, &mut observed, "MARK1", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
@@ -1150,7 +1153,11 @@ impl Step<'_> {
             Step::Until(token, _) => wait_for(child, observed, token, 1),
             Step::UntilErrLaunch(number, _) => match errfile {
                 Some(path) => wait_for_launch(child, observed, path, number),
-                None => panic!("`UntilErrLaunch` needs a split stderr file"),
+                None => {
+                    // Kill the whole tree before panicking (task #862): see `wait_for`.
+                    kill_tree(child);
+                    panic!("`UntilErrLaunch` needs a split stderr file");
+                }
             },
         }
     }
@@ -1176,6 +1183,8 @@ fn wait_for_launch(child: &mut Child, observed: &mut Vec<u8>, errfile: &str, num
             return;
         }
         if Instant::now() > until {
+            // Kill the whole tree before panicking (task #862): see `wait_for`.
+            kill_tree(child);
             panic!(
                 "launch line `[{number}] <pid>` never landed in the stderr file: {err:?} \
                  (pty: {})",
@@ -1206,13 +1215,13 @@ fn run_tty_steps_code(
     steps: &[Step],
     errfile: Option<&str>,
 ) -> (String, String, i32) {
-    let mut child = Command::new("script")
-        .args(["-qec", command, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", command, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     for step in steps {
@@ -1222,7 +1231,7 @@ fn run_tty_steps_code(
         }
         type_into(&mut child, &format!("{}\n", step.line()));
     }
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     observed.extend_from_slice(&output.stdout);
     let err = errfile
         .map(|path| std::fs::read_to_string(path).unwrap())
@@ -1562,13 +1571,13 @@ fn turning_the_mode_off_at_a_prompt_applies_the_async_rule() {
 /// parts, and that divergence is the recorded one.
 #[test]
 fn a_stop_then_bg_then_fg_round_trips_the_job_and_the_terminal() {
-    let mut child = Command::new("script")
-        .args(["-qec", BIN, "/dev/null"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = GuardedChild::spawn(
+        Command::new("script")
+            .args(["-qec", BIN, "/dev/null"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    );
     let mut observed: Vec<u8> = Vec::new();
     pace_first_output(&mut child, &mut observed);
     type_into(&mut child, "cat\n");
@@ -1591,7 +1600,7 @@ fn a_stop_then_bg_then_fg_round_trips_the_job_and_the_terminal() {
     type_into(&mut child, "echo MARK1\n");
     wait_for(&mut child, &mut observed, "MARK1", 2);
     type_into(&mut child, "exit\n");
-    let output = child.wait_with_output().unwrap();
+    let output = child.wait_bounded(common::SETTLE);
     assert_eq!(output.status.code(), Some(0), "the shell's exit code");
     observed.extend_from_slice(&output.stdout);
     let stream = lossy(&observed);
