@@ -41,6 +41,23 @@ use sys::ScriptText;
 /// keeps `CaseMissingSemiSemi`, and a paren the arm's command list cannot take
 /// (task #419) rides to the new variant **with** its `ParsePosition` — the
 /// mechanism `report_unbalanced_quote` uses, since the walk holds the span.
+/// The resume index past the terminator at `end`: past the terminator's
+/// tokens ([`terminator::tokens`]), except that a `&` **glued to a pattern
+/// word** (`&if)`) is the terminator's tail *and* the next clause's first
+/// pattern word, so the resume lands on that token and the pattern walk
+/// takes the `&` off ([`Token::take_amp_prefix`]) — past it would leave
+/// the walk at the `)` with no pattern word left.
+fn resume(end: usize, kind: terminator::Terminator, tokens: &[Token]) -> usize {
+    let amp_word = tokens
+        .get(end + terminator::tokens(kind) - 1)
+        .is_some_and(|tok| {
+            tok.word.as_bytes().is_ok_and(|w| {
+                w.len() > 1 && w.first() == Some(&b'&') && !crate::mask::quoted_at(&tok.mask, 0)
+            })
+        });
+    end + terminator::tokens(kind) - usize::from(amp_word)
+}
+
 pub(crate) fn body(
     tokens: &[Token],
     text: &ScriptText,
@@ -104,7 +121,7 @@ pub(crate) fn body(
                 trim_body(tokens.get(body_start..end + keep).unwrap_or(&[]), line),
                 structure,
             )?;
-            Ok((b, kind, end + terminator::tokens(kind)))
+            Ok((b, kind, resume(end, kind, tokens)))
         }
         None => {
             let b = part_text(

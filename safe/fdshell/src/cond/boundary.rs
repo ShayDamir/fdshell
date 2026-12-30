@@ -25,13 +25,13 @@
 // mutants: --include-test fdshell --include-test cond_blocks --include-test group --include-test loops --include-test errexit
 
 use crate::keywords::{Pairing, Place};
-use crate::scan::{ScanState, comment_end};
-use crate::segment::group::{depth, opens_at};
-use crate::segment::subshell::{self, Step};
+use crate::scan::ScanState;
 
 mod block;
 mod body;
 pub(super) mod gate;
+mod step;
+mod terminator;
 
 use block::Modes;
 
@@ -64,6 +64,9 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
     let mut subshell_depth: i32 = 0;
     let mut pairing = Pairing::new();
     let mut place = Place::Command;
+    // A glued `case` clause terminator (`;;`, `;&`, `;;&`) arms a
+    // [`Place::Pattern`] seed for the next word (see [`terminator::Seed`]).
+    let mut seed = terminator::Seed::new();
     let mut opened = 0usize;
     // Which half of an open block the scan sits in, recorded on the way: the
     // region rule of `body::step` splits only the regions whose `<<` sits in a
@@ -87,20 +90,22 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
             // *argument* (`echo if && echo b`) word data at top level *and*
             // inside a block (the carried `place`).
             if state.at_word_start() {
-                if b == b'#' {
-                    // A `#` at a word start comments out the rest of its
-                    // physical line: its text carries no operator, no keyword,
-                    // no group brace and no separator (bash). A block's span
-                    // carries the comment written behind its closing keyword
-                    // (`while :; do :; done # c && echo y`), so the comment must
-                    // be skipped here. Land **on** the newline that ends the
-                    // comment, never past it: the region arm above and the
-                    // run-reset arm below are keyed on that byte, and the
-                    // comment's run must reach them (task #296).
-                    // gamma-equivalent: expr.increment on `i` -> `(i) + 1`; invariant: comment_end scans forward to the next newline from anywhere inside the comment
-                    // #[gamma::skip(expr.increment, reason = "comment_end scans forward to the next newline from anywhere inside the comment", tag = "equivalent")]
-                    i = comment_end(line, i);
+                if let Some(resume) = step::comment_at(line, i) {
+                    // Land **on** the newline that ends the comment, never
+                    // past it: the region arm above and the run-reset arm
+                    // below are keyed on that byte, and the comment's run
+                    // must reach them (task #296).
+                    i = resume;
                     continue;
+                }
+                // The pending terminator seed is consumed **before** the
+                // word is scored: the word behind a glued terminator reads
+                // in [`Place::Pattern`]. A whitespace byte arms no word
+                // (the scan meets the space behind a `;;` first, and the
+                // seed must survive it until the pattern word); the
+                // `;`/newline resets below leave it armed as well.
+                if let Some(next) = seed.take(line, i) {
+                    place = next;
                 }
                 let (delta, next) = block::word_delta(line, i, &mut pairing, run_start, place);
                 // The same word, read for its clause/body position: the word's
@@ -109,6 +114,10 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
                 // (task #304).
                 modes.scan(line, i, place, delta);
                 place = next;
+                // The `&` of a glued `;&`/`;;&` is a word start (the `;;`
+                // pair's second `;` arms in the reset arm below): the word
+                // behind it is a pattern, not a command.
+                seed.arm(line, i, pairing.top());
             }
             // Only a brace in **command position** moves the depth (task #193,
             // [`depth`]): at a cond-list part start (the run is empty, or the run
@@ -118,45 +127,21 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
             // word data, exactly as the segment scanner's run rule requires. A
             // counted opener restarts the run, so a nested group written at the
             // body start is a run start and counts too.
-            if opens_at(line, i)
-                && depth::opens(
-                    line,
-                    // gamma-equivalent: expr.increment on `run_start` -> `(run_start) + 1`; invariant: opens only fires on an empty run or a keyword tail, where the pairing or group depth already masks the opener
-                    // #[gamma::skip(expr.increment, reason = "opens only fires on an empty run or a keyword tail, where the pairing or group depth already masks the opener", tag = "equivalent")]
-                    run_start, i,
-                )
-            {
+            let (group_delta, subshell_delta, new_run_start) =
+                step::depth_step(line, i, run_start, &mut opened, pairing.is_open());
+            run_start = new_run_start;
+            if group_delta > 0 {
                 group_depth += 1;
-                // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run
-                // #[gamma::skip(literal.int_increment, reason = "the shifted run_start feeds only window-trimming helpers, and a +1 shift past the opener drops at most one whitespace byte or leaves an empty run", tag = "equivalent")]
-                run_start = i + 1;
-            } else if b == b'}' && depth::closes(line, run_start, i) {
+            } else if group_delta < 0 {
                 // A stray closer must clamp at 0, not go negative: a negative
                 // depth would make the `group_depth == 0` test false for every
                 // later `&&`/`||` and swallow the operator into the arguments.
                 group_depth = group_depth.saturating_sub(1).max(0);
             }
-            // The subshell's own pair (task #750): the shared pair rule
-            // ([`subshell::step`]) — a bare `(` in command position opens, every
-            // other bare `(` is the walk's nesting, and a `)` closes only at
-            // nesting 0 outside an open keyword block, so a stray `)` at depth 0
-            // clamps at 0 like the brace's does.
-            match subshell::step(
-                line,
-                i,
-                // gamma-equivalent: expr.increment on `run_start` -> `(run_start) + 1`; invariant: at_run reads the run's trimmed text; a shift matters only when run_start sits on a word's first byte, where the pairing or group depth already masks the opener
-                // #[gamma::skip(expr.increment, reason = "at_run reads the run's trimmed text; a shift matters only when run_start sits on a word's first byte, where the pairing or group depth already masks the opener", tag = "equivalent")]
-                run_start,
-                &mut opened,
-                pairing.is_open(),
-                false,
-            ) {
-                Step::Opener => {
-                    subshell_depth += 1;
-                    run_start = i + 1;
-                }
-                Step::Closer => subshell_depth = subshell_depth.saturating_sub(1).max(0),
-                Step::Data => {}
+            if subshell_delta > 0 {
+                subshell_depth += 1;
+            } else if subshell_delta < 0 {
+                subshell_depth = subshell_depth.saturating_sub(1).max(0);
             }
             if b == b'\n'
                 && let Some(step) = body::step(line, run_start, i, pairing.is_open(), &modes)
@@ -187,6 +172,10 @@ pub(crate) fn next_boundary(line: &[u8], mut i: usize, state: &mut ScanState) ->
                 }
             }
             if b == b'\n' || b == b';' {
+                // The second `;` of a glued `;;` terminator arms the
+                // pending pattern seed (the `;` reset below leaves it
+                // armed; only a word consumes it).
+                seed.arm(line, i, pairing.top());
                 i += 1;
                 run_start = i;
                 place = Place::Command;

@@ -2129,22 +2129,18 @@ fn a_nested_block_in_an_arm_keeps_its_semi_semi() {
         // A closer-shaped nested pattern is a pattern word (task #273's rule at
         // arm granularity): the nested clause never matches, so nothing prints.
         ("case a in a) case b in done) echo pat;; esac;; esac", ""),
+        // The nested clause list with a **second** clause: its pattern reads
+        // in word-list place (the terminator re-seed, task #859), so the
+        // arm's stray-`)` rule stays clean where it once saw the `*)` in
+        // command position and bailed `missing ';;'`.
+        (
+            "case a in a) case b in x) echo n;; *) echo inner;; esac;; esac",
+            "inner\n",
+        ),
     ] {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), (want, 0), "{script}: {err}");
     }
-    // The nested clause list with a **second** clause is the row this task does
-    // not close: the arm's stray-`)` rule (task #300's, scoped to the region up
-    // to the window) sees the nested clause's `*)` in command position and bails
-    // `case: missing ';;' between clauses` at rc 1 where bash prints `inner` at
-    // rc 0. The plan pinned it as parity; the measured answer is pinned here.
-    let (out, err, code) = run("case a in a) case b in x) echo n;; *) echo inner;; esac;; esac");
-    assert_eq!(
-        (out.as_str(), code),
-        ("", 1),
-        "bash prints inner at rc 0: {err}"
-    );
-    assert!(err.contains("missing ';;'"), "{err}");
 }
 
 /// The nested-block rows bash rejects (rc 2) keep fdshell's own verdicts (its rc
@@ -2202,5 +2198,71 @@ fn a_semi_inside_a_nested_arm_block_stays_as_measured() {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), ("", 1), "{script}: bash rc 2: {err}");
         assert!(err.contains("stray ';;'"), "{script}: {err}");
+    }
+}
+
+/// A `case` pattern word shaped like a block opener behind a `;;` is word
+/// data (bash 5.3.20 rc 0, silent): the pattern word's place is a word
+/// list, not a command position, so `if)` never opens an `if` block and
+/// the real `esac` closes the case (task #859). Every opener twin, the
+/// first-arm row, the `|`-glued pattern and the `;&`/`;;&` spellings
+/// (spaced and glued to the pattern word) agree with bash; the `;;` inside
+/// a nested `if` body does not re-seed, and the `&&` behind `esac` splits
+/// as a cond-list boundary.
+#[test]
+fn an_opener_shaped_pattern_behind_a_clause_terminator_is_word_data() {
+    for script in [
+        "case x in a) echo p;; if) echo q;; esac",
+        "case x in a) echo p;; while) echo q;; esac",
+        "case x in a) echo p;; until) echo q;; esac",
+        "case x in a) echo p;; for) echo q;; esac",
+        "case x in a) echo p;; case) echo q;; esac",
+        "case x in if) echo p;; if) echo q;; esac",
+        "case x in if) echo p;; esac",
+        "case x in a) echo p;; if|while) echo q;; esac",
+        "case x in a) echo p;& if) echo q;; esac",
+        "case x in a) echo p;;& if) echo q;; esac",
+        "case x in a) echo p;;&if) echo q;; esac",
+        "case x in a) echo p;&if) echo q;; esac",
+        "case x in a) echo p;; if) echo q;; esac && echo tail",
+        "case x in a) if true; then echo i; fi;; if) echo q;; esac",
+        "case x in a) case y in b) echo n;; if) echo q;; esac;; esac",
+    ] {
+        let (out, err, code) = run(script);
+        let want = if script.ends_with("&& echo tail") {
+            "tail\n"
+        } else {
+            ""
+        };
+        assert_eq!((out.as_str(), code), (want, 0), "{script}: {err}");
+    }
+    // A matching opener pattern runs its clause body.
+    let (out, err, code) = run("case if in if) echo hit;; esac");
+    assert_eq!((out.as_str(), code), ("hit\n", 0), "{err}");
+    // The `;&` terminator runs the next clause unconditionally.
+    let (out, err, code) = run("case a in a) echo p;&if) echo q;; esac");
+    assert_eq!((out.as_str(), code), ("p\nq\n", 0), "{err}");
+    // The `;;&` terminator retests the next clause's pattern.
+    let (out, err, code) = run("case if in a) echo p;;&if) echo q;; esac");
+    assert_eq!((out.as_str(), code), ("q\n", 0), "{err}");
+    let (out, err, code) = run("case a in a) echo p;;&if) echo q;; esac");
+    assert_eq!((out.as_str(), code), ("p\n", 0), "{err}");
+}
+
+/// The rejections that stay rejections: an `esac)` pattern keeps fdshell's
+/// stray-`esac` reading (bash rc 2, fdshell rc 1), and a spaced `; ;` is
+/// no terminator (bash rc 2, fdshell rc 1) — both reject either way.
+#[test]
+fn an_opener_shaped_pattern_rejection_rows_stay_rejected() {
+    for (script, needle) in [
+        ("case x in a) echo p;; esac) echo q;; esac", "stray 'esac'"),
+        (
+            "case x in a) echo p; ; if) echo q;; esac",
+            "missing its closing 'esac'",
+        ),
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!((out.as_str(), code), ("", 1), "{script}: {err}");
+        assert!(err.contains(needle), "{script}: {err}");
     }
 }

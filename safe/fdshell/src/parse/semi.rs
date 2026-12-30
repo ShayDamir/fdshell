@@ -16,7 +16,7 @@ mod trim;
 
 pub(crate) use closing::{
     HeredocStructure, List, closing_keyword_index, glue_at, list_closing_keyword_index_from,
-    up_to_closing, walk_until,
+    terminator_tail, up_to_closing, walk_until,
 };
 pub(crate) use gap::{gap_run, gap_run_at_end, semi_byte};
 pub(crate) use preceded::{

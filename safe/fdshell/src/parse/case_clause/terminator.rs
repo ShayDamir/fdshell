@@ -39,7 +39,10 @@ pub(crate) enum Terminator {
 
 /// The terminator at token `i` of the arm region, `None` when token `i` starts
 /// none. Every word goes through [`Token::span_word`]'s raw-span gate (task #336), so a
-/// quoted `";"` / `"&"` pair is body data and terminates nothing.
+/// quoted `";"` / `"&"` pair is body data and terminates nothing. The `&`
+/// arms read a token **opening** with an unquoted `&` — the tokenizer glues
+/// the `&` to the pattern word behind it, so `&if)` is one token (task #859);
+/// the bare-`&` token is the spaced spelling of the same terminator.
 pub(crate) fn kind_at(region: &[Token], line: &[u8], i: usize) -> Option<Terminator> {
     let head = region.get(i)?;
     let next = region.get(i + 1)?;
@@ -47,7 +50,7 @@ pub(crate) fn kind_at(region: &[Token], line: &[u8], i: usize) -> Option<Termina
         return None;
     }
     // `;&` — the `&` is a word token glued to the `;`.
-    if next.span_word(b"&") && head.glued(next) {
+    if amp_prefixed(next) && head.glued(next) {
         return Some(Terminator::RunNext);
     }
     // `;;&` — the whole triple glued; anything else behind the `;;` pair, a spaced
@@ -55,12 +58,21 @@ pub(crate) fn kind_at(region: &[Token], line: &[u8], i: usize) -> Option<Termina
     // has always stopped at (its non-glued spellings included, D2).
     if next.span_word(b";") {
         let third = region.get(i + 2);
-        if head.glued(next) && third.is_some_and(|t| next.glued(t) && t.span_word(b"&")) {
+        if head.glued(next) && third.is_some_and(|t| next.glued(t) && amp_prefixed(t)) {
             return Some(Terminator::Retest);
         }
         return Some(Terminator::Stop);
     }
     None
+}
+
+/// Does `tok` open with an **unquoted** `&`? The mask bit, never the token
+/// text alone: a quoted `"&"` / `"&if` keeps its `&` as word text (task
+/// #336's gate, as [`super::stray`]'s `&`-prefixed check reads it).
+fn amp_prefixed(tok: &Token) -> bool {
+    tok.word
+        .as_bytes()
+        .is_ok_and(|w| w.first() == Some(&b'&') && !crate::mask::quoted_at(&tok.mask, 0))
 }
 
 /// The tokens a terminator takes — the resume step past it, added to

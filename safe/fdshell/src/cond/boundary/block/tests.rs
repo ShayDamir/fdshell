@@ -33,6 +33,32 @@ fn boundary_from(line: &[u8], i: usize) -> (usize, bool) {
     next_boundary(line, i, &mut ScanState::new())
 }
 
+/// A `case` pattern word shaped like a block opener behind a clause
+/// terminator is word data (bash rc 0), so the `&&` behind the block's
+/// `esac` splits as a cond-list boundary: the terminator re-seeds the
+/// next word [`Place::Pattern`] (task #859), in every terminator
+/// spelling (`;;`, `;&`, `;;&`, glued and spaced).
+#[test]
+fn a_clause_terminator_re_seeds_the_pattern_word_in_the_boundary_scan() {
+    for line in [
+        b"case x in a) echo p;; if) echo q;; esac && echo tail".as_slice(),
+        b"case x in a) echo p;& if) echo q;; esac && echo tail".as_slice(),
+        b"case x in a) echo p;&if) echo q;; esac && echo tail".as_slice(),
+        b"case x in a) echo p;;&if) echo q;; esac && echo tail".as_slice(),
+        b"case x in a) echo p;;& if) echo q;; esac && echo tail".as_slice(),
+    ] {
+        let want = line
+            .windows(2)
+            .position(|w| w == b"&&")
+            .unwrap_or_else(|| panic!("{line:?} has no `&&`"));
+        assert_eq!(
+            boundary_of(line),
+            (want, false),
+            "{line:?}: the `&&` behind `esac` splits"
+        );
+    }
+}
+
 /// The shapes of the reported bug: the whole block is one part, so the
 /// `&&` / `||` reaches the block's own cond list (bash runs it there).
 #[test]
@@ -273,7 +299,9 @@ fn in_block_words_follow_the_clause_rule() {
     );
     // `in esac`: a closer scores in the `case` list (`case x in esac`). The
     // scan sits inside a `case` block, so its pairing is seeded with the
-    // `case`'s own closer `esac` (task #309) — that is what pops here.
+    // `case`'s own closer `esac` (task #309) — that is what pops here, and
+    // the closer restarts command position from a pattern place (task
+    // #859), so the word behind the `esac` is a command again.
     let l = b"in esac";
     assert_eq!(
         word_delta(l, 0, &mut in_block(Closer::Esac), 0, Place::Command),
@@ -281,7 +309,7 @@ fn in_block_words_follow_the_clause_rule() {
     );
     assert_eq!(
         word_delta(l, 3, &mut in_block(Closer::Esac), 0, Place::Pattern),
-        (-1, Place::Data)
+        (-1, Place::Command)
     );
     // `in if)`: the glued form is a pattern word, not an opener.
     let l = b"in if)";

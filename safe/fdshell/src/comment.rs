@@ -39,6 +39,14 @@ pub(crate) fn scan_block(
     let mut run_backtick = state.in_backtick;
     let mut pairing = Pairing::new();
     pairing.open(open);
+    // A glued `case` clause terminator (`;;`, `;&`, `;;&`) re-seeds the
+    // next word-bearing run with [`Place::Pattern`]: bash reads the
+    // pattern word behind it as a word list, so an opener-shaped pattern
+    // (`if)`) must not open a block. The seed persists across empty runs
+    // (the terminator's own second `;`/`&`, a newline behind it) until the
+    // first word-bearing run reads it, and re-seeds only when the innermost
+    // open block is `Esac`, so a `;;` inside a nested `if`/`while` body
+    // re-seeds nothing.
     while i <= line.len() && pairing.is_open() {
         let kind = boundary(line, i, &state);
         if kind == Boundary::Char {
@@ -66,8 +74,20 @@ pub(crate) fn scan_block(
             &mut pairing,
         );
         // The seed belongs to the run the scan began in only: every later run
-        // starts a command word.
-        seed = Place::Command;
+        // starts a command word — except the pattern word behind a glued
+        // clause terminator, whose re-seed arms below. A word-bearing run
+        // consumes the re-seed (the next run is a command again); an empty
+        // run consumes nothing, so the seed the terminator armed survives
+        // the terminator's own second `;`/`&` and a newline behind it until
+        // the first word-bearing run reads it. The re-seed's
+        // [`Place::Pattern`] seed was already applied by the run's own
+        // [`depth_delta`] call, so the reset here is unconditional.
+        if !raw.is_empty() {
+            seed = Place::Command;
+        }
+        if terminator_at(line, i, &kind) && pairing.top() == Some(Closer::Esac) {
+            seed = Place::Pattern;
+        }
         if kind == Boundary::Comment {
             i = skip_comment(line, i);
             *start = i;
@@ -84,6 +104,26 @@ pub(crate) fn scan_block(
     }
     *quotes = state.quotes();
     (i, !pairing.is_open(), pairing.stray())
+}
+
+/// Whether the boundary at `i` ends a `case` clause: a **glued** terminator
+/// (`;;`, `;&`, `;;&`). The `&` spellings reach here as a `Separator` (the
+/// `pair_at_byte` predicate excludes the glued `&`), so the glued `&` behind
+/// the `;`s is the test — byte adjacency, not [`crate::scan::bg::is_bg`]:
+/// the `&` of `;&`/`;;&` is a clause-terminator operator, and a glued
+/// `&word` (`;&if)`) is still the terminator, where `is_bg`'s async-operator
+/// shape (a `&` standing alone) refuses it. A spaced `; ;` or `; &` is no
+/// terminator (bash rejects both), so the gluedness check is the predicate
+/// itself: `pair_at_byte` accepts the spaced pair and cannot stand in for it.
+fn terminator_at(line: &[u8], i: usize, kind: &Boundary) -> bool {
+    match kind {
+        Boundary::SemiSemi => line.get(i + 1) == Some(&b';'),
+        Boundary::Separator => {
+            line.get(i + 1) == Some(&b'&')
+                || (line.get(i + 1) == Some(&b';') && line.get(i + 2) == Some(&b'&'))
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]

@@ -149,8 +149,17 @@ pub(crate) fn after(
         // *argument* (`echo fi`) leaves the place alone. Task #309 adds the
         // **kind** half ([`closer_matches`]): the closer must be the one `top`
         // requires, so a `fi` in a `while` body is an ordinary word and the
-        // closer written behind it is an argument that scores nothing.
-        if matches!(place, Place::Command) && closer_matches(w, line, word_end, top) {
+        // closer written behind it is an argument that scores nothing. A
+        // closer in a **pattern** place restarts the same way when the
+        // pairing names its block (`top` is `Some`): closers score in
+        // [`Place::Command`] | [`Place::Pattern`] alike, so the `esac` behind
+        // a clause terminator (`;; esac done`, task #859) closes its case
+        // and the word behind it is a command again. A no-stack caller
+        // (`top` is `None`) keeps the row command-position-only: a `fi` in a
+        // `case` word list is pattern text, never a restart.
+        if (matches!(place, Place::Command) || (matches!(place, Place::Pattern) && top.is_some()))
+            && closer_matches(w, line, word_end, top)
+        {
             return Place::Command;
         }
     }

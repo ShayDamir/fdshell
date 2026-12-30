@@ -21,10 +21,13 @@
 //! the opener, the **name** slot included, is list data; the other walks start
 //! in command position as always.
 
+pub(super) mod terminator_tail;
+
 use super::Token;
 use super::word::{HeredocStructure, List, glue_at, next_word, scores_at, seed_place};
 use crate::bytes::continuation::continuation_free_span;
 use crate::keywords::{Closer, Glue, Pairing, Place, after, pair_payload, scores, word_place};
+use terminator_tail::terminator_tail;
 
 /// Walk `tokens` from `start` and answer the first index at which `stop` accepts
 /// the walk's state: `(index, depth, seed_depth, place)`. The predicate is asked
@@ -96,6 +99,25 @@ pub(crate) fn walk_until(
         } else {
             glue_at(tokens, i, word)
         };
+        // A `case` clause terminator's tail re-seeds the word as a
+        // pattern ([`Place::Pattern`]): the token-level twin of the byte
+        // scan's terminator re-seed ([`crate::comment::scan_block`]), so a
+        // second-arm opener pattern (`;; if)`, `;&if)`) never opens a
+        // block and the walk reaches the real `esac`. The gate is the
+        // pairing's innermost block — a `;;` inside a nested `if`/`while`
+        // body re-seeds nothing — and the terminator's tail is detected on
+        // glued spans, so a spaced `; ;` arms nothing. A `&word` tail is
+        // the terminator's tail *and* the pattern word, so this token
+        // scores in Pattern; a bare `;` tail re-seeds the **next** token
+        // (the arm below). The `;;` window search stops at the
+        // terminator's head, so this fires past its stop there; only the
+        // closing searches read past it.
+        let tail = pairing.top() == Some(Closer::Esac) && terminator_tail(tokens, i, mask);
+        let amp_word = tail
+            && word.len() > 1
+            && word.first() == Some(&b'&')
+            && !crate::mask::quoted_at(mask, 0);
+        let score_place = if amp_word { Place::Pattern } else { place };
         // A here-doc structure word scores nothing (task #432): the delimiter
         // word and a word written on a terminator line are brace-shaped
         // occasionally (`cat <<}`, `cat << {`), and they are structure, not brace
@@ -104,7 +126,7 @@ pub(crate) fn walk_until(
         let scored = if structure.is_structure(base + i, tok.start) {
             false
         } else {
-            scores_at(word, line, *end, place, list, next_word(tokens, i))
+            scores_at(word, line, *end, score_place, list, next_word(tokens, i))
         };
         // The gate reads the pairing **before** this word is applied: the
         // closer's kind must match the block it closes, not the one the word
@@ -118,6 +140,15 @@ pub(crate) fn walk_until(
         } else {
             after(word, line, *end, place, glue, pairing.top(), mask)
         };
+        // A bare `;` terminator tail re-seeds the **next** token as a
+        // pattern ([`Place::Pattern`]): the pattern word behind a `;;`. The
+        // `esac` behind a terminator is the case's own closer, and
+        // [`after`]'s closer row restarts Command from Pattern when the
+        // pairing names its block, so the word behind the `esac` is a
+        // command again.
+        if tail && !amp_word {
+            place = Place::Pattern;
+        }
         // A glued cond pair *inside* a token (`a||if` is one token) hides its
         // payload from the token walk: score the payload at the place the pair
         // sets, the same payload rule the byte scans apply via [`Glue`] (task

@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
 use crate::keywords::{Closer, Pairing};
+use alloc::vec::Vec;
 
 struct R {
     end: usize,
@@ -1317,5 +1318,81 @@ fn the_run_splits_its_words_on_a_space_or_a_tab() {
     assert!(
         !scan_open(raw, 5, Closer::Esac).closed,
         "the set is the two bytes, not every whitespace byte"
+    );
+}
+
+/// [`scan_block`] over a `case` block's text, seeded as [`super::scan_block`]'s
+/// `case` caller seeds it: the scan starts past the `case` keyword, so the
+/// match word is read as word data ([`Place::Data`], `segment/block`'s
+/// `list_seed`) and the pairing is seeded [`Closer::Esac`].
+fn scan_case(line: &[u8], start: usize) -> R {
+    let mut quotes = Quotes::new();
+    let mut s = start;
+    let (end, closed, _) = scan_block(line, start, &mut quotes, &mut s, Closer::Esac, Place::Data);
+    R {
+        end,
+        closed,
+        quote: quotes.double,
+        start: s,
+    }
+}
+
+/// A `case` pattern word shaped like a block opener behind a clause
+/// terminator is word data (bash rc 0): the terminator re-seeds the next run
+/// [`Place::Pattern`], so `if)` never opens an `if` block and the real `esac`
+/// closes the case. Each opener row is the kill row of the re-seed; the
+/// `;;&`/`;&` spellings ride the same predicate.
+#[test]
+fn a_clause_terminator_re_seeds_the_pattern_word_as_a_word_list() {
+    for kw in [b"if".as_slice(), b"while", b"until", b"for", b"case"] {
+        let mut line = Vec::from(b"case x in a) echo p;; ".as_slice());
+        line.extend_from_slice(kw);
+        line.extend_from_slice(b") echo q;; esac");
+        assert!(
+            scan_case(&line, 5).closed,
+            "{kw:?}: opener pattern is word data"
+        );
+        // The `;&` / `;;&` terminator spellings re-seed the same way.
+        let mut line = Vec::from(b"case x in a) echo p;& ".as_slice());
+        line.extend_from_slice(kw);
+        line.extend_from_slice(b") echo q;; esac");
+        assert!(
+            scan_case(&line, 5).closed,
+            "{kw:?}: `;&` re-seeds the pattern"
+        );
+        let mut line = Vec::from(b"case x in a) echo p;;& ".as_slice());
+        line.extend_from_slice(kw);
+        line.extend_from_slice(b") echo q;; esac");
+        assert!(
+            scan_case(&line, 5).closed,
+            "{kw:?}: `;;&` re-seeds the pattern"
+        );
+    }
+    // A newline behind the terminator splits an empty run first; the
+    // pending re-seed persists across it.
+    assert!(
+        scan_case(b"case x in a) echo p;;\nif) echo q;; esac", 5).closed,
+        "the pending seed persists across the empty run at the newline"
+    );
+    // A `;;` inside a nested `if` body re-seeds nothing: the innermost open
+    // block is `Fi`, not `Esac`, and the `fi` still closes the `if`.
+    assert!(
+        scan_case(
+            b"case x in a) if true; then echo i; fi;; if) echo q;; esac",
+            5
+        )
+        .closed,
+        "the `fi` pops before the `;;`, so the pattern re-seeds"
+    );
+    // A spaced `; ;` is no terminator (bash rejects it): the opener pattern
+    // still scores, and the scan stays unclosed.
+    assert!(
+        !scan_case(b"case x in a) echo p; ; if) echo q;; esac", 5).closed,
+        "a spaced `; ;` arms no re-seed"
+    );
+    // A single `;` separates commands inside an arm body: no re-seed.
+    assert!(
+        !scan_case(b"case x in a) echo p; if) echo q;; esac", 5).closed,
+        "a single `;` arms no re-seed"
     );
 }

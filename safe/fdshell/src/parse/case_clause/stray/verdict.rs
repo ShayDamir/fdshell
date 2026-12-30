@@ -7,7 +7,7 @@
 //! three scorers").
 
 use super::Token;
-use super::opens_groups;
+use super::opens::opens_groups;
 use crate::keywords::Place;
 use crate::mask::{MaskBit, quoted_at};
 
@@ -75,7 +75,7 @@ pub(crate) fn classify(before: Place, region: &[Token], i: usize) -> Option<Stra
 /// argument-position word contributes no openers, so the `)` written behind
 /// `echo (b` is the arm's stray paren (task #419). The gate is the call site's;
 /// [`opens_groups`]'s own byte contract stays the counter's tests.
-pub(crate) fn opens_groups_at(place: Place, bytes: &[u8], mask: &[MaskBit]) -> usize {
+pub(super) fn opens_groups_at(place: Place, bytes: &[u8], mask: &[MaskBit]) -> usize {
     if matches!(place, Place::Command) {
         opens_groups(bytes, mask)
     } else {

@@ -60,6 +60,41 @@ fn a_clause_closed_by_esac_has_an_empty_body() {
     assert!(clauses[1].body.data.is_empty());
 }
 
+/// A `case` pattern word shaped like a block opener behind a clause
+/// terminator is word data (bash rc 0): the terminator re-seeds the next
+/// word [`Place::Pattern`] in the clause walks, so a nested `case` arm
+/// and the `;&`/`;;&` spellings glued to the pattern word parse (task
+/// #859). The nested row's outer clause is one clause whose body carries
+/// the whole inner `case`; the flat rows are two clauses.
+#[test]
+fn a_terminator_re_seeds_the_pattern_word_in_the_clause_walks() {
+    let clauses = clauses_of(b"case x in a) case y in b) echo n;; if) echo q;; esac;; esac")
+        .unwrap_or_else(|e| panic!("nested case: {}", e.current_context()));
+    assert_eq!(clauses.len(), 1, "the outer arm is one clause");
+    for line in [
+        b"case x in a) echo p;&if) echo q;; esac".as_slice(),
+        b"case x in a) echo p;;&if) echo q;; esac".as_slice(),
+        b"case x in a) echo p;; if) echo q;; esac".as_slice(),
+    ] {
+        let clauses =
+            clauses_of(line).unwrap_or_else(|e| panic!("{line:?}: {}", e.current_context()));
+        assert_eq!(clauses.len(), 2, "{line:?}");
+        assert_eq!(clauses[0].body.data, ShortCStr::from(c"echo p"), "{line:?}");
+        assert_eq!(clauses[1].body.data, ShortCStr::from(c"echo q"), "{line:?}");
+        // The glued `&` comes off the pattern word, not into it.
+        assert_eq!(
+            clauses[1].patterns.len(),
+            1,
+            "{line:?}: one pattern in the second clause"
+        );
+        assert_eq!(
+            clauses[1].patterns[0].text,
+            ShortCStr::from(c"if"),
+            "{line:?}"
+        );
+    }
+}
+
 /// The missing-paren verdict stays the **paren** rule it always was: a pattern
 /// list that never reaches its `)` (the position, which used to be the test, is
 /// not the shape — `case x in a) esac` reaches `esac_idx` right after a

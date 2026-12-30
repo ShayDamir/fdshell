@@ -821,10 +821,20 @@ fn a_closer_restarts_command_position_only_for_its_own_block() {
     // The **place** gate comes first and is unchanged: an argument-position
     // closer leaves the place alone even for the block it closes (task #236).
     assert_eq!(after_in(b"fi", Place::Data, Closer::Fi), Place::Data);
-    // A pattern list: the closer row is command-position-only, so the `case`
-    // list's `esac` leaves the place as it always did (its *score* is gated by
-    // [`scores`], not here).
-    assert_eq!(after_in(b"esac", Place::Pattern, Closer::Esac), Place::Data);
+    // A pattern place: the block's **own** closer restarts command position
+    // (closers score in [`Place::Command`] | [`Place::Pattern`] alike), so
+    // the `esac` behind a clause terminator closes its case and the word
+    // behind it is a command again (`;; esac done`, task #859). A closer
+    // that does not match the pairing is pattern text.
+    assert_eq!(
+        after_in(b"esac", Place::Pattern, Closer::Esac),
+        Place::Command
+    );
+    assert_eq!(after_in(b"fi", Place::Pattern, Closer::Esac), Place::Data);
+    assert_eq!(after_in(b"done", Place::Pattern, Closer::Esac), Place::Data);
+    // A no-stack caller (`top` is `None`) keeps the row command-position-only:
+    // a `fi` in a `case` word list is pattern text, never a restart.
+    assert_eq!(after_word(b"fi", Place::Pattern), Place::Data);
     // A glued closer (`fi>f`, the `&|<>` boundary set) is the same closer.
     assert_eq!(
         after_in(b"fi>f", Place::Command, Closer::Fi),

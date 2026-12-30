@@ -16,6 +16,7 @@ mod word;
 #[cfg(test)]
 pub(crate) use index::list_closing_keyword_index;
 pub(crate) use index::{closing_keyword_index, list_closing_keyword_index_from};
+pub(crate) use walk::terminator_tail::terminator_tail;
 pub(crate) use walk::walk_until;
 pub(crate) use word::{HeredocStructure, List, glue_at};
 

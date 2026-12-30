@@ -159,6 +159,34 @@ impl Token {
         Some(vec![opened])
     }
 
+    /// The terminator's `&` off a glued `;&`/`;;&` pattern word (task #859):
+    /// the tokenizer glues the `&` to the pattern word behind it, so
+    /// `&if)` is one token, and the clause walk takes the `&` off so the
+    /// pattern list reads `if`. Only an **unquoted** leading `&` with
+    /// content behind it is taken — a bare `&` token is the terminator's
+    /// own word (the resume past it is [`crate::parse::semi::closing`]'s
+    /// count, not this strip), and a quoted `"&if` keeps its `&` as text.
+    /// Text, mask, spans and the raw span move together, as
+    /// [`Token::take_open_paren`] moves them.
+    pub(crate) fn take_amp_prefix(&self) -> Option<Vec<Token>> {
+        if quoted_at(&self.mask, 0) {
+            return None;
+        }
+        let stripped = self.word.strip_prefix(b"&")?;
+        if stripped.is_empty() {
+            return None;
+        }
+        let opened: Token = Token {
+            word: stripped,
+            start: self.start + 1,
+            end: self.end,
+            fully_quoted: self.fully_quoted,
+            mask: self.mask.iter().skip(1).copied().collect(),
+            spans: self.spans.iter().map(|&i| i.saturating_sub(1)).collect(),
+        };
+        Some(vec![opened])
+    }
+
     /// The word-level twin of [`Token::take_open_paren`] (task **#470**): the
     /// word's first byte is `(` **and** that byte's mask bit is unquoted — the
     /// same two signals `take_open_paren` and `stray::opens_groups` read. The

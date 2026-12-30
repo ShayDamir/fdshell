@@ -30,7 +30,10 @@ fn owns(w: &[u8]) -> bool {
 ///
 /// The clause's first token goes through [`Token::take_open_paren`] first, so
 /// the pattern list starts behind bash's optional leading `(` (POSIX 2.9.4.3's
-/// `( pattern-list )`, task #334).
+/// `( pattern-list )`, task #334). When `strip_amp` holds — the previous
+/// clause ended with a `;&`/`;;&` terminator whose `&` is glued to this
+/// clause's first pattern word — the first token goes through
+/// [`Token::take_amp_prefix`] instead, taking the terminator's `&` off.
 ///
 /// The separator tests read **raw spans**, never the token text. The `|` is
 /// [`pipe_token_span`]'s — task #261's ONE pipe-token predicate: a pipe token's
@@ -57,6 +60,7 @@ pub(super) fn collect_patterns(
     line: &[u8],
     pos: &mut usize,
     esac_idx: usize,
+    strip_amp: bool,
 ) -> Result<Vec<pattern::Pattern>, Report<ParseError>> {
     let mut patterns = Vec::new();
     let mut current_pattern = Vec::new();
@@ -64,6 +68,13 @@ pub(super) fn collect_patterns(
     // One token, one byte, the clause's **first** token only: `((a*))` keeps its
     // second `(`, and a `(` written behind a `|` (`z|(a)`) is pattern text.
     if let Some(opened) = tokens.get(*pos).and_then(Token::take_open_paren) {
+        current_pattern.extend(opened);
+        *pos += 1;
+    }
+    // The `&` of a glued `;&`/`;;&` terminator, taken off the clause's
+    // first pattern word: the resume landed on the `&word` token, and the
+    // walk reads the pattern behind the `&` (task #859).
+    if strip_amp && let Some(opened) = tokens.get(*pos).and_then(Token::take_amp_prefix) {
         current_pattern.extend(opened);
         *pos += 1;
     }

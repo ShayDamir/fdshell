@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
-use super::{Stray, opens_groups, verdict};
+use super::opens::opens_groups;
+use super::{Stray, verdict};
 use crate::mask::MaskBit;
 use crate::parse::token::tokenize_statement;
 use alloc::vec;
@@ -278,18 +279,26 @@ fn an_escaped_paren_opens_no_group() {
 
 /// The bound is the `;;` **window**, so the next clause's own pattern parens are
 /// never in scope: the arm `echo hi` of `a) echo hi;; b) ;; esac` is clean, and
-/// the same region taken past the separator is not.
+/// the pattern behind the terminator reads in word-list place — the
+/// terminator's re-seed (task #859) — even when the window does not bound
+/// the walk. A single `;` arms no re-seed, so the paren behind it is still
+/// the missing-`;;` shape.
 #[test]
 fn the_limit_is_the_semi_semi_window() {
     // `echo hi;;b)`: the window sits at index 2.
     assert_eq!(verdict_of(b"echo hi;;b)", Some(2)), None);
     assert_eq!(verdict_of(b"echo hi;;b)", Some(4)), None);
-    // Past the window (the mutation of the bound) the clause's paren is seen.
+    // Past the window the pattern behind the terminator still reads as a
+    // pattern, not a clause paren.
+    assert_eq!(verdict_of(b"echo hi;;b)", Some(6)), None);
+    assert_eq!(verdict_of(b"echo hi;;b)", None), None);
+    // A single `;` is no terminator: the paren behind it is seen, bounded
+    // or not (the bound is exclusive: index 5 keeps the `)` at index 4).
+    assert_eq!(verdict_of(b"echo hi;b)", None), Some(Stray::ClausePattern));
     assert_eq!(
-        verdict_of(b"echo hi;;b)", Some(6)),
+        verdict_of(b"echo hi;b)", Some(5)),
         Some(Stray::ClausePattern)
     );
-    assert_eq!(verdict_of(b"echo hi;;b)", None), Some(Stray::ClausePattern));
 }
 
 /// A region that *starts* at the paren has no word before it — the `i > 0`
@@ -317,12 +326,9 @@ fn a_paren_with_no_word_before_it_is_a_stray_close_paren() {
 /// level — so the region the walk reads now spans a nested block. Up to that
 /// window a nested pattern paren is still not a clause paren (the word behind
 /// `in` is a word-list word), and the region's last window decides where the walk
-/// stops; past it, the nested clause's `)` in command position is seen. The second
-/// line is the nested clause list with a **second** clause: its pattern sits in
-/// command position (the nested `;;` restarted it), so this rule answers
-/// `case: missing ';;' between clauses` where bash rc 0 runs both clauses — the
-/// divergence the plan's pin list calls parity, pinned as measured in
-/// `tests/case.rs::a_nested_block_in_an_arm_keeps_its_semi_semi`. The limits are
+/// stops. A nested clause's second pattern reads in word-list place too — the
+/// terminator re-seed (task #859) — so the two-clause nested list is clean
+/// where the plan's earlier pin called the divergence parity. The limits are
 /// the helper's, so they index the **whole** token list of each line: the outer
 /// `;;` pair sits at index 15 of the first line and 21 of the second, the nested
 /// clause's own window at index 12 of both.
@@ -340,10 +346,10 @@ fn the_window_test_reads_the_region_it_now_spans() {
     );
 
     // The two-clause nested list: the walk to the outer window (index 21) crosses
-    // the nested second clause's pattern paren, and its word sits in command
-    // position — the rule fires.
+    // the nested second clause's pattern paren, which the nested `;;` re-seeds
+    // as a pattern — the walk is clean.
     let line = b"case a in a) case b in x) echo n;; *) echo inner;; esac;; esac";
-    assert_eq!(verdict_of(line, Some(21)), Some(Stray::ClausePattern));
+    assert_eq!(verdict_of(line, Some(21)), None);
     assert_eq!(
         verdict_of(line, Some(12)),
         None,
