@@ -66,7 +66,10 @@ fn render_zint(n: i64, width: usize) -> Vec<u8> {
     } else {
         digits.as_slice()
     };
-    out.extend(core::iter::repeat_n(b'0', width - out.len() - magnitude.len()));
+    out.extend(core::iter::repeat_n(
+        b'0',
+        width - out.len() - magnitude.len(),
+    ));
     out.extend_from_slice(magnitude);
     out
 }

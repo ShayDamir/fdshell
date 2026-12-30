@@ -4,7 +4,9 @@ use builtins::error::BuiltinError;
 use std::ffi::CString;
 use std::os::unix::fs::PermissionsExt;
 use sys::{
-    ShortCStr, fcntl::{O_DIRECTORY, O_PATH}, siginfo::WaitStatus,
+    ShortCStr,
+    fcntl::{O_DIRECTORY, O_PATH},
+    siginfo::WaitStatus,
 };
 use testutil::scratch;
 

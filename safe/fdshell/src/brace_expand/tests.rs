@@ -492,7 +492,10 @@ fn cross_left_prepends_and_an_empty_single_is_identity() {
         vec![b"a".to_vec()]
     );
     // A single empty word on the right still crosses like `cross` does.
-    assert_eq!(cross_left(b"pre", vec![vec![]]).unwrap(), vec![b"pre".to_vec()]);
+    assert_eq!(
+        cross_left(b"pre", vec![vec![]]).unwrap(),
+        vec![b"pre".to_vec()]
+    );
 }
 
 #[test]
@@ -505,7 +508,10 @@ fn cross_right_appends_and_an_empty_single_is_identity() {
         cross_right(vec![b"a".to_vec()], b"").unwrap(),
         vec![b"a".to_vec()]
     );
-    assert_eq!(cross_right(vec![vec![]], b"post").unwrap(), vec![b"post".to_vec()]);
+    assert_eq!(
+        cross_right(vec![vec![]], b"post").unwrap(),
+        vec![b"post".to_vec()]
+    );
 }
 
 #[test]

@@ -83,7 +83,10 @@ fn expand_line(
     if let Some((old, new)) = quick::form(line) {
         let start = joined.len();
         quick::resolve(old, new, line, list, joined)?;
-        printed_line(joined.get(start..).ok_or(Report::new(CmdError::Never))?, printed);
+        printed_line(
+            joined.get(start..).ok_or(Report::new(CmdError::Never))?,
+            printed,
+        );
         return Ok(());
     }
     let found = scan::designators(line);
@@ -102,7 +105,10 @@ fn expand_line(
         at = found_here.span.end;
     }
     joined.extend_from_slice(line.get(at..).ok_or(Report::new(CmdError::Never))?);
-    printed_line(joined.get(start..).ok_or(Report::new(CmdError::Never))?, printed);
+    printed_line(
+        joined.get(start..).ok_or(Report::new(CmdError::Never))?,
+        printed,
+    );
     Ok(())
 }
 

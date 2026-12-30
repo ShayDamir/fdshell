@@ -45,10 +45,7 @@ pub fn cross_total(left: usize, right: usize) -> Result<usize, Report<ParseError
 /// Prepend the borrowed `single` to every word of `right` — `cross` with a
 /// one-word left side. An empty `single` is the identity, as in [`cross`];
 /// bails when the result would exceed [MAX_WORDS].
-pub fn cross_left(
-    single: &[u8],
-    right: Vec<Vec<u8>>,
-) -> Result<Vec<Vec<u8>>, Report<ParseError>> {
+pub fn cross_left(single: &[u8], right: Vec<Vec<u8>>) -> Result<Vec<Vec<u8>>, Report<ParseError>> {
     if single.is_empty() {
         return Ok(right);
     }
@@ -66,10 +63,7 @@ pub fn cross_left(
 /// Append the borrowed `single` to every word of `left` — `cross` with a
 /// one-word right side. An empty `single` is the identity, as in [`cross`];
 /// bails when the result would exceed [MAX_WORDS].
-pub fn cross_right(
-    left: Vec<Vec<u8>>,
-    single: &[u8],
-) -> Result<Vec<Vec<u8>>, Report<ParseError>> {
+pub fn cross_right(left: Vec<Vec<u8>>, single: &[u8]) -> Result<Vec<Vec<u8>>, Report<ParseError>> {
     if single.is_empty() {
         return Ok(left);
     }

@@ -166,7 +166,7 @@ fn ignorespace_skips_a_line_that_starts_with_a_space() {
 fn up_from_the_bottom_is_the_newest_entry() {
     let entries = words_of(&[c"first", c"second", c"third"]);
     assert_eq!(
-        recall(&entries, None, Direction::Up, b"").as_deref(),
+        recall(&entries, None, Direction::Up, b""),
         Some(b"third".as_slice())
     );
 }
@@ -177,11 +177,11 @@ fn up_from_the_bottom_is_the_newest_entry() {
 fn each_up_is_the_entry_before_it_and_past_the_top_the_key_does_nothing() {
     let entries = words_of(&[c"first", c"second", c"third"]);
     assert_eq!(
-        recall(&entries, Some(2), Direction::Up, b"typed").as_deref(),
+        recall(&entries, Some(2), Direction::Up, b"typed"),
         Some(b"second".as_slice())
     );
     assert_eq!(
-        recall(&entries, Some(1), Direction::Up, b"typed").as_deref(),
+        recall(&entries, Some(1), Direction::Up, b"typed"),
         Some(b"first".as_slice())
     );
     assert_eq!(recall(&entries, Some(0), Direction::Up, b"typed"), None);
@@ -194,16 +194,16 @@ fn each_up_is_the_entry_before_it_and_past_the_top_the_key_does_nothing() {
 fn down_walks_back_to_the_bottom_slot_and_past_it_does_nothing() {
     let entries = words_of(&[c"first", c"second"]);
     assert_eq!(
-        recall(&entries, Some(0), Direction::Down, b"typed").as_deref(),
+        recall(&entries, Some(0), Direction::Down, b"typed"),
         Some(b"second".as_slice())
     );
     assert_eq!(
-        recall(&entries, Some(1), Direction::Down, b"typed").as_deref(),
+        recall(&entries, Some(1), Direction::Down, b"typed"),
         Some(b"typed".as_slice())
     );
     assert_eq!(recall(&entries, None, Direction::Down, b"typed"), None);
     assert_eq!(
-        recall(&entries, Some(1), Direction::Down, b"").as_deref(),
+        recall(&entries, Some(1), Direction::Down, b""),
         Some(b"".as_slice())
     );
     assert_eq!(recall(&[], None, Direction::Up, b"typed"), None);
