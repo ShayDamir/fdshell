@@ -14,6 +14,7 @@ use hashbrown::HashMap;
 use sys::ShortCStr;
 
 pub(crate) mod anon;
+pub(crate) mod named;
 
 /// Both background-job tables: named (pidvar form) and anonymous (plain `&`).
 /// The tables stay private — callers go through the getters and the removals
@@ -41,48 +42,12 @@ impl Jobs {
         }
     }
 
-    /// Insert (replacing) a named pidvar job under `name`, stamping its launch number
-    /// (a re-insert is a new launch, so it gets a new number) and handing that number
-    /// back: the launch line prints it (task #695).
-    pub(crate) fn insert_named(&mut self, name: ShortCStr, mut task: Task) -> u64 {
-        let seq = self.stamp(&mut task);
-        if let Some(pid) = self.named.get(&name).map(|t| t.child_pid) {
-            self.evict(&pid, &name);
-        }
-        let pid = task.child_pid;
-        self.named.insert(name.clone(), task);
-        self.named_by_pid.insert(pid, name);
-        seq
-    }
-
     /// Record a plain-`&` job at the tail of the nameless deque, stamping its launch
     /// number and handing that number back (task #695's launch line).
     pub(crate) fn push_anon(&mut self, mut task: Task) -> u64 {
         let seq = self.stamp(&mut task);
         self.anon.push(task);
         seq
-    }
-
-    /// Remove a named job by name (`unset`, `waitpid &name`).
-    pub(crate) fn remove_named(&mut self, name: &ShortCStr) -> Option<Task> {
-        let task = self.named.remove(name)?;
-        self.evict(&task.child_pid, name);
-        Some(task)
-    }
-
-    /// The named job stored under `name` (`wait { &task }` arms poll its pidfd).
-    pub(crate) fn get_named(&self, name: &ShortCStr) -> Option<&Task> {
-        self.named.get(name)
-    }
-
-    /// `true` when the named table holds `name`.
-    pub(crate) fn contains_named(&self, name: &ShortCStr) -> bool {
-        self.named.contains_key(name)
-    }
-
-    /// The named table's job count.
-    pub(crate) fn named_len(&self) -> usize {
-        self.named.len()
     }
 
     /// The nameless deque's job count.
@@ -101,11 +66,6 @@ impl Jobs {
         self.anon.pidfds()
     }
 
-    /// The named table's keys, in iteration order (`wait` without operands).
-    pub(crate) fn named_keys(&self) -> Vec<ShortCStr> {
-        self.named.keys().cloned().collect()
-    }
-
     /// Remove a job by child pid: the named table first (its keys are the
     /// `waitpid` handles), then the nameless deque (`wait $!` of a plain `&`).
     pub(crate) fn remove_by_pid(&mut self, pid: sys::Pid) -> Option<Task> {
@@ -119,16 +79,6 @@ impl Jobs {
     /// Drain the nameless deque in FIFO order (`wait` without operands).
     pub(crate) fn drain_anon(&mut self) -> VecDeque<Task> {
         self.anon.drain()
-    }
-
-    /// Drain the named table (every job, in iteration order).
-    pub(crate) fn drain_named(&mut self) -> Vec<Task> {
-        let mut out = Vec::new();
-        for (name, task) in core::mem::take(&mut self.named) {
-            self.evict(&task.child_pid, &name);
-            out.push(task);
-        }
-        out
     }
 
     /// `true` when neither table holds a job.
