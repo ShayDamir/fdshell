@@ -44,7 +44,8 @@ pub(crate) fn resolve(
     new: &[u8],
     line: &[u8],
     list: &[ShortCStr],
-) -> Result<Vec<u8>, Report<CmdError>> {
+    out: &mut Vec<u8>,
+) -> Result<(), Report<CmdError>> {
     let Some(entry) = list.last() else {
         bail!(CmdError::EventNotFound(as_typed(b"!!")?));
     };
@@ -55,11 +56,10 @@ pub(crate) fn resolve(
     let Some(at) = bytes.windows(old.len()).position(|w| w == old) else {
         bail!(CmdError::SubstitutionFailed(as_typed(line)?));
     };
-    let mut out = Vec::new();
     out.extend_from_slice(bytes.get(..at).unwrap_or(b""));
     out.extend_from_slice(new);
     out.extend_from_slice(bytes.get(at + old.len()..).unwrap_or(b""));
-    Ok(out)
+    Ok(())
 }
 
 #[cfg(test)]

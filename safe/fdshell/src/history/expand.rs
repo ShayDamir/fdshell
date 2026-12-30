@@ -48,63 +48,62 @@ pub(crate) fn expand(
     printed: &mut Vec<u8>,
 ) -> Result<Option<ShortCStr>, Report<CmdError>> {
     let regions = body_regions(input);
-    let mut parts: Vec<Vec<u8>> = Vec::new();
-    for range in lines::physical_lines(input) {
-        let text = input
-            .get(range.clone())
-            .ok_or(Report::new(CmdError::Never))?;
-        let line = if lines::in_region(&regions, range.start) {
-            text.to_vec()
-        } else {
-            expand_line(text, list, printed)?
-        };
-        parts.push(line);
-    }
-    if printed.is_empty() {
-        return Ok(None);
-    }
     let mut joined = Vec::new();
-    for (n, line) in parts.iter().enumerate() {
+    for (n, range) in lines::physical_lines(input).into_iter().enumerate() {
         if n > 0 {
             joined.push(b'\n');
         }
-        joined.extend_from_slice(line);
+        let text = input
+            .get(range.clone())
+            .ok_or(Report::new(CmdError::Never))?;
+        if lines::in_region(&regions, range.start) {
+            joined.extend_from_slice(text);
+        } else {
+            expand_line(text, list, printed, &mut joined)?;
+        }
+    }
+    if printed.is_empty() {
+        return Ok(None);
     }
     Ok(Some(
         ShortCStr::from_vec(joined).change_context(CmdError::Never)?,
     ))
 }
 
-/// One physical line: the verbatim copy when it holds no designator, the assembly when it does,
-/// the form's answer when the line opens with `^`. A line that changed is appended to `printed`,
-/// newline-terminated — nothing is appended for a line that did not (measured).
+/// One physical line, appended to `joined`: the verbatim copy when it holds no designator, the
+/// assembly when it does, the form's answer when the line opens with `^`. A line that changed is
+/// appended to `printed`, newline-terminated — nothing is appended for a line that did not
+/// (measured).
 fn expand_line(
     line: &[u8],
     list: &[ShortCStr],
     printed: &mut Vec<u8>,
-) -> Result<Vec<u8>, Report<CmdError>> {
+    joined: &mut Vec<u8>,
+) -> Result<(), Report<CmdError>> {
     if let Some((old, new)) = quick::form(line) {
-        let answer = quick::resolve(old, new, line, list)?;
-        printed_line(&answer, printed);
-        return Ok(answer);
+        let start = joined.len();
+        quick::resolve(old, new, line, list, joined)?;
+        printed_line(joined.get(start..).ok_or(Report::new(CmdError::Never))?, printed);
+        return Ok(());
     }
     let found = scan::designators(line);
     if found.is_empty() {
-        return Ok(line.to_vec());
+        joined.extend_from_slice(line);
+        return Ok(());
     }
-    let mut out = Vec::new();
+    let start = joined.len();
     let mut at = 0;
     for found_here in &found {
-        out.extend_from_slice(
+        joined.extend_from_slice(
             line.get(at..found_here.span.start)
                 .ok_or(Report::new(CmdError::Never))?,
         );
-        out.extend_from_slice(&designate::resolve(found_here, line, list)?);
+        joined.extend_from_slice(&designate::resolve(found_here, line, list)?);
         at = found_here.span.end;
     }
-    out.extend_from_slice(line.get(at..).ok_or(Report::new(CmdError::Never))?);
-    printed_line(&out, printed);
-    Ok(out)
+    joined.extend_from_slice(line.get(at..).ok_or(Report::new(CmdError::Never))?);
+    printed_line(joined.get(start..).ok_or(Report::new(CmdError::Never))?, printed);
+    Ok(())
 }
 
 /// The print of one changed line, as bash shows it: the expanded text, its own line, on the

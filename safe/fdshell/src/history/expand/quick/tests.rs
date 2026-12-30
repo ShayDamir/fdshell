@@ -58,12 +58,15 @@ fn the_two_answers_when_nothing_matches() {
 
 /// The line the form answers, as bytes.
 fn answer(old: &[u8], new: &[u8], line: &[u8], list: &[ShortCStr]) -> Vec<u8> {
-    resolve(old, new, line, list).unwrap()
+    let mut out = Vec::new();
+    resolve(old, new, line, list, &mut out).unwrap();
+    out
 }
 
 /// The message the form answers when it finds nothing, rendered as the error layer renders it.
 fn message(old: &[u8], new: &[u8], line: &[u8], list: &[ShortCStr]) -> String {
-    resolve(old, new, line, list)
+    let mut sink = Vec::new();
+    resolve(old, new, line, list, &mut sink)
         .unwrap_err()
         .current_context()
         .to_string()
