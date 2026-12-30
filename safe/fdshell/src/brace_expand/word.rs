@@ -8,10 +8,8 @@ use super::gobbler::GroupType;
 use super::seq::expand_seqterm;
 use crate::depth::guarded;
 use crate::error::parse::ParseError;
-use alloc::vec;
 use alloc::vec::Vec;
-use concat::cross;
-use concat::expand_amble;
+use concat::{cross, cross_left, cross_pair, cross_right, expand_amble};
 use error_stack::Report;
 use find::find_group;
 
@@ -50,15 +48,14 @@ fn expand_word_at(text: &[u8], depth: u32) -> Result<Option<Vec<Vec<u8>>>, Repor
         },
     };
 
-    let mut result = cross(vec![preamble.to_vec()], amble_words)?;
+    let mut result = cross_left(preamble, amble_words)?;
     if !postamble.is_empty() {
         // A trailing group is a sibling, not a level: its word count is what
         // caps this chain (`seq.rs::MAX_WORDS`), so the depth does not grow.
-        let post_words = match expand_word(postamble, depth)? {
-            Some(words) => words,
-            None => vec![postamble.to_vec()],
+        result = match expand_word(postamble, depth)? {
+            Some(words) => cross(result, words)?,
+            None => cross_right(result, postamble)?,
         };
-        result = cross(result, post_words)?;
     }
     Ok(Some(result))
 }
@@ -75,10 +72,10 @@ fn seq_literal(
     if postamble.is_empty() {
         return Ok(None);
     }
-    let base = cross(vec![preamble.to_vec()], vec![group.to_vec()])?;
+    let base = cross_pair(preamble, group);
     let post_words = match expand_word(postamble, depth)? {
         Some(words) => words,
-        None => vec![postamble.to_vec()],
+        None => return Ok(Some(cross_right(base, postamble)?)),
     };
     Ok(Some(cross(base, post_words)?))
 }

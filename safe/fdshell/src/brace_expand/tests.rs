@@ -3,7 +3,7 @@ use super::expand;
 use super::gobbler::{GroupType, gobble};
 use super::protect::protected;
 use super::seq::{MAX_WORDS, SeqKind, SeqSpec, expand_seqterm, valid_seqterm};
-use super::word::concat::{cross, cross_total};
+use super::word::concat::{cross, cross_left, cross_pair, cross_right, cross_total};
 use super::word::expand_word;
 use crate::error::cmd::CmdError;
 use crate::error::parse::ParseError;
@@ -469,6 +469,46 @@ fn cross_two_words_with_empty_first_is_not_identity() {
         cross(vec![vec![], b"x".to_vec()], vec![b"a".to_vec()]).unwrap(),
         vec![b"a".to_vec(), b"xa".to_vec()]
     );
+}
+
+#[test]
+fn cross_left_prepends_and_an_empty_single_is_identity() {
+    assert_eq!(
+        cross_left(b"pre", vec![b"a".to_vec(), b"b".to_vec()]).unwrap(),
+        vec![b"prea".to_vec(), b"preb".to_vec()]
+    );
+    assert_eq!(
+        cross_left(b"", vec![b"a".to_vec()]).unwrap(),
+        vec![b"a".to_vec()]
+    );
+    // A single empty word on the right still crosses like `cross` does.
+    assert_eq!(cross_left(b"pre", vec![vec![]]).unwrap(), vec![b"pre".to_vec()]);
+}
+
+#[test]
+fn cross_right_appends_and_an_empty_single_is_identity() {
+    assert_eq!(
+        cross_right(vec![b"a".to_vec(), b"b".to_vec()], b"post").unwrap(),
+        vec![b"apost".to_vec(), b"bpost".to_vec()]
+    );
+    assert_eq!(
+        cross_right(vec![b"a".to_vec()], b"").unwrap(),
+        vec![b"a".to_vec()]
+    );
+    assert_eq!(cross_right(vec![vec![]], b"post").unwrap(), vec![b"post".to_vec()]);
+}
+
+#[test]
+fn cross_pair_concatenates_the_two_borrowed_words() {
+    assert_eq!(cross_pair(b"pre", b"{x}"), vec![b"pre{x}".to_vec()]);
+    assert_eq!(cross_pair(b"", b""), vec![Vec::<u8>::new()]);
+}
+
+#[test]
+fn cross_left_and_cross_right_enforce_the_word_cap() {
+    let over: Vec<Vec<u8>> = vec![Vec::<u8>::new(); MAX_WORDS + 1];
+    assert!(cross_left(b"pre", over.clone()).is_err());
+    assert!(cross_right(over, b"post").is_err());
 }
 
 #[test]
