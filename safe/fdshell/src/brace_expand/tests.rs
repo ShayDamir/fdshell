@@ -374,6 +374,16 @@ fn mkseq_direction_is_a_predicate_pair() {
 }
 
 #[test]
+fn mkseq_single_i64_min_element_renders_its_digits() {
+    // `i64::MIN` has no negation: the renderer's `unsigned_abs` path, reached
+    // only for a single-element sequence.
+    assert_eq!(
+        strings(seq(i64::MIN, i64::MIN, 1).mkseq().unwrap().unwrap()),
+        ["-9223372036854775808"]
+    );
+}
+
+#[test]
 fn mkseq_zero_padding_with_signs() {
     let mut spec = seq(-1, 1, 1);
     spec.kind = SeqKind::ZInt;
