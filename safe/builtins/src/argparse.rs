@@ -7,13 +7,20 @@
 
 use core::ffi::CStr;
 use error_stack::{Report, ResultExt, bail};
-use sys::ImportedFd;
+use sys::{ImportedFd, ShortCStr};
 
 use crate::error::{BuiltinError, ModeParseError};
 
 pub fn wants_help(args: &[&CStr]) -> bool {
     args.iter()
         .any(|a| a.to_bytes() == b"--help" || a.to_bytes() == b"-h")
+}
+
+/// The `ShortCStr` twin of [`wants_help`], for the parsers that already hold
+/// local words: any position answers, exactly as the `&CStr` scan does.
+pub fn wants_help_short(args: &[ShortCStr]) -> bool {
+    args.iter()
+        .any(|a| a.eq_bytes(b"--help") || a.eq_bytes(b"-h"))
 }
 
 pub fn split(arg: &CStr) -> Result<(&[u8], Option<&CStr>), Report<BuiltinError>> {

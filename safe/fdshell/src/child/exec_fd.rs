@@ -1,23 +1,15 @@
 // mutants: --include-test fdshell --include-test envvars --include-test readme_example --include-test busybox
-use alloc::vec::Vec;
-use core::ffi::CStr;
 use error_stack::{Report, ResultExt};
-use sys::{ExportedCStr, ShortCStr};
+use sys::ExportedCStr;
 
 use super::Ctx;
 
-fn lookup_var(args: &[ShortCStr]) -> Result<ShortCStr, Report<builtins::error::BuiltinError>> {
-    Ok(args
-        .first()
-        .and_then(|a| a.strip_prefix(b"%"))
-        .ok_or(builtins::error::BuiltinError::InvalidArgument("var"))?)
-}
-
 pub(super) fn handle_exec_fd(ctx: &mut Ctx) -> Result<i32, Report<builtins::error::BuiltinError>> {
-    let _sealed: Vec<ExportedCStr> = ctx.args.iter().map(|a| a.export()).collect();
-    let words: Vec<&CStr> = _sealed.iter().map(|s| s.as_ref()).collect();
-    builtins::execfd::parse::execfd_parse(&words)?;
-    let varname = lookup_var(ctx.args)?;
+    let cfg = builtins::execfd::parse::execfd_parse(ctx.args)?;
+    let varname = cfg
+        .var
+        .strip_prefix(b"%")
+        .ok_or(builtins::error::BuiltinError::InvalidArgument("var"))?;
     let var = ctx
         .state
         .fds
@@ -43,10 +35,11 @@ pub(super) fn handle_exec_fd(ctx: &mut Ctx) -> Result<i32, Report<builtins::erro
 }
 
 pub(super) fn handle_exec_at(ctx: &mut Ctx) -> Result<i32, Report<builtins::error::BuiltinError>> {
-    let _sealed: Vec<ExportedCStr> = ctx.args.iter().map(|a| a.export()).collect();
-    let words: Vec<&CStr> = _sealed.iter().map(|s| s.as_ref()).collect();
-    let cfg = builtins::execat::parse::execat_parse(&words)?;
-    let varname = lookup_var(ctx.args)?;
+    let cfg = builtins::execat::parse::execat_parse(ctx.args)?;
+    let varname = cfg
+        .var
+        .strip_prefix(b"%")
+        .ok_or(builtins::error::BuiltinError::InvalidArgument("var"))?;
     let dirfd = ctx
         .state
         .fds
@@ -61,9 +54,12 @@ pub(super) fn handle_exec_at(ctx: &mut Ctx) -> Result<i32, Report<builtins::erro
         .refs
         .get(2..)
         .ok_or(builtins::error::BuiltinError::InvalidArgument("arg"))?;
+    // Sealed here, after the argv slice is in hand, so the pathname is an
+    // inline copy / `Arc` bump rather than a Vec of every word.
+    let pathname: ExportedCStr = cfg.pathname.export();
     match crate::exec::exec_at(
         non_cloexec.at(),
-        cfg.pathname,
+        pathname.as_ref(),
         argv,
         &ctx.state.environ,
         &ctx.state.exports,

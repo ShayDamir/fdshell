@@ -9,7 +9,7 @@
 //! these variables (`numarg`'s `LEGAL_NUMBER`, LESSONS: "Builtin numeric
 //! arguments name a bash grammar").
 
-use alloc::{collections::VecDeque, vec::Vec};
+use alloc::collections::VecDeque;
 
 use sys::ShortCStr;
 

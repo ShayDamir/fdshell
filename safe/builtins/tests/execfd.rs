@@ -1,18 +1,18 @@
 #![allow(clippy::unwrap_used)]
 
 use builtins::error::BuiltinError;
-use core::ffi::CStr;
 use std::ffi::CString;
-use sys::fcntl::O_PATH;
-use sys::siginfo::WaitStatus;
+use sys::{ShortCStr, fcntl::O_PATH, siginfo::WaitStatus};
 use testutil::scratch;
 
 const EXEC_OK: &str = env!("CARGO_BIN_EXE_builtin_exec_ok");
 
-fn with_args<F: FnOnce(&[&CStr])>(strings: &[&str], f: F) {
-    let owned: Vec<CString> = strings.iter().map(|s| CString::new(*s).unwrap()).collect();
-    let refs: Vec<&CStr> = owned.iter().map(|cs| cs.as_c_str()).collect();
-    f(&refs);
+fn with_args<F: FnOnce(&[ShortCStr])>(strings: &[&str], f: F) {
+    let owned: Vec<ShortCStr> = strings
+        .iter()
+        .map(|s| ShortCStr::from_slice(s.as_bytes()).unwrap())
+        .collect();
+    f(&owned);
 }
 
 fn assert_parse_err(args: &[&str]) {
@@ -80,14 +80,14 @@ fn empty_var_name() {
 #[test]
 fn var_only() {
     assert_parse_ok(&["%CWD"], |cfg| {
-        assert_eq!(cfg.var.to_bytes(), b"%CWD");
+        assert_eq!(cfg.var.as_bytes().unwrap(), b"%CWD");
     });
 }
 
 #[test]
 fn var_with_program_args() {
     assert_parse_ok(&["%fd", "echo", "hello"], |cfg| {
-        assert_eq!(cfg.var.to_bytes(), b"%fd");
+        assert_eq!(cfg.var.as_bytes().unwrap(), b"%fd");
     });
 }
 

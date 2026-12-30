@@ -1,7 +1,25 @@
 #![allow(clippy::unwrap_used)]
 
+use alloc::vec::Vec;
+
 use super::*;
 use crate::error::{BuiltinError, ModeParseError};
+use sys::ShortCStr;
+
+fn shorts(words: &[&str]) -> Vec<ShortCStr> {
+    words
+        .iter()
+        .map(|w| ShortCStr::from_slice(w.as_bytes()).unwrap())
+        .collect()
+}
+
+#[test]
+fn wants_help_short_answers_in_any_position() {
+    assert!(wants_help_short(&shorts(&["--help"])));
+    assert!(wants_help_short(&shorts(&["%CWD", "-h"])));
+    assert!(!wants_help_short(&shorts(&["%CWD", "bin"])));
+    assert!(!wants_help_short(&[]));
+}
 
 fn split_ok(arg: &CStr) -> (&[u8], Option<&CStr>) {
     split(arg).unwrap()
