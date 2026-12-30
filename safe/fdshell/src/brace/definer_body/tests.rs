@@ -2,8 +2,8 @@
 
 use crate::scan::Quotes;
 
-/// Span a definer line and return its exclusive end + closed flag.
-fn scan(line: &[u8]) -> Option<(usize, bool)> {
+/// Span a definer line and return its `(sep, resume, tail_closed, closed)` span.
+fn scan(line: &[u8]) -> Option<(usize, usize, bool, bool)> {
     let mut quotes = Quotes::new();
     crate::brace::scan_function_block(line, line, 0, &mut quotes)
 }
@@ -19,7 +19,11 @@ fn a_paren_body_spans_its_subshell() {
         &b"function f ( echo x )"[..],
         &b"function f ( ) ( echo x )"[..],
     ] {
-        assert_eq!(scan(line), Some((line.len(), true)), "{line:?}");
+        assert_eq!(
+            scan(line),
+            Some((line.len(), line.len() + 1, true, true)),
+            "{line:?}"
+        );
     }
 }
 
@@ -28,7 +32,7 @@ fn a_paren_body_spans_its_subshell() {
 #[test]
 fn the_brace_body_is_unchanged() {
     let line = &b"f() { echo x; }"[..];
-    assert_eq!(scan(line), Some((line.len(), true)));
+    assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, true)));
 }
 
 /// The body's operators are body data and the byte scan crosses newlines, so a
@@ -36,13 +40,25 @@ fn the_brace_body_is_unchanged() {
 #[test]
 fn a_paren_body_keeps_operators_and_newlines() {
     let operators = &b"f() ( echo a && echo b )"[..];
-    assert_eq!(scan(operators), Some((operators.len(), true)));
+    assert_eq!(
+        scan(operators),
+        Some((operators.len(), operators.len() + 1, true, true))
+    );
     let multiline = &b"f() (\necho x\n)"[..];
-    assert_eq!(scan(multiline), Some((multiline.len(), true)));
+    assert_eq!(
+        scan(multiline),
+        Some((multiline.len(), multiline.len() + 1, true, true))
+    );
     let nested = &b"f() ( ( echo x ) )"[..];
-    assert_eq!(scan(nested), Some((nested.len(), true)));
+    assert_eq!(
+        scan(nested),
+        Some((nested.len(), nested.len() + 1, true, true))
+    );
     let quoted = &b"f() ( echo \")\" )"[..];
-    assert_eq!(scan(quoted), Some((quoted.len(), true)));
+    assert_eq!(
+        scan(quoted),
+        Some((quoted.len(), quoted.len() + 1, true, true))
+    );
 }
 
 /// The span covers the redirect words behind the closer exactly as the brace
@@ -50,12 +66,29 @@ fn a_paren_body_keeps_operators_and_newlines() {
 /// outside — the twin of `brace/tests.rs::the_span_covers_the_redirect_tail`.
 #[test]
 fn the_span_covers_the_redirect_tail() {
-    assert_eq!(scan(b"f() ( echo x ) > a"), Some((18, true)));
-    assert_eq!(scan(b"f() ( echo x ) >a"), Some((17, true)));
-    assert_eq!(scan(b"f() ( echo x ) 2>&1"), Some((19, true)));
-    assert_eq!(scan(b"f() ( echo x ) > a > b"), Some((22, true)));
-    assert_eq!(scan(b"f() ( echo x ) echo hi"), Some((14, true)));
-    assert_eq!(scan(b"f() ( echo x ) > a echo hi"), Some((18, true)));
+    assert_eq!(scan(b"f() ( echo x ) > a"), Some((18, 19, true, true)));
+    assert_eq!(scan(b"f() ( echo x ) >a"), Some((17, 18, true, true)));
+    assert_eq!(scan(b"f() ( echo x ) 2>&1"), Some((19, 20, true, true)));
+    assert_eq!(scan(b"f() ( echo x ) > a > b"), Some((22, 23, true, true)));
+    assert_eq!(scan(b"f() ( echo x ) echo hi"), Some((14, 15, true, true)));
+    assert_eq!(
+        scan(b"f() ( echo x ) > a echo hi"),
+        Some((18, 19, true, true))
+    );
+}
+
+/// The paren body's span extends over a cond operator behind its closer
+/// exactly as the brace body's does (task #856): `sep`/`resume` ride the
+/// statement end, and a plain word behind the `)` stays outside.
+#[test]
+fn the_paren_body_span_extends_over_a_cond_operator_tail() {
+    assert_eq!(scan(b"f() ( : ) || echo no"), Some((20, 20, true, true)));
+    assert_eq!(scan(b"f() ( : ) && echo yes"), Some((21, 21, true, true)));
+    assert_eq!(
+        scan(b"f() ( : ) > a || echo no"),
+        Some((24, 24, true, true))
+    );
+    assert_eq!(scan(b"f() ( : ) echo"), Some((9, 10, true, true)));
 }
 
 /// The `( )` filler is not the body opener: the keyword form's parameter-list
@@ -68,7 +101,11 @@ fn the_filler_paren_is_not_the_body_opener() {
         &b"f( ) { echo hi; }"[..],
         &b"f() ( ) ( echo x )"[..],
     ] {
-        assert_eq!(scan(line), Some((line.len(), true)), "{line:?}");
+        assert_eq!(
+            scan(line),
+            Some((line.len(), line.len() + 1, true, true)),
+            "{line:?}"
+        );
     }
 }
 
@@ -77,7 +114,7 @@ fn the_filler_paren_is_not_the_body_opener() {
 #[test]
 fn a_plain_word_between_the_definer_and_its_body_is_walked_over() {
     let line = &b"f() echo ( a )"[..];
-    assert_eq!(scan(line), Some((line.len(), true)));
+    assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, true)));
 }
 
 /// A comment row is opaque to the search too (task #518): a paren written in
@@ -85,9 +122,20 @@ fn a_plain_word_between_the_definer_and_its_body_is_walked_over() {
 #[test]
 fn a_comment_row_hides_a_paren_written_in_its_text() {
     let plain = &b"f()\n# c\n( echo a )"[..];
-    assert_eq!(scan(plain), Some((plain.len(), true)));
+    assert_eq!(
+        scan(plain),
+        Some((plain.len(), plain.len() + 1, true, true))
+    );
     let paren_in_comment = &b"f()\n# c (\n( echo a )"[..];
-    assert_eq!(scan(paren_in_comment), Some((paren_in_comment.len(), true)));
+    assert_eq!(
+        scan(paren_in_comment),
+        Some((
+            paren_in_comment.len(),
+            paren_in_comment.len() + 1,
+            true,
+            true
+        ))
+    );
 }
 
 /// The `((` arithmetic pair is not the body opener, so the row keeps today's
@@ -96,7 +144,7 @@ fn a_comment_row_hides_a_paren_written_in_its_text() {
 #[test]
 fn the_arithmetic_pair_is_not_the_body_opener() {
     let line = &b"f() (( echo x ))"[..];
-    assert_eq!(scan(line), Some((line.len(), false)));
+    assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, false)));
 }
 
 /// No body opener → today's exact path: the unclosed brace claim, whose report
@@ -104,11 +152,11 @@ fn the_arithmetic_pair_is_not_the_body_opener() {
 /// rule leaves them the unclosed claim.
 #[test]
 fn a_bodyless_definer_keeps_the_unclosed_claim() {
-    assert_eq!(scan(b"f()"), Some((3, false)));
-    assert_eq!(scan(b"f() ("), Some((5, false)));
-    assert_eq!(scan(b"f() ( )"), Some((7, false)));
-    assert_eq!(scan(b"f() ()"), Some((6, false)));
-    assert_eq!(scan(b"function f"), Some((10, false)));
+    assert_eq!(scan(b"f()"), Some((3, 4, true, false)));
+    assert_eq!(scan(b"f() ("), Some((5, 6, true, false)));
+    assert_eq!(scan(b"f() ( )"), Some((7, 8, true, false)));
+    assert_eq!(scan(b"f() ()"), Some((6, 7, true, false)));
+    assert_eq!(scan(b"function f"), Some((10, 11, true, false)));
 }
 
 /// A non-definer word claims no span, as always.

@@ -3,28 +3,40 @@
 mod block;
 mod definer_body;
 mod paren;
+mod statement_end;
 
 use crate::keywords::{claimed_tail_len, function_def_name, opens_a_block};
 use crate::scan::{Boundary, Quotes, boundary, skip_comment};
 
-/// If `part` opens a `name() { … }` **or** `name() ( … )` block, return the
-/// exclusive end position and whether the block was closed. `quotes` is the quote
-/// state at `start`, and `start` is `part`'s first byte in `line` (the definer
-/// gate's contract). The body span's own rule lives in [`definer_body`]; this gate
-/// is the definer-word test in front of it, plus the unclosed fallback for a run
+/// If `part` opens a `name() { … }` **or** `name() ( … )` block, return its
+/// statement span as `(sep, resume, tail_closed, closed)`: `sep` is the
+/// separator position the span ends at, `resume` is where the scan continues
+/// from, and `tail_closed` reports whether every nested construct behind a
+/// cond operator in the tail closed. `quotes` is the quote state at `start`,
+/// and `start` is `part`'s first byte in `line` (the definer gate's contract).
+/// The body span's own rule lives in [`definer_body`]; this gate is the
+/// definer-word test in front of it, plus the unclosed fallback for a run
 /// with no body opener — the claim that makes `f()` alone answer
-/// `'f()' is missing its closing '}'`.
+/// `'f()' is missing its closing '}'`. A closed body followed (past its
+/// redirect tail) by a bare `&&`/`||` extends to the end of its statement,
+/// so the cond layer sees the operator inside one text and gates on the
+/// definer's status; with no such operator the span stays the closer plus
+/// redirect tail, exactly as [`definer_body`] answered it.
 pub(crate) fn scan_function_block(
     line: &[u8],
     part: &[u8],
     start: usize,
     quotes: &mut Quotes,
-) -> Option<(usize, bool)> {
+) -> Option<(usize, usize, bool, bool)> {
     function_def_name(part, line, start)?;
-    Some(
-        definer_body::span(line, part, start, quotes)
-            .unwrap_or_else(|| brace_block_behind_a_head(line, start, quotes)),
-    )
+    Some(match definer_body::span(line, part, start, quotes) {
+        Some((end, true)) => statement_end::extend(line, end, start, *quotes),
+        Some((end, closed)) => (end, end + 1, true, closed),
+        None => {
+            let (end, closed) = brace_block_behind_a_head(line, start, quotes);
+            (end, end + 1, true, closed)
+        }
+    })
 }
 
 /// The definer's body span with **no** unclosed fallback: `None` when the run

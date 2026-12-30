@@ -728,6 +728,28 @@ fn definer_body_operators_keep_the_definition_one_part() {
 /// `f: not found` rc 1 — the accepted command-not-found divergence).
 #[test]
 fn definer_with_cond_operators_around_it_splits_the_list() {
+    // A cond operator behind the closer rides the definer's span (task #856):
+    // the definer's status (0) gates it, exactly as bash does.
+    let (out, err, code) = run("f() { echo a; } || echo no; f");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "stderr={err}");
+    let (out, err, code) = run("f() ( echo a ) || echo no; f");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "stderr={err}");
+    let (out, err, code) = run("f() { echo a; } && echo yes; f");
+    assert_eq!((out.as_str(), code), ("yes\na\n", 0), "stderr={err}");
+    let (out, err, code) = run("f() ( echo a ) && echo yes; f");
+    assert_eq!((out.as_str(), code), ("yes\na\n", 0), "stderr={err}");
+    // The redirect tail claims first (its target applies at the call, so
+    // `f` prints nothing), then the operator is gated on the definer.
+    let (out, err, code) = run("f() { echo a; } > /dev/null || echo no; f");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err}");
+    let (out, err, code) = run("f() { echo a; } || { echo b; }; f");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "stderr={err}");
+    let (out, err, code) = run("f() { echo a; } || ( echo b ); f");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "stderr={err}");
+    // A heredoc operator in the operator tail claims its region through
+    // `claimed_bodies` on the statement end, and the gated part never runs.
+    let (out, err, code) = run("f() { echo a; } || cat <<EOT; f\nhello\nEOT");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "stderr={err}");
     let (out, err, code) = run("f() { echo a && echo b; } && echo c; f");
     assert_eq!((out.as_str(), code), ("c\na\nb\n", 0), "stderr={err}");
     let (out, err, code) = run("f() { echo a && echo b; } ; f && echo z");
@@ -2479,15 +2501,17 @@ fn a_paren_body_definer_takes_the_cond_operators() {
     assert_eq!((out.as_str(), err.as_str(), rc), ("x\n", "", 0), "{err}");
 }
 
-/// The `||` placement **mirrors the brace form's existing divergence**: bash
-/// defines `f` and prints nothing (the definer's status is 0, so `||`
-/// short-circuits), fdshell defines `f` **and** runs the right side. The brace
-/// twin answers the same way today, so this is not a task #802 regression — the
-/// fix is owned elsewhere and the row pins the mirrored behavior.
+/// The `||` placement mirrors the brace form: bash defines `f` and prints
+/// nothing (the definer's status is 0, so `||` short-circuits). Task #856
+/// fixed the brace form's span, so both spellings now answer bash's way.
 #[test]
 fn a_paren_body_definer_mirrors_the_brace_form_at_a_pipe_or() {
     let (out, err, rc) = run("f() { echo a; } || echo no");
-    assert_eq!((out.as_str(), err.as_str(), rc), ("no\n", "", 0), "{err}");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
     let (out, err, rc) = run("f() ( echo a ) || echo no");
-    assert_eq!((out.as_str(), err.as_str(), rc), ("no\n", "", 0), "{err}");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0), "{err}");
+    let (out, err, rc) = run("f() { echo a; } || echo no; f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0), "{err}");
+    let (out, err, rc) = run("f() ( echo a ) || echo no; f");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("a\n", "", 0), "{err}");
 }

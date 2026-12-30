@@ -945,6 +945,14 @@ fn the_definer_span_claims_its_redirect_tail() {
     check_block(b"f() { :; } 2>&1", (0, 15, true));
     check_block(b"f() { :; } > a > b", (0, 18, true));
     check_block(b"f() { :; } >>a", (0, 14, true));
+    // A cond operator behind the closer rides the span (task #856), so the
+    // whole statement is one Block and the cond layer gates on the definer's
+    // status; a redirect tail claims first, then the operator.
+    check_block(b"f() { :; } || echo no", (0, 21, true));
+    check_block(b"f() { :; } && echo yes", (0, 22, true));
+    check_block(b"f() { :; } > a || echo no", (0, 25, true));
+    check_block(b"f() { :; } || { echo b; }", (0, 25, true));
+    check_block(b"f() { :; } || ( echo b )", (0, 24, true));
     // Stopped mid-list: the redirection in front of the plain word is the
     // definition's, the plain word is the statement the scan resumes on.
     let segments = scan_segments(b"f() { :; } > a f", false);
@@ -2327,6 +2335,8 @@ fn the_paren_body_span_claims_its_redirect_tail() {
     check_block(b"f() ( : ) >a", (0, 12, true));
     check_block(b"f() ( : ) 2>&1", (0, 14, true));
     check_block(b"f() ( : ) > a > b", (0, 17, true));
+    check_block(b"f() ( : ) || echo no", (0, 20, true));
+    check_block(b"f() ( : ) && echo yes", (0, 21, true));
     // Stopped mid-list: the redirection is the definition's, the plain word is the
     // statement the scan resumes on.
     let segments = scan_segments(b"f() ( : ) > a f", false);

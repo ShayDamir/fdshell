@@ -74,14 +74,16 @@ pub(super) fn open_block<'a>(
     let def_start = start + leading_ws(raw) + head;
     let word = part.get(head..).unwrap_or(b"");
     let mut quotes = state.quotes();
-    let span = scan_function_block(line, word, def_start, &mut quotes)
-        .or_else(|| scan_arith_for_block(line, word, def_start, &mut quotes));
+    let span = scan_function_block(line, word, def_start, &mut quotes).or_else(|| {
+        // The arithmetic-`for` head keeps its redirect-only span: adapt it to
+        // the definer's `(sep, resume, tail_closed, closed)` shape.
+        scan_arith_for_block(line, word, def_start, &mut quotes)
+            .map(|(end, closed)| (end, end + 1, true, closed))
+    });
     let (segment, resume, floor, stray) = match span {
         // The definer and the arithmetic-`for` head (task #394) share the block
         // builder: both are head words whose `{ …; }` body the span swallows.
-        Some((end, closed)) => {
-            builder::function_block(line, start, end, closed, pre_resume, line_start)
-        }
+        Some(span) => builder::function_block(line, start, span, pre_resume, line_start),
         None => keyword::keyword_block(line, raw, part, start, line_start, state, pre_resume),
     };
     // Trailing content shares the block's physical line: the line's bookkeeping

@@ -13,7 +13,7 @@ mod span;
 mod stage;
 mod word;
 pub(crate) use prefix::{definer_at_run, group_at_run};
-pub(super) use span::{skip_group, statement_end};
+pub(crate) use span::{skip_group, statement_end};
 pub(crate) use stage::{command_at_run, stage_at_run};
 pub(crate) use word::{closes, opens, opens_at};
 

@@ -1,6 +1,7 @@
 //! The block builder the definer and the arithmetic-`for` head share: both are
 //! head words whose `{ …; }` body the span swallows, so both land here with the
-//! span end and the closed flag already decided by their own scanners.
+//! `(sep, resume, tail_closed, closed)` span already decided by their own
+//! scanners.
 
 // mutants: --include-test fdshell --include-test function_keyword --include-test block_bodies --include-test block_closers --include-test block_conditions
 
@@ -27,17 +28,17 @@ use crate::scan::heredoc;
 pub(super) fn function_block(
     line: &[u8],
     start: usize,
-    end: usize,
-    closed: bool,
+    (sep, resume, tail_closed, closed): (usize, usize, bool, bool),
     pre_resume: usize,
     line_start: usize,
 ) -> (Segment<'_>, usize, usize, Option<usize>) {
     let line_end = heredoc::line_end_after(line, start);
     // `line_resume` is the end of the line's last body region past the block
     // (the line end when the bodies are missing) — the same anchor the keyword
-    // branch uses.
+    // branch uses. The resume/floor rule is the group's: a resume inside the
+    // line keeps its own statement end (trailing content is commands, never a
+    // region), and a resume at/past the line end is pushed past every region.
     let (_, line_resume) = heredoc::line_bodies_for_line(line, start, line_end);
-    let resume = end + 1;
     let (resume, floor) = if resume < line_end {
         (resume, line_resume.max(pre_resume))
     } else {
@@ -48,7 +49,7 @@ pub(super) fn function_block(
     // brace), extension mode for the multi-line form, whose delimiter lines are
     // inside the span.
     let (bodies, end) =
-        claim::claimed_bodies(line, line_start, start, end, line_end, line_resume, closed);
+        claim::claimed_bodies(line, line_start, start, sep, line_end, line_resume, closed);
     (
         Segment::Block {
             block_start: start,
@@ -57,11 +58,10 @@ pub(super) fn function_block(
             // segment; `Split::mark` lands the flag here afterwards (task #705).
             background: false,
             closed,
-            // The definer's span ends at its own closing brace, so an unclosed
-            // tail is scanned as a mid-run opener and lands on the book's flag,
-            // never here (task #294; the group branch is the one that needs the
-            // field, task #401).
-            midrun_open: false,
+            // A nested group/subshell behind a cond operator in the tail
+            // carries its own closedness here, exactly as the group branch
+            // does (task #401); a definer with no operator tail is closed.
+            midrun_open: !tail_closed,
             bodies,
         },
         resume,

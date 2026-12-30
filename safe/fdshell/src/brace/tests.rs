@@ -2,8 +2,8 @@
 
 use crate::scan::Quotes;
 
-/// Brace-scan a `name() { … }` line and return its exclusive end + closed flag.
-fn scan(line: &[u8]) -> Option<(usize, bool)> {
+/// Brace-scan a `name() { … }` line and return its `(sep, resume, tail_closed, closed)` span.
+fn scan(line: &[u8]) -> Option<(usize, usize, bool, bool)> {
     let mut quotes = Quotes::new();
     crate::brace::scan_function_block(line, line, 0, &mut quotes)
 }
@@ -11,41 +11,44 @@ fn scan(line: &[u8]) -> Option<(usize, bool)> {
 #[test]
 fn closes_at_matching_brace() {
     let line = b"f() { x=1; }";
-    assert_eq!(scan(line), Some((line.len(), true)));
+    assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, true)));
 }
 
 #[test]
 fn nested_brace_in_param_expansion_balances() {
     // `${a:-b}` adds a balanced inner brace pair; the final `}` still closes.
     let line = b"f() { x=${a:-b}; }";
-    assert_eq!(scan(line), Some((line.len(), true)));
+    assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, true)));
 }
 
 #[test]
 fn quoted_braces_are_not_counted() {
     let close = b"f() { v=\"}\"; }";
-    assert_eq!(scan(close), Some((close.len(), true)));
+    assert_eq!(
+        scan(close),
+        Some((close.len(), close.len() + 1, true, true))
+    );
     let open = b"f() { v=\"{\"; }";
-    assert_eq!(scan(open), Some((open.len(), true)));
+    assert_eq!(scan(open), Some((open.len(), open.len() + 1, true, true)));
 }
 
 #[test]
 fn brace_inside_command_subst_is_not_counted() {
     let line = b"f() { v=$(echo {); }";
-    assert_eq!(scan(line), Some((line.len(), true)));
+    assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, true)));
 }
 
 #[test]
 fn brace_inside_backticks_is_not_counted() {
     let line = b"f() { v=`echo {`; }";
-    assert_eq!(scan(line), Some((line.len(), true)));
+    assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, true)));
 }
 
 #[test]
 fn comment_runs_to_end_and_leaves_block_unclosed() {
     // A `#` comment runs to end of line, so a `}` after it is unreachable.
     let r = scan(b"f() { x=1 # c");
-    assert!(r.is_some_and(|(_, closed)| !closed));
+    assert!(r.is_some_and(|(_, _, _, closed)| !closed));
 }
 
 /// A comment row **in front of** the body's `{` is opaque to the opener search (task
@@ -60,9 +63,20 @@ fn comment_runs_to_end_and_leaves_block_unclosed() {
 #[test]
 fn a_comment_row_hides_a_brace_written_in_its_text() {
     let plain = b"f()\n# c\n{ echo a; }";
-    assert_eq!(scan(plain), Some((plain.len(), true)));
+    assert_eq!(
+        scan(plain),
+        Some((plain.len(), plain.len() + 1, true, true))
+    );
     let brace_in_comment = b"f()\n# c {\n{ echo a; }";
-    assert_eq!(scan(brace_in_comment), Some((brace_in_comment.len(), true)));
+    assert_eq!(
+        scan(brace_in_comment),
+        Some((
+            brace_in_comment.len(),
+            brace_in_comment.len() + 1,
+            true,
+            true
+        ))
+    );
 }
 
 #[test]
@@ -75,7 +89,7 @@ fn non_function_is_rejected() {
 #[test]
 fn heredoc_body_brace_does_not_close() {
     let line = b"f() { cat <<EOF\n}\nEOF\n}";
-    assert_eq!(scan(line), Some((line.len(), true)));
+    assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, true)));
 }
 
 /// The `function name [()] {` keyword forms: the span is the definer text to the
@@ -88,7 +102,11 @@ fn keyword_form_spans_close_at_brace() {
         &b"function f () { echo hi; }"[..],
         &b"function f ( ) { echo hi; }"[..],
     ] {
-        assert_eq!(scan(line), Some((line.len(), true)), "{line:?}");
+        assert_eq!(
+            scan(line),
+            Some((line.len(), line.len() + 1, true, true)),
+            "{line:?}"
+        );
     }
 }
 
@@ -96,9 +114,12 @@ fn keyword_form_spans_close_at_brace() {
 /// block is claimed open (`false`), as the POSIX `f()` form does.
 #[test]
 fn keyword_form_without_a_brace_is_open() {
-    assert_eq!(scan(&b"function f"[..]), Some((10, false)));
+    assert_eq!(scan(&b"function f"[..]), Some((10, 11, true, false)));
     let next_line = &b"function f\n{ echo hi; }"[..];
-    assert_eq!(scan(next_line), Some((next_line.len(), true)));
+    assert_eq!(
+        scan(next_line),
+        Some((next_line.len(), next_line.len() + 1, true, true))
+    );
 }
 
 #[test]
@@ -118,14 +139,17 @@ fn glued_close_paren_after_the_keyword_is_not_a_block() {
     assert_eq!(scan(&b"function)f { echo hi; }"[..]), None);
     // A `)` after the name word ends the definer pair; the span is unchanged.
     let glued_name = &b"function f)g { echo hi; }"[..];
-    assert_eq!(scan(glued_name), Some((glued_name.len(), true)));
+    assert_eq!(
+        scan(glued_name),
+        Some((glued_name.len(), glued_name.len() + 1, true, true))
+    );
 }
 
 // A nested `{`-shaped body line must not open a brace depth level.
 #[test]
 fn heredoc_body_open_brace_does_not_open_depth() {
     let line = b"f() { cat <<EOF\n{\nEOF\n}";
-    assert_eq!(scan(line), Some((line.len(), true)));
+    assert_eq!(scan(line), Some((line.len(), line.len() + 1, true, true)));
 }
 
 /// A here-doc **operator word is one unit** — its bytes *and* its operand word —
@@ -136,9 +160,12 @@ fn heredoc_body_open_brace_does_not_open_depth() {
 #[test]
 fn a_glued_operator_word_moves_no_brace_depth() {
     let close = b"f() { cat <<}; echo x; }";
-    assert_eq!(scan(close), Some((close.len(), true)));
+    assert_eq!(
+        scan(close),
+        Some((close.len(), close.len() + 1, true, true))
+    );
     let open = b"f() { cat <<{; echo x; }";
-    assert_eq!(scan(open), Some((open.len(), true)));
+    assert_eq!(scan(open), Some((open.len(), open.len() + 1, true, true)));
 }
 
 /// The same rule at the bare spelling (`<< }`, `<< {`): the operand word behind the
@@ -146,9 +173,12 @@ fn a_glued_operator_word_moves_no_brace_depth() {
 #[test]
 fn a_bare_operator_word_moves_no_brace_depth() {
     let close = b"f() { cat << }; echo x; }";
-    assert_eq!(scan(close), Some((close.len(), true)));
+    assert_eq!(
+        scan(close),
+        Some((close.len(), close.len() + 1, true, true))
+    );
     let open = b"f() { cat << {; echo x; }";
-    assert_eq!(scan(open), Some((open.len(), true)));
+    assert_eq!(scan(open), Some((open.len(), open.len() + 1, true, true)));
 }
 
 /// A **quoted** operand is word data, so the helper hands it back to the scan's own
@@ -161,9 +191,12 @@ fn a_bare_operator_word_moves_no_brace_depth() {
 #[test]
 fn a_quoted_operand_stays_with_the_quote_state() {
     let closed = b"f() { cat <<\"}\"; echo x; }";
-    assert_eq!(scan(closed), Some((closed.len(), true)));
+    assert_eq!(
+        scan(closed),
+        Some((closed.len(), closed.len() + 1, true, true))
+    );
     let open = b"f() { cat <<{\"; echo }; }";
-    assert_eq!(scan(open), Some((open.len(), false)));
+    assert_eq!(scan(open), Some((open.len(), open.len() + 1, true, false)));
 }
 
 /// The definer's span extends over the redirect words behind its brace (task
@@ -173,12 +206,12 @@ fn a_quoted_operand_stays_with_the_quote_state() {
 /// redirections.
 #[test]
 fn the_span_covers_the_redirect_tail() {
-    assert_eq!(scan(b"f() { :; } > a"), Some((14, true)));
-    assert_eq!(scan(b"f() { :; } >a"), Some((13, true)));
-    assert_eq!(scan(b"f() { :; } 2>&1"), Some((15, true)));
-    assert_eq!(scan(b"f() { :; } > a > b"), Some((18, true)));
-    assert_eq!(scan(b"f() { :; } echo hi"), Some((10, true)));
-    assert_eq!(scan(b"f() { :; } > a echo hi"), Some((14, true)));
+    assert_eq!(scan(b"f() { :; } > a"), Some((14, 15, true, true)));
+    assert_eq!(scan(b"f() { :; } >a"), Some((13, 14, true, true)));
+    assert_eq!(scan(b"f() { :; } 2>&1"), Some((15, 16, true, true)));
+    assert_eq!(scan(b"f() { :; } > a > b"), Some((18, 19, true, true)));
+    assert_eq!(scan(b"f() { :; } echo hi"), Some((10, 11, true, true)));
+    assert_eq!(scan(b"f() { :; } > a echo hi"), Some((14, 15, true, true)));
 }
 
 /// The mid-run entry's contract (task #802): a bodyless definer word claims **no**
@@ -195,7 +228,7 @@ fn the_midrun_entry_claims_no_span_without_a_body_opener() {
     let mut quotes = Quotes::new();
     assert_eq!(
         crate::brace::scan_function_block(bodyless, bodyless, 0, &mut quotes),
-        Some((bodyless.len(), false))
+        Some((bodyless.len(), bodyless.len() + 1, true, false))
     );
     let mut quotes = Quotes::new();
     let line = &b"f() ( echo x )"[..];
