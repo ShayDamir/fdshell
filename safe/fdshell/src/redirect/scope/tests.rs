@@ -688,13 +688,18 @@ fn two_nested_scopes_on_one_fd_return_the_entry_once() {
 /// accrues its CPU times (task #841): the body burns CPU in a loop, the
 /// handler reads the rendered path to EOF — so the body has exited —
 /// and `restore`'s drain collects it. Deleting the accrual loses the
-/// times, though the body is still reaped.
+/// times, though the body is still reaped. The bound is 100, not the
+/// 500 the test shipped with: at 500 the body took ~1.1 s, and under
+/// single-CPU load the reap could land past the bounded retry below,
+/// failing with `utime=0 stime=0` before any reap happened (task #907);
+/// at 100 the body takes ~0.1–0.3 s and still accrues tens of
+/// milliseconds, far above the rusage floor.
 #[test]
 fn restore_reaps_a_procsub_body_and_accrues_its_times() {
     let cell = cell();
     let scope = Scope::open(&[], &cell).unwrap();
     let word =
-        sys::ShortCStr::from_vec(b"<(n=0; while [ $n -lt 500 ]; do n=$((n+1)); done)".to_vec())
+        sys::ShortCStr::from_vec(b"<(n=0; while [ $n -lt 100 ]; do n=$((n+1)); done)".to_vec())
             .unwrap();
     let mask = alloc::vec![
         crate::mask::MaskBit::Unquoted;

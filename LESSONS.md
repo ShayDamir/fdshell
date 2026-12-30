@@ -1700,6 +1700,20 @@ waited launch is the ordering guarantee a single drain is not
 `safe/fdshell/src/redirect/scope/tests.rs::restore_reaps_a_procsub_body_and_accrues_its_times`
 were load-flaky at 6/10 and 4/6 loaded runs).
 
+The same test failed in the nix sandbox with `utime=0 stime=0` (task #907).
+Measured on the host, that signature is not rusage quantization: rusage
+is microsecond-resolution and even a 10-iteration body accrues
+~24,000 µs, mostly fork/startup. The 500-iteration body took ~1.1 s
+in debug (0.73 s in release) and, under `taskset -c 0`, needed two
+retries to reap; under load the reap can land past the 40 × 50 ms
+budget, leaving the times at zero before any reap happened. Lowering
+the bound to 100 cuts the body to ~0.1–0.3 s while still accruing at
+least 31,375 µs (release, `taskset -c 0`) and ~100,000 µs in debug —
+three orders of magnitude above the `> 0` floor. **Rule:** size a
+rusage-accrual body for wall time, not for the rusage tick: the
+floor is microseconds, so a short burn is safe, and a long one
+spends the reap-retry budget.
+
 ## `git checkout <file>` on an intent-to-add file wipes the file
 `git add -N` (intent-to-add) records an *empty* blob for the path.
 `git checkout <file>` restores the worktree from the index, so it replaces the
