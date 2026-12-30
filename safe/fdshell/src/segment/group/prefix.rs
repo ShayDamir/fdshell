@@ -67,8 +67,10 @@ fn is_the_whole_run_a_prefix(trimmed: &[u8]) -> bool {
     time_prefix_len(trimmed).is_some_and(|len| len == trimmed.len()) || is_run_head(trimmed)
 }
 
-/// The run's text with its `time [-p]` prefix run removed.
-fn strip_prefix(raw: &[u8]) -> &[u8] {
+/// The run's text with its `time [-p]` prefix run removed. [`super::depth`]
+/// reads the same transparency on the post-operator segment (task #858), so a
+/// `time [-p]` prefix written behind a cond operator is stripped there too.
+pub(super) fn strip_prefix(raw: &[u8]) -> &[u8] {
     time_prefix_len(raw)
         .and_then(|p| raw.get(p..))
         .unwrap_or(raw)
@@ -149,7 +151,9 @@ fn trails_definer(text: &[u8], line: &[u8], start: usize) -> bool {
 }
 
 /// The byte just past the run's last `&&` / `||`, `None` when it has none.
-fn last_cond_op(text: &[u8]) -> Option<usize> {
+/// [`super::depth`] reads the same last-operator split on the clause side
+/// (task #858), so the post-operator segment is one rule, not two scans.
+pub(super) fn last_cond_op(text: &[u8]) -> Option<usize> {
     (0..text.len())
         .rfind(|&p| matches!(text.get(p..p + 2), Some(b"&&") | Some(b"||")))
         .map(|p| p + 2)

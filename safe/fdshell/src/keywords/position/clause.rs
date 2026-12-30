@@ -28,6 +28,15 @@ pub(crate) fn clause_keyword(w: &[u8]) -> bool {
     matches!(w, b"elif" | b"if" | b"while" | b"until")
 }
 
+/// Does `w` open a block whose head is a **condition** — the condition-taking
+/// openers `if`/`while`/`until`, the [`clause_keyword`] set without `elif`
+/// (task #858): behind a cond operator the word sits in command position, so
+/// the opener starts a clause exactly as a bare tail does, while `elif` only
+/// counts as a whole tail (its condition's `;` restarts the run).
+pub(crate) fn condition_opener(w: &[u8]) -> bool {
+    matches!(w, b"if" | b"while" | b"until")
+}
+
 /// Does `w` open a `case`/`for` **word list** — `in`?
 pub(crate) fn list_keyword(w: &[u8]) -> bool {
     w == b"in"

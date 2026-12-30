@@ -1240,6 +1240,58 @@ fn a_group_behind_a_condition_opener_counts() {
     assert!(err.contains("group is missing a closing brace"), "{err}");
 }
 
+/// **Task #858**, the cond-operator twin of
+/// [`a_group_behind_a_condition_opener_counts`]: a condition opener behind a
+/// cond operator puts the brace in command position, so the brace counter's
+/// clause rule reads the post-operator segment (`true && if { …; }`) as a
+/// clause. Every row is measured against bash 5.3.20; on `master` the `if`
+/// rows were rc 1 stray reports (stray `fi`).
+#[test]
+fn a_group_behind_a_cond_operator_condition_opener_counts() {
+    // The acceptance rows.
+    let (out, err, rc) = run("{ true && if { echo y; }; then echo z; fi; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("y\nz\n", "", 0));
+    let (out, err, rc) = run("{ true || if { echo y; }; then echo z; fi; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0));
+    // `x` is not found and the `&&` chain stops: the line **parses** (bash
+    // gives rc 127 here; fdshell maps not-found to rc 1, as for a bare `x`),
+    // with no stray-'fi' parse error.
+    let (out, err, rc) = run("{ x && if { echo y; }; then echo z; fi; }");
+    assert_eq!((out.as_str(), rc), ("", 1));
+    assert!(err.contains("not found"), "{err}");
+    assert!(!err.contains("stray"), "{err}");
+    // The while/until twins (terminating conditions: `false` short-circuits
+    // the `while`, a true condition skips the `until` body).
+    let (out, err, rc) = run("{ false && while { echo y; }; do echo z; done; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 1));
+    let (out, err, rc) = run("{ true || while { echo y; }; do echo z; done; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0));
+    let (out, err, rc) = run("{ true && until { true; }; do echo z; done; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("", "", 0));
+    // Last operator wins on a chain: `a` fails, `b` fails, the `||` runs the `if`
+    // (the `a` not-found error rides stderr, as in bash).
+    let (out, err, rc) = run("{ a && b || if { echo y; }; then echo z; fi; }");
+    assert_eq!((out.as_str(), rc), ("y\nz\n", 0));
+    assert!(err.contains("not found"), "{err}");
+    assert!(!err.contains("stray"), "{err}");
+    // `time` stats ride stderr in both shells: pin stdout + rc.
+    let (out, _err, rc) = run("{ true && time if { echo y; }; then echo z; fi; }");
+    assert_eq!((out.as_str(), rc), ("y\nz\n", 0));
+    // The opener as word data behind an operator, and the body keyword that is
+    // not a bare opener: both stay word data, so bash rejects the lines
+    // (rc 2) and fdshell answers rc 1 — the same shape as #803's `{ if }`.
+    let (out, _err, rc) = run("{ true && echo if { echo y; } }");
+    assert_eq!((out.as_str(), rc), ("", 1));
+    let (out, _err, rc) = run("{ true && then { echo y; } }");
+    assert_eq!((out.as_str(), rc), ("", 1));
+    // The two distinct rules the post-operator arm must not subsume: the
+    // arith-`for` head and the definer behind a cond operator.
+    let (out, err, rc) = run("{ true && for ((i=0;i<2;i++)) { echo x; } }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("x\nx\n", "", 0));
+    let (out, err, rc) = run("{ true && f() { echo d; }; f; }");
+    assert_eq!((out.as_str(), err.as_str(), rc), ("d\n", "", 0));
+}
+
 // Task #130: a quoted region is one unit inside a group and inside an `if`
 // condition — its `;` and `&&` are region data, so the group's body and the
 // condition stay intact.

@@ -47,7 +47,7 @@ mod score;
 mod separators;
 
 pub(crate) use clause::{
-    arm_clause_block, body_keyword, clause_keyword, list_keyword, list_opener,
+    arm_clause_block, body_keyword, clause_keyword, condition_opener, list_keyword, list_opener,
 };
 pub(crate) use paren::closer_payload;
 pub(crate) use place::{Glue, Place};

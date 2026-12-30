@@ -9,7 +9,9 @@
 //! arith-`for` head (`super::prefix::group_at_run`), is a definer head written
 //! alone in it (`super::prefix::definer_at_run`), **is** a clause keyword
 //! (`then`/`else`/`do` open a body, `elif` a fresh clause — the rows of
-//! `keywords/position/clause.rs`), ends with a **case clause's glued `)`**
+//! `keywords/position/clause.rs`), or has a condition opener behind its last
+//! cond operator (task #858: `true && if { …; }` puts `if` in command
+//! position), ends with a **case clause's glued `)`**
 //! (`arm_closer`, task #801: `case x in x) { …; }` starts the arm body's group —
 //! the place machine's `)` row of `keywords/position.rs::after` read at byte
 //! granularity, LESSONS: "A word-list rule lives at **two granularities**"), or
@@ -30,9 +32,11 @@
 //! cannot diverge at the other.
 
 use crate::bytes::continuation::continuation_free_run;
-use crate::keywords::{Keyword, body_keyword, clause_keyword, keyword_kind};
+use crate::keywords::{Keyword, body_keyword, clause_keyword, condition_opener, keyword_kind};
 
-use super::prefix::{definer_at_run, group_at_run, strip_trailing_prefix};
+use super::prefix::{
+    definer_at_run, group_at_run, last_cond_op, strip_prefix, strip_trailing_prefix,
+};
 
 /// Does the `{` at `brace` open a block on the run that starts at `run_start`?
 pub(crate) fn opens(line: &[u8], run_start: usize, brace: usize) -> bool {
@@ -62,9 +66,30 @@ fn run_opens(line: &[u8], run_start: usize, brace: usize) -> bool {
 /// position, where bash rejects the line, so a keyword-shaped argument must not
 /// count — while `while :; do { …; }` does count, because the walk restarts the
 /// run at every `;`/newline and the tail there *is* the keyword.
+///
+/// A condition opener **behind a cond operator** counts the same way (task
+/// #858): behind `&&`/`||` the word is in command position (the place machine's
+/// `&&`/`||` row, `keywords/position.rs::after`), so `true && if { …; }` starts
+/// the clause exactly as a bare `if { …; }` does. The rule is the post-operator
+/// segment read as a whole — `x && echo if {` stays word data, as `echo then {`
+/// does — and opener-only: `then`/`else`/`do`/`elif` count only as a whole tail.
+/// The `time [-p]` prefix is transparent on the segment too (`x && time if {`).
 fn clause_tail(line: &[u8], run_start: usize, brace: usize) -> bool {
     let (tail, _) = run_tail(line, run_start, brace);
-    body_keyword(tail) || clause_keyword(tail)
+    body_keyword(tail) || clause_keyword(tail) || post_op_opener(tail)
+}
+
+/// The run's segment after its **last** `&&` / `||` (with a trailing `time [-p]`
+/// prefix stripped, the transparency [`run_tail`] applies) **is** a condition
+/// opener: `true && if`, `a && b || while`, `x && time if`. Last-operator wins,
+/// mirroring [`super::prefix::last_cond_op`] (a quoted `&&` inside the run can
+/// fool the byte scan, as it can there — the existing accepted risk).
+fn post_op_opener(tail: &[u8]) -> bool {
+    last_cond_op(tail).is_some_and(|end| {
+        // The segment starts behind the operator's own whitespace, so trim
+        // before the prefix strip (the `group_at_run` body is trimmed first).
+        condition_opener(strip_prefix(tail.get(end..).unwrap_or(b"").trim_ascii()))
+    })
 }
 
 /// The run's last word is a **case clause's glued `)`** — `case x in x) { …; }`

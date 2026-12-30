@@ -1,8 +1,14 @@
-//! The two run rules [`opens`] is built from: `run_tail`'s offset contract (the
-//! pair the recognition table reads) and the case clause's glued `)` row
-//! (task #801 — the arm-closer, the place machine's `)` row at byte granularity).
+//! The run rules [`opens`] is built from: `run_tail`'s offset contract (the
+//! pair the recognition table reads), the case clause's glued `)` row (task #801
+//! — the arm-closer, the place machine's `)` row at byte granularity) and the
+//! clause tail behind a cond operator (task #858).
 
-use super::{opens, run_tail};
+use super::{closes, opens, run_tail};
+
+/// The brace position of `line`'s first `{`/`}`.
+fn brace_at(line: &[u8], byte: u8) -> usize {
+    line.iter().position(|&b| b == byte).unwrap_or(usize::MAX)
+}
 
 /// The offset `run_tail` hands back is the byte **just past** the tail in
 /// `line`: that is where `keywords/quoted.rs::span_start` locates the word a
@@ -78,4 +84,44 @@ fn the_arith_for_head_and_the_clause_keyword_still_open() {
     assert!(opens(b"for((i=0;i<2;i++)) { echo a; }", 0, 19));
     // Run start 8 is the byte behind the `;`: the run's tail is `do` alone.
     assert!(opens(b"while :; do { echo a; } done", 8, 12));
+}
+
+/// **Task #858**: a condition opener behind the run's last cond operator puts
+/// the brace in command position — the byte twin of `keywords/position.rs::after`'s
+/// `&&`/`||` row. The `time [-p]` prefix is transparent on the segment too, and
+/// the last operator wins on a chain (`a && b || if`).
+#[test]
+fn a_condition_opener_behind_a_cond_operator_opens() {
+    for line in [
+        &b"true && if { echo y; }; then echo z; fi;"[..],
+        &b"true || if { echo y; }; then echo z; fi;"[..],
+        &b"x && while { echo y; }; do echo z; done;"[..],
+        &b"x || until { echo y; }; do echo z; done;"[..],
+        &b"a && b || if { echo y; }; then echo z; fi;"[..],
+        &b"x && time if { echo y; }; then echo z; fi;"[..],
+        &b"x && time -p while { echo y; }; do echo z; done;"[..],
+    ] {
+        assert!(opens(line, 0, brace_at(line, b'{')), "{line:?}");
+    }
+    // `closes` reads the same clause tail, so the `}` behind the same shape
+    // counts too — no double-count asymmetry between the two counters.
+    assert!(closes(b"true && if}", 0, brace_at(b"true && if}", b'}')));
+}
+
+/// The post-operator arm's **exclusions**: the segment is read as a whole
+/// (`x && echo if` is an argument, as `echo then {` is), only openers count
+/// (`then`/`elif` behind an operator are not bare openers), and a quoted
+/// opener is word data (the exact-byte match rejects it, as the bare-tail path
+/// does).
+#[test]
+fn a_post_operator_segment_that_is_not_a_bare_opener_does_not_open() {
+    for line in [
+        &b"x && echo if { echo y; }"[..],
+        &b"x && then { echo y; }"[..],
+        &b"x && elif { echo y; }"[..],
+        &b"x && 'if' { echo y; }"[..],
+        &b"x && \"if\" { echo y; }"[..],
+    ] {
+        assert!(!opens(line, 0, brace_at(line, b'{')), "{line:?}");
+    }
 }
