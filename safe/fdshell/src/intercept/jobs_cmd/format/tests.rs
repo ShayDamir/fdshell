@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use super::lines::push_pid;
 use super::*;
 use sys::ShortCStr;
 
