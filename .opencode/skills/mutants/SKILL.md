@@ -197,27 +197,3 @@ equivalence teaches one. `git add` and commit those docs and the changed
 sources in the task worktree `/tmp/fdshell-taskN` on branch `taskN` (the Judge
 rebases and merges the branch via the workflow when the task reaches `Done`),
 and report the final residual list.
-
-## Fallback (cargo-mutants, one release cycle only — sunset #897)
-
-The gate is gamma only (cutover #891, 2026-12-27). A cargo-mutants run
-is kept runnable for one release cycle after cutover, then removed at
-the next version bump past `0.1.0` (#897) — no calendar date is recorded,
-since the repo has no release cadence or tags. `.cargo/mutants.toml` is
-retired; pass the settings on the command line (`--no-config`):
-
-```sh
-cargo mutants --no-config -j4 --test-tool nextest -f <file>   # focus on one file
-cargo mutants --no-config -j4 --test-tool nextest -f <file1> -f <file2> ...
-```
-
-The default `--baseline run` is green (probed on `mask.rs` at cutover:
-17 s build + 12 s test, 6/6 caught); do not use `--baseline skip`
-unless that probe regresses. Caveats that keep this a fallback, not a
-gate: it holds its output files on fd 5-9 and leaks the jobserver pipe
-into every test process, its baseline runs the full suite regardless of
-`-E`, parallel `-j4` runs produce load-dependent false kills/misses, and
-in copy mode it copies the whole workspace — including `mutants.out*`
-trees — into each worker's scratch dir, so clear large `mutants.out.*`
-dirs first or use `--in-place` (single-threaded). Re-derive every
-surprising kill/miss by hand or at `-j1` (CATCHING_MUTANTS.md rule 14).

@@ -11,9 +11,7 @@
 # 9-file diff c72c7c94...master: cargo-mutants 367 caught / 14 unviable /
 # 0 missed, gamma 1425 Killed / 23 Survived / 6 CompileError / 11 Ignored
 # (98.4%), every gamma survivor on a mutator class cargo-mutants never
-# generated (parity-comparison.md on #891). The cargo-mutants fallback
-# itself stays runnable for one release cycle (removed at the next
-# version bump past 0.1.0, #897) but is no longer a gate entry point.
+# generated (parity-comparison.md on #891).
 
 # Mutators: start with the @default preset (the main catalog). Focused
 # or pedantic selections belong on the command line, not here.

@@ -24,7 +24,7 @@ mutation Chore (`python3 tools/mutants_gate.py --run --all` with
 mutation gate, add or update `// mutants:` maps, add `gamma::skip`
 directives, or commit `gamma-hints.yaml` changes; the mutation Chore owns
 those files. Full details of `--shards`, `--executor`/`--reviewer`,
-`gamma.toml`, and the cargo-mutants fallback live in the mutants skill.
+`gamma.toml` live in the mutants skill.
 
 Environment quirks:
 
