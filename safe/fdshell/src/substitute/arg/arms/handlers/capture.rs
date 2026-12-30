@@ -40,11 +40,11 @@ impl Ex<'_> {
     pub(in crate::substitute::arg::arms) fn proc_subst(
         &mut self,
         dir: u8,
-        quoted: bool,
+        _quoted: bool,
     ) -> Result<(), Report<ResolveError>> {
         let (peek, _, out, out_mask, _, cell, _, _) = self.parts();
         let before = out.len();
-        proc_subst::handle(peek, dir, cell, out, out_mask, quoted)?;
+        proc_subst::handle(peek, dir, cell, out, out_mask)?;
         self.record(before);
         Ok(())
     }

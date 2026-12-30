@@ -21,15 +21,12 @@ use crate::state::ShellState;
 /// the trigger byte: on `<` the end the outer command uses is the read end, on
 /// `>` the write end. `quoted` is the trigger byte's mask bit, inherited by
 /// every byte of the rendered path.
-// gamma-equivalent: parameter.default_shadow on `) -> Result<(), Report<ResolveError>> {` -> ``; invariant: the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here
-// #[gamma::skip(parameter.default_shadow, reason = "the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here", tag = "equivalent")]
 pub(super) fn handle(
     peek: &mut super::mask::Counting<'_>,
     dir: u8,
     cell: &ForkCell<ShellState>,
     out: &mut ShortCStr,
     out_mask: &mut Vec<MaskBit>,
-    quoted: bool,
 ) -> Result<(), Report<ResolveError>> {
     let body = super::paren::read_paren_expr(peek)?;
     let (rd, wr) = sys::pipe::pipe2(0).change_context(ResolveError::ProcSubstPipe)?;
@@ -45,7 +42,7 @@ pub(super) fn handle(
         .change_context(ResolveError::ProcSubstFork)?
     {
         (_, None) => run_body(body, cell, rd, wr, dir),
-        (_, Some(pidfd)) => render(rd, wr, dir, cell, out, out_mask, quoted, pidfd),
+        (_, Some(pidfd)) => render(rd, wr, dir, cell, out, out_mask, pidfd),
     }
 }
 
@@ -71,22 +68,22 @@ fn run_body(body: Vec<u8>, cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd
     drop(other);
     // Inner scripts run standalone: state changes die with the child, so
     // provenance here is unobservable — position/origin are nominal.
-    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the position is nominal and unobservable for an inner script
-    // #[gamma::skip(literal.int_decrement, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
-    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the position is nominal and unobservable for an inner script
-    // #[gamma::skip(literal.int_decrement, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
-    // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the position is nominal and unobservable for an inner script
-    // #[gamma::skip(literal.int_increment, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
-    // gamma-equivalent: literal.int_increment on `0` -> `1`; invariant: the position is nominal and unobservable for an inner script
-    // #[gamma::skip(literal.int_increment, reason = "the position is nominal and unobservable for an inner script", tag = "equivalent")]
+    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the inner script's `Position` is nominal — no consumer reads it after the forked child runs it
+    // #[gamma::skip(literal.int_decrement, reason = "applying `Position::new(0, 0)` passes the mapped oracle (fdshell, procsub): the child exits and the parent never sees the text", tag = "equivalent")]
+    // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the inner script's `Position` is nominal — no consumer reads it after the forked child runs it
+    // #[gamma::skip(literal.int_decrement, reason = "applying `Position::new(0, 0)` passes the mapped oracle (fdshell, procsub): the child exits and the parent never sees the text", tag = "equivalent")]
+    // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the inner script's `Position` is nominal — no consumer reads it after the forked child runs it
+    // #[gamma::skip(literal.int_increment, reason = "applying `Position::new(2, 2)` passes the mapped oracle (fdshell, procsub): the child exits and the parent never sees the text", tag = "equivalent")]
+    // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the inner script's `Position` is nominal — no consumer reads it after the forked child runs it
+    // #[gamma::skip(literal.int_increment, reason = "applying `Position::new(2, 2)` passes the mapped oracle (fdshell, procsub): the child exits and the parent never sees the text", tag = "equivalent")]
     let text = sys::ScriptText::new(
         sys::ShortCStr::from_vec(body).unwrap_or_default(),
         sys::Position::new(1, 1),
         sys::Origin::Shell,
     );
     let _ = crate::repl::run_script(&text, cell);
-    // gamma-unreachable: literal.int_increment on `sys::Position::new(1, 1),` -> `2`; invariant: the borrow cannot fail in the forked child (`reset_after_fork` ran), so the `map_or` default is unreachable
-    // #[gamma::skip(literal.int_increment, reason = "the borrow cannot fail in the forked child (`reset_after_fork` ran), so the `map_or` default is unreachable", tag = "unreachable")]
+    // gamma-unreachable: literal.int_increment on `0` -> `1`; invariant: the `0` is the `map_or` default, taken only when `cell.borrow()` fails, which in the forked child cannot happen (`reset_after_fork` ran and no exclusive borrow is live)
+    // #[gamma::skip(literal.int_increment, reason = "applying `map_or(1, ...)` passes the mapped oracle (fdshell, procsub): the borrow always succeeds in the child, so the default is never read", tag = "unreachable")]
     let code = cell.borrow().map_or(0, |s| s.last_status.exit_code());
     sys::exit(code)
 }
@@ -98,8 +95,6 @@ fn run_body(body: Vec<u8>, cell: &ForkCell<ShellState>, rd: LocalFd, wr: LocalFd
 /// expansion, so no `dup` qualifies — it is the shell's own `CLOEXEC`
 /// descriptor, which [`crate::state::procsub`] keeps until the command finishes.
 #[allow(clippy::too_many_arguments)]
-// gamma-equivalent: parameter.default_shadow on `) -> Result<(), Report<ResolveError>> {` -> ``; invariant: the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here
-// #[gamma::skip(parameter.default_shadow, reason = "the dispatch guard only fires the arm for an unquoted trigger byte, so `quoted` is always false here", tag = "equivalent")]
 fn render(
     rd: LocalFd,
     wr: LocalFd,
@@ -107,11 +102,10 @@ fn render(
     cell: &ForkCell<ShellState>,
     out: &mut ShortCStr,
     out_mask: &mut Vec<MaskBit>,
-    quoted: bool,
     pidfd: LocalFd,
 ) -> Result<(), Report<ResolveError>> {
-    // gamma-equivalent: cond.always_true on `let (keep, other) = if dir == b'<' { (rd, wr) } else { (wr, rd) };` -> `true`; invariant: the magic path opens `O_RDWR`, so naming either end of the pipe delivers the same pipe
-    // #[gamma::skip(cond.always_true, reason = "the magic path opens `O_RDWR`, so naming either end of the pipe delivers the same pipe", tag = "equivalent")]
+    // gamma-equivalent: cond.always_true on `dir == b'<'` -> `true`; invariant: the magic path opens `O_RDWR`, so the `keep` end is either end of the same pipe
+    // #[gamma::skip(cond.always_true, reason = "applying `if true` passes the mapped oracle (fdshell, procsub): both ends deliver the same pipe through `/dev/fd/`", tag = "equivalent")]
     let (keep, other) = if dir == b'<' { (rd, wr) } else { (wr, rd) };
     drop(other);
     let mut path = ShortCStr::new();
@@ -132,7 +126,7 @@ fn render(
         core::write!(&mut path, "{owned}").change_context(ResolveError::Never)?;
     }
     let bytes = path.as_bytes().change_context(ResolveError::Never)?;
-    push_expanded(out, out_mask, bytes, quoted)
+    push_expanded(out, out_mask, bytes, false)
 }
 
 /// Whether this process is the one that built the state: `shell_pid` is the

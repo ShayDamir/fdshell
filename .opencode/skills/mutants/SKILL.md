@@ -75,7 +75,16 @@ denominator):
 ```
 
 Use `// gamma-unreachable:` instead of `// gamma-equivalent:` when the
-skip's tag is `unreachable`. The marker has no re-derive-when field: a
+skip's tag is `unreachable`. The marker's `invariant:` is the *condition*
+the equivalence rests on and the skip's `reason:` is the *proof* (what
+was applied and which oracle passed) — never copy one into the other:
+a marker whose invariant repeats the reason byte-for-byte adds nothing
+beyond the original→replacement pair. A comment `gamma::skip` suppresses
+every mutant of that mutator in the *next function* (verify with
+`cargo gamma list mutants --file`), not just the one site the marker
+names; isolate a site first (e.g. `let _ = call()`, which removes the
+`stmt.delete_call` mutant) when another site in the same function must
+stay live. The marker has no re-derive-when field: a
 "when the invariant stops holding" clause restates the invariant and
 proves nothing, so a concrete trigger goes in the invariant itself or
 is not written. One marker per `gamma::skip`, directly above

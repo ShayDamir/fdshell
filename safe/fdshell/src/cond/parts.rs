@@ -26,8 +26,8 @@ pub(crate) fn skip_to_or(
     let mut pos = from;
     loop {
         let (p, is_or) = boundary::next_boundary(line, pos, state);
-        // gamma-equivalent: call_result.default on `take_bodies(line, pos, p, bodies, body_idx);` -> ``; invariant: the return value is discarded; only the body_idx side effect matters and the default form still performs the call
-        // #[gamma::skip(call_result.default, reason = "the return value is discarded; only the body_idx side effect matters and the default form still performs the call", tag = "equivalent")]
+        // gamma-equivalent: call_result.default on `take_bodies(line, pos, p, bodies, body_idx)` -> `::gamma_rt::default_after(take_bodies(line, pos, p, bodies, body_idx))`; invariant: the call sits in statement position, so only its `body_idx` side effect is observable
+        // #[gamma::skip(call_result.default, reason = "`default_after` still performs the call, so the `body_idx` advance is unchanged", tag = "equivalent")]
         take_bodies(line, pos, p, bodies, body_idx);
         if is_or || p == line.len() {
             return p;

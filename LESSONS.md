@@ -17497,3 +17497,24 @@ div-by-zero-wins and empty-body rows), `safe/fdshell/src/run/for_run/tests.rs`
 `arith_trailing_tokens_evaluate_the_prefix`,
 `arith_bare_paren_body_is_a_syntax_error`) and
 `safe/fdshell/tests/substring.rs` (`bare_paren_operand_is_a_syntax_error`).
+
+## A comment `gamma::skip` suppresses by mutator within the next function, not by site (task #869)
+
+A `// #[gamma::skip(<mutator>, …)]` comment suppresses **every** mutant
+of that mutator in the function that follows it — `cargo gamma list
+mutants --file` is the authority, and removing one duplicate skip
+leaves the others suppressed. A marker naming one site therefore
+over-suppresses whenever the function holds another site of the same
+mutator: in `safe/fdshell/src/run/async_job.rs::record_job` the
+`stmt.delete_call` skip written for `give_the_group` also suppressed
+`record_status(Exited(0))`, whose deletion the existing tests kill
+(`a_conditional_records_one_job_per_iteration`), and in
+`safe/fdshell/src/wait/arm.rs::reap_task` the skip written for
+`record_status` also suppressed `add_child_times`. Isolate a site
+first — `let _ = call()` removes the `stmt.delete_call` mutant for
+that call alone — and only then keep a skip for the site that truly
+survives the mapped oracle. The marker's `invariant:` states the
+condition and the skip's `reason:` the proof (what was applied as
+source, which oracle passed); copying one into the other certifies
+nothing. Pins: `safe/fdshell/src/run/async_job.rs::record_job`,
+`safe/fdshell/src/wait/arm.rs::reap_task`.

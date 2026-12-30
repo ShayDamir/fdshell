@@ -84,10 +84,10 @@ impl ImportedFd {
         // fcntl on invalid fd returns -1/EBADF safely.
         let flags = crate::cvt(unsafe { libc::fcntl(self.0, crate::fcntl::F_GETFD) as isize })
             .change_context(crate::ImportedFdError::GetFlags)?;
-        // gamma-equivalent: bitwise.and_to_or on `if flags & crate::fcntl::FD_CLOEXEC as isize == 0 {` -> ``; invariant: the `|` form never short-circuits, so it always issues F_SETFD 0; on an already-clear fd that is a no-op
-        // #[gamma::skip(bitwise.and_to_or, reason = "the `|` form never short-circuits, so it always issues F_SETFD 0; on an already-clear fd that is a no-op", tag = "equivalent")]
-        // gamma-equivalent: cond.always_false on `if flags & crate::fcntl::FD_CLOEXEC as isize == 0 {` -> `false`; invariant: always issuing F_SETFD 0 is observably identical to issuing it only when the bit is set
-        // #[gamma::skip(cond.always_false, reason = "always issuing F_SETFD 0 is observably identical to issuing it only when the bit is set", tag = "equivalent")]
+        // gamma-equivalent: bitwise.and_to_or on `flags & crate::fcntl::FD_CLOEXEC as isize == 0` -> `flags | crate::fcntl::FD_CLOEXEC as isize == 0`; invariant: the `|` form is never `== 0`, so it always issues `F_SETFD 0`, which is a no-op on an already-clear fd
+        // #[gamma::skip(bitwise.and_to_or, reason = "applying `|` passes the mapped oracle (`importedfd`): the always-taken `F_SETFD 0` leaves every fd unchanged", tag = "equivalent")]
+        // gamma-equivalent: cond.always_false on `flags & crate::fcntl::FD_CLOEXEC as isize == 0` -> `false`; invariant: the `if` only gates an `F_SETFD 0`, which is a no-op on an already-clear fd
+        // #[gamma::skip(cond.always_false, reason = "applying `false` passes the mapped oracle (`importedfd`): issuing `F_SETFD 0` unconditionally leaves every fd unchanged", tag = "equivalent")]
         if flags & crate::fcntl::FD_CLOEXEC as isize == 0 {
             return Ok(());
         }

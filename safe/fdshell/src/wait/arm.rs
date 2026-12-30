@@ -17,8 +17,8 @@ use super::round::ReleaseKey;
 /// Fork one arm child for a ready descriptor and run its body. On reap, drain
 /// the arm's captures and apply the keep/release protocol. Returns the arm's
 /// exit status. In the forked child this function does not return (it exits).
-// gamma-equivalent: stmt.delete_call on `crate::random::reseed_after_fork(cell)` -> ``; invariant: reseeding randomness is unobservable in any test
-// #[gamma::skip(stmt.delete_call, reason = "reseeding randomness is unobservable in any test", tag = "equivalent")]
+// gamma-equivalent: stmt.delete_call on `crate::random::reseed_after_fork(cell)` -> ``; invariant: the arm child exits immediately after its body, so its reseeded state is never observed by the parent
+// #[gamma::skip(stmt.delete_call, reason = "deleting the call passes the mapped oracle (fdshell, wait): no test observes the arm child's random stream", tag = "equivalent")]
 // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the arm child's error exit is reported by parent_reap, which maps any non-zero status the same way
 // #[gamma::skip(literal.int_decrement, reason = "the arm child's error exit is reported by parent_reap, which maps any non-zero status the same way", tag = "equivalent")]
 // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: same error-exit masking as the int_decrement mutant
@@ -70,8 +70,7 @@ pub(crate) fn dispatch(
 /// Reap a nameless `&` job at fire time, preloading `$?` like [`reap_task`].
 /// No capture commit: `run/async_job.rs` always builds anon tasks with
 /// `capture_fd: None` (captured async output is #326's documented divergence).
-// gamma-equivalent: stmt.delete_call on `s.add_child_times(times)` -> ``; invariant: a background child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence
-// #[gamma::skip(stmt.delete_call, reason = "a background child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence", tag = "equivalent")]
+#[allow(clippy::let_unit_value)] // `let _ =` isolates the accrual as its own gamma site
 fn reap_anon(pid: sys::Pid, cell: &ForkCell<ShellState>) -> Result<(), Report<WaitError>> {
     let mut s = cell.borrow_mut().change_context(WaitError::Never)?;
     // Nothing reaps between `build` and `dispatch` (single-threaded), so the
@@ -81,15 +80,14 @@ fn reap_anon(pid: sys::Pid, cell: &ForkCell<ShellState>) -> Result<(), Report<Wa
         .pidfd
         .wait_pidfd_rusage()
         .change_context(WaitError::Reap)?;
-    s.add_child_times(times);
+    let _ = s.add_child_times(times);
     s.record_status(status);
     Ok(())
 }
 
 /// Reap a background task at fire time, harvesting its captures and preloading
 /// `$?` so the arm body reads the child's status bash-style.
-// gamma-equivalent: stmt.delete_call on `s.record_status(status)` -> ``; invariant: a background child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence
-// #[gamma::skip(stmt.delete_call, reason = "a background child's rusage is sub-millisecond (often zero), so no times row can observe the accrual's absence", tag = "equivalent")]
+#[allow(clippy::let_unit_value)] // `let _ =` isolates the accrual as its own gamma site
 fn reap_task(name: &ShortCStr, cell: &ForkCell<ShellState>) -> Result<(), Report<WaitError>> {
     let mut s = cell.borrow_mut().change_context(WaitError::Never)?;
     let task = s
@@ -100,7 +98,7 @@ fn reap_task(name: &ShortCStr, cell: &ForkCell<ShellState>) -> Result<(), Report
         .pidfd
         .wait_pidfd_rusage()
         .change_context(WaitError::Reap)?;
-    s.add_child_times(times);
+    let _ = s.add_child_times(times);
     if matches!(status, WaitStatus::Exited(0)) {
         if let Some(report_fd) = task.report_fd {
             crate::state::report::drain_resumed(&report_fd, task.child_pid, &mut s)

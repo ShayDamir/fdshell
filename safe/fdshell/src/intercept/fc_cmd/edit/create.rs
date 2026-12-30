@@ -73,14 +73,14 @@ fn attempt(payload: &[u8], cell: &ForkCell<ShellState>) -> Attempt {
         &OpenHow::new(FLAGS as u64, MODE),
     ) {
         Ok(fd) => fd,
-        // gamma-unreachable: match_guard.always_false on `err.errno() == sys::errno::EEXIST` -> `false`; invariant: the EEXIST arm fires only on a 32-bit random-tail collision
-        // #[gamma::skip(match_guard.always_false, reason = "the EEXIST arm fires only on a 32-bit random-tail collision", tag = "unreachable")]
-        // gamma-unreachable: match_guard.always_true on `err.errno() == sys::errno::EEXIST` -> `true`; invariant: the EEXIST arm fires only on a 32-bit random-tail collision
-        // #[gamma::skip(match_guard.always_true, reason = "the EEXIST arm fires only on a 32-bit random-tail collision", tag = "unreachable")]
-        // gamma-unreachable: match_guard.negate on `Err(err) if err.errno() == sys::errno::EEXIST => return Attempt::Collision,` -> ``; invariant: the EEXIST arm fires only on a 32-bit random-tail collision
-        // #[gamma::skip(match_guard.negate, reason = "the EEXIST arm fires only on a 32-bit random-tail collision", tag = "unreachable")]
-        // gamma-unreachable: relational.eq_to_ne on `Err(err) if err.errno() == sys::errno::EEXIST => return Attempt::Collision,` -> ``; invariant: the EEXIST arm fires only on a 32-bit random-tail collision
-        // #[gamma::skip(relational.eq_to_ne, reason = "the EEXIST arm fires only on a 32-bit random-tail collision", tag = "unreachable")]
+        // gamma-unreachable: match_guard.always_false on `err.errno() == sys::errno::EEXIST` -> `false`; invariant: the `Collision` arm fires only on a 32-bit random-tail collision, so disabling it never changes the answer
+        // #[gamma::skip(match_guard.always_false, reason = "applying `false` passes the mapped oracle (fdshell, history): no test can force a random-tail collision", tag = "unreachable")]
+        // gamma-unreachable: match_guard.always_true on `err.errno() == sys::errno::EEXIST` -> `true`; invariant: the `Collision` arm fires only on a 32-bit random-tail collision, so enabling it for every error never changes the final answer
+        // #[gamma::skip(match_guard.always_true, reason = "applying `true` passes the mapped oracle (fdshell, history): any error retries 16 times and still answers `TempCreate`", tag = "unreachable")]
+        // gamma-unreachable: match_guard.negate on `Err(err) if err.errno() == sys::errno::EEXIST` -> `!(err.errno() == sys::errno::EEXIST)`; invariant: the negated guard fires only on a 32-bit random-tail collision, so it never changes the final answer
+        // #[gamma::skip(match_guard.negate, reason = "applying the negated guard passes the mapped oracle (fdshell, history): a foreign errno retries 16 times and still answers `TempCreate`", tag = "unreachable")]
+        // gamma-unreachable: relational.eq_to_ne on `err.errno() == sys::errno::EEXIST` -> `(err.errno()) != sys::errno::EEXIST`; invariant: the `!=` guard fires only on a 32-bit random-tail collision, so it never changes the final answer
+        // #[gamma::skip(relational.eq_to_ne, reason = "applying `!=` passes the mapped oracle (fdshell, history): a foreign errno retries 16 times and still answers `TempCreate`", tag = "unreachable")]
         Err(err) if err.errno() == sys::errno::EEXIST => return Attempt::Collision,
         Err(_) => return Attempt::Failed(Report::new(FcError::TempCreate)),
     };

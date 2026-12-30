@@ -19,11 +19,18 @@ marker is documentation only — gamma ignores it; only the `gamma::skip`
 directive suppresses the mutant, reported as `Ignored`. One marker per
 skip, directly above it, same indent; the marker's mutator and
 original/replacement must match the skip and the `gamma-report.json` row
-(`mutatorName`, `location`, `replacement`, `description`). A marker is a
-claim, not a verdict: prove it by rule 1 (apply the mutant as source) or
-a boundary pin passing on both forms; a stale marker after a refactor is
-a finding — re-derive or delete it. `LESSONS.md` keeps the reusable
-proof. A "registry" below means those marker + skip pairs.
+(`mutatorName`, `location`, `replacement`, `description`). The marker's
+`invariant:` is the *condition* the equivalence rests on and the skip's
+`reason:` is the *proof* (what was applied, which oracle passed) —
+never copy one into the other. A comment `gamma::skip` suppresses every
+mutant of that mutator in the *next function*, not just the site the
+marker names (verify with `cargo gamma list mutants --file`); isolate a
+site first (e.g. `let _ = call()`, which removes the `stmt.delete_call`
+mutant) when another site in the same function must stay live. A marker
+is a claim, not a verdict: prove it by rule 1 (apply the mutant as
+source) or a boundary pin passing on both forms; a stale marker after a
+refactor is a finding — re-derive or delete it. `LESSONS.md` keeps the
+reusable proof. A "registry" below means those marker + skip pairs.
 
 1. **Apply the mutant as source.** For an identity-shaped mutant (`x + 1` →
    `x * 1`, `x - 0`, `x * 1`, `x | 0`, `x && true`), replace the original with

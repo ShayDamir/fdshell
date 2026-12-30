@@ -31,8 +31,8 @@ use sys::fork_cell::ForkCell;
 /// parent (`$!` reports it, `wait`/`wait <pid>` reap it).
 /// A `LoopControl` (`break`/`continue`/`exit` written in background)
 /// terminates the child — it never reaches the parent.
-// gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged
-// #[gamma::skip(stmt.delete_call, reason = "the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
+// gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: `take_the_job_group` is best-effort `setpgid` guarded by `controlled` (`job_controlled`), and the call only runs in the forked child
+// #[gamma::skip(stmt.delete_call, reason = "deleting the call passes the full mapped oracle (fdshell, async, job_control, set_opts): no test observes the child's process group after it exits, and the parent's `give_the_group` backstop covers the pidfd path", tag = "equivalent")]
 pub(crate) fn spawn(
     parsed: &ParsedLine,
     text: &ScriptText,
@@ -55,8 +55,8 @@ pub(crate) fn spawn(
 /// makes the list **one** job, and the child re-enters [`crate::cond::run_units`]
 /// with every part foreground. The record's command text is the whole list's —
 /// bash shows the list where task #326 showed its last part.
-// gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged
-// #[gamma::skip(stmt.delete_call, reason = "the child half of task #781; the parent half in record_job still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
+// gamma-equivalent: stmt.delete_call on `crate::job_control::take_the_job_group(controlled, None);` -> ``; invariant: `take_the_job_group` is best-effort `setpgid` guarded by `controlled` (`job_controlled`), and the call only runs in the forked child
+// #[gamma::skip(stmt.delete_call, reason = "deleting the call passes the full mapped oracle (fdshell, async, job_control, set_opts): no test observes the child's process group after it exits, and the parent's `give_the_group` backstop covers the pidfd path", tag = "equivalent")]
 pub(crate) fn spawn_list(
     text: &ScriptText,
     bodies: &[Vec<u8>],
@@ -74,15 +74,14 @@ pub(crate) fn spawn_list(
 /// The record shape both spawn paths share (the one owner): the child becomes
 /// a nameless job in the parent (`$!` reports it, `wait` reaps it) and the
 /// parent continues with the async status 0.
-// gamma-equivalent: stmt.delete_call on `crate::job_control::give_the_group(cell, &child_pid, &child_pid);` -> ``; invariant: the parent half of task #781; the child half in spawn/spawn_list still sets the group, so the observable outcome is unchanged
-// #[gamma::skip(stmt.delete_call, reason = "the parent half of task #781; the child half in spawn/spawn_list still sets the group, so the observable outcome is unchanged", tag = "equivalent")]
+#[allow(clippy::let_unit_value)] // `let _ =` isolates each call as its own gamma site
 fn record_job(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
     child_pid: sys::Pid,
     pidfd: sys::LocalFd,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
-    crate::job_control::give_the_group(cell, &child_pid, &child_pid);
+    let _ = crate::job_control::give_the_group(cell, &child_pid, &child_pid);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     // The launch number is stamped by `Jobs` at insert.
     let launch_seq =
@@ -94,7 +93,7 @@ fn record_job(
     // itself and on stderr (task #695); the write's failure is the report family's.
     crate::job_control::notify::launch(&state, launch_seq, child_pid)
         .change_context(CmdError::JobControlWriteFailed)?;
-    state.record_status(sys::siginfo::WaitStatus::Exited(0));
+    let _ = state.record_status(sys::siginfo::WaitStatus::Exited(0));
     Ok(None)
 }
 
@@ -103,20 +102,17 @@ fn record_job(
 /// for a command error whose status the child itself determines); a loop
 /// control raised in the child dies with the child, carrying the status it
 /// had reached.
-// gamma-equivalent: stmt.delete_call on `state.record_status(sys::siginfo::WaitStatus::Exited(0));` -> ``; invariant: reseeding randomness is unobservable in any test
-// #[gamma::skip(stmt.delete_call, reason = "reseeding randomness is unobservable in any test", tag = "equivalent")]
-// gamma-equivalent: stmt.delete_call on `crate::random::reseed_after_fork(cell)` -> ``; invariant: single-command async jobs keep the parent's disposition; the mode-off rows exercise run_list_and_exit
-// #[gamma::skip(stmt.delete_call, reason = "single-command async jobs keep the parent's disposition; the mode-off rows exercise run_list_and_exit", tag = "equivalent")]
-// gamma-equivalent: cond.always_false on `if !crate::run::failing::is_fatal_expansion(&report) {` -> `false`; invariant: the inner run already printed a fatal report, so this guard only suppresses a second print
-// #[gamma::skip(cond.always_false, reason = "the inner run already printed a fatal report, so this guard only suppresses a second print", tag = "equivalent")]
-// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable
-// #[gamma::skip(literal.int_decrement, reason = "wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable", tag = "equivalent")]
-// gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: same wait-returns-0 masking as the int_decrement mutant
-// #[gamma::skip(literal.int_increment, reason = "same wait-returns-0 masking as the int_decrement mutant", tag = "equivalent")]
+// gamma-equivalent: cond.always_false on `if !crate::run::failing::is_fatal_expansion(&report) {` -> `false`; invariant: a fatal-expansion report is already printed by the inner run before the error reaches this arm
+// #[gamma::skip(cond.always_false, reason = "applying `false` passes the full mapped oracle: the fatal frame is pinned once by `a_fatal_expansion_in_a_backgrounded_group_prints_once`, and the error arm only writes the report again", tag = "equivalent")]
+// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the child's error exit code is read only through a no-operand `wait`, which answers 0 for a background job
+// #[gamma::skip(literal.int_decrement, reason = "applying `sys::exit(0)` passes the full mapped oracle (fdshell, async, job_control, set_opts)", tag = "equivalent")]
+// gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the child's error exit code is read only through a no-operand `wait`, which answers 0 for a background job
+// #[gamma::skip(literal.int_increment, reason = "applying `sys::exit(2)` passes the full mapped oracle (fdshell, async, job_control, set_opts)", tag = "equivalent")]
+#[allow(clippy::let_unit_value)] // `let _ =` isolates each call as its own gamma site
 fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellState>) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
-    crate::random::reseed_after_fork(cell);
-    crate::job_control::apply_async_list_signals(cell);
+    let _ = crate::random::reseed_after_fork(cell);
+    let _ = crate::job_control::apply_async_list_signals(cell);
     match crate::run::run_parsed(parsed, text, cell, false) {
         Ok(_) => sys::exit(last_status_code(cell)),
         Err(report) => {
@@ -133,18 +129,17 @@ fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellSta
 /// the child's last status; a `LoopControl` dies with the child carrying its
 /// status, and an error prints its report and exits 1 (the `child_main`
 /// convention).
-// gamma-equivalent: stmt.delete_call on `crate::random::reseed_after_fork(cell)` -> ``; invariant: reseeding randomness is unobservable in any test
-// #[gamma::skip(stmt.delete_call, reason = "reseeding randomness is unobservable in any test", tag = "equivalent")]
-// gamma-equivalent: cond.always_false on `if !crate::run::failing::is_fatal_expansion(&report) {` -> `false`; invariant: the inner run already printed a fatal report, so this guard only suppresses a second print
-// #[gamma::skip(cond.always_false, reason = "the inner run already printed a fatal report, so this guard only suppresses a second print", tag = "equivalent")]
-// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable
-// #[gamma::skip(literal.int_decrement, reason = "wait returns 0 for a background job (bash's quirk, tests/async.rs), so the child's exit code is unobservable", tag = "equivalent")]
-// gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: same wait-returns-0 masking as the int_decrement mutant
-// #[gamma::skip(literal.int_increment, reason = "same wait-returns-0 masking as the int_decrement mutant", tag = "equivalent")]
+// gamma-equivalent: cond.always_false on `if !crate::run::failing::is_fatal_expansion(&report) {` -> `false`; invariant: a fatal-expansion report is already printed by the inner run before the error reaches this arm
+// #[gamma::skip(cond.always_false, reason = "applying `false` passes the full mapped oracle: the fatal frame is pinned once by `a_fatal_expansion_in_a_backgrounded_group_prints_once`, and the error arm only writes the report again", tag = "equivalent")]
+// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the child's error exit code is read only through a no-operand `wait`, which answers 0 for a background job
+// #[gamma::skip(literal.int_decrement, reason = "applying `sys::exit(0)` passes the full mapped oracle (fdshell, async, job_control, set_opts)", tag = "equivalent")]
+// gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: the child's error exit code is read only through a no-operand `wait`, which answers 0 for a background job
+// #[gamma::skip(literal.int_increment, reason = "applying `sys::exit(2)` passes the full mapped oracle (fdshell, async, job_control, set_opts)", tag = "equivalent")]
+#[allow(clippy::let_unit_value)] // `let _ =` isolates each call as its own gamma site
 fn run_list_and_exit(text: &ScriptText, bodies: &[Vec<u8>], cell: &ForkCell<ShellState>) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
-    crate::random::reseed_after_fork(cell);
-    crate::job_control::apply_async_list_signals(cell);
+    let _ = crate::random::reseed_after_fork(cell);
+    let _ = crate::job_control::apply_async_list_signals(cell);
     match crate::cond::run_units(text, bodies, cell) {
         Ok(_) => sys::exit(last_status_code(cell)),
         Err(report) => {
@@ -158,12 +153,12 @@ fn run_list_and_exit(text: &ScriptText, bodies: &[Vec<u8>], cell: &ForkCell<Shel
 
 /// The child's own last status, the code `sys::exit` carries. An un-borrowable
 /// state is an invariant breach with no child-side report channel: exit 1.
-// gamma-unreachable: fallback.unwrap_or_to_default on `cell.borrow()` -> ``; invariant: the borrow only fails on a poisoned cell, which no caller constructs
-// #[gamma::skip(fallback.unwrap_or_to_default, reason = "the borrow only fails on a poisoned cell, which no caller constructs", tag = "unreachable")]
-// gamma-unreachable: literal.int_decrement on `1` -> `0`; invariant: same poisoned-cell fallback as unwrap_or_to_default
-// #[gamma::skip(literal.int_decrement, reason = "same poisoned-cell fallback as unwrap_or_to_default", tag = "unreachable")]
-// gamma-unreachable: literal.int_increment on `1` -> `2`; invariant: same poisoned-cell fallback as unwrap_or_to_default
-// #[gamma::skip(literal.int_increment, reason = "same poisoned-cell fallback as unwrap_or_to_default", tag = "unreachable")]
+// gamma-unreachable: fallback.unwrap_or_to_default on `cell.borrow().map(|state| state.last_status.exit_code()).unwrap_or(1)` -> `(cell.borrow().map(|state| state.last_status.exit_code()).unwrap_or_default())`; invariant: `ForkCell::borrow` fails only while an exclusive borrow is active, and no borrow is held across `run_parsed`
+// #[gamma::skip(fallback.unwrap_or_to_default, reason = "the `unwrap_or(1)` fallback is unreachable: the child-side call sites borrow only after `run_parsed` returns, with no `Ref`/`RefMut` live", tag = "unreachable")]
+// gamma-unreachable: literal.int_decrement on `1` -> `0`; invariant: the `1` is the `unwrap_or` fallback for a failed `cell.borrow()`, which only fails under an active exclusive borrow
+// #[gamma::skip(literal.int_decrement, reason = "the fallback arm is unreachable (no exclusive borrow is live at the call sites), so `1` vs `0` is never observed", tag = "unreachable")]
+// gamma-unreachable: literal.int_increment on `1` -> `2`; invariant: the `1` is the `unwrap_or` fallback for a failed `cell.borrow()`, which only fails under an active exclusive borrow
+// #[gamma::skip(literal.int_increment, reason = "the fallback arm is unreachable (no exclusive borrow is live at the call sites), so `1` vs `2` is never observed", tag = "unreachable")]
 fn last_status_code(cell: &ForkCell<ShellState>) -> i32 {
     cell.borrow()
         .map(|state| state.last_status.exit_code())
