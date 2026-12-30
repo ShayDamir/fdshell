@@ -41,10 +41,7 @@ fn decimal_bytes(n: i64) -> Vec<u8> {
             *slot = b'-';
         }
     }
-    let Some(bytes) = scratch.get(end..) else {
-        return Vec::new();
-    };
-    Vec::from(bytes)
+    Vec::from(scratch.get(end..).unwrap_or(&[]))
 }
 
 /// Zero-padded integer (bash's ST_ZINT): pad with `0` to `width`, keeping a
@@ -56,13 +53,8 @@ fn render_zint(n: i64, width: usize) -> Vec<u8> {
     }
     let mut out: Vec<u8> = Vec::with_capacity(width);
     let magnitude = if n < 0 {
-        match digits.split_first() {
-            Some((_, rest)) => {
-                out.push(b'-');
-                rest
-            }
-            None => digits.as_slice(),
-        }
+        out.push(b'-');
+        digits.get(1..).unwrap_or(&[])
     } else {
         digits.as_slice()
     };
