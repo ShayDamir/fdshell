@@ -39,28 +39,34 @@ access to inspect the change; you never edit inside the repository.
    If the task's `type` is `Investigation`, it has **no `plan.md`** — use the
    Investigation review procedure below instead of steps 3–5.
 
-3. **Inspect the change.** The work lives on the task branch `taskN`, not in
-   `master`'s working tree. `git switch taskN` immediately (never assume the
-   current branch); if `taskN` does not exist, block (see "Blocking") — there
-   is nothing to review. Uncommitted changes on `taskN` are also unexpected at
-   review time (the Executor commits before handing over): if you find them,
-   review the committed diff and mention the dirty tree as a finding; do not
-    block on it. Use `git log master..taskN` (subjects *and* bodies, for
-    STYLE.md §8 conformance) and `git diff master...taskN` (the branch may
-    hold several commits), and read the affected files, to see exactly what
-    changed for this task and whether it matches the plan and the summary.
-    Run the verification yourself against the branch's tree, in order:
-    `cargo fmt`; `cargo clippy -- -D warnings`;
-   `cargo nextest run --status-level fail
-    --show-progress none` — **never `cargo test`** (its shared harness breaks
-    `fork()`-based tests); then for code changes under `safe/` or `unsafe/`
-    `nix build .#coverage` and inspect `result/coverage-report.txt` — new or
-    changed code must reach 100% line and 90% region coverage, and gaps are
-    findings on this task; then `python3
-    tools/lessons_check.py --check` when the diff touches `LESSONS.md` or any
-    `*.rs` (a dangling citation, an unresolved `*.rs` reference or a dangling
-    `path.rs::ident` reference in a comment is a finding on this
-    task); then `nix flake check --build-all`.
+3. **Inspect the change.** The work lives in the task worktree
+   `/tmp/fdshell-taskN` on branch `taskN`, not in the main worktree
+   `~/rust/fdshell` (which stays on `master`). Derive the worktree from the
+   task number and inspect it directly — use `/tmp/fdshell-taskN` as the
+   working directory or pass `git -C /tmp/fdshell-taskN`; never switch, edit,
+   or check out branches in `~/rust/fdshell`. If the task worktree is missing,
+   branch `taskN` is missing, or the worktree is on the wrong branch, block
+   (see "Blocking") — there is nothing to review. Uncommitted changes in the
+   task's own worktree are also unexpected at review time (the Executor
+   commits before handing over): if you find them, review the committed diff
+   and mention the dirty worktree as a finding; do not block on it.
+
+   Use `git -C /tmp/fdshell-taskN log master..taskN` (subjects *and* bodies,
+   for STYLE.md §8 conformance) and `git -C /tmp/fdshell-taskN diff
+   master...taskN` (the branch may hold several commits), and read the
+   affected files in `/tmp/fdshell-taskN`, to see exactly what changed for
+   this task and whether it matches the plan and the summary. Run the
+   verification yourself against the branch's tree **in
+   `/tmp/fdshell-taskN`**, in order: `cargo fmt`; `cargo clippy -- -D
+   warnings`; `cargo nextest run --status-level fail --show-progress none` —
+   **never `cargo test`** (its shared harness breaks `fork()`-based tests);
+   then for code changes under `safe/` or `unsafe/` `nix build .#coverage` and
+   inspect `/tmp/fdshell-taskN/result/coverage-report.txt` — new or changed
+   code must reach 100% line and 90% region coverage, and gaps are findings on
+   this task; then `python3 tools/lessons_check.py --check` when the diff
+   touches `LESSONS.md` or any `*.rs` (a dangling citation, an unresolved
+   `*.rs` reference or a dangling `path.rs::ident` reference in a comment is a
+   finding on this task); then `nix flake check --build-all`.
 
 4. **Verify against the plan.** Check every part of `plan.md`: each listed
    change exists and does what the plan said; tests cover the changed
@@ -178,9 +184,9 @@ access to inspect the change; you never edit inside the repository.
     ### 5l. Coverage metrics
     - Coverage metrics are the per-task quality gate (replacing the retired
       per-task mutation gate): new or changed code must reach 100% line and 90%
-      region coverage. Run `nix build .#coverage` and inspect
-      `result/coverage-report.txt`; flag uncovered lines/regions in changed
-      files as findings and suggest tests to fill gaps.
+      region coverage. Run `nix build .#coverage` in `/tmp/fdshell-taskN` and
+      inspect `result/coverage-report.txt`; flag uncovered lines/regions in
+      changed files as findings and suggest tests to fill gaps.
     - Mutation testing is Chore-only (`.opencode/skills/mutants/SKILL.md`): do
       not require a per-task mutation gate, `// mutants:` maps, or
       `gamma::skip` directives for ordinary tasks. Full-repo sweeps remain
@@ -252,7 +258,10 @@ to `Blocked`, and report.
 
 - Do not change the task's state except to `Blocked` as a last resort. The
   Judge decides `Done` vs. back to `In progress`.
-- Do not edit or write inside the repository.
+- For code tasks, inspect and verify only the task worktree `/tmp/fdshell-taskN`
+  on branch `taskN`; never switch, edit, or check out branches in
+  `~/rust/fdshell`. Investigation tasks expect no worktree or branch.
+- Do not edit or write source files inside the repository or task worktree.
 - Do not fix findings yourself; record them so the Judge/Executor can act.
 - Do not commit.
 - If you spot out-of-scope work, search the board before filing anything (the

@@ -1,5 +1,5 @@
 ---
-description: "Subagent that executes a yask task in the fdshell project: reads the task's plan and attachments, implements the code change on its task branch (taskN), verifies it (fmt, clippy, nextest, coverage metrics, nix flake check), commits it, attaches a session summary, and moves the task to Review."
+description: "Subagent that executes a yask task in the fdshell project: reads the task's plan and attachments, implements the code change in its task worktree (/tmp/fdshell-taskN) on branch taskN, verifies it (fmt, clippy, nextest, coverage metrics, nix flake check), commits it, attaches a session summary, and moves the task to Review."
 mode: subagent
 permission:
   task: deny
@@ -39,34 +39,42 @@ Orchestrator and stop.
    unclear and you cannot resolve it from the task itself, do not improvise
    the design — block (see "Blocking").
 
-4. **Set up the task branch.** Derive the branch from the task number, never
-   from the current branch: `taskN` missing → `git switch -c taskN master`
-   (create it from `master`); `taskN` exists → `git switch taskN` (re-work
+4. **Set up the task worktree.** Derive the worktree `/tmp/fdshell-taskN`
+   and branch `taskN` from the task number, never from the current branch or
+   directory. If the worktree is missing, create it from the main worktree,
+   which stays on `master`: `git -C ~/rust/fdshell worktree add -b taskN
+   /tmp/fdshell-taskN master` when branch `taskN` does not exist, or `git -C
+   ~/rust/fdshell worktree add /tmp/fdshell-taskN taskN` when it does (re-work
    round: the branch already holds the previous round's commits — stack your
-   fixes on top of them).
+   fixes on top of them). Run every task command (git, cargo, nix, complexity
+   and lessons checks) in `/tmp/fdshell-taskN` — use that worktree as the
+   command's working directory or pass `git -C /tmp/fdshell-taskN`. Never
+   switch, edit, or commit in `~/rust/fdshell`.
 
-   **Uncommitted work is fine if it is on your own `taskN`.** It means a
+   **Uncommitted work is fine if it is in your own task worktree.** It means a
    previous session of *this same task* was interrupted (crash, timeout,
-   cancelled dispatch). Inspect it (`git status`, `git diff`) to see how far
-   it got, then continue from there and commit it as this task's work. Never
-   block on it, never discard it.
+   cancelled dispatch). Inspect it (`git -C /tmp/fdshell-taskN status`,
+   `git -C /tmp/fdshell-taskN diff`) to see how far it got, then continue from
+   there and commit it as this task's work. Never block on it, never discard
+   it.
 
    A previously **blocked** session leaves no uncommitted work: its unfinished
-   state is a `wip:` commit on `taskN` or a stash named in `unblock.md`.
-   Continue from it and fold it into this task's normal commits.
+   state is a `wip:` commit on `taskN`. Continue from it and fold it into this
+   task's normal commits.
 
-   Block only when the dirt belongs to *another* task: the current branch is
-   not `taskN` and it carries uncommitted changes (usually a crashed
-   Executor's leftovers for a different task). That is a real ambiguity —
-   attach `unblock.md` and block (see "Blocking").
+   Block only when the dirt or worktree belongs to *another* task:
+   `~/rust/fdshell` or another task's worktree has uncommitted changes, or an
+   existing `/tmp/fdshell-taskN` is not on branch `taskN`. That is a real
+   ambiguity — attach `unblock.md` and block (see "Blocking").
 
-5. **Implement.** Follow the plan; make the smallest change that satisfies
-   this task only. Follow AGENTS.md's conventions and quirks (`STYLE.md` §1-7,
-   `LESSONS.md`): three `#![no_std]` crates, `forbid(unsafe_code)` in the safe
-   crates, no raw fds outside `unsafe/sys`, unit tests in separate
-   `<module>/tests.rs` files (inline `mod tests {}` is forbidden). `git add`
-   new files as soon as they are created so nix builds (`lib.cleanSource`)
-   see them; they go into the task branch's commits.
+5. **Implement.** Work only in `/tmp/fdshell-taskN`. Follow the plan; make the
+   smallest change that satisfies this task only. Follow AGENTS.md's
+   conventions and quirks (`STYLE.md` §1-7, `LESSONS.md`): three `#![no_std]`
+   crates, `forbid(unsafe_code)` in the safe crates, no raw fds outside
+   `unsafe/sys`, unit tests in separate `<module>/tests.rs` files (inline `mod
+   tests {}` is forbidden). `git add` new files as soon as they are created so
+   nix builds (`lib.cleanSource`) see them; they go into the task branch's
+   commits.
 
    **Complexity / LOC control.** After any code change that might grow file
    size, assess the line budget using the repository's complexity tool.
@@ -81,7 +89,8 @@ Orchestrator and stop.
    gate and do not need `// mutants:` maps or `gamma::skip` directives; the
    periodic mutation Chore owns those files (AGENTS.md, `.opencode/skills/mutants/SKILL.md`).
 
-6. **Verify and polish.** Run the AGENTS.md checks in order: `cargo fmt`;
+6. **Verify and polish.** Run the AGENTS.md checks in order **in
+   `/tmp/fdshell-taskN`**: `cargo fmt`;
    `cargo clippy -- -D warnings`; `cargo nextest run --status-level fail
    --show-progress none` — **never `cargo test`** (its shared harness breaks
     `fork()`-based tests); then for code changes under `safe/` or `unsafe/`
@@ -114,12 +123,13 @@ Orchestrator and stop.
    meets the coverage gate, matches the plan, and passes the complexity
    check.
 
-7. **Commit on the task branch.** Stage and commit exactly this task's files
-   (implementation + tests + docs, including new files) on `taskN` — one or
-   several commits following Conventional Commits as defined in `STYLE.md`
-   §8. Do not commit unrelated work or `gamma-hints.yaml` changes (the
-   mutation Chore owns that file); never commit on `master`. When you are
-   done the working tree is clean and every change lives on `taskN`.
+7. **Commit on the task branch.** In `/tmp/fdshell-taskN`, stage and commit
+   exactly this task's files (implementation + tests + docs, including new
+   files) on `taskN` — one or several commits following Conventional Commits
+   as defined in `STYLE.md` §8. Do not commit unrelated work or
+   `gamma-hints.yaml` changes (the mutation Chore owns that file); never
+   commit on `master`. When you are done the task worktree is clean and every
+   change lives on `taskN`.
 
 8. **Attach the session summary.** Write `/tmp/opencode/summary-<n>.md` and
    attach it with `yask_add_attachment` (`file_path`,
@@ -144,16 +154,14 @@ absent plan, missing information, a human decision), follow the shared
 Blocking rule in AGENTS.md: attach `unblock.md` (why, concrete questions or
 inputs, resume state `In progress`), move the task to `Blocked`, and report.
 
-Before you stop, leave the tree clean so the next dispatch is not stranded:
+Before you stop, leave the task worktree clean so the next dispatch is not
+stranded: create a temporary commit on `taskN` in `/tmp/fdshell-taskN`
+(`wip(task18): stops: report, keep, reclaim` style). It stays attached to the
+branch and resume folds it into the task's normal commits. Never use the
+shared stash while tasks run in parallel worktrees.
 
-- prefer a temporary commit on `taskN` (`wip(task18): stops: report, keep,
-  reclaim` style): it stays attached to the branch and resume folds it into
-  the task's normal commits;
-- or stash it with `git stash push -m "taskN <what>"` and name the stash ref
-  in `unblock.md` so the resume can find it.
-
-`git status --porcelain` must be empty before you report; a dirty tree at
-block time is a failure of this rule.
+`git -C /tmp/fdshell-taskN status --porcelain` must be empty before you
+report; a dirty task worktree at block time is a failure of this rule.
 
 ## Out-of-scope work
 
@@ -176,7 +184,8 @@ out-of-scope work inside this task.
 
 - Only ever move **this** task (its prerequisite cascades are fine and
   expected); don't move, reorder, or restructure other tasks.
-- Commit only on `taskN`, never on `master` — the Judge merges the branch
-  when the task reaches `Done`.
+- Work, verify, and commit only in your task worktree `/tmp/fdshell-taskN`
+  on `taskN`, never on `master` or in `~/rust/fdshell` — the Judge merges the
+  branch when the task reaches `Done`.
 - Don't re-plan: if the plan is wrong, let the review loop catch it, or block
   if it is truly unexecutable.

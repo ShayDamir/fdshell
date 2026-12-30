@@ -37,7 +37,8 @@ code; you may edit files under `/tmp`.
 5. **Set prerequisites.** `yask_set_prerequisites` on each subtask to reflect
    a sensible execution order. Then set **all direct child task numbers as
    prerequisites of the Epic itself** — the key step: once the Epic has
-   prerequisites, `get_next_task` skips it until all subtasks are Done.
+   prerequisites, the Orchestrator's ready scan skips it until all subtasks
+   are `Done`/`Archived`.
 
 6. **Attach the plan.** Write `/tmp/opencode/epic-plan-<n>.md` and attach it
    with `yask_add_attachment` (`file_path`, `content_type: text/markdown`,

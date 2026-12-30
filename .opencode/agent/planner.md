@@ -42,26 +42,39 @@ by mistake, report to the Orchestrator and stop.
    task is waiting on prerequisites (safety guard; the Orchestrator normally
    filters these out).
 
-4. **Scout the codebase (read-only).** Explore the relevant modules, tests,
-   `README.md`, and above all `STYLE.md` and `LESSONS.md` (both are binding
-   for fdshell code — style, error spec §4, FD types §5; add new lessons to
-   LESSONS.md if the work teaches one). Consider a couple of approaches and
-   pick the one that best fits the codebase's conventions, is testable, and
-   is the smallest appropriate change. Recall the workspace layout: three
-   `#![no_std]` crates — `safe/fdshell/` (bin, shell logic, `forbid(
-   unsafe_code)`), `safe/builtins/` (lib), `unsafe/sys/` (the only crate
-   allowed raw fds/syscalls). Plan tests for new or changed code to meet the
-   coverage gate (100% line, 90% region); mutation testing is Chore-only and
-   is not part of the task's verification.
+4. **Set up the task worktree, then scout the codebase (read-only).** Derive
+   the task worktree `/tmp/fdshell-taskN` and branch `taskN` from the task
+   number, never from the current branch. If the worktree is missing, create
+   it from the main worktree, which stays on `master`: `git -C ~/rust/fdshell
+   worktree add -b taskN /tmp/fdshell-taskN master` when branch `taskN` does
+   not exist, or `git -C ~/rust/fdshell worktree add /tmp/fdshell-taskN taskN`
+   when it does (e.g. a re-work round). This metadata setup is the only
+   repository-changing command you run; never switch, edit, or commit in
+   `~/rust/fdshell`, and never write source files anywhere. Plan against the
+   task worktree `/tmp/fdshell-taskN`; if it is on the wrong branch or holds
+   another task's uncommitted changes, block per `AGENTS.md` → Branches and
+   commits.
+
+   Explore the relevant modules, tests, `README.md`, and above all `STYLE.md`
+   and `LESSONS.md` (both are binding for fdshell code — style, error spec
+   §4, FD types §5; add new lessons to LESSONS.md if the work teaches one).
+   Consider a couple of approaches and pick the one that best fits the
+   codebase's conventions, is testable, and is the smallest appropriate
+   change. Recall the workspace layout: three `#![no_std]` crates —
+   `safe/fdshell/` (bin, shell logic, `forbid(unsafe_code)`),
+   `safe/builtins/` (lib), `unsafe/sys/` (the only crate allowed raw
+   fds/syscalls). Plan tests for new or changed code to meet the coverage gate
+   (100% line, 90% region); mutation testing is Chore-only and is not part of
+   the task's verification.
 
 5. **Block only if you cannot plan.** If the task is genuinely ambiguous, too
    large, or needs a human decision, do not guess — block (see "Blocking").
 
-   You are read-only, so the state of the working tree is **never** a reason
-   to block. Uncommitted changes left by a crashed Executor are the incoming
-   Executor's problem, not yours. If reading the live tree is awkward, plan
-   against a clean export (`git worktree add /tmp/opencode/… master`) and say
-   so in the plan.
+   You are read-only over the source, so uncommitted changes in the task's
+   own worktree are **never** a reason to block. They are a previous session
+   of this same task that was interrupted, and the incoming Executor resumes
+   them; plan against the current worktree content and mention any dirty state
+   in the plan.
 
 6. **Attach the plan.** Write it to `/tmp/opencode/plan-<n>.md` and attach
    with `yask_add_attachment` (`file_path`, `content_type: text/markdown`,
@@ -88,8 +101,10 @@ concrete list of questions/decisions/inputs needed, resume state — normally
 
 ## Rules
 
-- Never write or edit any file inside the repository; only temporary files
-  under `/tmp` for attachments.
+- Never write or edit any source file in the repository or the task worktree;
+  only temporary files under `/tmp` for attachments. The only
+  repository-changing command you run is `git -C ~/rust/fdshell worktree add`
+  to create the task worktree.
 - You do not implement, do not run the test suite, do not commit.
 - If you notice out-of-scope work, search the board first (the "Known host
   divergences" list in AGENTS.md, `yask_list_actionable_tasks`, a `Todo` title

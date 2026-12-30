@@ -35,6 +35,10 @@ Environment quirks:
   commits.
 - `.opencode/` and `opencode.json` are opencode tool state, tracked in git,
   not part of the build.
+- Tasks run in parallel in per-task git worktrees: the main worktree
+  `~/rust/fdshell` stays on `master`, and task #N lives in
+  `/tmp/fdshell-taskN` on branch `taskN`. Only the Judge merges in the main
+  worktree (fast-forward only) and removes the task worktree after merging.
 
 Known host divergences — environment facts every agent re-encounters, each
 already owned on the board. **Do not file these as new tasks**; attach your
@@ -93,10 +97,12 @@ Spec: [`STYLE.md`] §4. Clean, concise, actionable. Cross-crate: `.change_contex
 ## Multi-agent workflow
 
 Development dogfoods yask through the MCP interface. An **Orchestrator** runs
-a loop: pick the next task with `yask_get_next_task(project)`, hand it to the
-matching subagent by **project + task number** (`Task #<n> in project
-fdshell`, nothing more), repeat until nothing is actionable. Role-specific
-instructions live in
+a loop: request the next ready batch with
+`yask_get_next_task(project, parallel=N)`, hand up to `N` ready tasks (all
+prerequisites `Done`/`Archived`) in parallel to the matching subagent by
+**project + task number** (`Task #<n> in project fdshell`, nothing more),
+re-scan as dispatches finish, and repeat until no ready task remains and none
+is in flight. Role-specific instructions live in
 `.opencode/agent/{orchestrator,planner,epic-planner,investigator,executor,
 reviewer,judge}.md`; this file documents only what every agent must agree on.
 
@@ -110,7 +116,7 @@ reviewer,judge}.md`; this file documents only what every agent must agree on.
 | `In progress` (Investigation)       | Investigator (re-work) | `Review` (session summary attached) |
 | `In progress`                       | Executor            | `Review` (session summary attached) |
 | `Review` (no review yet)            | Reviewer            | stays `Review` (review attached)  |
-| `Review` (review attached)          | Judge               | `Done` (branch rebased + ff-merged; a `Chore` re-spawns in `Backlog`) or `In progress` (verdict) |
+| `Review` (review attached)          | Judge               | `Done` (branch rebased + ff-merged into main `master`; task worktree removed; a `Chore` re-spawns in `Backlog`) or `In progress` (verdict) |
 | `Todo`/`Planning` blocked on unmet prereqs | (skip until prereqs advance) | — |
 | `Blocked` / `Backlog`               | nobody — waiting on user / unscheduled | — |
 | `Done` / `Archived`                 | nobody — finished    | —                                   |
@@ -126,11 +132,12 @@ not producing an implementation plan. The flow:
 2. It reviews the tree (`yask_get_project`), creates missing tasks, sets
    prerequisites between subtasks, and defines execution order.
 3. It sets **all direct child tasks as prerequisites of the Epic itself**
-   (`yask_set_prerequisites`). That is the gate: `get_next_task` skips the
-   Epic until all subtasks are done.
+   (`yask_set_prerequisites`). That is the gate: the Orchestrator's ready
+   scan skips the Epic while any subtask is not `Done`/`Archived`.
 4. Subtasks flow through the normal pipeline.
-5. When all subtasks are `Done`, `get_next_task` returns the Epic again and
-   the Orchestrator dispatches the Judge to move it to `Done`.
+5. When all subtasks are `Done`, the Epic has no unmet prerequisites and
+   becomes ready again; the Orchestrator dispatches the Judge to move it to
+   `Done`.
 
 An Epic **never enters `In progress`** — it stays in `Todo` until all its
 subtasks complete, then jumps to `Done`. If subtasks already exist and are
@@ -156,8 +163,8 @@ Investigation tasks produce **no code** — they produce **Epics**:
 
 ### Chore workflow
 
-`Chore` is a regular task type — same plan, branch, verification and review
-rules as a Story/Task/Bug, dispatched through the standard
+`Chore` is a regular task type — same plan, worktree, branch, verification
+and review rules as a Story/Task/Bug, dispatched through the standard
 Planner → Executor → Reviewer → Judge pipeline. Its single difference is
 **self-respawn**: when the Judge moves a Chore to `Done` it immediately
 recreates a fresh Chore with the **same title and description** and leaves it in
@@ -230,51 +237,78 @@ Any agent may move its task to `Blocked` when it cannot proceed without
 external input (ambiguous requirements, missing information, a human
 decision). Attach `unblock.md` **before** moving: why blocked, a concrete
 list of what is needed (questions for the user, decisions, inputs), and the
-resume state. **Leave the working tree clean before you stop:** commit the
-unfinished work as a temporary `wip:` commit on `taskN` (preferred — it stays
-attached to the branch), or `git stash push -m "taskN <what>"` it and name
-the stash ref in `unblock.md`. A blocked session that leaves a dirty tree
-strands its work and stalls the next dispatch, which cannot tell whose
-changes they are. Never dispatch or advance a `Blocked` task; when nothing
-else is actionable the Orchestrator reports blocked tasks so the user can
-answer. Once the user moves the task out of `Blocked`, it re-enters the
-pipeline at its resume state.
+resume state. **Leave a dirty code-task worktree clean before you stop.** If
+you are the Executor and `/tmp/fdshell-taskN` has uncommitted work, commit it
+as a temporary `wip:` commit on `taskN`. The commit stays attached to the
+branch and the next dispatch folds it into the task's normal commits. Other
+roles never create commits: the Planner and Reviewer are read-only over
+source, the Judge returns dirty work to `In progress`, and an Epic or
+Investigation has no task worktree. If no worktree exists (including when you
+block because it is missing), there is nothing to clean; a dirty worktree
+belonging to another task is a reason to block, not to commit. Never use the
+shared stash while tasks run in parallel worktrees. A blocked Executor that
+leaves a dirty task worktree strands its work and stalls the next dispatch,
+which cannot tell whose changes they are. Never dispatch or advance a
+`Blocked` task; when nothing else is actionable the Orchestrator reports
+blocked tasks so the user can answer. Once the user moves the task out of
+`Blocked`, it re-enters the pipeline at its resume state.
 
 ### Branches and commits
 
-Every code task is done on its own branch **`taskN`** (N = the task
-number), created from `master` — never from the current HEAD. Only the
-**Executor** creates task branches. Rules for every subagent that touches
-the repository:
+Tasks run in parallel, so every code task lives in its own worktree
+**`/tmp/fdshell-taskN`** (N = the task number) on its own branch **`taskN`**,
+created from `master` — never from the current HEAD. The main worktree
+`~/rust/fdshell` stays on `master`; only the Judge merges there and removes
+the task worktree. Rules for every subagent that touches the repository:
 
-- **Never assume the current branch.** Derive it from the task number at
-  startup: `taskN` missing → create it from `master` (Executor only);
-  `taskN` exists → `git switch taskN` immediately.
-- **A dirty working tree is only a problem when it is *not* yours.** Check
-  first: are you on the task's own branch (`taskN` for task #N)?
-  - **Yes → resume it.** Uncommitted work on your own task branch is a
-    previous session of *this task* that was interrupted (crash, timeout,
-    cancelled dispatch), not someone else's work. Read `git status` /
-    `git diff` to see how far it got, finish it, verify it, commit it
-    normally. **Never block on it, never discard it, never ask.**
-  - **No → block.** Work belonging to a *different* task on a foreign
-    branch is a genuine ambiguity (whose work is it? does it overlap?) —
-    attach `unblock.md` and move the task to `Blocked`.
+- **Never assume the current branch or directory.** Derive the task worktree
+  `/tmp/fdshell-taskN` and branch `taskN` from the task number at startup.
+  The Planner or Executor creates a missing task worktree from the main
+  worktree: `git -C ~/rust/fdshell worktree add -b taskN
+  /tmp/fdshell-taskN master` when branch `taskN` does not exist, or `git -C
+  ~/rust/fdshell worktree add /tmp/fdshell-taskN taskN` when it does (e.g. a
+  re-work round). Run all task commands in `/tmp/fdshell-taskN`; never
+  switch, edit, or commit in `~/rust/fdshell` — only the Judge merges there.
+- **A dirty task worktree is only a problem when it is *not* yours.** The
+  task's own worktree is `/tmp/fdshell-taskN` on branch `taskN`:
+  - **Yes → resume it.** Uncommitted work there is a previous session of
+    *this task* that was interrupted (crash, timeout, cancelled dispatch),
+    not someone else's work. Read `git status` / `git diff` to see how far
+    it got, finish it, verify it, commit it normally. **Never block on it,
+    never discard it, never ask.**
+  - **No → block.** Work belonging to a *different* task — including
+    uncommitted changes in the main worktree, in another task's worktree, or
+    a `/tmp/fdshell-taskN` sitting on the wrong branch — is a genuine
+    ambiguity (whose work is it? does it overlap?). Attach `unblock.md` and
+    move the task to `Blocked`.
 - **A crashed Executor must not stall the pipeline.** If a dispatch fails or
-  returns nothing, the next dispatch for the same task resumes it; the
-  resume-state rule above is the whole recovery procedure. Blocking is for
-  *missing information*, never for *interrupted work*.
-- The **Executor** commits the work on `taskN`: one or several commits
-  following Conventional Commits as defined in `STYLE.md` §8, only this
-  task's files.
+  returns nothing, the next dispatch for the same task resumes it in its
+  worktree; the resume-state rule above is the whole recovery procedure.
+  Blocking is for *missing information*, never for *interrupted work*.
+- The **Executor** commits the work on `taskN` in `/tmp/fdshell-taskN`: one
+  or several commits following Conventional Commits as defined in `STYLE.md`
+  §8, only this task's files.
 - The **Judge never creates commits.** When moving a task to `Done` it
-  rebases `taskN` onto `master` (a conflict is a verdict: abort the rebase,
-  send the task back), then ff-merges it into `master`
-  (`git merge --ff-only`) and deletes the branch. `master` advances only
-  through this ff-merge.
+  rebases `taskN` onto `master` inside `/tmp/fdshell-taskN` (a conflict is a
+  verdict: abort the rebase, send the task back), then ff-merges it into
+  `master` from the main worktree (`git -C ~/rust/fdshell merge --ff-only
+  taskN`). If another Judge merged first and the ff-only merge is rejected
+  (or contends on the main worktree lock), it loops back to the rebase and
+  retries; `master` advances only through this ff-merge in `~/rust/fdshell`.
+  If the rebase moved `taskN` (or a retry changed its base), the Reviewer's
+  evidence was gathered on an older tree: the Judge re-runs the verification
+  checks in `/tmp/fdshell-taskN` before ff-merging, and a failure is a verdict
+  back to `In progress`. After a successful merge the Judge removes
+  `/tmp/fdshell-taskN` (`git -C ~/rust/fdshell worktree remove
+  /tmp/fdshell-taskN`) and deletes `taskN` (`git -C ~/rust/fdshell branch -d
+  taskN`).
+- **Shared-repository lock contention is transient.** Parallel tasks' git
+  metadata operations against `~/rust/fdshell` (`worktree add`, `worktree
+  remove`, `branch -d`, `merge`) can fail on another task's lock: wait briefly
+  and retry. Lock contention alone is never a block or verdict condition.
 - **Exception:** Investigation tasks reach `Done` **without a commit** —
   they produce no code, only epics and documents inside yask; no task
-  branch is expected for them.
+  worktree or branch is expected for them.
 
 ### When a new task arises during implementation
 

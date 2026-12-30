@@ -176,11 +176,13 @@ files has an in-source marker + `// #[gamma::skip(...)]` pair with its proof:
 
 4. **Finish the file.** When the file is fully caught:
     - `git add` new and changed files (source + tests + `LESSONS.md` +
-      `CATCHING_MUTANTS.md`) on the task branch `taskN` (so nix builds see them)
+      `CATCHING_MUTANTS.md`) in the task worktree `/tmp/fdshell-taskN` on
+      branch `taskN` (so nix builds see them)
     - Run the **reviewer** subagent's QA checklist (`.opencode/agent/reviewer.md`
       §5) over the changed files and fix what it flags
-    - Commit the work on `taskN` (AGENTS.md: per-task branches) — the Judge
-      merges the branch when the task reaches `Done`.
+    - Commit the work in `/tmp/fdshell-taskN` on `taskN` (AGENTS.md: per-task
+      worktrees and branches) — the Judge rebases and merges the branch when
+      the task reaches `Done`.
 
 5. **Re-run** the sweep for the next iteration:
    `python3 tools/mutants_gate.py --run --all --shards 4`
@@ -192,8 +194,9 @@ Stop the loop when every remaining `Survived` entry has an in-source
 marker + `// #[gamma::skip(...)]` pair with its proof. Put any new catching
 recipe in `CATCHING_MUTANTS.md`, and a reusable lesson in `LESSONS.md` when the
 equivalence teaches one. `git add` and commit those docs and the changed
-sources on the task branch `taskN` (the Judge merges the branch via the
-workflow when the task reaches `Done`), and report the final residual list.
+sources in the task worktree `/tmp/fdshell-taskN` on branch `taskN` (the Judge
+rebases and merges the branch via the workflow when the task reaches `Done`),
+and report the final residual list.
 
 ## Fallback (cargo-mutants, one release cycle only — sunset #897)
 
