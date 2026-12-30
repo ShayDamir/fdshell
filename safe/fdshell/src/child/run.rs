@@ -6,12 +6,13 @@ use crate::error::child_process::ChildProcessError;
 use crate::parse::CommandLine;
 use crate::redirect::Redirect;
 use crate::state::ShellState;
-use crate::substitute::substitute_args;
 use error_stack::{Report, ResultExt};
 use sys::ScriptText;
 use sys::fork_cell::ForkCell;
 
 mod arm;
+mod empty;
+mod resolve;
 
 /// Run the forked child: the child's own setup, then the dispatch.
 ///
@@ -53,10 +54,8 @@ pub fn child_main(
     // was expanded, so the value is the **last** stage's — the only stage whose
     // status the pipeline reports (LESSONS, task #381). A **quoted** empty word 0
     // (`"" | cat`, bash 127) stays on the normal path.
-    // gamma-equivalent: logical.and_remove_right on `cmd.name.is_empty() && args.is_empty()` -> `(cmd.name.is_empty())`; invariant: pipeline expansion promotes the first field to the name, so an empty name never coexists with operand words; the args check is defensive
-    // #[gamma::skip(logical.and_remove_right, reason = "pipeline expansion promotes the first field to the name, so an empty name never coexists with operand words; the args check is defensive", tag = "equivalent")]
-    if cmd.name.is_empty() && args.is_empty() && omits_the_name(cmdline, cell)? {
-        return recorded_status(cell);
+    if empty::is_empty_word_list(&cmd, args, cmdline, cell)? {
+        return empty::recorded_status(cell);
     }
     // The plain launch is the one context whose `:=` writes the parent commits
     // (task #153): arm the recorder for this process, so every write the expansion
@@ -66,34 +65,7 @@ pub fn child_main(
     if plain_launch {
         crate::state::report::arm(cell)?;
     }
-    let resolved = match substitute_args(
-        args,
-        &cmdline.args_mask,
-        &cmdline.args_span,
-        &cmdline.args_quoted,
-        cell,
-    ) {
-        Ok(resolved) => resolved,
-        Err(report) => {
-            // A nounset / `:?` leaf is fatal to the run (task #798): tag the
-            // report socket so the parent aborts instead of continuing on
-            // the bare exit code. The report still returns as today, so the
-            // launch prints it exactly once.
-            if crate::run::failing::is_fatal_resolve(&report)
-                && let Some(sock) = &report_sock
-            {
-                let _ = crate::fatal::send(sock);
-            }
-            return Err(report.change_context(ChildProcessError::SubstituteFailed));
-        }
-    };
-    if let Some(sock) = &report_sock {
-        let last = crate::last_arg::last_word(&resolved, &cmd.name);
-        crate::last_arg::send(sock, &last).change_context(ChildProcessError::LastArgSend)?;
-        if plain_launch {
-            crate::state::report::flush(cell, sock)?;
-        }
-    }
+    let resolved = resolve::resolve(cmdline, &cmd.name, report_sock.as_ref(), plain_launch, cell)?;
     // The scoped prefix applies after substitution: the command's own words
     // were split with the parent's IFS; only its execution environment sees
     // a scoped `IFS` (`IFS=: echo a:b` → `a:b`).
@@ -121,30 +93,4 @@ pub(crate) fn apply_redirects(redirects: &[Redirect]) -> Result<(), Report<Child
             .change_context(ChildProcessError::RedirectFailed)?;
     }
     Ok(())
-}
-
-/// The gate of the empty-word-list arm, the same union as `run/cmd.rs`'s: the
-/// parse-built operator word 0 (`command_quoted == false`, task #303) or a word
-/// whose expansion produced **no field** ([`ShellState::word0_vanished`],
-/// task #426). A quoted empty word is a word — a lookup (bash 127).
-fn omits_the_name(
-    cmdline: &CommandLine,
-    cell: &ForkCell<ShellState>,
-) -> Result<bool, Report<ChildProcessError>> {
-    let state = cell
-        .borrow()
-        .change_context(ChildProcessError::BorrowFailed)?;
-    Ok(state.word0_vanished || !cmdline.command_quoted)
-}
-
-/// The arm's status: the last command substitution performed for this command,
-/// or 0 when none ran (POSIX #2.9.1).
-fn recorded_status(cell: &ForkCell<ShellState>) -> Result<i32, Report<ChildProcessError>> {
-    let state = cell
-        .borrow()
-        .change_context(ChildProcessError::BorrowFailed)?;
-    Ok(state
-        .last_substitution
-        .as_ref()
-        .map_or(0, |s| s.exit_code()))
 }
