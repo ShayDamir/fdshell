@@ -6,9 +6,13 @@
 //! The two renderings differ and both are measured: `declare -p` carries the
 //! `declare ` prefix and quotes a scalar, the bare form carries neither, and the
 //! array shape is shared ([`crate::state::render`]). With no operands every
-//! variable is listed — `strings ∪ exports ∪ str_arrays`, sorted — and the option
-//! letters **filter** it (`-a` the arrays, `-x` the exports, `-r` the readonly
-//! names); `readonly` forces `-r` whatever it was given.
+//! variable is listed — `strings ∪ exports ∪ str_arrays ∪ environ`, sorted — and
+//! the option letters **filter** it (`-a` the arrays, `-x` the exports, `-r` the
+//! readonly names); `readonly` forces `-r` whatever it was given. The inherited
+//! `environ` rows join the export attribute's second carrier (task #769): an
+//! environment-initialized name is a variable marked for export immediately
+//! (POSIX XCU 2.5.3), so it lists here as it does in [`exports::store`]'s
+//! `list_exports` — read, not seeded.
 //!
 //! A named operand no store holds is reported (`declare: <name>: not found`) and
 //! the call's status moves to 1; the other operands still render, in order.
@@ -61,6 +65,7 @@ pub(super) fn every_name(state: &ShellState, mode: &Mode) -> Vec<ShortCStr> {
         .keys()
         .chain(state.exports.keys())
         .chain(state.str_arrays.keys())
+        .chain(state.environ.iter().map(|(name, _)| name))
         .cloned()
         .collect();
     sort(&mut names);
@@ -93,10 +98,13 @@ fn same(a: &ShortCStr, b: &ShortCStr) -> bool {
 }
 
 /// The letters' filter: `-a` the arrays, `-x` the exports, `-r` the readonly
-/// names; no letter keeps every name.
+/// names; no letter keeps every name. An inherited `environ` row carries the
+/// export attribute too (task #769), so `-x` keeps it as well.
 pub(super) fn keeps(state: &ShellState, mode: &Mode, name: &ShortCStr) -> bool {
     (!mode.arrays || state.str_arrays.contains_key(name))
-        && (!mode.exports || state.exports.contains_key(name))
+        && (!mode.exports
+            || state.exports.contains_key(name)
+            || state.environ.iter().any(|(key, _)| key == name))
         && (!mode.readonly || state.readonly.contains_key(name))
 }
 

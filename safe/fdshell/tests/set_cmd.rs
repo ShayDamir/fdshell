@@ -20,24 +20,53 @@ fn run(script: &str) -> (String, String, i32) {
 }
 
 /// The two rows the startup seed writes into both stores, so a bare `set` lists
-/// them (task #656): `PWD` is the child's `getcwd`, `SHLVL` the row it inherited
-/// parsed as a strict base-10 decimal plus one. Both values are the harness's
-/// own, so the rows are computed here rather than spelled out.
-///
-/// The helper's `u32::parse` stands in for that rule only because the harness's
-/// `SHLVL` is a plain decimal today: fdshell answers `1` for a `+`- or
-/// whitespace-padded row, and such a row would send both exact listings to
-/// naming their own numbers.
+/// them (task #656): `PWD` is the child's `getcwd`, `SHLVL` the row it
+/// inherited parsed as a strict base-10 decimal plus one. The exact-listing
+/// rows run with `env_clear`, so there is no inherited `SHLVL` row and the
+/// seed is 1; only `PWD` is computed here.
 ///
 /// bash lists both rows too (`bash -c 'set'` prints `PWD=` and `SHLVL=` lines,
 /// measured 2026-11-27); its listing is the whole environment, while fdshell
 /// lists only names it owns — which is why these tests name the seed rows
 /// explicitly and every other row is unchanged.
+///
+/// The exact-listing rows run with `env_clear` (task #863): an inherited
+/// environment name now lists too, so a harness environment would fill the
+/// exact listings with rows the test does not state — membership and
+/// ordering only, as `tests/envvars.rs` pins the inherited rows. The
+/// `__LLVM_PROFILE_RT_INIT_ONCE` line is a coverage-runtime artifact: the
+/// instrumented child re-adds it to its own environ before `main`, so
+/// `env_clear` cannot drop it — it is not shell data, and it goes.
+fn run_clean(script: &str) -> (String, String, i32) {
+    let output = Command::new(BIN)
+        .args(["-c", script])
+        .env_clear()
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    let out = str::from_utf8(&output.stdout)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with("__LLVM_PROFILE_RT_INIT_ONCE="))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let out = if out.is_empty() {
+        out
+    } else {
+        format!("{out}\n")
+    };
+    (
+        out,
+        str::from_utf8(&output.stderr).unwrap().to_string(),
+        output.status.code().unwrap_or(-1),
+    )
+}
+
+/// The seed rows under `env_clear`: no inherited `SHLVL`, so the seed is 1.
 fn seed_rows() -> (String, String) {
     let cwd = std::env::current_dir().unwrap().display().to_string();
-    let inherited = std::env::var("SHLVL").ok().filter(|v| !v.is_empty());
-    let level = inherited.and_then(|v| v.parse::<u32>().ok()).unwrap_or(0) + 1;
-    (format!("PWD={cwd}"), format!("SHLVL={level}"))
+    (format!("PWD={cwd}"), "SHLVL=1".to_string())
 }
 
 #[test]
@@ -77,7 +106,7 @@ fn set_dash_f_is_empty_without_fd_vars() {
 
 #[test]
 fn set_lists_variables_in_sorted_order() {
-    let (out, err, code) = run("ZED=1; ALPHA=2; export MID=9; set");
+    let (out, err, code) = run_clean("ZED=1; ALPHA=2; export MID=9; set");
     assert_eq!(code, 0, "stderr={err:?}");
     // Bare `set` lists `$1..` only, and `-c` with no extra args has none
     // (bash 5.3.9 lists only variables and functions, no positionals at all —
@@ -112,7 +141,7 @@ fn set_lists_variables_in_sorted_order() {
 #[test]
 fn set_lists_ifs_exactly_once() {
     let (pwd, shlvl) = seed_rows();
-    let (out, err, code) = run("set");
+    let (out, err, code) = run_clean("set");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         out.lines().collect::<Vec<_>>(),
@@ -129,7 +158,7 @@ fn set_lists_ifs_exactly_once() {
         ]
     );
     // IFS already assigned: still listed exactly once.
-    let (out, err, code) = run("IFS=z; set");
+    let (out, err, code) = run_clean("IFS=z; set");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         out.lines().collect::<Vec<_>>(),
@@ -152,7 +181,7 @@ fn set_lists_ifs_exactly_once() {
     // row `_=IFS`, the tracker left by the `unset` command). What is left to
     // list is the `OPTIND` seed, the four shell-state names (tasks #772 and
     // #810), the two maintained names, then the tracker row.
-    let (out, err, code) = run("unset IFS; set");
+    let (out, err, code) = run_clean("unset IFS; set");
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         out,

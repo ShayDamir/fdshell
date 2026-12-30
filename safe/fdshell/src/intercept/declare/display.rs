@@ -31,13 +31,15 @@ pub(super) fn line(state: &ShellState, mode: &Mode, name: &ShortCStr) -> Option<
     Some(out)
 }
 
-/// A name any store holds: the string table, the array store, the export table
-/// or the readonly set.
+/// A name any store holds: the string table, the array store, the export table,
+/// the readonly set or an inherited `environ` row (task #769's second carrier
+/// of the export attribute — an environment-initialized name is a variable).
 pub(super) fn known(state: &ShellState, name: &ShortCStr) -> bool {
     state.strings.contains_key(name)
         || state.str_arrays.contains_key(name)
         || state.exports.contains_key(name)
         || state.readonly.contains_key(name)
+        || state.environ.iter().any(|(key, _)| key == name)
 }
 
 /// The name's value in the surface's own quoting: the store's array shape, or
@@ -46,11 +48,21 @@ fn value_of(state: &ShellState, mode: &Mode, name: &ShortCStr) -> Option<ShortCS
     if let Some(array) = render::array(state, name) {
         return Some(array);
     }
-    let scalar = state.strings.get(name)?;
+    // The string store is current; the inherited `environ` row is the
+    // second carrier of an environment-initialized name (task #769), first
+    // row winning. The export table is not consulted here: an
+    // `exports`-only name renders attributes and no value, as before.
+    let value = state.strings.get(name).map(|row| &row.value).or_else(|| {
+        state
+            .environ
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, v)| v)
+    })?;
     Some(if mode.prefixed {
-        ShortCStr::concat(&[&c"\"".into(), &scalar.value, &c"\"".into()])
+        ShortCStr::concat(&[&c"\"".into(), value, &c"\"".into()])
     } else {
-        scalar.value.clone()
+        value.clone()
     })
 }
 
@@ -69,7 +81,8 @@ fn prefix(state: &ShellState, mode: &Mode, name: &ShortCStr) -> ShortCStr {
 }
 
 /// The attributes a name carries, in bash's order: the array store, the readonly
-/// set and the export table.
+/// set and the export attribute — an `exports` entry or an inherited `environ`
+/// row (task #769's second carrier).
 pub(super) fn attributes(state: &ShellState, name: &ShortCStr) -> Vec<u8> {
     let mut attrs: Vec<u8> = Vec::new();
     if state.str_arrays.contains_key(name) {
@@ -78,7 +91,7 @@ pub(super) fn attributes(state: &ShellState, name: &ShortCStr) -> Vec<u8> {
     if state.readonly.contains_key(name) {
         attrs.push(b'r');
     }
-    if state.exports.contains_key(name) {
+    if state.exports.contains_key(name) || state.environ.iter().any(|(key, _)| key == name) {
         attrs.push(b'x');
     }
     attrs

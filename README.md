@@ -1844,11 +1844,15 @@ declare -a a=(1 2); declare -p a       # declare -a a=([0]="1" [1]="2")
 With no operands the call lists: `declare` prints `NAME=value` for every
 variable, `declare -p` (and `readonly`, which is prefixed whatever it is given)
 prints `declare <attrs> NAME="value"`, and the option letters filter the list
-(`-a` the arrays, `-x` the exports, `-r` the readonly names). `set`'s listing
-prints the array shape **without** the prefix — bash's two surfaces differ and
-both are mirrored. A call with a rejected operand answers 1, an invalid option
-answers 2 with bash's usage pair, and the script keeps running. Pinned in
-`tests/declare.rs`.
+(`-a` the arrays, `-x` the exports, `-r` the readonly names). Names inherited
+from the environment are variables marked for export immediately (POSIX XCU
+2.5.3), so they list on all of these surfaces and on `set` too — with the `x`
+attribute on the `declare` surfaces — read from the inherited rows, not
+seeded into the export table. `set`'s listing prints the array shape
+**without** the prefix — bash's two surfaces differ and both are mirrored. A
+call with a rejected operand answers 1, an invalid option answers 2 with bash's
+usage pair, and the script keeps running. Pinned in `tests/declare.rs` and
+`tests/envvars.rs`.
 
 A glued `NAME=(w1 w2 …)` operand is **one** operand of the surface (task #800):
 the words behind the `=` stop leaking to the builtin as identifiers, the region

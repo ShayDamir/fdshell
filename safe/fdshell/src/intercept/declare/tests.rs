@@ -53,6 +53,7 @@ fn the_mode_carries_the_prefix_and_the_filters() {
 #[test]
 fn the_letters_filter_the_listed_names() {
     let mut state = ShellState::new();
+    state.environ.clear();
     state
         .strings
         .insert(s(b"x"), sys::ImportedStr::shell(s(b"1")));
@@ -84,6 +85,7 @@ fn the_letters_filter_the_listed_names() {
 #[test]
 fn the_attributes_render_in_bashs_order() {
     let mut state = ShellState::new();
+    state.environ.clear();
     state.str_arrays.insert(s(b"a"), Default::default());
     state.readonly.insert(s(b"r"), ());
     state
@@ -98,12 +100,72 @@ fn the_attributes_render_in_bashs_order() {
     assert_eq!(display::attributes(&state, &s(b"both")), Vec::new());
 }
 
-/// `known` is the four stores: a name none of them holds is the caller's
+/// An inherited `environ` row is a variable too (task #769's second carrier,
+/// POSIX XCU 2.5.3): it joins `every_name` (deduped, sorted), passes the `-x`
+/// filter only, is `known`, renders `declare -x NAME="value"` and
+/// `NAME=value`, and carries the `x` attribute — while a `strings` row wins
+/// over its inherited value.
+#[test]
+fn an_inherited_environ_name_lists_as_exported() {
+    let mut state = ShellState::new();
+    // `ShellState::new` seeds the stores from the process environment.
+    state.strings.clear();
+    state.exports.clear();
+    state.str_arrays.clear();
+    state.readonly.clear();
+    state.environ.clear();
+    state.environ.push((s(b"INH"), s(b"inherited")));
+    state.environ.push((s(b"INH"), s(b"second")));
+    state.environ.push((s(b"AAA"), s(b"a")));
+    state
+        .strings
+        .insert(s(b"INH"), sys::ImportedStr::shell(s(b"current")));
+    let all = list::Mode::of(specs::of(b"declare").unwrap(), &[]);
+    let names: Vec<Vec<u8>> = list::every_name(&state, &all)
+        .iter()
+        .map(|n| n.as_bytes().unwrap().to_vec())
+        .collect();
+    assert_eq!(
+        names,
+        vec![b"AAA".to_vec(), b"INH".to_vec()],
+        "inherited names join the set, once, sorted"
+    );
+    let exports = list::Mode::of(specs::of(b"declare").unwrap(), b"x");
+    assert!(list::keeps(&state, &exports, &s(b"AAA")));
+    assert!(list::keeps(&state, &exports, &s(b"INH")));
+    let arrays = list::Mode::of(specs::of(b"declare").unwrap(), b"a");
+    assert!(!list::keeps(&state, &arrays, &s(b"AAA")));
+    let readonly = list::Mode::of(specs::of(b"declare").unwrap(), b"r");
+    assert!(!list::keeps(&state, &readonly, &s(b"AAA")));
+
+    let name = s(b"AAA");
+    assert!(display::known(&state, &name));
+    assert_eq!(display::attributes(&state, &name), vec![b'x']);
+    let prefixed = list::Mode::of(specs::of(b"declare").unwrap(), b"p");
+    assert_eq!(
+        display::line(&state, &prefixed, &name).map(|l| l.as_bytes().unwrap().to_vec()),
+        Some(b"declare -x AAA=\"a\"".to_vec()),
+        "the first inherited row renders"
+    );
+    let bare = list::Mode::of(specs::of(b"declare").unwrap(), &[]);
+    assert_eq!(
+        display::line(&state, &bare, &name).map(|l| l.as_bytes().unwrap().to_vec()),
+        Some(b"AAA=a".to_vec())
+    );
+    // The assigned `strings` value wins over the inherited row.
+    assert_eq!(
+        display::line(&state, &prefixed, &s(b"INH")).map(|l| l.as_bytes().unwrap().to_vec()),
+        Some(b"declare -x INH=\"current\"".to_vec())
+    );
+}
+
+/// `known` is the five stores: a name none of them holds is the caller's
 /// `not found` report, and a name only the readonly set knows renders as its
 /// attributes and no value.
 #[test]
 fn a_name_only_the_readonly_set_knows_is_known() {
     let mut state = ShellState::new();
+    state.environ.clear();
     let name = s(b"a");
     assert!(!display::known(&state, &name));
     state.readonly.insert(name.clone(), ());

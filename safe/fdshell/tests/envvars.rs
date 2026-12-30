@@ -1450,6 +1450,41 @@ fn an_export_append_appends_to_the_current_value() {
     assert_eq!(child_row(&out, "a"), None, "stdout={out:?}");
 }
 
+/// The inherited `environ` row is a variable marked for export immediately
+/// (POSIX XCU 2.5.3, task #769's second carrier), so the `set`, `declare` and
+/// `declare -p` listings read it too (task #863): membership only, never a
+/// line count (the harness's `_` carry is #793's). Measured on bash 5.3.20
+/// (`env -i FOO=bar bash -c 'declare -p FOO'` → `declare -x FOO="bar"`, rc 0).
+#[test]
+fn the_inherited_name_lists_in_set_declare_and_declare_p() {
+    let dir = scratch("envvars-inherited-listing");
+    let (out, err, code) = run(&dir, &[("FOO", "bar")], "set");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "FOO=bar"),
+        "bare `set` lists the inherited name: {out:?}"
+    );
+    let (out, err, code) = run(&dir, &[("FOO", "bar")], "declare");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "FOO=bar"),
+        "bare `declare` lists the inherited name: {out:?}"
+    );
+    for script in ["declare -p", "declare -xp", "declare -x"] {
+        let (out, err, code) = run(&dir, &[("FOO", "bar")], script);
+        assert_eq!(code, 0, "{script}: stderr={err:?}");
+        assert!(
+            out.lines().any(|line| line == r#"declare -x FOO="bar""#),
+            "{script} lists the inherited name with the export attribute: {out:?}"
+        );
+    }
+    // Named: the name is a variable, not `not found`.
+    let (out, err, code) = run(&dir, &[("FOO", "bar")], "declare -p FOO");
+    assert_eq!(code, 0, "stderr={err:?} stdout={out:?}");
+    assert_eq!(out, "declare -x FOO=\"bar\"\n");
+    assert_eq!(err, "");
+}
+
 #[test]
 fn an_export_append_rejects_an_invalid_base_and_readonly() {
     let dir = scratch("envvars-export-append-reject");
@@ -1469,4 +1504,70 @@ fn an_export_append_rejects_an_invalid_base_and_readonly() {
     );
     assert_eq!(err, "sh: a: readonly variable\n");
     assert_eq!((out.as_str(), code), ("rc=1 1\n", 0));
+}
+
+/// Inherited names sort with the rest of the listing (task #863): the
+/// controlled rows come out in byte order, whatever the harness's other rows
+/// do around them.
+#[test]
+fn the_inherited_names_are_sorted_in_the_listings() {
+    let dir = scratch("envvars-inherited-listing-sorted");
+    let rows = [("ZZZ", "z"), ("AAA", "a")];
+    for script in ["set", "declare", "declare -p"] {
+        let (out, err, code) = run(&dir, &rows, script);
+        assert_eq!(code, 0, "{script}: stderr={err:?}");
+        let (first, second) = match script {
+            "declare -p" => (r#"declare -x AAA="a""#, r#"declare -x ZZZ="z""#),
+            _ => ("AAA=a", "ZZZ=z"),
+        };
+        let a = out
+            .lines()
+            .position(|line| line == first)
+            .unwrap_or_else(|| panic!("{first} missing in {out:?}"));
+        let z = out
+            .lines()
+            .position(|line| line == second)
+            .unwrap_or_else(|| panic!("{second} missing in {out:?}"));
+        assert!(a < z, "{script} rows sorted by name: {out:?}");
+    }
+}
+
+/// An assignment to an inherited name wins in the listings (task #594's sync,
+/// task #863's read): the current value, not the inherited one.
+#[test]
+fn an_assignment_to_an_inherited_name_wins_in_the_listings() {
+    let dir = scratch("envvars-inherited-listing-assign");
+    let (out, err, code) = run(&dir, &[("FOO", "bar")], "FOO=new; declare -p FOO");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "declare -x FOO=\"new\"\n");
+    let (out, err, code) = run(&dir, &[("FOO", "bar")], "FOO=new; set");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.lines().any(|line| line == "FOO=new"),
+        "the assigned value is listed: {out:?}"
+    );
+    assert!(
+        !out.lines().any(|line| line == "FOO=bar"),
+        "the stale inherited value is gone: {out:?}"
+    );
+}
+
+/// `unset` of an inherited name removes it from the listings too (task #863):
+/// `unset_var` reaches the `environ` row, so neither carrier resurrects it.
+#[test]
+fn an_unset_inherited_name_leaves_the_listings() {
+    let dir = scratch("envvars-inherited-listing-unset");
+    let (out, err, code) = run(&dir, &[("FOO", "bar")], "unset FOO; declare -p FOO");
+    assert_eq!(code, 1, "stderr={err:?} stdout={out:?}");
+    assert_eq!(out, "");
+    assert!(
+        err.contains("declare: FOO: not found"),
+        "bash's line, at rc 1: {err:?}"
+    );
+    let (out, err, code) = run(&dir, &[("FOO", "bar")], "unset FOO; set");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        !out.lines().any(|line| line == "FOO=bar"),
+        "no row for the unset name: {out:?}"
+    );
 }
