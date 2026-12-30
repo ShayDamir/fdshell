@@ -16,11 +16,13 @@
 //! unit, `a` one forward, `A` to the end, `I` to the start, `i` no move — measured
 //! 2026-12-23), and reports the change on the outcome; the redraw reports the move, so
 //! the arm adds no bytes of its own. A lone `ESC` already in normal mode changes
-//! nothing, and reports no change.
+//! nothing, and reports no change. The vi change (`c` + motion, #864) is the same
+//! shape: the delete is [`crate::repl::line::editor::edit`]'s, then insert.
 
 use alloc::vec::Vec;
 
 use crate::repl::line::editor::map::Action;
+use crate::repl::line::editor::vi::ViOp;
 use crate::repl::line::editor::{Outcome, redraw};
 use crate::repl::line::keymap::Keymap;
 use crate::repl::line::keys::Key;
@@ -79,6 +81,16 @@ impl Editor {
             Action::InsertAtHome => {
                 self.mode = Keymap::Insert;
                 self.buffer.home();
+                answer(Vec::new(), false, false, Some(Keymap::Insert))
+            }
+            // A vi change (#864): the delete the motion names, then insert
+            // at the region's start — the cursor `vi_delete_change` leaves,
+            // so the typed key lands there (measured: `cw` on `aa bb` with
+            // the cursor on the last `b` deletes it, and the next letter
+            // inserts where it was).
+            Action::Vi(ViOp::Change, motion) => {
+                self.vi_delete_change(motion, true);
+                self.mode = Keymap::Insert;
                 answer(Vec::new(), false, false, Some(Keymap::Insert))
             }
             action => {

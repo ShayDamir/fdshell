@@ -49,6 +49,7 @@ impl Editor {
             history,
             recall: Recall::new(),
             mode,
+            pending: None,
         }
     }
 }

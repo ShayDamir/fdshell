@@ -4,7 +4,7 @@
 //! `left` in order, `right` reversed — so an insert, a rubout and a delete
 //! are pushes and pops at the inner ends, not memmoves through the line.
 //! The cursor is `left`'s length. The cursor's own moves and the word-rubout
-//! region are in [`cursor`]; the answers the redraw and the completion
+//! region are in [`cursor`], the vi word moves and word regions in [`word`]; the answers the redraw and the completion
 //! provider ask are in [`inspect`]; the stack pushes and pops that keep the
 //! prefix widths in step are in [`stack`]. The decoder-backed inserts and the
 //! region removals are in [`region`].
@@ -25,6 +25,7 @@ pub(crate) mod inspect;
 pub(crate) mod region;
 pub(crate) mod stack;
 pub(crate) mod unit;
+pub(crate) mod word;
 
 pub(crate) use unit::Unit;
 

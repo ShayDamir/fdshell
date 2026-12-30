@@ -61,6 +61,8 @@ mod map;
 mod policy;
 mod recall;
 mod redraw;
+mod vi;
+mod vi_edit;
 
 use alloc::{boxed::Box, vec::Vec};
 
@@ -99,6 +101,9 @@ pub(crate) struct Editor {
     /// The editing mode (#775): seeded from `ShellState` by the session, transitioned
     /// by the mode keys, and reported on the outcome so the session writes it back.
     mode: Keymap,
+    /// The pending vi first key (#864): `Some` between a `d`/`y`/`c` and the
+    /// motion that completes it. Per prompt by construction, like `recall`.
+    pending: Option<vi::ViOp>,
 }
 
 /// What one key leaves behind: the bytes the terminal needs — empty when nothing
@@ -162,7 +167,8 @@ impl Editor {
     /// redraw: an insert needs none of its own, because the redraw already reports it,
     /// and only the completion's list arm and the clear leave any.
     pub(crate) fn handle(&mut self, key: Key) -> Outcome {
-        let mut outcome = self.policy(map::action_for(key, self.mode), key);
+        let action = self.vi_action(key);
+        let mut outcome = self.policy(action, key);
         redraw::step_into(
             &mut self.shown,
             &self.prompt,

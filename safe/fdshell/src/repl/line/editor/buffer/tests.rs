@@ -126,6 +126,38 @@ fn width_before_at_the_cursor_and_line_end_boundaries() {
 }
 
 #[test]
+fn word_scan_primitives_answer_out_of_range_and_punctuation() {
+    // The scan walks the two stacks; an index past the end answers itself,
+    // a punctuation unit is its own word, and a word run walks both ways.
+    let buffer = buffer("aa,bb");
+    assert_eq!(buffer.run_start(99), 99);
+    assert_eq!(buffer.run_start(2), 2);
+    assert_eq!(buffer.run_start(4), 3);
+    assert_eq!(buffer.run_start(1), 0);
+    assert_eq!(buffer.skip_run(99), 99);
+    assert_eq!(buffer.skip_run(2), 3);
+    assert_eq!(buffer.skip_run(0), 2);
+    assert_eq!(buffer.skip_run(3), 5);
+}
+
+#[test]
+fn word_scan_primitives_answer_non_ascii_and_the_word_end() {
+    // Non-ASCII codepoints are word units, and `word_end` on whitespace
+    // answers the next word's start.
+    let accented = buffer("\u{e9}\u{e9}");
+    assert_eq!(accented.skip_run(0), 2);
+    assert_eq!(accented.run_start(1), 0);
+    let mut buffer = buffer("aa bb");
+    buffer.move_to(2);
+    assert_eq!(buffer.word_end(), 3);
+    buffer.move_to(0);
+    assert_eq!(buffer.word_end(), 2);
+    buffer.move_to(5);
+    assert_eq!(buffer.forward_word_start(), 5);
+    assert_eq!(buffer.backward_word_start(), 3);
+}
+
+#[test]
 fn first_changed_follows_edits_until_shown() {
     let mut buffer = buffer("a");
     assert_eq!(buffer.first_changed(0), 0);

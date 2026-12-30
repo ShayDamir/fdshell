@@ -196,6 +196,37 @@ fn run_with_mode(spec: &str, mode: Keymap) -> (Vec<u8>, Vec<Option<Keymap>>) {
     (bytes, modes)
 }
 
+/// The line `C-m` accepted for a sequence starting in `mode`, or `None` when
+/// the sequence accepts nothing.
+fn accepted_with_mode(spec: &str, mode: Keymap) -> Option<Vec<u8>> {
+    let mut editor = editor_with_mode(WIDTH, COLS, Box::new(NoWords), Vec::new(), mode);
+    let mut last = None;
+    for key in script(spec) {
+        last = editor.handle(key).accepted;
+    }
+    last
+}
+
+/// The line `C-m` accepted for a sequence starting in insert mode with the
+/// recall rows' history injected (task #644's list, as data).
+fn accepted_history(spec: &str) -> Option<Vec<u8>> {
+    let mut editor = editor_with_mode(
+        WIDTH,
+        COLS,
+        Box::new(NoWords),
+        [c"echo one", c"echo two", c"echo three"]
+            .iter()
+            .map(|w| ShortCStr::from(*w))
+            .collect(),
+        Keymap::Insert,
+    );
+    let mut last = None;
+    for key in script(spec) {
+        last = editor.handle(key).accepted;
+    }
+    last
+}
+
 /// The bytes only.
 fn draw(spec: &str) -> Vec<u8> {
     run(spec).0
@@ -1074,15 +1105,367 @@ fn capital_i_enters_insert_at_the_start_of_the_line() {
     );
 }
 
+// The vi command set (#864). bash 5.3.9 measured on a real pty 2026-12-30
+// (`set -o vi`): the cursor sits on a unit in normal mode — `l`, `$` and
+// `w` stop on the last unit, `dw`/`db`/`d$` from the end act on it — and
+// the pending first key `d`/`y`/`c` is cancelled by a printable or a
+// control byte but not by a named key. The streams here are fdshell's.
+
 #[test]
-fn other_letters_in_normal_insert_nothing() {
-    // The full command set is a follow-up: `x`, `h`, `j`, `k`, `l`, `w`, `b`
-    // and the rest insert nothing until it lands.
-    let (bytes, modes) = run_with_mode("x h j k l w b Esc x", Keymap::Normal);
+fn unbound_letters_in_normal_insert_nothing() {
+    let (bytes, modes) = run_with_mode("z q Esc z", Keymap::Normal);
+    assert_eq!(bytes, b"p> ");
+    assert_eq!(modes, vec![None, None, None, None]);
+}
+
+#[test]
+fn vi_keys_on_an_empty_line_do_nothing() {
+    let (bytes, modes) = run_with_mode("x h j k l w b 0 $ p", Keymap::Normal);
     assert_eq!(bytes, b"p> ");
     assert_eq!(
         modes,
-        vec![None, None, None, None, None, None, None, None, None]
+        vec![None, None, None, None, None, None, None, None, None, None]
+    );
+}
+
+#[test]
+fn h_moves_one_unit_back_and_l_stops_on_the_last_unit() {
+    // `Esc` leaves the cursor on the last `b`; `h` steps back, `l` has
+    // nowhere to go — the cursor never passes the end in normal mode.
+    let (bytes, _) = run_with_mode("a a _ b b Esc h", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08\x08");
+    let (bytes, _) = run_with_mode("a a Esc l", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa\x08");
+}
+
+#[test]
+fn zero_goes_to_the_start_and_dollar_stops_on_the_last_unit() {
+    let (bytes, _) = run_with_mode("a a _ b b Esc 0", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08\x08\x08\x08\x08");
+    // `$` from the last unit is already there, and `x` then deletes it.
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc $ x C-m", Keymap::Insert),
+        Some(b"aa b".to_vec())
+    );
+}
+
+#[test]
+fn w_goes_to_the_next_word_start_and_clamps_to_the_last_unit() {
+    // From the start, `w` lands on the `bb` start (column 3 + 3).
+    let (bytes, _) = run_with_mode("a a _ b b C-a Esc w", Keymap::Insert);
+    assert_eq!(
+        bytes,
+        stream(&[b"p> aa bb", b"\x08\x08\x08\x08\x08", b"\r", &rights(6)])
+    );
+    // From the `bb` start, `w` lands on the last unit (column 3 + 4).
+    let (bytes, _) = run_with_mode("a a _ b b Esc b w", Keymap::Insert);
+    assert_eq!(
+        bytes,
+        stream(&[b"p> aa bb", b"\x08\x08", b"\r", &rights(7)])
+    );
+    // From the last unit, `w` stays put.
+    let (bytes, _) = run_with_mode("a a _ b b Esc w", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08");
+}
+
+#[test]
+fn b_goes_to_the_word_before_the_cursor() {
+    let (bytes, _) = run_with_mode("a a _ b b Esc b", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08\x08");
+    // At the start, `b` has nowhere to go.
+    let (bytes, _) = run_with_mode("a a _ b b C-a Esc b", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08\x08\x08\x08\x08");
+}
+
+#[test]
+fn punctuation_is_its_own_word() {
+    // `b` from the last `b` lands on the comma, and the next `b` on `aa`.
+    assert_eq!(
+        accepted_with_mode("a a , b b Esc b i Z C-m", Keymap::Insert),
+        Some(b"aa,Zbb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a , b b C-a Esc w i Z C-m", Keymap::Insert),
+        Some(b"aaZ,bb".to_vec())
+    );
+    // `w` from the comma goes to the next word's start.
+    assert_eq!(
+        accepted_with_mode("a a , b b Esc b b w i Z C-m", Keymap::Insert),
+        Some(b"aa,Zbb".to_vec())
+    );
+}
+
+#[test]
+fn b_walks_back_over_trailing_spaces_and_whole_words() {
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc b b i Z C-m", Keymap::Insert),
+        Some(b"Zaa bb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ _ b b Esc b b i Z C-m", Keymap::Insert),
+        Some(b"Zaa  bb".to_vec())
+    );
+}
+
+#[test]
+fn cw_on_whitespace_deletes_to_the_next_word_and_non_ascii_is_a_word() {
+    // The cursor sits on the space: `cw` deletes it and the next letter
+    // inserts where the word starts.
+    assert_eq!(
+        accepted_with_mode("a a _ b b C-a Esc Right Right c w z C-m", Keymap::Insert),
+        Some(b"aazbb".to_vec())
+    );
+    // `dw` from the start deletes the é and the space after it.
+    assert_eq!(
+        accepted_with_mode("\u{e9} _ \u{e9} C-a Esc d w C-m", Keymap::Insert),
+        Some("\u{e9}".as_bytes().to_vec())
+    );
+}
+
+#[test]
+fn j_k_recall_history_like_up_and_down() {
+    assert_eq!(accepted_history("Esc k C-m"), Some(b"echo three".to_vec()));
+    assert_eq!(accepted_history("Esc k k C-m"), Some(b"echo two".to_vec()));
+    // `j` from the newest entry returns to the (empty) line that was there.
+    assert_eq!(accepted_history("Esc k j C-m"), Some(Vec::new()));
+    // `j` from the bottom slot does nothing, as `Down` does.
+    assert_eq!(accepted_history("Esc j C-m"), Some(Vec::new()));
+}
+
+#[test]
+fn x_deletes_the_unit_under_the_cursor_onto_the_ring() {
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc x C-m", Keymap::Insert),
+        Some(b"aa b".to_vec())
+    );
+    // The deleted unit pastes back with `p`: forward one, insert, cursor
+    // on the last pasted unit.
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc x p C-m", Keymap::Insert),
+        Some(b"aa bb".to_vec())
+    );
+}
+
+#[test]
+fn p_with_an_empty_ring_only_moves_forward() {
+    let (bytes, _) = run_with_mode("a a _ b b Esc p", Keymap::Insert);
+    assert_eq!(bytes, stream(&[b"p> aa bb", b"\x08", b"\r", &rights(8)]));
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc p C-m", Keymap::Insert),
+        Some(b"aa bb".to_vec())
+    );
+}
+
+#[test]
+fn dd_deletes_the_whole_line_and_pastes_it_back() {
+    let (bytes, _) = run_with_mode("a a _ b b Esc d d", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08\x08\x08\x08\x08\x1b[K");
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d d C-m", Keymap::Insert),
+        Some(Vec::new())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d d p C-m", Keymap::Insert),
+        Some(b"aa bb".to_vec())
+    );
+    // `dd` on an empty line is a no-op.
+    let (bytes, modes) = run_with_mode("Esc d d", Keymap::Insert);
+    assert_eq!(bytes, b"p> ");
+    assert_eq!(modes, vec![Some(Keymap::Normal), None, None]);
+}
+
+#[test]
+fn yy_yanks_the_line_without_deleting_and_p_pastes_after() {
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc y y C-m", Keymap::Insert),
+        Some(b"aa bb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc y y p C-m", Keymap::Insert),
+        Some(b"aa bbaa bb".to_vec())
+    );
+}
+
+#[test]
+fn dw_and_db_delete_to_the_word_boundaries() {
+    assert_eq!(
+        accepted_with_mode("a a _ b b C-a Esc d w C-m", Keymap::Insert),
+        Some(b"bb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d w C-m", Keymap::Insert),
+        Some(b"aa b".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a , b b C-a Esc d w C-m", Keymap::Insert),
+        Some(b",bb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d b C-m", Keymap::Insert),
+        Some(b"aa b".to_vec())
+    );
+    // `db` at the start deletes nothing.
+    assert_eq!(
+        accepted_with_mode("a a _ b b C-a Esc d b C-m", Keymap::Insert),
+        Some(b"aa bb".to_vec())
+    );
+    // `dw` from the end of the line (reached by `Right`) deletes the last unit.
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc Right d w C-m", Keymap::Insert),
+        Some(b"aa b".to_vec())
+    );
+}
+
+#[test]
+fn dh_dl_d0_and_d_dollar_delete_their_regions() {
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d h C-m", Keymap::Insert),
+        Some(b"aa b".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d l C-m", Keymap::Insert),
+        Some(b"aa b".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d 0 C-m", Keymap::Insert),
+        Some(b"b".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d $ C-m", Keymap::Insert),
+        Some(b"aa b".to_vec())
+    );
+}
+
+#[test]
+fn yw_and_yb_yank_their_regions_without_deleting() {
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc y w p C-m", Keymap::Insert),
+        Some(b"aa bbb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc y b p C-m", Keymap::Insert),
+        Some(b"aa bbb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a , b b C-a Esc y w p C-m", Keymap::Insert),
+        Some(b"aaaa,bb".to_vec())
+    );
+}
+
+#[test]
+fn cw_deletes_to_the_word_end_and_the_next_letter_inserts_there() {
+    let (bytes, modes) = run_with_mode("a a _ b b Esc c w z", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08\x1b[K\x08zb\x08");
+    assert_eq!(
+        modes,
+        vec![
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(Keymap::Normal),
+            None,
+            Some(Keymap::Insert),
+            None
+        ]
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc c w z C-m", Keymap::Insert),
+        Some(b"aa zb".to_vec())
+    );
+    // The other change motions land the same way.
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc c h z C-m", Keymap::Insert),
+        Some(b"aa zb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc c l z C-m", Keymap::Insert),
+        Some(b"aa zb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc c 0 z C-m", Keymap::Insert),
+        Some(b"zb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc c $ z C-m", Keymap::Insert),
+        Some(b"aa zb".to_vec())
+    );
+}
+
+#[test]
+fn a_printable_after_a_pending_key_cancels_it_and_does_nothing() {
+    // `d` then `x`: no delete. `d` then `i` then `z`: neither enters
+    // insert nor inserts; both keys are consumed.
+    let (bytes, _) = run_with_mode("a a _ b b Esc d x", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08");
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d i z C-m", Keymap::Insert),
+        Some(b"aa bb".to_vec())
+    );
+    // The pending state is gone, so a fresh `d` re-arms.
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d i d d C-m", Keymap::Insert),
+        Some(Vec::new())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d y d d C-m", Keymap::Insert),
+        Some(Vec::new())
+    );
+}
+
+#[test]
+fn a_control_after_a_pending_key_cancels_it_and_does_nothing() {
+    // Ctrl+A, Ctrl+K and Ctrl+Y after `d` are consumed, not acted on.
+    let (bytes, _) = run_with_mode("a a _ b b Esc d C-a", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08");
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d C-k C-m", Keymap::Insert),
+        Some(b"aa bb".to_vec())
+    );
+    assert_eq!(
+        accepted_with_mode("a a _ b b Esc d C-y C-m", Keymap::Insert),
+        Some(b"aa bb".to_vec())
+    );
+}
+
+#[test]
+fn a_named_key_after_a_pending_key_still_acts() {
+    // From the start, `Right` after `d` moves one unit forward.
+    let (bytes, _) = run_with_mode("a a _ b b C-a Esc d Right", Keymap::Insert);
+    assert_eq!(
+        bytes,
+        stream(&[b"p> aa bb", b"\x08\x08\x08\x08\x08", b"\r", &rights(4)])
+    );
+    // `ESC` after `d` clears the pending state and stays normal, so the
+    // following `l` is the clamped single move on the last unit.
+    let (bytes, _) = run_with_mode("a a _ b b Esc d Esc l", Keymap::Insert);
+    assert_eq!(bytes, b"p> aa bb\x08");
+}
+
+#[test]
+fn d_and_y_in_insert_still_insert_the_letters() {
+    let (bytes, modes) = run_with_mode("d y", Keymap::Insert);
+    assert_eq!(bytes, b"p> dy");
+    assert_eq!(modes, vec![None, None]);
+}
+
+#[test]
+fn a_vi_delete_ends_the_kill_chain_and_a_yank_joins_it() {
+    // `dd` after a Ctrl+K yanks only the `dd` (measured).
+    assert_eq!(
+        accepted_with_mode("a a Esc C-k d d C-y C-m", Keymap::Insert),
+        Some(b"a".to_vec())
+    );
+    // A `yy` after a Ctrl+K accumulates into the same slot (measured).
+    assert_eq!(
+        accepted_with_mode("a a Esc C-k y y C-y C-m", Keymap::Insert),
+        Some(b"aaa".to_vec())
+    );
+    // Two ordinary kills still accumulate, as before.
+    assert_eq!(
+        accepted_with_mode("a a Esc C-k C-u C-y C-m", Keymap::Insert),
+        Some(b"aa".to_vec())
     );
 }
 
@@ -1124,7 +1507,35 @@ fn the_map_names_the_mode_keys_in_each_mode() {
         action_for(Key::Char('I'), Keymap::Normal),
         Action::InsertAtHome
     );
-    assert_eq!(action_for(Key::Char('x'), Keymap::Normal), Action::Unbound);
+    assert_eq!(
+        action_for(Key::Char('x'), Keymap::Normal),
+        Action::DeleteCharKill
+    );
+    assert_eq!(action_for(Key::Char('h'), Keymap::Normal), Action::Backward);
+    assert_eq!(action_for(Key::Char('l'), Keymap::Normal), Action::Forward);
+    assert_eq!(
+        action_for(Key::Char('w'), Keymap::Normal),
+        Action::ForwardWord
+    );
+    assert_eq!(
+        action_for(Key::Char('b'), Keymap::Normal),
+        Action::BackwardWord
+    );
+    assert_eq!(action_for(Key::Char('0'), Keymap::Normal), Action::Home);
+    assert_eq!(action_for(Key::Char('$'), Keymap::Normal), Action::End);
+    assert_eq!(action_for(Key::Char('p'), Keymap::Normal), Action::Paste);
+    assert_eq!(
+        action_for(Key::Char('j'), Keymap::Normal),
+        Action::HistoryNext
+    );
+    assert_eq!(
+        action_for(Key::Char('k'), Keymap::Normal),
+        Action::HistoryPrevious
+    );
+    // The prefixes `d`/`y`/`c` arm the pending state in `vi_action`; at the
+    // map level they are still unbound, and in insert they insert.
+    assert_eq!(action_for(Key::Char('d'), Keymap::Normal), Action::Unbound);
+    assert_eq!(action_for(Key::Char('d'), Keymap::Insert), Action::Insert);
     assert_eq!(action_for(Key::Char('i'), Keymap::Insert), Action::Insert);
     // The control and named keys keep their insert bindings in normal (plan §1's pinned
     // scope decision): only the printable keys are the mode keys. cargo-mutants deletes

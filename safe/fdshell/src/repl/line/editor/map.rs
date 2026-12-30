@@ -24,6 +24,7 @@
 //! Ctrl+I, Enter is Ctrl+M, Backspace is DEL on most terminals and Ctrl+H on others
 //! — the decoder's doc, and the reason the map binds values).
 
+use crate::repl::line::editor::vi::{ViMotion, ViOp};
 use crate::repl::line::keymap::Keymap;
 use crate::repl::line::keys::Key;
 
@@ -91,6 +92,22 @@ pub(crate) enum Action {
     AppendEnd,
     /// Normal's `I`: enter insert at the start of the line.
     InsertAtHome,
+    /// Normal's `x` (#864): delete the unit under the cursor onto the kill
+    /// ring — a `p` after it pastes it back (measured 2026-12-30).
+    DeleteCharKill,
+    /// Normal's `w`: to the start of the next word.
+    ForwardWord,
+    /// Normal's `b`: to the start of the word before the cursor.
+    BackwardWord,
+    /// Normal's `p` (#864): one unit forward, then insert the newest kill-ring
+    /// slot, leaving the cursor on the last pasted unit; with an empty ring
+    /// only the forward move remains (measured 2026-12-30).
+    Paste,
+    /// A two-key vi command (#864): the pending first key `d`/`y`/`c` and
+    /// the motion that completed it — `dd`/`yy` are `Line`, `dw`/`db`/`yw`/
+    /// `yb`/`cw` the word motions. The `c` arm enters insert after the
+    /// delete, in [`crate::repl::line::editor::policy`].
+    Vi(ViOp, ViMotion),
 }
 
 /// The binding of one key, for the keys task #642 names (Ctrl+A is the start of the
@@ -98,9 +115,11 @@ pub(crate) enum Action {
 /// moves). The decoder's codepoint and byte-fallback keys need no arm: the default is
 /// insert, so the catch-all below is their rule, and an arm that restates it is a
 /// duplicate (CATCHING_MUTANTS rule 6/11) — the arms that are NOT the default are the
-/// ones that belong here. In the normal mode (#775) the printable keys are the mode
-/// keys `i`/`a`/`A`/`I` and every other printable key inserts nothing; the control
-/// and named keys keep their insert-mode bindings.
+/// ones that belong here. In the normal mode (#775, #864) the printable keys are the
+/// mode keys `i`/`a`/`A`/`I`, the command keys `h`/`l`/`w`/`b`/`x`/`0`/`$`/`j`/`k`, and the
+/// prefixes `d`/`y`/`c` (resolved in [`crate::repl::line::editor::vi`]); every other
+/// printable key inserts nothing, and the control and named keys keep their
+/// insert-mode bindings.
 pub(crate) fn action_for(key: Key, mode: Keymap) -> Action {
     if let Keymap::Normal = mode {
         match key {
@@ -108,6 +127,18 @@ pub(crate) fn action_for(key: Key, mode: Keymap) -> Action {
             Key::Char('a') => return Action::Append,
             Key::Char('A') => return Action::AppendEnd,
             Key::Char('I') => return Action::InsertAtHome,
+            Key::Char('h') => return Action::Backward,
+            Key::Char('l') => return Action::Forward,
+            Key::Char('w') => return Action::ForwardWord,
+            Key::Char('b') => return Action::BackwardWord,
+            Key::Char('x') => return Action::DeleteCharKill,
+            Key::Char('0') => return Action::Home,
+            Key::Char('$') => return Action::End,
+            Key::Char('p') => return Action::Paste,
+            // `j`/`k` are next/prev history, like Up/Down (measured 2026-12-30):
+            // the recall walk is `recall`'s, and a single line recalls too.
+            Key::Char('j') => return Action::HistoryNext,
+            Key::Char('k') => return Action::HistoryPrevious,
             Key::Char(_) | Key::Byte(_) => return Action::Unbound,
             _ => {}
         }

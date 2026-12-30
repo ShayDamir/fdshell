@@ -14,6 +14,8 @@ use alloc::vec::Vec;
 
 use crate::repl::line::editor::buffer::Buffer;
 use crate::repl::line::editor::map::Action;
+use crate::repl::line::editor::vi::ViOp;
+use crate::repl::line::keymap::Keymap;
 use crate::repl::line::keys::Key;
 
 use super::Editor;
@@ -33,9 +35,25 @@ impl Editor {
             Action::Rubout => self.buffer.rubout(),
             Action::DeleteChar => self.buffer.delete_char(),
             Action::Backward => self.moved(|buffer| buffer.backward()),
+            // In normal mode the cursor sits on a unit, never past the end
+            // (measured 2026-12-30: `l` on the last unit and `$` stop there,
+            // and the named Right/End keep the same rule here); insert mode
+            // moves past the end freely.
+            Action::Forward if self.mode == Keymap::Normal => self.moved(|buffer| {
+                buffer.move_to((buffer.cursor() + 1).min(buffer.len().saturating_sub(1)))
+            }),
             Action::Forward => self.moved(|buffer| buffer.forward()),
             Action::Home => self.moved(|buffer| buffer.home()),
+            Action::End if self.mode == Keymap::Normal => {
+                self.moved(|buffer| buffer.move_to(buffer.len().saturating_sub(1)))
+            }
             Action::End => self.moved(|buffer| buffer.end()),
+            Action::ForwardWord => self.moved(|buffer| buffer.forward_word()),
+            Action::BackwardWord => self.moved(|buffer| buffer.backward_word()),
+            Action::DeleteCharKill => self.delete_char_kill(),
+            Action::Paste => self.paste(),
+            Action::Vi(ViOp::Delete, motion) => self.vi_delete(motion),
+            Action::Vi(ViOp::Yank, motion) => self.vi_yank(motion),
             Action::KillForward => self.kill_forward(),
             Action::KillBackward => self.kill_backward(),
             Action::WordRubout => self.word_rubout(),
@@ -53,7 +71,7 @@ impl Editor {
 
     /// A movement: the cursor moves, and the kill chain ends with it (measured: a
     /// movement between two kills gives the yank a slot of its own).
-    fn moved(&mut self, what: impl FnOnce(&mut Buffer)) {
+    pub(crate) fn moved(&mut self, what: impl FnOnce(&mut Buffer)) {
         what(&mut self.buffer);
         self.ring.note_movement();
     }
@@ -84,7 +102,7 @@ impl Editor {
     /// One kill: the region's bytes go to the ring (which accumulates them per the
     /// measured rule), the units leave the buffer, and the cursor lands at the
     /// region's start.
-    fn kill(&mut self, from: usize, to: usize) {
+    pub(crate) fn kill(&mut self, from: usize, to: usize) {
         let text = self.buffer.take_region(from, to);
         self.ring.push(text);
     }
