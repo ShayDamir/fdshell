@@ -203,8 +203,8 @@ fn down_walks_back_to_the_bottom_slot_and_past_it_does_nothing() {
     );
     assert_eq!(recall(&entries, None, Direction::Down, b"typed"), None);
     assert_eq!(
-        recall(&entries, Some(1), Direction::Down, b""),
-        Some(Vec::new())
+        recall(&entries, Some(1), Direction::Down, b"").as_deref(),
+        Some(b"".as_slice())
     );
     assert_eq!(recall(&[], None, Direction::Up, b"typed"), None);
 }

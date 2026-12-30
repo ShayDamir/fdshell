@@ -113,27 +113,27 @@ pub(crate) enum Direction {
 /// top answers nothing; `Down` walks back and the bottom slot answers the line
 /// that was there before the first movement — including an empty one; a `Down`
 /// from the bottom answers nothing.
-pub(crate) fn recall(
-    list: &[ShortCStr],
+pub(crate) fn recall<'a>(
+    list: &'a [ShortCStr],
     position: Option<usize>,
     direction: Direction,
-    saved: &[u8],
-) -> Option<Vec<u8>> {
+    saved: &'a [u8],
+) -> Option<&'a [u8]> {
     match (position, direction) {
         (None, Direction::Up) => bytes(list.last()?),
         (Some(index), Direction::Up) => list.get(index.checked_sub(1)?).and_then(bytes),
         (None, Direction::Down) => None,
         (Some(index), Direction::Down) => Some(match list.get(index + 1) {
             Some(entry) => bytes(entry)?,
-            None => saved.to_vec(),
+            None => saved,
         }),
     }
 }
 
 /// One entry's bytes — `None` when there is nothing to answer, which the measured rules
 /// read as "the key does nothing".
-fn bytes(entry: &ShortCStr) -> Option<Vec<u8>> {
-    entry.as_bytes().ok().map(|bytes| bytes.to_vec())
+fn bytes(entry: &ShortCStr) -> Option<&[u8]> {
+    entry.as_bytes().ok()
 }
 
 #[cfg(test)]

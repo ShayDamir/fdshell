@@ -56,16 +56,16 @@ impl Editor {
     /// answer with the cursor at its end (`landing` is the same walk, seen from the state's
     /// side). A key the policy answers nothing for leaves every bit of state alone.
     fn walk(&mut self, direction: Direction) {
+        if self.recall.at.is_none() {
+            self.recall.saved = self.buffer.bytes_out();
+        }
         let Some(bytes) =
             policy::recall(&self.history, self.recall.at, direction, &self.recall.saved)
         else {
             return;
         };
-        if self.recall.at.is_none() {
-            self.recall.saved = self.buffer.bytes_out();
-        }
         self.recall.at = self.landing(direction);
-        self.buffer.replace_region(0, &bytes);
+        self.buffer.replace_region(0, bytes);
     }
 
     /// The slot the key lands on, `None` being the bottom slot — the walk's own rules
