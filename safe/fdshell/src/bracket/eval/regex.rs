@@ -86,13 +86,11 @@ fn store(
 fn spans(hit: Hit, text: &[u8]) -> Result<Vec<ImportedStr>, Report<CmdError>> {
     hit.into_iter()
         .map(|span| {
-            let bytes = span.map_or_else(Vec::new, |(from, to)| {
-                text.get(from..to)
-                    .map_or_else(Vec::new, |slice| slice.to_vec())
-            });
-            Ok(ImportedStr::shell(
-                ShortCStr::from_vec(bytes).change_context(CmdError::Never)?,
-            ))
+            let value = match span.and_then(|(from, to)| text.get(from..to)) {
+                Some(slice) => ShortCStr::from_slice(slice).change_context(CmdError::Never)?,
+                None => ShortCStr::new(),
+            };
+            Ok(ImportedStr::shell(value))
         })
         .collect()
 }

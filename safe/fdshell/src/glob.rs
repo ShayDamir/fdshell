@@ -57,10 +57,7 @@ pub(crate) fn matches(
         // `set -f`: the pattern word passes through verbatim (no filesystem).
         return Ok(vec![word.clone()]);
     }
-    Ok(walk::walk(word, mask, dotglob, base)
-        .into_iter()
-        .filter_map(|n| ShortCStr::from_vec(n).ok())
-        .collect())
+    Ok(walk::walk(word, mask, dotglob, base))
 }
 
 /// What a pattern with no matches means under the shell options: the policy

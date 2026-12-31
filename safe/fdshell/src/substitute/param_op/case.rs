@@ -12,7 +12,6 @@
 
 // mutants: --include-test fdshell --include-test case_modify --include-test pattern
 
-use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
@@ -46,16 +45,17 @@ pub(super) fn apply(
         return Ok(());
     };
     let bytes = value.as_bytes().change_context(ResolveError::Never)?;
-    let mut flipped = Vec::with_capacity(bytes.len());
     for (i, &b) in bytes.iter().enumerate() {
         let candidate = kind.double() || i == 0;
-        if candidate && matches(pat, &pat_mask, b) {
-            flipped.push(flip(kind, b));
+        let byte = if candidate && matches(pat, &pat_mask, b) {
+            flip(kind, b)
         } else {
-            flipped.push(b);
-        }
+            b
+        };
+        // Source bytes come from `ShortCStr::as_bytes()`, so no NUL: the
+        // impossible failure maps to `Never` (§4.10).
+        out.push_byte(byte).change_context(ResolveError::Never)?;
     }
-    out.push(&ShortCStr::from_vec(flipped).change_context(ResolveError::Never)?);
     Ok(())
 }
 

@@ -148,6 +148,17 @@ fn trailing_slash_is_directories_only() {
 }
 
 #[test]
+fn trailing_slash_on_a_literal_component_after_a_pattern() {
+    // A pattern word whose last component is a literal directory: the
+    // descent opens it directly and the trailing `/` still applies.
+    let (dir, _scratch) = scratch("literal-slash");
+    std::fs::create_dir_all(std::path::Path::new(&dir).join("sub").join("nested")).unwrap();
+    let (out, _err, code) = run(&dir, "echo */nested/");
+    assert_eq!(code, 0);
+    assert_eq!(out, "sub/nested/\n");
+}
+
+#[test]
 fn symlink_to_dir_is_followed() {
     let (dir, _scratch) = scratch("symlink");
     let path = PathBuf::from(&dir);

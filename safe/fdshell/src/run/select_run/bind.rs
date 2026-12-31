@@ -26,7 +26,7 @@ pub(super) fn bind_reply(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
-    let value = ShortCStr::from_vec(data.to_vec()).change_context(CmdError::Read)?;
+    let value = ShortCStr::from_slice(data).change_context(CmdError::Read)?;
     let imported = ImportedStr::new(value, Trace::at(text.start, sys::Origin::Stdin));
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let stored = state.set_var(c"REPLY".into(), imported);
@@ -44,7 +44,7 @@ pub(super) fn bind_var(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
-    let value = ShortCStr::from_vec(selection.to_vec()).change_context(CmdError::Read)?;
+    let value = ShortCStr::from_slice(selection).change_context(CmdError::Read)?;
     let imported = ImportedStr::new(value, Trace::at(text.start, sys::Origin::Stdin));
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let stored = state.set_var(block.var.clone(), imported);

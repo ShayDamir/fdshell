@@ -9,7 +9,6 @@
 //! list).
 
 use crate::error::cmd::CmdError;
-use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
@@ -17,15 +16,15 @@ use sys::ShortCStr;
 /// `-t`'s lines are never quoted — measured).
 pub(super) fn quote(text: &ShortCStr) -> Result<ShortCStr, Report<CmdError>> {
     let bytes = text.as_bytes().change_context(CmdError::Never)?;
-    let mut out = Vec::with_capacity(bytes.len() + 2);
+    let mut out = ShortCStr::new();
     if bytes.iter().any(|&b| !printable(b)) {
-        ansi(bytes, &mut out);
+        ansi(bytes, &mut out)?;
     } else if metas(bytes) {
-        single(bytes, &mut out);
+        single(bytes, &mut out)?;
     } else {
-        out.extend_from_slice(bytes);
+        out.push_checked(bytes).change_context(CmdError::Never)?;
     }
-    ShortCStr::from_vec(out).change_context(CmdError::Never)
+    Ok(out)
 }
 
 /// bash's `ISPRINT` in a UTF-8 locale, widened: the printable ASCII band plus
@@ -60,42 +59,43 @@ fn meta(b: u8, prev: Option<u8>) -> bool {
 }
 
 /// `'…'` with each `'` rewritten `'\''` (measured: `a'b` → `'a'\''b'`).
-fn single(bytes: &[u8], out: &mut Vec<u8>) {
-    out.push(b'\'');
+fn single(bytes: &[u8], out: &mut ShortCStr) -> Result<(), Report<CmdError>> {
+    out.push_byte(b'\'').change_context(CmdError::Never)?;
     for &b in bytes {
         let esc: &[u8] = if b == b'\'' { b"'\\''" } else { &[b] };
-        out.extend_from_slice(esc);
+        out.push_checked(esc).change_context(CmdError::Never)?;
     }
-    out.push(b'\'');
+    out.push_byte(b'\'').change_context(CmdError::Never)
 }
 
 /// `$'…'`: the named escapes, `\\` and `\'`, three-digit octal for the rest;
 /// printable ASCII passes through (measured: tab → `\t`, LF → `\n`,
 /// DEL → `\177`, SOH → `\001`, ESC → `\E`).
-fn ansi(bytes: &[u8], out: &mut Vec<u8>) {
-    out.extend_from_slice(b"$'");
+fn ansi(bytes: &[u8], out: &mut ShortCStr) -> Result<(), Report<CmdError>> {
+    out.push_checked(b"$'").change_context(CmdError::Never)?;
     for &b in bytes {
         match b {
-            b'\\' => out.extend_from_slice(b"\\\\"),
-            b'\'' => out.extend_from_slice(b"\\'"),
-            b'\t' => out.extend_from_slice(b"\\t"),
-            b'\n' => out.extend_from_slice(b"\\n"),
-            b'\r' => out.extend_from_slice(b"\\r"),
-            0x07 => out.extend_from_slice(b"\\a"),
-            0x08 => out.extend_from_slice(b"\\b"),
-            0x0b => out.extend_from_slice(b"\\v"),
-            0x0c => out.extend_from_slice(b"\\f"),
-            0x1b => out.extend_from_slice(b"\\E"),
-            _ if printable(b) => out.push(b),
+            b'\\' => out.push_checked(b"\\\\"),
+            b'\'' => out.push_checked(b"\\'"),
+            b'\t' => out.push_checked(b"\\t"),
+            b'\n' => out.push_checked(b"\\n"),
+            b'\r' => out.push_checked(b"\\r"),
+            0x07 => out.push_checked(b"\\a"),
+            0x08 => out.push_checked(b"\\b"),
+            0x0b => out.push_checked(b"\\v"),
+            0x0c => out.push_checked(b"\\f"),
+            0x1b => out.push_checked(b"\\E"),
+            _ if printable(b) => out.push_byte(b),
             _ => octal(b, out),
         }
+        .change_context(CmdError::Never)?;
     }
-    out.push(b'\'');
+    out.push_byte(b'\'').change_context(CmdError::Never)
 }
 
-fn octal(b: u8, out: &mut Vec<u8>) {
-    out.push(b'\\');
-    out.push(b'0' + ((b >> 6) & 0b111));
-    out.push(b'0' + ((b >> 3) & 0b111));
-    out.push(b'0' + (b & 0b111));
+fn octal(b: u8, out: &mut ShortCStr) -> Result<(), sys::ShortCStrError> {
+    out.push_byte(b'\\')?;
+    out.push_byte(b'0' + ((b >> 6) & 0b111))?;
+    out.push_byte(b'0' + ((b >> 3) & 0b111))?;
+    out.push_byte(b'0' + (b & 0b111))
 }

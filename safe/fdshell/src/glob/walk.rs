@@ -27,7 +27,7 @@ pub(super) fn walk(
     mask: &[MaskBit],
     dotglob: bool,
     base: Option<&LocalFd>,
-) -> Vec<Vec<u8>> {
+) -> Vec<ShortCStr> {
     let Ok(bytes) = word.as_bytes() else {
         return Vec::new();
     };
@@ -56,7 +56,7 @@ pub(super) fn walk(
         let Some(comp) = parts.comps.get(idx) else {
             // Only reachable for a zero-component word: the pattern is just
             // `/` and the root (a directory by construction) is the result.
-            out.push(prefix.as_bytes().unwrap_or(b"").to_vec());
+            out.push(prefix.clone());
             continue;
         };
         let last = idx + 1 == parts.comps.len();
@@ -92,7 +92,9 @@ pub(super) fn walk(
             }
         });
     }
-    out.sort();
+    // `ShortCStr` has no `Ord`; bytewise order via its bytes, as
+    // `intercept/declare/list.rs` sorts.
+    out.sort_by(|a, b| a.as_bytes().unwrap_or(&[]).cmp(b.as_bytes().unwrap_or(&[])));
     out
 }
 

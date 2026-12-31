@@ -72,9 +72,11 @@ fn traced(cell: &ForkCell<ShellState>) -> bool {
 /// and written once, so forked pipeline stages do not interleave fragments on
 /// the shared stderr.
 fn emit(name: &[u8], args: &[ShortCStr], cell: &ForkCell<ShellState>) {
-    let prefix = resolve_ps4(cell, DEFAULT_PS4).unwrap_or_else(|_| DEFAULT_PS4.to_vec());
     let mut line = Vec::new();
-    line.extend_from_slice(&prefix);
+    match resolve_ps4(cell, DEFAULT_PS4) {
+        Ok(prefix) => line.extend_from_slice(&prefix),
+        Err(_) => line.extend_from_slice(DEFAULT_PS4),
+    }
     line.extend_from_slice(name);
     for arg in args {
         line.push(b' ');
@@ -83,3 +85,6 @@ fn emit(name: &[u8], args: &[ShortCStr], cell: &ForkCell<ShellState>) {
     line.push(b'\n');
     let _ = sys::ERR.write_all(&line);
 }
+
+#[cfg(test)]
+mod tests;

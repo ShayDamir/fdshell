@@ -112,5 +112,24 @@ fn push_result_appends_trailing_slash_when_directories_only() {
     let mut out = Vec::new();
     let prefix = ShortCStr::from(c"");
     super::list::push_result(&mut out, &prefix, b"sub", true);
-    assert_eq!(out, vec![b"sub/".to_vec()]);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].as_bytes().unwrap(), b"sub/");
+}
+
+#[test]
+fn a_bare_slash_word_matches_the_root() {
+    // The zero-component arm: `/` has no components, so the root itself
+    // is the one result.
+    let word = ShortCStr::from(c"/");
+    let out = super::walk(&word, &[], false, None);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].as_bytes().unwrap(), b"/");
+}
+
+#[test]
+fn push_result_drops_a_name_with_a_nul_byte() {
+    let mut out = Vec::new();
+    let prefix = ShortCStr::from(c"");
+    super::list::push_result(&mut out, &prefix, b"su\0b", true);
+    assert!(out.is_empty());
 }

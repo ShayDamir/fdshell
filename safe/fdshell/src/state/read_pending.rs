@@ -132,21 +132,23 @@ impl ShellState {
 /// the render would overflow there. `park_read_pending` guards the sign before
 /// calling; the render itself stays sign-blind.
 fn fd_key(fd: i32) -> Result<ReadKey, Report<CmdError>> {
-    let mut digits = Vec::new();
-    let mut rest = fd;
-    loop {
-        digits.push(b'0' + (rest % 10) as u8);
-        rest /= 10;
-        if rest == 0 {
-            break;
-        }
+    // Most-significant-first divisor walk: find the largest power of ten
+    // not exceeding `fd`, then peel one digit per step. Digits carry no
+    // NUL, so `push_byte` cannot fail; the impossible failure maps to
+    // `Never` (§4.10), never `unwrap`/`expect` (§4.9).
+    let mut divisor = 1;
+    while fd / divisor >= 10 {
+        divisor *= 10;
     }
-    digits.reverse();
-    // Digits carry no NUL, so `from_vec` cannot fail; the impossible failure
-    // maps to `Never` (§4.10), never `unwrap`/`expect` (§4.9).
-    ShortCStr::from_vec(digits)
-        .map(ReadKey::Fd)
-        .change_context(CmdError::Never)
+    let mut key = ShortCStr::new();
+    let mut rest = fd;
+    while divisor >= 1 {
+        key.push_byte(b'0' + (rest / divisor) as u8)
+            .change_context(CmdError::Never)?;
+        rest %= divisor;
+        divisor /= 10;
+    }
+    Ok(ReadKey::Fd(key))
 }
 
 #[cfg(test)]

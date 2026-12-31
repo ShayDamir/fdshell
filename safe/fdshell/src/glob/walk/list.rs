@@ -41,14 +41,12 @@ pub(super) fn join(prefix: &ShortCStr, name: &ShortCStr) -> Option<ShortCStr> {
 }
 
 /// One matched entry: `prefix` + name, plus a trailing `/` when the pattern
-/// demanded a directory. Silent drop when `prefix` holds a NUL byte.
-pub(super) fn push_result(out: &mut Vec<Vec<u8>>, prefix: &ShortCStr, name: &[u8], slash: bool) {
-    let Some(mut r) = prefix.as_bytes().ok().map(|p| p.to_vec()) else {
+/// demanded a directory. Silent drop when a push fails — a NUL byte in
+/// `name` (unreachable from a listing, which cannot yield one).
+pub(super) fn push_result(out: &mut Vec<ShortCStr>, prefix: &ShortCStr, name: &[u8], slash: bool) {
+    let mut r = prefix.clone();
+    if r.push_checked(name).is_err() || (slash && r.push_byte(b'/').is_err()) {
         return;
-    };
-    r.extend_from_slice(name);
-    if slash {
-        r.push(b'/');
     }
     out.push(r);
 }

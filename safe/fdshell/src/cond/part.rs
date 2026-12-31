@@ -54,14 +54,14 @@ pub(crate) fn reconstruct(
     i: usize,
     bodies: &[Vec<u8>],
 ) -> Result<ScriptText, Report<CmdError>> {
-    let mut bytes = Vec::new();
-    bytes.extend_from_slice(line.get(part_start..i).unwrap_or(b""));
-    bytes.push(b'\n');
+    let mut data = sys::ShortCStr::new();
+    data.push_checked(line.get(part_start..i).unwrap_or(b""))
+        .change_context(CmdError::Never)?;
+    data.push_byte(b'\n').change_context(CmdError::Never)?;
     for body in bodies {
-        bytes.extend_from_slice(body);
+        data.push_checked(body).change_context(CmdError::Never)?;
     }
     let view = text.subslice(part_start, 1).ok_or(CmdError::Never)?;
-    let data = sys::ShortCStr::from_vec(bytes).change_context(CmdError::Never)?;
     Ok(ScriptText::new(data, view.start, view.origin.clone()))
 }
 

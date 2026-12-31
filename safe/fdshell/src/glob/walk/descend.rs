@@ -30,7 +30,7 @@ pub(super) fn literal_component(
     last: bool,
     prefix: &ShortCStr,
     resolve: u64,
-    out: &mut Vec<Vec<u8>>,
+    out: &mut Vec<ShortCStr>,
     stack: &mut Vec<(LocalFd, usize, ShortCStr)>,
 ) {
     let Some(comp) = parts.comps.get(idx) else {
@@ -38,7 +38,7 @@ pub(super) fn literal_component(
     };
     let mut dir = OpenHow::new(O_DIRECTORY as u64, 0);
     dir.resolve = resolve;
-    let Ok(name) = ShortCStr::from_vec(comp.pat.clone()) else {
+    let Ok(name) = ShortCStr::from_slice(&comp.pat) else {
         return;
     };
     if last && !parts.dir_only {
