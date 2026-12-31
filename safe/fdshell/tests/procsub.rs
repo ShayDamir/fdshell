@@ -597,7 +597,12 @@ fn in_shell_bodies_do_not_accumulate_as_zombies() {
 /// outlasts it, so the body has exited before that launch returns. The
 /// `sh -c 'sleep 30'` that follows must find no zombie. Waiting for the
 /// `sleep 30` child in `/proc` is the ordering guarantee — the sweep
-/// for the launch statement runs before the next statement forks.
+/// for the launch statement runs before the next statement forks. The
+/// wait is 240 × 50 ms, not the 60 × 50 ms of the other `/proc` polls:
+/// under 8 concurrent suite runs the `sleep 2` launch alone starved
+/// past 3 s once (LESSONS: "The procsub zombie-reap rows' loaded wall
+/// time is CPU ÷ share"), so the event bound needs the same load
+/// margin as the kill in `.config/nextest.toml`.
 #[test]
 fn a_prefix_body_is_reaped_before_the_next_statement() {
     let mut child = Command::new("sh")
@@ -613,7 +618,7 @@ fn a_prefix_body_is_reaped_before_the_next_statement() {
         .spawn()
         .unwrap();
     let mut asleep = false;
-    for _ in 0..60 {
+    for _ in 0..240 {
         let mut children = Vec::new();
         if let Ok(entries) = std::fs::read_dir(format!("/proc/{}/task", child.id())) {
             for entry in entries.flatten() {

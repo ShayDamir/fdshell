@@ -17514,3 +17514,27 @@ target `src_path`" alone is not the predicate. The gate subtracts
 `select_files`), and such bins carry no `// mutants:` comment. Pins:
 `tools/tests/test_mutants_gate.py::BuildScriptCompiledFilesTests`,
 `tools/tests/test_mutants_gate.py::SelectFilesTests`.
+
+## The procsub zombie-reap rows' loaded wall time is CPU ÷ share (task #908)
+
+The two accumulation rows in `safe/fdshell/tests/procsub.rs`
+(`in_shell_bodies_do_not_accumulate_as_zombies` at 300 rounds,
+`assignment_and_prefix_bodies_do_not_accumulate_as_zombies` at 100
+rounds × three surfaces) spend real product CPU per round — a fork,
+a pipe, a reap — so their round counts cannot be shrunk: accumulation
+across many rounds is the pin. Quiet they run 1.78 s and 2.57 s, but
+in 8 concurrent full-suite runs (the `cargo mutants -j8` profile,
+loadavg to ~177) both were killed at the plain 10 s period in 8 of 8
+runs, and with the kill widened they ran 19.78-28.15 s and
+9.60-19.05 s across 16 runs. **Rule:** widen only the kill
+(`[[profile.default.overrides]]` in `.config/nextest.toml`, period
+stays 10 s) and size it from the measured loaded max with ≥2x margin
+— 40 s leaves 1.4x over the 300-round row's max, so the kill is 120 s
+(4.3x / 6.3x). The reap itself is not the flake: task #912's waited
+`sh -c 'sleep 1'` launches already order it, and instrumentation
+showed the zombie count already 0 at the first check after the
+`done` marker in 16 of 16 loaded runs, the `sleep 30` event arriving
+~1 s later. Do not replace that poll with an ordering event, and do
+not widen it, until a measurement shows the count still draining
+after a proved next-boundary sweep — that shape, if it ever appears,
+is a product reap bug, not a bound.

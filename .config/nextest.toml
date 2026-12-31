@@ -131,6 +131,32 @@ slow-timeout = { period = "10s", terminate-after = 4 }
 filter = 'test(line_at_cap_is_accepted)'
 slow-timeout = { period = "10s", terminate-after = 12 }
 
+# The two procsub zombie-reap rows are pinned-boundary rows whose cost is
+# real product CPU (a fork + pipe + reap round trip per round: 300 rounds
+# in `in_shell_bodies_do_not_accumulate_as_zombies`, 100 rounds × three
+# surfaces in `assignment_and_prefix_bodies_do_not_accumulate_as_zombies`),
+# so — unlike a burn — the round counts cannot be shrunk: accumulation
+# across many rounds is the pin. Keep the 10 s "slow" period — the suite
+# bounds itself by it — and widen only the kill (10 s -> 120 s) for these
+# two tests. Measured on the 32-core host (task #908): quiet 1.78 s and
+# 2.57 s (3 runs); in the 8-concurrent full-suite profile (the
+# `cargo mutants -j8` profile, loadavg to ~177) both were killed at
+# 10.005-10.014 s in 8 of 8 runs, and with the kill widened they pass
+# 8 of 8 twice over — `in_shell` 19.78-28.15 s (median ~24.3 s) and
+# `assignment` 9.60-19.05 s (median ~14.9 s) across the 16 runs. A 40 s
+# kill would leave only 1.4x over the `in_shell` max, below the ~2x
+# margin the other overrides carry; 120 s leaves 4.3x and 6.3x, the
+# jobspec/`line_at_cap` precedent. The reap itself is not the flake:
+# instrumentation showed the zombie count already 0 at the first check
+# after the `done` marker in 16 of 16 loaded runs (the waited
+# `sh -c 'sleep 1'` launches of task #912 order it) — only the wall
+# time moved (LESSONS: "The procsub zombie-reap rows' loaded wall time
+# is CPU ÷ share"). Verified the filter fires: period `1ms` kills
+# exactly these two rows.
+[[profile.default.overrides]]
+filter = 'test(in_shell_bodies_do_not_accumulate_as_zombies) | test(assignment_and_prefix_bodies_do_not_accumulate_as_zombies)'
+slow-timeout = { period = "10s", terminate-after = 12 }
+
 # Cap each test binary at 128MB of virtual address space (RLIMIT_AS).
 # Allocation failures abort the test cleanly instead of tripping the host
 # OOM killer, which filters out infinite-allocation mutants (e.g. in semi.rs).
