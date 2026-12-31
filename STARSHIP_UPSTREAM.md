@@ -255,7 +255,7 @@ fdshell's supplier status for each:
   editing mode, writes it at the prompt boundary as `$KEYMAP` (`viins`, the insert
   default), and `safe/fdshell/init/starship.fdshell` passes `--keymap=$KEYMAP`. The
   mechanism, the measured consumer behaviour and the honest scope live in
-  [README's "Keymap: `$KEYMAP`"](README.md#keymap-keymap), which this line points at
+  [README's "Keymap: `$KEYMAP`"](docs/manual/interactive.md#keymap-keymap), which this line points at
   rather than restating — and no key changes the mode yet, the mode keys being task
   **#775**. Upstream's half is unchanged: the flag is parsed with no consumer, and
   every value draws the insert symbol until `Shell::Fdshell` lands (§2.1).
