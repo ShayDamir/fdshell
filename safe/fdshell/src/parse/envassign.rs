@@ -4,17 +4,19 @@
 
 mod value;
 
-pub use value::{Assign, name_mask, name_spans, value_mask, value_spans};
+pub use value::{Assign, name_mask, name_spans, valid_name, value_mask, value_spans};
 
 use super::Token;
 use crate::mask::MaskBit;
 use alloc::vec::Vec;
 use sys::ShortCStr;
 
-/// A `NAME=value` word: non-empty lhs, no `%` prefix (the same leniency as
-/// the bare-assignment detection — no new name validation), and no `\` in the
-/// name (an escape pair is not a name byte: `\X=1` is a command word, not an
-/// assignment, as in bash).
+/// A `NAME=value` word *shape*: non-empty lhs, no `%` prefix, and no `\` in
+/// the name (an escape pair is not a name byte: `\X=1` is a command word,
+/// not an assignment, as in bash). This is the loose shape test the array
+/// opener ([`words::opens`](crate::parse::array_literal::words)) needs —
+/// it validates the name later, on its own door (R8) — so name **validity**
+/// lives in [`assign_of`], not here.
 pub(crate) fn is_env_assign(word: &ShortCStr) -> bool {
     word.split_once_byte(b'=')
         .is_some_and(|(lhs, _)| !lhs.is_empty() && !lhs.starts_with(b"%") && !lhs.contains(b'\\'))
@@ -23,11 +25,17 @@ pub(crate) fn is_env_assign(word: &ShortCStr) -> bool {
 /// A non-assignment word up to the first `;` — a command word that a
 /// leading assignment prefix would attach to. The `;` is [`Token::span_word`]'s, so a
 /// quoted `";"` is the command word it is (`X=1 ";"` runs the command `;`).
+/// The word is judged by [`assign_of`] (name validity included, task #905),
+/// not by the loose shape test: `${u=hello}` *is* a command word.
 pub(crate) fn has_command_word(tokens: &[Token]) -> bool {
-    tokens
-        .iter()
-        .take_while(|tok| !tok.span_word(b";"))
-        .any(|Token { word: t, .. }| !is_env_assign(t))
+    tokens.iter().take_while(|tok| !tok.span_word(b";")).any(
+        |Token {
+             word: t,
+             mask,
+             spans,
+             ..
+         }| assign_of(t, mask, spans).is_none(),
+    )
 }
 
 /// The number of leading `NAME=value` words before the command word.
@@ -72,7 +80,7 @@ pub(crate) fn assign_of(
     word_spans: &[usize],
 ) -> Option<Assign> {
     let (name, value) = word.split_once_byte(b'=')?;
-    if name.is_empty() || name.starts_with(b"%") || name.contains(b'\\') {
+    if !valid_name(&name) {
         return None;
     }
     let mask = value_mask(word_mask, name.len());

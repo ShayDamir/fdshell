@@ -48,6 +48,32 @@ pub fn name_mask(word_mask: &[MaskBit], name_len: usize) -> &[MaskBit] {
     word_mask.get(..name_len).unwrap_or_default()
 }
 
+/// A valid assignment name: `[A-Za-z_][A-Za-z0-9_]*` with an optional
+/// trailing `+` (append, handled downstream) or a `[...]` subscript suffix
+/// (`a[1]=x`, whose inner is [`split_index_ref`]'s to judge). A lhs like
+/// `${u` — the `${u=hello}` word-0 shape (task #905) — or `1X` is no name,
+/// so the word stays a command word and expands through the ordinary word
+/// pipeline. The rule [`assign_of`](super::assign_of) applies, subsuming
+/// the old `%`-prefix, backslash and empty-lhs guards; the loose shape
+/// test [`is_env_assign`](super::is_env_assign) stays separate for the
+/// array opener, which validates names on its own door.
+pub fn valid_name(lhs: &ShortCStr) -> bool {
+    let bytes = lhs.as_bytes().unwrap_or(&[]);
+    let head = match bytes.iter().position(|&b| b == b'[') {
+        Some(open) if bytes.last() == Some(&b']') => bytes.get(..open),
+        None => Some(bytes.strip_suffix(b"+").unwrap_or(bytes)),
+        _ => None,
+    };
+    let Some(head) = head else {
+        return false;
+    };
+    let Some((first, rest)) = head.split_first() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || *first == b'_')
+        && rest.iter().all(|&b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 /// The name's zero-byte quote spans (task #321): the ones inside the name's own
 /// bytes, unshifted — the name starts at index 0, so no offset applies.
 pub fn name_spans(word_spans: &[usize], name_len: usize) -> Vec<usize> {

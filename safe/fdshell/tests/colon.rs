@@ -347,3 +347,21 @@ fn the_assign_word_joins_the_positionals_into_one_text() {
         assert_eq!(out, want, "{script:?}");
     }
 }
+
+/// Task #905: a lone `${u=hello}` as word 0 is a command word, not an
+/// assignment prefix — the parse-time `NAME=value` classification must
+/// reject the `${u` lhs, so the word expands through the ordinary
+/// pipeline, assigns `u` and then looks up `hello` (bash: `hello: command
+/// not found`, rc 127; fdshell's not-found rc is 1).
+#[test]
+fn a_lone_braced_assign_as_word_zero_assigns_then_looks_up_the_value() {
+    let (out, err, code) = run(r#"${u=hello}; echo "u=$u rc=$?""#);
+    assert_eq!(code, 0, "the follow-up echo succeeds, stderr={err:?}");
+    assert!(err.contains("hello"), "stderr={err:?}");
+    assert_eq!(out, "u=hello rc=1\n");
+    // With a following word the value is the command and the word is its
+    // argument: the assignment still lands before the lookup.
+    let (out, err, code) = run(r#"${u=echo} hi; echo "u=$u""#);
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "hi\nu=echo\n");
+}

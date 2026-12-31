@@ -126,6 +126,30 @@ fn the_name_guard_answers_through_assign_of() {
     assert!(assign_of(&word(b"a\\b=1"), &[], &[]).is_none());
 }
 
+/// The name rule in `assign_of` is `[A-Za-z_][A-Za-z0-9_]*` plus an
+/// optional trailing `+` or `[...]` subscript (task #905): `${u=hello}`
+/// splits at its `=` into the lhs `${u`, which is no name, so the word
+/// stays a command word; a digit-first or dashed lhs is no name either,
+/// while `_x1`, the append spelling and `a[1]` stay assignments. The loose
+/// shape test `is_env_assign` still answers `true` for `${u=hello}` — the
+/// array opener needs the shape, `assign_of` owns the validity.
+#[test]
+fn only_a_valid_name_makes_an_assignment_word() {
+    let word = |w: &[u8]| ShortCStr::from_vec(w.to_vec()).unwrap();
+    assert!(is_env_assign(&word(b"${u=hello}")), "shape only");
+    assert!(assign_of(&word(b"${u=hello}"), &[], &[]).is_none());
+    assert!(assign_of(&word(b"1X=1"), &[], &[]).is_none());
+    assert!(assign_of(&word(b"a-b=1"), &[], &[]).is_none());
+    assert!(assign_of(&word(b"_x1=1"), &[], &[]).is_some());
+    assert_eq!(name_of(&assign_of(&word(b"a+=1"), &[], &[]).unwrap()), "a+");
+    assert_eq!(
+        name_of(&assign_of(&word(b"a[1]=x"), &[], &[]).unwrap()),
+        "a[1]"
+    );
+    // An unclosed subscript is no name either.
+    assert!(assign_of(&word(b"a[1=x"), &[], &[]).is_none());
+}
+
 /// The name half's mask and spans slice at offset 0 (task #632 R3): the name
 /// keeps the quoting it was written with (`name_mask`), and the value keeps its
 /// own (`value_mask`, at `name.len() + 1`). A span **at** the boundary belongs
