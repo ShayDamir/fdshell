@@ -185,14 +185,14 @@ class CargoMetadataTests(unittest.TestCase):
                     "name": "inner",
                     "manifest_path": "/repo/a/b/Cargo.toml",
                     "targets": [
-                        {"name": "inner", "kind": ["lib"]},
-                        {"name": "t1", "kind": ["test"]},
+                        {"name": "inner", "kind": ["lib"], "src_path": "/repo/a/b/src/lib.rs"},
+                        {"name": "t1", "kind": ["test"], "src_path": "/repo/a/b/tests/t1.rs"},
                     ],
                 },
                 {
                     "name": "outer",
                     "manifest_path": "/repo/Cargo.toml",
-                    "targets": [{"name": "outer", "kind": ["lib"]}],
+                    "targets": [{"name": "outer", "kind": ["lib"], "src_path": "/repo/src/lib.rs"}],
                 },
             ]
         }
@@ -203,6 +203,13 @@ class CargoMetadataTests(unittest.TestCase):
         self.assertEqual([info.name for info in packages], ["inner", "outer"])
         self.assertEqual(
             packages[0].targets, (("lib", "inner"), ("test", "t1"))
+        )
+        self.assertEqual(
+            packages[0].src_paths,
+            (
+                Path("/repo/a/b/src/lib.rs").resolve(),
+                Path("/repo/a/b/tests/t1.rs").resolve(),
+            ),
         )
         self.assertEqual(run.call_args.args[0][:2], ["cargo", "metadata"])
 
@@ -257,6 +264,167 @@ class MutatedFilesTests(unittest.TestCase):
             with self.assertRaises(mutants_gate.GateError) as ctx:
                 mutants_gate.mutated_files(Path("/repo"))
         self.assertIn("nix develop", str(ctx.exception))
+
+
+class BuildScriptCompiledFilesTests(unittest.TestCase):
+    def info(self, directory: Path, src_paths: list[Path]) -> mutants_gate.PackageInfo:
+        return mutants_gate.PackageInfo(
+            directory.resolve(), "pkg", (), tuple(src_paths)
+        )
+
+    def test_non_target_bin_is_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "pkg/tests/bins/fd_probe.rs", "fn main() {}\n")
+            write_source(root, "pkg/tests/bins/exec_ok.rs", "fn main() {}\n")
+            packages = [
+                self.info(
+                    root / "pkg",
+                    [(root / "pkg/tests/bins/exec_ok.rs").resolve()],
+                )
+            ]
+            self.assertEqual(
+                mutants_gate.build_script_compiled_files(root, packages),
+                {Path("pkg/tests/bins/fd_probe.rs")},
+            )
+
+    def test_declared_bin_without_build_rs_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "pkg/tests/bins/exec_ok.rs", "fn main() {}\n")
+            packages = [
+                self.info(
+                    root / "pkg",
+                    [(root / "pkg/tests/bins/exec_ok.rs").resolve()],
+                )
+            ]
+            self.assertEqual(
+                mutants_gate.build_script_compiled_files(root, packages), set()
+            )
+
+    def test_target_also_compiled_by_build_rs_is_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "pkg/tests/bins/exec_ok.rs", "fn main() {}\n")
+            write_source(root, "pkg/tests/bins/kept.rs", "fn main() {}\n")
+            write_source(
+                root,
+                "pkg/build.rs",
+                'fn main() {\n    compile("exec_ok");\n}\n',
+            )
+            packages = [
+                self.info(
+                    root / "pkg",
+                    [
+                        (root / "pkg/tests/bins/exec_ok.rs").resolve(),
+                        (root / "pkg/tests/bins/kept.rs").resolve(),
+                    ],
+                )
+            ]
+            self.assertEqual(
+                mutants_gate.build_script_compiled_files(root, packages),
+                {Path("pkg/tests/bins/exec_ok.rs")},
+            )
+
+    def test_src_module_is_never_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "pkg/src/mod.rs", "pub fn f() {}\n")
+            write_source(root, "pkg/tests/bins/kept.rs", "fn main() {}\n")
+            packages = [
+                self.info(
+                    root / "pkg",
+                    [(root / "pkg/tests/bins/kept.rs").resolve()],
+                )
+            ]
+            self.assertEqual(
+                mutants_gate.build_script_compiled_files(root, packages), set()
+            )
+
+    def test_nested_non_target_bin_is_excluded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "pkg/tests/bins/nested/helper.rs", "fn main() {}\n")
+            packages = [self.info(root / "pkg", [])]
+            self.assertEqual(
+                mutants_gate.build_script_compiled_files(root, packages),
+                {Path("pkg/tests/bins/nested/helper.rs")},
+            )
+
+    def test_package_without_bins_dir_is_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write_source(root, "pkg/src/lib.rs", "pub fn f() {}\n")
+            packages = [self.info(root / "pkg", [])]
+            self.assertEqual(
+                mutants_gate.build_script_compiled_files(root, packages), set()
+            )
+
+
+class SelectFilesTests(unittest.TestCase):
+    def package_with_excluded_bin(self, root: Path) -> list[mutants_gate.PackageInfo]:
+        write_source(root, "pkg/tests/bins/fd_probe.rs", "fn main() {}\n")
+        return [
+            mutants_gate.PackageInfo(
+                (root / "pkg").resolve(), "pkg", (("bin", "other"),)
+            )
+        ]
+
+    def args(self, **overrides) -> SimpleNamespace:
+        base = SimpleNamespace(files=None, changed=None, all=False)
+        return SimpleNamespace(**{**base.__dict__, **overrides})
+
+    def test_all_subtracts_build_script_compiled_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packages = self.package_with_excluded_bin(root)
+            with mock.patch.object(
+                mutants_gate,
+                "mutated_files",
+                return_value={Path("pkg/tests/bins/fd_probe.rs"), Path("src/lib.rs")},
+            ), mock.patch.object(
+                mutants_gate, "cargo_metadata", return_value=packages
+            ):
+                selected, mutated = mutants_gate.select_files(
+                    self.args(all=True), root
+                )
+        self.assertEqual(selected, [Path("src/lib.rs")])
+        self.assertEqual(mutated, {Path("src/lib.rs")})
+
+    def test_changed_subtracts_build_script_compiled_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packages = self.package_with_excluded_bin(root)
+            with mock.patch.object(
+                mutants_gate,
+                "mutated_files",
+                return_value={Path("pkg/tests/bins/fd_probe.rs"), Path("src/lib.rs")},
+            ), mock.patch.object(
+                mutants_gate, "changed_files", return_value={Path("pkg/tests/bins/fd_probe.rs"), Path("src/lib.rs")}
+            ), mock.patch.object(
+                mutants_gate, "cargo_metadata", return_value=packages
+            ):
+                selected, _mutated = mutants_gate.select_files(
+                    self.args(changed="master"), root
+                )
+        self.assertEqual(selected, [Path("src/lib.rs")])
+
+    def test_explicit_bin_stays_selected_but_leaves_mutated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packages = self.package_with_excluded_bin(root)
+            with mock.patch.object(
+                mutants_gate,
+                "mutated_files",
+                return_value={Path("pkg/tests/bins/fd_probe.rs")},
+            ), mock.patch.object(
+                mutants_gate, "cargo_metadata", return_value=packages
+            ):
+                selected, mutated = mutants_gate.select_files(
+                    self.args(files=["pkg/tests/bins/fd_probe.rs"]), root
+                )
+        self.assertEqual(selected, [Path("pkg/tests/bins/fd_probe.rs")])
+        self.assertEqual(mutated, set())
 
 
 class ChangedFilesTests(unittest.TestCase):

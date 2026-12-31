@@ -28,6 +28,14 @@ annotation, not a parse error, and it fails the gate until migrated.
 The tool validates the comments against `cargo metadata` (the named
 targets must exist in the file's package) and groups files by
 `(package, gamma_args)`, running one cargo-gamma invocation per group.
+
+`cargo-gamma list mutants` discovers files by extension, not by cargo
+target membership, so a `tests/bins/` file that a package's `build.rs`
+compiles with a bare `rustc` appears in the mutated set even though
+gamma's instrumented build cannot compile it: plain `rustc` cannot
+resolve `::gamma_rt`. `select_files` subtracts those files before any
+selection mode is resolved, so `--changed`, `--all`, and an explicitly
+named one all skip them; such bins carry no `// mutants:` comment.
 Because `gamma.toml` sets `no-baseline = true`, `--run` first runs the
 full nextest suite and only invokes cargo-gamma if it passes; a red
 suite aborts the gate with exit 2.
@@ -190,6 +198,7 @@ class PackageInfo(NamedTuple):
     directory: Path  # package directory (manifest parent)
     name: str
     targets: tuple[tuple[str, str], ...]  # (kind, name) per cargo target
+    src_paths: tuple[Path, ...] = ()  # absolute `src_path` per cargo target
 
 
 class Mapping(NamedTuple):
@@ -245,6 +254,7 @@ def cargo_metadata(root: Path) -> list[PackageInfo]:
         if not manifest or not name:
             continue
         target_pairs: list[tuple[str, str]] = []
+        src_paths: list[Path] = []
         for target in package.get("targets", []):
             if not target.get("name"):
                 continue
@@ -253,8 +263,16 @@ def cargo_metadata(root: Path) -> list[PackageInfo]:
                 kinds = [kinds]
             for kind in kinds:
                 target_pairs.append((str(kind), str(target["name"])))
-        targets = tuple(target_pairs)
-        packages.append(PackageInfo(Path(manifest).parent.resolve(), name, targets))
+            if target.get("src_path"):
+                src_paths.append(Path(target["src_path"]).resolve())
+        packages.append(
+            PackageInfo(
+                Path(manifest).parent.resolve(),
+                name,
+                tuple(target_pairs),
+                tuple(src_paths),
+            )
+        )
     packages.sort(key=lambda item: len(item[0].parts), reverse=True)
     return packages
 
@@ -273,6 +291,59 @@ def package_info_for(
 def package_for(path: Path, root: Path, packages: list[PackageInfo]) -> str:
     """Return the package name containing `path`."""
     return package_info_for(path, root, packages).name
+
+
+# `compile("name")` calls in a package-root `build.rs`; the build script
+# compiles `tests/bins/<name>.rs` with a bare `rustc` (see
+# `safe/fdshell/build.rs`).
+BUILD_SCRIPT_COMPILE_RE = re.compile(r'compile\(\s*"([^"]+)"\s*\)')
+
+
+def build_script_compiled_files(
+    root: Path, packages: list[PackageInfo]
+) -> set[Path]:
+    """Repo-relative `tests/bins/` files a package's `build.rs` compiles.
+
+    `cargo-gamma list mutants` discovers files by extension, so these
+    files appear in the mutated set although gamma's instrumented build
+    cannot compile them: the build script recompiles them with a bare
+    `rustc`, which cannot resolve `::gamma_rt`. A file counts when it
+    is named by a `compile("...")` call in the package's `build.rs`
+    (which catches a declared `[[bin]]` the build script also compiles)
+    or when it is not the `src_path` of any target of the package (a
+    build-script-only input). The `tests/bins/` restriction is
+    load-bearing: module files under `src/` are never target `src_path`s
+    either, so a bare "not a target source" predicate would drop every
+    module file.
+    """
+    root_resolved = root.resolve()
+    excluded: set[Path] = set()
+    for info in packages:
+        bins_dir = info.directory / "tests" / "bins"
+        if not bins_dir.is_dir():
+            continue
+        target_sources = {path.resolve() for path in info.src_paths}
+        compiled: set[str] = set()
+        build_rs = info.directory / "build.rs"
+        if build_rs.is_file():
+            compiled = set(
+                BUILD_SCRIPT_COMPILE_RE.findall(
+                    build_rs.read_text(encoding="utf-8")
+                )
+            )
+        for candidate in sorted(bins_dir.rglob("*.rs")):
+            absolute = candidate.resolve()
+            is_target_source = absolute in target_sources
+            is_compiled = (
+                candidate.parent == bins_dir and candidate.stem in compiled
+            )
+            if is_target_source and not is_compiled:
+                continue
+            try:
+                excluded.add(absolute.relative_to(root_resolved))
+            except ValueError:
+                continue
+    return excluded
 
 
 def mutated_files(root: Path) -> set[Path]:
@@ -418,7 +489,13 @@ def normalize_path(raw: str, root: Path) -> Path:
 
 def select_files(args: argparse.Namespace, root: Path) -> tuple[list[Path], set[Path]]:
     """Resolve the requested files and the set of files cargo-gamma mutates."""
-    mutated = mutated_files(root)
+    # Build.rs-compiled `tests/bins/` files cannot be mutated (see
+    # `build_script_compiled_files`); subtract them before any selection
+    # mode, so `--changed`/`--all` never select them and an explicitly
+    # named one hits the `skip (no mutants)` path in `collect_mappings`.
+    mutated = mutated_files(root) - build_script_compiled_files(
+        root, cargo_metadata(root)
+    )
     if args.files:
         selected = [normalize_path(raw, root) for raw in args.files]
         for path in selected:

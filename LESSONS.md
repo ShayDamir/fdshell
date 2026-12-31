@@ -17497,3 +17497,20 @@ up. The shape test must stay loose, because the array opener
 invalid-name words still has a command word. Pins:
 `parse/envassign/tests.rs::only_a_valid_name_makes_an_assignment_word`,
 `tests/colon.rs::a_lone_braced_assign_as_word_zero_assigns_then_looks_up_the_value`.
+
+## Gamma lists files by extension discovery, not cargo target membership, so `build.rs`-compiled bins need a gate-side subtraction (task #904)
+
+`cargo-gamma list mutants` finds every `*.rs` under the workspace, including
+`tests/bins/` inputs that only a package's `build.rs` compiles with a bare
+`rustc` (`safe/fdshell/build.rs::compile`). Gamma's instrumented build then
+re-enters `build.rs`, and plain `rustc` cannot resolve `::gamma_rt`, so every
+shard fails with status 3 (`failed to compile <name>`) — measured on
+`fd_probe.rs` (107 mutants) and `report_injector.rs`, and also on
+`exec_ok.rs`, a declared `[[bin]]` that `build.rs` recompiles, so "not a
+target `src_path`" alone is not the predicate. The gate subtracts
+`tests/bins/` files named by a `compile("...")` call in a package-root
+`build.rs` or not the `src_path` of any target of that package
+(`tools/mutants_gate.py::build_script_compiled_files`, called from
+`select_files`), and such bins carry no `// mutants:` comment. Pins:
+`tools/tests/test_mutants_gate.py::BuildScriptCompiledFilesTests`,
+`tools/tests/test_mutants_gate.py::SelectFilesTests`.

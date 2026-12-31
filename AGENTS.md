@@ -83,7 +83,11 @@ as a per-task gate. Full sweeps use
 `python3 tools/mutants_gate.py --run --all` with `cargo-gamma`; the sweep
 loop, `// mutants:` maps, in-source `// #[gamma::skip(...)]` recorded
 equivalents, `gamma-hints.yaml`, and the `--executor`/`--reviewer` Chore
-modes live in `.opencode/skills/mutants/SKILL.md`.
+modes live in `.opencode/skills/mutants/SKILL.md`. `tests/bins/` files
+that a package's `build.rs` compiles with a bare `rustc` (whether or
+not they are also declared `[[bin]]` targets) are excluded from the
+gate's mutated set — gamma cannot build them — so they carry no
+`// mutants:` comment; see `tools/mutants_gate.py::select_files`.
 
 ## FD types
 Spec: [`STYLE.md`] §5. No raw fds outside `unsafe/sys`.

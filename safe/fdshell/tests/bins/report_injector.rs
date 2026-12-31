@@ -1,5 +1,3 @@
-// mutants: --include-test report_channel
-
 //! The injector of task #842: a third-party program that inherits
 //! `FDSHELL_SOCKET` and speaks the shell's own report protocol on it —
 //! a memfd carrying `NAME\0VALUE` (or a bare word for `$_`) under the
