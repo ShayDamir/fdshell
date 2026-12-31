@@ -229,6 +229,110 @@ fn region_bytes_are_masked_as_quoted() {
     assert_eq!(mask.len(), 9);
 }
 
+/// An enclosed `$'…'` pair decodes at push time (task #878): the leading
+/// `$` is dropped with its quote bytes, the first decoded byte opens a
+/// fresh region, and the enclosing run after the pair resumes — so
+/// `"${v/a/X$'&'Y}"` reads as `${v/a/X&Y}` with the `&` inhibited, exactly
+/// as bash reads it, instead of the old verbatim `$&`.
+#[test]
+fn an_enclosed_ansi_c_pair_decodes_and_drops_its_dollar() {
+    let line = b"\"${v/a/X$'&'Y}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line, None).unwrap();
+    assert_aligned(&st, b"${v/a/X&Y}", 14);
+    assert_eq!(
+        st.mask,
+        vec![
+            QuotedStart,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            QuotedStart,
+            QuotedResume,
+            Quoted,
+        ],
+        "the decoded `&` opens its own region, `Y` resumes, `}}` continues"
+    );
+
+    // At the body's end the closing `}}` resumes the enclosing region.
+    let line = b"\"${v/a/$'&'}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line, None).unwrap();
+    assert_aligned(&st, b"${v/a/&}", 12);
+    assert_eq!(
+        st.mask,
+        vec![
+            QuotedStart,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            Quoted,
+            QuotedStart,
+            QuotedResume,
+        ],
+        "the `$` is dropped and the `}}` resumes"
+    );
+
+    // An empty `$''` pushes nothing (and drops the `$`); its span rebases
+    // one back over the dropped `$`.
+    let line = b"\"${v/a/$''}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line, None).unwrap();
+    assert_aligned(&st, b"${v/a/}", 11);
+    assert_eq!(st.spans, vec![6], "the empty pair's span, rebased");
+}
+
+/// The decode table runs through an enclosed body exactly as on the
+/// unquoted path (task #156, via task #878): escapes decode, a digit run
+/// pending at the interval's end flushes, and an unknown pair stays
+/// literal.
+#[test]
+fn an_enclosed_ansi_c_pair_decodes_its_escape_table() {
+    let cases: &[(&[u8], &[u8])] = &[
+        (b"\"${v/a/$'\\n'}\"", b"${v/a/\n}"),
+        (b"\"${v/a/$'\\x41'}\"", b"${v/a/A}"),
+        (b"\"${v/a/$'\\101'}\"", b"${v/a/A}"),
+        (b"\"${v/a/$'\\x4'}\"", b"${v/a/\x04}"),
+        (b"\"${v/a/$'\\x'}\"", b"${v/a/\\\\x}"),
+        (b"\"${v/a/$'\\''}\"", b"${v/a/'}"),
+        (b"\"${v/a/$'\\$'}\"", b"${v/a/\\\\\\$}"),
+        (b"\"${v/a/$'\\q'}\"", b"${v/a/\\\\q}"),
+        (b"\"${v/a/$'\\\\'}\"", b"${v/a/\\\\}"),
+    ];
+    for &(line, want) in cases {
+        let (mut st, mut bytes) = at(line, 1);
+        brace(&mut st, &mut bytes, line, None).unwrap();
+        assert_eq!(st.cur.as_bytes().unwrap(), want, "line {:?}", line);
+        assert_eq!(st.mask.len(), want.len(), "mask parallel: {:?}", line);
+    }
+
+    // An empty pair after a decoded interval rebases through the interval's
+    // length change: raw span 6, one decoded byte for two raw bytes, so the
+    // span lands on the `}}` at word offset 7.
+    let line = b"\"${v/a/$'x'''}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line, None).unwrap();
+    assert_aligned(&st, b"${v/a/x}", 14);
+    assert_eq!(st.spans, vec![7], "the empty pair's span, rebased");
+
+    // An ANSI-C pair directly after a plain pair: the `$` sits at the
+    // previous interval's end, so the enclosing run before it is empty.
+    let line = b"\"${v/a/'x'$'y'Z}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    brace(&mut st, &mut bytes, line, None).unwrap();
+    assert_aligned(&st, b"${v/a/xyZ}", 16);
+
+    // A decoded NUL is the span's `ShortCStr` error, exactly as on the
+    // unquoted path (bash drops it silently; pinned divergence).
+    let line = b"\"${v/a/$'\\0'}\"";
+    let (mut st, mut bytes) = at(line, 1);
+    assert!(brace(&mut st, &mut bytes, line, None).is_err());
+}
+
 fn assert_aligned(st: &State, text: &[u8], pos: usize) {
     assert_eq!(st.cur.as_bytes().unwrap(), text);
     assert_eq!(

@@ -4,7 +4,10 @@
 //! `push_masked` family): the body scan reports the inner quote pairs'
 //! stripped-body ranges, and the body is pushed with a fresh region per
 //! pair and a resume marker where the enclosing region takes over again
-//! (task #796).
+//! (task #796). The push itself, and the span rebasing its `$'…'`
+//! decoding needs, lives in [`segments`].
+
+mod segments;
 
 use super::super::State;
 use crate::error::parse::ParseError;
@@ -34,37 +37,6 @@ impl State {
             .push_byte(b)
             .change_context(ParseError::InvalidChar { ch: 0 })?;
         self.mask.push(MaskBit::QuotedResume);
-        Ok(())
-    }
-
-    /// A `${ … }` body pushed segment-wise over its inner quote pairs'
-    /// `intervals` (stripped-body `(start, end)` ranges, in close order):
-    /// bytes inside a pair open a fresh region, bytes between pairs resume
-    /// the enclosing one. The first byte before any pair continues the
-    /// enclosing region as `push_masked` would, so a body with no pair
-    /// pushes exactly as `push_masked_run` did.
-    pub(in crate::parse) fn push_masked_body(
-        &mut self,
-        bytes: &[u8],
-        intervals: &[(usize, usize)],
-    ) -> Result<(), Report<ParseError>> {
-        let mut pos = 0usize;
-        let mut resumed = false;
-        for &(start, end) in intervals {
-            let start = start.max(pos).min(bytes.len());
-            let end = end.max(start).min(bytes.len());
-            if let Some(run) = bytes.get(pos..start) {
-                self.push_enclosing(run, resumed)?;
-            }
-            if let Some(pair) = bytes.get(start..end) {
-                self.push_interval(pair)?;
-            }
-            pos = end;
-            resumed = true;
-        }
-        if let Some(run) = bytes.get(pos..) {
-            self.push_enclosing(run, resumed)?;
-        }
         Ok(())
     }
 

@@ -5,8 +5,17 @@ use alloc::vec::Vec;
 mod core;
 
 /// `scan_brace_spans`'s answer: the body, the raw byte count, whether the
-/// region closed, the empty pairs' offsets and the closed pairs' ranges.
-pub(crate) type BraceSpans = (Vec<u8>, usize, bool, Vec<usize>, Vec<(usize, usize)>);
+/// region closed, the empty pairs' offsets, the closed pairs' ranges, and
+/// the closed `$'…'` pairs' ranges (a close-ordered subset of the pairs'
+/// ranges, starting at the `'` after the `$`; task #878).
+pub(crate) type BraceSpans = (
+    Vec<u8>,
+    usize,
+    bool,
+    Vec<usize>,
+    Vec<(usize, usize)>,
+    Vec<(usize, usize)>,
+);
 
 /// Scan a `${ … }` region in `line`; `start` is the index of the `$`. Returns
 /// the body text (the `${` prefix excluded, quotes dropped), the number of raw
@@ -25,7 +34,13 @@ pub(crate) type BraceSpans = (Vec<u8>, usize, bool, Vec<usize>, Vec<(usize, usiz
 /// *enclosing* region: the scan stops before it, so the enclosing quote can
 /// close and the unterminated `${ … }` stays literal text.
 pub(crate) fn scan_brace(line: &[u8], start: usize) -> (Vec<u8>, usize, bool) {
-    let (body, consumed, closed) = core::scan_core(line, start, &mut Vec::new(), &mut Vec::new());
+    let (body, consumed, closed) = core::scan_core(
+        line,
+        start,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        &mut Vec::new(),
+    );
     (body, consumed, closed)
 }
 
@@ -36,13 +51,17 @@ pub(crate) fn scan_brace(line: &[u8], start: usize) -> (Vec<u8>, usize, bool) {
 /// here instead (task #571), and the stripped-body `(start, end)` range of
 /// every *closed* inner quote pair (task #796: the enclosing tokenizer
 /// pushes the body segment-wise, so an inner region keeps its boundary in
-/// the word mask). A pair left unpaired truncates the body and records no
-/// interval, exactly as it records no span.
+/// the word mask), plus the ranges of the closed `$'…'` pairs among them
+/// (task #878, so the enclosing tokenizer decodes them instead of pushing
+/// their bytes verbatim). A pair left unpaired truncates the body and
+/// records no interval of either kind, exactly as it records no span.
 pub(crate) fn scan_brace_spans(line: &[u8], start: usize) -> BraceSpans {
     let mut spans = Vec::new();
     let mut intervals = Vec::new();
-    let (body, consumed, closed) = core::scan_core(line, start, &mut spans, &mut intervals);
-    (body, consumed, closed, spans, intervals)
+    let mut ansi_intervals = Vec::new();
+    let (body, consumed, closed) =
+        core::scan_core(line, start, &mut spans, &mut intervals, &mut ansi_intervals);
+    (body, consumed, closed, spans, intervals, ansi_intervals)
 }
 
 /// Index just past the `}` that closes the `${ … }` region at `start` (the

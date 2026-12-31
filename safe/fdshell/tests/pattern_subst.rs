@@ -213,6 +213,30 @@ fn an_enclosed_inner_quote_pair_inhibits_its_ampersand() {
     assert_eq!(out, r#"[X"a"abc]"#);
 }
 
+/// An enclosed `$'…'` pair decodes at push time (task #878): its `&` is
+/// inhibited exactly as in the unenclosed rows, and its escapes decode —
+/// the enclosed `"${ … }"` reader used to drop the `'` trigger and read
+/// the `$` followed by a plain byte (bash 5.3.20, re-measured 2026-12-31).
+#[test]
+fn an_enclosed_ansi_c_pair_decodes_and_inhibits_its_ampersand() {
+    let (out, err, code) = run(r#"v=abc; printf "[%s]" "${v/a/X$'&'Y}" "${v/a/$'&'}" "#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[X&Ybc][&bc]");
+    // The escape table runs through the enclosed body: `\n` is a newline,
+    // `\101` and `\x41` are `A`, a digitless `\x` stays literal.
+    let (out, err, code) = run(
+        "v=abc; printf \"[%s]\" \"${v/a/X$'\\n'Y}\" \"${v/a/$'\\101'}\" \"${v/a/$'\\x41'}\" \"${v/a/$'\\x'}\"",
+    );
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[X\nYbc][Abc][Abc][\\xbc]");
+    // The default-value operator decodes the same way, and an empty `$''`
+    // contributes nothing.
+    let (out, err, code) =
+        run(r#"v=abc; printf "[%s]" "${undef:-$'&'}" "${v/a/$''}" "${v/a/X'&'Y}""#);
+    assert_eq!(code, 0, "stderr={err}");
+    assert_eq!(out, "[&][bc][X&Ybc]");
+}
+
 // --- the name, nounset and positionals ---
 
 #[test]

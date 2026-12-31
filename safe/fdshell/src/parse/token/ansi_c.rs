@@ -69,6 +69,46 @@ impl State {
         self.ansi_pending = true;
     }
 
+    /// Decode one `$'…'` interval of an enclosed `${ … }` body (task #878):
+    /// the body holds the span's bytes with its quote bytes dropped, so every
+    /// byte feeds [`State::ansi_char`] and the closing `'` is never seen — an
+    /// escaped `\'` arrives as the stored pair and decodes as data, not as a
+    /// close. The first decoded byte opens a fresh region (as `open_single` +
+    /// `ansi_char` do on the unquoted path), and a digit run pending at the
+    /// interval's end flushes exactly as the closing `'` would end it
+    /// (`\x4` emits `4`, a digitless `\x` writes back as the literal pair).
+    /// The leading `$` is the caller's to drop: it sits one byte before the
+    /// interval in the stripped body.
+    pub(in crate::parse) fn push_ansi_interval(
+        &mut self,
+        bytes: &[u8],
+    ) -> Result<(), Report<ParseError>> {
+        self.ansi_shield = Shield::None;
+        self.region_open = false;
+        for &b in bytes {
+            self.ansi_char(b)?;
+        }
+        self.flush_ansi_run()
+    }
+
+    /// End-of-interval flush for [`State::push_ansi_interval`]: a digit run
+    /// gathered digits emits its value; a digitless run writes back as the
+    /// literal pair, exactly as [`State::continue_run`] does when a non-digit
+    /// byte ends it. A pending escape cannot occur (the escape's name byte is
+    /// the next body byte); its shield is reset defensively.
+    fn flush_ansi_run(&mut self) -> Result<(), Report<ParseError>> {
+        let Shield::Run(run) = self.ansi_shield else {
+            self.ansi_shield = Shield::None;
+            return Ok(());
+        };
+        self.ansi_shield = Shield::None;
+        if run.digits > 0 {
+            return self.emit_value(run.value, run.utf8);
+        }
+        self.push_span_byte(crate::bytes::ESCAPE)?;
+        self.push_span_byte(run.name)
+    }
+
     /// One byte of an open `$'…'` span: returns `false` for the closing quote.
     /// A pending escape or run takes the byte first; only then come the close
     /// test and the data byte.

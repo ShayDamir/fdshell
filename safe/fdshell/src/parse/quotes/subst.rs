@@ -45,8 +45,10 @@ pub(super) fn dollar_paren(
 /// the body scan reports it (task #571). The body is pushed segment-wise
 /// over the inner quote pairs' ranges (task #796), so an inner `'&'` keeps
 /// its region boundary in the mask instead of collapsing into the enclosing
-/// region. An unterminated region consumes what it can and returns, leaving
-/// the enclosing quote open, so the parse reports the real unbalanced quote.
+/// region, and a `$'…'` pair decodes at push time (task #878), its leading
+/// `$` dropped with its quote bytes. An unterminated region consumes what it
+/// can and returns, leaving the enclosing quote open, so the parse reports
+/// the real unbalanced quote.
 pub(super) fn brace(
     st: &mut State,
     bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
@@ -67,15 +69,14 @@ pub(super) fn brace(
     {
         scanned = scan_brace_spans(&mask.masked_suffix(line, start), 0);
     }
-    let (body, consumed, closed, spans, intervals) = scanned;
+    let (body, consumed, closed, spans, intervals, ansi_intervals) = scanned;
     take(bytes, consumed);
     // `consumed` starts at the `$`, which the token loop already counted.
     st.pos += consumed.saturating_sub(1);
     st.push_masked(b'$', true)?;
     st.push_masked(b'{', true)?;
     let base = st.cur.len();
-    st.push_masked_body(&body, &intervals)?;
-    for &s in &spans {
+    for &s in &st.push_masked_body(&body, &intervals, &ansi_intervals, &spans)? {
         st.spans.push(base + s);
     }
     if closed {

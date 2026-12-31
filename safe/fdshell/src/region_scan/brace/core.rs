@@ -4,14 +4,17 @@ use alloc::vec::Vec;
 
 use crate::bytes::{QUOTE, SQUOTE, escape_applies};
 
-/// The walk both forms share; `spans` collects the empty pairs' body offsets
-/// and `intervals` the closed pairs' ranges (`scan_brace` passes throwaway
-/// `Vec`s, which allocate nothing until a push comes).
+/// The walk both forms share; `spans` collects the empty pairs' body offsets,
+/// `intervals` the closed pairs' ranges and `ansi_intervals` the closed
+/// `$'…'` pairs' ranges, a close-ordered subset of `intervals` starting at
+/// the `'` after the `$` (task #878). `scan_brace` passes throwaway `Vec`s,
+/// which allocate nothing until a push comes.
 pub(super) fn scan_core(
     line: &[u8],
     start: usize,
     spans: &mut Vec<usize>,
     intervals: &mut Vec<(usize, usize)>,
+    ansi_intervals: &mut Vec<(usize, usize)>,
 ) -> (Vec<u8>, usize, bool) {
     let mut body = Vec::new();
     let mut depth: u32 = 0;
@@ -19,7 +22,8 @@ pub(super) fn scan_core(
     let mut in_single = false;
     let mut ansi = false;
     let mut dollar = false;
-    let mut open_quote: Option<(usize, usize)> = None;
+    // (raw offset, body length, is-ANSI-C) of the open quote, if any.
+    let mut open_quote: Option<(usize, usize, bool)> = None;
     let mut i = start.saturating_add(2); // just past `${`
     while let Some(&c) = line.get(i) {
         i += 1;
@@ -39,9 +43,9 @@ pub(super) fn scan_core(
         if c == QUOTE && !in_single {
             in_quotes = !in_quotes;
             if in_quotes {
-                open_quote = Some((i - 1 - start, body.len()));
+                open_quote = Some((i - 1 - start, body.len(), false));
             } else {
-                close_quote(spans, intervals, open_quote, body.len());
+                close_quote(spans, intervals, ansi_intervals, open_quote, body.len());
                 open_quote = None;
             }
             continue;
@@ -50,9 +54,9 @@ pub(super) fn scan_core(
             in_single = !in_single;
             ansi = if in_single { opened } else { false };
             if in_single {
-                open_quote = Some((i - 1 - start, body.len()));
+                open_quote = Some((i - 1 - start, body.len(), opened));
             } else {
-                close_quote(spans, intervals, open_quote, body.len());
+                close_quote(spans, intervals, ansi_intervals, open_quote, body.len());
                 open_quote = None;
             }
             continue;
@@ -75,7 +79,7 @@ pub(super) fn scan_core(
         body.push(c);
     }
     match open_quote {
-        Some((at, len)) => {
+        Some((at, len, _)) => {
             body.truncate(len);
             (body, at, false)
         }
@@ -89,18 +93,24 @@ pub(super) fn scan_core(
 /// enclosing tokenizer can mark the resume after it. A pair whose body had
 /// not grown since the opening quote additionally records its body offset
 /// into `spans` — the tokenizer's zero-byte span rule (task #321), in the
-/// stripped-body coordinates (task #571). An unterminated scan truncates at
-/// the open quote's length, and every recorded offset is at or below it, so
-/// nothing needs filtering after the fact.
+/// stripped-body coordinates (task #571). A `$'…'` pair additionally records
+/// its range into `ansi_intervals` (task #878), so the enclosing tokenizer
+/// can decode it instead of pushing its bytes verbatim. An unterminated scan
+/// truncates at the open quote's length, and every recorded offset is at or
+/// below it, so nothing needs filtering after the fact.
 fn close_quote(
     spans: &mut Vec<usize>,
     intervals: &mut Vec<(usize, usize)>,
-    open: Option<(usize, usize)>,
+    ansi_intervals: &mut Vec<(usize, usize)>,
+    open: Option<(usize, usize, bool)>,
     len: usize,
 ) {
-    let Some((_, at)) = open else { return };
+    let Some((_, at, ansi)) = open else { return };
     if at == len {
         spans.push(len);
     }
     intervals.push((at, len));
+    if ansi {
+        ansi_intervals.push((at, len));
+    }
 }

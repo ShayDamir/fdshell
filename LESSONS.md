@@ -15653,6 +15653,20 @@ belongs to opened before the braces, so `safe/fdshell/src/substitute/brace/scan/
 is the residual this closes: `"${v/a/X'&'Y}"` → `X&Ybc` while the trailing
 `&` in `"${v/a/X'&'&}"` still splices (bash `X&abc`).
 
+The `$'…'` pair is the same shape one layer down: a `$` followed by a
+plain byte is not the ANSI-C trigger, so the interval alone cannot carry
+the decode. Task #878 records the ANSI-C fact in
+`safe/fdshell/src/region_scan/brace/core.rs`'s `scan_core` (a closed
+`$'…'` pair also lands in the ANSI-C intervals) and decodes those
+ranges at push time in `safe/fdshell/src/parse/token/mask/body/segments.rs`'s
+`push_masked_body`, through `safe/fdshell/src/parse/token/ansi_c.rs`'s
+`push_ansi_interval`, dropping the leading `$`: `"${v/a/X$'&'Y}"` →
+`X&Ybc` (and `"${v/a/$'\101'}"` → `Abc`) where the body scan alone had
+left `$&`. Decoding happens where the unenclosed path already decodes, so
+the escape table is written once; the pure terminator scanner keeps its
+quote-stripped body contract, and spans after a decoded interval are
+rebased through its length change.
+
 The same layering decides the two sides of the body, which are deliberately
 not the same word: the **separator** scan reads the raw mask through
 `safe/fdshell/src/substitute/brace/scan/span.rs`'s `Quoter` (machinery sees
