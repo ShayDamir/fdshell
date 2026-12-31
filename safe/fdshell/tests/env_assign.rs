@@ -157,9 +157,9 @@ fn scoped_prefix_before_keyword_runs_keyword_as_command() {
 /// house rc 1 with the stray report (bash rc 2); the guard rows prove the prefix
 /// itself stays legal in bash — `A=1 fi` and `A=1 if true` stay command words
 /// (bash 127, fdshell's lookup rc 1), and `A=1 { echo a;` without a closer looks
-/// its `{` up (bash 127). The `!`-prefixed row reports the stray `}` (bash rc 2)
-/// and the bare twin moves with it — the **pipeline negation** that would run
-/// `a` there (bash prints `a` at rc 1) is task **#96**'s, not this rule's.
+/// its `{` up (bash 127). The `!`-prefixed group now negates and runs `a` at
+/// rc 1 (task #96); the `A=1 !` twin still reports the stray `}` (bash rc 2),
+/// because an assignment prefix is not a statement prefix.
 #[test]
 fn assignment_prefix_before_a_group_reports_the_stray_closer() {
     let (out, err, code) = run("A=1 { echo a; }");
@@ -196,18 +196,18 @@ fn assignment_prefix_before_a_group_reports_the_stray_closer() {
         "stderr={err:?}"
     );
 
-    for script in ["A=1 ! { echo a; }", "! { echo a; }"] {
-        let (out, err, code) = run(script);
-        assert_eq!(
-            (out.as_str(), code),
-            ("", 1),
-            "bash prints a at rc 1 (negation, task #96): {script}, stderr={err:?}"
-        );
-        assert!(
-            err.contains("stray '}' — it closes no open block"),
-            "{script}: stderr={err:?}"
-        );
-    }
+    // Negation runs the group (task #96): `a` prints, status inverted to 1.
+    let (out, err, code) = run("! { echo a; }");
+    assert_eq!((out.as_str(), code), ("a\n", 1), "stderr={err:?}");
+    assert_eq!(err, "");
+    // An assignment prefix in front of `!` is not a statement prefix: the
+    // stray `}` still reports (bash rc 2).
+    let (out, err, code) = run("A=1 ! { echo a; }");
+    assert_eq!((out.as_str(), code), ("", 1), "stderr={err:?}");
+    assert!(
+        err.contains("stray '}' — it closes no open block"),
+        "stderr={err:?}"
+    );
 }
 
 #[test]

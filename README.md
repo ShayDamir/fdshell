@@ -3863,7 +3863,9 @@ is the define-and-call idiom above. The report family is pinned in
 `cmd1 | cmd2` connects cmd1's stdout to cmd2's stdin. `;` separates
 statements, `&&`/`||` gate them, and a trailing `&` turns the statement before
 it into a background job (fdshell also offers the named form `cmd &>&name`,
-above). `time cmd` reports how long cmd
+above). `! cmd` negates cmd's exit status — zero becomes one, anything else
+becomes zero — and composes with `&&`/`||`; `PIPESTATUS` keeps the
+un-negated stage statuses. `time cmd` reports how long cmd
 took; `timeout seconds cmd` stops it after a deadline. A list takes **one** `;`:
 the doubled `;;` is the `case` clause separator and nothing else, so a stray one
 anywhere in a list is a parse error — `echo a ;; echo b`, its glued

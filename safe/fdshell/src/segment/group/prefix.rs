@@ -5,7 +5,7 @@
 //! group written behind one is the same group.
 
 use crate::bytes::continuation::{continuation_free, continuation_free_run};
-use crate::keywords::{definer_len, is_run_head, time_prefix_len};
+use crate::keywords::{definer_len, is_run_head, statement_prefix_len};
 
 use super::stage::stage_at_run;
 
@@ -47,10 +47,11 @@ pub(crate) fn group_at_run(line: &[u8], start: usize, brace: usize) -> Option<bo
     }
 }
 
-/// The span start of a group statement: the `{` at `brace`, or a `time [-p]`
-/// prefix or an arithmetic-`for` head written alone in the run before it
-/// (`time { …; }`, `for ((i=0;i<2;i++)) { …; }`) — both must sit inside the span
-/// so the parse hook that owns them sees one statement.
+/// The span start of a group statement: the `{` at `brace`, or a statement
+/// prefix (`time [-p]` and/or `!`) or an arithmetic-`for` head written alone
+/// in the run before it (`time { …; }`, `! { …; }`,
+/// `for ((i=0;i<2;i++)) { …; }`) — all must sit inside the span so the parse
+/// hook that owns them sees one statement.
 pub(super) fn span_start(line: &[u8], run_start: usize, brace: usize) -> usize {
     let raw = line.get(run_start..brace).unwrap_or(b"");
     let trimmed = raw.trim_ascii();
@@ -60,18 +61,19 @@ pub(super) fn span_start(line: &[u8], run_start: usize, brace: usize) -> usize {
     brace
 }
 
-/// The run that is nothing but a statement prefix: a whole `time [-p]` prefix run
-/// (a prefix is a statement prefix, never a word of its own), or a whole
+/// The run that is nothing but a statement prefix: a whole statement-prefix
+/// run (a prefix is a statement prefix, never a word of its own), or a whole
 /// arithmetic-`for` head (task #394).
 fn is_the_whole_run_a_prefix(trimmed: &[u8]) -> bool {
-    time_prefix_len(trimmed).is_some_and(|len| len == trimmed.len()) || is_run_head(trimmed)
+    statement_prefix_len(trimmed).is_some_and(|len| len == trimmed.len()) || is_run_head(trimmed)
 }
 
-/// The run's text with its `time [-p]` prefix run removed. [`super::depth`]
-/// reads the same transparency on the post-operator segment (task #858), so a
-/// `time [-p]` prefix written behind a cond operator is stripped there too.
+/// The run's text with its statement-prefix run (`time [-p]` and/or `!`)
+/// removed. [`super::depth`] reads the same transparency on the post-operator
+/// segment (task #858), so a prefix written behind a cond operator is
+/// stripped there too.
 pub(super) fn strip_prefix(raw: &[u8]) -> &[u8] {
-    time_prefix_len(raw)
+    statement_prefix_len(raw)
         .and_then(|p| raw.get(p..))
         .unwrap_or(raw)
         .trim_ascii()
@@ -159,19 +161,29 @@ pub(super) fn last_cond_op(text: &[u8]) -> Option<usize> {
         .map(|p| p + 2)
 }
 
-/// `body` without its trailing `time` / `-p` prefix words (the whitespace
-/// between them goes with the words). [`super::depth`] reads the same
-/// transparency on the clause side, so a brace written behind a prefix run is
-/// judged on the clause the prefix's own statement is in.
+/// `body` without its trailing statement-prefix words — `time` / `-p` and
+/// standalone `!` (the whitespace between them goes with the words).
+/// [`super::depth`] reads the same transparency on the clause side, so a
+/// brace written behind a prefix run is judged on the clause the prefix's
+/// own statement is in.
 pub(super) fn strip_trailing_prefix(body: &[u8]) -> &[u8] {
     let mut rest = body.trim_ascii_end();
     while let Some(shorter) = rest
         .strip_suffix(b"-p")
         .or_else(|| rest.strip_suffix(b"time"))
+        .or_else(|| trailing_bang(rest))
     {
         rest = shorter.trim_ascii_end();
     }
     rest
+}
+
+/// A trailing standalone `!` (`x && !`): the `!` itself, when the byte
+/// before it is whitespace (or there is none) — a glued `echo!` is word
+/// data, not a prefix.
+fn trailing_bang(rest: &[u8]) -> Option<&[u8]> {
+    rest.strip_suffix(b"!")
+        .filter(|before| before.last().is_none_or(|b| b.is_ascii_whitespace()))
 }
 
 #[cfg(test)]

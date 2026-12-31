@@ -19,6 +19,7 @@ pub(crate) mod failing;
 mod for_run;
 mod group_exec;
 mod if_exec;
+mod negated;
 mod parent;
 mod pipeline;
 mod select_run;

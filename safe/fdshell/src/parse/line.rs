@@ -15,6 +15,7 @@ use crate::parse::wait_block::WaitBlock;
 use crate::parse::while_block::{UntilBlock, WhileBlock};
 use crate::parse::{Assign, CommandLine, Pipeline};
 use crate::redirect::RedirectDef;
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use sys::ScriptText;
 use sys::ShortCStr;
@@ -101,6 +102,17 @@ pub enum ParsedLine {
     /// `[-p] <statement>`: report the statement's real/user/sys times on
     /// stderr, with the statement's exit status.
     Time(TimeBlock),
+    /// `! <statement>`: negate the inner statement's exit status (POSIX
+    /// #1.1) — zero becomes one, every other status becomes zero. `negated`
+    /// is the parity of the `!` run (`! ! cmd` is not negated), `inner` is
+    /// the statement behind the prefix (`None` for a bare `!`, whose inner
+    /// status is 0), and `inner_text` is the prefix-stripped span the inner
+    /// statement was parsed from.
+    Negated {
+        inner: Option<Box<ParsedLine>>,
+        inner_text: ScriptText,
+        negated: bool,
+    },
     /// `break n`: exit `n` enclosing loops, `n >= 1`, plus the redirections
     /// written among them — POSIX #2.4 applies a simple command's redirections to
     /// it (task #708), as the `Unset`/`Umask` variants state.

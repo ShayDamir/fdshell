@@ -13,8 +13,8 @@ use crate::parse::ParsedLine;
 use crate::state::ShellState;
 
 use super::{
-    async_job, boundary, case_exec, cmd, for_run, group_exec, if_exec, pipeline, select_run,
-    subshell,
+    async_job, boundary, case_exec, cmd, for_run, group_exec, if_exec, negated, pipeline,
+    select_run, subshell,
 };
 
 /// Dispatch an already-parsed statement. Split out of [`run_one`] so the
@@ -97,6 +97,11 @@ fn run_parsed_inner(
         ParsedLine::Subshell(sub) => subshell::run_subshell(sub, cell),
         ParsedLine::Wait(waitblock) => crate::wait::run_wait(waitblock, cell),
         ParsedLine::Time(block) => crate::time_exec::run_time(block, cell),
+        ParsedLine::Negated {
+            inner,
+            inner_text,
+            negated,
+        } => negated::run_negated(*negated, inner, inner_text, cell),
         _ => crate::run_dispatch::run_simple(parsed, text, cell),
     }
 }

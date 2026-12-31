@@ -53,15 +53,21 @@ pub(crate) fn claims(name: &ShortCStr) -> bool {
 }
 
 /// The array, rendered: [`ShellState::pipe_status_prefix`] — every stage but the
-/// last — then [`ShellState::last_status`], so `$?` stays the last element and no
-/// status has two owners (the funnel in `state/setters.rs` is the one door that
-/// fills both).
+/// last — then [`ShellState::pipe_status_last`] when a `!` negated the last
+/// status, else [`ShellState::last_status`], so `$?` stays the last element and
+/// no status has two owners (the funnel in `state/setters.rs` is the one door
+/// that fills both).
 pub(crate) fn elements(state: &ShellState) -> Vec<ShortCStr> {
     state
         .pipe_status_prefix
         .iter()
         .map(render)
-        .chain(once(render(&state.last_status)))
+        .chain(once(render(
+            state
+                .pipe_status_last
+                .as_ref()
+                .unwrap_or(&state.last_status),
+        )))
         .collect()
 }
 

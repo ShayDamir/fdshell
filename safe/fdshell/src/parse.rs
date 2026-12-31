@@ -34,6 +34,7 @@ mod keyword_close;
 mod keyword_pipeline;
 mod line;
 mod name_slot;
+mod negated;
 pub(crate) mod numarg;
 mod part_text;
 mod pipeline;

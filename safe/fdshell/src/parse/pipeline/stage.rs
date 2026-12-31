@@ -31,6 +31,14 @@ pub(super) fn parse_stage(
     text: &ScriptText,
 ) -> Result<Stage, Report<ParseError>> {
     let tokens = raw.get(range).ok_or(ParseError::ExpectedCommandAfterPipe)?;
+    // A standalone `!` opens a negation of the whole statement, not a stage:
+    // bash answers `true | ! false` with a syntax error, so the stage-start
+    // gate rejects it here (task #96). A quoted or glued `!` is word data.
+    if tokens.first().is_some_and(|tok| {
+        tok.word.eq_bytes(b"!") && !tok.word.is_shorter_than_span(tok.start, tok.end)
+    }) {
+        return Err(ParseError::UnexpectedNegationAfterPipe.into());
+    }
     let parsed = dispatch_keyword(tokens, text)?;
     match parsed {
         Some(parsed) => block_stage(tokens, parsed, line, spec_at, text),

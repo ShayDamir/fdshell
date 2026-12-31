@@ -15,6 +15,7 @@ pub(crate) fn should_exit(cell: &ForkCell<ShellState>) -> Result<bool, Report<Cm
     let state = cell.borrow().change_context(CmdError::Never)?;
     Ok(state.option_on(options::ERREXIT)
         && !state.errexit_gated
+        && !state.status_negated
         && state.last_status.exit_code() != 0)
 }
 

@@ -237,3 +237,32 @@ fn a_quoted_semicolon_word_does_not_cut_a_stage() {
         "bodyA\n"
     );
 }
+
+/// A standalone `!` after a `|` is a parse error (task #96): `!` negates a
+/// whole statement, not a stage, and bash answers `true | ! false` with a
+/// syntax error. The error names the culprit.
+#[test]
+fn a_standalone_bang_after_a_pipe_is_a_parse_error() {
+    let Err(report) = parse(&stext(b"true | ! false")) else {
+        panic!("expected a parse error for a stage-start `!`");
+    };
+    assert!(matches!(
+        report.current_context(),
+        crate::error::parse::ParseError::UnexpectedNegationAfterPipe
+    ));
+    assert!(parse(&stext(b"true | ! ! false")).is_err());
+}
+
+/// A glued or quoted `!` after a `|` is word data, not a negation: the stage
+/// is a plain command whose name happens to start with `!`.
+#[test]
+fn a_glued_or_quoted_bang_after_a_pipe_is_a_command() {
+    assert_eq!(
+        pipeline(b"true | !false").command_at(1).unwrap().command,
+        c"!false".into()
+    );
+    assert_eq!(
+        pipeline(b"true | \"!\"").command_at(1).unwrap().command,
+        c"!".into()
+    );
+}

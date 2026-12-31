@@ -12,7 +12,7 @@ use crate::error::parse::ParseError;
 use crate::parse::{ParsedLine, Token, pipe_token_span};
 use crate::parse::{
     arith_cmd, block_tail, bracket_cmd, command, detect, dispatch, heredoc, keyword_close,
-    keyword_pipeline, pipeline, time_block, token,
+    keyword_pipeline, negated, pipeline, time_block, token,
 };
 use alloc::vec::Vec;
 use error_stack::Report;
@@ -28,6 +28,12 @@ pub(crate) fn parse_statement(
     text: &ScriptText,
     line: &[u8],
 ) -> Result<ParsedLine, Report<ParseError>> {
+    // The `!` wrapper precedes the pre-tokenize arms: `! [[ … ]]` and
+    // `! ((…))` negate the whole command, so they must not reach the arms
+    // that would parse them bare (task #96).
+    if let Some(pl) = negated::detect(text, line)? {
+        return Ok(pl);
+    }
     if let Some(hit) = arith_cmd::detect(text, line)? {
         return resolve_keyword_hit(hit, text, line);
     }

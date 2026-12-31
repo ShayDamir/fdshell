@@ -17663,3 +17663,24 @@ stays `ArithSyntax` (bash's `bad array subscript` at rc 0 is a pinned
 divergence). Pins: `arith/tests.rs::arith_elem_*`,
 `tests/arith.rs::arith_array_subscript_negative_keys`,
 `tests/arrays.rs::arithmetic_negative_write_keeps_braced_negatives`.
+
+## Negating a status corrupts PIPESTATUS unless the raw status is snapshotted (task #96)
+
+`PIPESTATUS` is not stored: `state/shell_arrays/pipestatus.rs::elements`
+renders `pipe_status_prefix` plus `last_status` (no status has two
+owners, task #652). Inverting `last_status` in place for a `!` prefix
+therefore rewrites the array's last element, and going through
+`record_status` is worse — it clears the prefix. The negation needs its
+own door (`ShellState::negate_last_status`): save the raw status in a
+`pipe_status_last` snapshot the render prefers, invert `last_status`,
+and clear the snapshot in both status doors (`record_status`,
+`record_pipeline_statuses`). The same "marker must outlive the return"
+rule applies to errexit: `should_exit` consults state *after* the
+statement returns, so negation also sets a `status_negated` flag the
+doors clear. Pins: `state/tests.rs::negate_last_status_leaves_the_pipestatus_raw`,
+`state/tests.rs::status_negated_marks_only_the_just_negated_status`,
+`tests/pipestatus.rs::a_negated_pipeline_keeps_pipestatus_raw`. A
+statement prefix is also a segment-scanner concern: `keywords::statement_prefix_len`
+strips `!` runs (in either order with `time [-p]`) wherever
+`time_prefix_len` made a block/group/subshell one segment, so
+`! { …; }` and `! ( … )` keep their `;` inside the span.

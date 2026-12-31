@@ -78,6 +78,32 @@ const FLAG: &[u8] = b"-p";
 const TIME_LEN: usize = b"time".len();
 const FLAG_LEN: usize = b"-p".len();
 
+/// Length of the statement-prefix run at the start of `word`: any mix of
+/// `time [-p]` prefixes and standalone `!` negations, in either order
+/// (`! time while … done`, `time ! false`), `None` if the word starts with
+/// neither. The same transparency [`time_prefix_len`] gives the `time` run,
+/// extended to the `!` prefix (task #96): the keyword behind the run is
+/// scored on the rest of the word, which keeps such a statement one segment.
+/// A glued `!` (`!if`, `!time`) is word data, not a prefix — the next byte
+/// must be whitespace or the end of the word.
+pub(crate) fn statement_prefix_len(word: &[u8]) -> Option<usize> {
+    let (mut total, mut rest) = (0usize, word);
+    while let Some(n) = one_prefix_len(rest).or_else(|| bang_len(rest)) {
+        let tail = rest.get(n..).unwrap_or(b"");
+        let ws = tail.iter().take_while(|b| b.is_ascii_whitespace()).count();
+        total += n + ws;
+        rest = rest.get(n + ws..).unwrap_or(b"");
+    }
+    (total > 0).then_some(total)
+}
+
+/// Length of a single standalone `!` at the start of `word`, `None` if the
+/// word does not start with one (the whitespace *closing* it is owned by
+/// [`statement_prefix_len`], the `time` loop's rule).
+fn bang_len(word: &[u8]) -> Option<usize> {
+    (word.first() == Some(&b'!') && word.get(1).is_none_or(u8::is_ascii_whitespace)).then_some(1)
+}
+
 /// Length of a single `time [-p]` prefix at the start of `word`, `None` if the
 /// word does not start with one. The whitespace *between* `time` and its `-p` is
 /// part of the prefix; the whitespace *closing* it is not (the loop in

@@ -8,6 +8,7 @@
 //! group's tail walk (`segment/group/span.rs`) read.
 
 use crate::bytes::continuation::continuation_free;
+use crate::keywords::statement_prefix_len;
 use crate::scan::ScanState;
 use crate::scan::heredoc;
 use crate::segment::book::Book;
@@ -55,13 +56,28 @@ pub(crate) fn opens_at(line: &[u8], i: usize) -> bool {
 pub(crate) fn at_run(line: &[u8], start: usize, paren: usize) -> Option<bool> {
     let body = continuation_free(line.get(start..paren).unwrap_or(b""), None);
     let body = body.trim_ascii();
-    if body.is_empty() {
+    if body.is_empty() || statement_prefix_len(body).is_some_and(|len| len == body.len()) {
+        // A run that is nothing but a statement prefix (`!`, `time`) still
+        // opens the subshell as its statement (task #96).
         Some(true)
-    } else if body.ends_with(b"&&") || body.ends_with(b"||") || stage_at_run(line, start, paren) {
+    } else if trails_cond_op(body) || stage_at_run(line, start, paren) {
         Some(false)
     } else {
         None
     }
+}
+
+/// The run trails a cond operator behind a statement prefix (`x && !`,
+/// `x && ! !`): strip trailing standalone `!` words, then read the operator.
+fn trails_cond_op(body: &[u8]) -> bool {
+    let mut rest = body;
+    while let Some(shorter) = rest
+        .strip_suffix(b"!")
+        .filter(|before| before.last().is_none_or(u8::is_ascii_whitespace))
+    {
+        rest = shorter.trim_ascii_end();
+    }
+    rest.ends_with(b"&&") || rest.ends_with(b"||")
 }
 
 /// Take the subshell branch of the segment scan at the `(` the scanner found at
@@ -71,8 +87,18 @@ pub(crate) fn at_run(line: &[u8], start: usize, paren: usize) -> Option<bool> {
 pub(super) fn open<'a>(line: &'a [u8], book: &mut Book<'a>) {
     let (paren, line_start) = (book.i, book.line_start);
     let pre_resume = book.flush_line(line, line_start, paren);
-    let (segment, resume, floor) =
-        subshell_block(line, paren, book.state.quotes(), pre_resume, line_start);
+    // A statement prefix written alone before the `(` (`! ( … )`, `time ( … )`)
+    // belongs to the span, the group's `span_start` rule: the parse hook that
+    // owns the prefix sees one statement.
+    let block_start = prefix_start(line, book.start, paren);
+    let (segment, resume, floor) = subshell_block(
+        line,
+        paren,
+        block_start,
+        book.state.quotes(),
+        pre_resume,
+        line_start,
+    );
     book.segments.push(segment);
     // The subshell's span ends the **statement** it opens, so it ends the
     // physical line only when the statement does — the group's resume/floor
@@ -86,6 +112,18 @@ pub(super) fn open<'a>(line: &'a [u8], book: &mut Book<'a>) {
         resume
     };
     book.rewind(resume, new_start, floor, resume >= line_end);
+}
+
+/// The span start of a subshell statement: the `(` at `paren`, or the first
+/// non-whitespace byte of the run when the run before it is nothing but a
+/// statement prefix (`!` / `time [-p]`).
+fn prefix_start(line: &[u8], run_start: usize, paren: usize) -> usize {
+    let raw = line.get(run_start..paren).unwrap_or(b"");
+    let trimmed = raw.trim_ascii();
+    if statement_prefix_len(trimmed).is_some_and(|len| len == trimmed.len()) {
+        return run_start + (raw.len() - raw.trim_ascii_start().len());
+    }
+    paren
 }
 
 /// Skip the whole `( … )` subshell at `i` (a nested subshell in the same

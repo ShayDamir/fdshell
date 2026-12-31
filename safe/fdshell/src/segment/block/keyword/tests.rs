@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 use super::*;
+use crate::keywords::time_prefix_len;
 use crate::scan::ScanState;
 use crate::scan::heredoc;
 use crate::segment::block::claim;

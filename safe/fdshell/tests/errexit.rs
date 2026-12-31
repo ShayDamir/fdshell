@@ -611,3 +611,22 @@ fn the_condition_exemption_reaches_a_compound_written_in_it() {
         ),
     ]);
 }
+
+/// `!` inverts the status, so errexit never fires for a negated command
+/// (task #96): bash does not exit for a command whose status `!` inverts,
+/// even when the inner status was failing — `set -e; ! true; echo survived`
+/// survives, and the negation (not the gate) decides `$?`.
+#[test]
+fn errexit_is_gated_for_a_negated_command() {
+    assert_rows(&[
+        ("set -e; ! true; echo survived", "survived\n", 0),
+        ("set -e; ! true; echo rc=$?", "rc=1\n", 0),
+        ("set -e; ! false; echo rc=$?", "rc=0\n", 0),
+        // A negated pipeline is gated whole: the inner failure is exempt.
+        ("set -e; ! true | false; echo rc=$?", "rc=0\n", 0),
+        // An even run negates nothing, so the gate does not apply: the
+        // plain failure is fatal again (bash).
+        ("set -e; ! ! true; echo rc=$?", "rc=0\n", 0),
+        ("set -e; ! ! false; echo after", "", 1),
+    ]);
+}

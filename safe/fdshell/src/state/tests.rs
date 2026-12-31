@@ -777,3 +777,69 @@ fn the_strict_base_answers_the_pin_then_the_cwd() {
     );
     assert_ne!(state.strict_base_fd().unwrap().as_raw(), cwd);
 }
+
+/// `negate_last_status` (task #96): zero becomes one, every other status
+/// becomes zero — a signal death is non-zero, so it becomes zero too.
+#[test]
+fn negate_last_status_inverts_zero_and_every_nonzero() {
+    use sys::siginfo::WaitStatus;
+    let mut state = ShellState::new();
+    state.record_status(WaitStatus::Exited(0));
+    state.negate_last_status();
+    assert_eq!(state.last_status, WaitStatus::Exited(1));
+    state.record_status(WaitStatus::Exited(2));
+    state.negate_last_status();
+    assert_eq!(state.last_status, WaitStatus::Exited(0));
+    state.record_status(WaitStatus::Signaled(15));
+    state.negate_last_status();
+    assert_eq!(state.last_status, WaitStatus::Exited(0));
+    state.record_status(WaitStatus::Stopped(20));
+    state.negate_last_status();
+    assert_eq!(state.last_status, WaitStatus::Exited(0));
+}
+
+/// Negation keeps `PIPESTATUS` raw: the prefix is untouched and the raw
+/// last status rides `pipe_status_last`, so the render still answers the
+/// un-negated array. A fresh status write through either door clears the
+/// snapshot again.
+#[test]
+fn negate_last_status_leaves_the_pipestatus_raw() {
+    use sys::siginfo::WaitStatus;
+    let mut state = ShellState::new();
+    state.record_pipeline_statuses(vec![WaitStatus::Exited(1), WaitStatus::Exited(0)]);
+    state.negate_last_status();
+    assert_eq!(state.last_status, WaitStatus::Exited(1));
+    assert_eq!(state.pipe_status_prefix, vec![WaitStatus::Exited(1)]);
+    assert_eq!(state.pipe_status_last, Some(WaitStatus::Exited(0)));
+    assert_eq!(
+        crate::state::shell_arrays::pipestatus::elements(&state),
+        vec![sys::ShortCStr::from(c"1"), sys::ShortCStr::from(c"0")]
+    );
+    state.record_status(WaitStatus::Exited(0));
+    assert_eq!(state.pipe_status_last, None);
+    state.record_pipeline_statuses(vec![WaitStatus::Exited(1), WaitStatus::Exited(0)]);
+    state.negate_last_status();
+    assert_eq!(state.pipe_status_last, Some(WaitStatus::Exited(0)));
+    state.record_pipeline_statuses(vec![WaitStatus::Exited(3)]);
+    assert_eq!(state.pipe_status_last, None);
+}
+
+/// The `status_negated` marker (task #96): set by negation, cleared by the
+/// next status write through either door — the lifetime `should_exit`
+/// consults it for.
+#[test]
+fn status_negated_marks_only_the_just_negated_status() {
+    use sys::siginfo::WaitStatus;
+    let mut state = ShellState::new();
+    assert!(!state.status_negated);
+    state.record_status(WaitStatus::Exited(1));
+    state.negate_last_status();
+    assert!(state.status_negated);
+    state.record_status(WaitStatus::Exited(0));
+    assert!(!state.status_negated);
+    state.record_pipeline_statuses(vec![WaitStatus::Exited(1)]);
+    state.negate_last_status();
+    assert!(state.status_negated);
+    state.record_pipeline_statuses(vec![WaitStatus::Exited(0)]);
+    assert!(!state.status_negated);
+}

@@ -36,7 +36,7 @@
 
 pub(crate) mod arith_for;
 
-use super::{keyword_is_quoted, time_prefix_len, wait_opens_block};
+use super::{keyword_is_quoted, statement_prefix_len, wait_opens_block};
 use crate::bytes::continuation::continuations_folded;
 use crate::bytes::word_break;
 use crate::segment::group::{closes, opens};
@@ -97,7 +97,7 @@ pub(crate) fn keyword_kind(word: &[u8], line: &[u8], word_end: usize) -> Option<
     if keyword_is_quoted(word, line, word_end, keyword_len(word)) {
         return None;
     }
-    if let Some(p) = time_prefix_len(word) {
+    if let Some(p) = statement_prefix_len(word) {
         return keyword_kind(word.get(p..).unwrap_or(b""), line, word_end);
     }
     // bash removed every `\<newline>` pair **before tokenizing**, so the rows match

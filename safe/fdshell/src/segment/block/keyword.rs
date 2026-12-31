@@ -10,7 +10,7 @@ use super::claim;
 use super::length::{list_seed, opener_closer, opener_len};
 use crate::bytes::continuation::leading_gap;
 use crate::comment::scan_block;
-use crate::keywords::time_prefix_len;
+use crate::keywords::statement_prefix_len;
 use crate::scan::ScanState;
 use crate::scan::heredoc;
 use alloc::vec::Vec;
@@ -54,13 +54,14 @@ pub(super) fn keyword_block<'a>(
     pre_resume: usize,
 ) -> (Segment<'a>, usize, usize, Option<usize>) {
     let leading_ws = raw.iter().take_while(|&&b| b.is_ascii_whitespace()).count();
-    // The keyword is scored on the word behind the `time [-p]` prefix run, so
-    // `kw_len` measures the keyword itself (`time if …` must not measure `time`).
-    // bash removed every `\<newline>` pair **before tokenizing**, so the run's
-    // first word starts behind them and the seed counts their bytes (task #765):
+    // The keyword is scored on the word behind the statement-prefix run
+    // (`time [-p]` and/or `!`), so `kw_len` measures the keyword itself
+    // (`time if …`, `! if …` must not measure the prefix). bash removed every
+    // `\<newline>` pair **before tokenizing**, so the run's first word starts
+    // behind them and the seed counts their bytes (task #765):
     // `\<newline>if …` seeds at `if`, never on the pair's `\`.
     let head = leading_gap(part);
-    let prefix = time_prefix_len(part.get(head..).unwrap_or(b"")).unwrap_or(0);
+    let prefix = statement_prefix_len(part.get(head..).unwrap_or(b"")).unwrap_or(0);
     let keyword = part.get(head + prefix..).unwrap_or(b"");
     let kw_len = opener_len(keyword).unwrap_or_default();
     let after_kw = start + leading_ws + head + prefix + kw_len;

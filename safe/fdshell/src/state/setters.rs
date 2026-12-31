@@ -59,7 +59,27 @@ impl ShellState {
     /// pipeline, which is what its `PIPESTATUS` measures (`true` → `(0)`).
     pub fn record_status(&mut self, status: WaitStatus) {
         self.pipe_status_prefix.clear();
+        self.pipe_status_last = None;
+        self.status_negated = false;
         self.last_status = status;
+    }
+
+    /// Invert `last_status` for a `!`-negated statement (POSIX #1.1): zero
+    /// becomes one, every other status becomes zero. This writes
+    /// `last_status` directly and leaves `pipe_status_prefix` untouched —
+    /// `record_status` would clear it and destroy `PIPESTATUS`. The raw
+    /// status moves to `pipe_status_last` first, so `PIPESTATUS` renders the
+    /// un-negated array bash keeps under `!`.
+    pub fn negate_last_status(&mut self) {
+        let (raw, inverted) = match self.last_status {
+            WaitStatus::Exited(0) => (WaitStatus::Exited(0), WaitStatus::Exited(1)),
+            WaitStatus::Exited(code) => (WaitStatus::Exited(code), WaitStatus::Exited(0)),
+            WaitStatus::Signaled(signal) => (WaitStatus::Signaled(signal), WaitStatus::Exited(0)),
+            WaitStatus::Stopped(signal) => (WaitStatus::Stopped(signal), WaitStatus::Exited(0)),
+        };
+        self.pipe_status_last = Some(raw);
+        self.last_status = inverted;
+        self.status_negated = true;
     }
 
     /// The same door for a pipeline: one element per stage in stage order, the last
@@ -71,6 +91,8 @@ impl ShellState {
     pub fn record_pipeline_statuses(&mut self, mut statuses: Vec<WaitStatus>) {
         let last = statuses.pop();
         self.pipe_status_prefix = statuses;
+        self.pipe_status_last = None;
+        self.status_negated = false;
         if let Some(last) = last {
             self.last_status = last;
         }

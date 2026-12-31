@@ -54,6 +54,12 @@ pub struct ShellState {
     /// [`ShellState::record_pipeline_statuses`], because bash regenerates the whole
     /// array after every command — a single command is a one-element pipeline.
     pub(crate) pipe_status_prefix: Vec<WaitStatus>,
+    /// The raw last-stage status of the pipeline [`ShellState::last_status`]
+    /// was negated from by a `!` prefix (task #96), so `PIPESTATUS` — which
+    /// renders `pipe_status_prefix` plus this, not the inverted
+    /// `last_status` — keeps bash's raw array. `None` when the last status
+    /// write was not a negation; both status doors clear it.
+    pub(crate) pipe_status_last: Option<WaitStatus>,
     /// True when word 0's expansion produced **no field**, so the command name is
     /// omitted (POSIX #2.9.1) and the run side must not look anything up. Set by
     /// `command_word::with_fields`' zero-field arm — a *quoted* word that expands
@@ -96,6 +102,12 @@ pub struct ShellState {
     /// condition (task #491) — the execution context set by
     /// [`crate::cond::errexit::gated`]; `should_exit` consults it.
     pub(crate) errexit_gated: bool,
+    /// True when `last_status` was just inverted by a `!` prefix (task #96)
+    /// and no new status has been recorded since: bash does not exit under
+    /// `set -e` for a command whose status `!` inverts, and the check that
+    /// decides runs *after* the negated statement returns, so the marker
+    /// must outlive it. Both status doors clear it.
+    pub(crate) status_negated: bool,
     pub(crate) eval_depth: u32,
     pub(crate) ifs: ShortCStr,
     /// The 1-based index of the next argument `getopts` processes (task #589). The

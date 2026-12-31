@@ -98,6 +98,8 @@ pub(crate) enum ParseError {
     ExpectedCommand,
     /// expected command after pipe
     ExpectedCommandAfterPipe,
+    /// a '!' at a pipeline stage start — '!' negates a whole statement, not a stage
+    UnexpectedNegationAfterPipe,
     /// expected command after '{op}'
     ExpectedCommandAfterOp { op: sys::ShortCStr },
     /// expected command before '{op}'

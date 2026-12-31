@@ -63,7 +63,7 @@ fn span_covers_the_statement_after_the_closing_paren() {
         (b"( echo a ) # note", 11, 17, 0),
         (b"( ( echo n ) )", 14, 14, 0),
     ] {
-        let (segment, got_resume, got_floor) = subshell_block(line, 0, Quotes::new(), 0, 0);
+        let (segment, got_resume, got_floor) = subshell_block(line, 0, 0, Quotes::new(), 0, 0);
         match segment {
             Segment::Block {
                 block_start,
@@ -91,7 +91,7 @@ fn span_covers_the_statement_after_the_closing_paren() {
 /// continuation both ride it (the group's rule, task #401).
 #[test]
 fn unclosed_subshell_is_open() {
-    let (segment, resume, _) = subshell_block(b"( echo a", 0, Quotes::new(), 0, 0);
+    let (segment, resume, _) = subshell_block(b"( echo a", 0, 0, Quotes::new(), 0, 0);
     match segment {
         Segment::Block {
             end_pos, closed, ..
@@ -111,7 +111,7 @@ fn unclosed_subshell_is_open() {
 /// would keep the flag false).
 #[test]
 fn unclosed_nested_subshell_in_the_tail_flags_the_span() {
-    let (segment, _, _) = subshell_block(b"( echo a ) && ( echo b", 0, Quotes::new(), 0, 0);
+    let (segment, _, _) = subshell_block(b"( echo a ) && ( echo b", 0, 0, Quotes::new(), 0, 0);
     match segment {
         Segment::Block {
             closed,

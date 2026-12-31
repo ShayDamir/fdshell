@@ -123,6 +123,22 @@ fn a_single_command_is_a_one_element_pipeline() {
     check("false\nprintf \"[%s]\" \"${PIPESTATUS[*]}\"", "[1]");
 }
 
+/// `!` negates `$?` only: `PIPESTATUS` keeps the raw stage statuses
+/// (task #96, bash 5.3.20 measured).
+#[test]
+fn a_negated_pipeline_keeps_pipestatus_raw() {
+    check(
+        "! false | true\nprintf \"[%s]\" \"--status=$? --pipestatus=${PIPESTATUS[*]}\"",
+        "[--status=1 --pipestatus=1 0]",
+    );
+    check(
+        "! true | false\nprintf \"[%s]\" \"--status=$? --pipestatus=${PIPESTATUS[*]}\"",
+        "[--status=0 --pipestatus=0 1]",
+    );
+    check("! true\nprintf \"[%s]\" \"${PIPESTATUS[@]}\"", "[0]");
+    check("! false\nprintf \"[%s]\" \"${PIPESTATUS[@]}\"", "[1]");
+}
+
 #[test]
 fn a_three_stage_pipeline_keeps_stage_order() {
     check(
