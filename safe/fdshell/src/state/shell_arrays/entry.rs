@@ -23,7 +23,7 @@ impl ShellState {
     pub(crate) fn set_str_element(
         &mut self,
         name: &ShortCStr,
-        index: usize,
+        index: i64,
         value: ImportedStr,
     ) -> bool {
         if self.readonly.contains_key(name) {
@@ -48,7 +48,7 @@ impl ShellState {
         if self
             .str_arrays
             .get(name)
-            .is_some_and(|store| store.contains_key(&0))
+            .is_some_and(|store| store.contains_key(&0i64))
         {
             return;
         }
@@ -58,7 +58,7 @@ impl ShellState {
         self.str_arrays
             .entry(name.clone())
             .or_default()
-            .insert(0, scalar);
+            .insert(0i64, scalar);
     }
 
     /// `unset name[idx]` (task #532): one element out, the array left in place —
@@ -67,15 +67,24 @@ impl ShellState {
     /// index 0 **is** the scalar, and taking it away leaves the name unset, export
     /// attribute included (bash measures `[] [] 0`).
     pub(crate) fn remove_str_element(&mut self, name: &ShortCStr, sub: Subscript) {
-        let Some(len) = self.str_element_count(name) else {
+        if self.str_element_count(name).is_none() {
             if sub == Subscript::Pos(0) {
                 self.strings.remove(name);
                 let _ = self.exports.remove(name);
             }
             return;
-        };
-        let Some(index) = sub.resolve(len) else {
-            return;
+        }
+        // A negative subscript counts the non-negative keys from the end
+        // (arithmetic subscripts are signed keys, task #872, so a negative
+        // *key* is never the target of a braced negative).
+        let index = match sub {
+            Subscript::Pos(index) => index as i64,
+            Subscript::Neg(n) => {
+                let Some(key) = self.non_negative_key_from_end(name, n) else {
+                    return;
+                };
+                key
+            }
         };
         if let Some(store) = self.str_arrays.get_mut(name) {
             store.remove(&index);

@@ -200,3 +200,24 @@ fn a_readonly_array_write_leaves_the_scalar_and_store_untouched() {
     assert!(!state.set_str_array(&s(b"b"), Vec::new()));
     assert_eq!(state.var_value(&s(b"b")), Some(s(b"5")));
 }
+
+#[test]
+fn an_append_after_a_negative_only_store_starts_at_zero() {
+    // Task #872: `next_str_index` is signed, so a store whose highest key
+    // is -1 appends at 0, not at 1.
+    let mut state = ShellState::new();
+    state.set_str_element(&s(b"a"), -1, shell(b"99"));
+    state.append_str_array(&s(b"a"), vec![shell(b"x")]);
+    assert_eq!(elements(&state, b"a"), vec![s(b"99"), s(b"x")]);
+    assert_eq!(state.indices_of(&s(b"a")), vec![-1, 0]);
+}
+
+#[test]
+fn a_negative_key_joins_the_element_order_first() {
+    // Task #872: signed keys sort ascending, so a negative element leads
+    // the list even when it was written after the positive ones.
+    let mut state = ShellState::new();
+    state.set_str_array(&s(b"a"), vec![shell(b"10"), shell(b"20")]);
+    state.set_str_element(&s(b"a"), -1, shell(b"99"));
+    assert_eq!(elements(&state, b"a"), vec![s(b"99"), s(b"10"), s(b"20")]);
+}

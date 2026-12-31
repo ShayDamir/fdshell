@@ -36,6 +36,19 @@ pub(super) fn eval_var(
         }
         return Ok(0);
     };
+    eval_value(name, &value, cell, depth)
+}
+
+/// Re-evaluate a bound value as an arithmetic expression (bash semantics),
+/// with a circularity cap. Shared by the scalar read and the array-element
+/// read in [`super::elem`], so an element's value re-evaluates exactly the
+/// way a scalar's does.
+pub(super) fn eval_value(
+    name: &ShortCStr,
+    value: &ShortCStr,
+    cell: &ForkCell<ShellState>,
+    depth: u32,
+) -> Result<i64, Report<ResolveError>> {
     if value.is_empty() {
         return Ok(0);
     }

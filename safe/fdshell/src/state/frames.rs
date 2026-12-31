@@ -37,7 +37,7 @@ type SavedEntry = (
 
 pub(crate) struct VarFrame {
     entries: HashMap<ShortCStr, SavedEntry>,
-    arrays: HashMap<ShortCStr, Option<BTreeMap<usize, ImportedStr>>>,
+    arrays: HashMap<ShortCStr, Option<BTreeMap<i64, ImportedStr>>>,
     old_ifs: Option<ShortCStr>,
     old_optind: Option<u64>,
 }

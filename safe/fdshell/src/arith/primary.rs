@@ -3,7 +3,6 @@
 
 use alloc::boxed::Box;
 use error_stack::bail;
-use sys::ShortCStr;
 
 use super::ast::Ast;
 use super::expr::{R, parse_expr, peek_op};
@@ -55,7 +54,7 @@ fn parse_primary_at(toks: &[Tok], pos: &mut usize, depth: u32) -> R {
     *pos += 1;
     match tok {
         Tok::Num(n) => Ok(Ast::Lit(n)),
-        Tok::Name(n) => parse_postfix(toks, pos, n),
+        Tok::Name(n) => super::subscript::parse_name(toks, pos, n, depth),
         Tok::Pid => Ok(Ast::Pid),
         Tok::LastBg => Ok(Ast::LastBg),
         Tok::LParen => {
@@ -69,22 +68,8 @@ fn parse_primary_at(toks: &[Tok], pos: &mut usize, depth: u32) -> R {
                 _ => bail!(ResolveError::ArithSyntax),
             }
         }
-        Tok::RParen | Tok::Op(_) => bail!(ResolveError::ArithSyntax),
-    }
-}
-
-/// Postfix `++`/`--` bind tightest, so `x++*2` is `(x++)*2` (bash).
-fn parse_postfix(toks: &[Tok], pos: &mut usize, name: ShortCStr) -> R {
-    let make: Option<fn(Box<Ast>) -> Ast> = match peek_op(toks, *pos) {
-        Some(Op::Incr) => Some(Ast::PostInc),
-        Some(Op::Decr) => Some(Ast::PostDec),
-        _ => None,
-    };
-    match make {
-        Some(make) => {
-            *pos += 1;
-            Ok(make(Box::new(Ast::Var(name))))
+        Tok::RParen | Tok::Op(_) | Tok::LBracket | Tok::RBracket => {
+            bail!(ResolveError::ArithSyntax)
         }
-        None => Ok(Ast::Var(name)),
     }
 }

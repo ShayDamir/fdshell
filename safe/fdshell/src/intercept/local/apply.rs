@@ -78,7 +78,7 @@ fn apply_append(state: &mut ShellState, name: &ShortCStr, value: Option<Imported
             .next()
             .unwrap_or_default();
         let appended = ShortCStr::concat(&[&current, &value.value]);
-        let _ = state.set_str_element(name, 0, ImportedStr::new(appended, value.trace.clone()));
+        let _ = state.set_str_element(name, 0i64, ImportedStr::new(appended, value.trace.clone()));
         return;
     }
     let current = state

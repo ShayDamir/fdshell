@@ -30,8 +30,9 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use crate::error::resolve::ResolveError;
+use crate::parse::array_ref::Subscript;
 use crate::state::ShellState;
-use crate::substitute::array_fields::{Shape, list};
+use crate::substitute::array_fields::Shape;
 use crate::substitute::origin::Origin;
 use crate::substitute::param_op::word::{Word, push};
 
@@ -72,8 +73,16 @@ pub(super) fn arm(
             state.set_str_array(name, vec![stored(text)]);
         }
         Shape::Element { name, subscript } => {
-            let Some(index) = subscript.resolve(list(name, &state).len()) else {
-                return Ok(());
+            // A negative subscript names the last non-negative key, the read
+            // counts (task #872): negative keys are arithmetic-only.
+            let index = match subscript {
+                Subscript::Pos(index) => *index as i64,
+                Subscript::Neg(n) => {
+                    let Some(key) = state.non_negative_key_from_end(name, *n) else {
+                        return Ok(());
+                    };
+                    key
+                }
             };
             state.set_str_element(name, index, stored(text));
         }

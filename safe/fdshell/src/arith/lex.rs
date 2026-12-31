@@ -22,6 +22,8 @@ pub(crate) enum Tok {
     Op(Op),
     LParen,
     RParen,
+    LBracket,
+    RBracket,
 }
 
 pub(crate) fn lex(body: &[u8]) -> Result<Vec<Tok>, Report<ResolveError>> {
@@ -60,8 +62,17 @@ fn lex_one(
         toks.push(Tok::RParen);
         return Ok(i + 1);
     }
-    // A name before `++`/`--` makes it a postfix increment/decrement.
-    let prev_name = matches!(toks.last(), Some(Tok::Name(_)));
+    if c == b'[' {
+        toks.push(Tok::LBracket);
+        return Ok(i + 1);
+    }
+    if c == b']' {
+        toks.push(Tok::RBracket);
+        return Ok(i + 1);
+    }
+    // A name (or a closed subscript, `a[1]++`) before `++`/`--` makes it a
+    // postfix increment/decrement.
+    let prev_name = matches!(toks.last(), Some(Tok::Name(_)) | Some(Tok::RBracket));
     match lex_op(body, i, prev_name) {
         Some((op, len)) => {
             toks.push(Tok::Op(op));

@@ -25,7 +25,7 @@ pub(crate) fn array(state: &ShellState, name: &ShortCStr) -> Option<ShortCStr> {
     Some(render(store))
 }
 
-fn render(store: &BTreeMap<usize, ImportedStr>) -> ShortCStr {
+fn render(store: &BTreeMap<i64, ImportedStr>) -> ShortCStr {
     let mut out = ShortCStr::new();
     out.push(c"(");
     let mut first = true;

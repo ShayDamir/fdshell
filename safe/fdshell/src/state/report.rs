@@ -138,7 +138,7 @@ pub(crate) fn drain_resumed(
 fn apply(state: &mut ShellState, (name, value): Write) {
     let imported = ImportedStr::new(value, Trace::boundary(Origin::Shell));
     if state.holds_str_array(&name) {
-        state.set_str_element(&name, 0, imported);
+        state.set_str_element(&name, 0i64, imported);
     } else {
         state.set_var(name, imported);
     }

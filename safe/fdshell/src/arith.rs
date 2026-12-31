@@ -4,6 +4,7 @@
 
 mod ast;
 mod binop;
+mod elem;
 mod eval;
 mod expand;
 mod expand_brace;
@@ -18,6 +19,7 @@ mod op;
 mod parse;
 mod pow;
 mod primary;
+mod subscript;
 mod var;
 
 use core::fmt::Write;

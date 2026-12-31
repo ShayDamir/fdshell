@@ -151,3 +151,31 @@ fn unset_index_zero_of_a_scalar_takes_the_scalar_away() {
     state.remove_str_element(&s(b"b"), Subscript::Pos(1));
     assert_eq!(state.scalar_value(&s(b"b")), Some(s(b"hello")).as_ref());
 }
+
+#[test]
+fn a_negative_key_sorts_first_and_braced_negatives_skip_it() {
+    // Task #872: arithmetic subscripts are signed keys. `a[-1]=99` stores
+    // key -1, `elements_of` answers it first, and a braced `[-1]` still
+    // counts only the non-negative keys.
+    let mut state = ShellState::new();
+    state.set_str_array(&s(b"a"), vec![shell(b"10"), shell(b"20")]);
+    state.set_str_element(&s(b"a"), -1, shell(b"99"));
+    assert_eq!(elements(&state, b"a"), vec![s(b"99"), s(b"10"), s(b"20")]);
+    assert_eq!(state.indices_of(&s(b"a")), vec![-1, 0, 1]);
+    assert_eq!(state.str_element_count(&s(b"a")), Some(2));
+    assert_eq!(state.non_negative_key_from_end(&s(b"a"), 1), Some(1));
+    assert_eq!(state.non_negative_key_from_end(&s(b"a"), 3), None);
+    // Removing the braced last element takes key 1, leaving the negative key.
+    state.remove_str_element(&s(b"a"), Subscript::Neg(1));
+    assert_eq!(elements(&state, b"a"), vec![s(b"99"), s(b"10")]);
+}
+
+#[test]
+fn a_negative_write_materializes_the_scalar_at_key_zero() {
+    // The bridge sits at key 0, between the negative keys and the rest.
+    let mut state = ShellState::new();
+    set_scalar(&mut state, b"a", b"hello");
+    state.set_str_element(&s(b"a"), -1, shell(b"99"));
+    assert_eq!(elements(&state, b"a"), vec![s(b"99"), s(b"hello")]);
+    assert_eq!(state.indices_of(&s(b"a")), vec![-1, 0]);
+}

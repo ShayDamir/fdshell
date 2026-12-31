@@ -15,7 +15,6 @@
 //! sorted by index: bash answers `a=(); a[5]=x` with `${a[@]}` = `x` and
 //! `${#a[@]}` = `1`.
 
-use alloc::vec;
 use alloc::vec::Vec;
 
 use sys::ImportedStr;
@@ -24,34 +23,6 @@ use sys::ShortCStr;
 use super::ShellState;
 
 impl ShellState {
-    /// The one-namespace rule: the store's elements in index order, plus the
-    /// **scalar at index 0** when the store holds no index 0. That single rule
-    /// is the whole scalar/array bridge — `a=hello; echo "${a[0]}"` → `hello`,
-    /// `a=hello; echo "${#a[@]}"` → `1`, `a=hello; a+=(x); echo "${a[@]}"` →
-    /// `hello x`, `a[1]=x; echo "${a[@]}"` → `x`. Values, not `ImportedStr`s:
-    /// the reads of task #422 own no tracing of their own.
-    pub(crate) fn elements_of(&self, name: &ShortCStr) -> Vec<ShortCStr> {
-        if pipestatus::claims(name) {
-            return pipestatus::elements(self);
-        }
-        let Some(store) = self.str_arrays.get(name) else {
-            return self
-                .scalar_value(name)
-                .map(|v| vec![v.clone()])
-                .unwrap_or_default();
-        };
-        let mut out = Vec::new();
-        if !store.contains_key(&0)
-            && let Some(scalar) = self.scalar_value(name)
-        {
-            out.push(scalar.clone());
-        }
-        for element in store.values() {
-            out.push(element.value.clone());
-        }
-        out
-    }
-
     /// `name=(w1 w2 …)`: the store takes the name, one element per expanded
     /// word, indices sequential from 0 (bash measures them in that order).
     /// An array write retires the scalar in every carrier — empty or not,
@@ -68,7 +39,7 @@ impl ShellState {
         let store = self.str_arrays.entry(name.clone()).or_default();
         store.clear();
         for (index, element) in elements.into_iter().enumerate() {
-            store.insert(index, element);
+            store.insert(index as i64, element);
         }
         true
     }
@@ -101,14 +72,16 @@ impl ShellState {
         let next = self.next_str_index(name);
         let store = self.str_arrays.entry(name.clone()).or_default();
         for (offset, element) in elements.into_iter().enumerate() {
-            store.insert(next.saturating_add(offset), element);
+            store.insert(next.saturating_add(offset as i64), element);
         }
         true
     }
 
-    /// The index an append starts at: one past the store's highest element,
-    /// 1 when the name holds only a scalar, 0 when it holds nothing.
-    fn next_str_index(&self, name: &ShortCStr) -> usize {
+    /// The index an append starts at: one past the store's highest element
+    /// (signed — a negative-only store appends at its highest key plus one,
+    /// e.g. `-1` → `0`), 1 when the name holds only a scalar, 0 when it
+    /// holds nothing.
+    fn next_str_index(&self, name: &ShortCStr) -> i64 {
         match self
             .str_arrays
             .get(name)
@@ -134,6 +107,7 @@ impl ShellState {
     }
 }
 
+pub(crate) mod elements;
 pub(crate) mod entry;
 pub(crate) mod pipestatus;
 

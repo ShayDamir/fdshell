@@ -383,3 +383,56 @@ fn a_negative_subscript_on_a_mere_scalar_is_unresolved() {
         Some(bytes(b"hello"))
     );
 }
+
+#[test]
+fn a_braced_negative_skips_negative_keys() {
+    // Task #872: a negative key written by an arithmetic subscript is not
+    // counted by a braced negative, which counts only non-negative keys.
+    let cell = cell_with(b"a", &[b"10", b"20"]);
+    let mut state = cell.borrow_mut().unwrap();
+    let name = bytes(b"a");
+    state.set_str_element(&name, -1, ImportedStr::shell(bytes(b"99")));
+    assert_eq!(
+        element_value(&name, Subscript::Neg(1), &state),
+        Some(bytes(b"20"))
+    );
+    assert_eq!(
+        element_value(&name, Subscript::Neg(2), &state),
+        Some(bytes(b"10"))
+    );
+    assert_eq!(element_value(&name, Subscript::Neg(3), &state), None);
+}
+
+#[test]
+fn the_scalar_bridge_counts_as_key_zero_for_braced_negatives() {
+    // Task #872: `non_negative_keys` includes the scalar bridge at key 0
+    // when the store holds no 0, so an append to a scalar counts it.
+    let cell = bound_scalar(b"hello");
+    cell.borrow_mut()
+        .unwrap()
+        .append_str_array(&bytes(b"a"), vec![shell(b"x")]);
+    let state = cell.borrow().unwrap();
+    assert_eq!(state.non_negative_keys(&bytes(b"a")), Some(vec![0, 1]));
+    assert_eq!(state.str_element_count(&bytes(b"a")), Some(2));
+    assert_eq!(
+        element_value(&bytes(b"a"), Subscript::Neg(2), &state),
+        Some(bytes(b"hello"))
+    );
+}
+
+#[test]
+fn a_pipestatus_negative_reads_the_rendered_list() {
+    // The PIPESTATUS arm counts the rendered list, not a store.
+    let cell = pipeline_of_two();
+    let state = cell.borrow().unwrap();
+    let name = bytes(b"PIPESTATUS");
+    assert_eq!(
+        element_value(&name, Subscript::Neg(1), &state),
+        Some(bytes(b"1"))
+    );
+    assert_eq!(
+        element_value(&name, Subscript::Neg(2), &state),
+        Some(bytes(b"0"))
+    );
+    assert_eq!(element_value(&name, Subscript::Neg(3), &state), None);
+}

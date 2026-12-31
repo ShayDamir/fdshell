@@ -45,8 +45,11 @@ pub(crate) fn parse_assign(toks: &[Tok], pos: &mut usize, depth: u32) -> R {
     };
     *pos += 1;
     let rhs = parse_assign(toks, pos, depth + 1)?;
-    let name = lhs.var_name()?;
-    Ok(Ast::Assign(ass, name, Box::new(rhs)))
+    match lhs {
+        Ast::Var(name) => Ok(Ast::Assign(ass, name, Box::new(rhs))),
+        Ast::Elem(name, sub) => Ok(Ast::ElemAssign(ass, name, sub, Box::new(rhs))),
+        _ => bail!(ResolveError::ArithSyntax),
+    }
 }
 
 fn parse_ternary(toks: &[Tok], pos: &mut usize, depth: u32) -> R {

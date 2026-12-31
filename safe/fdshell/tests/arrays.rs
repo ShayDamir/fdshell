@@ -913,3 +913,26 @@ fn an_empty_array_replaces_the_scalar() {
         "a: unbound variable",
     );
 }
+
+/// Arithmetic subscripts are signed keys (task #872), so writing `a[-1]`
+/// through `((…))` leaves the braced from-the-end reads alone: `${a[-1]}`
+/// still answers the last element and `${a[-3]}` has no element to answer.
+/// `unset "a[-1]"` removes that last non-negative element, not the key -1.
+#[test]
+fn arithmetic_negative_write_keeps_braced_negatives() {
+    check(
+        r#"a=(10 20); ((a[-1]=99)); echo "${!a[@]} ${a[@]} ${a[-1]} [${a[-3]}] ${#a[@]}""#,
+        "-1 0 1 99 10 20 20 [] 3\n",
+    );
+    check(
+        r#"a=(10 20); ((a[-1]=99)); unset "a[-1]"; echo "${!a[@]} ${a[@]}""#,
+        "-1 0 99 10\n",
+    );
+}
+
+/// The `:=` write on a braced negative lands on the last non-negative key,
+/// including an empty element (task #872).
+#[test]
+fn the_assign_arm_writes_a_braced_negative_slot() {
+    check(r#"a=(1 ""); : "${a[-1]:=q}"; echo "[${a[@]}]""#, "[1 q]\n");
+}

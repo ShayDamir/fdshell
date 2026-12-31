@@ -39,13 +39,13 @@ pub(crate) fn set(
     // the scalar path exactly as it was.
     if let Some((base, index)) = array_ref::split_index_ref(&assign.name) {
         return Ok(store(&mut state, &base, |state| {
-            state.set_str_element(&base, index, value)
+            state.set_str_element(&base, index as i64, value)
         }));
     }
     if state.holds_str_array(&assign.name) {
         let name = assign.name.clone();
         return Ok(store(&mut state, &name, |state| {
-            state.set_str_element(&name, 0, value)
+            state.set_str_element(&name, 0i64, value)
         }));
     }
     // `a+=x` (task #532): a trailing `+` **appends** when the base holds no

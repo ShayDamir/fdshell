@@ -110,7 +110,7 @@ fn seed_versinfo(state: &mut ShellState) {
         .into_iter()
         .enumerate()
     {
-        store.insert(index, ImportedStr::shell(field));
+        store.insert(index as i64, ImportedStr::shell(field));
     }
     state.str_arrays.insert(c"BASH_VERSINFO".into(), store);
 }

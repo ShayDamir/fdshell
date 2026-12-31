@@ -55,7 +55,7 @@ pub(crate) fn write(
     let value = truncate(value)?;
     let imported = ImportedStr::new(value, Trace::boundary(Origin::Shell));
     if state.holds_str_array(name) {
-        return Ok(state.set_str_element(name, 0, imported));
+        return Ok(state.set_str_element(name, 0i64, imported));
     }
     Ok(state.set_var(name.clone(), imported))
 }

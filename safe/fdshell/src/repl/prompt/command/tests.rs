@@ -42,9 +42,11 @@ fn set_array(cell: &ForkCell<ShellState>, elements: Vec<&'static CStr>) {
 /// One element written by `name[idx]=value`.
 fn set_element(cell: &ForkCell<ShellState>, index: usize, value: &'static CStr) {
     let name = ShortCStr::from(name());
-    cell.borrow_mut()
-        .unwrap()
-        .set_str_element(&name, index, ImportedStr::shell(value.into()));
+    cell.borrow_mut().unwrap().set_str_element(
+        &name,
+        index as i64,
+        ImportedStr::shell(value.into()),
+    );
 }
 
 /// The hook's answer: the values it will run, in the order it will run them.

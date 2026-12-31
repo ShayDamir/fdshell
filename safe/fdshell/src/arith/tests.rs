@@ -1640,3 +1640,217 @@ fn expand_body_splices_dollar_brace_and_paren() {
         b"3*3"
     );
 }
+
+// --- array subscripts (task #872) ---
+
+fn set_arr(cell: &ForkCell<ShellState>, name: &'static CStr, values: &[&'static CStr]) {
+    let name_scs = ShortCStr::from(name);
+    cell.borrow_mut().unwrap().set_str_array(
+        &name_scs,
+        values
+            .iter()
+            .map(|v| ImportedStr::shell((*v).into()))
+            .collect(),
+    );
+}
+
+fn elem_bytes(cell: &ForkCell<ShellState>, name: &'static CStr, index: i64) -> Option<Vec<u8>> {
+    let state = cell.borrow().unwrap();
+    state
+        .str_element(&ShortCStr::from(name), index)
+        .map(|v| v.as_bytes().unwrap().to_vec())
+}
+
+fn nounset_arr_cell() -> ForkCell<ShellState> {
+    let c = cell();
+    c.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    set_arr(&c, c"a", &[c"10", c"20"]);
+    c
+}
+
+#[test]
+fn arith_elem_reads() {
+    let c = cell();
+    set_arr(&c, c"a", &[c"10", c"20"]);
+    assert_eq!(eval(&c, "a[1]"), 20);
+    assert_eq!(eval(&c, "a[1+0]"), 20);
+    assert_eq!(eval(&c, "a[ 1 ]"), 20);
+    assert_eq!(eval(&c, "a[1]*2"), 40);
+    assert_eq!(eval(&c, "a[1]**2"), 400);
+    set_arr(&c, c"a", &[c"1", c"20"]);
+    assert_eq!(eval(&c, "a[a[0]]"), 20);
+    assert_eq!(eval(&c, "a[$(echo 1)]"), 20);
+    // Element values re-evaluate like scalar values.
+    set_arr(&c, c"b", &[c"1+2", c"20"]);
+    assert_eq!(eval(&c, "b[0]"), 3);
+}
+
+#[test]
+fn arith_elem_read_with_side_effect_subscript() {
+    let c = cell();
+    set_arr(&c, c"a", &[c"10", c"20"]);
+    set_var(&c, c"x", c"0");
+    assert_eq!(eval(&c, "a[x++]"), 10);
+    assert_eq!(var_bytes(&c, c"x"), b"1");
+}
+
+#[test]
+fn arith_elem_write_and_compound() {
+    let c = cell();
+    set_arr(&c, c"a", &[c"10", c"20"]);
+    assert_eq!(eval(&c, "a[1]=42"), 42);
+    assert_eq!(elem_bytes(&c, c"a", 1), Some(b"42".to_vec()));
+    assert_eq!(eval(&c, "a[1]+=5"), 47);
+    assert_eq!(eval(&c, "a[1]++"), 47);
+    assert_eq!(elem_bytes(&c, c"a", 1), Some(b"48".to_vec()));
+    assert_eq!(eval(&c, "++a[1]"), 49);
+    assert_eq!(eval(&c, "a[1]--"), 49);
+    assert_eq!(eval(&c, "--a[1]"), 47);
+    // The subscript is evaluated once: `a[i++]=…` advances `i` once.
+    set_var(&c, c"i", c"1");
+    assert_eq!(eval(&c, "a[i++]=99"), 99);
+    assert_eq!(var_bytes(&c, c"i"), b"2");
+    assert_eq!(elem_bytes(&c, c"a", 1), Some(b"99".to_vec()));
+    // Compound reads the element before the RHS (`a[1] += ++a[0]`).
+    set_arr(&c, c"a", &[c"10", c"20"]);
+    assert_eq!(eval(&c, "a[1] += ++a[0]"), 31);
+}
+
+#[test]
+fn arith_elem_write_materializes_scalar() {
+    let c = cell();
+    set_var(&c, c"a", c"hello");
+    assert_eq!(eval(&c, "a[1]=5"), 5);
+    let state = c.borrow().unwrap();
+    assert_eq!(
+        state.elements_of(&ShortCStr::from(c"a")),
+        alloc::vec![ShortCStr::from(c"hello"), ShortCStr::from(c"5")]
+    );
+}
+
+#[test]
+fn arith_elem_scalar_index_zero_reads_the_scalar() {
+    let c = cell();
+    set_var(&c, c"a", c"7");
+    assert_eq!(eval(&c, "a[0]"), 7);
+    assert_eq!(eval(&c, "a[1]"), 0);
+}
+
+#[test]
+fn arith_elem_negative_subscripts_are_signed_keys() {
+    // Task #872's plan: arithmetic subscripts are signed keys, unlike the
+    // braced from-the-end rule.
+    let c = cell();
+    set_arr(&c, c"a", &[c"10", c"20"]);
+    assert_eq!(eval(&c, "a[-1]"), 0);
+    assert_eq!(eval(&c, "a[-1]=99"), 99);
+    assert_eq!(eval(&c, "a[-1]"), 99);
+    assert_eq!(elem_bytes(&c, c"a", -1), Some(b"99".to_vec()));
+    set_arr(&c, c"a", &[c"10", c"20"]);
+    assert_eq!(eval(&c, "a[0-1]=77"), 77);
+    assert_eq!(elem_bytes(&c, c"a", -1), Some(b"77".to_vec()));
+    assert_eq!(eval(&c, "a[-1]++"), 77);
+    assert_eq!(eval(&c, "a[-1]"), 78);
+}
+
+#[test]
+fn arith_elem_unset_is_zero() {
+    assert_eq!(eval(&cell(), "a[1]"), 0);
+    let c = cell();
+    set_arr(&c, c"a", &[c"10"]);
+    assert_eq!(eval(&c, "a[5]"), 0);
+    assert_eq!(eval(&c, "a[-1]"), 0);
+}
+
+#[test]
+fn arith_elem_nounset_bails_unset_element() {
+    let c = nounset_arr_cell();
+    assert!(matches!(
+        eval_err(&c, "a[5]").current_context(),
+        ResolveError::UnboundVariable { var } if var.eq_bytes(b"a")
+    ));
+    assert!(matches!(
+        eval_err(&c, "a[-1]").current_context(),
+        ResolveError::UnboundVariable { .. }
+    ));
+    // A scalar's index 1 is an unset element too.
+    let d = cell();
+    d.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    set_var(&d, c"a", c"7");
+    assert!(matches!(
+        eval_err(&d, "a[1]").current_context(),
+        ResolveError::UnboundVariable { .. }
+    ));
+}
+
+#[test]
+fn arith_elem_nounset_bails_unbound_index_name() {
+    let c = nounset_arr_cell();
+    assert!(matches!(
+        eval_err(&c, "a[unsetidx]+1").current_context(),
+        ResolveError::UnboundVariable { var } if var.eq_bytes(b"unsetidx")
+    ));
+}
+
+#[test]
+fn arith_elem_nounset_exempts_pure_assignment() {
+    let c = cell();
+    c.borrow_mut().unwrap().options |= crate::options::NOUNSET;
+    assert_eq!(eval(&c, "a[5]=1"), 1);
+    assert_eq!(elem_bytes(&c, c"a", 5), Some(b"1".to_vec()));
+}
+
+#[test]
+fn arith_elem_nounset_bails_compound_and_increment() {
+    let c = nounset_arr_cell();
+    assert!(matches!(
+        eval_err(&c, "a[5]+=1").current_context(),
+        ResolveError::UnboundVariable { .. }
+    ));
+    let d = nounset_arr_cell();
+    assert!(matches!(
+        eval_err(&d, "a[5]++").current_context(),
+        ResolveError::UnboundVariable { .. }
+    ));
+    let e = nounset_arr_cell();
+    assert!(matches!(
+        eval_err(&e, "++a[5]").current_context(),
+        ResolveError::UnboundVariable { .. }
+    ));
+}
+
+#[test]
+fn arith_elem_syntax_errors() {
+    // An overflowing subscript literal wraps like any other decimal literal
+    // (see `arith_decimal_overflow_wraps`), so it is not a syntax error.
+    for body in [
+        "a[]", "a[@]", "a[1][0]", "a[1.5]", "a[1++]", "a[1", "a[1 2]",
+    ] {
+        let err = eval_err(&cell(), body);
+        assert!(
+            matches!(err.current_context(), ResolveError::ArithSyntax),
+            "{body:?} should be a syntax error, got {err:?}"
+        );
+    }
+}
+
+#[test]
+fn arith_elem_bad_value_is_not_integer() {
+    let c = cell();
+    set_arr(&c, c"a", &[c"1+", c"20"]);
+    assert!(matches!(
+        eval_err(&c, "a[0]").current_context(),
+        ResolveError::ArithNotInteger { var } if var.eq_bytes(b"a")
+    ));
+}
+
+#[test]
+fn arith_elem_readonly_write_answers_zero() {
+    let c = cell();
+    set_arr(&c, c"a", &[c"10", c"20"]);
+    c.borrow_mut().unwrap().readonly.insert(c"a".into(), ());
+    assert_eq!(eval(&c, "a[1]=42"), 0);
+    assert_eq!(elem_bytes(&c, c"a", 1), Some(b"20".to_vec()));
+    assert_eq!(eval(&c, "a[1]++"), 0);
+    assert_eq!(elem_bytes(&c, c"a", 1), Some(b"20".to_vec()));
+}

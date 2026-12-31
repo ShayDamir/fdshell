@@ -33,7 +33,7 @@ impl ShellState {
         if self.is_param_name(name) {
             return self.param_name_value(name, false).ok().flatten();
         }
-        self.str_element(name, 0)
+        self.str_element(name, 0i64)
             .or_else(|| self.scalar_value(name))
             .cloned()
     }

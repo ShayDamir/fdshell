@@ -5,8 +5,9 @@
 
 use error_stack::Report;
 
-use super::ast::{AssOp, Ast};
+use super::ast::Ast;
 use super::binop;
+use super::elem;
 use super::op::Op;
 use super::var;
 use crate::depth::guarded;
@@ -14,6 +15,7 @@ use crate::error::resolve::ResolveError;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
+mod assign;
 mod short;
 mod update;
 
@@ -71,19 +73,10 @@ fn eval_node(node: &Ast, cell: &ForkCell<ShellState>, depth: u32) -> E {
                 eval_ast(e, cell, depth + 1)
             }
         }
-        Ast::Assign(ass, name, rhs) => {
-            // A pure assignment never reads its target (bash's nounset
-            // exemption, `q = 5` on an unset name is fine); the compound ops
-            // read the LHS before the RHS is evaluated, so an increment in
-            // the RHS sees bash's order (`x+=++x` is 3+4 = 7).
-            let cur = match ass {
-                AssOp::Set => 0,
-                _ => var::eval_var(name, cell, depth)?,
-            };
-            let rhs_v = eval_ast(rhs, cell, depth + 1)?;
-            let value = binop::apply(*ass, cur, rhs_v)?;
-            let stored = var::set_var(name, value, cell)?;
-            Ok(if stored { value } else { 0 })
+        Ast::Assign(ass, name, rhs) => assign::assign(*ass, name, rhs, cell, depth),
+        Ast::Elem(name, sub) => elem::eval_elem(name, sub, cell, depth),
+        Ast::ElemAssign(ass, name, sub, rhs) => {
+            assign::assign_elem(*ass, name, sub, rhs, cell, depth)
         }
     }
 }

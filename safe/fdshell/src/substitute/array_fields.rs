@@ -72,18 +72,19 @@ pub(crate) fn list(name: &ShortCStr, state: &ShellState) -> Vec<ShortCStr> {
 }
 
 /// One element, through the same rule: the store's element, the scalar answering
-/// index 0. A **negative** subscript counts the elements in the order
-/// [`list`] answers them — not the highest index, so a sparse store still lands
-/// on its last element — and a name with no store entry has none to count at
-/// all (bash reports `a: bad array subscript` and answers nothing, rc 0).
-/// `None` is unresolved: the caller decides that reading (the expansion's
-/// nounset bail, the length's own path).
+/// index 0. A **negative** subscript counts the non-negative keys from the end
+/// (task #872: negative keys are arithmetic subscripts only, so they never
+/// count toward a braced negative) — not the highest index, so a sparse store
+/// still lands on its last element — and a name with no store entry has none to
+/// count at all (bash reports `a: bad array subscript` and answers nothing,
+/// rc 0). `None` is unresolved: the caller decides that reading (the
+/// expansion's nounset bail, the length's own path).
 pub(crate) fn element_value(
     name: &ShortCStr,
     subscript: Subscript,
     state: &ShellState,
 ) -> Option<ShortCStr> {
-    let index = if pipestatus::claims(name) {
+    let index: i64 = if pipestatus::claims(name) {
         // Rendered elements, no store behind them: both subscripts read the
         // list, whose length is the count.
         let elements = list(name, state);
@@ -94,12 +95,8 @@ pub(crate) fn element_value(
         return elements.get(index).cloned();
     } else {
         match subscript {
-            Subscript::Pos(index) => index,
-            Subscript::Neg(n) => {
-                state.str_element_count(name)?;
-                let elements = list(name, state);
-                return elements.get(elements.len().checked_sub(n)?).cloned();
-            }
+            Subscript::Pos(index) => index as i64,
+            Subscript::Neg(n) => state.non_negative_key_from_end(name, n)?,
         }
     };
     state.str_element(name, index).cloned().or_else(|| {

@@ -157,14 +157,50 @@ fn arith_nounset_names_the_inner_name() {
     assert_eq!(output.status.code(), Some(1));
 }
 
-/// Array subscripts stay fdshell's syntax error under `set -u` (the lexer
-/// rejects `[`): the report is the syntax error, the forked command prints
-/// nothing and the run goes on at rc 0. bash resolves subscripts and reports
-/// the unbound *index* name (`unsetidx: unbound variable`, exit 127) while an
-/// unset *element* stays 0 — pinned divergence (task #170).
+/// Array subscripts in arithmetic (task #872): the subscript is a full
+/// expression, reads and writes go through the array store, and under
+/// `set -u` an unbound *index* name bails naming that name.
 #[test]
-fn arith_nounset_bracket_subscript_divergence() {
-    let output = run("set -u; a=(10 20); echo $((a[unsetidx]+1)); echo after");
+fn arith_array_subscript_reads_and_writes() {
+    let output = run("a=(10 20); echo $((a[1])) $((a[0+1]))");
+    assert!(output.status.success());
+    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "20 20");
+
+    let output = run("a=(10 20); ((a[1]=42)); echo ${a[1]}");
+    assert!(output.status.success());
+    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "42");
+
+    let output = run("a=(10 20); ((a[1]+=5)); ((a[1]++)); ((++a[1])); echo ${a[1]}");
+    assert!(output.status.success());
+    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "27");
+
+    let output = run(r#"a=(10 20); let "a[1]=42"; echo rc=$? a1=${a[1]}"#);
+    assert!(output.status.success());
+    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "rc=0 a1=42");
+
+    let output = run("a=(10 20); for ((i=a[1]; i<30; i+=10)); do echo $i; done");
+    assert!(output.status.success());
+    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "20");
+}
+
+/// Arithmetic subscripts are signed keys (task #872): `a[-1]=99` stores key
+/// -1, while a braced `[-1]` still counts from the end.
+#[test]
+fn arith_array_subscript_negative_keys() {
+    let output = run(r#"a=(10 20); ((a[-1]=99)); echo "${!a[@]} ${a[@]} ${a[-1]} $((a[-1]))""#);
+    assert!(output.status.success());
+    assert_eq!(
+        str::from_utf8(&output.stdout).unwrap().trim(),
+        "-1 0 1 99 10 20 20 99"
+    );
+}
+
+/// `a[]` stays an arithmetic syntax error at rc 1 (pinned divergence: bash
+/// prints `a: bad array subscript` and answers 0 at rc 0, task #872).
+#[test]
+fn arith_array_subscript_empty_brackets_are_a_syntax_error() {
+    let output = run("a=(10 20); echo $((a[]))");
+    assert!(!output.status.success());
     assert!(
         str::from_utf8(&output.stderr)
             .unwrap()
@@ -172,8 +208,39 @@ fn arith_nounset_bracket_subscript_divergence() {
         "stderr={}",
         str::from_utf8(&output.stderr).unwrap()
     );
-    assert_eq!(str::from_utf8(&output.stdout).unwrap(), "after\n");
-    assert_eq!(output.status.code(), Some(0));
+}
+
+/// Under `set -u` an unbound index name bails naming it, and an unset
+/// element bails naming the array (task #872).
+#[test]
+fn arith_nounset_bails_on_subscript_reads() {
+    for (script, name) in [
+        (
+            "set -u; a=(10 20); echo $((a[unsetidx]+1)); echo after",
+            "unsetidx",
+        ),
+        ("set -u; a=(10 20); echo $((a[5])); echo after", "a"),
+    ] {
+        let output = run(script);
+        assert!(
+            str::from_utf8(&output.stderr)
+                .unwrap()
+                .contains(&format!("{name}: unbound variable")),
+            "{script:?} stderr={}",
+            str::from_utf8(&output.stderr).unwrap()
+        );
+        assert_eq!(output.status.code(), Some(1), "{script:?}");
+        assert_eq!(str::from_utf8(&output.stdout).unwrap(), "");
+    }
+}
+
+/// A pure element assignment does not read its target, so it is exempt
+/// from the nounset bail (task #872).
+#[test]
+fn arith_nounset_exempts_element_assignment() {
+    let output = run("set -u; (( a[5] = 1 )); echo $?");
+    assert!(output.status.success());
+    assert_eq!(str::from_utf8(&output.stdout).unwrap().trim(), "0");
 }
 
 /// `$((…))` inside a quoted word expands in place, keeping the word whole.

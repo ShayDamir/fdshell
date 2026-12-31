@@ -27,7 +27,7 @@ pub struct ShellState {
     /// index (bash's `a=(); a[5]=x` answers `${a[@]}` = `x`, `${#a[@]}` = `1`).
     /// Unprefixed names, so the `strings` namespace; the `%` fd arrays are the
     /// store above (task #422).
-    pub(crate) str_arrays: HashMap<ShortCStr, BTreeMap<usize, ImportedStr>>,
+    pub(crate) str_arrays: HashMap<ShortCStr, BTreeMap<i64, ImportedStr>>,
     /// The background jobs: named (pidvar) + nameless (plain `&`) — see [`Jobs`].
     pub(crate) jobs: Jobs,
     pub(crate) strings: HashMap<ShortCStr, ImportedStr>,

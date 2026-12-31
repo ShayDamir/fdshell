@@ -1,9 +1,6 @@
 // mutants: --include-test fdshell --include-test arith --include-test set_opts
 use alloc::boxed::Box;
-use error_stack::{Report, bail};
 use sys::ShortCStr;
-
-use crate::error::resolve::ResolveError;
 
 use super::op::Op;
 
@@ -37,19 +34,13 @@ pub(crate) enum Ast {
     Bin(Op, Box<Ast>, Box<Ast>),
     Tern(Box<Ast>, Box<Ast>, Box<Ast>),
     Assign(AssOp, ShortCStr, Box<Ast>),
+    /// `name[subscript]` — the subscript is a full arithmetic expression.
+    Elem(ShortCStr, Box<Ast>),
+    /// `name[subscript] op= rhs`: subscript, then right-hand side.
+    ElemAssign(AssOp, ShortCStr, Box<Ast>, Box<Ast>),
     PreInc(Box<Ast>),
     PostInc(Box<Ast>),
     PreDec(Box<Ast>),
     PostDec(Box<Ast>),
     Comma(Box<Ast>, Box<Ast>),
-}
-
-impl Ast {
-    /// The left side of an assignment must be a plain variable name.
-    pub(crate) fn var_name(self) -> Result<ShortCStr, Report<ResolveError>> {
-        match self {
-            Ast::Var(name) => Ok(name),
-            _ => bail!(ResolveError::ArithSyntax),
-        }
-    }
 }

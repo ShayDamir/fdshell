@@ -17638,3 +17638,28 @@ name — including the house leniency that `select; do` parses with var
 ## A `(` joined only by a folded pair is a metacharacter, not word data (task #871)
 
 bash removes every `\<newline>` pair before tokenizing (LESSONS: "A `\`+newline pair is joined before tokenization"), so a `(` that reaches the word only because the pair in front of it folds away sits at a metacharacter position in bash — `echo $+\<newline>(1+2)` is rc 2 there, not the word `$+(1+2)` the kept pair printed at rc 0 in fdshell. The tokenizer therefore rejects a `(` whose word tail is an unquoted `\<newline>` pair (`parse/token/step/folded_paren.rs::folded_paren`, new `ParseError::LineContinuationParen`), while the direct glued spelling (`echo a(1)`) keeps the word-data leniency of task #750. Two folded shapes stay word data, the direct spellings' shapes: a definer (folded prefix a valid identifier, next byte `)`) and an array literal (folded prefix `<identifier>=`), the latter also read through the fold by `parse/array_literal/words/fold.rs::open_skip`. The guard is shape-only — no command-position test, since block bodies are sliced before statement parsing — and never fires inside `${ … }` or `[[ … ]]`, which keep their own `(` rules. The `[[ … ]]` exemption is not only the conditional-mode flag: the pre-parse statement tokenization (`alias_expand`/`brace_expand` before `bracket_cmd` extracts the body) tracks bare `[[`/`]]` words as `State::bracket_depth` in `parse/emit.rs`, so `if [[ … ]]` and `[[ … ]] && …` keep the conditional rule too, and the depth clears at `]]` so a folded `(` on the next command still fails. Pins: `parse/token/tests.rs::a_fold_created_paren_is_a_parse_error`, `parse/token/tests.rs::a_fold_created_definer_or_array_paren_stays_a_word_byte`, `parse/token/tests.rs::a_fold_created_paren_inside_brackets_stays_a_word_byte`, `parse/token/tests.rs::a_fold_created_paren_inside_a_braced_region_stays_a_word_byte`, `parse/array_literal/words/tests.rs::a_folded_pair_between_the_sign_and_the_paren_opens_the_region`, `tests/backslash.rs::a_fold_created_paren_is_a_parse_error`, `tests/backslash.rs::folded_word_data_shapes_run_as_the_direct_spellings` and `tests/backslash.rs::a_fold_created_paren_inside_brackets_is_word_data`.
+
+## Arithmetic subscripts are signed keys, distinct from `${…}` from-the-end resolution (task #872)
+
+`name[subscript]` in arithmetic parses at the comma level
+(`arith/subscript.rs::parse_elem`) and evaluates the subscript once
+(`arith/elem.rs::eval_elem`, `arith/eval/assign.rs::assign_elem`,
+`arith/eval/update.rs::update` for `++`/`--`), then reads and writes by
+that key through the store's `state/shell_arrays/entry.rs::set_str_element`
+— so `a[1]`, `a[a[0]]`, `a[i++]`, `a[1]=x`, `a[1]++` and `((…))`/`let`/
+`for ((…))` share one path with the `a[1]=x` spelling. The store key is
+signed (`i64` in `state.rs::str_arrays`): a negative arithmetic subscript
+is a *key*, not a count. `a[-1]=99` stores `-1`
+(`arith/elem.rs::eval_elem_index`), `${a[@]}` answers `-1 0 1` in signed
+order with the scalar bridge still at key 0
+(`state/shell_arrays/elements.rs::elements_of`), and `${a[-1]}` still
+counts from the end over the non-negative keys only, so it answers `20`
+and `unset "a[-1]"` removes `20` (see LESSONS:
+"A shell string array's subscript rules are four measurements, and every read goes through the store (task #532)").
+`str_element_count` is therefore the non-negative key count, and both
+braced-negative callers resolve through
+`state/shell_arrays/entry/read.rs::non_negative_key_from_end`; `a[]`
+stays `ArithSyntax` (bash's `bad array subscript` at rc 0 is a pinned
+divergence). Pins: `arith/tests.rs::arith_elem_*`,
+`tests/arith.rs::arith_array_subscript_negative_keys`,
+`tests/arrays.rs::arithmetic_negative_write_keeps_braced_negatives`.

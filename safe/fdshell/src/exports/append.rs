@@ -39,7 +39,7 @@ fn folded_value(name: &ShortCStr, value: &ImportedStr, state: &ShellState) -> Sh
 /// An append to an array-held name: element 0, with the export attribute
 /// as [`super::array`] takes it — an exported array ships no child row.
 fn append_array(name: &ShortCStr, value: ImportedStr, state: &mut ShellState) -> bool {
-    let stored = state.set_str_element(name, 0, value);
+    let stored = state.set_str_element(name, 0i64, value);
     state.mark_exported(name);
     if stored {
         return false;
