@@ -10,7 +10,7 @@
 
 use crate::optparse::{self, Boundary};
 
-pub(crate) use words::{print, refs, short};
+pub(crate) use words::{print, refs, short, short_signed};
 
 /// Whether `--help` opens a word in the option run: the first word, or a
 /// word after accepted option words only. A `value_letters` letter takes
@@ -26,18 +26,34 @@ pub(crate) fn at_word_start(
     value_letters: &[u8],
     kept_value_letters: &[u8],
 ) -> bool {
+    at_word_start_impl(words, letters, value_letters, kept_value_letters, false)
+}
+
+/// The `set` spelling: `+` option words walk like `-` ones, with the
+/// same letters and value rules (`set +o` is the kept-value letter on
+/// the other sign, measured). `set` is the only `+` surface here.
+pub(crate) fn at_word_start_signed(
+    words: &[&[u8]],
+    letters: &[u8],
+    value_letters: &[u8],
+    kept_value_letters: &[u8],
+) -> bool {
+    at_word_start_impl(words, letters, value_letters, kept_value_letters, true)
+}
+
+fn at_word_start_impl(
+    words: &[&[u8]],
+    letters: &[u8],
+    value_letters: &[u8],
+    kept_value_letters: &[u8],
+    plus: bool,
+) -> bool {
     let mut index = 0;
     while let Some(word) = words.get(index) {
         if *word == b"--help" as &[u8] {
             return true;
         }
-        match optparse::word_class(word) {
-            Boundary::Data | Boundary::Terminator => return false,
-            Boundary::OptionWord => {}
-        }
-        if word.get(1) == Some(&b'-') {
-            // A long option (`--dirfd`, `--stdout-capture-limit`) is not
-            // this rule's business; the surface's own walk owns it.
+        if !is_option_word(word, plus) {
             return false;
         }
         let consumed = walk_option_word(
@@ -56,6 +72,21 @@ pub(crate) fn at_word_start(
         index += consumed;
     }
     false
+}
+
+/// A letter-cluster option word to walk: a `-` word, or — in the
+/// signed spelling — a `+` word (a lone `+` is data, as a lone `-` is).
+/// A long option (`--dirfd`, `--stdout-capture-limit`) and `++` are not
+/// letter clusters: the surface's own walk owns them.
+fn is_option_word(word: &[u8], plus: bool) -> bool {
+    if word.len() < 2 {
+        return false;
+    }
+    let signed = plus && word.first() == Some(&b'+');
+    if !signed && !matches!(optparse::word_class(word), Boundary::OptionWord) {
+        return false;
+    }
+    word.get(1) != Some(&b'-') && !(signed && word.get(1) == Some(&b'+'))
 }
 
 /// How many words one option word consumes: itself, plus the next word

@@ -36,7 +36,9 @@ pub(crate) fn run_set(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
-    if crate::help_scan::short(&cmdline.args, b"CixeuvHmoF", b"o", b"o") {
+    // Signed spelling: `set +o` / `set +x` answer help like the `-`
+    // forms, with `+o` keeping the kept-value rule (task #875).
+    if crate::help_scan::short_signed(&cmdline.args, b"CixeuvHmoF", b"o", b"o") {
         crate::help_scan::print(help::HELP);
         cell.borrow_mut()
             .change_context(CmdError::Never)?

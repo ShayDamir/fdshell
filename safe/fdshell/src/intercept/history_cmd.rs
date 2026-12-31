@@ -38,7 +38,10 @@ pub(crate) fn run_history(
     validate(line, "history", cmdline, cell)?;
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)
         .map_err(|report| report.change_context(HistoryError::Resolve))?;
-    if crate::help_scan::short(&fields, b"cdsanrw", b"d", b"") {
+    // `p` is in the help letter set only: bash's usage names `history -ps`,
+    // so `-p`/`-ps` before `--help` answer help, but `-p` itself stays the
+    // pre-existing invalid-option answer (task #875, finding 4).
+    if crate::help_scan::short(&fields, b"cdsanrwp", b"d", b"") {
         crate::help_scan::print(help::HELP);
         cell.borrow_mut()
             .change_context(HistoryError::Never)?

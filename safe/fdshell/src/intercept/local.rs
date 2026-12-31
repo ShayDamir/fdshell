@@ -43,20 +43,27 @@ pub(crate) fn run_local(
     to_local(super::validation::validate_intercept_no_builtin_traced(
         line, "local", cmdline, cell,
     ))?;
-    if crate::help_scan::short(&cmdline.args, b"aAfFgiIlnrtuxp", b"", b"") {
+    let help = crate::help_scan::short(&cmdline.args, b"aAfFgiIlnrtuxp", b"", b"");
+    // A first-word `--help` bypasses the in-function gate (bash prints
+    // the documentation outside a function too, measured); a `--help`
+    // after option words is gated like any other `local` form, so
+    // `local -p --help` outside a function answers the gate error.
+    let first_word_help = cmdline
+        .args
+        .first()
+        .is_some_and(|arg| arg.eq_bytes(b"--help"));
+    // A shared borrow, scoped so it is dropped before any later borrow.
+    let in_frame = cell.borrow().change_context(LocalError::Never)?.in_frame();
+    if help && (first_word_help || in_frame) {
         crate::help_scan::print(help::HELP);
         cell.borrow_mut()
             .change_context(LocalError::Never)?
             .set_last_exit(2);
         return Ok(Some(Vec::new()));
     }
-    {
-        // A shared borrow, scoped so it is dropped before any later borrow.
-        let state = cell.borrow().change_context(LocalError::Never)?;
-        if !state.in_frame() {
-            crate::xtrace::trace_cmd(b"local", cmdline, cell);
-            bail!(LocalError::OutsideFunction);
-        }
+    if !in_frame {
+        crate::xtrace::trace_cmd(b"local", cmdline, cell);
+        bail!(LocalError::OutsideFunction);
     }
     if cmdline.args.is_empty() {
         crate::xtrace::trace_cmd(b"local", cmdline, cell);

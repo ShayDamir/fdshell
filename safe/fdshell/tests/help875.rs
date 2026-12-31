@@ -3,9 +3,10 @@
 //! `--help` long documentation on the remaining `internal_getopt`
 //! surfaces (task #875): every body below is verbatim bash 5.3.20
 //! (`<cmd> --help`, measured 2026-12-31), printed to stdout at rc 2
-//! with empty stderr, and the script runs on. `local` is measured
-//! inside a function — outside one bash answers `can only be used in
-//! a function` at rc 1, which fdshell keeps.
+//! with empty stderr, and the script runs on. A first-word `local
+//! --help` answers help even outside a function, but `local -<opt>
+//! --help` outside one answers `can only be used in a function` at
+//! rc 1 (measured), which fdshell keeps.
 
 use std::process::{Command, Stdio};
 use std::str;
@@ -824,7 +825,8 @@ fn help_bodies_are_bashs_verbatim_at_rc_2() {
     check_help("bg --help", BG_HELP);
     check_help("builtin --help", BUILTIN_HELP);
     check_help("getopts --help", GETOPTS_HELP);
-    // `local` answers help only inside a function (measured).
+    // A first-word `local --help` answers help even at top level
+    // (measured); option-word forms are gated, pinned below.
     check_help("local --help", LOCAL_HELP);
 }
 
@@ -848,9 +850,31 @@ fn help_after_an_accepted_option_word() {
         ("ulimit -a --help", ULIMIT_HELP),
         ("hash -p /tmp --help", HASH_HELP),
         ("set -o --help", SET_HELP),
+        ("set +o --help", SET_HELP),
+        ("set +x --help", SET_HELP),
+        ("set +o foo --help", SET_HELP),
+        ("history -p --help", HISTORY_HELP),
+        ("history -ps --help", HISTORY_HELP),
         ("exec -l --help", EXEC_HELP),
     ] {
         check_help(script, want);
+    }
+}
+
+#[test]
+fn local_help_bypasses_the_gate_only_as_first_word() {
+    // Inside a function, option-word `--help` answers help (measured).
+    check_help("f() { local -p --help; }; f", LOCAL_HELP);
+    check_help("f() { local -i --help; }; f", LOCAL_HELP);
+    // Outside a function, the same forms answer the gate error at rc 1.
+    for script in ["local -p --help", "local -i --help"] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 1, "{script}");
+        assert!(!out.contains("Define local"), "{script}: {out:?}");
+        assert!(
+            err.contains("can only be used in a function"),
+            "{script}: {err:?}"
+        );
     }
 }
 
