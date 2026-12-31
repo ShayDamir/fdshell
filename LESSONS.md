@@ -14171,7 +14171,7 @@ Pins: `safe/fdshell/src/envvars/tests.rs`
 `safe/fdshell/tests/envvars.rs::a_nested_shell_adds_one_and_a_command_substitution_does_not`
 (LESSONS: "A pty golden row pins only what the row itself caused").
 
-## `export` expands the declaration's value through the assignment substitution pass; the name stays as written (tasks #635, #667)
+## `export` expands the declaration's value through the assignment substitution pass; the name expands on its own mask prefix (tasks #635, #667, #632 R3)
 
 `export x="$(echo OUT)"` stores `OUT`, quoted and unquoted alike, exactly like
 a plain `x="$(echo OUT)"` assignment (measured against bash 5.3.20 on this
@@ -14190,9 +14190,11 @@ names the value's own source. The expansion runs **before**
 `cell.borrow_mut()` — the substitution forks and `assign_origin` reads state,
 so a borrow cannot span it.
 
-The **name** stays as written: `export "$n"` with `n=x-y` names `$n`, and a
-bare `export $n` is untouched — task #166's record, and whole-word expansion
-is still an open decision. The value's mask is why `export x="a\bc"` keeps its
+The **name** expands too, through the same assignment substitution pass on
+its own mask prefix (task #632 R3): `export "$n"` with `n=x-y` is judged
+and named as `x-y`, and with `n=x` names `x` — the value form
+`export "$n=$v"` then writes `x`. The bare form is judged the same way;
+it carries no value to expand. The value's mask is why `export x="a\bc"` keeps its
 backslash (task #217) and why `export x=~` expands while `export x="~"` does
 not. The call's status is the builtin's, never the substitution's: the
 substitution runs and records its status, then `run_export` overwrites it, so
@@ -14206,6 +14208,7 @@ Pins:
 (every arm of the expansion, the child row, the in-function row, the `explain`
 trace, the rejected name named with its expanded value) beside
 `safe/fdshell/tests/envvars.rs::a_rejected_export_name_prints_bashs_line_and_moves_the_status`,
+`safe/fdshell/tests/envvars.rs::the_name_word_expands_like_the_value`,
 the rc pin
 `safe/fdshell/tests/cmd_subst.rs::a_command_substitution_updates_the_exit_status`,
 and the script's one-statement shape
