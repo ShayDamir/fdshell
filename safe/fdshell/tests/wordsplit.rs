@@ -465,15 +465,15 @@ fn quoted_dollar_at_reassignment_keeps_words() {
     assert_eq!(out, "2\n");
 }
 
-/// Accepted divergence (task #222): `""` contributes no bytes, so the
-/// whole-word `""$@` carries an all-unquoted mask and fdshell re-splits each
-/// positional with `IFS`, dropping the empty one (2); bash makes every
-/// positional its own word (3).
+/// `""` contributes no bytes, so the whole-word `""$@` carries an
+/// all-unquoted mask and re-splits with `IFS` — but with no whitespace byte
+/// in `IFS` the joined boundary pass (task #906) keeps the non-final empty
+/// positional, as bash does (3).
 #[test]
-fn empty_quote_dollar_at_reassignment_drops_empty_positional_ifs() {
+fn empty_quote_dollar_at_reassignment_keeps_non_final_empty_ifs() {
     let (out, err, code) = run(r#"IFS=,; set -- a "" b; set -- ""$@; echo $#"#);
     assert_eq!(code, 0, "stderr={err:?}");
-    assert_eq!(out, "2\n");
+    assert_eq!(out, "3\n");
 }
 
 // Task #219: a **fully quoted whole-word** `$@` is bash's positional word

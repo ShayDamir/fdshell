@@ -15,6 +15,8 @@ use super::borrow_state;
 use super::origin::Origin;
 use super::split::split_word;
 
+mod joined;
+
 /// Is `word` exactly `$@` / `$*` or its braced `${@}` / `${*}` spelling,
 /// returning `is_star` — the `fields.rs` fast-path detector (task #854), the
 /// twin of `array_fields/fields_word.rs::whole_word`. The bare spelling keeps
@@ -54,7 +56,10 @@ pub(super) fn whole_word(word: &ShortCStr, mask: &[MaskBit]) -> Option<bool> {
 /// semantics — a positional's own split, empty ones vanishing unquoted —
 /// and both spellings are pinned side by side in `tests/positional.rs`.
 /// Here each positional's text *is* the expansion, so the splitter gets
-/// `Origin::all` (every byte splittable) and no boundaries.
+/// `Origin::all` (every byte splittable) and no boundaries — except when
+/// `IFS` holds no whitespace byte, where `joined` splits one
+/// boundary-carrying pass so a non-final empty positional keeps its field
+/// (task #906).
 ///
 /// Empty-deque contract, load-bearing for `substitute_args`' word count
 /// (task #219): `fq` + `$@` returns **no words at all** — bash's `"$@"` *is*
@@ -73,6 +78,9 @@ pub(super) fn expand_positional_word(
         let word = join(&state.positional, sep)?;
         let mask = vec![MaskBit::Quoted; word.len()];
         return Ok(vec![(word, mask)]);
+    }
+    if !fq && let Some(fields) = joined::split(&state.positional, &state.ifs)? {
+        return Ok(fields);
     }
     let mut out = Vec::new();
     for p in &state.positional {

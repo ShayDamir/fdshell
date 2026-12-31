@@ -1,4 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+use alloc::borrow::ToOwned;
 use alloc::{collections::VecDeque, format, vec, vec::Vec};
 
 use hashbrown::HashMap;
@@ -2910,6 +2911,94 @@ fn unquoted_dollar_at_drops_empty_positional() {
     assert_eq!(result.len(), 2);
     assert_eq!(result[0].0.as_bytes().unwrap(), b"a");
     assert_eq!(result[1].0.as_bytes().unwrap(), b"b");
+}
+
+fn ifs_positional_cell(ifs: &str, positionals: &[&str]) -> ForkCell<ShellState> {
+    let cell = ForkCell::new(ShellState::new());
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.ifs = ShortCStr::from_vec(ifs.as_bytes().to_vec()).unwrap();
+        state.set_positional(
+            positionals
+                .iter()
+                .map(|p| ImportedStr::shell(ShortCStr::from_vec(p.as_bytes().to_vec()).unwrap()))
+                .collect(),
+        );
+    }
+    cell
+}
+
+fn unquoted_positional_fields(cell: &ForkCell<ShellState>) -> Vec<alloc::string::String> {
+    super::positional::expand_positional_word(false, false, cell)
+        .unwrap()
+        .into_iter()
+        .map(|(word, _)| {
+            core::str::from_utf8(word.as_bytes().unwrap())
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// Unquoted `$@` with an `IFS` of no whitespace byte (task #906): a
+/// non-final empty (or delimiter-trailing) positional keeps its field,
+/// because the split runs once over the boundary-carrying join. A final
+/// empty positional still vanishes, and a single expansion's trailing
+/// delimiter stays trimmed (the `v="a,"` guard, pinned end to end).
+#[test]
+fn unquoted_dollar_at_keeps_non_final_empty_positionals_without_whitespace_ifs() {
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell(",", &["", "a"])),
+        vec!["".to_owned(), "a".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell(",", &["a", "", "b"])),
+        vec!["a".to_owned(), "".to_owned(), "b".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell(",", &["a,", "b"])),
+        vec!["a".to_owned(), "".to_owned(), "b".to_owned()]
+    );
+    // A trailing `,` positional is the final one: its leading empty
+    // field survives, its trailing one does not (bash `#=2`).
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell(",", &["a", ","])),
+        vec!["a".to_owned(), "".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell(",", &["", ""])),
+        vec!["".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell(",", &["a", ""])),
+        vec!["a".to_owned()]
+    );
+    // Whitespace in `IFS` keeps the per-positional split: the empty
+    // positional vanishes (bash's rule, pinned above too).
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell(" ,", &["a", "", "b"])),
+        vec!["a".to_owned(), "b".to_owned()]
+    );
+    // An empty `IFS` disables splitting: positionals stay separate.
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell("", &["", "a"])),
+        vec!["a".to_owned()]
+    );
+}
+
+/// The `v="a,"` guard at the unit level: a single expansion's trailing
+/// delimiter produces no field — only a *following* positional (a boundary)
+/// re-materialises it.
+#[test]
+fn unquoted_dollar_at_trailing_delimiter_needs_a_following_positional() {
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell(",", &["a,"])),
+        vec!["a".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(&ifs_positional_cell(",", &["a,", "b,"])),
+        vec!["a".to_owned(), "".to_owned(), "b".to_owned()]
+    );
 }
 
 #[test]

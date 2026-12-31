@@ -539,3 +539,52 @@ fn shift_beyond_the_list_leaves_the_positionals_alone() {
         assert_eq!(out, *want, "{script:?}");
     }
 }
+
+/// Task #906: unquoted `$@`/`$@` with an `IFS` of no whitespace byte keeps
+/// a non-final empty (or delimiter-trailing) positional as a field — the
+/// split runs once over the positionals with their boundaries carried.
+/// Whitespace `IFS` and a final empty positional keep the old vanishing
+/// rule, and a single expansion's trailing delimiter stays trimmed.
+#[test]
+fn unquoted_dollar_at_keeps_non_final_empties_without_whitespace_ifs() {
+    let cases: &[(&str, &str)] = &[
+        (
+            r##"IFS=,; set -- "" a; set -- $@; echo "#=$#|$1|$2""##,
+            "#=2||a\n",
+        ),
+        (
+            r##"IFS=,; set -- a "" b; set -- $@; echo "#=$#|$1|$2|$3""##,
+            "#=3|a||b\n",
+        ),
+        (
+            r##"IFS=,; set -- a "," b; set -- $@; echo "#=$#|$1|$2|$3|$4""##,
+            "#=4|a|||b\n",
+        ),
+        (
+            r##"IFS=,; set -- "a," "b,"; set -- $@; echo "#=$#|$1|$2|$3""##,
+            "#=3|a||b\n",
+        ),
+        (
+            r##"IFS=,; set -- "" ""; set -- $@; echo "#=$#|$1""##,
+            "#=1|\n",
+        ),
+        // The braced spelling agrees with the bare one.
+        (
+            r##"IFS=,; set -- "" a; set -- ${@}; echo "#=$#|$1|$2""##,
+            "#=2||a\n",
+        ),
+        // Guards: whitespace in IFS, a final empty, and the single
+        // expansion's trailing delimiter all vanish as before.
+        (
+            r##"IFS=" ,"; set -- a "" b; set -- $@; echo "#=$#""##,
+            "#=2\n",
+        ),
+        (r##"IFS=,; set -- a ""; set -- $@; echo "#=$#""##, "#=1\n"),
+        (r##"IFS=,; v="a,"; printf "[%s]\n" $v"##, "[a]\n"),
+    ];
+    for (script, want) in cases {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
+        assert_eq!(out, *want, "{script:?}");
+    }
+}

@@ -32,7 +32,7 @@ pub(super) fn args_arm(
         origin.record(before, out.len());
         return Ok(());
     }
-    super::adjacent(&state.positional, out, origin);
+    super::adjacent(&state.positional, out, origin, true);
     Ok(())
 }
 

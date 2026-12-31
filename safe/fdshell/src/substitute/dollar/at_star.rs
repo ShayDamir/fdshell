@@ -46,7 +46,7 @@ use crate::error::resolve::ResolveError;
 use crate::state::ShellState;
 use crate::substitute::{Join, borrow_state, mask::Counting, origin::Origin};
 
-mod emit;
+pub(crate) mod emit;
 mod modes;
 use emit::{adjacent, joined};
 
@@ -167,7 +167,7 @@ pub(crate) fn pattern_arm(
         return joined(&state.positional, state.ifs.first_byte(), out, origin);
     }
     if quoted && state.ifs.first_byte().is_some() {
-        adjacent(&state.positional, out, origin);
+        adjacent(&state.positional, out, origin, true);
         return Ok(());
     }
     joined(&state.positional, Some(b' '), out, origin)
