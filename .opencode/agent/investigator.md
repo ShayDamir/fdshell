@@ -19,25 +19,12 @@ another type, report the error to the Orchestrator and stop.
 
 ## Steps
 
-1. **Resolve.** Call `yask_get_task(project, number)` — one call returns the
-   full task (title, description, type, estimate, prerequisites, labels,
-   attachment metadata). The project is `fdshell`; if the handoff lacks one,
-   derive it from AGENTS.md's `## Project` section; if still ambiguous,
-   report and stop. Verify `type` is `Investigation`; otherwise report and
-   stop.
+1. **Resolve.** `yask_get_task(project, number)` returns the task and its
+   attachment metadata. Stop if `type` is not `Investigation`.
 
-2. **Read attachments selectively.** `yask_last_attachment` to understand the
-   round:
-
-   | Latest attachment | Action |
-   |---|---|
-   | none (not found) | Fresh round. Proceed. |
-   | `verdict.md` | Re-work — read it, then the previous `session-summary.md`. Adjust the epic set (step 8). |
-   | `unblock.md` | Post-block — read it, then resume the round. |
-   | anything else | Read it for context, proceed accordingly. |
-
-   Do **not** read every attachment; older `review.md` or historical
-   summaries are rarely needed.
+2. **Read attachments.** Start with `yask_last_attachment` (none = fresh
+   round). For `verdict.md`, also read the previous `session-summary.md` and
+   follow step 8; after `unblock.md`, resume the round.
 
 3. **Research.** The task's **description is the topic**. Read the repo where
    relevant (`README.md`, `AGENTS.md`, code, existing tasks — so the epics
@@ -78,19 +65,12 @@ titles), summary attachment id, final state (`Review` or `Blocked`).
 
 ## Blocking
 
-If the topic is too vague to investigate or needs a user decision, follow the
-shared Blocking rule in AGENTS.md: attach `unblock.md` (why, concrete
-questions or inputs, resume state — `Todo` for a fresh round, `In progress`
-for a re-work), move the task to `Blocked` (confirm the cascade if required),
-and report.
+Follow AGENTS.md. Resume state: `Todo` for a fresh round, `In progress` for
+re-work.
 
 ## Rules
 
-- Never write or edit any file inside the repository; only temporary files
-  under `/tmp` for attachments. You do not implement code and do not commit.
-- The Epics you create stay in `Backlog`: do not move them, split them, or
-  set their prerequisites.
-- Only ever move **this** task (its prerequisite cascades are fine and
-  expected); don't move, reorder, or restructure other tasks.
-- If you spot out-of-scope work, create it as a task and move it to `Todo`
-  (see AGENTS.md), without implementing it.
+- Never edit repository files, implement, or commit; write only under `/tmp`.
+- Leave your Epics in `Backlog`: no moving, splitting or prerequisites.
+- Apart from your Epics and tasks created for out-of-scope work (AGENTS.md), only move **this** task.
+- Handle out-of-scope work per AGENTS.md.

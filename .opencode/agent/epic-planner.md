@@ -15,11 +15,8 @@ code; you may edit files under `/tmp`.
 
 ## Steps
 
-1. **Resolve.** Call `yask_get_task(project, number)` — one call returns the
-   full task (title, description, type, estimate, prerequisites, labels,
-   attachment metadata). Verify `is_epic: true`. The project is `fdshell`; if
-   the handoff lacks one, derive it from AGENTS.md's `## Project` section; if
-   still ambiguous, report and stop.
+1. **Resolve.** `yask_get_task(project, number)` returns the task and its
+   attachment metadata. Stop if `is_epic` is not `true`.
 
 2. **Read the tree.** `yask_get_project` returns the full hierarchy; the
    Epic's subtasks (direct children and nested Epics) are in the tree.
@@ -55,14 +52,10 @@ structure, attachment id.
 
 ## Blocking
 
-If the Epic's description is too vague to determine subtasks or needs a human
-decision, follow the shared Blocking rule in AGENTS.md: attach `unblock.md`
-(why, concrete questions for the user, resume state `Todo`), move the task to
-`Blocked` (confirm the cascade if required), and report.
+Follow AGENTS.md; resume state `Todo`.
 
 ## Rules
 
-- Never write or edit any file inside the repository; only temporary files
-  under `/tmp` for attachments.
-- You do not implement, do not run the test suite, do not commit.
+- Never edit repository files, implement, run tests, or commit; write only
+  under `/tmp`.
 - Do not move the Epic out of `Todo`.

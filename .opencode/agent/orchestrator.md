@@ -62,7 +62,8 @@ Use the task's `state`, `yask_get_task` for `type`/`is_epic`, and — for
 
 | Task state | Condition | Dispatch to |
 |---|---|---|
-| `Todo` / `Planning` | Epic (`is_epic: true`) | Epic Planner |
+| `Todo` / `Planning` | Epic, ready to close (see below) | Judge |
+| `Todo` / `Planning` | any other Epic (`is_epic: true`) | Epic Planner |
 | `Todo` / `Planning` | type `Investigation` | Investigator |
 | `Todo` / `Planning` | otherwise | Planner |
 | `In progress` | type `Investigation` (re-work after a verdict) | Investigator |
@@ -70,6 +71,10 @@ Use the task's `state`, `yask_get_task` for `type`/`is_epic`, and — for
 | `In progress` | `yask_last_attachment` raises "not found" | Planner (planning only) |
 | `Review` | last attachment is `review.md` | Judge |
 | `Review` | otherwise / no attachment | Reviewer |
+
+An Epic is **ready to close** when it has an `epic-plan.md` attachment, has at
+least one direct child, and every direct child (check `yask_get_project`) is
+`Done`/`Archived`.
 
 For a rework task (sent back by the Judge), the Judge's `verdict.md` is the
 last attachment, so the `In progress` rows above apply — most often
@@ -104,7 +109,7 @@ model), do not treat it as a blocking situation and do not move the task to
 `Blocked`. The task is still in its current state; remove it from the
 in-flight set and dispatch the same role for the same task again immediately.
 The next dispatch resumes it in its own worktree, adopting any uncommitted
-work left there (see `AGENTS.md` → Branches and commits). Only report a stall
+work left there (see `AGENTS.md` → Worktrees and commits). Only report a stall
 to the user if the *same* dispatch fails repeatedly with no progress, or if
 the task genuinely needs a decision.
 
@@ -125,17 +130,6 @@ actionable, that is a valid end state.
 
 ## Rules
 
-- Never modify, move, archive, or attach anything yourself; never commit.
-  Your only actions are read-only `yask_*` tools, the Task tool, and reading
-  files.
-- Never implement code yourself, even trivially.
-- Only spawn the six roles above.
-- When orchestrating parallel execution, pass `parallel=N` to
-  `yask_get_next_task` and dispatch up to `N` ready tasks concurrently; never
-  run two dispatches for the same task at once (the in-flight set is the
-  guard).
-- Respect prerequisites: never dispatch a task whose prerequisite is not yet
-  `Done`/`Archived`; the prerequisite is the ready task.
-- Tasks in the rework set (returned to `In progress` with a Judge `verdict.md`)
-  take priority within the next parallel batch and are dispatched immediately,
-  never held back behind unrelated dispatches.
+- Never modify, move, archive, attach, commit or implement anything yourself.
+  Use only read-only `yask_*` tools, the Task tool, and file reads.
+- Only spawn the six roles above, and never two dispatches for one task.

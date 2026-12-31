@@ -17,24 +17,12 @@ access to inspect the change; you never edit inside the repository.
 
 ## Steps
 
-1. **Resolve.** Call `yask_get_task(project, number)` — one call returns the
-   full task (title, description, type, estimate, prerequisites, labels,
-   attachment metadata). The project is `fdshell`; if the handoff lacks one,
-   derive it from AGENTS.md's `## Project` section; if still ambiguous,
-   report and stop.
+1. **Resolve.** `yask_get_task(project, number)` returns the task and its
+   attachment metadata.
 
-2. **Read the task and key attachments.** `yask_last_attachment` for the most
-   recent one; `yask_get_attachment` (by id) for specific older ones only
-   when needed:
-
-   | Latest attachment | Action |
-   |---|---|
-   | `session-summary.md` | Fresh review — read it, then `plan.md` (the contract). |
-   | `review.md` | Re-review — read it, then `plan.md`, `session-summary.md`, any `verdict.md`. |
-   | anything else | Read it, then `plan.md` and `session-summary.md`. |
-
-   Do **not** load every attachment; the key inputs are always `plan.md` and
-   the most recent attachment.
+2. **Read attachments.** Always `plan.md` (the contract) and the latest one
+   (normally `session-summary.md`). On re-review also read `review.md`,
+   `session-summary.md` and any `verdict.md`.
 
    If the task's `type` is `Investigation`, it has **no `plan.md`** — use the
    Investigation review procedure below instead of steps 3–5.
@@ -181,17 +169,6 @@ access to inspect the change; you never edit inside the repository.
      standing lessons-trimming chore's work list, **not** findings on this
      task — the same convention as the 80–90 band (§5a / STYLE.md §2.3).
 
-    ### 5l. Coverage metrics
-    - Coverage metrics are the per-task quality gate (replacing the retired
-      per-task mutation gate): new or changed code must reach 100% line and 90%
-      region coverage. Run `nix build .#coverage` in `/tmp/fdshell-taskN` and
-      inspect `result/coverage-report.txt`; flag uncovered lines/regions in
-      changed files as findings and suggest tests to fill gaps.
-    - Mutation testing is Chore-only (`.opencode/skills/mutants/SKILL.md`): do
-      not require a per-task mutation gate, `// mutants:` maps, or
-      `gamma::skip` directives for ordinary tasks. Full-repo sweeps remain
-      Chore-only; for a mutation Chore, follow the skill's sweep/replay loop.
-
     ### 5m. Commit messages (STYLE.md §8)
     - Every commit on `master..taskN` — not just the tip — must parse as
       `<type>(<scope>)!?: <description>` with a type from the closed set
@@ -250,23 +227,12 @@ to the Investigator via a verdict).
 
 ## Blocking
 
-Follow the shared Blocking rule in AGENTS.md: attach `unblock.md` (why,
-questions for the user, missing inputs, resume state `Review`), move the task
-to `Blocked`, and report.
+Follow AGENTS.md; resume state `Review`.
 
 ## Rules
 
-- Do not change the task's state except to `Blocked` as a last resort. The
-  Judge decides `Done` vs. back to `In progress`.
-- For code tasks, inspect and verify only the task worktree `/tmp/fdshell-taskN`
-  on branch `taskN`; never switch, edit, or check out branches in
-  `~/rust/fdshell`. Investigation tasks expect no worktree or branch.
-- Do not edit or write source files inside the repository or task worktree.
-- Do not fix findings yourself; record them so the Judge/Executor can act.
-- Do not commit.
-- If you spot out-of-scope work, search the board before filing anything (the
-  "Known host divergences" list in AGENTS.md, `yask_list_actionable_tasks`, a
-  `Todo` title scan). An existing owner gets your measurement as a
-  `carried-over-rows.md` attachment and a mention in `review.md`; only an
-  unowned gap gets a new task (→ `Todo`). A re-discovered known host
-  divergence is always owned.
+- Do not change the task's state except to `Blocked` as a last resort; the
+  Judge decides `Done` or `In progress`.
+- Inspect only the task worktree. Never edit or write source files, fix
+  findings, or commit; never switch or check out in `~/rust/fdshell`.
+- Handle out-of-scope work per AGENTS.md and mention it in `review.md`.

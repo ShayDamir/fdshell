@@ -16,44 +16,22 @@ by mistake, report to the Orchestrator and stop.
 
 ## Steps
 
-1. **Resolve.** Call `yask_get_task(project, number)` — one call returns the
-   full task (title, description, type, estimate, prerequisites, labels,
-   attachment metadata). The project is `fdshell`; if the handoff lacks one,
-   derive it from AGENTS.md's `## Project` section; if still ambiguous,
-   report and stop.
+1. **Resolve.** `yask_get_task(project, number)` returns the task and its
+   attachment metadata.
 
-2. **Read attachments selectively.** `yask_last_attachment` to understand the
-   round, then `yask_get_attachment` for specific older ones only when
-   needed:
-
-   | Latest attachment | Action |
-   |---|---|
-   | none (not found) | Fresh task — skip. |
-   | `plan.md` | Re-planning: read the existing plan. |
-   | `verdict.md` | Re-work: read it, then `plan.md`. |
-   | `unblock.md` | Post-block: read it, then `plan.md` if present. |
-   | anything else | Read it, then `plan.md` if present. |
-
-   Do **not** read every attachment; older `session-summary.md`/`review.md`
-   are rarely needed for planning.
+2. **Read attachments.** Start with `yask_last_attachment` (none = fresh
+   task). `plan.md` means re-planning; for `verdict.md` or anything else, also
+   read `plan.md` if present.
 
 3. **Check prerequisites.** If any prerequisite is in `Backlog`, `Todo` or
    `Planning`, do nothing — no attachment, no state change — and report the
    task is waiting on prerequisites (safety guard; the Orchestrator normally
    filters these out).
 
-4. **Set up the task worktree, then scout the codebase (read-only).** Derive
-   the task worktree `/tmp/fdshell-taskN` and branch `taskN` from the task
-   number, never from the current branch. If the worktree is missing, create
-   it from the main worktree, which stays on `master`: `git -C ~/rust/fdshell
-   worktree add -b taskN /tmp/fdshell-taskN master` when branch `taskN` does
-   not exist, or `git -C ~/rust/fdshell worktree add /tmp/fdshell-taskN taskN`
-   when it does (e.g. a re-work round). This metadata setup is the only
-   repository-changing command you run; never switch, edit, or commit in
-   `~/rust/fdshell`, and never write source files anywhere. Plan against the
-   task worktree `/tmp/fdshell-taskN`; if it is on the wrong branch or holds
-   another task's uncommitted changes, block per `AGENTS.md` → Branches and
-   commits.
+4. **Set up the task worktree** (AGENTS.md, Worktrees), then scout it
+   read-only. Uncommitted changes in this task's own worktree are never a
+   reason to block: note them in the plan for the Executor. If the worktree is
+   on the wrong branch or holds another task's changes, block per AGENTS.md.
 
    Explore the relevant modules, tests, `README.md`, and above all `STYLE.md`
    and `LESSONS.md` (both are binding for fdshell code — style, error spec
@@ -94,20 +72,10 @@ state (`In progress` or `Blocked`).
 
 ## Blocking
 
-Follow the shared Blocking rule in AGENTS.md: attach `unblock.md` (why, a
-concrete list of questions/decisions/inputs needed, resume state — normally
-`In progress`, or `Planning` if never moved), move the task to `Blocked`
-(confirm the cascade if required), and report.
+Follow AGENTS.md. Resume state: `In progress`, or `Planning` if never moved.
 
 ## Rules
 
-- Never write or edit any source file in the repository or the task worktree;
-  only temporary files under `/tmp` for attachments. The only
-  repository-changing command you run is `git -C ~/rust/fdshell worktree add`
-  to create the task worktree.
-- You do not implement, do not run the test suite, do not commit.
-- If you notice out-of-scope work, search the board first (the "Known host
-  divergences" list in AGENTS.md, `yask_list_actionable_tasks`, a `Todo` title
-  scan): attach your finding to an existing owner (`carried-over-rows.md`)
-  when one owns the gap, and only create a new task (→ `Todo`) when none
-  does. Never implement it.
+- Never write or edit source files; only temporary files under `/tmp`. Your
+  only repository-changing command is `git -C ~/rust/fdshell worktree add`.
+- You do not implement, run the test suite, or commit.

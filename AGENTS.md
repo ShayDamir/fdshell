@@ -69,7 +69,7 @@ Tasks with unmet prerequisites are skipped. `Blocked`/`Backlog` wait on the user
 
 **Scope:** subagents touch only their own task, except: creating tasks for unowned work; the Judge archiving tasks the reviewed task's attachments flag as superseded (each with `verdict.md`); and Chore respawn.
 
-**Attachments:** each subagent loads its task with `yask_get_task(project, number)` and reads only relevant attachments (`yask_last_attachment`, older only if needed). Write markdown to `/tmp`, then `yask_add_attachment` (`file_path`, `content_type: text/markdown`, canonical `filename`):
+**Attachments:** each subagent loads its task with `yask_get_task(project, number)` and reads only relevant attachments (`yask_last_attachment`, older only if needed). Write markdown to `/tmp/opencode/`, then `yask_add_attachment` (`file_path`, `content_type: text/markdown`, canonical `filename`):
 - `plan.md` (Planner), `epic-plan.md` (Epic Planner: breakdown, prerequisites, order), `investigation.md` (Investigator)
 - `session-summary.md` (Executor: changes, verification, deviations), `review.md` (Reviewer: plan→code check, findings, verdict)
 - `verdict.md` (Judge: required fixes or why archived), `unblock.md` (any), `carried-over-rows.md` (any)
