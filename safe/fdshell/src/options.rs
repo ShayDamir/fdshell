@@ -80,6 +80,10 @@ pub const OPTIONS: &[(&[u8], u32, u8)] = &[
 /// `options/tests.rs` kill it (`+`→`-` is a const-eval overflow, unviable).
 pub const DEFAULTS: u32 = EXPAND_ALIASES + PROMPTVARS + CHECKWINSIZE;
 
+/// The option trio (`lookup` / `name_of` / `flag_lookup`) stays free functions
+/// over the [`OPTIONS`] table: options are bare `u32` bits with no host type,
+/// and inventing an `Options` type just to hold them would be a new domain
+/// type for a table lookup (task #874's audit rejected that on those grounds).
 pub fn lookup(name: &ShortCStr) -> Option<u32> {
     OPTIONS
         .iter()

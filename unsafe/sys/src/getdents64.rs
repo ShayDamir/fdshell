@@ -35,6 +35,11 @@ pub struct DirEntry<'a> {
 
 /// Read directory entries from `fd` into `buf`, returning the number of bytes
 /// placed in `buf` (`0` at end of directory, error otherwise).
+///
+/// Deliberately a free function, not a `LocalFd` method: its only production
+/// caller is [`LocalFd::dir_batch`] in this file, which is the entry point, and
+/// this is the raw one-shot wrapper behind it. A method would only rename the
+/// call (task #874's audit rejected the conversion on those grounds).
 pub fn getdents(fd: &LocalFd, buf: &mut [u8]) -> Result<usize, SyscallError> {
     // SAFETY: `buf.as_mut_ptr()` addresses `buf.len()` bytes valid for the
     // duration of the call; `getdents64` writes records into it and reads only

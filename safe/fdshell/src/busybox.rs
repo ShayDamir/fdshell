@@ -10,6 +10,9 @@ use core::ffi::CStr;
 use sys::{ExportedCStr, LocalFd, ShortCStr};
 
 /// Return the basename of `argv0` if it names a shell builtin, else `None`.
+/// Deliberately a free function, not a `ShortCStr` method: the name set is the
+/// fdshell dispatch table (the generic string type, STYLE §6.3, has no
+/// business knowing it) and the only caller is `main.rs` (task #874's audit).
 pub fn builtin_name(argv0: &ShortCStr) -> Option<ShortCStr> {
     let base = base_name(argv0)?;
     child::dispatch::is_dispatched(&base).then_some(base)
