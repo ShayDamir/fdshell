@@ -26,12 +26,14 @@ mod regex;
 
 /// Evaluate a parsed body to its truth value.
 pub(crate) fn eval(
-    ast: &Node,
+    arena: &[Node],
+    root: usize,
     items: &[Item],
     cache: &mut HashMap<ShortCStr, ExportedFd>,
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
-    match ast {
+    let node = arena.get(root).ok_or(Report::new(CmdError::Never))?;
+    match node {
         Node::Single(i) => Ok(!operand(items, *i, cache, cell)?
             .value
             .as_ref()
@@ -39,9 +41,13 @@ pub(crate) fn eval(
             .is_empty()),
         Node::Unary { op, arg } => primary::unary(items, *op, *arg, cache, cell),
         Node::Binary { lhs, op, rhs } => primary::binary(items, *lhs, *op, *rhs, cache, cell),
-        Node::Not(e) => Ok(!eval(e, items, cache, cell)?),
-        Node::And(a, b) => Ok(eval(a, items, cache, cell)? && eval(b, items, cache, cell)?),
-        Node::Or(a, b) => Ok(eval(a, items, cache, cell)? || eval(b, items, cache, cell)?),
+        Node::Not(child) => Ok(!eval(arena, *child, items, cache, cell)?),
+        Node::And(l, r) => {
+            Ok(eval(arena, *l, items, cache, cell)? && eval(arena, *r, items, cache, cell)?)
+        }
+        Node::Or(l, r) => {
+            Ok(eval(arena, *l, items, cache, cell)? || eval(arena, *r, items, cache, cell)?)
+        }
     }
 }
 

@@ -85,18 +85,12 @@ fn a_semicolon_is_a_word_the_grammar_refuses() {
 
 #[test]
 fn the_shapes_the_grammar_builds() {
-    assert!(matches!(
-        parse(&lex(b" a ").unwrap()).unwrap(),
-        Node::Single(0)
-    ));
-    assert!(matches!(
-        parse(&lex(b" a && b || ! c ").unwrap()).unwrap(),
-        Node::Or(..)
-    ));
-    assert!(matches!(
-        parse(&lex(b" ( a == b ) ").unwrap()).unwrap(),
-        Node::Binary { .. }
-    ));
+    let (arena, root) = parse(&lex(b" a ").unwrap()).unwrap();
+    assert!(matches!(arena.get(root), Some(Node::Single(0))));
+    let (arena, root) = parse(&lex(b" a && b || ! c ").unwrap()).unwrap();
+    assert!(matches!(arena.get(root), Some(Node::Or(..))));
+    let (arena, root) = parse(&lex(b" ( a == b ) ").unwrap()).unwrap();
+    assert!(matches!(arena.get(root), Some(Node::Binary { .. })));
 }
 
 #[test]

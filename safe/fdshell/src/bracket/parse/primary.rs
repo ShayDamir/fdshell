@@ -13,28 +13,33 @@ use crate::bracket::parse::{PATTERN, next, op_at};
 use crate::child::test::registry;
 use crate::error::cmd::CmdError;
 
-use super::Node;
-use super::parse_or;
+use alloc::vec::Vec;
+
+use super::{Node, parse_or, push};
 
 pub(super) fn parse_primary(
     items: &[Item],
+    arena: &mut Vec<Node>,
     pos: &mut usize,
     depth: u32,
-) -> Result<Node, Report<CmdError>> {
+) -> Result<usize, Report<CmdError>> {
     if op_at(items, *pos) == Some(b"(") {
         // Entering a group is the nesting level the parent's guard counts; the
         // carrier is `saturating_add` for the reason `parse_not` states.
-        return group(items, pos, depth.saturating_add(1));
+        return group(items, arena, pos, depth.saturating_add(1));
     }
     if !matches!(items.get(*pos), Some(Item::Word(_))) {
         bail!(CmdError::BracketUsage);
     }
     let lhs = next(items, pos)?;
     if is_unary(items, lhs) {
-        return Ok(Node::Unary {
-            op: lhs,
-            arg: operand(items, pos)?,
-        });
+        return Ok(push(
+            arena,
+            Node::Unary {
+                op: lhs,
+                arg: operand(items, pos)?,
+            },
+        ));
     }
     if is_binary(items, lhs) {
         // A binary operator cannot start an expression.
@@ -43,14 +48,19 @@ pub(super) fn parse_primary(
     if is_binary(items, *pos) {
         // A word followed by a binary operator is `ARG OP ARG`.
         let (op, rhs) = (next(items, pos)?, operand(items, pos)?);
-        return Ok(Node::Binary { lhs, op, rhs });
+        return Ok(push(arena, Node::Binary { lhs, op, rhs }));
     }
-    Ok(Node::Single(lhs))
+    Ok(push(arena, Node::Single(lhs)))
 }
 
-fn group(items: &[Item], pos: &mut usize, depth: u32) -> Result<Node, Report<CmdError>> {
+fn group(
+    items: &[Item],
+    arena: &mut Vec<Node>,
+    pos: &mut usize,
+    depth: u32,
+) -> Result<usize, Report<CmdError>> {
     next(items, pos)?;
-    let inner = parse_or(items, pos, depth)?;
+    let inner = parse_or(items, arena, pos, depth)?;
     if op_at(items, *pos) != Some(b")") {
         bail!(CmdError::BracketUsage);
     }

@@ -23,10 +23,10 @@ use crate::state::ShellState;
 /// it does not. A malformed expression is a `CmdError` the caller reports.
 pub(crate) fn run(body: &[u8], cell: &ForkCell<ShellState>) -> Result<bool, Report<CmdError>> {
     let items = lex::lex(body)?;
-    let ast = parse::parse(&items)?;
+    let (arena, root) = parse::parse(&items)?;
     // One substitution cache for the whole body, as `case` keeps its own.
     let mut cache: HashMap<ShortCStr, ExportedFd> = HashMap::new();
-    eval::eval(&ast, &items, &mut cache, cell)
+    eval::eval(&arena, root, &items, &mut cache, cell)
 }
 
 #[cfg(test)]
