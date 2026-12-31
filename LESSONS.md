@@ -17599,7 +17599,7 @@ per line — without the swap a 2-item list renders side-by-side instead
 of stacked, and the plan's "≤10 entries, one per line" guess (measured:
 10 items at `COLUMNS=80` give 2 rows) is wrong. `COLUMNS` and `PS3`
 are re-read on every print, like bash's `default_columns` call inside
-`select_query`. Pins: `run/select_run/menu/tests.rs::layout_follows_bashs_column_rule`,
+`select_query`. Pins: `run/select_run/menu/layout/tests.rs::layout_follows_bashs_column_rule`,
 `tests/select.rs::valid_choice_runs_the_body_and_the_menu_shows_once`,
 `tests/select.rs::body_clearing_reply_redisplays_the_menu`,
 `tests/select.rs::menu_columns_at_columns_40`.

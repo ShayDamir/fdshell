@@ -144,12 +144,12 @@ fn partial_line_at_eof_binds_reply_only() {
     assert_eq!(code, 0);
 }
 
-/// Immediate EOF leaves `REPLY` untouched (it was never bound) and reports
-/// the empty value.
+/// Immediate EOF clears `REPLY` to the empty value (preset here, so the pin
+/// distinguishes clearing from leaving it unset) and leaves `x` untouched.
 #[test]
-fn immediate_eof_leaves_reply_untouched() {
+fn immediate_eof_clears_reply() {
     let (out, err, code) = run(
-        r#"select x in a b; do echo BODY; done; echo "after x=[$x] REPLY=[$REPLY] rc=$?""#,
+        r#"REPLY=preset; select x in a b; do echo BODY; done; echo "after x=[$x] REPLY=[$REPLY] rc=$?""#,
         "",
     );
     assert_eq!(out, "\nafter x=[] REPLY=[] rc=1\n");
@@ -346,6 +346,158 @@ fn background_job_reads_the_shells_stdin() {
     );
     assert_eq!(out, "x=a\ndone\n");
     assert_eq!(code, 0);
+}
+
+/// A read error (stdin is a directory: the open succeeds, the read answers
+/// `EISDIR`) reports, prints the EOF-style newline on stdout, and ends the
+/// loop at status 1 — the `Err(report)` arm of `body.rs`'s choice read.
+#[test]
+fn read_error_from_a_directory_stdin() {
+    let dir = scratch("select-dir-stdin");
+    let out = Command::new(BIN)
+        .current_dir(&*dir)
+        .args([
+            "-c",
+            r#"select x in a b; do echo BODY; done; echo "after rc=$?""#,
+        ])
+        .stdin(Stdio::from(std::fs::File::open(&*dir).unwrap()))
+        .output()
+        .unwrap();
+    let (stdout, stderr, code) = (
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+        out.status.code().unwrap_or(-1),
+    );
+    assert_eq!(stdout, "\nafter rc=1\n");
+    assert_eq!(code, 0);
+    assert!(stderr.starts_with("1) a\n2) b\n#? "), "stderr: {stderr}");
+    assert!(stderr.contains("read failed"), "stderr: {stderr}");
+    assert!(stderr.contains("Is a directory"), "stderr: {stderr}");
+}
+
+/// A `read` after a `select` consumes the putback tail: the select's chunk
+/// held both lines, so the leftover line must survive for the `read`
+/// builtin, not be discarded with the select's read.
+#[test]
+fn following_read_consumes_the_putback_tail() {
+    let (out, err, code) = run(
+        r#"select x in a b; do echo "x=$x"; break; done; read after; echo "after=[$after] rc=$?""#,
+        "1\nextra\n",
+    );
+    assert_eq!(out, "x=a\nafter=[extra] rc=0\n");
+    assert_eq!(err, "1) a\n2) b\n#? ");
+    assert_eq!(code, 0);
+}
+
+/// Input via `done < file` is read from the dup2'd fd 0, and the EOF
+/// newline lands on stdout after the body.
+#[test]
+fn done_input_redirect_reads_the_file() {
+    let dir = scratch("select-done-input");
+    std::fs::write(dir.join("in.txt"), "2\n").unwrap();
+    let (out, err, code) = run_in(
+        &dir,
+        r#"select x in a b; do echo "x=$x"; done < in.txt; echo "after rc=$?""#,
+        "",
+    );
+    assert_eq!(out, "x=b\n\nafter rc=1\n");
+    assert_eq!(err, "1) a\n2) b\n#? #? ");
+    assert_eq!(code, 0);
+}
+
+/// The word list is expanded like `for`'s: a glob is sorted, and quoted
+/// words stay single entries with their spaces intact.
+#[test]
+fn glob_and_quoted_word_lists() {
+    let dir = scratch("select-glob");
+    for name in ["aa", "ab", "ba"] {
+        std::fs::write(dir.join(name), "").unwrap();
+    }
+    let (out, err, code) = run_in(
+        &dir,
+        r#"select x in a*; do echo "x=$x"; break; done"#,
+        "1\n",
+    );
+    assert_eq!(out, "x=aa\n");
+    assert_eq!(err, "1) aa\n2) ab\n#? ");
+    assert_eq!(code, 0);
+
+    let (out, _err, code) = run(
+        r#"select x in "a b" 'c d' e; do echo "x=[$x]"; break; done"#,
+        "2\n",
+    );
+    assert_eq!(out, "x=[c d]\n");
+    assert_eq!(code, 0);
+}
+
+/// A `select` inside a function body runs and reads the caller's stdin.
+#[test]
+fn select_inside_a_function() {
+    let (out, err, code) = run(
+        r#"f() { select x in a b; do echo "x=$x"; break; done; }; f"#,
+        "2\n",
+    );
+    assert_eq!(out, "x=b\n");
+    assert_eq!(err, "1) a\n2) b\n#? ");
+    assert_eq!(code, 0);
+}
+
+/// A heredoc in the body parses and runs: the body text past the closing
+/// `done` is heredoc data, not block structure.
+#[test]
+fn heredoc_in_the_body() {
+    let (out, err, code) = run(
+        "select x in a b; do cat <<EOF; break; done\nhello\nEOF",
+        "1\n",
+    );
+    assert_eq!(out, "hello\n");
+    assert_eq!(err, "1) a\n2) b\n#? ");
+    assert_eq!(code, 0);
+}
+
+/// A fatal word-list expansion fails before the first prompt: no menu, no
+/// body, house status 1 (bash answers rc 127; the fatal-expansion rule is
+/// shared with `for`, measured on `for` directly).
+#[test]
+fn expansion_failure_fails_before_the_first_prompt() {
+    let (out, err, code) = run(
+        r#"set -u; select x in $unsetvar; do echo BODY; done; echo after"#,
+        "",
+    );
+    assert_eq!(out, "");
+    assert!(err.contains("unbound variable"), "stderr: {err}");
+    assert!(!err.contains("#? "), "stderr: {err}");
+    assert_eq!(code, 1);
+}
+
+/// `COLUMNS` is re-read on every menu print: after a body that clears
+/// `REPLY` (forcing a redisplay) and sets `COLUMNS=40`, the next menu uses
+/// the 40-column layout.
+#[test]
+fn columns_assignment_in_the_body_changes_the_next_menu() {
+    let items = (1..=30)
+        .map(|k| format!("i{k}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let (out, err, code) = run(
+        &format!(r#"COLUMNS=80; select x in {items}; do echo "x=$x"; REPLY=; COLUMNS=40; done"#),
+        "1\n2\n",
+    );
+    assert_eq!(out, "x=i1\nx=i2\n\n");
+    let menu_80 = "1) i1\t  5) i5\t   9) i9   13) i13  17) i17  21) i21  25) i25  29) i29\n\
+2) i2\t  6) i6\t  10) i10  14) i14  18) i18  22) i22  26) i26  30) i30\n\
+3) i3\t  7) i7\t  11) i11  15) i15  19) i19  23) i23  27) i27\n\
+4) i4\t  8) i8\t  12) i12  16) i16  20) i20  24) i24  28) i28\n";
+    let menu_40 = "1) i1\t  9) i9\t  17) i17  25) i25\n\
+2) i2\t 10) i10  18) i18  26) i26\n\
+3) i3\t 11) i11  19) i19  27) i27\n\
+4) i4\t 12) i12  20) i20  28) i28\n\
+5) i5\t 13) i13  21) i21  29) i29\n\
+6) i6\t 14) i14  22) i22  30) i30\n\
+7) i7\t 15) i15  23) i23\n\
+8) i8\t 16) i16  24) i24\n";
+    assert_eq!(err, format!("{menu_80}#? {menu_40}#? {menu_40}#? "));
+    assert_eq!(code, 1);
 }
 
 /// Parse errors carry the house shape: the stray `done` for a missing

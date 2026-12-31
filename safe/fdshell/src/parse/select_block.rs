@@ -13,7 +13,7 @@ use crate::parse::part_text::part_text;
 use crate::parse::semi::{
     HeredocStructure, List, Term, block_body, ensure_before_closer, find_preceded_by, up_to_closing,
 };
-use error_stack::{Report, ResultExt, bail, ensure};
+use error_stack::{Report, ResultExt, bail};
 use sys::ScriptText;
 
 pub(crate) fn tokens_to_select(
@@ -24,8 +24,8 @@ pub(crate) fn tokens_to_select(
     // One structure for the whole block (task #837); `closed` is a prefix,
     // so its indices are the structure's indices.
     let structure = HeredocStructure::for_tokens(line, tokens);
-    // The `select` keyword, its variable name and the `in` that opens the word
-    // list are the head, and their three errors are the head's contract.
+    // The variable name and the `in` that opens the word list are the head,
+    // and their errors are the head's contract.
     let (var, in_pos) = head::head(tokens, line)?;
     // The anchor the `do` search and the word list are measured from: the `in`
     // token index, or the name index when the clause has no `in` — the slot
@@ -89,12 +89,8 @@ pub(crate) fn tokens_to_select(
     let done_idx = closed.len() - 1;
     let redirects =
         crate::parse::block_tail::redirects(b"done", tokens.get(done_idx..).unwrap_or(&[]), text)?;
-    ensure!(
-        closed
-            .last()
-            .is_some_and(|tok| crate::parse::block_tail::is_closer(tok, b"done")),
-        ParseError::ExpectedDone
-    );
+    // `up_to_closing` guarantees the truncated slice ends at the `done`
+    // closer, so there is no `ExpectedDone` re-check to make here.
     // POSIX #2.9.1: the closer is preceded by a command-list terminator — `;`
     // (a newline tokenizes as one), or the plain `&` that backgrounds the
     // body's last statement — **or** by the closer of the compound command

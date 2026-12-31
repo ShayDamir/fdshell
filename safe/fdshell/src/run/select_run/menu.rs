@@ -14,12 +14,9 @@ use sys::fork_cell::ForkCell;
 
 pub(super) use layout::{ps3, reply_is_empty};
 
-/// Print the numbered menu for `words` to stderr (best-effort).
+/// Print the numbered menu for `words` to stderr (best-effort). The caller
+/// returns before the loop on an empty list, so `words` is never empty here.
 pub(super) fn print_menu(words: &[ImportedStr], cell: &ForkCell<ShellState>) {
-    if words.is_empty() {
-        let _ = sys::ERR.write_all(b"\n");
-        return;
-    }
     let max_word = words
         .iter()
         .map(|w| w.value.as_bytes().map_or(0, |b: &[u8]| b.len()))

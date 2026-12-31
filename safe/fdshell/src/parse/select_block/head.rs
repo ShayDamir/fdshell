@@ -1,7 +1,8 @@
 // mutants: --test-lib
 
-//! The **head** of a `select` block: the `select` keyword, its variable name,
-//! and the `in` that opens the word list. POSIX #2.9.1 makes that `in`
+//! The **head** of a `select` block: its variable name and the `in` that opens
+//! the word list (the `select` keyword itself is the dispatch gate, see
+//! [`head`]). POSIX #2.9.1 makes that `in`
 //! **optional**: a clause without it is `select name`, and its list is the
 //! positional parameters. The slot behind the name holds the clause
 //! terminator **or** — only for this wordless clause — the clause keyword
@@ -28,8 +29,10 @@ fn closes_the_wordless_clause(tok: &Token, line: &[u8]) -> bool {
     tok.span_word(b";") || keyword_word(tok, line, b"do")
 }
 
-/// The `select` head: check the `select` keyword, take the variable name, and
-/// find the `in` that opens the word list.
+/// The `select` head: take the variable name and find the `in` that opens the
+/// word list. The `select` keyword itself is the dispatch gate
+/// (`parse/dispatch.rs` calls here only after `is(b"select")`), so there is no
+/// `ExpectedSelect` check to repeat.
 ///
 /// Returns the variable word and the index of the `in` token — the index the
 /// caller measures its `do` search and its word list from — or `None` when the
@@ -41,12 +44,6 @@ pub(super) fn head(
     tokens: &[Token],
     line: &[u8],
 ) -> Result<(ShortCStr, Option<usize>), Report<ParseError>> {
-    ensure!(
-        tokens
-            .first()
-            .is_some_and(|Token { word: t, .. }| t.eq_bytes(b"select")),
-        ParseError::ExpectedSelect
-    );
     let slot = tokens.get(1).ok_or(ParseError::ExpectedVariableName)?;
     let var = slot.word.clone();
     name_slot::check_name_slot(slot, line, &var, false, |word| {

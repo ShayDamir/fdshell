@@ -115,8 +115,6 @@ pub(crate) enum ParseError {
     /// '{word}' is not a valid identifier (a for-variable name is letters, digits
     /// and underscore, not starting with a digit)
     ForNameNotAnIdentifier { word: sys::ShortCStr },
-    /// expected 'select'
-    ExpectedSelect,
     /// '{word}' is not a valid identifier (a select-variable name is letters,
     /// digits and underscore, not starting with a digit)
     SelectNameNotAnIdentifier { word: sys::ShortCStr },
