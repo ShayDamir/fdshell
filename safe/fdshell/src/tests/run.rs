@@ -1785,26 +1785,33 @@ fn full_line_comment_after_command_is_skipped() {
     assert_eq!(out, b"a\nb\n");
 }
 
+/// Exit statuses are taken modulo 256, as bash does: `exit 256` exits 0,
+/// `exit 999` exits 231 and `exit -1` exits 255 — they are not rejected.
 #[test]
-fn exit_rejects_negative_code() {
-    let err = capture_stderr(|| {
-        let cell = make_cell();
-        run_one(b"exit -1", &cell).unwrap();
-        let state = borrow_state(&cell);
-        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
-    });
-    reports(&err, b"exit: invalid argument");
-}
-
-#[test]
-fn exit_rejects_overflow_code() {
-    let err = capture_stderr(|| {
-        let cell = make_cell();
-        run_one(b"exit 256", &cell).unwrap();
-        let state = borrow_state(&cell);
-        assert!(matches!(state.last_status, WaitStatus::Exited(1)));
-    });
-    reports(&err, b"exit: invalid argument");
+fn exit_wraps_its_code_modulo_256() {
+    for (word, code) in [
+        ("256", 0),
+        ("257", 1),
+        ("999", 231),
+        ("-1", 255),
+        ("-257", 255),
+    ] {
+        let script = format!("exit {word}");
+        let (_, pidfd_opt) = sys::fork_pidfd::fork_pidfd().unwrap();
+        match pidfd_opt {
+            None => {
+                let cell = make_cell();
+                // A successful parse exits with the wrapped code and never
+                // returns; a regression panics here.
+                run_one(script.as_bytes(), &cell).unwrap();
+                sys::exit(42);
+            }
+            Some(pidfd) => {
+                let status = pidfd.wait_pidfd().unwrap();
+                assert_eq!(status.exit_code(), code, "word {word:?}");
+            }
+        }
+    }
 }
 
 /// Task #600: `exit` parses its code through bash's `legal_number` grammar,

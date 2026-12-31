@@ -6,8 +6,6 @@
 pub enum CmdError {
     /// invalid command
     Invalid,
-    /// exit: invalid argument
-    ExitArgInvalid,
     /// {command}: captures are not supported
     CapturesNotSupported { command: &'static str },
     /// {command}: `builtin`/`command` prefix is not supported

@@ -50,7 +50,10 @@ impl ShellState {
     }
 
     pub fn set_last_exit(&mut self, code: i32) {
-        self.record_status(WaitStatus::Exited(code));
+        // User-supplied statuses (`return`) are taken modulo 256, as bash
+        // does: `return 999` answers `$?` 231. Internal callers already
+        // pass `0..=255`, so the wrap is the identity for them.
+        self.record_status(WaitStatus::Exited(code.rem_euclid(256)));
     }
 
     /// The **one** door for a status write (task #652): `last_status` takes the

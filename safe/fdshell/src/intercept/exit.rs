@@ -2,7 +2,7 @@
 
 mod help;
 use alloc::vec::Vec;
-use error_stack::{Report, ResultExt, ensure};
+use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
 use crate::error::cmd::CmdError;
@@ -40,7 +40,9 @@ pub(crate) fn run_exit(
             state.last_status.exit_code() as i128
         }
     };
-    ensure!((0..=255).contains(&code), CmdError::ExitArgInvalid);
+    // Exit statuses are taken modulo 256, as bash does: `exit 256` exits 0,
+    // `exit 999` exits 231, `exit -1` exits 255.
+    let code = code.rem_euclid(256);
     let code = i32::try_from(code).change_context(CmdError::Never)?;
     // The EXIT trap runs at most once per shell before the process ends
     // (bash measured), so an `exit` raised from inside a trap action exits
