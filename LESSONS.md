@@ -7610,7 +7610,16 @@ are the drift risk of this design: they are not shared code, so pin both
 spellings side by side (`"$@"`, `""$@`, `"$@"y`, `x"$@"y`, `x$@y`, `x"$@"`) in
 `tests/positional.rs::whole_word_and_embedded_dollar_at_paths_agree` and never
 move a pin to match fdshell's output — every expectation in task #222's tables
-was re-measured in bash 5.3.9 first.
+was re-measured in bash 5.3.9 first. When `IFS` holds **no whitespace byte**
+the whole-word path takes the same one-pass shape (task #906,
+`substitute/positional/joined.rs`): the positionals are joined without a
+separator and split once over unquoted boundaries, so the boundary flush
+re-materialises a non-final empty or delimiter-trailing positional
+(`IFS=,; set -- "" a; set -- $@` → `2`) while a final one still vanishes.
+Whitespace in `IFS` keeps the per-positional split, where an empty
+positional vanishes — the gate is the whitespace test, not the emptiness.
+Pins: `substitute/tests.rs::unquoted_dollar_at_keeps_non_final_empty_positionals_without_whitespace_ifs`,
+`tests/positional.rs::unquoted_dollar_at_keeps_non_final_empties_without_whitespace_ifs`.
 
 ## A second table for one fact is how a documented flag goes missing
 
@@ -17472,3 +17481,19 @@ statement prefix is also a segment-scanner concern: `keywords::statement_prefix_
 strips `!` runs (in either order with `time [-p]`) wherever
 `time_prefix_len` made a block/group/subshell one segment, so
 `! { …; }` and `! ( … )` keep their `;` inside the span.
+
+## An assignment word is a name, not a `=` in the word (task #905)
+
+`parse/envassign.rs::is_env_assign` is only a shape test (non-empty lhs, no
+`%`, no `\`); name **validity** lives in `assign_of` via
+`parse/envassign/value.rs::valid_name` — `[A-Za-z_][A-Za-z0-9_]*` plus an
+optional trailing `+` or `[...]` subscript. `${u=hello}` splits at its `=`
+into the lhs `${u`, which is no name, so the word stays a command word:
+`command_word` expands it, the `:=` arm assigns `u`, and `hello` is looked
+up. The shape test must stay loose, because the array opener
+(`parse/array_literal/words.rs::opens`) validates names on its own door
+(R8); strictness in the shared shape test breaks `declare -a 1abc=(1 2)`.
+`has_command_word` judges by `assign_of`, so a statement of only
+invalid-name words still has a command word. Pins:
+`parse/envassign/tests.rs::only_a_valid_name_makes_an_assignment_word`,
+`tests/colon.rs::a_lone_braced_assign_as_word_zero_assigns_then_looks_up_the_value`.
