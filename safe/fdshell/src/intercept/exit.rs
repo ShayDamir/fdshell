@@ -30,11 +30,23 @@ pub(crate) fn run_exit(
             .set_last_exit(2);
         return Ok(fields);
     }
-    let code = match fields.first() {
+    // The word's numeric form is judged before the arity: bash answers
+    // `exit abc extra` with the numeric complaint, not `too many arguments`.
+    let parsed = match fields.first() {
         Some(arg) => {
             let bytes = arg.as_bytes().change_context(CmdError::Never)?;
-            decimal(bytes, &LEGAL_NUMBER).ok_or(CmdError::InvalidArgument { arg: "exit code" })?
+            Some(
+                decimal(bytes, &LEGAL_NUMBER)
+                    .ok_or(CmdError::InvalidArgument { arg: "exit code" })?,
+            )
         }
+        None => None,
+    };
+    // Arity is the shared grammar (task #926): the error fires before the
+    // trap, the history write and `sys::exit` below.
+    super::fields::single(&fields, "exit")?;
+    let code = match parsed {
+        Some(code) => code,
         None => {
             let state = cell.borrow().change_context(CmdError::Never)?;
             state.last_status.exit_code() as i128

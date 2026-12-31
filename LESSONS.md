@@ -17540,3 +17540,22 @@ showed the zombie count already 0 at the first check after the
 not widen it, until a measurement shows the count still draining
 after a proved next-boundary sweep — that shape, if it ever appears,
 is a product reap bug, not a bound.
+
+## Post-expansion intercept handlers share one field grammar (task #926)
+
+A handler that expands its words and then hand-rolls `fields.first()` or a
+flag scan re-invents the grammar, and the two defects this killed — `exit
+3 extra` exiting 3 and `alias -p` / `unalias -a` read as names (tasks #920,
+#921) — were both "expanded, then read with no grammar". The grammar lives
+in `intercept/fields.rs`: `single` answers `TooManyArgs` for a second
+field, `take_flag` consumes a leading run of `-<letter>` clusters
+(`-pp`, `-aa`) and stops at the first operand (`-p=x`, `-pa`, `--`, a lone
+`-` are data). Order is measured, not assumed: the word's numeric form is
+judged *before* the arity (`exit abc extra`, `shift abc extra` answer the
+numeric complaint), and the arity before `shift`'s range (`shift -1 extra`
+is too many arguments). `-p` lists *all* aliases and `-a` clears *all*,
+operands behind them ignored (bash 5.3.20 measured). Pins:
+`intercept/fields/tests.rs`,
+`tests/exit_status.rs::exit_with_extra_words_is_too_many_arguments`,
+`tests/alias.rs::alias_print_flag_lists_all_and_ignores_operands`,
+`tests/positional.rs::shift_with_extra_words_is_too_many_arguments`.

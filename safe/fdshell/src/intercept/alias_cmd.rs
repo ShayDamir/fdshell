@@ -33,12 +33,15 @@ pub(crate) fn run_alias(
         return Ok(fields);
     }
     crate::xtrace::trace(b"alias", &fields, cell);
+    // `-p` is grammar, not a name (task #926): bash lists *all* aliases
+    // and ignores the operands behind it, definitions included.
+    let (print_all, operands) = super::fields::take_flag(&fields, b'p');
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    if fields.is_empty() {
+    if print_all || operands.is_empty() {
         state.list_aliases()?;
     } else {
         let mut out = Vec::new();
-        for arg in fields.iter() {
+        for arg in &operands {
             args::apply_alias_arg(&mut state, arg, &mut out)?;
         }
         sys::OUT
@@ -60,10 +63,17 @@ pub(crate) fn run_unalias(
     // The names expand before the lookup reads them (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
     crate::xtrace::trace(b"unalias", &fields, cell);
+    // `-a` is grammar, not a name (task #926): bash clears every alias
+    // and ignores the operands behind it, unknown names included.
+    let (clear_all, operands) = super::fields::take_flag(&fields, b'a');
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    for name in fields.iter() {
-        if state.aliases.remove(name).is_none() {
-            bail!(CmdError::AliasNotFound { name: name.clone() });
+    if clear_all {
+        state.aliases.clear();
+    } else {
+        for name in operands {
+            if state.aliases.remove(name).is_none() {
+                bail!(CmdError::AliasNotFound { name: name.clone() });
+            }
         }
     }
     state.set_last_exit(0);

@@ -76,6 +76,7 @@ mod export_fd;
 pub(crate) mod exports;
 mod fc_cmd;
 mod fg_cmd;
+mod fields;
 pub(crate) mod getopts;
 mod hash_cmd;
 mod history_cmd;

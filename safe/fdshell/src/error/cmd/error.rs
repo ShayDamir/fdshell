@@ -28,6 +28,8 @@ pub enum CmdError {
     Cd,
     /// cd: too many arguments
     CdTooManyArgs,
+    /// {command}: too many arguments
+    TooManyArgs { command: &'static str },
     /// cd: failed to write the new directory to standard output
     CdDashWrite,
     /// invalid export name

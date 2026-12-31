@@ -27,19 +27,30 @@ pub(crate) fn run_shift(
         return Ok(fields);
     }
     crate::xtrace::trace(b"shift", &fields, cell);
-    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let n = match fields.first() {
-        None => 1,
+    // The count's numeric form is judged first (bash answers `shift abc
+    // extra` with the numeric complaint), then the shared arity, then the
+    // range: `shift -1 extra` is `too many arguments`, not out of range.
+    let parsed = match fields.first() {
+        None => None,
         Some(arg) => {
             let bytes = arg.as_bytes().change_context(CmdError::Never)?;
-            // bash's `legal_number` bounds at the intmax range, and a
-            // negative count is the "shift count out of range" rejection.
-            decimal(bytes, &LEGAL_NUMBER)
-                .filter(|n| (0..=i64::MAX as i128).contains(n))
-                .and_then(|n| usize::try_from(n).ok())
-                .ok_or(CmdError::InvalidArgument { arg: "shift count" })?
+            Some(
+                decimal(bytes, &LEGAL_NUMBER)
+                    .ok_or(CmdError::InvalidArgument { arg: "shift count" })?,
+            )
         }
     };
+    super::fields::single(&fields, "shift")?;
+    let n = match parsed {
+        None => 1,
+        // bash's `legal_number` bounds at the intmax range, and a negative
+        // count is the "shift count out of range" rejection.
+        Some(n) => Some(n)
+            .filter(|n| (0..=i64::MAX as i128).contains(n))
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or(CmdError::InvalidArgument { arg: "shift count" })?,
+    };
+    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     // bash/POSIX: an `n` beyond the list is not a shift — the parameters stay put.
     if n <= state.positional.len() {
         state.shift(n);

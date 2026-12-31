@@ -240,6 +240,52 @@ fn expansion_is_not_gated_to_interactive_accepted_divergences() {
     }
 }
 
+/// Task #926 (bash 5.3.20 measured): `alias -p` is grammar, not a name.
+/// It prints every alias — operands behind it are ignored, including
+/// `name=value` words, which define nothing — and a `-pp` cluster counts.
+#[test]
+fn alias_print_flag_lists_all_and_ignores_operands() {
+    let (out, err, code) = run("alias zz='echo z'; alias aa='echo a'; alias -p");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "alias aa='echo a'\nalias zz='echo z'\n");
+    let (out, err, code) = run("alias aa=1 bb=2; alias -p bb nosuch");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "alias aa='1'\nalias bb='2'\n");
+    let (out, err, code) = run("alias aa=1; alias -pp aa=changed; alias aa");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "alias aa='1'\nalias aa='1'\n");
+    let (out, err, code) = run("alias -p; echo rc=$?");
+    assert_eq!((out.as_str(), code), ("rc=0\n", 0), "stderr={err:?}");
+}
+
+/// A `-p` after an operand is still a name: only the leading flag run is
+/// grammar (bash 5.3.20 measured `alias foo -p` → `-p: not found`, rc 1).
+#[test]
+fn alias_print_flag_after_an_operand_is_a_name() {
+    let (_out, err, code) = run("alias foo=bar; alias foo -p");
+    assert_eq!(code, 1, "stderr={err:?}");
+    assert!(err.contains("'-p': not found"), "stderr={err:?}");
+}
+
+/// Task #926 (bash 5.3.20 measured): `unalias -a` clears every alias and
+/// ignores the operands behind it, unknown names included, at rc 0 — even
+/// on an empty table. The aliased word no longer expands afterwards.
+#[test]
+fn unalias_all_flag_clears_every_alias() {
+    let (out, err, code) = run("alias x='echo via'; alias y='echo y'; unalias -a; alias");
+    assert_eq!((out.as_str(), code), ("", 0), "stderr={err:?}");
+    let (out, err, code) = run("alias x='echo via'; unalias -a; x");
+    assert_ne!(code, 0);
+    assert!(err.contains("not found"), "stderr={err:?}");
+    assert_eq!(out, "");
+    let (_out, err, code) = run("unalias -a; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    let (_out, err, code) = run("alias x=1; unalias -a nosuch; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    let (_out, err, code) = run("alias x=1; unalias -aa; alias; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+}
+
 /// Task #767: the bare `alias` listing writes to the user's stdout, and a full
 /// destination is a fact about their environment they can act on (§4.7), so the
 /// write failure propagates at rc 1 through `CmdError::ListingWriteFailed` —

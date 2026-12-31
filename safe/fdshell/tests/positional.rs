@@ -89,6 +89,28 @@ fn the_shift_count_word_expands_before_the_grammar_reads_it() {
     assert_eq!(out, "[2][b]\n");
 }
 
+/// Task #926 (bash 5.3.20 measured): `shift` takes at most one count word.
+/// Extra words answer `shift: too many arguments` at rc 1 and the
+/// parameters stay put. The numeric form is judged first (`shift abc
+/// extra` → invalid count), then the arity, then the range (`shift -1
+/// extra` → too many arguments, not out of range).
+#[test]
+fn shift_with_extra_words_is_too_many_arguments() {
+    let (out, err, code) = run(r#"set -- a b c; shift 1 extra; echo "rc=$? #=$# 1=$1""#);
+    assert_eq!(
+        (out.as_str(), code),
+        ("rc=1 #=3 1=a\n", 0),
+        "stderr={err:?}"
+    );
+    assert!(err.contains("shift: too many arguments"), "stderr={err:?}");
+    let (out, err, code) = run(r#"set -- a b c; shift abc extra; echo "rc=$? 1=$1""#);
+    assert_eq!((out.as_str(), code), ("rc=1 1=a\n", 0), "stderr={err:?}");
+    assert!(err.contains("invalid shift count"), "stderr={err:?}");
+    let (out, err, code) = run(r#"set -- a b c; shift -1 extra; echo "rc=$? 1=$1""#);
+    assert_eq!((out.as_str(), code), ("rc=1 1=a\n", 0), "stderr={err:?}");
+    assert!(err.contains("shift: too many arguments"), "stderr={err:?}");
+}
+
 /// `shift` moves `$1..` and never `$0` (bash: `[bash][2][b][c]`).
 #[test]
 fn shift_keeps_program_name_and_rebases_positionals() {
