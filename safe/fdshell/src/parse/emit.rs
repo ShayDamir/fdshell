@@ -28,7 +28,23 @@ impl State {
                 spans: core::mem::take(&mut self.spans),
             };
             self.arm(token.span_word(b"=~"));
+            self.track_bracket(&token);
             self.tokens.push(token);
+        }
+    }
+
+    /// A bare `[[` word opens a conditional region and a bare `]]` word
+    /// closes one on the statement surface (task #871): the raw-span gate
+    /// keeps a quoted `"[["`, a glued `[[a` and an escaped spelling word
+    /// data, and the depth saturates so a stray `]]` underflows nothing.
+    /// The fold-created-`(` guard reads the depth, which is what exempts
+    /// `[[ … ]]` bodies tokenized in statement mode (before
+    /// `bracket/lex.rs` re-tokenizes the body in conditional mode).
+    fn track_bracket(&mut self, token: &Token) {
+        if token.span_word(b"[[") {
+            self.bracket_depth = self.bracket_depth.saturating_add(1);
+        } else if token.span_word(b"]]") {
+            self.bracket_depth = self.bracket_depth.saturating_sub(1);
         }
     }
 

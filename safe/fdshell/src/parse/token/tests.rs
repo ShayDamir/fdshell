@@ -1092,6 +1092,61 @@ fn a_fold_created_definer_or_array_paren_stays_a_word_byte() {
     assert!(tokenize(b"\\\nif true; then echo a; fi").is_ok());
 }
 
+// A folded pair before a `(` inside `[[ … ]]` keeps its conditional `(` rule
+// even in statement mode (task #871 re-work): `tokenize_statement` — the
+// pre-parse pass `alias_expand` runs before `bracket_cmd` extracts the body —
+// tracks the bare `[[`/`]]` words, so the guard never fires there, whether
+// the `[[` is the first word, an `if` condition, or a cond part. The depth
+// clears at `]]`, and a quoted or glued `[[` opens nothing.
+#[test]
+fn a_fold_created_paren_inside_brackets_stays_a_word_byte() {
+    assert_eq!(
+        text(b"[[ ab =~ a\\\n(b) ]]"),
+        vec![
+            ShortCStr::from(c"[["),
+            ShortCStr::from(c"ab"),
+            ShortCStr::from(c"=~"),
+            ShortCStr::from(c"a\\\n(b"),
+            ShortCStr::from(c")"),
+            ShortCStr::from(c"]]"),
+        ]
+    );
+    for line in [
+        &b"[[ x =~ a\\\n(b) ]]"[..],
+        &b"[[ a\\\n(b) == x ]]"[..],
+        &b"if [[ ab =~ a\\\n(b) ]]; then echo a; fi"[..],
+        &b"[[ ab =~ a\\\n(b) ]] && echo yes"[..],
+    ] {
+        assert!(tokenize(line).is_ok(), "{line:?}");
+        assert!(
+            super::statement::tokenize_statement(line).is_ok(),
+            "{line:?}: statement mode (the pre-parse pass)"
+        );
+    }
+    // The depth clears at `]]`: the guard fires again behind it, and a
+    // quoted or glued `[[` never sets it.
+    assert!(tokenize(b"echo $+\\\n(1+2) && [[ ab =~ a\\\n(b) ]]").is_err());
+    assert!(tokenize(b"[[ ab =~ a\\\n(b) ]]; echo $+\\\n(1+2)").is_err());
+    assert!(tokenize(b"echo \"[[\" $+\\\n(1+2)").is_err());
+    assert!(tokenize(b"echo [[a\\\n(1)").is_err());
+}
+
+// The `${ … }` exemption, pinned directly (task #871 re-work): a folded
+// pair before a `(` inside a braced region is a region byte, not a
+// metacharacter — the guard's `brace_depth` arm, not only its effect on
+// the whole-suite rows.
+#[test]
+fn a_fold_created_paren_inside_a_braced_region_stays_a_word_byte() {
+    assert_eq!(
+        text(b"echo ${x\\\n(1)}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${x\\\n(1)}"),]
+    );
+    assert_eq!(
+        text(b"echo ${x(1)}"),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"${x(1)}")]
+    );
+}
+
 // The conditional mode (task #756): the statement surface is untouched, and a
 // `=~` right-hand side arrives as **one** word with its metacharacters intact.
 

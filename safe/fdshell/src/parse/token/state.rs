@@ -70,6 +70,12 @@ pub(in crate::parse) struct State {
     /// ([`super::regex_word`], task #756). The statement tokenizer never sets
     /// it, so `echo x =~ (a|b)` tokenizes exactly as it does today.
     pub(in crate::parse) cond: bool,
+    /// Open `[[ … ]]` regions on the statement surface: a bare `[[` word
+    /// raises it and a bare `]]` word lowers it ([`crate::parse::emit`]),
+    /// so the fold-created-`(` guard knows it is inside a conditional
+    /// command even when the whole statement (`if [[ … ]]`, a cond part)
+    /// is tokenized before the body is extracted (task #871).
+    pub(in crate::parse) bracket_depth: usize,
     /// The `=~` right-hand side is the next word, so its unquoted bytes take
     /// the ERE-word boundary rules instead of the statement's.
     pub(in crate::parse) rhs_word: bool,
@@ -101,6 +107,7 @@ impl State {
             word_started: false,
             brace_depth: 0,
             cond: false,
+            bracket_depth: 0,
             rhs_word: false,
             pair_depth: 0,
             start: 0,

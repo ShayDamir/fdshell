@@ -853,3 +853,37 @@ fn folded_word_data_shapes_run_as_the_direct_spellings() {
     let (out, err, code) = run("echo \"x\\\n(1)\"");
     assert_eq!((out.as_str(), code), ("x(1)\n", 0), "{err}");
 }
+
+/// Task #871 (re-work): a folded `\<newline>` pair before a `(` inside
+/// `[[ … ]]` keeps the conditional's `(` rule — the guard must not fire
+/// when the whole statement is tokenized in statement mode before the
+/// body is extracted. Matching and non-matching `=~` rows, the `if`
+/// condition and the `&&` forms run as bash 5.3.20 does, with no parse
+/// error; the `a\<newline>(b) == x` row answers exactly as the direct
+/// `a(b)` spelling does (a `[[ ]]` grammar error, not a continuation
+/// error), and a folded `(` outside `[[ … ]]` still fails.
+#[test]
+fn a_fold_created_paren_inside_brackets_is_word_data() {
+    let (out, err, code) = run("[[ ab =~ a\\\n(b) ]]");
+    assert_eq!((out.as_str(), code, err.as_str()), ("", 0, ""), "{err}");
+    let (out, err, code) = run("[[ x =~ a\\\n(b) ]]");
+    assert_eq!((out.as_str(), code, err.as_str()), ("", 1, ""), "{err}");
+    let (out, err, code) = run("[[ a\\\n(b) == x ]]");
+    assert_eq!((out.as_str(), code), ("", 1), "{err}");
+    assert!(
+        err.contains("malformed expression") && !err.contains("line continuation"),
+        "{err}: folded row must answer as the direct `a(b)` spelling"
+    );
+    let (out, err, code) = run("if [[ ab =~ a\\\n(b) ]]; then echo yes; else echo no; fi");
+    assert_eq!((out.as_str(), code), ("yes\n", 0), "{err}");
+    let (out, err, code) = run("if [[ x =~ a\\\n(b) ]]; then echo yes; else echo no; fi");
+    assert_eq!((out.as_str(), code), ("no\n", 0), "{err}");
+    let (out, err, code) = run("[[ ab =~ a\\\n(b) ]] && echo yes");
+    assert_eq!((out.as_str(), code), ("yes\n", 0), "{err}");
+    let (out, err, code) = run("[[ x =~ a\\\n(b) ]] && echo yes || echo no");
+    assert_eq!((out.as_str(), code), ("no\n", 0), "{err}");
+    // The guard still fires behind `]]`, on the next command.
+    let (out, err, code) = run("[[ ab =~ a\\\n(b) ]] && echo $+\\\n(1+2)");
+    assert_eq!((out.as_str(), code), ("", 1), "{err}");
+    assert!(err.contains("line continuation joined a '('"), "{err}");
+}

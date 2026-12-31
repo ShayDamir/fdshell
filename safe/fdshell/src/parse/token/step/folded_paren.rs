@@ -25,12 +25,15 @@ impl State {
     /// unquoted `\<newline>` pair: the pair joins the `(` to the preceding
     /// word only in the folded text, where the `(` is a metacharacter. The
     /// `${ … }` region and the `[[ … ]]` conditional keep their own `(` rules,
-    /// so the guard never fires inside them.
+    /// so the guard never fires inside them: `cond` covers the body's own
+    /// conditional-mode re-tokenization, and `bracket_depth` (set by
+    /// [`crate::parse::emit`] on a bare `[[` word) covers the statement-mode
+    /// tokenization of the whole statement that precedes it.
     pub(super) fn folded_paren(
         &mut self,
         bytes: &mut core::iter::Peekable<impl Iterator<Item = u8>>,
     ) -> Result<(), Report<ParseError>> {
-        if self.brace_depth > 0 || self.cond || !self.ends_in_pair() {
+        if self.brace_depth > 0 || self.cond || self.bracket_depth > 0 || !self.ends_in_pair() {
             return self.word_byte_paren();
         }
         let folded = self.folded_prefix();
