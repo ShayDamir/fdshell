@@ -3,9 +3,10 @@
 //! runs the statement through the **identical foreground path** (word-0
 //! expansion, function lookup, parent-side intercepts, pipeline launch with
 //! its internal reaping) inside its copy of `ShellState`, then exits — the one
-//! difference is the standard's own (Austin Group #750, task #682): with job
-//! control off the child installs the ignored `SIGINT`/`SIGQUIT` before it runs
-//! the list. The parent records a nameless job and continues with status 0 —
+//! difference is the standard's own (Austin Group #750, tasks #682 and #919): with job
+//! control off the child installs the ignored `SIGINT`/`SIGQUIT` and a `/dev/null` stdin
+//! (a bare pipeline's first stage keeps the shell's stdin) before it runs the list. The
+//! parent records a nameless job and continues with status 0 —
 //! bash's background shape, and the discarded child is what makes `cd x &` and
 //! `exit &` leave the parent's state untouched.
 //!
@@ -84,10 +85,8 @@ fn record_job(
     let _ = crate::job_control::give_the_group(cell, &child_pid, &child_pid);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     // The launch number is stamped by `Jobs` at insert.
-    let launch_seq =
-        state
-            .jobs
-            .push_anon(crate::task::Task::anon(pidfd, child_pid, text.data.clone()));
+    let task = crate::task::Task::anon(pidfd, child_pid, text.data.clone());
+    let launch_seq = state.jobs.push_anon(task);
     state.last_bg_pid = Some(child_pid);
     // The `[n] pid` line POSIX 2.9.3.1 asks an interactive shell for, at the launch
     // itself and on stderr (task #695); the write's failure is the report family's.
@@ -112,7 +111,7 @@ fn record_job(
 fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellState>) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
     let _ = crate::random::reseed_after_fork(cell);
-    let _ = crate::job_control::apply_async_list_signals(cell);
+    let _ = crate::job_control::apply_async_inheritance(cell, true);
     match crate::run::run_parsed(parsed, text, cell, false) {
         Ok(_) => sys::exit(last_status_code(cell)),
         Err(report) => {
@@ -139,7 +138,10 @@ fn run_and_exit(parsed: &ParsedLine, text: &ScriptText, cell: &ForkCell<ShellSta
 fn run_list_and_exit(text: &ScriptText, bodies: &[Vec<u8>], cell: &ForkCell<ShellState>) -> ! {
     // bash reseeds its subshells; this fork does too (task #651).
     let _ = crate::random::reseed_after_fork(cell);
-    let _ = crate::job_control::apply_async_list_signals(cell);
+    let single = text
+        .as_bytes()
+        .is_ok_and(|line| crate::cond::part_count(line) == 1);
+    let _ = crate::job_control::apply_async_inheritance(cell, single);
     match crate::cond::run_units(text, bodies, cell) {
         Ok(_) => sys::exit(last_status_code(cell)),
         Err(report) => {

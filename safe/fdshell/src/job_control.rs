@@ -2,11 +2,12 @@
 
 //! Job control's decisions (task #18): which runs get it, which process group a job
 //! owns, whose group holds the terminal while a job runs, and what an asynchronous list
-//! inherits from the shell (Austin Group #750, task #682). The decisions are data
-//! and are pinned in-process in `job_control/tests.rs`; the syscalls stay thin here and
-//! are pinned by the pty rows of `tests/job_control.rs` and the e2e rows of `tests/async.rs`
-//! — the map names the `async` binary for the applier's rows, which are the only ones that
-//! can see the disposition it installs.
+//! inherits from the shell (Austin Group #750, tasks #682 and #919): the ignored
+//! `SIGINT`/`SIGQUIT` dispositions and, with the mode off, a `/dev/null` stdin. The
+//! decisions are data and are pinned in-process in `job_control/tests.rs`; the
+//! syscalls stay thin here and are pinned by the pty rows of `tests/job_control.rs`
+//! and the e2e rows of `tests/async.rs` — the map names the `async` binary for the
+//! applier's rows, which are the only ones that can see the disposition it installs.
 //!
 //! A job's group is **two halves of one decision** (task #781): the forking process
 //! decides it as a value that crosses the fork (`job_controlled`), the job's first
@@ -67,8 +68,9 @@ impl ShellState {
 
 /// Austin Group #750's decision, as data: with the mode **off**, the commands of an
 /// asynchronous list inherit from the shell a signal action of **ignored** for `SIGINT` and
-/// `SIGQUIT`; in every other case they inherit the shell's own actions, which an ordinary fork
-/// already carries here (task #585), so the applier installs nothing.
+/// `SIGQUIT` and read their stdin from `/dev/null` (task #919); in every other case they
+/// inherit the shell's own actions and stdin, which an ordinary fork already carries here
+/// (task #585), so the applier installs nothing.
 ///
 /// The predicate is fed the **shell's own pid**, never `getpid()`: this decision is read in the
 /// forked child, where the two differ, and the child's own pid would silently turn the mode off
@@ -81,19 +83,23 @@ pub(crate) fn async_list_ignores(state: &ShellState) -> bool {
 const ASYNC_IGNORED: [i32; 2] = [SIGINT, SIGQUIT];
 
 /// The child side of the same rule, run right after the fork of an asynchronous list, so the
-/// disposition reaches every command of the list: an `exec`'d image keeps an ignored disposition
+/// inheritance reaches every command of the list: an `exec`'d image keeps an ignored disposition
 /// across `execve`, and a pipeline's stages fork from here. `Action::Ignore`, never
 /// `Action::Record` — the standard asks for the **discard** disposition, and a handler would run
-/// the trap table, the very thing #750 took away for this case. Best-effort like every call here,
-/// and the borrow is over before the syscalls (LESSONS: "Never hold a ForkCell borrow across a
+/// the trap table, the very thing #750 took away for this case. It also marks the child's
+/// `/dev/null` stdin (task #919) pending; [`async_stdin::apply_pending_async_stdin`] applies it on the
+/// statement the child actually parses. Best-effort like every call here, and the borrow is
+/// over before the syscalls (LESSONS: "Never hold a ForkCell borrow across a
 /// recursive call that re-borrows").
-pub(crate) fn apply_async_list_signals(cell: &ForkCell<ShellState>) {
+pub(crate) fn apply_async_inheritance(cell: &ForkCell<ShellState>, single_part: bool) {
     let decide = cell.borrow().is_ok_and(|state| async_list_ignores(&state));
-    if !decide {
-        return;
+    if decide {
+        for sig in ASYNC_IGNORED {
+            let _ = sys::signal::set_action(sig, Action::Ignore);
+        }
     }
-    for sig in ASYNC_IGNORED {
-        let _ = sys::signal::set_action(sig, Action::Ignore);
+    if let Ok(mut state) = cell.borrow_mut() {
+        state.async_stdin_pending = Some(single_part);
     }
 }
 
@@ -138,10 +144,7 @@ pub(crate) fn take_the_job_group(controlled: bool, leader: Option<&sys::Pid>) {
         return;
     }
     let me = sys::env::getpid();
-    let group = match leader {
-        None => job_group(&me),
-        Some(leader) => job_group(leader),
-    };
+    let group = leader.map_or_else(|| job_group(&me), job_group);
     let _ = setpgid(&me, &group);
 }
 
@@ -205,6 +208,7 @@ pub(crate) fn take_the_group(state: &ShellState) {
     let _ = setpgid(&me, &own);
 }
 
+pub(crate) mod async_stdin;
 pub(crate) mod notify;
 
 #[cfg(test)]

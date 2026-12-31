@@ -335,16 +335,17 @@ fn pipeline_stage_reads_from_the_pipe() {
     assert_eq!(code, 0);
 }
 
-/// A `select` as a background job inherits the shell's stdin in fdshell's
-/// async model (bash redirects async stdin from `/dev/null`; the divergence
-/// is house-wide for `read` too, not select-specific).
+/// A `select` as a background job reads from `/dev/null` (task #919): with
+/// job control off the async child's stdin is `/dev/null`, so the loop sees
+/// EOF immediately and prints only its EOF newline, as bash 5.3.20 does
+/// (measured 2026-12-31). The house-wide rule is pinned in `tests/async.rs`.
 #[test]
-fn background_job_reads_the_shells_stdin() {
+fn background_select_reads_dev_null_eof() {
     let (out, _err, code) = run(
         r#"select x in a b; do echo "x=$x"; break; done & wait; echo done"#,
         "1\n",
     );
-    assert_eq!(out, "x=a\ndone\n");
+    assert_eq!(out, "\ndone\n");
     assert_eq!(code, 0);
 }
 

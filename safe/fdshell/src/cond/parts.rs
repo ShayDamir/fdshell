@@ -13,6 +13,23 @@ use crate::scan::{ScanState, heredoc, last_op};
 use alloc::vec::Vec;
 use sys::ShortCStr;
 
+/// How many `&&`/`||` parts the line splits into (task #919): the same
+/// boundary walk `run_list` runs, counting only. One part is the shape in
+/// which a bare pipeline keeps the shell's stdin.
+pub(crate) fn part_count(line: &[u8]) -> usize {
+    let mut state = ScanState::new();
+    let mut start = 0;
+    let mut count = 0;
+    loop {
+        let (i, _) = boundary::next_boundary(line, start, &mut state);
+        count += 1;
+        if i == line.len() {
+            return count;
+        }
+        start = i + 2;
+    }
+}
+
 /// After a failing `&&` part, the next `||` (or end of line): everything up
 /// to it is skipped without running. The skipped parts' body bytes are still
 /// consumed (the bodies are in global operator order).

@@ -7,6 +7,7 @@ mod boundary;
 pub(crate) mod errexit;
 pub(crate) mod part;
 mod parts;
+pub(crate) use parts::part_count;
 mod units;
 pub(crate) use units::run_units;
 

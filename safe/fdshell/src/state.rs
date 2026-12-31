@@ -108,6 +108,11 @@ pub struct ShellState {
     /// decides runs *after* the negated statement returns, so the marker
     /// must outlive it. Both status doors clear it.
     pub(crate) status_negated: bool,
+    /// Some(single_part) in a forked async child whose `/dev/null` stdin
+    /// (task #919) has not been applied yet: the child marks it, and the
+    /// first `run_parsed` takes it and applies the rule on the statement it
+    /// actually parsed. `None` once applied (or never marked).
+    pub(crate) async_stdin_pending: Option<bool>,
     pub(crate) eval_depth: u32,
     pub(crate) ifs: ShortCStr,
     /// The 1-based index of the next argument `getopts` processes (task #589). The

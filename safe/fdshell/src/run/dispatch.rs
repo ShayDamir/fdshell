@@ -33,6 +33,9 @@ pub(crate) fn run_parsed(
     cell: &ForkCell<ShellState>,
     background: bool,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
+    // The async child's `/dev/null` stdin (task #919), decided on this parse;
+    // a no-op unless an async child marked it pending.
+    crate::job_control::async_stdin::apply_pending_async_stdin(cell, parsed);
     let result = run_parsed_inner(parsed, text, cell, background);
     // The command boundary: reap, non-blockingly, any process-substitution
     // body forked in the shell itself that has already exited. This runs

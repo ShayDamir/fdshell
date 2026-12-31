@@ -12806,7 +12806,9 @@ survives and still prints, and `EXIT` is not a signal, so its own path runs it
 even while another signal is blocked. Second: a pure-fork child keeps **both**
 halves the executor needs — the disposition (kernel inheritance) and the table
 (the CoW copy, the same route the pending mask already takes) — so the action
-runs in a `$(…)` capture, a background builtin and a `wait` arm alike; POSIX
+runs in a `$(…)` capture and a `wait` arm alike (a backgrounded `read` no
+longer blocks long enough to be interrupted, since its stdin is `/dev/null`,
+task #919); POSIX
 XCU 2.12 resets trapped signals in a child process and bash follows it for its
 subshells, so bash runs nothing there. `exec` is the reset for exec'd images,
 and only bash reaches that reset from a background job: its exec'd `sleep`
@@ -12822,7 +12824,7 @@ Pins:
 `unsafe/sys/tests/sigaction.rs::waitid_resumes_after_the_handler_interrupted_the_wait`,
 `safe/fdshell/tests/trap.rs::a_blocked_signal_goes_to_the_signalfd_not_the_trap`,
 `safe/fdshell/tests/trap.rs::a_trap_crosses_into_a_forked_subshell` and
-`safe/fdshell/tests/trap.rs::a_backgrounded_builtin_runs_the_parents_action`.
+`safe/fdshell/tests/trap.rs::a_backgrounded_builtin_reads_dev_null_before_the_signal`.
 
 ## A loop's own status is the body's last command, never the condition's (task #164)
 

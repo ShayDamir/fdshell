@@ -1231,17 +1231,16 @@ fn run_with_stdin_closed_after(script: &str, settle_ms: u64) -> (Vec<String>, St
     )
 }
 
-/// A backgrounded **builtin** is a pure fork too, so the child runs the parent's
-/// action; its `read` answers `EINTR` (no `SA_RESTART` — LESSONS "A real signal
-/// handler relies on glibc's `sigaction` to fill the restorer (task #582)"), the
-/// handler has run, and the read **resumes** (task #581) — so it ends at the closed
-/// stdin and reports nothing, and the action prints at that boundary. bash runs no
-/// action there — its subshell reset the trap and the signal killed the child — and
-/// prints only `after`, empty stderr, rc 0 (measured 2026-11-17, 3/3, stdin held
-/// 400 ms then closed). The `&` keeps a line to itself because
-/// a `&` behind a `;` on one line is a parse error here (bash backgrounds the job).
+/// A backgrounded **builtin** reads `/dev/null` (task #919), so its `read`
+/// sees EOF and returns before the parent's `kill` lands — no action runs, and
+/// both shells print only `after`, empty stderr, rc 0. That supersedes the
+/// #581 read-resume observation for this shape: the read no longer blocks on
+/// the shell's stdin long enough to be interrupted. The pure-fork trap
+/// crossing itself is pinned by `a_trap_crosses_into_a_forked_subshell`.
+/// The `&` keeps a line to itself because a `&` behind a `;` on one line is a
+/// parse error here (bash backgrounds the job).
 #[test]
-fn a_backgrounded_builtin_runs_the_parents_action() {
+fn a_backgrounded_builtin_reads_dev_null_before_the_signal() {
     let (printed, err, code) = run_with_stdin_closed_after(
         "trap 'echo hit' USR1\nread x &\npid=$!\nkill -USR1 $pid\nwait $pid\necho after",
         400,
@@ -1249,13 +1248,10 @@ fn a_backgrounded_builtin_runs_the_parents_action() {
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(
         printed,
-        ["hit", "after"],
-        "the child ran the action, the parent reaped it: {printed:?}"
+        ["after"],
+        "the backgrounded read hit /dev/null EOF before the signal: {printed:?}"
     );
-    assert_eq!(
-        err, "",
-        "the resumed read reports nothing: bash's job line is its own"
-    );
+    assert_eq!(err, "");
 
     let (out, err, code) =
         run_with_live_stdin("read x &\npid=$!\nkill -USR1 $pid\nwait $pid\necho after");

@@ -1108,10 +1108,9 @@ names the forked subshell, the same pure-fork child as above, so it runs the par
 action every time (eight runs: `hit`, then `child rc=0`).
 
 Pinned in `safe/fdshell/tests/trap.rs`: `a_trap_crosses_into_a_forked_subshell`,
-`a_backgrounded_builtin_runs_the_parents_action` (the forked builtin's own `read` is
-interrupted by the signal — no `SA_RESTART`, so it answers `EINTR` — and the read then
-resumes and ends at the closed stdin, task #581), and the `wait` arm that runs the action
-twice, `the_wait_boundary_runs_the_pending_action`.
+`a_backgrounded_builtin_reads_dev_null_before_the_signal` (a backgrounded `read` sees
+`/dev/null` EOF before the signal arrives, task #919), and the `wait` arm that runs the
+action twice, `the_wait_boundary_runs_the_pending_action`.
 
 ## An interactive interrupt answers the key it is given
 

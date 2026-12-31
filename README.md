@@ -565,6 +565,10 @@ bash's leaves a non-interactive shell's group alone (both measured).
   the mode predicate's, and the install runs in the forked child before it runs the list, so it
   reaches every command of the list and survives an `exec`; it is not "ignored on entry" — the entry
   set is a startup snapshot (task **#584**) — so `trap` inside the list still sets and resets it.
+  The same mode-off install redirects the list's stdin from `/dev/null` (task **#919**), unless
+  the job itself redirects stdin, which opens after it — a bare pipeline is the exception, its
+  first stage keeping the shell's stdin as bash's does; every other shape, including a pipeline
+  inside a group or a cond list, reads EOF.
   Where the shell's own action is a handler, the row is the crossing already recorded under "Signals
   and traps": at a prompt a delivered `SIGINT` runs fdshell's handler and the job survives, where
   bash's default kills it (both measured on this host, 2026-12-02, bash 5.3.20). Pins:
@@ -575,7 +579,12 @@ bash's leaves a non-interactive shell's group alone (both measured).
   `::the_inherited_ignore_reaches_every_command_of_an_async_pipeline`,
   `::the_inherited_ignore_survives_an_exec_inside_the_list`,
   `::the_async_ignore_is_resettable_from_inside_the_list`,
-  `::with_the_mode_off_no_action_runs_for_the_async_list`), the decision in
+  `::with_the_mode_off_no_action_runs_for_the_async_list`,
+   `::with_the_mode_off_an_async_cat_reads_dev_null`,
+   `::with_the_mode_off_an_async_read_gets_eof`,
+   `::with_the_mode_on_an_async_read_inherits_the_shells_stdin`,
+   `::a_bare_async_pipeline_inherits_the_shells_stdin`,
+   `::background_select_reads_dev_null_eof` in `tests/select.rs`), the decision in
   `safe/fdshell/src/job_control/tests.rs`, and the two pty rows
   `safe/fdshell/tests/job_control.rs::a_background_job_at_a_prompt_inherits_the_shells_own_actions`
   and `::turning_the_mode_off_at_a_prompt_applies_the_async_rule`.
@@ -4140,7 +4149,7 @@ Pinned in `safe/fdshell/tests/trap.rs`: the entry rules
 `the_inherited_ignore_is_refused_silently`), the `signalfd` overlap
 (`a_blocked_signal_goes_to_the_signalfd_not_the_trap` and its four neighbours), the
 crossing (`a_trap_crosses_into_a_forked_subshell` and
-`a_backgrounded_builtin_runs_the_parents_action`), and the bash-verified matrix that
+`a_backgrounded_builtin_reads_dev_null_before_the_signal`), and the bash-verified matrix that
 runs registration, delivery, the `$?` rule and the `EXIT` path in one script.
 
 ### Aliases

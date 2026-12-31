@@ -7,6 +7,7 @@
 //! (background children inherit stdout, LESSONS), and asserts output *sets*
 //! for async output — parent and child interleave, order is never pinned.
 
+use std::io::Write as _;
 use std::process::Command;
 use std::str;
 use testutil::Scratch;
@@ -15,6 +16,31 @@ const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
 fn run(script: &str) -> std::process::Output {
     Command::new(BIN).args(["-c", script]).output().unwrap()
+}
+
+/// Run with `input` piped into the child's stdin, closing it before the wait
+/// (task #919): the async stdin rows need a stdin that would answer, so a
+/// shell that inherits it instead of reading `/dev/null` is observable.
+fn run_with_stdin(script: &str, input: &str) -> (String, i32) {
+    let mut child = Command::new(BIN)
+        .args(["-c", script])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    drop(child.stdin.take());
+    let out = child.wait_with_output().unwrap();
+    (
+        str::from_utf8(&out.stdout).unwrap().to_string(),
+        out.status.code().unwrap_or(-1),
+    )
 }
 
 /// The output lines as a set (async output has no order).
@@ -1498,4 +1524,120 @@ fn with_the_mode_off_no_action_runs_for_the_async_list() {
     let out = run("trap 'echo HIT' INT; sleep 3 & sleep 0.5; kill -INT $!; wait $!; echo rc=$?");
     assert_eq!(rc(&out), 0);
     assert_eq!(str::from_utf8(&out.stdout).unwrap(), "rc=0\n");
+}
+
+// --- The stdin an async list inherits (task #919) ---
+//
+// Austin Group #750's other half: with job control **off**, an asynchronous
+// list's stdin is `/dev/null` (immediate EOF) unless the job itself redirects
+// stdin; with the mode on, stdin is inherited. bash 5.3.20 on this host was
+// measured 2026-12-31 for every row below (the suite itself never spawns
+// bash). Two shapes the plan's first draft got wrong on measurement: `&`
+// backgrounds only the last command of a `;` list, so the `read` rows use a
+// brace group; and a bare pipeline's first stage keeps the shell's stdin in
+// bash (measured `readlink /proc/self/fd/0` -> `pipe:[…]`, where the
+// single-command form answers `/dev/null`) — the `spawn_list` child therefore
+// redirects only a list that is not one bare pipeline part.
+
+/// The mode-off `cat` row: the job reads EOF, so only the parent's `done`
+/// prints. Inherited stdin would echo `hello`.
+#[test]
+fn with_the_mode_off_an_async_cat_reads_dev_null() {
+    let (out, code) = run_with_stdin("cat & wait; echo done", "hello\n");
+    assert_eq!(out, "done\n");
+    assert_eq!(code, 0);
+}
+
+/// The mode-off `read` row: the group is the job, and its `read` sees EOF.
+#[test]
+fn with_the_mode_off_an_async_read_gets_eof() {
+    let (out, code) = run_with_stdin(r#"{ read x; echo "got=[$x]"; } & wait"#, "hello\n");
+    assert_eq!(out, "got=[]\n");
+    assert_eq!(code, 0);
+}
+
+/// With the mode **on** the job inherits the shell's stdin, as before #919.
+#[test]
+fn with_the_mode_on_an_async_read_inherits_the_shells_stdin() {
+    let (out, code) = run_with_stdin(r#"set -m; { read x; echo "got=[$x]"; } & wait"#, "hello\n");
+    assert_eq!(out, "got=[hello]\n");
+    assert_eq!(code, 0);
+}
+
+/// An explicit redirect opens after the child's `/dev/null` dup and overrides
+/// it for its command.
+#[test]
+fn an_explicit_stdin_redirect_overrides_the_async_dev_null() {
+    let (path, _guard) = scratch("919-redirect");
+    std::fs::write(&path, "from-file\n").unwrap();
+    let (out, code) = run_with_stdin(&format!("cat <{path} & wait; echo done"), "hello\n");
+    assert_eq!(out, "from-file\ndone\n");
+    assert_eq!(code, 0);
+}
+
+/// The cond-list shape (`spawn_list`): the whole `&&` list is one job, and
+/// its `cat` reads `/dev/null` — bash answers `done` only, as for `cat &`.
+#[test]
+fn with_the_mode_off_an_async_cond_list_reads_dev_null() {
+    let (out, code) = run_with_stdin("builtin true && cat & wait; echo done", "hello\n");
+    assert_eq!(out, "done\n");
+    assert_eq!(code, 0);
+}
+
+/// A pipeline inside a cond list is under the redirected stdin too: bash
+/// answers `ok` (the pipeline succeeds at EOF) and never echoes `hello`.
+#[test]
+fn with_the_mode_off_a_pipeline_in_a_cond_list_reads_dev_null() {
+    let (out, code) = run_with_stdin("cat | cat && echo ok & wait; echo done", "hello\n");
+    assert_eq!(out, "ok\ndone\n");
+    assert_eq!(code, 0);
+}
+
+/// The parent's read-ahead must not leak into the async child: the parent's
+/// `read first` may buffer `two` in its putback, but the child's stdin is
+/// `/dev/null`, whose identity differs, so the child's `read` sees EOF.
+#[test]
+fn a_parents_read_ahead_does_not_leak_into_an_async_child() {
+    let (out, code) = run_with_stdin(
+        r#"read first; { read x; echo "got=[$x]"; } & wait; echo done"#,
+        "one\ntwo\n",
+    );
+    assert_eq!(out, "got=[]\ndone\n");
+    assert_eq!(code, 0);
+}
+
+/// Bash's bare-pipeline exception, pinned as measured: the first stage of a
+/// pipeline that is itself the whole async list inherits the shell's stdin,
+/// so `hello` passes through the pipe.
+#[test]
+fn a_bare_async_pipeline_inherits_the_shells_stdin() {
+    let (out, code) = run_with_stdin("cat | cat & wait; echo done", "hello\n");
+    assert_eq!(out, "hello\ndone\n");
+    assert_eq!(code, 0);
+}
+
+/// The exception is for the bare pipeline only: a pipeline inside a brace
+/// group runs under the async child's redirected stdin, as bash's does.
+#[test]
+fn a_pipeline_inside_a_group_reads_dev_null() {
+    let (out, code) = run_with_stdin("{ cat | cat; } & wait; echo done", "hello\n");
+    assert_eq!(out, "done\n");
+    assert_eq!(code, 0);
+}
+
+/// A `!` in front of a bare pipeline changes nothing, in either shell.
+#[test]
+fn a_negated_bare_async_pipeline_inherits_the_shells_stdin() {
+    let (out, code) = run_with_stdin("! cat | cat & wait; echo done", "hello\n");
+    assert_eq!(out, "hello\ndone\n");
+    assert_eq!(code, 0);
+}
+
+/// The `/dev/null` copy survives the job's `exec` (`export_to` clears
+/// `CLOEXEC`): an `exec`'d `cat` still reads EOF, not a closed stdin.
+#[test]
+fn an_exec_inside_the_async_list_keeps_the_dev_null_stdin() {
+    let (out, code) = run_with_stdin("exec cat & wait; echo done", "hello\n");
+    assert_eq!(out, "done\n");
+    assert_eq!(code, 0);
 }

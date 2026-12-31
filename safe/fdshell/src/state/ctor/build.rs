@@ -58,6 +58,7 @@ pub(crate) fn build() -> ShellState {
         loop_depth: 0,
         errexit_gated: false,
         status_negated: false,
+        async_stdin_pending: None,
         eval_depth: 0,
         ifs: ShellState::default_ifs(),
         optind: crate::intercept::getopts::DEFAULT_OPTIND,
