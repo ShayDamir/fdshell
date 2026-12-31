@@ -1421,8 +1421,9 @@ Retained divergences, each with its own owner:
   `export`'s does. `declare`/`typeset`/`readonly` land as intercepts on task #732 (one
   handler, three surfaces, this rule's operand shape); `printf -v` lands on task #721 with the
   same operand shape — the runtime layer judges the **expanded** operand, the rejection is
-  bash's line at rc 2 and the script continues — and `select` alone still has no fdshell
-  builtin to fix.
+  bash's line at rc 2 and the script continues. `select` is not a builtin to
+  fix here: it is the numbered-menu keyword loop (task #870), parsed and run
+  like `for`.
 - A glued `NAME=(w1 w2 …)` operand on the declaration surfaces is **one** operand
   (task #800), and a region whose name the rule rejects reports its bare **name**
   where a scalar word reports the whole `NAME=value`: bash has no row for the

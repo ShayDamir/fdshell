@@ -9,8 +9,8 @@ use crate::bytes::word_break;
 use crate::keywords::{Closer, Keyword, Place, keyword_kind};
 
 /// The length of the block-opening keyword at the start of `word`:
-/// `case`/`wait` (4), `if` (2), `for` (3), `while`/`until` (5), when the keyword
-/// ends at a word boundary — the one word-break set
+/// `case`/`wait` (4), `if` (2), `for` (3), `select` (6), `while`/`until` (5),
+/// when the keyword ends at a word boundary — the one word-break set
 /// ([`crate::bytes::word_break`]) that `keywords::keyword_delta` scores with,
 /// so the measured length and the scored keyword cannot drift (task #396).
 ///
@@ -34,6 +34,8 @@ pub(super) fn opener_len(word: &[u8]) -> Option<usize> {
         2
     } else if word.starts_with(b"for") {
         3
+    } else if word.starts_with(b"select") {
+        6
     } else if word.starts_with(b"while") || word.starts_with(b"until") {
         5
     } else {
@@ -42,20 +44,24 @@ pub(super) fn opener_len(word: &[u8]) -> Option<usize> {
     word.get(len).is_none_or(|&b| word_break(b)).then_some(len)
 }
 
-/// The length of the `for` keyword: `for` is the one opener that owns a **word
-/// list** the span scan must read as words (task #306), so a caller that has
-/// measured [`opener_len`] picks the scan's seed place from the length it
-/// already has — no second keyword table, and no literal for `cargo mutants` to
-/// move (`FOR_LEN` is derived from the keyword's own bytes).
+/// The length of the `for` keyword: `for` is one of the openers that own a
+/// **word list** the span scan must read as words (task #306), so a caller
+/// that has measured [`opener_len`] picks the scan's seed place from the
+/// length it already has — no second keyword table, and no literal for
+/// `cargo mutants` to move (`FOR_LEN` is derived from the keyword's own
+/// bytes).
 pub(super) const FOR_LEN: usize = b"for".len();
+
+/// The length of the `select` keyword, the other word-list owner.
+pub(super) const SELECT_LEN: usize = b"select".len();
 
 /// The [`Place`] a block span scan starts its **first run** in: the place the
 /// opener's own `after` transition would give the word behind it (tasks #306,
 /// #310), which is where the scan's first word sits.
 ///
-/// A `for` opener owns a word list, whose closer-shaped words must not end the
-/// span (`for i in done; do …` iterates over the word `done`), so its run is
-/// seeded [`Place::Words`]. A `case` opener owns a **match word** — the word
+/// A `for`/`select` opener owns a word list, whose closer-shaped words must
+/// not end the span (`for i in done; do …` iterates over the word `done`),
+/// so its run is seeded [`Place::Words`]. A `case` opener owns a **match word** — the word
 /// between `case` and `in` — which bash reads as a word too (no reserved word is
 /// recognized there), and at [`Place::Data`] nothing scores, so
 /// `case esac in x) echo p;; esac` matches `esac` and reaches its real closer;
@@ -67,7 +73,7 @@ pub(super) const FOR_LEN: usize = b"for".len();
 /// did before: the closer-shaped word of an `if`/`while`/`until` **condition**
 /// is an argument, never a list word.
 pub(super) fn list_seed(closer: Closer, kw_len: usize) -> Place {
-    if kw_len == FOR_LEN {
+    if kw_len == FOR_LEN || kw_len == SELECT_LEN {
         Place::Words
     } else if closer == Closer::Esac {
         Place::Data

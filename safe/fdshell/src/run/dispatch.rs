@@ -13,7 +13,8 @@ use crate::parse::ParsedLine;
 use crate::state::ShellState;
 
 use super::{
-    async_job, boundary, case_exec, cmd, for_run, group_exec, if_exec, pipeline, subshell,
+    async_job, boundary, case_exec, cmd, for_run, group_exec, if_exec, pipeline, select_run,
+    subshell,
 };
 
 /// Dispatch an already-parsed statement. Split out of [`run_one`] so the
@@ -72,6 +73,12 @@ fn run_parsed_inner(
         }
         // The arithmetic `for`'s control flows out exactly as the word form's.
         ParsedLine::ArithFor(block) => for_run::arith::run(block, cell),
+        ParsedLine::Select(block) => {
+            if let Some(control) = select_run::run_select(block, text, cell)? {
+                return Ok(Some(control));
+            }
+            Ok(None)
+        }
         ParsedLine::While(whileblock) => {
             if let Some(control) = crate::loop_::run_loop(whileblock, true, cell)? {
                 return Ok(Some(control));

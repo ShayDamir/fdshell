@@ -14,6 +14,7 @@ fn every_listed_word_is_reserved() {
     assert!(reserved_word(b"if"), "`if` is on the list");
     assert!(reserved_word(b"fi"), "`fi` is on the list");
     assert!(reserved_word(b"for"), "`for` is on the list");
+    assert!(reserved_word(b"select"), "`select` is on the list");
     assert!(reserved_word(b"while"), "`while` is on the list");
     assert!(reserved_word(b"until"), "`until` is on the list");
     assert!(reserved_word(b"done"), "`done` is on the list");

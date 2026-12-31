@@ -4390,9 +4390,9 @@ reaches the prompt**, where bash's prompt writer drops the byte
 failing expansion is reported in **fdshell's report style** — the shape above is
 bash's, the words are not (`tests/repl.rs::nounset_in_a_prompt_reports_and_keeps_the_shell`).
 Nothing here decodes escapes for a prompt it did not draw: the decoder serves the four
-drawers `PS1`, `PS2`, `PS4`, `PS0`, and `PS3` is read by none of them because fdshell
-has no `select` builtin (bash's `select` reads `PS3` and defaults it to its `#? ` menu
-prompt).
+drawers `PS1`, `PS2`, `PS4`, `PS0`, and `PS3` is read by the `select` loop
+instead (task #870: bash's `select` reads `PS3` and defaults it to its `#? `
+menu prompt, printed verbatim on stderr, fresh each iteration).
 
 The **display width** of a prompt adds its own accepted divergences, owned by task
 #640 (epic #198), each pinned by the row named after it: an escape sequence inside a

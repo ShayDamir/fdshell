@@ -42,7 +42,7 @@ use crate::bytes::word_break;
 use crate::segment::group::{closes, opens};
 
 /// The closer an open block requires: the type half of the opener/closer
-/// pairing. `Done` is bash's closer of every loop (`while`/`until`/`for`) and of
+/// pairing. `Done` is bash's closer of every loop (`while`/`until`/`for`/`select`) and of
 /// the event-`wait` block; `Brace` is the `{ …; }` group's, owned by the group
 /// scanner's own counter, never by the block-depth pairing.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -141,6 +141,9 @@ pub(crate) fn keyword_kind(word: &[u8], line: &[u8], word_end: usize) -> Option<
         return wait_opens_block(line, word_end).then_some(Keyword::Opens(Closer::Done));
     }
     if (word.starts_with(b"while") || word.starts_with(b"until")) && boundary(word, 5) {
+        return Some(Keyword::Opens(Closer::Done));
+    }
+    if word.starts_with(b"select") && boundary(word, 6) {
         return Some(Keyword::Opens(Closer::Done));
     }
     if word.starts_with(b"done") && boundary(word, 4) {

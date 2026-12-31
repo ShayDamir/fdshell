@@ -180,11 +180,12 @@ pub(crate) fn after(
     let clause = !matches!(place, Place::Data);
     match rest.first() {
         Some(b'i') if list_keyword(rest) => Place::Pattern,
-        // A `for` in command position opens a **word list**: the words behind it
-        // — its name, its `in`, its words — are list data ([`Place::Words`],
-        // task #306). In a `case` pattern list `for` is a pattern word, so this
-        // row is command-position-only and the `case` list keeps its own rule.
-        Some(b'f') if matches!(place, Place::Command) && list_opener(rest) => Place::Words,
+        // A `for` or `select` in command position opens a **word list**: the
+        // words behind it — its name, its `in`, its words — are list data
+        // ([`Place::Words`], task #306). In a `case` pattern list `for` is a
+        // pattern word, so this row is command-position-only and the `case`
+        // list keeps its own rule.
+        Some(b'f' | b's') if matches!(place, Place::Command) && list_opener(rest) => Place::Words,
         // The clause set — `if`/`while`/`until`/`elif` (conditions) and
         // `then`/`else`/`do` (bodies), one keyword set with the mode stack.
         _ if clause && (body_keyword(rest) || clause_keyword(rest)) => Place::Command,

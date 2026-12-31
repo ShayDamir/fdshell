@@ -98,7 +98,9 @@ fn run_for_body(
 /// IFS split, no pathname expansion), nothing when none are set. The deque is
 /// cloned **out** so no cell borrow is held across the body run (LESSONS:
 /// "Never hold a ForkCell borrow across a recursive call that re-borrows").
-fn positional_words(cell: &ForkCell<ShellState>) -> Result<Vec<ImportedStr>, Report<CmdError>> {
+pub(super) fn positional_words(
+    cell: &ForkCell<ShellState>,
+) -> Result<Vec<ImportedStr>, Report<CmdError>> {
     let state = cell.borrow().change_context(CmdError::Never)?;
     Ok(state.positional.iter().cloned().collect())
 }

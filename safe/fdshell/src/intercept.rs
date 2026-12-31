@@ -84,7 +84,7 @@ mod last_arg_frame;
 mod let_cmd;
 mod local;
 mod quoting;
-mod read;
+pub(crate) mod read;
 mod recvmsg;
 mod send_fd;
 mod sendmsg;

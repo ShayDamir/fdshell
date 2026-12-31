@@ -2,7 +2,8 @@
 
 use super::{
     Token, block_tail, case_block, for_block, function_block, group_block, if_block,
-    subshell_block, wait_block, while_block, word_quoted::keyword_word,
+    select_block::tokens_to_select, subshell_block, wait_block, while_block::tokens_to_loop,
+    word_quoted::keyword_word,
 };
 use crate::error::parse::ParseError;
 use crate::parse::line::ParsedLine;
@@ -11,7 +12,7 @@ use error_stack::{Report, ResultExt};
 use sys::ScriptText;
 
 /// Dispatch on a `name() { … }` opener or a leading block keyword
-/// (`{`/`case`/`if`/`for`/`while`/`until`), returning `None` for an ordinary
+/// (`{`/`case`/`if`/`for`/`select`/`while`/`until`), returning `None` for an ordinary
 /// command. A keyword word written with quote bytes (`'if'`, `""case`) is a
 /// command word, never a block opener (POSIX §2.9.1, task #247) — the gate is
 /// [`keyword_word`], the same quoted-span rule `keywords::keyword_delta`
@@ -102,18 +103,21 @@ pub(super) fn dispatch_keyword(
         }
         return Ok(Some(ParsedLine::For(for_block::tokens_to_for(raw, text)?)));
     }
+    if is(b"select") {
+        return Ok(Some(ParsedLine::Select(tokens_to_select(raw, text)?)));
+    }
     if is(b"wait") && wait_block::is_block(raw, text) {
         return Ok(Some(ParsedLine::Wait(wait_block::tokens_to_wait(
             raw, text,
         )?)));
     }
     if is(b"while") {
-        return Ok(Some(ParsedLine::While(while_block::tokens_to_loop(
+        return Ok(Some(ParsedLine::While(tokens_to_loop(
             raw, b"while", text,
         )?)));
     }
     if is(b"until") {
-        return Ok(Some(ParsedLine::Until(while_block::tokens_to_loop(
+        return Ok(Some(ParsedLine::Until(tokens_to_loop(
             raw, b"until", text,
         )?)));
     }

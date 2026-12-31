@@ -29,7 +29,7 @@ pub(super) use wait::{first_word_end, is_wait_pattern_keyword, wait_opens_block}
 /// Return `Some(1)` for keywords that open a block, `Some(-1)` for closers —
 /// the **sign** projection of the recognition table [`keyword_kind`], which
 /// carries the *kind* half of the pairing (task #309): `case`, `esac`, `if`,
-/// `fi`, `for`, `wait`, `while`, `until`, `done`, `{`, `}`. The boundary rule,
+/// `fi`, `for`, `select`, `wait`, `while`, `until`, `done`, `{`, `}`. The boundary rule,
 /// the closer's `&|<>` set, the `wait` disambiguation, the quote gate and the
 /// `time [-p]` strip are [`keyword_kind`]'s; a scorer that needs the kind reads
 /// that table directly, and [`Pairing`] is the state that pairs the kinds.

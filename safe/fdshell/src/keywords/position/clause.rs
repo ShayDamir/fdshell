@@ -42,15 +42,16 @@ pub(crate) fn list_keyword(w: &[u8]) -> bool {
     w == b"in"
 }
 
-/// Does `w` open a block that **owns a word list** — `for`? Its list is the
-/// [`super::list`] rule's [`super::Place::Words`] place, which the scan seeds
-/// from the opener (a block's own list, whose word lies before the scan) and
-/// reaches through this row (a nested block's list). The row reads the one
-/// boundary rule ([`crate::bytes::word_break`], task #396), so the arithmetic
-/// `for ((…))` spelled glued — `for((…))`, whose `(` ends the keyword word at
-/// both granularities — **does** open the list place.
+/// Does `w` open a block that **owns a word list** — `for` or `select`? Its
+/// list is the [`super::list`] rule's [`super::Place::Words`] place, which the
+/// scan seeds from the opener (a block's own list, whose word lies before the
+/// scan) and reaches through this row (a nested block's list). The row reads
+/// the one boundary rule ([`crate::bytes::word_break`], task #396), so the
+/// arithmetic `for ((…))` spelled glued — `for((…))`, whose `(` ends the
+/// keyword word at both granularities — **does** open the list place.
 pub(crate) fn list_opener(w: &[u8]) -> bool {
-    w.starts_with(b"for") && w.get(b"for".len()).is_none_or(|&b| word_break(b))
+    (w.starts_with(b"for") && w.get(b"for".len()).is_none_or(|&b| word_break(b)))
+        || (w.starts_with(b"select") && w.get(b"select".len()).is_none_or(|&b| word_break(b)))
 }
 
 /// Does `word` — a word the scan has already scored as a **block opener** — open

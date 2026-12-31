@@ -313,6 +313,17 @@ fn the_clause_keyword_set_is_one_set_with_after() {
     assert!(list_opener(b"for"), "`for` owns a word list");
     assert!(!list_keyword(b"for"), "`for` is no list keyword");
     assert!(!arm(b"for"), "a `for` clause does not end with an arm `)`");
+    assert!(list_opener(b"select"), "`select` owns a word list");
+    assert!(!list_keyword(b"select"), "`select` is no list keyword");
+    assert!(
+        !arm(b"select"),
+        "a `select` clause does not end with an arm `)`"
+    );
+    assert_eq!(
+        after_word(b"select", Place::Command),
+        Place::Words,
+        "`after` reads `select` through the same row"
+    );
     assert!(
         arm(b"case"),
         "`case` is the predicate's own row: its clause ends at an arm `)`"

@@ -17583,3 +17583,31 @@ spawn in `tests/job_control.rs` so a `wait_for` panic or a nextest
 `job_control` suite leaves no spinning stray (a job-waiting shell from
 the `fg` rows exits within the job's own duration, pre-existing on
 `master`).
+
+## A `select` menu shows once, not per iteration — and the `rows == 1` swap is load-bearing (task #870)
+
+Bash's `select` reprints its numbered menu only on the first iteration
+and after an empty line: `KSH_COMPATIBLE_SELECT` is always on in 5.3.20,
+so after each body run `show_menu` is 0 unless the body left `REPLY`
+set and empty. A first implementation that reprinted the menu every
+iteration matched bash on stdout, `REPLY` and status but diverged on
+stderr on every second iteration — the byte stream is the oracle, not
+the body's output. The layout itself follows bash's `print_select_list`
+exactly: `cols = COLS / max_elem_len` (at least 1), `rows = ceil`,
+`cols = ceil(list_len / rows)`, then the `rows == 1` swap to one entry
+per line — without the swap a 2-item list renders side-by-side instead
+of stacked, and the plan's "≤10 entries, one per line" guess (measured:
+10 items at `COLUMNS=80` give 2 rows) is wrong. `COLUMNS` and `PS3`
+are re-read on every print, like bash's `default_columns` call inside
+`select_query`. Pins: `run/select_run/menu/tests.rs::layout_follows_bashs_column_rule`,
+`tests/select.rs::valid_choice_runs_the_body_and_the_menu_shows_once`,
+`tests/select.rs::body_clearing_reply_redisplays_the_menu`,
+`tests/select.rs::menu_columns_at_columns_40`.
+
+The name slot is the same check for `for` and `select` (extracted to
+`parse/name_slot.rs`, one owner for the `%fd`-array exemption and the
+operator-word rule), so a `select` name is judged exactly like a `for`
+name — including the house leniency that `select; do` parses with var
+`;` because the `;` token is a slot word, not a missing name. Pins:
+`parse/select_block/tests.rs::a_semicolon_slot_parses_like_for`,
+`parse/select_block/tests.rs::a_percent_fd_name_is_rejected`.

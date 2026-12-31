@@ -2,7 +2,7 @@
 //! The **reserved words** the metacharacter boundary of task #396 splits at,
 //! one list built from what the recognizers already match: the block
 //! openers and closers of [`crate::keywords::kind`] (`case`/`esac`, `if`/`fi`,
-//! `for`/`while`/`until`/`done`) plus the clause sets of
+//! `for`/`select`/`while`/`until`/`done`) plus the clause sets of
 //! [`crate::keywords::position::clause`] (`then`/`else`/`elif`, `do`, `in`).
 //! The tokenizer's keyword split ([`crate::parse::token::step::keyword`])
 //! reads this list and nothing else does, so the words it covers are exactly
@@ -26,6 +26,7 @@ pub(crate) fn reserved_word(w: &[u8]) -> bool {
             | b"if"
             | b"fi"
             | b"for"
+            | b"select"
             | b"while"
             | b"until"
             | b"done"

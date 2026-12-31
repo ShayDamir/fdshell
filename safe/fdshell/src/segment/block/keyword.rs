@@ -1,6 +1,6 @@
 // mutants: --include-test fdshell --include-test async --include-test block_bodies --include-test block_closers --include-test block_conditions --include-test cond_blocks
 
-//! The keyword block span (`if`/`for`/`while`/`until`/`case`/`wait`): the
+//! The keyword block span (`if`/`for`/`select`/`while`/`until`/`case`/`wait`): the
 //! closing-keyword scan and the heredoc-body region bookkeeping. The
 //! append/extension claim itself is shared with the function-definition branch
 //! ([`claim::claimed_bodies`]).

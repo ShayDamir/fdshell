@@ -7,6 +7,7 @@ use crate::parse::for_block::arith::ArithForBlock;
 use crate::parse::function_block::FunctionDef;
 use crate::parse::group_block::GroupBlock;
 use crate::parse::if_block::IfBlock;
+use crate::parse::select_block::SelectBlock;
 use crate::parse::subshell_block::SubshellBlock;
 use crate::parse::time_block::TimeBlock;
 use crate::parse::umask_mode::UmaskMode;
@@ -82,6 +83,9 @@ pub enum ParsedLine {
     If(IfBlock),
     Wait(WaitBlock),
     For(ForBlock),
+    /// `select name [in words]; do … ; done`: the numbered menu prompt that
+    /// reads its choice from stdin (task #870).
+    Select(SelectBlock),
     /// `for ((init ; cond ; step)); do … ; done`: the arithmetic loop, whose
     /// three clauses are the raw texts of the `(( … ))` region (`None` for a
     /// clause written empty), evaluated like the `((expr))` command.

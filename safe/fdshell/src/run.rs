@@ -21,6 +21,7 @@ mod group_exec;
 mod if_exec;
 mod parent;
 mod pipeline;
+mod select_run;
 mod subshell;
 
 pub(crate) use dispatch::run_parsed;

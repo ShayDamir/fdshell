@@ -111,6 +111,7 @@ fn opener_len_agrees_with_the_scored_keyword() {
         b"case".as_slice(),
         b"if".as_slice(),
         b"for".as_slice(),
+        b"select".as_slice(),
         b"while".as_slice(),
         b"until".as_slice(),
     ] {

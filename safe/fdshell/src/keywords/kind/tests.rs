@@ -19,6 +19,15 @@ fn openers_carry_their_block_closer() {
         Some(Keyword::Opens(Closer::Done))
     );
     assert_eq!(
+        keyword_kind(b"select", b"select x in a", 6),
+        Some(Keyword::Opens(Closer::Done))
+    );
+    assert_eq!(
+        keyword_kind(b"select", b"select", 6),
+        Some(Keyword::Opens(Closer::Done))
+    );
+    assert_eq!(keyword_kind(b"selectx", b"selectx", 7), None);
+    assert_eq!(
         keyword_kind(b"while", b"while :; do", 5),
         Some(Keyword::Opens(Closer::Done))
     );
