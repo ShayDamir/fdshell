@@ -3,333 +3,94 @@
 Read [`STYLE.md`] and [`LESSONS.md`] before changing code; add new lessons there.
 
 ## Project
+Name: **`fdshell`**, used by all `yask_*` tools and agent dispatches. All tracked work is in yask's fdshell project, accessed through the yask MCP server.
 
-The project name is **`fdshell`**. All `yask_*` tools and agent dispatches use
-this name. The yask MCP server (`yask_*` tools) is how every agent talks to
-yask's task board; the fdshell project in yask holds all tracked work.
+## Code
+`resolver = "2"`; three `#![no_std]` crates; Linux x86_64 only.
+- `safe/fdshell/`: bin, `forbid(unsafe_code)`, shell logic.
+- `safe/builtins/`: lib, `forbid(unsafe_code)`, builtins.
+- `unsafe/sys/`: lib, unsafe, syscalls; the only crate with raw fds (STYLE.md §5).
 
-## Workspace
-`resolver = "2"`; three `#![no_std]` crates: `safe/fdshell/` (bin, `forbid(unsafe_code)`, shell logic), `safe/builtins/` (lib, `forbid(unsafe_code)`, builtins), `unsafe/sys/` (lib, unsafe, syscalls — the only crate with raw fds). Safe crates never call libc. Syscall wrappers return `Result<_, SyscallError>` via `cvt()`. Platform: Linux x86_64 only.
+Safe crates never call libc. Syscall wrappers return `Result<_, SyscallError>` via `cvt()`.
 
-## Lints
-Deny: `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `undocumented_unsafe_blocks`, `map_err_ignore`, `result_unit_err`, `unused_io_amount`. Allow: `dead_code`, `clippy::todo`.
+**Pipeline** (`safe/fdshell/src/`): `script.rs::run_script` (split on `;`/`\n`), `cond.rs::run_cond_list` (split `&&`/`||`), `run.rs::run_one` (parse + dispatch). `if`/`fi`: split on space mid-segment to catch keywords; unmatched `if` → `EINVAL`. Separators apply only outside quotes.
+
+**Builtins:** SHELLFD tags are per-builtin constants (`c"openat2"`, `c"dirfd"`). Always `O_CLOEXEC` (strip via `dup` if needed). No hardcoded constants: `libc::` in sys, re-exported in safe crates. `mkdirat` race accepted.
+
+**Errors** (STYLE.md §4): clean, concise, actionable. Cross-crate: `.change_context()`; add a variant if none fits; preserve the error chain.
+
+**Lints:** deny `clippy::unwrap_used`, `expect_used`, `indexing_slicing`, `undocumented_unsafe_blocks`, `map_err_ignore`, `result_unit_err`, `unused_io_amount`; allow `dead_code`, `clippy::todo`.
 
 ## Commands
-`cargo build`; `cargo fmt`; `cargo clippy -- -D warnings`; `python3 tools/complexity.py` (line-budget report; `--check` exits 1 if any non-test Rust file is >90 tokei LoC — enforced by the nix flake check); `python3 tools/lessons_check.py` (LESSONS.md health report: `LESSONS: "<heading prefix>"` citations, `*.rs` references, and `path.rs::ident` references in `*.rs` comments; `--check` exits 1 on a dangling citation, an unresolved path or a dangling code-comment ident — enforced by the nix flake check); `nix build` (→ `result/bin/fdshell`); `nix flake check --build-all` (fmt + clippy + complexity + lessons + nextest). Version from `safe/fdshell/Cargo.toml`; `git add` nix files first. `package.nix` params: `doFmt`, `doClippy`, `doTests`, `doCoverage`, `doComplexity`, `doLessons`.
-
-Mutation testing is not a per-task gate. It runs only inside the periodic
-mutation Chore (`python3 tools/mutants_gate.py --run --all` with
-`cargo-gamma`; see `## Chore workflow` and
-`.opencode/skills/mutants/SKILL.md`). Ordinary tasks do not run the
-mutation gate, add or update `// mutants:` maps, add `gamma::skip`
-directives, or commit `gamma-hints.yaml` changes; the mutation Chore owns
-those files. Full details of `--shards`, `--executor`/`--reviewer`,
-`gamma.toml` live in the mutants skill.
-
-Environment quirks:
-
-- New untracked files are **silently excluded from nix builds** (`src =
-  lib.cleanSource ./.` reads the git tree of the current branch). `git add`
-  new files as soon as they are created so `nix build` / `nix flake check` /
-  `nix build .#coverage` include them, and include them in the task branch's
-  commits.
-- `.opencode/` and `opencode.json` are opencode tool state, tracked in git,
-  not part of the build.
-- Tasks run in parallel in per-task git worktrees: the main worktree
-  `~/rust/fdshell` stays on `master`, and task #N lives in
-  `/tmp/fdshell-taskN` on branch `taskN`. Only the Judge merges in the main
-  worktree (fast-forward only) and removes the task worktree after merging.
-
-Known host divergences — environment facts every agent re-encounters, each
-already owned on the board. **Do not file these as new tasks**; attach your
-measurements to the owner instead (see "When a new task arises during
-implementation"), and drop the row when the owner reaches `Done`:
-
-- The host now honours `rust-toolchain.toml` (resolved by #726): rustup is
-  installed via `nix profile install nixpkgs#rustup` — its proxies land in
-  `~/.nix-profile/bin`, already on PATH ahead of the user profile's cargo —
-  the 1.99.0 toolchain auto-installed on first use, `rustup default
-  1.99.0` set. Local `cargo clippy`/`cargo nextest`/`cargo fmt` run the pinned
-  1.99.0 and match `nix flake check`'s preCheck. On a new host: `nix profile
-  install nixpkgs#rustup && rustup toolchain install 1.99.0`, with the proxies
-  ahead of the profile cargo in PATH; the documented alternative is a
-  `devShells.default` from `pkgs.rust-bin.fromRustupToolchainFile`.
-- A pty row whose event is the `ignoreeof` hint can lose the pty's end of input
-  entirely under CPU oversubscription — 1 leg in 3 at 40 spinners (loadavg
-  35-39): the shell sits at a fresh prompt and the hint never prints, so no
-  budget absorbs it. Owner: **#761**. (#725 removed the wall-clock assumption
-  from the bg/fg/jobs rows and widened the kills of the `MAX_NESTING` and brace
-  rows; the rows it named otherwise pass under load.)
-
-## Execution pipeline (`safe/fdshell/src/`)
-`script.rs` = `run_script` (split on `;`/`\n`), `cond.rs` = `run_cond_list` (split `&&`/`||`), `run.rs` = `run_one` (parse + dispatch). `if`/`fi`: split on space mid-segment to catch keywords; unmatched `if` → `EINVAL`. Separators apply only outside quotes.
+- `cargo build`, `cargo fmt`, `cargo clippy -- -D warnings`
+- `cargo nextest run --status-level fail --show-progress none`. **Never `cargo test`**: its shared harness breaks `fork()`-based tests (hangs, fd corruption, interference).
+- `python3 tools/complexity.py`: line-budget report; `--check` fails on any non-test Rust file >90 tokei LoC.
+- `python3 tools/lessons_check.py`: checks `LESSONS: "<heading prefix>"` citations, `*.rs` references, and `path.rs::ident` references in `*.rs` comments; `--check` fails on a dangling citation, an unresolved path, or a dangling code-comment ident.
+- `nix build` → `result/bin/fdshell`. `nix flake check --build-all`: fmt, clippy, complexity, lessons, nextest.
+- Version comes from `safe/fdshell/Cargo.toml`. `package.nix` params: `doFmt`, `doClippy`, `doTests`, `doCoverage`, `doComplexity`, `doLessons`.
 
 ## Testing
-`cargo nextest run --status-level fail --show-progress none`; integration tests in `unsafe/sys/tests/` and `safe/builtins/tests/`; unit tests in separate `<module>/tests.rs` files (inline `mod tests {}` forbidden — STYLE.md §2.8). **Never `cargo test`** — its shared harness breaks `fork()`-based tests (hangs, fd corruption, interference). Every test binary runs under a 128MB virtual-address cap (`.config/nextest.toml` wrapper script: `prlimit --as=134217728`); infinite allocation aborts that test cleanly instead of tripping the host OOM killer. Nix builds need `util-linux` (stdenv lacks `prlimit`) — see `package.nix`.
+- Integration tests in `unsafe/sys/tests/` and `safe/builtins/tests/`; unit tests in `<module>/tests.rs` (inline `mod tests {}` forbidden, STYLE.md §2.8).
+- Test binaries run under a 128MB virtual-address cap (`.config/nextest.toml`, `prlimit --as=134217728`), so runaway allocation aborts that test cleanly instead of tripping the host OOM killer. Nix builds need `util-linux` for `prlimit` (stdenv lacks it) — see `package.nix`.
+- **Coverage is the per-task gate:** new or changed code needs **100% line and 90% region**. `git add`, run `nix build .#coverage`, check changed files in `result/index.html` / `result/coverage-report.txt`, and fill gaps before committing. The Executor checks; the Reviewer verifies independently and raises a finding if below.
+- **Mutation testing is Chore-only.** Ordinary tasks don't run the gate, touch `// mutants:` maps, add `gamma::skip`, or commit `gamma-hints.yaml`. See `.opencode/skills/mutants/SKILL.md`. `tests/bins/` files compiled by `build.rs` with bare `rustc` (declared `[[bin]]` or not) are excluded and carry no `// mutants:` comment (`tools/mutants_gate.py::select_files`).
 
-## Coverage
-Coverage metrics are the per-task quality gate (replacing the retired
-per-task mutation gate): new or changed code must reach **100% line and 90%
-region coverage**. After `git add` (untracked files are excluded from nix
-builds), run `nix build .#coverage` → `result/index.html` +
-`result/coverage-report.txt`, and inspect the changed files in the report.
-Fill gaps with tests before committing; the Executor checks coverage and the
-Reviewer independently verifies it as a finding if below threshold.
+## Environment
+- Untracked files are **silently excluded from nix builds**: `git add` new files (nix files included) as soon as created, and commit them on the task branch.
+- `.opencode/` and `opencode.json` are tracked opencode state, not part of the build.
+- Toolchain is pinned to 1.99.0 by `rust-toolchain.toml`. New host: `nix profile install nixpkgs#rustup && rustup toolchain install 1.99.0`, with rustup proxies (`~/.nix-profile/bin`) ahead of the profile cargo in PATH. Alternative: `devShells.default` from `pkgs.rust-bin.fromRustupToolchainFile`.
 
-## Mutation testing (Chore-only)
-Mutation testing runs only as the periodic mutation Chore (`Kill surviving
-mutants; keep proven equivalents marked`, plus one-off sweep Chores) — never
-as a per-task gate. Full sweeps use
-`python3 tools/mutants_gate.py --run --all` with `cargo-gamma`; the sweep
-loop, `// mutants:` maps, in-source `// #[gamma::skip(...)]` recorded
-equivalents, `gamma-hints.yaml`, and the `--executor`/`--reviewer` Chore
-modes live in `.opencode/skills/mutants/SKILL.md`. `tests/bins/` files
-that a package's `build.rs` compiles with a bare `rustc` (whether or
-not they are also declared `[[bin]]` targets) are excluded from the
-gate's mutated set — gamma cannot build them — so they carry no
-`// mutants:` comment; see `tools/mutants_gate.py::select_files`.
-
-## FD types
-Spec: [`STYLE.md`] §5. No raw fds outside `unsafe/sys`.
-
-## Builtins
-SHELLFD tags are per-builtin constants (`c"openat2"`, `c"dirfd"`). Always `O_CLOEXEC` (strip via `dup` if needed). No hardcoded constants: `libc::` in sys, re-exported in safe crates. `mkdirat` race accepted.
-
-## Errors
-Spec: [`STYLE.md`] §4. Clean, concise, actionable. Cross-crate: `.change_context()`; add a variant if none fits; preserve the error chain.
+### Known host divergences
+Already owned on the board: **don't file new tasks**; attach measurements to the owner, and drop the entry when it is `Done`.
+- **#761**: a pty row whose event is the `ignoreeof` hint can lose end of input under CPU oversubscription (1 leg in 3 at 40 spinners, loadavg 35-39): fresh prompt, no hint, so no budget absorbs it. (#725 removed the wall-clock assumption from the bg/fg/jobs rows and widened the kills of the `MAX_NESTING` and brace rows; the rows it named otherwise pass under load.)
 
 ## Multi-agent workflow
+Development dogfoods yask via MCP. The **Orchestrator** loops: `yask_get_next_task(project, parallel=N)`, dispatches up to N ready tasks (all prerequisites `Done`/`Archived`) in parallel to the matching subagent as `Task #<n> in project fdshell` (nothing more), and re-scans as they finish, until none is ready or in flight. Role details: `.opencode/agent/{orchestrator,planner,epic-planner,investigator,executor,reviewer,judge}.md`.
 
-Development dogfoods yask through the MCP interface. An **Orchestrator** runs
-a loop: request the next ready batch with
-`yask_get_next_task(project, parallel=N)`, hand up to `N` ready tasks (all
-prerequisites `Done`/`Archived`) in parallel to the matching subagent by
-**project + task number** (`Task #<n> in project fdshell`, nothing more),
-re-scan as dispatches finish, and repeat until no ready task remains and none
-is in flight. Role-specific instructions live in
-`.opencode/agent/{orchestrator,planner,epic-planner,investigator,executor,
-reviewer,judge}.md`; this file documents only what every agent must agree on.
+| State | Agent | Ends with |
+|---|---|---|
+| `Todo`/`Planning`, Epic | Epic Planner | stays `Todo`, prerequisites set |
+| `Todo`/`Planning`, Investigation | Investigator | `Review`, epics created |
+| `Todo`/`Planning`, other | Planner | `In progress`, plan attached |
+| `In progress`, Investigation | Investigator (re-work) | `Review`, summary |
+| `In progress`, other | Executor | `Review`, summary |
+| `Review`, no review yet | Reviewer | stays `Review`, review attached |
+| `Review`, review attached | Judge | `Done` or `In progress` (verdict) |
 
-### Dispatch (state → agent)
+Tasks with unmet prerequisites are skipped. `Blocked`/`Backlog` wait on the user; `Done`/`Archived` are finished.
 
-| Task state                          | Handled by          | Ends with                         |
-| ----------------------------------- | ------------------- | --------------------------------- |
-| `Todo` / `Planning` (Epic)          | Epic Planner        | stays `Todo` (prereqs set on subtasks) |
-| `Todo` / `Planning` (Investigation) | Investigator        | `Review` (epics created, `investigation.md` attached) |
-| `Todo` / `Planning`                 | Planner             | `In progress` (plan attached)     |
-| `In progress` (Investigation)       | Investigator (re-work) | `Review` (session summary attached) |
-| `In progress`                       | Executor            | `Review` (session summary attached) |
-| `Review` (no review yet)            | Reviewer            | stays `Review` (review attached)  |
-| `Review` (review attached)          | Judge               | `Done` (branch rebased + ff-merged into main `master`; task worktree removed; a `Chore` re-spawns in `Backlog`) or `In progress` (verdict) |
-| `Todo`/`Planning` blocked on unmet prereqs | (skip until prereqs advance) | — |
-| `Blocked` / `Backlog`               | nobody — waiting on user / unscheduled | — |
-| `Done` / `Archived`                 | nobody — finished    | —                                   |
+**Epics** are containers and never enter `In progress`. The Epic Planner reviews the tree (`yask_get_project`), creates missing tasks, orders subtasks via prerequisites, and sets **all direct children as prerequisites of the Epic** (`yask_set_prerequisites`); it may attach `epic-plan.md`. If subtasks already exist and are properly ordered, the planner may skip creating new tasks and just attach an `epic-plan.md` summary; the key output is the prerequisite links. Once all are `Done`/`Archived`, the Judge moves the Epic to `Done`.
 
-The dispatch mechanics are the Orchestrator's job (see its role file).
+**Investigations** produce Epics, not code. The Investigator researches (repo and internet), creates Epics in `Backlog` with self-contained descriptions and no subtasks or prerequisites, attaches `investigation.md` to each and `session-summary.md` to its task, and moves it to `Review`. The Judge moves it to `Done` with no worktree, branch or commit. The user promotes the epics to `Todo`; the Epic Planner uses `investigation.md` as scope.
 
-### Epic workflow
+**Chores** follow the normal pipeline, but on `Done` the Judge recreates them (same title and description) in `Backlog`, never `Todo`. They hold the expensive non-gating work:
+- Mutation sweep (`Kill surviving mutants; keep proven equivalents marked`, plus one-off sweeps): `python3 tools/mutants_gate.py --run --all` with `cargo-gamma`, once every mutated file has a gamma map. Per-file verification uses `--executor` so the Reviewer can replay it; sharded `--all` sweeps fall back to a full run. Full details of `--shards`, `--executor`/`--reviewer`, `gamma.toml` live in `.opencode/skills/mutants/SKILL.md`.
+- 80–90 LoC refactors (`complexity` skill, STYLE.md §2.3); don't file these as follow-ups. The >90 limit still applies to every task.
 
-Epics are containers, not work items; planning is about organizing subtasks,
-not producing an implementation plan. The flow:
+**Scope:** subagents touch only their own task, except: creating tasks for unowned work; the Judge archiving tasks the reviewed task's attachments flag as superseded (each with `verdict.md`); and Chore respawn.
 
-1. An Epic in `Todo` is dispatched to the **Epic Planner**.
-2. It reviews the tree (`yask_get_project`), creates missing tasks, sets
-   prerequisites between subtasks, and defines execution order.
-3. It sets **all direct child tasks as prerequisites of the Epic itself**
-   (`yask_set_prerequisites`). That is the gate: the Orchestrator's ready
-   scan skips the Epic while any subtask is not `Done`/`Archived`.
-4. Subtasks flow through the normal pipeline.
-5. When all subtasks are `Done`, the Epic has no unmet prerequisites and
-   becomes ready again; the Orchestrator dispatches the Judge to move it to
-   `Done`.
+**Attachments:** each subagent loads its task with `yask_get_task(project, number)` and reads only relevant attachments (`yask_last_attachment`, older only if needed). Write markdown to `/tmp`, then `yask_add_attachment` (`file_path`, `content_type: text/markdown`, canonical `filename`):
+- `plan.md` (Planner), `epic-plan.md` (Epic Planner: breakdown, prerequisites, order), `investigation.md` (Investigator)
+- `session-summary.md` (Executor: changes, verification, deviations), `review.md` (Reviewer: plan→code check, findings, verdict)
+- `verdict.md` (Judge: required fixes or why archived), `unblock.md` (any), `carried-over-rows.md` (any)
 
-An Epic **never enters `In progress`** — it stays in `Todo` until all its
-subtasks complete, then jumps to `Done`. If subtasks already exist and are
-properly ordered, the planner may skip creating new tasks and just attach an
-`epic-plan.md` summary; the key output is the prerequisite links.
+**Confirmation:** a move/archive/restore/delete affecting multiple tasks returns `requires_confirmation` and applies nothing. Check that the list holds only the task and its dragged prerequisites, then re-issue with `confirm: true`.
 
-### Investigation workflow
+**Blocking:** block only for missing external input (ambiguity, information, a human decision), never for interrupted work or lock contention. Attach `unblock.md` (why, what's needed, resume state) **before** moving to `Blocked`. A blocked Executor first commits dirty work in its own worktree as `wip:` (folded into normal commits later). Other roles never create commits: the Planner and Reviewer are read-only over source, the Judge returns dirty work to `In progress`, and an Epic or Investigation has no task worktree. A failed dispatch must not stall the pipeline: the next dispatch for the same task resumes it in its worktree, and blocking is for missing information, never interrupted work. Never dispatch or advance a `Blocked` task; the Orchestrator reports them when nothing else is actionable. When the user unblocks, resume.
 
-Investigation tasks produce **no code** — they produce **Epics**:
-
-1. An Investigation task in `Todo` (or re-dispatched from `In progress`
-   after a verdict) goes to the **Investigator**.
-2. It researches the topic (repo docs/code plus internet sources), then
-   creates **one or several Epics** in `Backlog` with self-contained
-   descriptions. The epics get **no subtasks and no prerequisites** — that is
-   the Epic Planner's job.
-3. It attaches `investigation.md` to every created epic, attaches a
-   `session-summary.md` to the task, and moves the task to `Review`.
-4. The task flows through the normal review pipeline; the Judge moves it to
-   `Done` **without a commit**.
-5. The epics stay in `Backlog` until the **user** moves them to `Todo`, where
-   the Epic Planner splits them using the epic's `investigation.md` as scope.
-
-### Chore workflow
-
-`Chore` is a regular task type — same plan, worktree, branch, verification
-and review rules as a Story/Task/Bug, dispatched through the standard
-Planner → Executor → Reviewer → Judge pipeline. Its single difference is
-**self-respawn**: when the Judge moves a Chore to `Done` it immediately
-recreates a fresh Chore with the **same title and description** and leaves it in
-`Backlog` (never `Todo`); the user promotes that replacement to `Todo` whenever
-the next run is wanted, so the chore is a recurring loop that never ends on its
-own.
-
-Chores are where the **expensive, non-gating quality work** lives, because it
-is impractical to run on every task:
-
-- the **full mutation sweep** (`cargo-gamma` via `tools/mutants_gate.py
-  --run --all` + the `mutants` skill; once every mutated file has a gamma
-  map) — this is the only place mutation testing runs; per-file verification
-  inside a Chore uses `--executor` so the Reviewer can replay it, while
-  sharded `--all` sweeps cannot be replay-verified and fall back to a full
-  run.
-- the **80–90 LoC complexity refactor** (the `complexity` skill /
-  `tools/complexity.py`) — files in that band are no longer flagged as
-  follow-up work on other tasks (STYLE.md §2.3); they are a Chore's work list.
-
-The **>90 LoC** hard limit and the `nix flake check` gates are unchanged — a
-Chore is not the only place complexity is enforced. The per-task quality gate
-is coverage metrics (new code 100% line / 90% region); mutation testing stays
-Chore-only.
-
-### Handoff contract
-
-- The Orchestrator hands a subagent a task by **project + task number** —
-  `Task #<n> in project fdshell` and nothing more.
-- Each subagent resolves the task itself with `yask_get_task(project, number)`
-  and reads only the attachments relevant to its role (`yask_last_attachment`,
-  pulling older ones only when needed).
-- Subagents never touch anything outside their own task, with three exceptions:
-  creating a new task for *unowned* out-of-scope work (search the board
-  first; below), the **Judge** archiving tasks that the task under review's
-  attachments flag as superseded (each with a `verdict.md` explaining why; see
-  `judge.md`), and the **Judge** spawning the replacement Chore when it moves
-  a Chore to `Done` (see Chore workflow).
-
-### Attachment conventions
-
-Filenames are the contract; content is markdown unless noted:
-
-| filename           | writer       | content                                      |
-| ------------------ | ------------ | -------------------------------------------- |
-| `plan.md`          | Planner      | implementation plan                          |
-| `epic-plan.md`     | Epic Planner | task breakdown, prerequisites, execution order |
-| `investigation.md` | Investigator | result of investigation, attached to created epics |
-| `session-summary.md` | Executor   | what changed, verification results, deviations |
-| `review.md`        | Reviewer     | plan→code verification, findings, verdict    |
-| `verdict.md`       | Judge        | what must be fixed (re-work round), or why a task was archived as superseded |
-| `unblock.md`       | any agent    | why a task is `Blocked` and what unblocks it |
-| `carried-over-rows.md` | any agent | measured rows/detail for a gap an existing task already owns (search-before-create rule) |
-
-Attach markdown by writing a temp file under `/tmp` and calling
-`yask_add_attachment` with `file_path`, `content_type: text/markdown`, and
-the canonical `filename`.
-
-### Confirmation rule
-
-Any move/archive/restore/delete that would change the state of multiple tasks
-returns `requires_confirmation` plus the affected list and applies nothing.
-The cascade is the domain's intended behavior (prerequisite pull-along), so
-inspect the affected list (it must contain only the task plus its dragged
-prerequisites), then re-issue with `confirm: true`.
-
-### Blocking
-
-Any agent may move its task to `Blocked` when it cannot proceed without
-external input (ambiguous requirements, missing information, a human
-decision). Attach `unblock.md` **before** moving: why blocked, a concrete
-list of what is needed (questions for the user, decisions, inputs), and the
-resume state. **Leave a dirty code-task worktree clean before you stop.** If
-you are the Executor and `/tmp/fdshell-taskN` has uncommitted work, commit it
-as a temporary `wip:` commit on `taskN`. The commit stays attached to the
-branch and the next dispatch folds it into the task's normal commits. Other
-roles never create commits: the Planner and Reviewer are read-only over
-source, the Judge returns dirty work to `In progress`, and an Epic or
-Investigation has no task worktree. If no worktree exists (including when you
-block because it is missing), there is nothing to clean; a dirty worktree
-belonging to another task is a reason to block, not to commit. Never use the
-shared stash while tasks run in parallel worktrees. A blocked Executor that
-leaves a dirty task worktree strands its work and stalls the next dispatch,
-which cannot tell whose changes they are. Never dispatch or advance a
-`Blocked` task; when nothing else is actionable the Orchestrator reports
-blocked tasks so the user can answer. Once the user moves the task out of
-`Blocked`, it re-enters the pipeline at its resume state.
-
-### Branches and commits
-
-Tasks run in parallel, so every code task lives in its own worktree
-**`/tmp/fdshell-taskN`** (N = the task number) on its own branch **`taskN`**,
-created from `master` — never from the current HEAD. The main worktree
-`~/rust/fdshell` stays on `master`; only the Judge merges there and removes
-the task worktree. Rules for every subagent that touches the repository:
-
-- **Never assume the current branch or directory.** Derive the task worktree
-  `/tmp/fdshell-taskN` and branch `taskN` from the task number at startup.
-  The Planner or Executor creates a missing task worktree from the main
-  worktree: `git -C ~/rust/fdshell worktree add -b taskN
-  /tmp/fdshell-taskN master` when branch `taskN` does not exist, or `git -C
-  ~/rust/fdshell worktree add /tmp/fdshell-taskN taskN` when it does (e.g. a
-  re-work round). Run all task commands in `/tmp/fdshell-taskN`; never
-  switch, edit, or commit in `~/rust/fdshell` — only the Judge merges there.
-- **A dirty task worktree is only a problem when it is *not* yours.** The
-  task's own worktree is `/tmp/fdshell-taskN` on branch `taskN`:
-  - **Yes → resume it.** Uncommitted work there is a previous session of
-    *this task* that was interrupted (crash, timeout, cancelled dispatch),
-    not someone else's work. Read `git status` / `git diff` to see how far
-    it got, finish it, verify it, commit it normally. **Never block on it,
-    never discard it, never ask.**
-  - **No → block.** Work belonging to a *different* task — including
-    uncommitted changes in the main worktree, in another task's worktree, or
-    a `/tmp/fdshell-taskN` sitting on the wrong branch — is a genuine
-    ambiguity (whose work is it? does it overlap?). Attach `unblock.md` and
-    move the task to `Blocked`.
-- **A crashed Executor must not stall the pipeline.** If a dispatch fails or
-  returns nothing, the next dispatch for the same task resumes it in its
-  worktree; the resume-state rule above is the whole recovery procedure.
-  Blocking is for *missing information*, never for *interrupted work*.
-- The **Executor** commits the work on `taskN` in `/tmp/fdshell-taskN`: one
-  or several commits following Conventional Commits as defined in `STYLE.md`
-  §8, only this task's files.
-- The **Judge never creates commits.** When moving a task to `Done` it
-  rebases `taskN` onto `master` inside `/tmp/fdshell-taskN` (a conflict is a
-  verdict: abort the rebase, send the task back), then ff-merges it into
-  `master` from the main worktree (`git -C ~/rust/fdshell merge --ff-only
-  taskN`). If another Judge merged first and the ff-only merge is rejected
-  (or contends on the main worktree lock), it loops back to the rebase and
-  retries; `master` advances only through this ff-merge in `~/rust/fdshell`.
-  If the rebase moved `taskN` (or a retry changed its base), the Reviewer's
-  evidence was gathered on an older tree: the Judge re-runs the verification
-  checks in `/tmp/fdshell-taskN` before ff-merging, and a failure is a verdict
-  back to `In progress`. After a successful merge the Judge removes
-  `/tmp/fdshell-taskN` (`git -C ~/rust/fdshell worktree remove
-  /tmp/fdshell-taskN`) and deletes `taskN` (`git -C ~/rust/fdshell branch -d
-  taskN`).
-- **Shared-repository lock contention is transient.** Parallel tasks' git
-  metadata operations against `~/rust/fdshell` (`worktree add`, `worktree
-  remove`, `branch -d`, `merge`) can fail on another task's lock: wait briefly
-  and retry. Lock contention alone is never a block or verdict condition.
-- **Exception:** Investigation tasks reach `Done` **without a commit** —
-  they produce no code, only epics and documents inside yask; no task
-  worktree or branch is expected for them.
+### Worktrees and commits
+Code task #N lives in `/tmp/fdshell-taskN` on branch `taskN`. `~/rust/fdshell` stays on `master`; never switch, edit or commit there.
+- Derive path and branch from the task number; never assume the current ones. Planner or Executor creates a missing worktree: `git -C ~/rust/fdshell worktree add -b taskN /tmp/fdshell-taskN master`, or, if the branch exists, `git -C ~/rust/fdshell worktree add /tmp/fdshell-taskN taskN`.
+- Uncommitted work in your task's worktree is an interrupted session: inspect (`git status`/`diff`), finish, verify, commit. **Never block on it, discard it or ask.** Failed dispatches recover the same way.
+- Dirty work belonging elsewhere (main or another task's worktree, or yours on the wrong branch): block, don't commit. Never use the shared stash.
+- **Executor** commits only this task's files, using Conventional Commits (STYLE.md §8).
+- **Judge never creates commits.** To finish a task: rebase `taskN` onto `master` in its worktree (conflict → abort, send back), then `git -C ~/rust/fdshell merge --ff-only taskN`. If rejected or locked, rebase again and retry. If the rebase moved `taskN` or its base changed, re-run verification before merging (failure → `In progress`). After merging: `git -C ~/rust/fdshell worktree remove /tmp/fdshell-taskN`, then `git -C ~/rust/fdshell branch -d taskN`.
+- Git lock contention from parallel tasks: wait and retry.
 
 ### When a new task arises during implementation
+Don't implement out-of-scope work in the current task.
+1. Search for an owner: known host divergences above, `yask_list_actionable_tasks`, and a `yask_list_tasks(project, state="Todo")` title scan. Match by subject, not origin.
+2. Owned: attach your measurements (`yask_add_attachment`, `carried-over-rows.md`) and name the owner in your `session-summary.md` / `review.md`.
+3. Unowned: `yask_create_task`, move to `Todo`; if the current task depends on it, `yask_set_prerequisites`.
 
-If an agent (Planner, Executor, Reviewer) spots work outside the current
-task's scope, **search the board before creating anything** — duplicates come
-from different agents filing the same gap independently:
-
-1. Check for an existing owner: the "Known host divergences" list above,
-   `yask_list_actionable_tasks`, and a `yask_list_tasks(project,
-   state="Todo")` title scan. A task owns the gap even when it was filed from
-   a different task; the subject, not the origin, is the match.
-2. **Owned → attach, do not create.** Put what you measured on the owner with
-   `yask_add_attachment` (`filename: carried-over-rows.md`) and name the owner
-   in your own `session-summary.md` / `review.md`.
-3. **Unowned → create** with `yask_create_task`, move it to `Todo`, and — if
-   the current task depends on it — record that with `yask_set_prerequisites`.
-
-Do **not** implement it inside the current task. Work in dependency order:
-finish prerequisite tasks first (through `Done`), then return to the task
-that depended on them.
+Finish prerequisites (through `Done`) before returning to the dependent task.
