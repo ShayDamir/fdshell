@@ -897,170 +897,116 @@ shadowing binding. Compile-time borrow checking doesn't catch this (separate
 shared-borrow section in a `{ … }` block before the mutable re-borrow (see
 `run_set_xtrace`).
 
-## Test tty-gated behavior from safe-crate integration tests via `script`
-`safe/fdshell` has no `libc` dev-dep (safe crates forbid unsafe), so a pty
-can't be opened in its tests. To exercise code gated on stdin being a
-terminal, spawn the binary under util-linux `script -qec <bin> /dev/null` with
-piped stdin — `script` attaches a pty and forwards the pipe into it, making
-`isatty(0)` true. util-linux is already a test-environment requirement (the
-nextest wrapper's `prlimit`), so this costs nothing. The REPL's tty-default
-`ignoreeof` (`|=`→`&=` mutant) was unkillable by any piped-stdin test — only
-the `script`-wrapped test reaches that branch. Closing the test's own stdin
-**does** deliver a pty EOF (the shell prints the hint, then blocks in `read`),
-so EOF-driven tty arms are pinnable this way; structure them
-*wait for the row's bounded event (`try_wait` for the exit, `poll`-readiness for the hint) → `kill` → drain*
-(`wait_with_output`), **never** a stdout read loop — after the hint a pty with
-closed stdin delivers nothing, so a blocking `read` hangs until nextest's 10 s
-slow-timeout ends the test; reads are issued only when `poll` reports
-readiness and stop at the hint, and the event window is bounded (5 s, strictly
-under the slow-timeout) because a wall-clock sleep instead of an event is
-load-flaky — see
-LESSONS: "A mutant "caught" by a flaky test is a false kill — re-run the gate honestly after fixing the test"
-(a spin regression is still caught, by the hint-count assertion: the pty's
-writer blocks on a full pipe); and pty output carries `\r\n` plus the echoed
-input, so assert with `contains` / `matches(..).count()`, never exact stdout
-equality. `safe/fdshell/tests/ignoreeof.rs::run_tty` is the converted shape
-(task #444); its sibling `safe/fdshell/tests/repl.rs::run_tty` is task #538's.
-The general testability rule behind it: caching a syscall's answer in
-`ShellState` (`interactive`, seeded once where the syscall already ran) moves
-the branch from *syscall time* into **data** a unit test reaches in-process,
-and stops repeating the syscall — fd 0 can be re-pointed by `exec 0<file`, so
-the answer is not even stable.
+## Test tty-gated behavior from safe-crate integration tests via `script` `safe/fdshell` has no `libc` dev-dep (safe crates forbid unsafe), so a pty can't be opened in its tests. To exercise code gated on stdin being a terminal, spawn the binary under util-linux `script -qec <bin> /dev/null` with piped stdin — `script` attaches a pty and forwards the pipe into it, making `isatty(0)` true. util-linux is already a test-environment requirement (the nextest wrapper's `prlimit`), so this costs nothing. The REPL's tty-default `ignoreeof` (`|=`→`&=` mutant) was unkillable by any piped-stdin test — only the `script`-wrapped test reaches that branch. Closing the test's own stdin **does** deliver a pty EOF (the shell prints the hint, then blocks in `read`), so EOF-driven tty arms are pinnable this way; structure them *wait for the row's bounded event (`try_wait` for the exit, `poll`-readiness for the hint) → `kill` → drain* (`wait_with_output`), **never** a stdout read loop — after the hint a pty with closed stdin delivers nothing, so a blocking `read` hangs until nextest's 10 s slow-timeout ends the test; reads are issued only when `poll` reports readiness and stop at the hint, and the event window is bounded (5 s, under the slow-timeout) because a wall-clock sleep is load-flaky — see LESSONS: "A mutant "caught" by a flaky test is a false kill — re-run the gate honestly after fixing the test" (a spin regression is still caught by the hint-count assertion); and pty output carries `\r\n` plus the echoed input, so assert with `contains` / `matches(..).count()`, never exact stdout equality. `safe/fdshell/tests/ignoreeof.rs::run_tty` is the converted shape (task #444); its sibling `safe/fdshell/tests/repl.rs::run_tty` is task #538's. The general testability rule behind it: caching a syscall's answer in `ShellState` (`interactive`, seeded once where the syscall already ran) moves the branch from *syscall time* into **data** a unit test reaches in-process, and stops repeating the syscall — fd 0 can be re-pointed by `exec 0<file`, so the answer is not even stable.
 
-Prompt pins split the same way: a pty row's counts are deterministic only for
-what lands **before** its bounded event, so a row whose pin is a prompt count
-ends with `exit` (the exit is the event), while an EOF row — the tty's
-`ignoreeof` keeps the loop reading past the event — pins `contains` plus the
-event and nothing past it (`safe/fdshell/tests/repl.rs::tally`,
-`safe/fdshell/tests/repl.rs::assert_buffered_until_eof`, task #615).
+Prompt pins split the same way: a pty row's counts are deterministic only
+for what lands **before** its bounded event, so a row whose pin is a prompt
+count ends with `exit` (the exit is the event), while an EOF row — the tty's
+`ignoreeof` keeps the loop reading past the event — pins `contains` plus the event and
+nothing past it (`safe/fdshell/tests/repl.rs::tally`, `safe/fdshell/tests/repl.rs::assert_buffered_until_eof`, task #615).
 
 A pty harness **paces its write at the first prompt** (task #643): the bytes
 it writes must land under the mode the row is about, and an unpaced write
 lands in the startup one — the kernel then echoes the input as well as the
 editor does, and every tally in the file is off by one echo. The wait is the
-event (the first output the child draws), never a sleep, and what it reads
-belongs to the observed stream. The consequence: how many EOFs the harness's
-close of the pty's stdin delivers to a reader the session has put in raw mode
-is **host state** — one pty answers the close, another only the Ctrl+`D` byte
-written first, and a byte that lands in the startup mode is eaten by the
-cooked line discipline and generates an EOF of its own — so a pty row whose
-event is the `ignoreeof` hint pins the hint as a **lower bound** plus the
-alive flag, never an exact count
-(`safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`). The
-close is worse than host state under load (task #761, measured 2026-12-18 here,
-40 spinners at loadavg 50): 5 of 20 legs whose input ends with a newline lost
-the end of input **entirely** — the stream ended `fdshell-0.1.0$ \x00` and
-polling changed nothing — while the same 20 legs with the EOF **key** (`\x04`,
-the byte the shell reads on an empty line once the session holds the pty in raw
-mode) written with the input answered 20/20 at 0.01 s. The delivery is a byte,
-not a close, so `safe/fdshell/tests/common/mod.rs` writes the key with the row's
-input and re-sends it only when the event is absent: a healthy leg never pays
-one, so the exact-count pins stay put. The same harness owns the other half —
-the bytes a shell writes **after** its needle (the prompt that follows an ignored
-EOF) belong to the row too, so the event ends the wait and not the stream, and
-one more poll-guarded read runs after it (without that read
-`safe/fdshell/tests/repl.rs::termios_is_the_baseline_after_an_eof_with_ignoreeof`
-counted the post-hint prompt and failed 5 of 10 under load). That one
-post-needle read is not a general post-event guarantee, though: a row that pins
-a *post-event draw* must make that draw itself the `Seen` needle, because a
-fixed grace fails at loadavg > 100 even when the event arrives promptly (task
-#814: the snapshot row failed 2 of 8 runs deciding on the hint, the draw landing
-after the grace).
-A non-interactive shell drops `PS1` from its child's environment, so a row that
-pins an **inherited** variable sets it after the shell:
-`safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` runs
-`script -qec "env PS1=… <bin>"`, because `script` may run the command through
-a shell and the direct-exec form then measures the shell's own startup
-environment.
+event (first output drawn), never a sleep. The consequence: how many EOFs
+the harness's close of the pty's stdin delivers to a reader the session has
+put in raw mode is **host state** — one pty answers the close, another only
+the Ctrl+`D` byte written first, and a byte that lands in the startup mode
+is eaten by the cooked line discipline and generates an EOF of its own — so
+a pty row whose event is the `ignoreeof` hint pins the hint as a **lower bound**
+plus the alive flag, never an exact count (`safe/fdshell/tests/ignoreeof.rs::eof_on_terminal_keeps_shell_alive`). The close is worse than
+host state under load (task #761, measured 2026-12-18 here, 40 spinners at
+loadavg 50): 5 of 20 legs whose input ends with a newline lost the end of
+input **entirely** — the stream ended `fdshell-0.1.0$ \x00` and polling changed nothing —
+while the same 20 legs with the EOF **key** (`\x04`) written with the input
+answered 20/20. The delivery is a byte, not a close, so `safe/fdshell/tests/common/mod.rs` writes the key
+with the row's input and re-sends it only when the event is absent: so
+exact-count pins stay put. The same harness owns the other half — the bytes
+a shell writes **after** its needle (the prompt that follows an ignored EOF)
+belong to the row too, so the event ends the wait and not the stream, and
+one more poll-guarded read runs after it (without that read `safe/fdshell/tests/repl.rs::termios_is_the_baseline_after_an_eof_with_ignoreeof` counted the
+post-hint prompt and failed 5 of 10 under load). That read is not a general
+post-event guarantee: a row pinning a *post-event draw* must make the draw
+itself the `Seen` needle (task #814: fixed grace failed at loadavg > 100). A
+non-interactive shell drops `PS1` from its child's environment, so a row that
+pins an **inherited** variable sets it after the shell: `safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` runs `script -qec "env PS1=… <bin>"`,
+because `script` may run the command through a shell and the direct-exec form
+then measures the shell's own startup environment.
 
-A pty row **pins only the sizes the row itself sets**: `stty rows N cols M` is
-absolute, while a fresh pty's `TIOCGWINSZ` answers `0x0` — host state, never a
-baseline
-(LESSONS: "A pty's termios baseline is host state, so pins are deltas against a snapshot").
-`safe/fdshell/tests/winsize.rs` (task #646) is the shape: every row sets its
-own size first and pins only what runs after it, so two rows that differ by
-one option differ by nothing else, and the seed row is the single row allowed
-to pin a default. A pty row that pins through an option can also move the
-`DEFAULTS` assertion — adding a table row shifts that exact-value pin, the one
-in `options/tests.rs` at `promptvars_is_on_by_default_and_shopt_turns_it_off`
-— so run the in-process option rows before the pty ones.
+A pty row **pins only the sizes the row itself sets**: `stty rows N cols M` is absolute,
+while a fresh pty's `TIOCGWINSZ` answers `0x0` — host state, never a baseline (LESSONS: "A pty's termios baseline is host state, so pins are deltas against a snapshot").
+`safe/fdshell/tests/winsize.rs` (task #646) is the shape: every row sets its own size first and pins
+only what runs after it, so two rows that differ by one option differ by
+nothing else, and the seed row is the single row allowed to pin a default. A
+pty row that pins through an option can also move the `DEFAULTS` assertion — adding
+a table row shifts that exact-value pin, the one in `options/tests.rs` at `promptvars_is_on_by_default_and_shopt_turns_it_off` — so run the
+in-process option rows before the pty ones.
 
 A pty at the prompt is **not** canonical any more (task #643): the session
 holds it in raw mode for the length of the prompt, the kernel's echo is off,
-and a typed Tab is the editor's completion key — so `echo a<tab>b` runs as
-`echo ab` and the row that used to pin the canonical boundary is now
-`safe/fdshell/tests/repl.rs::a_typed_tab_on_a_prompt_pty_is_the_completion_key`
-(task #647, #643); the canonical shape — the kernel expanding the Tab so the
-printed line reads `a b` — is what the path looks like with no editor on it at
-all, off a terminal.
+and a typed Tab is the editor's completion key — so `echo a<tab>b` runs as `echo ab` and the
+row that used to pin the canonical boundary is now `safe/fdshell/tests/repl.rs::a_typed_tab_on_a_prompt_pty_is_the_completion_key` (task #647, #643);
+the canonical shape — the kernel expanding the Tab so the printed line reads
+`a b` — is what the path looks like with no editor on it at all, off a
+terminal.
 
-`script -qec CMD` runs `CMD` **through the user's `$SHELL`** (task #636) — the
-quoted `script -qec "env NAME=… <bin>"` form above is a shell command line, so
-the direct form's `env` measures that shell's own startup environment, and a
-value carrying an `ESC` byte has no business on a command line at all. What a
-row cannot say on the command line goes through the harness's own environment
-— `Command::env` / `env_remove` on the `script` child — and reaches the
-program as a name the shell ships. `safe/fdshell/tests/starship_pty.rs` is the
-shape (task #636);
-`safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` is the
-`env`-form half.
+`script -qec CMD` runs `CMD` **through the user's `$SHELL`** (task #636) — the quoted `script -qec "env NAME=… <bin>"` form
+above is a shell command line, so the direct form's `env` measures that
+shell's own startup environment, and a value carrying an `ESC` byte has no
+business on a command line at all. What a row cannot say on the command line
+goes through the harness's own environment — `Command::env` / `env_remove` on the `script` child —
+and reaches the program as a name the shell ships. `safe/fdshell/tests/starship_pty.rs` is the shape (task
+#636); `safe/fdshell/tests/repl.rs::an_inherited_env_value_reaches_the_prompt` is the `env`-form half.
 
-**The harness's child is not a session leader, and an interactive shell ignores `SIGTTOU`**
-(task #18): that `$SHELL` is the session leader and the pty's leading group,
-so the row's program starts *inside another session* — `TIOCSCTTY` answers
-`EPERM`, and it can hold the terminal as its foreground group but can never
-own it. That is enough for both `tcsetpgrp` calls of a hand-over **and** its
-reclaim: the reclaim is policed with `SIGTTOU`, and from a group that no
-longer holds the terminal the call answers `0` when that signal is
-**ignored or blocked** and stops the caller when the disposition is default
-(measured with a C probe of the exact harness shape). bash's `SigIgn` carries
-`SIGTSTP`, `SIGTTIN` and `SIGTTOU` — read from `/proc/<bash>/status` while a
-foreground job runs, in both shapes — so it needs no handler and no
-stop/continue dance: the disposition is what makes the reclaim legal. fdshell
-takes the same disposition in
-`safe/fdshell/src/job_control.rs::take_the_group`, before its startup
-`tcsetpgrp`, so a shell that starts in the background is not stopped by its
-own call. Every pty row of `safe/fdshell/tests/job_control.rs` runs under it.
+**The harness's child is not a session leader, and an interactive shell
+ignores `SIGTTOU`** (task #18): that `$SHELL` is the session leader and the pty's
+leading group, so the row's program starts *inside another session* — `TIOCSCTTY`
+answers `EPERM`, and it can hold the terminal as its foreground group but can
+never own it. That is enough for both `tcsetpgrp` calls of a hand-over **and** its
+reclaim: the reclaim is policed with `SIGTTOU`, and from a group that no longer
+holds the terminal the call answers `0` when that signal is **ignored or
+blocked** and stops the caller when the disposition is default (measured
+with a C probe). bash's `SigIgn` carries `SIGTSTP`, `SIGTTIN` and `SIGTTOU` (read from `/proc/<bash>/status` while
+a foreground job runs), so it needs no handler: the disposition is what
+makes the reclaim legal. fdshell takes the same disposition in `safe/fdshell/src/job_control.rs::take_the_group`, before
+its startup `tcsetpgrp`, so a shell that starts in the background is not stopped by
+its own call. Every pty row of `safe/fdshell/tests/job_control.rs` runs under it.
 
-A pty **merges the output streams**, so a row that pins *which stream* a line
-belongs to redirects one of them inside the `script` command line —
-`script -qec "<bin> 2>errfile" /dev/null` — and judges the file and the pty
-stream separately; the file is named after the row, so the rows stay
-parallel-safe (task #679:
-`safe/fdshell/tests/job_control.rs::the_status_message_is_stderr_and_the_listing_is_stdout`).
-The prompt itself is the shell's stdout, so a channel pin says which side each
-line is expected on, and a row that expects nothing on a stream says so with
-an empty read.
+A pty **merges the output streams**, so a row that pins *which stream* a
+line belongs to redirects one of them inside the `script` command line — `script -qec "<bin> 2>errfile" /dev/null` —
+and judges the file and the pty stream separately; the file is named after
+the row, so the rows stay parallel-safe (task #679: `safe/fdshell/tests/job_control.rs::the_status_message_is_stderr_and_the_listing_is_stdout`). The prompt itself
+is the shell's stdout, so a channel pin says which side each line is
+expected on, and a row that expects nothing on a stream says so with an
+empty read.
 
-A typed burst can straddle the raw/canonical seam **between** prompt sessions
-(task #720): the editor holds the pty in raw mode only while the shell sits at a
-prompt, so bytes `script` forwards while it dispatches, waits a foreground job
-or draws the next prompt land in the canonical window, and the kernel echoes them
-**on receipt** — ahead of anything the shell says asynchronously at its boundary.
-A row that orders the boundary's line against a typed token then races the echo,
-not the shell: `stream.find` matches the echo's position, and the row fails while
-the notification itself is already in place. The fix is the row's own event —
-wait the boundary's line before typing the token, so every later echo of that
-word lands after it; a bounded settle would need the job's whole life in
-wall-clock, which the event rule above refuses. Pins:
-`safe/fdshell/tests/job_control.rs::Step::Until` (the harness's event step),
-`safe/fdshell/tests/job_control.rs::run_tty_steps` and the two completion rows
-`safe/fdshell/tests/job_control.rs::a_completion_at_the_prompt_is_said_once_and_forgotten`,
-`safe/fdshell/tests/job_control.rs::a_named_jobs_completion_is_said_with_its_name_in_the_slot`
-— under coverage instrumentation the zero-settle shape failed about half the runs.
+A typed burst can straddle the raw/canonical seam **between** prompt
+sessions (task #720): the editor holds the pty in raw mode only while the
+shell sits at a prompt, so bytes `script` forwards while it dispatches, waits a
+foreground job or draws the next prompt land in the canonical window, and
+the kernel echoes them **on receipt** — ahead of anything the shell says
+asynchronously at its boundary. A row that orders the boundary's line
+against a typed token then races the echo, not the shell: `stream.find` matches the
+echo's position, and the row fails while the notification itself is already
+in place. The fix is the row's own event — wait the boundary's line before
+typing the token, so every later echo of that word lands after it; a bounded
+settle would need the job's whole life in wall-clock, which the event rule
+above refuses. Pins: `safe/fdshell/tests/job_control.rs::Step::Until` (the harness's event step), `safe/fdshell/tests/job_control.rs::run_tty_steps` and the two
+completion rows `safe/fdshell/tests/job_control.rs::a_completion_at_the_prompt_is_said_once_and_forgotten`, `safe/fdshell/tests/job_control.rs::a_named_jobs_completion_is_said_with_its_name_in_the_slot` — under coverage instrumentation the zero-settle
+shape failed about half the runs.
 
-The other half of the same family is a job's **state change**, not its echo (task #729):
-`kill -STOP` only queues the signal, the prompt boundary's scan runs before the stop lands, and
-a `kill -CONT` typed a settle later cancels it before any scan sees it — so the row's report
-never happens at all, which no budget absorbs. The wait is the kernel's own task state
-(`/proc/<pid>/stat` field 3 `T`, bounded by `WAIT_STOPPED_TRIES`) and it must run **before** the
-line that asks the shell about the job, because the list-time probe consumes the stop it
-reports. Measured on this host (32 cores): 7/20 failures at loadavg 66-80 and 4/20 at loadavg
-44 before the wait, 0/20 quiet and 0/20 at loadavg 87 after it —
-`safe/fdshell/tests/job_control.rs::the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_the_stopped_job`.
-The fragment is the `-c` rows' `until_stopped` typed at a prompt like any other line, and the
-same probe serves the kernel's SIGTTIN stop of a `cat &` (measured: it breaks on try 0).
-
+The other half of the same family is a job's **state change**, not its echo
+(task #729): `kill -STOP` only queues the signal, the prompt boundary's scan runs
+before the stop lands, and a `kill -CONT` typed a settle later cancels it before any
+scan sees it — so the row's report never happens at all, which no budget
+absorbs. The wait is the kernel's own task state (`/proc/<pid>/stat` field 3 `T`, bounded
+by `WAIT_STOPPED_TRIES`) and it must run **before** the line that asks the shell about the
+job, because the list-time probe consumes the stop it reports. Measured:
+7/20 failures at loadavg 66-80 and 4/20 at 44 before the wait, 0/20 after —
+`safe/fdshell/tests/job_control.rs::the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_the_stopped_job`. The fragment is the `-c` rows' `until_stopped` typed at a prompt like any other
+line, and the same probe serves the kernel's SIGTTIN stop of a `cat &`
+(measured: it breaks on try 0).
 ## The parent-side `setpgid` is the racy one, so a group read back from `/proc` is a probabilistic pin (task #18)
 
 The shape the plan chose —
@@ -2162,173 +2108,124 @@ non-last-stage `set -e` exemption and child-side death of side effects
 `parse/keyword_close/tests.rs`, `parse/tests.rs::bracket_command_pipe_is_a_pipeline_first_stage`
 and its `arith` twins, `tests/pipestatus.rs::keyword_command_first_stage_reports_its_status`.
 
-## The arithmetic `for` is a second raw-byte keyword: the token layer cannot see `(( … ))`, and its clause split is the byte scan's
-`for ((i=0;i<3;i++))` reaches `dispatch_keyword` as the words `for`, `((i=0`,
-`;`, `i<3`, `;`, `i++`, `)`, `)`, `;`, `do` — the tokenizer splits every `)`
-into a separator token and reads a `|` as a pipe, so no token rule recovers
-the three clauses (the same reason the entry above gives for `((expr))`).
-`parse/for_block/arith/region.rs` therefore measures the region on the
-statement's raw bytes with `ScanState::advance`, the existing opaque-region
-rule: consume the `((` pair, walk until the depth returns, require the byte
-there to be the pair's second `)`. The clause cut reuses `scan::boundary`'s
-separator predicate plus the `;`-byte test, because the separator is a `;`
-**or** a newline and bash cuts clauses on `;` only: `for ((i=0;\ni<2;\ni++))`
-is the loop, `for ((i=0\ni<2\ni++))` is its
-`syntax error: arithmetic expression required`. Exactly three clauses, each
-optional (empty cond = true, empty init/step = no-op), and the shapes bash
-rejects (`((i=0))`, `((i=0;))`, `((i=0;i<2;i++;))`) stay parse errors — a
-region that runs forever is the hang this shape invites.
+## The arithmetic `for` is a second raw-byte keyword: the token layer cannot see `(( … ))`, and its clause split is the byte scan's `for ((i=0;i<3;i++))` reaches `dispatch_keyword` as the words `for`, `((i=0`, `;`, `i<3`, `;`, `i++`, `)`, `)`, `;`, `do` — the tokenizer splits every `)` into a separator token and reads a `|` as a pipe, so no token rule recovers the three clauses (the same reason the entry above gives for `((expr))`). `parse/for_block/arith/region.rs` therefore measures the region on the statement's raw bytes with `ScanState::advance`, the existing opaque-region rule: consume the `((` pair, walk until the depth returns, require the byte there to be the pair's second `)`. The clause cut reuses `scan::boundary`'s separator predicate plus the `;`-byte test, because the separator is a `;` **or** a newline and bash cuts clauses on `;` only: `for ((i=0;\ni<2;\ni++))` is the loop, `for ((i=0\ni<2\ni++))` is its `syntax error: arithmetic expression required`. Exactly three clauses, each optional (empty cond = true, empty init/step = no-op), and the shapes bash rejects (`((i=0))`, `((i=0;))`, `((i=0;i<2;i++;))`) stay parse errors — a region that runs forever is the hang this shape invites.
 
-The `do … done` tail **is** token-level, and the two layers join by byte
-offset: take the tokens starting at or past the region's end, drop the **gap**
-— at most one real `;` byte, then any run of newline tokens — and require
-`keyword_word(…, b"do")` (task #400: bash gives this tail one
-`simple_list_terminator` slot and absorbs newlines **behind** it, so
-`)) ;\ndo`, `))\n\ndo`, `)) ;\n\ndo` and the gap's two `{ …; }` twins run —
-measured, rc 0). The raw byte is the whole rule, exactly as on the clause cut
-above: the tokenizer folds a `;` byte and a newline into one `;` token, so
-without the byte test a `;` run and a newline run collapse into one set and
-bash's rejections are lost — `; ;`, `;;`, a `;` **behind** a newline, and the
-`&` that `is_list_terminator` counts stay parse errors (bash rc 2, measured).
-The rule is this tail's own — the word-form `for`, `while` and `if` are looser
-than bash at the same spot — and the same gap stands in front of the `{` of
-task #394's group body, which is the rule decided once, as #394 asked. Task
-**#559** made the word-form `for` measure this same rule at the same spot (its
-list gate reads the run from the slice's end), so the byte test and both run
-directions now have one owner, `parse/semi/gap.rs`, with the byte as data. Pin
-both sides:
-`parse/for_block/tests.rs::a_run_of_terminators_before_the_body_keyword_is_accepted`,
-`parse/for_block/tests.rs::a_gap_that_breaks_the_run_stays_a_parse_error`,
-`safe/fdshell/tests/loops.rs::c_style_for_a_terminator_run_before_the_body_matches_bash`.
-Swapping the gap walk's two byte constants (the `;` slot and the newline run)
-looks like an equivalent mutation and is not — measured on the branch: it
-loses `))\n\ndo` and the pins above kill it, as they kill a byte test dropped
-entirely (which folds `;` and a newline into one set and accepts `; ;`, `;;`
-and newline-then-`;`). Two offset details are load-bearing. (1) The region end
-is the byte after **both** closing parens, not after the first: the tokenizer
-emits a `;` token *for the closing-paren byte*, so ending after the first
-paren would leave `)) ; do` with two leading `;` tokens (and reject bash's
-accepted spelling), while ending after both excludes the paren token by its
-start offset and makes `))do` (glued), `)) do`, `)) ; do` and `))`+newline all
-one rule. `)) ;; do` and `)) ; ; do` keep two `;` and are rejected, as bash's
-rc 2 pair does. (2) The body text is built with `part_text(text, body_tokens)`
-on the **statement's** `ScriptText` and statement-relative token offsets (the
-word form's rule); re-tokenizing a tail slice would shift every heredoc region
+The `do … done` tail **is** token-level, and the two layers join by byte offset:
+take the tokens starting at or past the region's end, drop the **gap** — at
+most one real `;` byte, then any run of newline tokens — and require `keyword_word(…, b"do")`
+(task #400: bash gives this tail one `simple_list_terminator` slot and absorbs newlines
+**behind** it, so `)) ;\ndo`, `))\n\ndo`, `)) ;\n\ndo` and the gap's two `{ …; }` twins run — measured,
+rc 0). The raw byte is the whole rule (as on the clause cut): the tokenizer
+folds a `;` byte and a newline into one `;` token, so without the byte test
+a `;` run and a newline run collapse and bash's rejections are lost — `; ;`,
+`;;`, a `;` **behind** a newline, and the `&` that `is_list_terminator` counts stay parse
+errors (bash rc 2, measured). The rule is this tail's own — the word-form
+`for`, `while` and `if` are looser than bash at the same spot — and the same gap
+stands in front of the `{` of task #394's group body, which is the rule
+decided once, as #394 asked. Task **#559** made the word-form `for` measure
+this same rule at the same spot (its list gate reads the run from the
+slice's end), so the byte test and both run directions now have one owner,
+`parse/semi/gap.rs`, with the byte as data. Pin both sides: `parse/for_block/tests.rs::a_run_of_terminators_before_the_body_keyword_is_accepted`, `parse/for_block/tests.rs::a_gap_that_breaks_the_run_stays_a_parse_error`, `safe/fdshell/tests/loops.rs::c_style_for_a_terminator_run_before_the_body_matches_bash`. Swapping the
+gap walk's two byte constants (the `;` slot and the newline run) looks like
+an equivalent mutation and is not — it loses `))\n\ndo` and the pins above kill
+it, as they kill a dropped byte test (which folds `;` and newline into one
+set and accepts `; ;`, `;;`, newline-then-`;`). Two offset details are
+load-bearing. (1) The region end is the byte after **both** closing parens,
+not after the first: the tokenizer emits a `;` token *for the closing-paren
+byte*, so ending after the first paren would leave `)) ; do` with two leading
+`;` tokens (and reject bash's accepted spelling), while ending after both
+excludes the paren token by its start offset and makes `))do` (glued), `)) do`,
+`)) ; do` and `))`+newline all one rule. `)) ;; do` and `)) ; ; do` keep two `;` and are
+rejected, as bash's rc 2 pair does. (2) The body text is built with `part_text(text, body_tokens)` on
+the **statement's** `ScriptText` and statement-relative token offsets (the word
+form's rule); re-tokenizing a tail slice would shift every heredoc region
 offset.
 
-The hook is in `parse/dispatch.rs`'s `is(b"for")` arm, not in `parse.rs`:
-`dispatch_keyword` is the single entry both the statement path and the
-pipeline-**stage** path (`parse/pipeline/stage.rs`) share, and `parse.rs` sits
-at 89 LoC (STYLE 2.3 band) and never sees a stage. In the statement path the
-detect runs *before* `heredoc::layout` counts the specs, so a `<<` shaped byte
-inside the region (`i<(1<<2)`) claims no heredoc; the stage path counts them
-first, and that predicted spec-share desync measured as **bash parity** (`echo
-a | for ((i=0;i<(1<<2);i++)); do cat <<B; done` prints the body once per
-iteration in both, pinned as
-`c_style_for_a_stage_with_a_shift_and_a_heredoc_is_bash_parity`) — the pair of
-the `(( … <<` count rule recorded above, and pinned so a future spec-cursor
-change shows up.
+The hook is in `parse/dispatch.rs`'s `is(b"for")` arm, not in `parse.rs`: `dispatch_keyword` is the single entry both the
+statement path and the pipeline-**stage** path (`parse/pipeline/stage.rs`) share, and `parse.rs` sits at
+89 LoC (STYLE 2.3 band) and never sees a stage. In the statement path the
+detect runs *before* `heredoc::layout` counts the specs, so a `<<` shaped byte inside the
+region (`i<(1<<2)`) claims no heredoc; the stage path counts them first, and that
+predicted spec-share desync measured as **bash parity** (`echo a | for ((i=0;i<(1<<2);i++)); do cat <<B; done` prints the body
+once per iteration in both, pinned as `c_style_for_a_stage_with_a_shift_and_a_heredoc_is_bash_parity`) — the pair of the `(( … <<` count
+rule recorded above, and pinned so a future spec-cursor change shows up.
 
-Run side: the clauses are evaluated by `arith::eval` **in-process**, exactly
-as `((expr))` does, so the loop var survives the loop in the parent and dies
-with the fork in a stage. `continue` runs the step and re-tests the condition,
-`break` skips the step (`AtLevel::Stop` breaks before it), `break
-2`/`return`/errexit propagate through `AtLevel::Outer` without stepping. The
-status is the body's last command, and `0` when the body never ran — task
-#164's rule, so a clause evaluation must never touch `last_status` (only
+Run side: the clauses are evaluated by `arith::eval` **in-process**, exactly as `((expr))`
+does, so the loop var survives the loop in the parent and dies with the fork
+in a stage. `continue` runs the step and re-tests the condition, `break` skips the step
+(`AtLevel::Stop` breaks before it), `break 2`/`return`/errexit propagate through `AtLevel::Outer` without
+stepping. The status is the body's last command, and `0` when the body never
+ran — task #164's rule, so a clause evaluation must never touch `last_status` (only
 `arith::eval`, no `set_last_exit`).
 
-Measured divergences (bash 5.3.9), all pinned in
-`safe/fdshell/tests/loops.rs`: every parse rejection is rc 1 here against
-bash's rc 2 (the repo-wide convention); a clause that is not valid arithmetic
-ends the loop with rc 1 like bash's (no body printed), and the `#
-c`-in-a-clause shape is **parity** — the byte scan has no comment rule inside
-the region, so the region stays closed and only the step's own arithmetic
-fails, `0` then rc 1, where bash prints `0` then its
-`((: i++ # c: arithmetic syntax error`. The statement-level unclosed-`for`
-check (`script/unclosed.rs`) fires **before** this parser for whole
-statements, so `for ((i=0))` reports `'for' is missing its closing 'done'` and
-`ArithForMissingCloseParen` is reachable only from a fragment (a stage, a
-mid-run part, a unit call).
+Measured divergences (bash 5.3.9), all pinned in `safe/fdshell/tests/loops.rs`: every parse rejection
+is rc 1 here against bash's rc 2 (the repo-wide convention); a clause that
+is not valid arithmetic ends the loop with rc 1 like bash's (no body
+printed), and the `# c`-in-a-clause shape is **parity** — the byte scan has no
+comment rule inside the region, so the region stays closed and only the
+step's own arithmetic fails, `0` then rc 1, where bash prints `0` then its
+`((: i++ # c: arithmetic syntax error`. The statement-level unclosed-`for` check (`script/unclosed.rs`) fires **before** this
+parser for whole statements, so `for ((i=0))` reports `'for' is missing its closing 'done'` and `ArithForMissingCloseParen` is reachable only
+from a fragment (a stage, a mid-run part, a unit call).
 
-Task **#394** closed the `{ …; }` body: bash's `for_action` ends with a
-compound list, so a group opener written behind the region is the loop's body.
-One byte rule answers both sides of it (`keywords/kind/arith_for.rs`): the
-recognition-table row — the text behind the `for` word is a closed region with
-the opener behind it, through the one `;` the tail rule allows — answers
-**no keyword**, so the brace pair nets zero in every scorer and no `done`
-frame is opened; the run gate's twin — the whole run is the head and the
-opener stands behind the run — is what opens the block, and `span_start` pulls
-the head into the span, the `time [-p]` prefix's design, so the parse layer
-sees one statement. The parse path hands the tail to
-`parse/group_block::tokens_to_group`, and from there the **group's** rules
-answer the body: its `;`-before-`}` terminator, its emptiness rule, its
-trailing redirections, its quote gates. Inheriting them also inherits the
-group layer's pinned divergences at the positions it never claimed — a pipe
-behind the body (`unexpected pipe`), the loop behind a pipe
-(`group is missing a closing brace`), a here-doc in the body, a trailing `&` —
-bash runs all four, fdshell reports the group's own error, pinned in
-`safe/fdshell/tests/loops.rs`.
+Task **#394** closed the `{ …; }` body: bash's `for_action` ends with a compound list, so
+a group opener written behind the region is the loop's body. One byte rule
+answers both sides of it (`keywords/kind/arith_for.rs`): the recognition-table row — the text behind
+the `for` word is a closed region with the opener behind it, through the one
+`;` the tail rule allows — answers **no keyword**, so the brace pair nets
+zero in every scorer and no `done` frame is opened; the run gate's twin — the
+whole run is the head and the opener stands behind the run — is what opens
+the block, and `span_start` pulls the head into the span, the `time [-p]` prefix's design, so
+the parse layer sees one statement. The parse path hands the tail to `parse/group_block::tokens_to_group`,
+and from there the **group's** rules answer the body: its `;`-before-`}`
+terminator, its emptiness rule, its trailing redirections, its quote gates.
+Inheriting them also inherits the group layer's pinned divergences at the
+positions it never claimed — a pipe behind the body (`unexpected pipe`), the loop behind
+a pipe (`group is missing a closing brace`), a here-doc in the body, a trailing `&` — bash runs all four,
+fdshell reports the group's own error, pinned in `safe/fdshell/tests/loops.rs`.
 
-Task **#518** gave that byte rule its **comment arm**: a `#` row standing in
-the gap between the region and the body keyword runs the loop for bash (`a a`,
-rc 0, measured on every spelling), and the arm belongs in
-`keywords/kind/arith_for.rs` alone *for a statement* — the tokenizer drops the
-comment row before the parse walk (`parse/for_block/arith/tail.rs`) ever sees
-it, which is why the `do`-body spellings of the same family already worked
-with no code anywhere. The arm is the shared `scan::boundary` gate
-(`Boundary::Comment`) plus `comment_end`, which lands **on** the newline that
-ends the comment, and its position is load-bearing: the one `;` slot stays
+Task **#518** gave that byte rule its **comment arm**: a `#` row in the gap
+between region and body keyword runs the loop for bash (`a a`, rc 0, every
+spelling), and the arm belongs in `keywords/kind/arith_for.rs` alone *for a statement* — the
+tokenizer drops the comment row before the parse walk (`parse/for_block/arith/tail.rs`) ever sees it,
+which is why the `do`-body spellings already worked with no code. The arm is
+the shared `scan::boundary` gate (`Boundary::Comment`) plus `comment_end`, which lands **on** the newline that ends
+the comment, and its position is load-bearing: the one `;` slot stays
 **before** the comment rows, because that order is what keeps bash's rc-2
 family rejecting — the comment-**before**-`;` row, the quoted `"#"` row, the
 escaped `\#`, the `#` glued to a word, and the comment that swallows the
-body's brace. The brace search `brace.rs::brace_block_behind_a_head` needed
-the same arm: a brace written *inside* comment text is not the body's opener
-(byte scanners are blind to comments), and the pair that differs only in
-whether the comment's text carries a brace is the detector — bash runs the
-definer twin `f()` + `# c {` + `{ echo a; }` + `f` as `a`. Pinned at
-`keywords/kind/arith_for/tests.rs`,
-`brace/tests.rs::a_comment_row_hides_a_brace_written_in_its_text`,
-`parse/for_block/tests.rs::a_comment_row_in_the_gap_is_bash_parity` and
-`safe/fdshell/tests/loops.rs::c_style_for_every_spelling_of_a_gap_comment_matches_bash`.
-**The cond path is closed** (task **#560**, bash parity): the run gate gained
-the cond arm — the run's tail after its last `&&` / `||` is the head, the same
-run-tail rule `segment/group/prefix.rs` has read from the brace side since
-**#394**, now read at the run's end — with the opener standing behind the
-whole run and the `;` slot still **before** the comment rows (the load-bearing
-order above). The cond parse needs **no** comment arm of its own after all:
-the token list the tail walk (`parse/for_block/arith/tail.rs`) receives for a
-cond part carries **no** token for a comment row — the tokenizer's drop serves
-the cond path exactly as it serves the statement path, probe-verified on the
-full suite — so `parse/semi/gap.rs`'s header
-("Comment rows need no arm in either direction") stays true for the walks it
-owns and nothing is to be re-added there. The family is pinned at bash's
-measured values in
-`safe/fdshell/tests/loops.rs::c_style_for_a_gap_comment_in_a_cond_list_is_bash_parity`;
-the no-comment row keeps the proof that this is the cond path (it diverged
+body's brace. The brace search `brace.rs::brace_block_behind_a_head` needed the same arm: a brace written
+*inside* comment text is not the body's opener (byte scanners are blind to
+comments), and the pair that differs only in whether the comment's text
+carries a brace is the detector — bash runs the definer twin `f()` + `# c {` +
+`{ echo a; }` + `f` as `a`. Pinned at `keywords/kind/arith_for/tests.rs`, `brace/tests.rs::a_comment_row_hides_a_brace_written_in_its_text`, `parse/for_block/tests.rs::a_comment_row_in_the_gap_is_bash_parity` and `safe/fdshell/tests/loops.rs::c_style_for_every_spelling_of_a_gap_comment_matches_bash`. **The cond path is
+closed** (task **#560**, bash parity): the run gate gained the cond arm —
+the run's tail after its last `&&` / `||` is the head, the same run-tail
+rule `segment/group/prefix.rs` has read since **#394**, now at the run's end — opener behind the
+whole run, `;` slot still **before** the comment rows (load-bearing order
+above). The cond parse needs **no** comment arm of its own: the tail walk
+(`parse/for_block/arith/tail.rs`) receives no token for a comment row — the tokenizer's drop serves the
+cond path as it serves the statement path — so `parse/semi/gap.rs`'s header ("Comment rows
+need no arm in either direction") stays true; nothing is to be re-added
+there. The family is pinned at bash's measured values in `safe/fdshell/tests/loops.rs::c_style_for_a_gap_comment_in_a_cond_list_is_bash_parity`; the
+no-comment row keeps the proof that this is the cond path (it diverged
 before the comment arm existed), and the two rows that keep diverging — the
 loop behind a pipe (the group layer's inherited error) and the `true ||` row
 (fdshell runs the body where bash skips the operator's right side) — are
 pinned there at fdshell's measured value naming bash's.
 
 Filed, measured, do not re-open blind: **#395** the spaced step `i ++` is
-**parity** on both spellings (`i ++`/`++ i`, `i --`/`-- i`), pinned by
-`safe/fdshell/tests/loops.rs::c_style_for_a_spaced_step_matches_bash` and by
-`safe/fdshell/tests/arith.rs::arith_spaced_increment_spellings_match_bash`;
+**parity** on both spellings (`i ++`/`++ i`, `i --`/`-- i`), pinned by `safe/fdshell/tests/loops.rs::c_style_for_a_spaced_step_matches_bash` and by `safe/fdshell/tests/arith.rs::arith_spaced_increment_spellings_match_bash`;
 what it measured is the **fork-boundary** rule, shared by the glued and the
-spaced form and pinned by
-`safe/fdshell/tests/arith.rs::arith_increment_side_effect_stays_in_the_command`.
-Mechanism: the lexer joins an operand to its `++`/`--` from the token stream
-(postfix) and by whitespace-skipping lookahead (prefix), so whitespace cannot
-separate the pair; only the same-command observation separates a parse claim
-from the fork deviation, and it shows glued and spaced agree. **#396** the
-glued `for((…))` has **landed** with the boundary rule (see
-LESSONS: "The metacharacter boundary is a keyword-word rule"), **#397** a
-`${…}` inside a clause **landed** with the pre-expansion splice through the
-word path's non-split substitution entry (the scanner is the shared
-`region_scan/brace.rs`), and the redirect-after-the-closer family **#298**,
-since closed by `parse/block_tail.rs`.
-
+spaced form and pinned by `safe/fdshell/tests/arith.rs::arith_increment_side_effect_stays_in_the_command`. Mechanism: the lexer joins an operand to its
+`++`/`--` from the token stream (postfix) and by whitespace-skipping
+lookahead (prefix), so whitespace cannot separate the pair; only the
+same-command observation separates a parse claim from the fork deviation,
+and it shows glued and spaced agree. **#396** the glued `for((…))` has **landed**
+with the boundary rule (see LESSONS: "The metacharacter boundary is a keyword-word rule"), **#397** a `${…}` inside a clause **landed**
+with the pre-expansion splice through the word path's non-split substitution
+entry (the scanner is the shared `region_scan/brace.rs`), and the redirect-after-the-closer
+family **#298**, since closed by `parse/block_tail.rs`.
 ## The metacharacter boundary is a keyword-word rule: one byte set, one reserved list, read at both granularities (task #396)
 Bash's tokenizer ends **every** word at a metacharacter; fdshell's word
 segmentation does not, and the open general break stays the work of tasks
@@ -2690,177 +2587,144 @@ list, and this entry's site name, are history, not the current sites).
 
 ## A heredoc body is a property of the logical line, not of a contiguous span — split the layers and re-attach
 
-A here-doc's body is not part of the command line's bytes: it sits
-**after the whole logical line** (the first unquoted newline), in the order of
-the line's `<<` operators, so `cat <<A && cat <<B` reads `A`'s body then `B`'s
-— and a body may contain the *other* here-doc's delimiter (the delimiter match
-is byte-exact per line, in operator order). No contiguous span of the script
-contains both the command and its body in the order the parser expects, so no
-amount of skipping inside one span works; the pre-#79 rejection
-(`here-doc: missing terminating delimiter line`) was the honest failure of
-that assumption. The fix splits the layers: the scanner keeps the bodies as
-**separate regions** attached to the statement
-(`Segment::Statement { cmd, off, bodies }`, from
-`scan::heredoc::line_bodies_for_line` — each region spans the body lines
-*plus* the delimiter line and its terminating newline, so a reconstructed
-command parses as a contiguous heredoc). The execution layer **re-attaches**
-them: `run_cond_list` takes `bodies: &[Vec<u8>]` in global per-line operator
-order, each part gets its share (`take_bodies`, count = the part's byte-level
-`<<` operator count), and `run_part` reconstructs `cmd bytes + \n + bodies`
-before `run_one` — the parse layer never changes. Block conditions travel
-through the block text instead: the block span extends past `fi`/`done`
-**only when the first body region starts at or after the closing keyword** (a
+A here-doc's body is not part of the command line's bytes: it sits **after
+the whole logical line** (the first unquoted newline), in the order of the
+line's `<<` operators, so `cat <<A && cat <<B` reads `A`'s body then `B`'s — and a body may
+contain the *other* here-doc's delimiter (the delimiter match is byte-exact
+per line, in operator order). No contiguous span contains command and body
+in parser order, so no in-span skipping works; the pre-#79 rejection (`here-doc: missing terminating delimiter line`)
+was the honest failure of that assumption. The fix splits the layers: the
+scanner keeps the bodies as **separate regions** attached to the statement
+(`Segment::Statement { cmd, off, bodies }`, from `scan::heredoc::line_bodies_for_line` — each region spans the body lines *plus* the delimiter line
+and its terminating newline, so a reconstructed command parses as a
+contiguous heredoc). The execution layer **re-attaches** them: `run_cond_list` takes `bodies: &[Vec<u8>]`
+in global per-line operator order, each part gets its share (`take_bodies`, count =
+the part's byte-level `<<` operator count), and `run_part` reconstructs `cmd bytes + \n + bodies`
+before `run_one` — the parse layer never changes. Block conditions travel through
+the block text instead: the block span extends past `fi`/`done` **only when
+the first body region starts at or after the closing keyword** (a
 condition-position heredoc); a body-position heredoc inside the block keeps
-the old span. `parse::cond_bodies::condition_bodies` extracts the condition's
-bodies from the block text — token offsets are relative to the *full* block
-text, so the token-level operator scan must run over the full line, not a
-condition subslice. Invariant: bodies are allocated in
-**global per-line operator order** — the byte-level count (`operator_count`)
-and the token-level layout (`parse::heredoc::operators`) must agree per part,
-or the allocation silently shifts (the
-"byte-level and token-level rule must agree" trap, extended from one operator
-word to whole regions). The block's trailing body data is kept out of
-block-structure scanning by truncating the token slice at the closing keyword
-(`closing_keyword_index`, depth-based).
+the old span. `parse::cond_bodies::condition_bodies` extracts the condition's bodies from the block text —
+token offsets are relative to the *full* block text, so the token-level
+operator scan must run over the full line, not a condition subslice.
+Invariant: bodies are allocated in **global per-line operator order** — the
+byte-level count (`operator_count`) and the token-level layout (`parse::heredoc::operators`) must agree per
+part, or the allocation silently shifts (the "byte-level and token-level
+rule must agree" trap, extended from one operator word to whole regions).
+The block's trailing body data is kept out of block-structure scanning by
+truncating the token slice at the closing keyword (`closing_keyword_index`, depth-based).
 
-**Every consumer of a line's body stream first subtracts the operators that already claimed *that physical line*.**
-Statements in `segment/line/flush.rs::flush_line` (`assigned` = the operator
-count before the first run), a keyword block in `segment/block/keyword.rs`
-(claims come from `parse/cond_bodies.rs::claimed_regions`: the block claims
-regions `p..p+k`, `p` = the `<<` written on the block's line *before* the
-block, `k` = the count in its command text), a condition in
-`parse/cond_bodies.rs` (`skip` = the operators on the condition's own physical
-line before it), an arm exactly like a condition
-(`parse/cond_bodies::claimed_regions` is the extracted arithmetic,
-`condition_bodies` its `ShortCStr` view), and `parse/part_text::part_text`
-re-attaches them to the arm's text at the four arm-body sites (`if`'s `then`,
-an `elif` arm, `parse_else_body`, the `while`/`until` body). The scanner
-computes `p` where it is knowable — it has the physical line, `line_start` and
-`start` — and the claimed regions travel as the segment's `bodies`, so in
-**append mode** the span stops at the closing keyword's separator and never
-swallows a neighbouring statement's text; the block arm hands the claimed
-regions to `run_cond_list` as **bodies** and keeps only its command bytes as
-the text, i.e. exactly what the statement arm does
-(`cond/parts.rs::take_bodies` gives the part that owns the `<<` its own body,
-`cond/part.rs::reconstruct` re-attaches it). Inlining the regions into the
-block text instead re-splits the appended body on its own `&&` and leaves a
-split-off heredoc part bodyless. **Extension mode** (bodies interleaved with
-the block's own lines) keeps the forward-only span and carries no regions,
-which is why every multi-line shape stays byte-identical. A trailing statement
-on the block's physical line continues from the line's start, with
-resume/floor following the keyword branch's rule (one shared `new_start` in
-`segment/block.rs::open_block`), so it skips the regions the pre-block
-statements and the block's operators already claimed — `resume = end + 1` as
-the trailing line start is the defect (`cat <<X; f() { echo hi; }; f; cat <<B`
-fed `f`/the tail the pre-block statement's whole body region). The `{ …; }`
-**group** branch carries its **own** `new_start`/resume pair
-(`segment/group.rs::open` with `segment/group/block.rs`), not the shared one,
+**Every consumer of a line's body stream first subtracts the operators that
+already claimed *that physical line*.** Statements in `segment/line/flush.rs::flush_line` (`assigned` = the
+operator count before the first run), a keyword block in `segment/block/keyword.rs` (claims come
+from `parse/cond_bodies.rs::claimed_regions`: the block claims regions `p..p+k`, `p` = the `<<` written on the block's
+line *before* the block, `k` = the count in its command text), a condition
+in `parse/cond_bodies.rs` (`skip` = the operators on the condition's own physical line before it),
+an arm exactly like a condition (`parse/cond_bodies::claimed_regions` is the extracted arithmetic, `condition_bodies` its
+`ShortCStr` view), and `parse/part_text::part_text` re-attaches them to the arm's text at the four arm-body
+sites (`if`'s `then`, an `elif` arm, `parse_else_body`, the `while`/`until` body). The scanner
+computes `p` where it is knowable (it has the physical line, `line_start`, `start`);
+claimed regions travel as the segment's `bodies`, so in **append mode** the span
+stops at the closing keyword's separator and never swallows a neighbouring
+statement's text; the block arm hands the claimed regions to `run_cond_list` as
+**bodies** and keeps only its command bytes as the text, i.e. exactly what
+the statement arm does (`cond/parts.rs::take_bodies` gives the part that owns the `<<` its own body,
+`cond/part.rs::reconstruct` re-attaches it). Inlining the regions into the block text instead
+re-splits the appended body on its own `&&` and leaves a split-off heredoc
+part bodyless. **Extension mode** (bodies interleaved with the block's own
+lines) keeps the forward-only span and carries no regions, which is why
+every multi-line shape stays byte-identical. A trailing statement on the
+block's physical line continues from the line's start, with resume/floor
+following the keyword branch's rule (one shared `new_start` in `segment/block.rs::open_block`), so it skips
+the regions the pre-block statements and the block's operators already
+claimed — `resume = end + 1` as the trailing line start is the defect (`cat <<X; f() { echo hi; }; f; cat <<B` fed `f`/the
+tail the pre-block statement's whole body region). The `{ …; }` **group** branch
+carries its **own** `new_start`/resume pair (`segment/group.rs::open` with `segment/group/block.rs`), not the shared one,
 and it must state the same rule: the resume keeps only the group's own
-statement end, and a pre-block region belongs to the **floor** alone (its end
-is at/past the physical line's end, so flooring a trailing resume with it
-jumps over the line's trailing commands and re-opens the region — task #332,
-where `cat <<E; { :; }; echo t` lost `echo t`). A function definition claims
-**no** regions of the line's stream because its body is re-scanned from the
-span's own bytes (a `;`-terminated heredoc *inside* a single-line body was
-task #305), and `flush_line`'s `assigned` counts the span's operators — which
-is exactly why the trailing statement's region skips them. Skip counts are
-bounded to the physical line that owns the stream: a pre-block statement on an
-*earlier* line claims nothing here (`line_start` is always a physical-line
-start), which is what keeps the `&`-deferred flush case inert (a
-`#`-terminated line defers nothing: #333 made it flush on its own line).
+statement end, and a pre-block region belongs to the **floor** alone (its
+end is at/past the physical line's end, so flooring a trailing resume with
+it jumps over the line's trailing commands and re-opens the region — task
+#332, where `cat <<E; { :; }; echo t` lost `echo t`). A function definition claims **no** regions of
+the line's stream because its body is re-scanned from the span's own bytes
+(a `;`-terminated heredoc *inside* a single-line body was task #305), and
+`flush_line`'s `assigned` counts the span's operators — which is exactly why the trailing
+statement's region skips them. Skip counts are bounded to the physical line
+that owns the stream: a pre-block statement on an *earlier* line claims
+nothing here (`line_start` is always a physical-line start), which is what keeps the
+`&`-deferred flush case inert (a `#`-terminated line defers nothing: #333
+made it flush on its own line).
 
 Threading the skip count into the condition as a parameter — the literal
-reading of the task — adds a parameter to five shared signatures (`run_one`,
-`parse`, `dispatch_keyword`, `tokens_to_if`/`tokens_to_loop`/`parse_elifs`)
-and ~40 call sites for a number meaningful to exactly one kind of text;
-slicing the region list where it is computed is the same arithmetic with none
-of it. The append/extension discriminator is
-`regions.first().0 >= token_range(slice).end` —
-**the same predicate the block scanner applies at block granularity**
-(`segment/block/keyword.rs:82`), so it must stay one rule at both
-granularities: a copy per call site is where it starts to drift
-(LESSONS: "A word-list rule lives at **two granularities**").
+reading of the task — adds a parameter to five shared signatures (`run_one`, `parse`,
+`dispatch_keyword`, `tokens_to_if`/`tokens_to_loop`/`parse_elifs`) and ~40 call sites for a number meaningful to exactly one
+kind of text; slicing the region list where it is computed is the same
+arithmetic with none of it. The append/extension discriminator is `regions.first().0 >= token_range(slice).end` —
+**the same predicate the block scanner applies at block granularity** (`segment/block/keyword.rs:82`),
+so it must stay one rule at both granularities: a copy per call site is
+where it starts to drift (LESSONS: "A word-list rule lives at **two granularities**").
 
-Consequences measured against bash 5.3.9, all pinned: an arm's rebuilt text is
-self-contained, so a body line that is exactly `fi`/`done`/`else`/`elif` is
-body data at arm granularity too; an unrun loop body never parses, so
-`while false; do cat <<T; done` + bodies stays silent (rc 0, bash parity); an
-arm slice on a line carrying an *earlier* arm's here-doc claims only its own
-region (`elif cat <<C; then cat <<T; fi`); and an `&&` written in the
-**appended body text** does not re-split the arm's text
-(`if true; then cat <<T; fi` + `body && x` + `T` prints `body && x`, rc 0 —
-`tests/heredoc.rs::single_line_block_body_heredoc_with_and_in_body_runs_the_body`),
-because the block segment delivers its regions as `run_cond_list` bodies
-exactly like the arm bodies do. The former divergence
-"**incomplete** body stream yields no regions at all" is closed by task
-**#364**: the rule now has no first-operator exception — the operator whose
-delimiter line never arrived claims the rest of the stream **and** the parse
-layer accepts the claim, printing its end-of-file warning — so
-`if true; then cat <<T; elif cat <<E; then echo b; fi` + `bodyT` + `T` prints
-`bodyT`/`T` at rc 0. What stays measured-and-pinned is the warning **count**:
-bash parses the whole script and warns twice, fdshell parses per statement and
-warns once (the `elif` arm that never runs stays silent), and the
-condition-position rule
-`condition_bodies_of_an_incomplete_line_stream_take_the_empty_tail` is the same
-claim rule at the other granularity. Refactoring `cond_bodies.rs` for the
-shared arithmetic must keep its window+skip pair (the physical-line anchor,
-LESSONS: "A region window and the skip derived from it are one pair")
-byte-identical: the accepted-equivalent mutants and their killers refer to
-that pair, not to the extraction's callers. The rule holds at the **nested**
-granularity too — a block body that is itself a block has its subslice sliced
-by the same allocator
-(`tests/heredoc.rs::nested_block_body_heredocs_before_condition_and_after_run_in_order`)
-and its trace stays the command text
-(`tests/xtrace.rs::a_block_heredoc_trace_stays_the_command_text`).
+Consequences measured against bash 5.3.9, all pinned: an arm's rebuilt text
+is self-contained, so a body line that is exactly `fi`/`done`/`else`/`elif` is body
+data at arm granularity too; an unrun loop body never parses, so `while false; do cat <<T; done` +
+bodies stays silent (rc 0, bash parity); an arm slice on a line carrying an
+*earlier* arm's here-doc claims only its own region (`elif cat <<C; then cat <<T; fi`); and an `&&`
+written in the **appended body text** does not re-split the arm's text (`if true; then cat <<T; fi`
++ `body && x` + `T` prints `body && x`, rc 0 — `tests/heredoc.rs::single_line_block_body_heredoc_with_and_in_body_runs_the_body`), because the block segment delivers
+its regions as `run_cond_list` bodies exactly like the arm bodies do. The **#364**
+closed the former "incomplete body stream yields no regions" divergence: no
+first-operator exception — the operator whose delimiter line never arrived
+claims the rest of the stream **and** the parse layer accepts the claim,
+printing its end-of-file warning — so `if true; then cat <<T; elif cat <<E; then echo b; fi` + `bodyT` + `T` prints `bodyT`/`T` at
+rc 0. The warning **count** stays measured-and-pinned: bash warns twice,
+fdshell once (the unrun `elif` arm stays silent), and the condition-position
+rule `condition_bodies_of_an_incomplete_line_stream_take_the_empty_tail` is the same claim rule at the other granularity. Refactoring `cond_bodies.rs`
+must keep its window+skip pair (physical-line anchor; LESSONS: "A region window and the skip derived from it are one pair") byte-identical —
+mutants and killers refer to that pair, not the extraction's callers. The
+rule holds at the **nested** granularity too — a block body that is itself a
+block has its subslice sliced by the same allocator (`tests/heredoc.rs::nested_block_body_heredocs_before_condition_and_after_run_in_order`) and its trace
+stays the command text (`tests/xtrace.rs::a_block_heredoc_trace_stays_the_command_text`).
 
-**The split, in one sentence: the allocator claims, the parse layer accepts.**
-Claiming is the allocation's whole job — one entry per operator (found region,
-end-of-file claim, empty tail), so the window/skip/count arithmetic stays
-exact and the claimed body lines never run as commands. Accepting is the parse
-layer's: an operator whose delimiter line never arrived **is accepted** — its
-body is whatever the claim covers (empty when the stream left nothing) — and
-the parse layer prints the end-of-file warning once per operator it decides
-for (`warn.rs`, through `crate::io::Stderr`, fdshell's wording, no line
-number; a warning never rides the `Report<ParseError>` return channel). The
+**The split, in one sentence: the allocator claims, the parse layer
+accepts.** Claiming is the allocation's whole job — one entry per operator
+(found region, end-of-file claim, empty tail), so the window/skip/count
+arithmetic stays exact and the claimed body lines never run as commands.
+Accepting is the parse layer's: an operator whose delimiter line never
+arrived **is accepted** — its body is whatever the claim covers (empty when
+the stream left nothing) — and the parse layer prints the end-of-file
+warning once per operator it decides for (`warn.rs`, through `crate::io::Stderr`, fdshell's
+wording, no line number; a warning never rides the `Report<ParseError>` return channel). The
 synthesis of a missing delimiter line retired with the decision, because its
-only reason was a parse layer that rejected the shape; `contents()` now
-returns each region's own text, and the `found == 0` exception arm retired
-with it. Consequences to keep: the diagnostic owner prints only on the
-**execution** path (`line_body_contents`, `claimed_line_bodies`,
-`parse/cond_bodies` callers) — the tokenizer's `body_regions` and
-`brace_expand/protect` must never print — parse-time warnings repeat per loop
-iteration (pin single-iteration loops), and a branch that never runs stays
-silent where bash, which parses the whole script, warns.
+only reason was a parse layer that rejected the shape; `contents()` now returns each
+region's own text, and the `found == 0` exception arm retired with it. Consequences
+to keep: the diagnostic owner prints only on the **execution** path (`line_body_contents`,
+`claimed_line_bodies`, `parse/cond_bodies` callers) — the tokenizer's `body_regions` and `brace_expand/protect` must never print —
+parse-time warnings repeat per loop iteration (pin single-iteration loops),
+and a branch that never runs stays silent where bash, which parses the whole
+script, warns.
 
-**A run whose own bytes span several physical lines applies the same rule at the run's granularity**
-(task #403): each physical line inside the run owns exactly one body stream
-and hands its regions out in global per-line operator order, so a rule fixed
-at the single-physical-line granularity is a divergence at the other. The
-allocation point is `scan/heredoc/line/span.rs::stream_start` — a window that
-stops on the line carrying its operator keeps its own end (byte-identical for
-every single-line window, which is what keeps
-`segment/line/flush.rs::flush_line`'s `single_line` rule and the window+skip
-pair of task #138 byte-identical), a window running past it starts the stream
-after that line. What the run attaches is the same append/extension split:
-regions **past** its end are re-attached
-(`scan/heredoc/line/span.rs::run_line_bodies` via
-`segment/line/flush.rs::spans_lines`), a region **inside** its bytes is
-extension mode — already in the run's text, so nothing is attached and the
-parse layer re-derives the allocation from the text; one rule with
-`segment/block/claim.rs`, so the branches cannot drift. Consequences measured
-against bash 5.3.9, all pinned: the closer search of a multi-line construct
-already skips the claimed regions (the same single definition), so a construct
-whose closer sits on a region line reports its own shape (rc 1 vs bash rc 2 —
-the family in `tests/cond_blocks.rs`), and two operators on two physical lines
-of one run get their bodies in global per-line order, swapping output when the
-delimiter lines swap (a single-region accident cannot fake that pair). Where a
-run's bytes stop being chopped at the line the run opened on, the line behind
-the closer is a command again and runs — that row is bash-equal
-(`false && while :; do cat <<T` + body + `T` + `done` + `echo tail` prints
-`tail` at rc 0), and a `&`-deferred flush that used to swallow region data now
-matches bash's output
-(`tests/heredoc.rs::a_heredoc_delimiter_word_below_a_line_opening_ampersand_keeps_its_owner_468`).
-
+**A run whose own bytes span several physical lines applies the same rule at
+the run's granularity** (task #403): each physical line inside the run owns
+exactly one body stream and hands its regions out in global per-line
+operator order, so a rule fixed at the single-physical-line granularity is a
+divergence at the other. The allocation point is `scan/heredoc/line/span.rs::stream_start` — a window that stops
+on the line carrying its operator keeps its own end (byte-identical for
+every single-line window, which is what keeps `segment/line/flush.rs::flush_line`'s `single_line` rule and the
+window+skip pair of task #138 byte-identical), a window running past it
+starts the stream after that line. What the run attaches is the same
+append/extension split: regions **past** its end are re-attached (`scan/heredoc/line/span.rs::run_line_bodies` via
+`segment/line/flush.rs::spans_lines`), a region **inside** its bytes is extension mode — already in the run's
+text, so nothing is attached and the parse layer re-derives the allocation
+from the text; one rule with `segment/block/claim.rs`, so the branches cannot drift. Consequences
+measured against bash 5.3.9, all pinned: the closer search of a multi-line
+construct already skips the claimed regions (the same single definition), so
+a construct whose closer sits on a region line reports its own shape (rc 1
+vs bash rc 2 — the family in `tests/cond_blocks.rs`), and two operators on two physical lines
+of one run get their bodies in global per-line order, swapping output when
+the delimiter lines swap (a single-region accident cannot fake that pair).
+Where a run's bytes stop being chopped at its opening line, the line behind
+the closer is a command again (bash-equal (`false && while :; do cat <<T` + body + `T` + `done` + `echo tail`
+prints `tail` at rc 0), and a `&`-deferred flush that used to swallow region
+data now matches bash's output (`tests/heredoc.rs::a_heredoc_delimiter_word_below_a_line_opening_ampersand_keeps_its_owner_468`).
 ## Task #273 completes the arm-granularity rule for `for`/`case`, and the closer search must know the block's word list
 
 The two word-list blocks task #238 left out are not a mechanical copy. (1) The
@@ -3965,117 +3829,75 @@ a
 ## The `scan/heredoc/ops.rs` walker, its `pipe.rs` arm and the `lines.rs` neighbour: seven families resolved, one accepted equivalent re-derived (task #513)
 
 The `<<` operator scan walks the run with `advance`-driven bounds. Task #513
-resolved the seven mutants this entry used to accept as equivalent: each site
-is now written with no operator to mutate (rules 18/22/24), so the families
-are gone from `--list`, and the focus run
-`cargo mutants -f safe/fdshell/src/scan/heredoc/ops.rs -f safe/fdshell/src/scan/heredoc/ops/pipe.rs -f safe/fdshell/src/scan/heredoc/lines.rs`
-reports no miss at all since task #525 resolved item 3 — every family on the
-list is operator-free or killed, nothing else. Verify with a **focused** run —
-this file's build takes ~40 s per mutant, so a big `-j6` sweep over all
-changed files scores them as *caught* (the per-mutant timeout expires before
-the mutant is tested) — the sweep's count is not the truth for this file.
-**The file list is part of the record:** the walker was split, so
-`-f …/ops.rs` alone generates mutants for only one of its files, and a gate
-whose list omits the file holding a site reports a clean sweep, not a truthful
-one (task #318). A suite that times out under the sweep's own load reports
-*caught* for everything, which is why killing the load-flaky tests comes
-before chasing any of this.
+resolved the seven mutants this entry used to accept as equivalent: each
+site is now written with no operator to mutate (rules 18/22/24), so the
+families are gone from `--list`, and the focus run `cargo mutants -f safe/fdshell/src/scan/heredoc/ops.rs -f safe/fdshell/src/scan/heredoc/ops/pipe.rs -f safe/fdshell/src/scan/heredoc/lines.rs` reports no miss at all
+since task #525 resolved item 3 — every family on the list is operator-free
+or killed, nothing else. Verify with a **focused** run — this file's build
+takes ~40 s per mutant, so a big `-j6` sweep over all changed files scores
+them as *caught* (the per-mutant timeout expires before the mutant is
+tested) — the sweep's count is not the truth for this file. **The file list
+is part of the record:** the walker was split, so `-f …/ops.rs` alone mutates only one
+of its files, and a gate omitting the file holding a site reports a clean
+sweep, not a truthful one (task #318). A suite that times out under the
+sweep's own load reports *caught* for everything, which is why killing the
+load-flaky tests comes before chasing any of this.
 
-1. `ops.rs::sites`'s word walk — the old `while i < next` bound was the shield
-   (the extra step processed one word-break byte that `advance` classifies
-   identically, so no answer could see it; measured green by hand twice, task
-   #318). Resolved by task #513: the walk ends through the range's own
-   `is_empty` — no operator site (rules 18/24). Its
-   outer twin `while i < to` → `i <= to` is    **killed**, not equivalent
-   (re-proved by hand): at `i == to` the read is `line.get(to)` of the
-   **whole** line — `None` only when the window ends the line — and a token
-byte
-   there (`\n` is one, task #261) sets `seen_token`, which is exactly what
-   `ops/tests.rs::window_end_is_exclusive` pins
-(**task #345 rewrote this body**
-   — the `seen_token` flag is gone: the site test is `ops.rs::opens_word`,
-whose
-   run-start arm `run == from` is what a window-end `\n` now feeds — the pin
-   kills on the current body too). Coordinates drift as the file
-   gains helpers and doc comments, so re-derive them from the loop rather than
-   trusting line numbers. The `sites` list is `pub(crate)` and is reused
-   **unchanged** for the window-blind count in `scan/heredoc/opaque.rs`.
-2. `ops/pipe.rs::precedes_pipe`'s `while k > 0` → `k >= 0` (the walk back to
-the
-   `|`) — the equivalence had been unproven since task #345 deleted the guard
-   that made the extra `line.get(0)` step unreachable; re-proved by hand on
-the
-   current body (green, task #513). Resolved by writing the walk over the
-exact
-   range `(0..i).rev()` — the byte tests terminate it, the read at index 0
-   answers, and the range carries no operators (rule 18).
-  3. Resolved by task #525 — the comment-skip arm's `i + p + 1` → `i + p * 1`
-     (the site's second description is item 3 of the task #276 entry, and its
-     rule-24 shape is what resolved it): **the recorded mutant is now the
-     source** — the entry's own proof licensed it (the extra iteration touches
-     only the index, which converges, `advance` consuming the newline being
-     state-neutral) — and the jump is written as a method call
-     (`Some(p) => i = i.saturating_add(p),`) so no operator is left at the
-site
-     (rules 22/24): the family — `+`→`*` and its `-` twins at both operands,
-     which the focus runs kept scoring as caught — has no site to land on.
-      The focused `-j1` run over the five rewritten files reports **no miss**
-from
-      any of the seven resolved sites; its four misses were the pre-existing
-      `segment/bg.rs::line_continues` family (drift from task #313's sweep,
-not a
-      registry record).
-      Task #534 closed that family with a pin at the predicate's own answer
-      (`segment/bg/tests.rs::the_three_cursor_rows_are_pinned_at_their_own_answer`:
-      comment behind the `&`, command behind it, the line ending at it — each
-row
-      carries a `<<` so the region jump it decides is real): all seven mutants
-of
-      `line_continues` now fail a row, measured one by one — the two
-      function-head mutants, the `amp + 1` pair, the `&&`→`||` and both
-      `delete !`. The segment face alone cannot see the split (every row keeps
-its
-      segments under `line_continues → true`), which is why the answer itself
-is
-      what has to be pinned (rules 2/9).
-      What stays from the old entry is its rule: an equivalence argument must
-      cover every variable the extra iteration can reach — a flag is as
-      load-bearing as the index — and a recorded equivalent on a rewritten
-body
-      is a **new** finding to re-prove by hand.
-4. Resolved by task #513 — the **three** `scan/heredoc/lines.rs` loop bounds
-this
-   entry accepted (each proven equivalent by applying it and running the whole
-   suite green, twice, task #318):
-   `word_span`'s `while k < to` — the extra step reads `line.get(k)` past
-`to`,
-   which is `None`, and `k.saturating_add(1).min(to)` clamps to `to`, so a
-span
-   that runs to the run end ends at the same index; `delimiter_span`'s
-whitespace
-   skip — at `j == to` the body condition reads `line.get(to) == None`, which
-is
-   not a space/tab, so the extra bound is never entered;
-`first_unquoted_newline`'s
-   `while i < line.len()` — at `i == line.len()` the newline test fails and
-   `advance` returns `i + 1` with the local state left unread (the function
-returns
-   `None` either way). All three now end through the range's own `is_empty`
-   (rules 18/24), bodies and clamps unchanged — and the file's one remaining
-   mutant, `substitution_span`'s guard `||`→`&&`, was re-pinned at the
-helper's
-   exact value by
-   `tests.rs::the_substitution_guard_demands_the_full_dollar_paren_pair` (a
-   non-`$` word byte before a `(` with a matching `)` inside the window: the
-guard
-   must fall through, and under the mutant the paren scan jumps the walk past
-the
-   `;`). Item 1's lesson sharpens the
-   *why* the old bounds were safe: each body **tests its own condition** at
-the
-   extra index (`matches!(…)`, `!= Some(&q)`) and `word_span` clamps with
-   `.min(to)` — not because `line.get(to)` is `None`, since a window's `to` is
-a
+1. `ops.rs::sites`'s word walk — the old `while i < next` bound was the shield (the extra step processed
+   one word-break byte that `advance` classifies identically, so no answer could
+   see it; measured green by hand twice, task #318). Resolved by task #513:
+   the walk ends through the range's own `is_empty` — no operator site (rules
+   18/24). Its outer twin `while i < to` → `i <= to` is    **killed**, not equivalent
+   (re-proved by hand): at `i == to` the read is `line.get(to)` of the **whole** line — `None`
+   only when the window ends the line — and a token byte there (`\n` is one,
+   task #261) sets `seen_token`, which is exactly what `ops/tests.rs::window_end_is_exclusive` pins (**task #345
+   rewrote this body** — the `seen_token` flag is gone: the site test is `ops.rs::opens_word`, whose
+   run-start arm `run == from` is what a window-end `\n` now feeds — the pin kills on
+   the current body too). Coordinates drift as the file gains helpers, so
+   re-derive them from the loop, not line numbers. The `sites` list is `pub(crate)` and
+   is reused **unchanged** for the window-blind count in `scan/heredoc/opaque.rs`. 2. `ops/pipe.rs::precedes_pipe`'s
+   `while k > 0` → `k >= 0` (the walk back to the `|`) — the equivalence had been
+   unproven since task #345 deleted the guard that made the extra `line.get(0)` step
+   unreachable; re-proved by hand on the current body (green, task #513).
+   Resolved by writing the walk over the exact range `(0..i).rev()` — the byte tests
+   terminate it, the read at index 0 answers, and the range carries no
+   operators (rule 18). 3. Resolved by task #525 — the comment-skip arm's
+   `i + p + 1` → `i + p * 1` (the site's second description is item 3 of the task #276
+   entry, and its rule-24 shape is what resolved it): **the recorded mutant
+   is now the source** — the entry's own proof licensed it (the extra
+   iteration touches only the index, which converges, `advance` consuming the
+   newline being state-neutral) — and the jump is written as a method call
+   (`Some(p) => i = i.saturating_add(p),`) so no operator is left at the site (rules 22/24): the family —
+   `+`→`*` and its `-` twins at both operands, which the focus runs kept
+   scoring as caught — has no site to land on. The focused `-j1` run over the
+   five rewritten files reports **no miss** from any of the seven resolved
+   sites; its four misses were the pre-existing `segment/bg.rs::line_continues` family (drift from task
+   #313's sweep, not a registry record). Task #534 closed that family with a
+   pin at the predicate's own answer (`segment/bg/tests.rs::the_three_cursor_rows_are_pinned_at_their_own_answer`: comment behind the `&`, command
+   behind it, the line ending at it — each row carries a `<<`): all seven
+   `line_continues` mutants fail a row (two function-head, the `amp + 1` pair, `&&`→`||`,
+   both `delete !`). The segment face alone cannot see the split (every row keeps
+   its segments under `line_continues → true`), so the answer itself is what is pinned (rules
+   2/9). What stays from the old entry is its rule: an equivalence argument
+   must cover every variable the extra iteration can reach — a flag is as
+   load-bearing as the index — and a recorded equivalent on a rewritten body
+   is a **new** finding to re-prove by hand. 4. Resolved by task #513 — the
+   **three** `scan/heredoc/lines.rs` loop bounds this entry accepted (each proven equivalent by
+   applying it and running the whole suite green, twice, task #318): `word_span`'s
+   `while k < to` — the extra step reads `line.get(k)` past `to`, which is `None`, and `k.saturating_add(1).min(to)`
+   clamps to `to`, so a span that runs to the run end ends at the same
+   index; `delimiter_span`'s whitespace skip — at `j == to` the body condition reads `line.get(to) == None`,
+   which is not a space/tab, so the extra bound is never entered; `first_unquoted_newline`'s
+   `while i < line.len()` — at `i == line.len()` the newline test fails and `advance` returns `i + 1` with the
+   local state left unread (the function returns `None` either way). All three
+   now end through the range's own `is_empty` (rules 18/24), bodies and clamps
+   unchanged — and the file's one remaining mutant, `substitution_span`'s guard `||`→`&&`,
+   was re-pinned at the helper's exact value by `tests.rs::the_substitution_guard_demands_the_full_dollar_paren_pair` (a non-`$` word byte
+   before a `(` with a matching `)` inside the window: the guard must fall
+   through, and under the mutant the paren scan jumps the walk past the
+   `;`). Item 1's lesson sharpens the *why* the old bounds were safe: each
+   body **tests its own condition** at the extra index (`matches!(…)`, `!= Some(&q)`) and `word_span`
+   clamps with `.min(to)` — not because `line.get(to)` is `None`, since a window's `to` is a
    real byte of the physical line.
 ## A delimiter word is a word: quote removal strips every quote byte, not one surrounding pair
 
@@ -6921,187 +6743,144 @@ survived in `redirect/herestring.rs`, `redirect/heredoc.rs` and `case_exec.rs`
 masks too; `export` substituted nothing at all until task #667 gave it the
 plain-assignment pass. LESSONS: "`export` expands the declaration's value
 through the assignment substitution pass".
-## No substitution surface takes an empty mask: the mask travels with the text
-`substitute_arg(text, mask, …)` decides the *folding* of escape pairs from the
-mask alone, so a mask shorter than the text pads as unquoted and an empty mask
-makes the whole text take the POSIX 2.2.1 arm — the shape that folded
-`\<char>` written inside double quotes in an assignment (task #217). Its
-siblings (here-string word `redirect/herestring.rs`, here-doc body
-`redirect/heredoc.rs`, `case` word `case_exec.rs`) carry their masks too, and
-the review check is one command:
-`grep -rn "substitute_arg.*&\[\]" safe/ --include=*.rs | grep -v tests` must
-print nothing (unit tests of the substitution itself legitimately pass `&[]`).
-Four shapes of "the real mask":
+## No substitution surface takes an empty mask: the mask travels with the text `substitute_arg(text, mask, …)` decides the *folding* of escape pairs from the mask alone, so a mask shorter than the text pads as unquoted and an empty mask makes the whole text take the POSIX 2.2.1 arm — the shape that folded `\<char>` written inside double quotes in an assignment (task #217). Its siblings (here-string word `redirect/herestring.rs`, here-doc body `redirect/heredoc.rs`, `case` word `case_exec.rs`) carry their masks too, and the review check is one command: `grep -rn "substitute_arg.*&\[\]" safe/ --include=*.rs | grep -v tests` must print nothing Four shapes of "the real mask":
 
 - **A mask sliced from a token has exactly one owner of its offset.** The
-here-string offset lives in `parse::here_string::word_mask` and is
-`prefix + 3`: `prefix` is the io-number digit count `string_span` reports, 0
-for `<<<word`, 1 for `3<<<word`; the unshifted offset 3 reads `3<<<x` as `<x`
-and `3<<< T` as attached on `< T` (task #312). The assignment offset
-`name.len() + 1` lives in `parse::envassign::value_mask`; the attached form
-slices, the bare form clones the next token's mask verbatim. The attached/bare
-length test has one owner too (`has_attached_word`, `len > prefix + 3`),
-because two consumers read it, the parse and the brace-protection
-`word_indices`: a shift in one and not the other is a protection/parse
-divergence, so both are pinned on the same spellings
-(`io_number_prefix_shifts_the_attached_test`, `here_string_word_protected`,
-`parse_here_string_prefixed_bare_form_takes_the_next_word`). Pins:
-`cat <<<"a\ b"` (all-quoted 4 bytes) and the two-word pair
-`cat <<<"a\ b" b\ c`, whose masks *differ* (`[true;4]` vs `[false;4]`) — a
-same-quoting pair cannot tell an off-by-one from an off-by-two; the prefixed
-pair `cat 3<<<"a\ b" b\ c` pins the shifted version of that rule
-(`parse_here_string_prefixed_word_mask_is_shifted_by_the_prefix`). `<<<""`
-keeps the empty mask, which `substitute::fully_quoted` reads as quoted (an
-empty quoted word is one word): do not "improve" it to `vec![false; 0]`;
-`word_quoted`'s span-length rule is prefix-independent, so `3<<<""` is the
-same shape for free.
-- **A body is a quoted context, not a token.** POSIX 2.2
-"the here-document is equivalent to double-quoting" means the mask is
-`vec![true; body.len()]`, derived at the substitution site (no parse-layer
-mask exists for a body), and the body's `\<newline>` continuations must be
-removed in the *parse* layer (`parse/heredoc/strip.rs`), because the quoted
-arm of `arg.rs` keeps `\<newline>` and the mask flag would have to ripple
-through every caller. That pass must pair backslashes left-to-right exactly as
-the substitution's quoted arm pairs them, and only these three shapes prove
-it: `a\`+newline is the continuation (`ab`), `a\\`+newline is a pair plus a
-body newline (two lines), `a\\\`+newline is a pair plus a continuation (`a\b`)
-— bash agrees on all three, and a strip that scans for a bare `\`+newline
-folds the second shape into the first.
-- **A quoted context expands the tilde it should not.** With an all-true body
-mask, `substitute/tilde.rs`'s `~` arm pushed `$HOME` for a body `~` and for
-`<<<"~"`, where bash prints `~` (POSIX expands tildes *before* quote removal).
-The gate must stay in `tilde.rs`: `substitute/arg.rs` is at 88 tokei LoC and
-cannot host an inline predicate. It is **not** the mask's first bit alone
-(task #281, POSIX #2.6.1): `leads` rejects a word whose tilde-prefix — the
-bytes from `~` through the first `/` **inclusive**, the whole word when it has
-no `/` — carries **any** quoted byte, the `~`'s own bit (#269) included, so
-`prefix_quoted` scans `0..=end` with `arg.rs`'s short-mask padding. The bound
-is measured, not inferred: bash 5.3.9 prints `~/*` for `~"/*"`, `~/*/sub` for
-`~"/*"/sub`, `~/x` for `~"/x"` and for `~'/'x` — the terminating `/`'s own bit
-*is* in the prefix — while `~ro"ot"/x` is `~root/x` and `~/"x"`, `~root/"x"`
-keep expanding, because their quote sits **after** the `/`. Two consequences
-for pins: a mask-alignment test may not use a quoted `/` in the prefix — `~/a`
-with `[true,false,false]`, and the same shape unquoted at bit 0 as
-`[false,true,false]`, is a literal-tilde row that tests the gate, not the
-alignment; the alignment shape is `~/a` with `[false,false,true]` (`~/"a"`),
-pinning the `/` bit `false` **and** the byte after it `true`. Every
-"the gate is the first bit only" comment is wrong: the gate is the whole
-prefix. The missing `~user` lookup bounds what the widened rule can change,
-and with it which parts of the scan are killable: see
-"A tilde-prefix scan is killable at the slash and at the word end (task #513)".
-- **A quote pair that contributes no bytes is invisible to the mask (task #321).**
-The mask is one bit per *word-text* byte, so `""` and `''` own no bit and
-`prefix_quoted`'s short-mask padding reads them as unquoted: `~""`, `~''`,
-`~""/x` and `~''/x` expanded where bash 5.3.9 keeps them literal (POSIX #2.6.1
-counts the pair as a quoted character in the prefix). The mask cannot be bent
-to carry it — parallelism is pinned by
-`parse/tests.rs::test_token_mask_is_parallel_to_the_word`, and marking the
-*following* byte's bit would claim the `/` of `~""/x` is quoted (IFS/glob
- semantics). The fact is recorded where it exists: the tokenizer's quote state
-machine keeps a per-word `spans: Vec<usize>` of the word-text indices at which
-a pair closed **contributing nothing** (`~""/x` → text `~/x`, mask all-false,
-spans `[1]`; a trailing pair records the word's length, `a~""` → `[2]`), and
-the list travels with every mask into the gate, which stays in `tilde.rs`. A
-pair the tokenizer never sees — one nested inside a quoted `${ … }` **body** —
-gets its span from the body scan instead, under the same equality rule and in
-the same word-text coordinates (`region_scan/brace.rs::scan_brace_spans`,
-threaded by `parse/quotes/subst.rs`, task #571: `"${u:?""}"` records the pair
-at the `:?` word's start).
-Five consequences: (1) every structure with an
-`args_mask`/`command_mask`/`Assign.mask` carries the parallel `spans` and
-every substitution surface takes them (`substitute_args` takes `args_span`) —
-a surface without spans is #217/#269's bug family; (2) the assignment slicing
-shares `value_mask`'s single `name.len()+1` offset (`envassign::value_spans`),
-never a whole-token "word had quotes" flag, which is false for `x=~""`; (3)
-synthesized masks pass `&[]` — a here-doc/herestring **body**'s quote chars
-are data, not shell quotes; (4) spans are input-side only, never an output
-mask nor a split/glob input; (5) the span scan is inclusive of index 0: bash
-keeps `""~/x` literal, so quotes *before* the `~` suppress too. `~$''/x` is
-**parity** since task #156: `$'…'` decodes, the empty span contributes
-nothing, and the tilde rule applies to the resulting `~/x` — pinned by
-`tests/quotes.rs::quoted_leading_tilde_is_literal`.
-**The lists must be walked by a test:** a span slice/join whose closures no
-data reaches is a free mutant, so the three offset owners are pinned on raw
-lists — `parse::semi::tests` (the join shift: `~/a b""` joins to `[4]`,
-`case ~"" x""` to `[1, 2]`),
-`here_string::tests::word_spans_slice_at_the_operator_offset` (`prefix + 3`),
-`parse::tests::test_env_assign_value_spans_slice_at_the_equals`
-(`name.len()+1`; a 1-char name cannot tell `i - off` from `i / off`,
-`abc=~/x""` can) — plus the bash-measured surfaces `cat <<<""~/x`,
-`cat <<<~/x""`, the long-name assignment rows and the `case` word/pattern rows
-of `tests/case.rs::case_word_and_pattern_keep_the_zero_byte_quote_span` (task
-#328: the joined `word_span` and `pattern.spans` are substitution surfaces).
-- **The tilde gate is mask-driven; the `HOME` lookup is state-driven (task #282).**
-The gate (#269 + #281) reads only the mask, and `expand` must read `HOME`
-through exactly one lookup: `ShellState::var_value(c"HOME")` — the shell's
-`strings` first, the inherited `environ` snapshot as the documented fallback —
-the same `resolve.rs` lookup `$HOME` and `crate::arith` use.
-`sys::env::getenv(c"HOME")` reads the **live process** environment, so a shell
-assignment moved `$HOME` and not `~` (`HOME=/tmp/H; echo ~/x` printed the
-inherited home; POSIX #2.6.1 says the shell variable drives `~`). One fact,
-one lookup: a second `HOME` source in the arm is the
-"a second table for one fact" pattern. Measured in bash 5.3.9, pinned:
-`HOME=/tmp/H` drives `~`, `~/x`, `~/"x"`, `export HOME; ~`, `for w in ~/x`,
-`cat <<<~/x`, `case /tmp/H/x in ~/x)`, `local HOME=/tmp/H; ~` (the shadow
-lives in `strings`, so it follows for free) and an assignment value `x=~/x` —
-the threading is one argument, `cell`, at the single call site `arg.rs:41`,
-and every surface inherits through `substitute_arg`. Keep the timing of the
-scoped **prefix** form (`HOME=/h/o/m/e printf %s ~` → the inherited HOME):
-tilde expansion runs before the prefix is applied, and fdshell's child
-substitutes its args first, so it agrees — do not "improve" it;
-`HOME=/h/o/m/e printf %s "$HOME"` shows the two share one timing. Two accepted
-divergences, pinned as measured: `HOME` in neither table gives nothing
-(`env -u HOME; printf %s ~` → bash's login directory, fdshell `[]`, no
-password database), while `HOME=""` is **bash agreement** — POSIX's
-unset-or-empty fallback is not what bash does: `HOME=; printf %s ~/x` is `/x`,
-never align that row with POSIX. `nounset` must never fire on `~`: `var_value`
-is not the `param_value` path, so `set -u; printf %s ~` is `[]` with rc 0. The
-trace wording is a known gap: a leading-`~` for-list word is reported as
-`Origin::EnvVar(HOME)` → "environment variable HOME" (`run_origin.rs`,
-`child/explain.rs`), imprecise for a state-driven `HOME`; renaming a
-`sys::Origin` variant touches `unsafe/sys`, so it is a separate change. `cd`
-with no argument resolves `HOME` through the same `var_value`
-(`cd.rs::cd_home(state)`, task #287), so the shell-assignment, `export`,
-scoped-`HOME=/tmp/H cd` prefix and `local HOME=/tmp/H` rows that move `~` move
-the bare `cd` (the threading is one argument, `state`, at the single
-`CdTarget::Home` arm, exactly the tilde's shape). Three rows of that family
-stay measured, not aligned: an **empty** `HOME` is a value, so the bare `cd`
-takes the empty path and fails the open at rc 1 (`HOME=; cd` — bash 5.3.9
-leaves the directory alone at rc 0, the `cd ""` family, and fdshell's report
-aborts the script, the task #179 family); `HOME` in **neither** table is
-`$HOME not set` at rc 1, where bash's `cd` answers `cd: HOME not set` at that
-same rc — the login-directory fallback is `~`'s, not `cd`'s, so that row is
-agreement; and `unset HOME` **cannot probe the fallback** here, fdshell's
-`unset` being fd-only (`variable must start with '%'`), so the environ
-fallback row is pinned by an inherited-only `HOME` (and by clearing
-`state.environ` in the unit rows), never by an unassignment. The
-`Origin::EnvVar(HOME)` provenance of the moved CWD stays as-is, so the explain
-wording carries that same known gap. The same rule governs `PATH` (task #738):
-the search reads `ShellState::var_value` (`exec/search/path.rs::search_path`),
-not `sys::env::getenv`, so an in-script `PATH=x` reaches the lookup — every
-resolve call site passes the state it already holds, the empty-`PATH` edge is
-settled with it (an empty value searches the working directory, bash's reading)
-and `safe/fdshell/tests/path_search.rs` pins the assignment, append, prefix and
-`export` forms. A second `PATH` source is the same drift: the search and the
-child environment must agree.
-- **A joined word needs its mask joined by the same loop.** `case WORD in`
-joins several token words with an inserted space, so the mask join must insert
-a `false` bit in the *same* loop (`semi::try_join_masked`, whose `.0` **is**
-the word at every call site) — two loops means two space rules that drift. A
-text-only `try_join` wrapper over it is dead code: unreachable, so its only
-mutant is unkillable. The pin pair is `case "a\ b" in` (mask `[true;4]`) vs
-`case a\ b in` (mask `[false;4]`: the escape pair stays in the token text, so
-the word is 4 bytes `a`,`\`,` `,`b` and folds to `a b`, exactly bash's word).
-- **Measuring is not optional.** A planning table's fdshell column inferred
-from the `&[]` literal is guesswork; three rows were wrong: `cat <<<a\ b`
-already printed `a b` (the escaped space keeps the word whole — no
-divergence), body `\\\$(echo hi)` already printed the text `\$(echo hi)` (the
-pair protects the `$(`), and `case ~ in "$HOME")` never matched (fdshell
-substitutes no patterns, so a `$name` pattern is literal — task #280, with the
-quoted-escape pattern rows `case "a\ b" in "a\ b")` and
-`case "a\b" in "a\b")`, which the word fix turned into *new* divergences, and
-which #269 closed by carrying the mask, not an empty one).
-
+  here-string offset lives in `parse::here_string::word_mask` and is `prefix + 3`: `prefix` is the io-number digit
+  count `string_span` reports, 0 for `<<<word`, 1 for `3<<<word`; the unshifted offset 3 reads `3<<<x`
+  as `<x` and `3<<< T` as attached on `< T` (task #312). The assignment offset `name.len() + 1`
+  lives in `parse::envassign::value_mask`; the attached form slices, the bare form clones the next
+  token's mask verbatim. The attached/bare length test has one owner too
+  (`has_attached_word`, `len > prefix + 3`), because two consumers read it (parse and brace-protection
+  `word_indices`); both are pinned on the same spellings (`io_number_prefix_shifts_the_attached_test`, `here_string_word_protected`, `parse_here_string_prefixed_bare_form_takes_the_next_word`). Pins:
+  `cat <<<"a\ b"` (all-quoted 4 bytes) and the two-word pair `cat <<<"a\ b" b\ c`, whose masks *differ*
+  (`[true;4]` vs `[false;4]`) — a same-quoting pair cannot tell an off-by-one from an
+  off-by-two; the prefixed pair `cat 3<<<"a\ b" b\ c` pins the shifted version of that rule
+  (`parse_here_string_prefixed_word_mask_is_shifted_by_the_prefix`). `<<<""` keeps the empty mask, which `substitute::fully_quoted` reads as quoted (an empty
+  quoted word is one word): do not "improve" it to `vec![false; 0]`; `word_quoted`'s span-length
+  rule is prefix-independent, so `3<<<""` is the same shape for free. - **A body
+  is a quoted context, not a token.** POSIX 2.2 "the here-document is
+  equivalent to double-quoting" means the mask is `vec![true; body.len()]`, derived at the
+  substitution site (no parse-layer mask exists for a body), and the body's
+  `\<newline>` continuations must be removed in the *parse* layer (`parse/heredoc/strip.rs`), because
+  the quoted arm of `arg.rs` keeps `\<newline>` and the mask flag would have to ripple
+  through every caller. That pass must pair backslashes left-to-right
+  exactly as the substitution's quoted arm pairs them, and only these three
+  shapes prove it: `a\`+newline is the continuation (`ab`), `a\\`+newline is
+  a pair plus a body newline (two lines), `a\\\`+newline is a pair plus a
+  continuation (`a\b`) — bash agrees on all three, and a strip that scans for
+  a bare `\`+newline folds the second shape into the first. - **A quoted
+  context expands the tilde it should not.** With an all-true body mask,
+  `substitute/tilde.rs`'s `~` arm pushed `$HOME` for a body `~` and for `<<<"~"`, where bash
+  prints `~` (POSIX expands tildes *before* quote removal). The gate must
+  stay in `tilde.rs`: `substitute/arg.rs` is at 88 tokei LoC and cannot host an inline predicate.
+  It is **not** the mask's first bit alone (task #281, POSIX #2.6.1): `leads`
+  rejects a word whose tilde-prefix — the bytes from `~` through the first
+  `/` **inclusive**, the whole word when it has no `/` — carries **any**
+  quoted byte, the `~`'s own bit (#269) included, so `prefix_quoted` scans `0..=end` with
+  `arg.rs`'s short-mask padding. The bound is measured, not inferred: bash 5.3.9
+  prints `~/*` for `~"/*"`, `~/*/sub` for `~"/*"/sub`, `~/x` for `~"/x"` and for `~'/'x` — the
+  terminating `/`'s own bit *is* in the prefix — while `~ro"ot"/x` is `~root/x` and
+  `~/"x"`, `~root/"x"` keep expanding, because their quote sits **after** the `/`.
+  Two consequences for pins: a mask-alignment test may not use a quoted `/`
+  in the prefix — `~/a` with `[true,false,false]`, and the same shape unquoted at bit 0 as
+  `[false,true,false]`, is a literal-tilde row that tests the gate, not the alignment; the
+  alignment shape is `~/a` with `[false,false,true]` (`~/"a"`), pinning the `/` bit `false`
+  **and** the byte after it `true`. The missing `~user` lookup bounds what the
+  widened rule can change, and with it which parts of the scan are killable:
+  see "A tilde-prefix scan is killable at the slash and at the word end
+  (task #513)". - **A quote pair that contributes no bytes is invisible to
+  the mask (task #321).** The mask is one bit per *word-text* byte, so `""`
+  and `''` own no bit and `prefix_quoted`'s short-mask padding reads them as unquoted:
+  `~""`, `~''`, `~""/x` and `~''/x` expanded where bash 5.3.9 keeps them literal
+  (POSIX #2.6.1 counts the pair as a quoted character in the prefix). The
+  mask cannot be bent to carry it — parallelism is pinned by `parse/tests.rs::test_token_mask_is_parallel_to_the_word`, and
+  marking the *following* byte's bit would claim the `/` of `~""/x` is quoted
+  (IFS/glob semantics). The fact is recorded where it exists: the
+  tokenizer's quote state machine keeps a per-word `spans: Vec<usize>` of the word-text
+  indices at which a pair closed **contributing nothing** (`~""/x` → text `~/x`,
+  mask all-false, spans `[1]`; a trailing pair records the word's length,
+  `a~""` → `[2]`), and the list travels with every mask into the gate, which
+  stays in `tilde.rs`. A pair the tokenizer never sees — one nested inside a
+  quoted `${ … }` **body** — gets its span from the body scan instead, under the
+  same equality rule and in the same word-text coordinates (`region_scan/brace.rs::scan_brace_spans`, threaded
+  by `parse/quotes/subst.rs`, task #571: `"${u:?""}"` records the pair at the `:?` word's start).
+  Five consequences: (1) every structure with an `args_mask`/`command_mask`/`Assign.mask` carries
+  the parallel `spans` and every substitution surface takes them (`substitute_args` takes
+  `args_span`) — a surface without spans is #217/#269's bug family; (2) the
+  assignment slicing shares `value_mask`'s single `name.len()+1` offset (`envassign::value_spans`), never a
+  whole-token "word had quotes" flag, which is false for `x=~""`; (3)
+  synthesized masks pass `&[]` — a here-doc/herestring **body**'s quote
+  chars are data, not shell quotes; (4) spans are input-side only, never an
+  output mask nor a split/glob input; (5) the span scan is inclusive of
+  index 0: bash keeps `""~/x` literal, so quotes *before* the `~` suppress
+  too. `~$''/x` is **parity** since task #156: `$'…'` decodes, the empty span
+  contributes nothing, and the tilde rule applies to the resulting `~/x` —
+  pinned by `tests/quotes.rs::quoted_leading_tilde_is_literal`. **The lists must be walked by a test:** a span slice/join
+  whose closures no data reaches is a free mutant, so the three offset
+  owners are pinned on raw lists — `parse::semi::tests` (the join shift: `~/a b""` joins to
+  `[4]`, `case ~"" x""` to `[1, 2]`), `here_string::tests::word_spans_slice_at_the_operator_offset` (`prefix + 3`), `parse::tests::test_env_assign_value_spans_slice_at_the_equals` (`name.len()+1`; a 1-char name cannot
+  tell `i - off` from `i / off`, `abc=~/x""` can) — plus the bash-measured surfaces `cat <<<""~/x`,
+  `cat <<<~/x""`, the long-name assignment rows and the `case` word/pattern rows of
+  `tests/case.rs::case_word_and_pattern_keep_the_zero_byte_quote_span` (task #328: the joined `word_span` and `pattern.spans` are substitution surfaces). -
+  **The tilde gate is mask-driven; the `HOME` lookup is state-driven (task
+  #282).** The gate (#269 + #281) reads only the mask, and `expand` must read
+  `HOME` through exactly one lookup: `ShellState::var_value(c"HOME")` — the shell's `strings` first, the
+  inherited `environ` snapshot as the documented fallback — the same `resolve.rs`
+  lookup `$HOME` and `crate::arith` use. `sys::env::getenv(c"HOME")` reads the **live process** environment,
+  so a shell assignment moved `$HOME` and not `~` (`HOME=/tmp/H; echo ~/x` printed the
+  inherited home; POSIX #2.6.1 says the shell variable drives `~`). One
+  fact, one lookup: a second `HOME` source in the arm is the "a second table
+  for one fact" pattern. Measured in bash 5.3.9, pinned: `HOME=/tmp/H` drives `~`,
+  `~/x`, `~/"x"`, `export HOME; ~`, `for w in ~/x`, `cat <<<~/x`, `case /tmp/H/x in ~/x)`, `local HOME=/tmp/H; ~` (the shadow lives in
+  `strings`, so it follows for free) and an assignment value `x=~/x` — the
+  threading is one argument, `cell`, at the single call site `arg.rs:41`. Keep the
+  timing of the scoped **prefix** form (`HOME=/h/o/m/e printf %s ~` → the inherited HOME): tilde
+  expansion runs before the prefix is applied, and fdshell's child
+  substitutes its args first, so it agrees — do not "improve" it; `HOME=/h/o/m/e printf %s "$HOME"`
+  shows the two share one timing. Two accepted divergences, pinned as
+  measured: `HOME` in neither table gives nothing (`env -u HOME; printf %s ~` → bash's login
+  directory, fdshell `[]`, no password database), while `HOME=""` is **bash
+  agreement** — POSIX's unset-or-empty fallback is not what bash does: `HOME=; printf %s ~/x`
+  is `/x`, never align that row with POSIX. `nounset` must never fire on `~`:
+  `var_value` is not the `param_value` path, so `set -u; printf %s ~` is `[]` with rc 0. The trace
+  wording is a known gap: a leading-`~` for-list word is reported as `Origin::EnvVar(HOME)`
+  → "environment variable HOME" (`run_origin.rs`, `child/explain.rs`), imprecise for a state-driven
+  `HOME`; renaming a `sys::Origin` variant touches `unsafe/sys`, so it is a separate change.
+  `cd` with no argument resolves `HOME` through the same `var_value` (`cd.rs::cd_home(state)`, task
+  #287), so rows that move `~` move the bare `cd` (`CdTarget::Home`). Three rows of
+  that family stay measured, not aligned: an **empty** `HOME` is a value, so
+  the bare `cd` takes the empty path and fails the open at rc 1 (`HOME=; cd` —
+  bash 5.3.9 leaves the directory alone at rc 0, the `cd ""` family, and
+  fdshell's report aborts the script, the task #179 family); `HOME` in
+  **neither** table is `$HOME not set` at rc 1, where bash's `cd` answers `cd: HOME not set` at
+  that same rc — the login-directory fallback is `~`'s, not `cd`'s, so
+  that row is agreement; and `unset HOME` **cannot probe the fallback** here,
+  fdshell's `unset` being fd-only (`variable must start with '%'`), so the environ fallback row is
+  pinned by an inherited-only `HOME` (and by clearing `state.environ` in the unit
+  rows), never by an unassignment. The `Origin::EnvVar(HOME)` provenance of the moved CWD
+  stays as-is, so the explain wording carries that same known gap. The same
+  rule governs `PATH` (task #738): the search reads `ShellState::var_value` (`exec/search/path.rs::search_path`), not `sys::env::getenv`,
+  so an in-script `PATH=x` reaches the lookup — every resolve call site passes
+  the state it already holds, the empty-`PATH` edge is settled with it (an
+  empty value searches the working directory, bash's reading) and `safe/fdshell/tests/path_search.rs` pins
+  the assignment, append, prefix and `export` forms. - **A joined word needs
+  its mask joined by the same loop.** `case WORD in` joins several token words with
+  an inserted space, so the mask join must insert a `false` bit in the *same*
+  loop (`semi::try_join_masked`, whose `.0` **is** the word at every call site) — two loops
+  means two space rules that drift. A text-only `try_join` wrapper over it is
+  dead code: unreachable, so its only mutant is unkillable. The pin pair is
+  `case "a\ b" in` (mask `[true;4]`) vs `case a\ b in` (mask `[false;4]`: the escape pair stays in the
+  token text, so the word is 4 bytes `a`,`\`,` `,`b` and folds to
+  `a b`, exactly bash's word). - **Measuring is not optional.** A planning
+  table's fdshell column inferred from the `&[]` literal is guesswork; three
+  rows were wrong: `cat <<<a\ b` already printed `a b` (the escaped space keeps the
+  word whole — no divergence), body `\\\$(echo hi)` already printed the text `\$(echo hi)`
+  (the pair protects the `$(`), and `case ~ in "$HOME")` never matched (fdshell
+  substitutes no patterns, so a `$name` pattern is literal — task #280, with
+  the quoted-escape pattern rows `case "a\ b" in "a\ b")` and `case "a\b" in "a\b")`, which the word fix turned
+  into *new* divergences, and which #269 closed by carrying the mask, not an
+  empty one).
 ## The quoted-empty rule must not fire on a fully quoted whole-word `$@`: bash's `"$@"` *is* the positional word list
 `set --; set -- "$@"; echo $#` printed `1` where bash prints `0`, and
 `for w in "$@"` iterated once where bash iterates zero times.
@@ -10480,185 +10259,137 @@ never the rc, per #355), `tests/quotes.rs::a_quoted_separator_word_is_word_data`
 `tests/block_bodies.rs`, `tests/cond_blocks.rs`, `tests/case.rs`, `tests/group.rs`, `tests/pipeline.rs`, `tests/async.rs`, `tests/env_assign.rs`, `tests/glued_pair.rs` green untouched.
 ## A word-0 redirection operator is a **three-layer** rule: the byte site gate, the token index and the parse gate open together (task #345)
 
-POSIX XCU 2.1 `simple_command = [NAME=value …] REDIRECT… [word…]` has no
-mandatory command word, so a `<<` / `<<-` written as a statement's
-**first word** is a redirection of a **redirections-only** statement: the body
-feeds the *empty* command's stdin, the statement is silent, rc 0, and the
-io-number form (`3<<T`, `0<<T`) opens the descriptor it names. That is task
-#303's rule, extended to the here-doc operator — and it lives in three places
-that must open **in one step**:
+POSIX XCU 2.1 `simple_command = [NAME=value …] REDIRECT… [word…]` has no mandatory command word, so a `<<` / `<<-` written as a
+statement's **first word** is a redirection of a **redirections-only**
+statement: the body feeds the *empty* command's stdin, the statement is
+silent, rc 0, and the io-number form (`3<<T`, `0<<T`) opens the descriptor it
+names. That is task #303's rule, extended to the here-doc operator — and it
+lives in three places that must open **in one step**:
 
-- the **byte site gate**, `scan/heredoc/ops.rs::opens_word` (a `<<` is an
-  operator site at a run start, after a word break, or behind a pipeline `|`);
-- the **token index**, `parse/heredoc/operator.rs::is_operator` +
-  `operator_indices` (the scan starts at index **0**: no `i != 0` skip, no
-  pipe-predecessor bail);
-- the **parse gate**, `parse/command/redirect_first.rs::leads()` (the loop's
-own
-  predicates, in the loop's own order, with the here-doc arm as a member: the
-gate
-  recognizes exactly what the loop consumes. Task **#488** removed the
-spec-count
-  branch that used to **replace** them whenever a body was collected — the
-branch
-  was over-broad, it refused an operator word carrying its operand).
+- the **byte site gate**, `scan/heredoc/ops.rs::opens_word` (a `<<` is an operator site at a run start, after
+  a word break, or behind a pipeline `|`); - the **token index**, `parse/heredoc/operator.rs::is_operator` + `operator_indices`
+  (the scan starts at index **0**: no `i != 0` skip, no pipe-predecessor bail); -
+  the **parse gate**, `parse/command/redirect_first.rs::leads()` (the loop's own predicates, in the loop's own
+  order, with the here-doc arm as a member: the gate recognizes exactly what
+  the loop consumes. Task **#488** removed the spec-count branch that used
+  to **replace** them whenever a body was collected — the branch was
+  over-broad, it refused an operator word carrying its operand).
 
-**The operator count is the region contract between the scan layer and the parse layer.**
-Opening one layer alone shifts the body-region allocation: with only the parse
-gate open, `cat&&3<<T` + body + `T` reported
-`here-doc: missing terminating delimiter line 'T'` — the **part window**
-counted 1 operator and the **physical line** counted 0, so the part asked for
-a region the line never claimed
-(LESSONS: "A region window and the skip derived from it are one pair"). Rule:
-change the count at **both** levels in the same commit and run the
-`operator_count_*_agree` pairs (`parse/heredoc/tests.rs`) before anything
-else.
+**The operator count is the region contract between the scan layer and the
+parse layer.** Opening one layer alone shifts the body-region allocation:
+with only the parse gate open, `cat&&3<<T` + body + `T` reported `here-doc: missing terminating delimiter line 'T'` — the **part
+window** counted 1 operator and the **physical line** counted 0, so the part
+asked for a region the line never claimed (LESSONS: "A region window and the skip derived from it are one pair"). Rule: change the count at
+**both** levels in the same commit and run the `operator_count_*_agree` pairs (`parse/heredoc/tests.rs`) before
+anything else.
 
-**Do not add a window-local io-number arm.** The temptation at the byte layer
-is to let a window look back so `3<<T` at a window start reads as an io-number
-(`cat&&3<<T`). A per-window io rule diverges from the line-level count and
-breaks the glued-pair invariant (every counting window is a sub-window of the
-line's window — `regions.rs`). The glued spellings are **three signatures**:
-the word-glued `x<<EOF` is word data at both levels (the tokenizer never
-splits a word at an operator byte), so its lookup fails rc 1 and the body
-stays free, pinned. The `&&`-glued word-0 spellings (`cat&&3<<T`, `true&&<<B`)
-count 0 on the physical line (`&`, `(`, `<`, `>` are word bytes for the
-tokenizer; `;`, `\n`, `)`, space and tab are word breaks) and their two
-members diverge from their cond part windows **differently** (the cond
-splitter cuts the part right after the `&` of the glued pair; both members
-report the **false** `here-doc: missing terminating delimiter line` — the body
-*is* present and terminated — rc 1 where bash is rc 0, pinned as measured in
-`tests/redirect.rs::a_heredoc_word_zero_keeps_its_owner_guards`):
+**Do not add a window-local io-number arm.** The temptation at the byte
+layer is to let a window look back so `3<<T` at a window start reads as an
+io-number (`cat&&3<<T`). A per-window io rule diverges from the line-level count and
+breaks the glued-pair invariant (every counting window is a sub-window of
+the line's window — `regions.rs`). The glued spellings are **three signatures**: the
+word-glued `x<<EOF` is word data at both levels (the tokenizer never splits a
+word at an operator byte), so its lookup fails rc 1 and the body stays free,
+pinned. The `&&`-glued word-0 spellings (`cat&&3<<T`, `true&&<<B`) count 0 on the physical
+line (`&`, `(`, `<`, `>` are word bytes for the tokenizer; `;`, `\n`,
+`)`, space and tab are word breaks) and their two members diverge from
+their cond part windows **differently** (the cond splitter cuts the part
+right after the `&` of the glued pair; both members report the **false**
+`here-doc: missing terminating delimiter line` — the body *is* present and terminated — rc 1 where bash is rc 0,
+pinned as measured in `tests/redirect.rs::a_heredoc_word_zero_keeps_its_owner_guards`):
 
-- **Chevron `true&&<<B`**: the part `<<B` opens **on the operator**, the
-  window-relative `run == from` arm of `opens_word` opens the site gate, and
-  the window counts 1 where the line counts 0 — a byte-vs-byte mismatch (the
-  window-start arms pinned by
-  `scan/heredoc/ops/tests.rs::window_end_is_exclusive`), and the part asks
-  for a region the line's list never claimed. Owner: the **glued-pair
-  family** (the window must report the physical line's word-start status,
-  i.e. the cond splitter cutting at a word boundary for a glued pair).
-- **Io-number `cat&&3<<T`**: the part `3<<T` opens on the **digit run**,
-  `io_prefix` rejects it and `opens_word` is false at the chevron, so the
-  byte layer reports 0 in the window **as on the line** (pinned by
-  `scan/heredoc/ops/tests.rs::io_number_prefixed_operators_carry_their_fd`)
-  — it agrees with itself. The 1 comes from the **token** level:
-  `cond::part::reconstruct` hands `run_one` the part text `3<<T` and
-  `parse/heredoc/operator.rs::is_operator` / `operator_indices` start at
-  index 0 — a byte(0)↔token(1) disagreement: the parse layer expects a body
-  the byte layer never allocated, while the part asks for **no** region
-  (`cond::parts::take_bodies` takes 0). Owner: the **byte/token word-0
-  agreement for a part whose text begins with an io-number operator** — the
-  glued-pair word-boundary cut changes nothing for this member.
+- **Chevron `true&&<<B`**: the part `<<B` opens **on the operator**, the window-relative
+  `run == from` arm of `opens_word` opens the site gate, and the window counts 1 where the line
+  counts 0 — a byte-vs-byte mismatch (the window-start arms pinned by `scan/heredoc/ops/tests.rs::window_end_is_exclusive`),
+  and the part asks for a region the line's list never claimed. Owner: the
+  **glued-pair family** (the window must report the physical line's
+  word-start status, i.e. the cond splitter cutting at a word boundary for a
+  glued pair). - **Io-number `cat&&3<<T`**: the part `3<<T` opens on the **digit run**,
+  `io_prefix` rejects it and `opens_word` is false at the chevron, so the byte layer reports
+  0 in the window **as on the line** (pinned by `scan/heredoc/ops/tests.rs::io_number_prefixed_operators_carry_their_fd`) — it agrees with
+  itself. The 1 comes from the **token** level: `cond::part::reconstruct` hands `run_one` the part
+  text `3<<T` and `parse/heredoc/operator.rs::is_operator` / `operator_indices` start at index 0 — a byte(0)↔token(1)
+  disagreement: the parse layer expects a body the byte layer never
+  allocated, while the part asks for **no** region (`cond::parts::take_bodies` takes 0). Owner:
+  the **byte/token word-0 agreement for a part whose text begins with an
+  io-number operator** — the glued-pair word-boundary cut changes nothing
+  for this member.
 
 **Measure a position-dependent shape with its real prefix.** The
 bare-separator scripts that read like the shape are bash syntax errors *for
-the separator*: `; <<EOF`, `&& <<EOF`, `| <<EOF`, `& <<EOF` as a script's
-first line are bash rc 2 (`syntax error near unexpected token`), while
-`echo a; <<EOF`, `true && <<EOF`, `cat | <<EOF`, `echo x & <<EOF` are bash rc
-0. Every one of those rc-2s is a leading-separator artifact, not a here-doc
-rule, and a "bash is rc 2 → keep rc 1" decision taken from such a script is a
-**fake divergence**. Re-measure with a real command in front before writing
-any divergence bullet.
+the separator*: `; <<EOF`, `&& <<EOF`, `| <<EOF`, `& <<EOF` as a script's first line are bash rc 2
+(`syntax error near unexpected token`), while `echo a; <<EOF`, `true && <<EOF`, `cat | <<EOF`, `echo x & <<EOF` are bash rc 0. Every one of those rc-2s is a
+leading-separator artifact, not a here-doc rule, and a "bash is rc 2 → keep
+rc 1" decision taken from such a script is a **fake divergence**. Re-measure
+with a real command in front before writing any divergence bullet.
 
-The **guards** of the family must not start succeeding because word 0 became
-an operator: `<<EOF` with **no body** is the end-of-file shape of task
-**#364** now (both shells warn and run at rc 0 — the pins assert the warning);
-a `>`-led statement keeps its own rc-1 reading for the **bare** operator words
-`> <<EOF`, `>| <<EOF` (bash rc 2), whose report is now the collection loop's
-own parse error — the same one `cat >| <<EOF` gives; and the **glued** word
-keeps its lookup rc 1 with the body free. Task **#488** decided the row listed
-here as the divergence: `>f <<EOF` **is** the family because `>f` written
-alone already is, per the entry above — and a spec count is not a predicate,
-it decided which slot word 0 landed in, which is exactly what `leads()`'s
-disjunction of the loop's own predicates already answers.
+The **guards** of the family must not start succeeding: `<<EOF` with **no body**
+is the end-of-file shape of task **#364** now (both shells warn and run at
+rc 0 — the pins assert the warning); a `>`-led statement keeps its own rc-1
+reading for the **bare** operator words `> <<EOF`, `>| <<EOF` (bash rc 2), whose report
+is now the collection loop's own parse error — the same one `cat >| <<EOF` gives; and
+the **glued** word keeps its lookup rc 1 with the body free. Task **#488**:
+`>f <<EOF` **is** the family because `>f` alone already is (entry above) — a spec
+count is not a predicate; `leads()`'s disjunction of the loop's own predicates
+answers it.
 
-Pins:
-`tests/redirect.rs::a_heredoc_only_statement_is_a_redirect_only_statement`
-(every position: run start, cond part, block arm, group, pipeline stage,
-io-number, `&`, the persisting `NAME=` prefix),
-`…_with_a_word_runs_that_word`, `a_heredoc_word_zero_keeps_its_owner_guards`,
-`tests/pipeline.rs::heredoc_only_stage_is_a_redirect_only_stage`,
-`tests/heredoc.rs::numbered_heredoc_known_divergences`,
-`scan/heredoc/ops/tests.rs::word_break_bytes_and_the_run_start_open_the_operator`,
-`parse/heredoc/tests.rs::operator_count_counts_word_zero` /
-`operator_count_pipe_position_is_an_operator`,
-`parse/command/redirect_first/tests.rs::the_gate_fires_on_a_heredoc_word_zero`
-/ `a_heredoc_operator_without_a_body_never_reaches_the_gate`,
-`tests/heredoc.rs::a_heredoc_word_in_another_owner_family_keeps_its_reading`
-(task **#488**: the three shapes whose here-doc word sits in another owner's
-position, pinned as measured, with the with-operand rows in
-`tests/redirect.rs::a_heredoc_only_statement_is_a_redirect_only_statement`).
+Pins: `tests/redirect.rs::a_heredoc_only_statement_is_a_redirect_only_statement` (every position: run start, cond part, block arm, group, pipeline
+stage, io-number, `&`, the persisting `NAME=` prefix), `…_with_a_word_runs_that_word`, `a_heredoc_word_zero_keeps_its_owner_guards`, `tests/pipeline.rs::heredoc_only_stage_is_a_redirect_only_stage`, `tests/heredoc.rs::numbered_heredoc_known_divergences`, `scan/heredoc/ops/tests.rs::word_break_bytes_and_the_run_start_open_the_operator`,
+`parse/heredoc/tests.rs::operator_count_counts_word_zero` / `operator_count_pipe_position_is_an_operator`, `parse/command/redirect_first/tests.rs::the_gate_fires_on_a_heredoc_word_zero` / `a_heredoc_operator_without_a_body_never_reaches_the_gate`, `tests/heredoc.rs::a_heredoc_word_in_another_owner_family_keeps_its_reading` (task **#488**: the three shapes whose here-doc
+word sits in another owner's position, pinned as measured, with the
+with-operand rows in `tests/redirect.rs::a_heredoc_only_statement_is_a_redirect_only_statement`).
 
-**Renaming a pin is a LESSONS.md edit.**
-`python3 tools/lessons_check.py --check` gates a dangling heading citation and
-an unresolved `<file>.rs` **path**; the `::ident` rows are **report-only in
+**Renaming a pin is a LESSONS.md edit.** `python3 tools/lessons_check.py --check` gates a dangling heading
+citation and an unresolved `<file>.rs` **path**; the `::ident` rows are **report-only in
 this file** and check-fatal in `*.rs` comments (task **#483** extended the scan
-to the source tree) — see
-LESSONS: "The doc pointer is a dependency the health tool cannot gate".
-Deleting a helper (`is_token_byte`, `token_before`, `seen_token` — all folded
-into `opens_word` by this task) breaks the citations of records that
-*reasoned* about it, so add "task #N rewrote this body / renamed from X" to
-each record instead of rewriting its measurement.
+to the source tree) — see LESSONS: "The doc pointer is a dependency the health tool cannot gate". Deleting a helper folded into `opens_word` by this
+task breaks citations of records that *reasoned* about it: add "task #N
+rewrote this body / renamed from X" instead of rewriting its measurement.
 
-**The byte scan's "preceding token" test must mirror the token layer's `i != 0 && prev != |`.**
+**The byte scan's "preceding token" test must mirror the token layer's
+`i != 0 && prev != |`.**
 
-`scan/heredoc/ops.rs` counted a `<<` only after a *command word* (`seen_word`,
-set from `state.word_active`) while `parse/heredoc/operator.rs::is_operator`
+`scan/heredoc/ops.rs` counted a `<<` only after a *command word* (`seen_word`, set from `state.word_active`) while `parse/heredoc/operator.rs::is_operator`
 counts it whenever a **token** precedes it and that token is not a pipeline
-`|`. `is_word_break` ends a word at `>`, `<`, `|`, so a word-seen flag can
-*never* express the token rule: re-measured on master, `> <<EOF`, `>| <<EOF`,
-`>> <<EOF`, `>& <<EOF`, `<> <<EOF`, `< <<EOF`, `; <<EOF`, `& <<EOF`, `&&
-<<EOF`, `( <<EOF`, `>> >& <<EOF`, `> << EOF`, `> <<EOF <<B` (1/2) and
-`> <<EOF && cat <<A` (1/2) diverged (byte 0 / token 1 where not noted), while
-`<<EOF` (run start), `| <<EOF`, `> | <<EOF`, `>x<<EOF`, `><<EOF`, `> "<<EOF"`,
-`# x\n<<EOF`, `\< <<EOF`, `>>x <<EOF`, `cat ; > <<EOF` and the multi-statement
-forms `cat <<A ; <<B`, `cat <<A && <<B`, `cat <<A && cat <<B`,
-`cat <<A | tr <<B` agreed. The fix is a flag with the token layer's meaning
+`|`. `is_word_break` ends a word at `>`, `<`, `|`, so a word-seen flag can *never*
+express the token rule: re-measured on master, `> <<EOF`, `>| <<EOF`, `>> <<EOF`, `>& <<EOF`, `<> <<EOF`,
+`< <<EOF`, `; <<EOF`, `& <<EOF`, `&& <<EOF`, `( <<EOF`, `>> >& <<EOF`, `> << EOF`, `> <<EOF <<B` (1/2) and `> <<EOF && cat <<A` (1/2) diverged
+(byte 0 / token 1 where not noted), while `<<EOF` (run start), `| <<EOF`, `> | <<EOF`,
+`>x<<EOF`, `><<EOF`, `> "<<EOF"`, `# x\n<<EOF`, `\< <<EOF`, `>>x <<EOF`, `cat ; > <<EOF` and the multi-statement forms `cat <<A ; <<B`,
+`cat <<A && <<B`, `cat <<A && cat <<B`, `cat <<A | tr <<B` agreed. The fix is a flag with the token layer's meaning
 (`seen_token`), not a wider word rule. The measured shape of the mirror:
 
 - `;`, `&&`, `&` and `(` **are** tokens for the tokenizer, so they set the
-flag: `; <<EOF` is 1 at both levels, `cat <<A ; <<B` is 2. A flag reset at
-`;`/`&&` was measured (task #185's planning worktree) and **rejected** — it
-re-diverges in the other direction (`; <<EOF` 0 vs 1, `cat <<A ; <<B` 1 vs 2).
-"Count agreement" pins must be measured against the token layer, never against
-intuition about what starts a statement.
-- A pipeline `|` never sets the flag; the `|` absorbed into a `>|` clobber is
-operator content of its word and is decided by
-`precedes_pipe`/`parse::redirect::clobber_pipe`, never by this flag.
-- The flag's byte is read **before** `state.advance`: the `\<`, `$(`, `((` and
-quoted-region arms jump 2+ bytes, so a post-jump read misses the token of a
-run that opens with an escape pair (`\< <<EOF` counts 1).
-- Do not derive the predicate from `scan::advance::is_word_break`: that list
-names bytes that *end* a word, and `;`/`&`/`<`/`>` are word-enders **and**
-tokens.
-- Whitespace never sets the flag, so the pins that kill the `is_token_byte`
-mutants are the **whitespace-leading runs**: `  <<EOF`, ` <<EOF`, `\t<<EOF`,
-`  <<EOF x`, `  <<-EOF`, `   | <<EOF` → 0 at both levels.
-**Task #345 inverted this row set**: a word break *and the run start* open a
-site, so all of them are **1/1** and their statements are redirections-only
-commands (rc 0); the kill pins for the byte set moved to the rows of
-`ops/tests.rs::word_break_bytes_and_the_run_start_open_the_operator`. Every
-other pin of this rule has a token between the run start and the `<<`, so its
-flag is already set by that token and a mutation that turns *every* byte into
-a token byte (`is_token_byte -> true`, `delete !`, `&& -> ||`) cannot be seen
-there. Pinned in
-`scan/heredoc/ops/tests.rs::redirect_operator_leading_run_counts_the_operator`
-and `parse/heredoc/tests.rs::operator_count_leading_operator_forms_agree`.
+  flag: `; <<EOF` is 1 at both levels, `cat <<A ; <<B` is 2. A flag reset at `;`/`&&` was
+  measured (task #185's planning worktree) and **rejected** — it re-diverges
+  in the other direction (`; <<EOF` 0 vs 1, `cat <<A ; <<B` 1 vs 2). "Count agreement" pins
+  must be measured against the token layer, never against intuition about
+  what starts a statement. - A pipeline `|` never sets the flag; the `|`
+  absorbed into a `>|` clobber is operator content of its word and is
+  decided by `precedes_pipe`/`parse::redirect::clobber_pipe`, never by this flag. - The flag's byte is read
+  **before** `state.advance`: the `\<`, `$(`, `((` and quoted-region arms jump 2+
+  bytes, so a post-jump read misses the token of a run that opens with an
+  escape pair (`\< <<EOF` counts 1). - Do not derive it from `scan::advance::is_word_break`: it names
+  word-enders, and `;`/`&`/`<`/`>` are word-enders **and** tokens. -
+  Whitespace never sets the flag, so the pins that kill the `is_token_byte` mutants are
+  the **whitespace-leading runs**: `  <<EOF`, ` <<EOF`, `\t<<EOF`, `  <<EOF x`, `  <<-EOF`, `   | <<EOF` → 0 at
+  both levels. **Task #345 inverted this row set**: a word break *and the
+  run start* open a site, so all of them are **1/1** and their statements
+  are redirections-only commands (rc 0); the kill pins for the byte set
+  moved to the rows of `ops/tests.rs::word_break_bytes_and_the_run_start_open_the_operator`. Every other pin has a token before the `<<`, so
+  its flag is already set and a mutation making *every* byte a token byte
+  (`is_token_byte -> true`, `delete !`, `&& -> ||`) cannot be seen there. Pinned in `scan/heredoc/ops/tests.rs::redirect_operator_leading_run_counts_the_operator` and `parse/heredoc/tests.rs::operator_count_leading_operator_forms_agree`.
 
 Rule: when two layers count the same thing, write the predicate on the layer
 that owns the definition (the tokenizer here) and mirror it byte-wise; a
-*word*-shaped approximation is equal only on the lines that happen to carry a
-command word. The delta is pinned, not "fixed" silently: the line-level count
-claims the body region, so a token-leading line now consumes its body and
-reports its operator word (`> <<EOF` + body → rc 1 `">" not found`, `; <<EOF`
-+ body → rc 1, message `expected command before ';'` since task #487
-re-decided this row as the line-leading separator report (bash rc 2 names the
-`;` — the message matches exactly; the `">" not found` row stayed #185's own
-(both closed)) where master ran the body lines as commands; bash is a syntax
-error (rc 2) on all of them (task #185,
-`tests/heredoc.rs::heredoc_leading_*`).
-
+*word*-shaped approximation is equal only on the lines that happen to carry
+a command word. The delta is pinned, not "fixed" silently: the line-level
+count claims the body region, so a token-leading line now consumes its body
+and reports its operator word (`> <<EOF` + body → rc 1 `">" not found`, `; <<EOF` + body → rc 1,
+message `expected command before ';'` since task #487 re-decided this row as the line-leading
+separator report (bash rc 2 names the `;` — the message matches exactly; the
+`">" not found` row stayed #185's own (both closed)) where master ran the body lines as
+commands; bash is a syntax error (rc 2) on all of them (task #185, `tests/heredoc.rs::heredoc_leading_*`).
 ## The delimiter word is structure for the byte walk too: its region is one unit, and the pair that differs only in quote bytes is the detector (task #372)
 
 `cat <<$(x)` + `body` + `$(x)` + `echo after` prints `body` and `after` at rc
@@ -12140,169 +11871,111 @@ the tilde literal.
 
 ## A `\`+newline pair is joined before tokenization (#570 word start, #573 keyword edges, #765 recognition surfaces, #766 unit trims, #806 residual five)
 
-bash removes every `\<newline>` pair *before* tokenization, so a pair can
-never be word bytes. fdshell keeps a pair in the word text (see
-LESSONS: "POSIX #4.1 escapes") because a word's `start`/`end` index the
-**raw** line and the folding surfaces (`bytes/fold/raw.rs::fold_impl`,
-`bytes/fold.rs::fold_mask`, `substitute/arg/escape.rs::unquoted`) are what
-drop it from the text they consume: a tokenizer-wide drop would move every raw
-offset a word surface reads. So the join is gated on the **word start** — the
-tokenizer's `b'\'` arm calls `parse/token/escape.rs::read_line_continuation`,
-which consumes the pair only when no byte has been pushed for the current word
-and no quote has started it (`cur.is_empty() && !word_quoted`) and re-anchors
-`start` after the pair. Mid-word pairs stay exactly as they were.
+bash removes every `\<newline>` pair *before* tokenization, so a pair can never be
+word bytes. fdshell keeps a pair in the word text (see LESSONS: "POSIX #4.1 escapes") because a word's
+`start`/`end` index the **raw** line and the folding surfaces (`bytes/fold/raw.rs::fold_impl`, `bytes/fold.rs::fold_mask`, `substitute/arg/escape.rs::unquoted`) are
+what drop it from the text they consume: a tokenizer-wide drop would move
+every raw offset a word surface reads. So the join is gated on the **word
+start** — the tokenizer's `b'\'` arm calls `parse/token/escape.rs::read_line_continuation`, which consumes the pair only
+when no byte has been pushed for the current word and no quote has started
+it (`cur.is_empty() && !word_quoted`) and re-anchors `start` after the pair. Mid-word pairs stay exactly as
+they were.
 
-What the join buys is the plain spelling the gap rules already accept: a `;`
-token, then the body keyword. Accepted at bash's rc 0 (measured, bash 5.3.9):
-`for i in 1 2 ;\` + row + `do …`, the glued `;\`, a space/tab/blank/comment
-row, a body-side here-doc, and the `if`/`while`/`until`/C-style-`for` twins.
-Still rejected (bash's rc-2 class, fdshell rc 1): the **no-`;`** spellings —
-the join cannot rescue a head with no control operator (#559 owns that) — a
-second `;`, and the `&`. A pair behind an empty quoted word (`""\` + row +
-`x`) has already started a word, so it stays word text; bash's answer still
-holds: the folding surface drops the pair at expansion.
+The join buys the plain spelling the gap rules already accept — `;` token,
+then body keyword. Accepted at bash's rc 0 (bash 5.3.9): `for i in 1 2 ;\` + row + `do …`,
+the glued `;\`, a space/tab/blank/comment row, a body-side here-doc, and the
+`if`/`while`/`until`/C-style-`for` twins. Still rejected (bash's rc-2 class, fdshell rc
+1): the **no-`;`** spellings — the join cannot rescue a head with no control
+operator (#559 owns that) — a second `;`, and the `&`. A pair behind an
+empty quoted word (`""\` + row + `x`) has already started a word, so it
+stays word text; bash's answer still holds: the folding surface drops the
+pair at expansion.
 
 The closing-keyword family was the same seed where that rule does not reach;
-the fix is no third scanner: the recognition table (`keywords/kind.rs`)
-reads a keyword word **without the pairs at its edges**
-(`bytes/continuation.rs::continuation_free`) — `\<newline>done`, `done\<newline>`, both.
-The table is the one owner (four scorers, `script/unclosed.rs`) and the fold
-moves no offset: the quote gate, the lookahead rows and the stray caret keep
-the raw `word_end`. A fragment-level drop desyncs `span_start`/the caret; a
-tokenizer-wide drop moves every raw offset (above). Two readers feed it, each
-holding a different word: the **scan** reader's is a trimmed run, so a trailing
-pair's newline is gone and the word ends in the pair's `\` alone — the byte
-behind it (`line[word_end]`) says the break is there; the **token** reader's
-carries the pair verbatim, and a `\` ending its span is the pair's head
-(`continuation_free_span`). A `\` with no line break behind it — end of input,
-an escaped space, an escaped backslash — is no continuation, so bash's syntax
-error stays one.
+the fix is no third scanner: the recognition table (`keywords/kind.rs`) reads a keyword
+word **without the pairs at its edges** (`bytes/continuation.rs::continuation_free`) — `\<newline>done`, `done\<newline>`, both. The table is
+the one owner (four scorers, `script/unclosed.rs`) and the fold moves no offset: the quote
+gate, the lookahead rows and the stray caret keep the raw `word_end`. A
+fragment-level drop desyncs `span_start`/caret; tokenizer-wide drops move raw offsets
+(above). Two readers feed it, each holding a different word: the **scan**
+reader's is a trimmed run, so a trailing pair's newline is gone and the word
+ends in the pair's `\` alone — the byte behind it (`line[word_end]`) says the break is
+there; the **token** reader's carries the pair verbatim, and a `\` ending
+its span is the pair's head (`continuation_free_span`). A `\` with no line break behind it —
+end of input, an escaped space, an escaped backslash — is no continuation,
+so bash's syntax error stays one.
 
-Task #765 closed the five surfaces the table did not own with one rule per read
-site: **a recognition read folds the bare pairs; every offset a caller measures
-stays raw**. The table reads the **full** fold
-(`bytes/continuation.rs::continuations_folded`), quote aware — every bare pair in
-the word drops, a pair inside a plain `'…'` span stays literal (POSIX §2.2.3),
-and a word with no pair comes back **borrowed**, so the fold is invisible to it
-and idempotent. That one owner carries the mid-word rows (`d\<NL>one` is
-`done`), the brace-group/subshell/definer run-tail reads and the raw-span
-predecessor gate together, so the layers cannot drift. The scan side added two
-more: `scan/advance.rs`'s pair arm is **word-neutral**
-(`scan/advance/escape.rs::advance_escape` — a word start stays unstarted, a
-mid-word word stays alive), which is what lets `)` close a subshell, `{` open a
-group and `#` be a comment behind a consumed pair; and a run's first word is read
-past the pairs (`bytes/continuation.rs::pair_head`), their length counted in
-every seed. A fragment whose fold is empty is **not a word**: it scores nothing
-and leaves the place unchanged, so a pure pair in front of a closer no longer
-eats it.
+Task #765 closed the five surfaces the table did not own with one rule per
+read site: **a recognition read folds the bare pairs; every offset a caller
+measures stays raw**. The table reads the **full** fold (`bytes/continuation.rs::continuations_folded`), quote aware —
+every bare pair in the word drops, a pair inside a plain `'…'` span stays
+literal (POSIX §2.2.3), and a word with no pair comes back **borrowed**, so
+the fold is invisible to it and idempotent. That one owner carries the
+mid-word rows (`d\<NL>one` is `done`), the brace-group/subshell/definer run-tail reads
+and the raw-span predecessor gate together, so the layers cannot drift. The
+scan side added two more: `scan/advance.rs`'s pair arm is **word-neutral** (`scan/advance/escape.rs::advance_escape` — a word
+start stays unstarted, a mid-word word stays alive), which is what lets `)`
+close a subshell, `{` open a group and `#` be a comment behind a consumed
+pair; and a run's first word is read past the pairs (`bytes/continuation.rs::pair_head`), their length
+counted in every seed. A fragment whose fold is empty is **not a word**: it
+scores nothing and leaves the place unchanged, so a pure pair in front of a
+closer no longer eats it.
 
-Task #766 closed the family the fold cannot reach: the pair at the **end of a
-line**, where the byte closing it is the line's own break and every trim between
-the scan and the tokenizer eats that break as padding. Nothing downstream can
-rescue it — a trim that ate the break left a bare `\`, which is byte-identical to
-bash's end-of-**input** shape, so the join and the literal are the same bytes by
-the time any fold runs (`echo a\` printed `a\`, `done>f\` wrote the file `f\`).
-So the join owns the trim: `bytes/continuation.rs::trim_pair_aware` trims both
-edges **except** the break that closes a trailing pair, and the four sites that
-hand a unit's text to the tokenizer read it — the run (`segment.rs`), a block's
-command text (`script/segments.rs::run_block`), the deferred-`&` word
-(`segment/bg.rs`) and the REPL buffer (`repl/run.rs::read_input`). It needs no
-quote walk of its own: the scan stops at a plain break, so a break sitting behind
-the tail's `\` is always a pair's tail, while whitespace **behind** the pair is
-still padding. A second trim (`cond/units.rs::unit_text`) was measured and is
-**not** reachable with a trailing pair, so it was left alone.
+Task #766 closed the family the fold cannot reach: the pair at the **end of
+a line**, where the closing byte is the line's own break and every trim
+between scan and tokenizer eats it as padding. Nothing downstream can rescue
+it — a trim that ate the break left a bare `\`, byte-identical to bash's
+end-of-**input** shape, so join and literal are the same bytes by the time
+any fold runs (`echo a\` printed `a\`, `done>f\` wrote the file `f\`). So the join owns
+the trim: `bytes/continuation.rs::trim_pair_aware` trims both edges **except** the break that closes a trailing
+pair, and the four sites that hand a unit's text to the tokenizer read it —
+the run (`segment.rs`), a block's command text (`script/segments.rs::run_block`), the deferred-`&` word (`segment/bg.rs`) and
+the REPL buffer (`repl/run.rs::read_input`). It needs no quote walk of its own: the scan stops at
+a plain break, so a break sitting behind the tail's `\` is always a pair's
+tail, while whitespace **behind** the pair is still padding. A second trim
+(`cond/units.rs::unit_text`) was measured and is **not** reachable with a trailing pair, so it was
+left alone.
 
-Task #806 closed the residual five read sites the same way — route the
-read through the one owner, extending the owner where it was too narrow,
-rather than adding a new fold. The trim generalized from "keep the
-newline closing a trailing pair" to "keep the byte closing a trailing
-escape pair when that byte is whitespace and the `\` run before it is
-odd" (`bytes/continuation/trim.rs::trim_pair_aware`): an escaped space
-or tab at end of line is word content the tokenizer keeps, an even run
-is an escaped backslash plus padding. The first-word reads gained a
-leading gap of whitespace and pairs interleaved
-(`bytes/continuation/head.rs::leading_gap` for trimmed runs,
-`bytes/continuation/head.rs::leading_pair_gap` at a cursor, where a
-whitespace run counts only when a pair follows it), so a pair behind
-whitespace inside a run (`\<NL>  \<NL>f() { … }`) starts the first word
-behind every pair; the definer walk skips bare pairs without ending the
-word (`keywords/function/walk.rs::word_end`), and the arith-`for` run
-head reads its gap the same way (`keywords/kind/arith_for.rs::is_run_head`).
-A run whose fold is empty is not a word at the segment flush either
-(`segment.rs::scan_segments`), so a pair whose tail is only a comment
-or end of input is an empty script, and the group closer split strips
-leading pairs from the rest after `}` (`parse/group_block.rs::split_close`).
-Pins: `bytes/continuation/tests.rs::an_escaped_whitespace_byte_at_the_tail_survives_the_trim`,
-`bytes/continuation/tests.rs::the_leading_gap_counts_pairs_behind_whitespace`,
-`keywords/function/tests.rs::name_len_of_definer_words`,
-`tests/loops.rs::c_style_for_a_brace_body_behind_a_pair_in_a_cond`,
-`tests/backslash.rs::a_pair_behind_whitespace_inside_a_run_is_no_word_byte`,
-`tests/backslash.rs::a_pair_with_no_command_behind_it_is_empty`,
-`tests/backslash.rs::an_escaped_whitespace_byte_at_end_of_line_is_word_content`,
-`parse/group_block/tail/tests.rs::a_pair_glued_to_the_closing_brace_is_no_tail_word`
-and `tests/group.rs::a_pair_glued_to_the_closing_brace_runs_the_group`.
+Task #806 closed the residual five read sites the same way — route the read
+through the one owner, extending the owner where it was too narrow, rather
+than adding a new fold. The trim generalized from "keep the newline closing
+a trailing pair" to "keep the byte closing a trailing escape pair when that
+byte is whitespace and the `\` run before it is odd" (`bytes/continuation/trim.rs::trim_pair_aware`): an escaped space
+or tab at end of line is word content the tokenizer keeps, an even run is an
+escaped backslash plus padding. The first-word reads gained a leading gap of
+whitespace and pairs interleaved (`bytes/continuation/head.rs::leading_gap` for trimmed runs, `bytes/continuation/head.rs::leading_pair_gap` at a cursor,
+where a whitespace run counts only when a pair follows it), so a pair behind
+whitespace inside a run (`\<NL>  \<NL>f() { … }`) starts the first word behind every pair; the
+definer walk skips bare pairs without ending the word (`keywords/function/walk.rs::word_end`), and the
+arith-`for` run head reads its gap the same way (`keywords/kind/arith_for.rs::is_run_head`). A run whose fold is
+empty is not a word at the segment flush either (`segment.rs::scan_segments`), so a pair whose tail
+is only a comment or end of input is an empty script, and the group closer
+split strips leading pairs from the rest after `}` (`parse/group_block.rs::split_close`). Pins: `bytes/continuation/tests.rs::an_escaped_whitespace_byte_at_the_tail_survives_the_trim`, `bytes/continuation/tests.rs::the_leading_gap_counts_pairs_behind_whitespace`,
+`keywords/function/tests.rs::name_len_of_definer_words`, `tests/loops.rs::c_style_for_a_brace_body_behind_a_pair_in_a_cond`, `tests/backslash.rs::a_pair_behind_whitespace_inside_a_run_is_no_word_byte`, `tests/backslash.rs::a_pair_with_no_command_behind_it_is_empty`, `tests/backslash.rs::an_escaped_whitespace_byte_at_end_of_line_is_word_content`, `parse/group_block/tail/tests.rs::a_pair_glued_to_the_closing_brace_is_no_tail_word` and `tests/group.rs::a_pair_glued_to_the_closing_brace_runs_the_group`.
 
-The REPL needed the rule's other half, and it is a prompt fact, not just a stdout
-one. `read_line` strips the break, so a buffer ending in `\` holds the pair's head
-with nothing to pair it with — the join can only happen *after* PS2 has been asked
-for, which is `repl/trailing.rs::trailing_open`'s dangling arm. Greedy
-left-to-right consumption makes the run's **parity** the test (an odd run leaves
-the last `\` unpaired, an even run's is an escaped backslash), and a `#` comment's
-text is never scanned for escapes, so the arm reads the tail through the scan's
-own `boundary` walk rather than a byte compare: `echo a#\` + row + `echo b`
-continues (the `#` is word data) while `echo a # \` + row + `echo b` does not.
-Measured under a pty against bash 5.3.20 — bash draws the continuation prompt on
-exactly the rows fdshell does, and a raw byte count got the comment row wrong.
+The REPL needed the rule's other half — a prompt fact, not just stdout. `read_line`
+strips the break, so a buffer ending in `\` holds the pair's head unpaired;
+the join happens only *after* PS2 is asked, in `repl/trailing.rs::trailing_open`'s dangling arm. Greedy
+left-to-right consumption makes the run's **parity** the test (an odd run
+leaves the last `\` unpaired, an even run's is an escaped backslash), and a
+`#` comment's text is never scanned for escapes, so the arm reads the tail
+through the scan's own `boundary` walk rather than a byte compare: `echo a#\` + row + `echo b`
+continues (the `#` is word data) while `echo a # \` + row + `echo b` does not. Measured
+under a pty against bash 5.3.20 — bash draws the continuation prompt on
+exactly the rows fdshell does, and a raw byte count got the comment row
+wrong.
 
-Pins: `parse/token/tests.rs::a_pair_at_a_word_start_is_joined` (the raw range
-starts after the pair),
-`parse/token/tests.rs::a_pair_after_an_empty_quoted_word_stays_in_the_word_text`
-(the `word_quoted` gate),
-`parse/token/tests.rs::a_word_start_pair_joins_only_before_a_newline`,
-`parse/token/tests.rs::a_joined_pair_after_a_separator_keeps_the_separator_token`
-next to the mid-word `escaped_newline_stays_in_the_word`; the bash-parity rows
-in `tests/loops.rs`
-(`a_line_continuation_join_at_the_word_for_gap_matches_bash`,
-`a_line_continuation_join_at_the_c_style_for_gap_matches_bash`),
-`tests/cond_blocks.rs::a_line_continuation_join_at_a_block_head_gap_matches_bash`
+Pins: `parse/token/tests.rs::a_pair_at_a_word_start_is_joined` (the raw range starts after the pair), `parse/token/tests.rs::a_pair_after_an_empty_quoted_word_stays_in_the_word_text` (the `word_quoted` gate), `parse/token/tests.rs::a_word_start_pair_joins_only_before_a_newline`,
+`parse/token/tests.rs::a_joined_pair_after_a_separator_keeps_the_separator_token` next to the mid-word `escaped_newline_stays_in_the_word`; the bash-parity rows in `tests/loops.rs` (`a_line_continuation_join_at_the_word_for_gap_matches_bash`, `a_line_continuation_join_at_the_c_style_for_gap_matches_bash`), `tests/cond_blocks.rs::a_line_continuation_join_at_a_block_head_gap_matches_bash`
 and `tests/backslash.rs::a_join_at_a_word_start_happens_before_the_word`.
 
-Task #573's: `bytes/continuation/tests.rs::a_continuation_pair_is_stripped_from_the_word_edges`,
-`a_line_break_after_the_word_takes_its_dangling_backslash`;
-`keywords/kind/tests.rs::an_edge_continuation_pair_is_not_word_text`;
-`parse/block_tail/tests.rs::a_closer_with_a_continuation_pair_is_the_closer`;
-`tests/block_closers.rs::a_line_continuation_pair_at_a_closing_keyword_matches_bash`
-and `a_closer_pair_that_is_not_a_line_continuation_stays_rejected`;
-`repl/complete/tests.rs::a_continuation_pair_before_a_closing_keyword_completes_the_block`.
+Task #573's: `bytes/continuation/tests.rs::a_continuation_pair_is_stripped_from_the_word_edges`, `a_line_break_after_the_word_takes_its_dangling_backslash`; `keywords/kind/tests.rs::an_edge_continuation_pair_is_not_word_text`; `parse/block_tail/tests.rs::a_closer_with_a_continuation_pair_is_the_closer`; `tests/block_closers.rs::a_line_continuation_pair_at_a_closing_keyword_matches_bash` and `a_closer_pair_that_is_not_a_line_continuation_stays_rejected`; `repl/complete/tests.rs::a_continuation_pair_before_a_closing_keyword_completes_the_block`.
 
-Task #765's: `bytes/continuation/tests.rs::the_full_fold_drops_every_bare_pair_in_the_word`,
-`the_full_fold_is_quote_aware`, `the_full_fold_keeps_every_other_escape_and_the_dangling_rule`,
-`the_full_fold_is_invisible_to_a_clean_word`, `pair_head_counts_the_pairs_at_the_runs_front`;
-`keywords/kind/tests.rs::the_fold_reaches_every_bare_pair_and_never_a_quoted_word`;
-`scan/advance/tests.rs` (the word-neutral pair arm);
-`tests/backslash.rs::a_mid_word_pair_is_folded_where_the_keyword_table_reads`,
-`a_pair_before_a_block_opener_is_dropped_before_the_first_word`;
-`tests/group.rs::a_continuation_pair_inside_a_group_body_is_folded` and
-`a_group_body_pair_followed_by_a_word_stays_open`;
-`tests/subshell.rs::a_continuation_pair_before_a_subshell_closer_is_folded`;
-`tests/block_closers.rs::a_pair_as_a_runs_first_word_leaves_the_place_unchanged` and
-`a_pair_glued_to_a_compound_closer_is_a_predecessor`;
-`tests/cond_blocks.rs::a_pair_behind_a_cond_operator_or_before_a_group_opener_is_folded`.
+Task #765's: `bytes/continuation/tests.rs::the_full_fold_drops_every_bare_pair_in_the_word`, `the_full_fold_is_quote_aware`, `the_full_fold_keeps_every_other_escape_and_the_dangling_rule`, `the_full_fold_is_invisible_to_a_clean_word`, `pair_head_counts_the_pairs_at_the_runs_front`; `keywords/kind/tests.rs::the_fold_reaches_every_bare_pair_and_never_a_quoted_word`; `scan/advance/tests.rs` (the word-neutral pair arm);
+`tests/backslash.rs::a_mid_word_pair_is_folded_where_the_keyword_table_reads`, `a_pair_before_a_block_opener_is_dropped_before_the_first_word`; `tests/group.rs::a_continuation_pair_inside_a_group_body_is_folded` and `a_group_body_pair_followed_by_a_word_stays_open`; `tests/subshell.rs::a_continuation_pair_before_a_subshell_closer_is_folded`; `tests/block_closers.rs::a_pair_as_a_runs_first_word_leaves_the_place_unchanged` and `a_pair_glued_to_a_compound_closer_is_a_predecessor`; `tests/cond_blocks.rs::a_pair_behind_a_cond_operator_or_before_a_group_opener_is_folded`.
 
-Task #766's: `bytes/continuation/tests.rs::a_trailing_pair_keeps_its_newline_through_the_trim`,
-`a_trim_with_no_pair_at_the_tail_is_the_plain_trim`,
-`a_backslash_with_no_break_behind_it_is_no_pair`;
-`repl/trailing/tests.rs::an_odd_backslash_run_is_dangling_and_an_even_run_is_not`,
-`the_run_is_counted_from_the_end_of_the_buffer`,
-`a_formed_pair_or_a_terminated_line_is_complete`,
-`a_comment_covers_the_tail_and_a_word_hash_does_not`,
-`the_comment_gate_reads_only_the_last_physical_line`;
-`repl/complete/tests.rs::a_dangling_backslash_leaves_the_buffer_incomplete`;
-`tests/backslash.rs::an_end_of_line_pair_is_joined_where_a_plain_trim_left_a_literal`,
-`an_end_of_line_pair_does_not_reach_a_redirect_target`,
-`an_end_of_line_pair_is_joined_in_the_deferred_background_word`;
+Task #766's: `bytes/continuation/tests.rs::a_trailing_pair_keeps_its_newline_through_the_trim`, `a_trim_with_no_pair_at_the_tail_is_the_plain_trim`, `a_backslash_with_no_break_behind_it_is_no_pair`; `repl/trailing/tests.rs::an_odd_backslash_run_is_dangling_and_an_even_run_is_not`, `the_run_is_counted_from_the_end_of_the_buffer`, `a_formed_pair_or_a_terminated_line_is_complete`, `a_comment_covers_the_tail_and_a_word_hash_does_not`, `the_comment_gate_reads_only_the_last_physical_line`; `repl/complete/tests.rs::a_dangling_backslash_leaves_the_buffer_incomplete`; `tests/backslash.rs::an_end_of_line_pair_is_joined_where_a_plain_trim_left_a_literal`, `an_end_of_line_pair_does_not_reach_a_redirect_target`, `an_end_of_line_pair_is_joined_in_the_deferred_background_word`;
 `tests/repl.rs::an_end_of_line_pair_buffers_until_the_pair_forms`.
-
 ## A method can only be added to a type this crate defines (task #567)
 
 The standalone-function-to-method chore stops at a crate boundary: an inherent
