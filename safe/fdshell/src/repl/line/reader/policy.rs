@@ -26,11 +26,7 @@ pub(crate) fn not_mine_yet(err: SyscallError) -> bool {
 /// propagates as the caller's `AppError::Read` instead. The pure half, [`held_by_other`],
 /// is pinned in-process.
 pub(crate) fn eio_not_mine_yet(err: SyscallError, tty: &sys::ImportedFd) -> bool {
-    err.errno() == EIO
-        && held_by_other(
-            ProcessGroup::of_self().ok(),
-            sys::tcsetpgrp::tcgetpgrp(tty).ok(),
-        )
+    err.errno() == EIO && held_by_other(ProcessGroup::of_self().ok(), tty.tcgetpgrp().ok())
 }
 
 /// The `EIO` retry predicate on the two probe answers alone: retry only when both probes

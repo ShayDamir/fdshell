@@ -4,7 +4,6 @@ use sys::env::getpid;
 use sys::errno::ENOTTY;
 use sys::pty::openpty;
 use sys::setpgid::ProcessGroup;
-use sys::tcsetpgrp::{tcgetpgrp, tcsetpgrp};
 use sys::{ImportedFd, LocalFd};
 
 /// A fresh `openpty()` pair has no foreground process group, and every measured
@@ -18,18 +17,18 @@ fn a_fresh_pty_has_no_foreground_group() {
     let (master, slave) = openpty().unwrap();
     let own = ProcessGroup::from_leader(&getpid());
 
-    assert_eq!(tcgetpgrp(&imported(&slave)).err().unwrap().errno(), ENOTTY);
+    assert_eq!(imported(&slave).tcgetpgrp().err().unwrap().errno(), ENOTTY);
     assert_eq!(
-        tcsetpgrp(&imported(&slave), &own).err().unwrap().errno(),
+        imported(&slave).tcsetpgrp(&own).err().unwrap().errno(),
         ENOTTY
     );
 
     assert_eq!(
-        tcgetpgrp(&imported(&master)).unwrap(),
+        imported(&master).tcgetpgrp().unwrap(),
         ProcessGroup::from_raw(0)
     );
     assert_eq!(
-        tcsetpgrp(&imported(&master), &own).err().unwrap().errno(),
+        imported(&master).tcsetpgrp(&own).err().unwrap().errno(),
         ENOTTY
     );
 }

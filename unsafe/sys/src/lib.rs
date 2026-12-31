@@ -108,7 +108,6 @@ pub mod stdio;
 pub mod syscall_error;
 pub mod syscall_error_from;
 pub mod tcgetattr;
-pub mod tcsetpgrp;
 pub mod timerfd;
 pub mod tiocgwinsz;
 pub mod umask;

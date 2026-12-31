@@ -49,7 +49,7 @@ impl ShellState {
     /// (a shell that started off a terminal says so aloud in bash and says nothing here — README).
     pub(crate) fn hand_over(&self, group: &ProcessGroup) {
         if let Some(ref tty) = self.tty {
-            let _ = sys::tcsetpgrp::tcsetpgrp(tty, group);
+            let _ = tty.tcsetpgrp(group);
         }
     }
 
@@ -60,7 +60,7 @@ impl ShellState {
         if let Some(ref tty) = self.tty
             && let Ok(own) = ProcessGroup::of_self()
         {
-            let _ = sys::tcsetpgrp::tcsetpgrp(tty, &own);
+            let _ = tty.tcsetpgrp(&own);
         }
     }
 }
@@ -200,7 +200,7 @@ pub(crate) fn take_the_group(state: &ShellState) {
     if let Some(ref tty) = state.tty {
         // The terminal first: `tcsetpgrp` answers `EPERM` from a background group, which is
         // what the group call would leave here (measured: swapping the two stops the shell).
-        let _ = sys::tcsetpgrp::tcsetpgrp(tty, &own);
+        let _ = tty.tcsetpgrp(&own);
     }
     let _ = setpgid(&me, &own);
 }
