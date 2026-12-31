@@ -127,7 +127,7 @@ Only the divergences this integration inherits, each pointing at its owner.
 - `Shell::Unknown` gives raw ANSI, so **fdshell owns the width math**: every
   CSI zero, per-codepoint tables, recorded `\[…\]` regions — starship issue
   **#7435** is the same defect class upstream. [Prompt-time
-  expansion](#prompt-time-expansion) owns the rule;
+  expansion](interactive.md#prompt-time-expansion) owns the rule;
   [STARSHIP_UPSTREAM.md](../../STARSHIP_UPSTREAM.md) §2.3 owns the argument.
 - The **per-prompt fork plus config read** — the cost stated in
   [Loading the init script](#loading-the-init-script).
@@ -157,6 +157,6 @@ The caveat in one sentence, with its owner: a hand-off through a **pathname**
 gives up the guarantee — *if a tool requires a pathname, understand that the
 security boundary has changed* (the guidance is this project's, not the
 `openat2(2)` manual page's; [The fd hand-off contract for prompt
-decorators](#the-fd-hand-off-contract-for-prompt-decorators) owns the full
+decorators](file-descriptors.md#the-fd-hand-off-contract-for-prompt-decorators) owns the full
 statement) — and the magic-link proof stands: a decorator resolving with
 `RESOLVE_NO_MAGICLINKS` cannot consume the `/proc/self/fd/N` fallback at all.
