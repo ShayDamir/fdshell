@@ -24,6 +24,7 @@ use sys::fork_cell::ForkCell;
 mod act;
 mod display;
 mod files;
+mod help;
 mod parse;
 mod spec;
 mod words;
@@ -37,6 +38,13 @@ pub(crate) fn run_history(
     validate(line, "history", cmdline, cell)?;
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)
         .map_err(|report| report.change_context(HistoryError::Resolve))?;
+    if crate::help_scan::short(&fields, b"cdsanrw", b"d", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(HistoryError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     crate::xtrace::trace(b"history", &fields, cell);
     let action = parse::parse(&fields)?;
     apply(&action, cell)?;

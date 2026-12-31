@@ -15,6 +15,7 @@
 //! POSIX XCU 2.15, cross-checked against bash 5.3.9 (measured 2026-11-16).
 
 mod cond;
+mod help;
 mod list;
 mod parse;
 
@@ -52,6 +53,13 @@ pub(crate) fn run_trap(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    if crate::help_scan::short(&words, b"Plp", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(Some(words));
+    }
     crate::xtrace::trace(b"trap", &words, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let status = match run(&words, &mut state) {

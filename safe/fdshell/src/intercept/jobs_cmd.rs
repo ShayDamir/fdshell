@@ -38,6 +38,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 pub(crate) mod format;
+mod help;
 
 /// `jobs`: snapshot both tables, print one line per job — every row when no
 /// operand named one, otherwise one row per operand in argument order — in the
@@ -55,6 +56,13 @@ pub(crate) fn run_jobs(
     // them (task #632 R1); the `%` arm is **off** — `%name` here is a job spec, not
     // an fd variable (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    if crate::help_scan::short(&fields, b"lnprs", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     crate::xtrace::trace(b"jobs", &fields, cell);
     let (format, specs) = format::words::parse(&fields, "jobs")?;
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;

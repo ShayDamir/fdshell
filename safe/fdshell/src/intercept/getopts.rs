@@ -60,6 +60,23 @@ pub(crate) fn run_getopts(
             .set_last_exit(vars::USAGE_STATUS);
         return Ok(fields);
     }
+    if fields
+        .first()
+        .is_some_and(|first| first.as_bytes().unwrap_or(&[]) == b"-h" as &[u8])
+    {
+        // bash's pair for the missing-operand surface: `-h` is an option
+        // letter the call carries no optstring for, so it answers the
+        // invalid-option pair at rc 2, not the bare usage line.
+        sys::ERR
+            .write_all(
+                b"getopts: -h: invalid option\ngetopts: usage: getopts optstring name [arg ...]\n",
+            )
+            .ok();
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(vars::USAGE_STATUS);
+        return Ok(fields);
+    }
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let (Some(optstring), Some(name)) = (fields.first(), fields.get(1)) else {
         // A missing operand is a fact about the line the user typed, so it is a

@@ -13,7 +13,13 @@ pub(super) fn handle_false(_: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     Ok(1)
 }
 
-pub(super) fn handle_pwd(_: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
+mod help;
+
+pub(super) fn handle_pwd(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
+    if crate::help_scan::refs(ctx.refs, b"LP", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        return Ok(2);
+    }
     let mut buf = [0u8; 4096];
     let cwd = sys::env::getcwd_into_or_owned(&mut buf).change_context(BuiltinError::Syscall)?;
     sys::OUT

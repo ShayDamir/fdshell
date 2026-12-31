@@ -44,6 +44,7 @@ use sys::ScriptText;
 use sys::ShortCStr;
 use sys::env::getcwd_into_or_owned;
 use sys::fork_cell::ForkCell;
+mod help;
 mod options;
 
 /// The operand's field list travels back to the frame, so `$_` is the last
@@ -82,6 +83,13 @@ pub(crate) fn run_cd(
         crate::xtrace::trace_cmd(b"cd", cmdline, cell);
     } else {
         crate::xtrace::trace(b"cd", &fields, cell);
+    }
+    if crate::help_scan::short(&fields, b"LPe", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(Some(fields));
     }
     let expanded = var.is_none();
     let target = target(var, &fields)?;

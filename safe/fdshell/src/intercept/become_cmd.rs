@@ -6,6 +6,8 @@ use core::fmt::Write;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 
+mod help;
+
 pub(crate) fn run_become(
     line: &[u8],
     cmdline: &CommandLine,
@@ -24,6 +26,15 @@ pub(crate) fn run_exec(
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<bool, Report<CmdError>> {
+    if crate::help_scan::short(&cmdline.args, b"cl", b"a", b"") {
+        // `--help` at a word start (task #875): the long documentation
+        // at rc 2, before any replacement is attempted.
+        super::validation::check_captures_not_supported(line, "exec", &cmdline.captures)?;
+        crate::help_scan::print(help::HELP);
+        let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+        state.set_last_exit(2);
+        return Ok(true);
+    }
     if cmdline.args.is_empty() {
         super::validation::check_captures_not_supported(line, "exec", &cmdline.captures)?;
         apply_redirects(cmdline, cell)?;

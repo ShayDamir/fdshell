@@ -26,6 +26,8 @@ use alloc::vec::Vec;
 use error_stack::Report;
 use sys::ShortCStr;
 
+mod help;
+
 /// What this keyword accepts: bash's optstring `fvn`, the name its message
 /// carries, and the usage line bash renders from that same optstring — so the
 /// table and the message cannot drift. The run arm reads this same table for
@@ -34,7 +36,7 @@ pub(crate) static SPEC: Spec = Spec {
     letters: b"fvn",
     name: b"unset",
     usage: b"unset [-f] [-v] [-n] [name ...]",
-    help: None,
+    help: Some(help::HELP),
 };
 
 /// Parse `unset`'s statement, token 0 being the keyword itself. The option scan

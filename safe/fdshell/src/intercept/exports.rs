@@ -21,6 +21,7 @@ use sys::fork_cell::ForkCell;
 use sys::{ScriptText, ShortCStr};
 
 pub(crate) mod expand;
+mod help;
 
 pub(crate) fn run_export(
     line: &[u8],
@@ -29,6 +30,13 @@ pub(crate) fn run_export(
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
     super::validation::validate_intercept_traced(line, "export", cmdline, cell)?;
+    if crate::help_scan::short(&cmdline.args, b"fnp", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(Some(Vec::new()));
+    }
     // The expansion re-borrows the `ForkCell` — the substitution forks, and
     // `assign_origin` reads state — so it runs **before** the state borrow, never
     // across it (LESSONS: "Never hold a ForkCell borrow across a recursive call

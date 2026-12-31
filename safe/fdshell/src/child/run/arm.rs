@@ -63,6 +63,13 @@ pub(super) fn run(
         crate::xtrace::trace(cmd.name.as_bytes().unwrap_or(&[]), resolved, cell);
     }
 
+    if cmd.prefix == BuiltinPrefix::Builtin && cmd.name.eq_bytes(b"--help") {
+        // `builtin --help` (task #875): the long documentation at rc 2,
+        // before any builtin-name lookup. The shared dispatch cannot own
+        // this: `command -- --help` names `--help` as an operand there.
+        crate::help_scan::print(crate::replacer::help::HELP);
+        return Ok(2);
+    }
     if builtin {
         let mut state = cell
             .borrow_mut()

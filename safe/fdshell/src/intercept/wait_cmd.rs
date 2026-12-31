@@ -1,4 +1,5 @@
 // mutants: --include-test fdshell --include-test wait --include-test pipestatus --include-test xtrace
+mod help;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
@@ -27,6 +28,13 @@ pub(crate) fn run_wait(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    if crate::help_scan::short(&substituted, b"fn", b"p", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(Some(substituted));
+    }
     crate::xtrace::trace(b"wait", &substituted, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let status =

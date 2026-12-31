@@ -1,6 +1,7 @@
 // mutants: --include-test fdshell --include-test alias --include-test xtrace
 
 mod args;
+mod help;
 
 use crate::error::cmd::CmdError;
 use crate::intercept::quoting;
@@ -24,6 +25,13 @@ pub(crate) fn run_alias(
     // `alias v=$f$g` defines `echohi`, as bash does. The `%` arm is off — an
     // alias name is never an fd variable (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    if crate::help_scan::short(&fields, b"p", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     crate::xtrace::trace(b"alias", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     if fields.is_empty() {

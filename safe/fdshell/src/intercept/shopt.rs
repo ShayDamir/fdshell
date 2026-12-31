@@ -11,6 +11,7 @@ use crate::state::ShellState;
 use crate::substitute::PercentArm;
 
 mod dirfd;
+mod help;
 use dirfd::{apply_base, extract_dirfd};
 
 /// `shopt -s/-u name…`, `shopt -q name`, or bare `shopt` (list); plus the
@@ -41,6 +42,13 @@ pub(crate) fn run_shopt(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    if crate::help_scan::short(&fields, b"pqsuo", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     crate::xtrace::trace(b"shopt", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let (args, pin) = extract_dirfd(&fields, &state)?;

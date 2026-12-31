@@ -25,6 +25,7 @@ use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
 use super::set_scan::Action;
+mod help;
 
 /// `set [option …] [word …]`: `Ok(None)` is a form that ran without the
 /// substitution pipeline (its `$_` is the raw last word), `Ok(Some(words))` is
@@ -35,6 +36,13 @@ pub(crate) fn run_set(
     text: &ScriptText,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<Vec<ShortCStr>>, Report<CmdError>> {
+    if crate::help_scan::short(&cmdline.args, b"CixeuvHmoF", b"o", b"o") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(None);
+    }
     let Some(first) = cmdline.args.first() else {
         super::validation::validate_intercept_traced(line, "set", cmdline, cell)?;
         crate::xtrace::trace_cmd(b"set", cmdline, cell);

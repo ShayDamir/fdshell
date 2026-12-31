@@ -12,7 +12,7 @@
 //! still gets an editor and an empty edit file (measured: bash runs the editor on it too).
 
 use alloc::vec::Vec;
-use error_stack::Report;
+use error_stack::{Report, ResultExt};
 
 use crate::error::cmd::CmdError;
 use crate::error::cmd::fc::FcError;
@@ -26,6 +26,7 @@ use sys::fork_cell::ForkCell;
 
 mod edit;
 mod editor;
+mod help;
 mod list;
 mod parse;
 mod run;
@@ -40,6 +41,13 @@ pub(crate) fn run_fc(
     validate(line, "fc", cmdline, cell)?;
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)
         .map_err(|report| report.change_context(FcError::Resolve))?;
+    if crate::help_scan::short(&fields, b"lnr", b"e", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(FcError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     crate::xtrace::trace(b"fc", &fields, cell);
     let cfg = parse::parse(&fields)?;
     let list = history::snapshot(cell);

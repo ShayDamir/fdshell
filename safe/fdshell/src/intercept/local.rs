@@ -20,6 +20,7 @@
 
 mod apply;
 mod expand;
+mod help;
 mod list;
 
 use alloc::vec::Vec;
@@ -42,6 +43,13 @@ pub(crate) fn run_local(
     to_local(super::validation::validate_intercept_no_builtin_traced(
         line, "local", cmdline, cell,
     ))?;
+    if crate::help_scan::short(&cmdline.args, b"aAfFgiIlnrtuxp", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(LocalError::Never)?
+            .set_last_exit(2);
+        return Ok(Some(Vec::new()));
+    }
     {
         // A shared borrow, scoped so it is dropped before any later borrow.
         let state = cell.borrow().change_context(LocalError::Never)?;

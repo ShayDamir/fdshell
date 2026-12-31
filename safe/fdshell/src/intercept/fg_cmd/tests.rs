@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use super::render::{command_line, report_line};
 use super::*;
 use sys::ShortCStr;
 

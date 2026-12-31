@@ -36,6 +36,7 @@ mod fatal;
 mod fd_read;
 mod function_call;
 mod glob;
+mod help_scan;
 mod history;
 mod ident;
 mod init;

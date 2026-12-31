@@ -9,6 +9,7 @@
 
 use core::ffi::CStr;
 
+use super::help;
 use crate::optparse::Spec;
 use crate::state::ShellState;
 use crate::state::readonly;
@@ -33,21 +34,21 @@ static DECLARE_SPEC: Spec = Spec {
     letters: b"aAfFgiIlnrtuxp",
     name: b"declare",
     usage: b"declare [-aAfFgiIlnrtux] [name[=value] ...] or declare -p [-aAfFilnrtux] [name ...]",
-    help: None,
+    help: Some(help::DECLARE),
 };
 
 static READONLY_SPEC: Spec = Spec {
     letters: b"aAafnp",
     name: b"readonly",
     usage: b"readonly [-aAf] [name[=value] ...] or readonly -p",
-    help: None,
+    help: Some(help::READONLY),
 };
 
 static TYPESET_SPEC: Spec = Spec {
     letters: b"aAfFgiIlnrtuxp",
     name: b"typeset",
     usage: b"typeset [-aAfFgiIlnrtux] name[=value] ... or typeset -p [-aAfFilnrtux] [name ...]",
-    help: None,
+    help: Some(help::TYPESET),
 };
 
 const DECLARE: Surface = Surface {

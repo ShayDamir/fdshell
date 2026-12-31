@@ -18,6 +18,8 @@
 //! does; no operand is the default job. The status `fg` leaves in `$?` is the job's own,
 //! the mapping `siginfo` pins (`128 + signal` for a stop).
 
+mod help;
+mod render;
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use crate::state::jobs::list::{JobRow, JobState};
@@ -48,6 +50,13 @@ pub(crate) fn run_fg(
     super::validation::validate_intercept_no_builtin_traced(line, "fg", cmdline, cell)?;
     // The job spec word expands before the resolver reads it (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    if crate::help_scan::short(&fields, b"", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     crate::xtrace::trace(b"fg", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     if !state.job_control(&sys::env::getpid()) {
@@ -79,7 +88,7 @@ fn bring_forward(
     rows: &[JobRow],
     index: usize,
 ) -> Result<(), Report<CmdError>> {
-    emit(&command_line(row)?)?;
+    render::emit(&render::command_line(row)?)?;
     let pidfd = state
         .jobs
         .pidfd_of(&row.name, row.pid)
@@ -100,7 +109,10 @@ fn bring_forward(
         .change_context(CmdError::Task)?;
     state.reclaim();
     if matches!(status, WaitStatus::Stopped(_)) {
-        emit(&report_line(row, spec::marker_at(rows.len(), index))?)?;
+        render::emit(&render::report_line(
+            row,
+            spec::marker_at(rows.len(), index),
+        )?)?;
     } else {
         // XCU: `fg` removes the terminated job from the list known in the shell; a stop
         // stays listed, because bash's `jobs` still lists a stopped job (measured).
@@ -108,35 +120,6 @@ fn bring_forward(
     }
     state.record_status(status);
     Ok(())
-}
-
-/// The stop's report line, in the shape the listing renders — with the state word the wait
-/// just answered, because the snapshot this run resolved was taken before the stop
-/// (`state/jobs/list.rs`: the state is computed at list time, never a stored bit).
-fn report_line(row: &JobRow, marker: &str) -> Result<Vec<u8>, Report<CmdError>> {
-    let mut out = row.head(marker)?;
-    out.extend_from_slice(JobState::Stopped.word());
-    out.push(b' ');
-    out.extend_from_slice(row.cmd_bytes()?);
-    out.push(b'\n');
-    Ok(out)
-}
-
-/// The command line `fg` prints before it runs the job: the text the creation site stored,
-/// verbatim, as one line.
-fn command_line(row: &JobRow) -> Result<Vec<u8>, Report<CmdError>> {
-    let mut out: Vec<u8> = Vec::new();
-    out.extend_from_slice(row.cmd_bytes()?);
-    out.push(b'\n');
-    Ok(out)
-}
-
-/// A report line leaves through stdout, as every report of this family does (the `hash`
-/// precedent: a failing write is a domain error the user can act on).
-fn emit(bytes: &[u8]) -> Result<(), Report<CmdError>> {
-    sys::OUT
-        .write_all(bytes)
-        .change_context(CmdError::JobControlWriteFailed)
 }
 
 mod forget;

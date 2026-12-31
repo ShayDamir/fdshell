@@ -43,6 +43,12 @@ pub(crate) fn detect(
             options = false;
             continue;
         }
+        if options && word.eq_bytes(b"--help") {
+            // A word start only: `--` above ends the option run, and a
+            // flag cluster is judged by `Flags::add` before this could
+            // see a glued `--help`.
+            return Ok(Some(ParsedLine::UmaskHelp { redirects }));
+        }
         if options && word.len() > 1 && word.starts_with(b"-") {
             flags.add(word)?;
             continue;

@@ -22,6 +22,17 @@ use sys::fork_cell::ForkCell;
 
 use crate::parse::umask_mode::symbolic::symbolic_text;
 
+mod help;
+
+/// bash's long documentation for `umask --help`, written best-effort to
+/// stdout at rc 2 (task #875).
+pub(super) fn help(cell: &ForkCell<ShellState>) -> Result<(), Report<CmdError>> {
+    crate::help_scan::print(help::HELP);
+    let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
+    state.set_last_exit(2);
+    Ok(())
+}
+
 /// Apply the operand (if any) and report what the flags ask for; a failing report
 /// write aborts the run (§4.7), an operand-only run leaves `$?` = 0.
 pub(super) fn run(

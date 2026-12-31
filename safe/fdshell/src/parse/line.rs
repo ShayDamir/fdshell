@@ -72,6 +72,11 @@ pub enum ParsedLine {
         dash_s: bool,
         redirects: Vec<RedirectDef>,
     },
+    /// `umask --help` at a word start (task #875): the long documentation
+    /// at rc 2, with the statement's redirections applied for the print.
+    UmaskHelp {
+        redirects: Vec<RedirectDef>,
+    },
     /// The `{ …; }` group command: the body text and the redirections written
     /// after the closing brace.
     Group(GroupBlock),

@@ -21,13 +21,16 @@ use error_stack::{Report, ResultExt};
 
 use crate::optparse::{self, Boundary, Spec};
 
+mod walk;
+use walk::{Step, walk};
+
 /// What this surface accepts: bash's optstring `v`, the name its messages carry,
 /// and the usage line bash renders from that same optstring.
 pub(crate) static SPEC: Spec = Spec {
     letters: b"v",
     name: b"printf",
     usage: b"printf [-v var] format [arguments]",
-    help: None,
+    help: Some(super::help::HELP),
 };
 
 /// What `parse` answers. The complaints are outcomes, not errors: bash writes
@@ -45,14 +48,8 @@ pub(crate) enum Parsed<'a> {
         var: Option<&'a [u8]>,
         operands: &'a [&'a CStr],
     },
-}
-
-/// Where one option word's walk left off.
-enum Step<'a> {
-    Operand(&'a [u8], usize),
-    Next(usize),
-    Rejected(u8),
-    Missing(u8),
+    /// A `--help` word at a word start: the long documentation at rc 2.
+    Help,
 }
 
 /// Read `printf`'s option words off the front of `refs`; the first non-option
@@ -62,6 +59,11 @@ pub(crate) fn parse<'a>(refs: &'a [&'a CStr]) -> Parsed<'a> {
     let mut var = None;
     let mut index = 0;
     while let Some(word) = refs.get(index) {
+        if word.to_bytes() == b"--help" as &[u8] {
+            // A word start only: the `-v` walk above consumes `--help` as
+            // its value before this sees it, as bash does.
+            return Parsed::Help;
+        }
         match optparse::word_class(word.to_bytes()) {
             Boundary::Data => break,
             Boundary::Terminator => {
@@ -82,29 +84,6 @@ pub(crate) fn parse<'a>(refs: &'a [&'a CStr]) -> Parsed<'a> {
     Parsed::Accepted {
         var,
         operands: refs.get(index..).unwrap_or(&[]),
-    }
-}
-
-/// Walk one option word. The optstring holds one letter and it takes a value,
-/// so the walk judges the word's first byte behind `-`: a value letter takes the
-/// rest of the word when it holds bytes and the whole next word otherwise (bash's
-/// internal_getopt, measured on `-vv`, `-vx`, `-v -v`); anything else rejects the
-/// letter. The answer is where the next word starts.
-fn walk<'a>(word: &'a [u8], refs: &'a [&'a CStr], index: usize) -> Step<'a> {
-    let Some(&letter) = word.get(1) else {
-        // word_class ruled the lone `-` out; the `saturating_add` method call
-        // generates no mutants for this dead arm (CATCHING_MUTANTS rule 24).
-        return Step::Next(index.saturating_add(1));
-    };
-    if !SPEC.letters.contains(&letter) {
-        return Step::Rejected(letter);
-    }
-    match word.get(2..).filter(|rest| !rest.is_empty()) {
-        Some(glued) => Step::Operand(glued, index + 1),
-        None => match refs.get(index + 1) {
-            Some(next) => Step::Operand((*next).to_bytes(), index + 2),
-            None => Step::Missing(letter),
-        },
     }
 }
 

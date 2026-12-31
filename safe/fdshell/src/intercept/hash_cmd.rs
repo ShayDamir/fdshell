@@ -14,6 +14,7 @@
 //! expanded word 0, so `hash a\*` and `a\*` meet on the key `a*`.
 
 mod drop;
+mod help;
 mod listing;
 mod opts;
 mod pin;
@@ -46,6 +47,13 @@ pub(crate) fn run_hash(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    if crate::help_scan::short(&words, b"lrtd", b"p", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(Some(words));
+    }
     crate::xtrace::trace(b"hash", &words, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let exit = dispatch(&words, &mut state)?;

@@ -15318,6 +15318,25 @@ help; `getopts` has no optstring of its own and checks its first field only.
 The first line is assembled from the spec's name and usage, so it cannot
 drift from the pair's usage line.
 
+Task #875 carries the same rule to the surfaces that keep their own
+option walks: `safe/fdshell/src/help_scan.rs::at_word_start` walks the
+leading words with the surface's letter set, consuming a value letter's
+next word (so `printf -v --help` is the variable, not help, and
+`hash -p /tmp --help` is help), and returning `false` on a rejected
+letter, a data word, `--`, or a long option, so the surface's own answer
+stays in charge. One measured exception rides a `kept_value_letters`
+parameter: bash's `set -o` consumes a normal name word but keeps a
+`--help` next word as help (`set -o foo --help` and `set -o --help`
+both answer the documentation). Bodies live in a sibling `help.rs`
+next to each surface, verbatim from bash 5.3.20, and every carried
+surface answers stdout at rc 2 with empty stderr; `local`'s check runs
+before the in-function gate, because bash's getopt answers help outside
+a function too. `getopts -h` joins the rule as the invalid-option pair
+on stderr at rc 2 (the call carries no optstring yet), not the bare
+usage line. Pins: `safe/fdshell/src/help_scan/tests.rs`,
+`safe/fdshell/tests/help875.rs::help_bodies_are_bashs_verbatim_at_rc_2`
+and `::help_after_an_accepted_option_word`.
+
 Pins: `safe/fdshell/src/optparse/tests.rs::the_missing_operand_message_shares_the_pair`,
 `safe/fdshell/src/intercept/read/tests.rs::test_parse_flags_glued_values` and
 `safe/fdshell/tests/read.rs::glued_short_options_are_parsed`.

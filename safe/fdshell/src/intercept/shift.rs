@@ -1,4 +1,5 @@
 // mutants: --include-test fdshell --include-test positional --include-test xtrace
+mod help;
 use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::parse::numarg::{LEGAL_NUMBER, decimal};
@@ -18,6 +19,13 @@ pub(crate) fn run_shift(
 ) -> Result<Vec<ShortCStr>, Report<CmdError>> {
     // The count word is expanded before the grammar reads it (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
+    if crate::help_scan::short(&fields, b"", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     crate::xtrace::trace(b"shift", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     let n = match fields.first() {

@@ -66,6 +66,10 @@ pub(super) fn dispatch(
             });
             failing::run_special(b"umask", scope, cell)?;
         }
+        crate::parse::ParsedLine::UmaskHelp { redirects } => {
+            let scope = scoped::run(redirects, cell, || umask::help(cell));
+            failing::run_special(b"umask", scope, cell)?;
+        }
         crate::parse::ParsedLine::Function(def) => state::function_def(def, cell)?,
         _ => {}
     }

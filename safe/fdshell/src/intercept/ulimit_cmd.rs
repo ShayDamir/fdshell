@@ -14,6 +14,7 @@ use crate::substitute::PercentArm;
 use sys::ShortCStr;
 use sys::fork_cell::ForkCell;
 
+mod help;
 mod list;
 mod parse;
 mod resources;
@@ -27,6 +28,13 @@ pub(crate) fn run_ulimit(
     super::validation::validate_intercept_traced(line, "ulimit", cmdline, cell)?;
     // The limit value is expanded before the grammar reads it (task #632 R1).
     let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
+    if crate::help_scan::short(&fields, b"SHabcdefiklmnpqrstuvxPRT", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     crate::xtrace::trace(b"ulimit", &fields, cell);
     let parsed = parse::parse(&fields)?;
     if parsed.list {

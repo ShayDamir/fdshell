@@ -18,6 +18,8 @@
 //! a prompt boundary, when the report has forgotten it, does the resolver's `no such job`
 //! answer.
 
+mod help;
+mod render;
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use crate::state::jobs::list::{JobRow, JobState};
@@ -62,6 +64,13 @@ pub(crate) fn run_bg(
     // The job spec words expand before the resolver reads them (task #632 R1); the `%` arm is off —
     // `%name` here is a job spec, not an fd variable (R2).
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)?;
+    if crate::help_scan::short(&fields, b"", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     crate::xtrace::trace(b"bg", &fields, cell);
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
     if !state.job_control(&sys::env::getpid()) {
@@ -87,10 +96,13 @@ fn act(state: &mut ShellState, job: &Spec, rows: &[JobRow]) -> Result<(), Report
     let row = rows.get(index).ok_or(Report::new(CmdError::Never))?;
     match action(&row.state) {
         None => bail!(CmdError::JobTerminated("bg")),
-        Some(Action::Already) => report(&already_line(job)?),
+        Some(Action::Already) => render::report(&render::already_line(job)?),
         Some(Action::Resume) => {
             resume(row)?;
-            emit(&report_line(row, spec::marker_at(rows.len(), index))?)
+            render::emit(&render::report_line(
+                row,
+                spec::marker_at(rows.len(), index),
+            )?)
         }
     }
 }
@@ -104,43 +116,6 @@ fn act(state: &mut ShellState, job: &Spec, rows: &[JobRow]) -> Result<(), Report
 fn resume(row: &JobRow) -> Result<(), Report<CmdError>> {
     let group = sys::Pid::from_raw(-row.pid.as_raw());
     sys::signal::kill(group, sys::signalfd::SIGCONT).change_context(CmdError::Task)
-}
-
-/// The report line bash gives for a job it resumed: `[<slot>] <marker> <command> &`, in
-/// fdshell's single-spaced, verbatim-command style, with the slot and marker rules the
-/// listing pins (task #18's settled shape; epic #149's XCU padding details stay its own).
-fn report_line(row: &JobRow, marker: &str) -> Result<Vec<u8>, Report<CmdError>> {
-    let mut out = row.head(marker)?;
-    out.extend_from_slice(row.cmd_bytes()?);
-    out.extend_from_slice(b" &\n");
-    Ok(out)
-}
-
-/// The already-backgrounded report, on bash's channel and at its rc — a report, not the
-/// rc-1 family. bash names the job by its job number; fdshell has none, so it names the
-/// slot rule's own data: the word as typed, which is `&name`, a pid, or — for no operand
-/// — the default job's word, `current`.
-fn already_line(job: &Spec) -> Result<Vec<u8>, Report<CmdError>> {
-    let mut out: Vec<u8> = Vec::new();
-    out.extend_from_slice(b"bg: job ");
-    out.extend_from_slice(job.word().as_bytes().change_context(CmdError::Never)?);
-    out.extend_from_slice(b" already in background\n");
-    Ok(out)
-}
-
-/// A report line leaves through stdout, as every report of this family does (the `hash`
-/// precedent: a failing write is a domain error the user can act on).
-fn emit(bytes: &[u8]) -> Result<(), Report<CmdError>> {
-    sys::OUT
-        .write_all(bytes)
-        .change_context(CmdError::JobControlWriteFailed)
-}
-
-/// The report bash puts on stderr (measured: `2>/dev/null` swallows it).
-fn report(bytes: &[u8]) -> Result<(), Report<CmdError>> {
-    sys::ERR
-        .write_all(bytes)
-        .change_context(CmdError::JobControlWriteFailed)
 }
 
 #[cfg(test)]

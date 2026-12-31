@@ -2,6 +2,7 @@
 
 mod file;
 
+mod help;
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use alloc::collections::VecDeque;
@@ -42,6 +43,13 @@ pub(crate) fn run_source(
         &substituted,
         cell,
     );
+    if crate::help_scan::short(&substituted, b"p", b"p", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok((None, Some(substituted)));
+    }
     let path = substituted.first().ok_or(CmdError::SourceNoFile)?;
     let extra = substituted.get(1..).unwrap_or(&[]);
     let saved = swap_positional(cell, extra, text)?;

@@ -1,5 +1,6 @@
 // mutants: --include-test fdshell --include-test trap --include-test history --include-test xtrace
 
+mod help;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt, ensure};
 use sys::ShortCStr;
@@ -22,6 +23,13 @@ pub(crate) fn run_exit(
     let fields = super::expanded_words(cmdline, PercentArm::Fires, cell)?;
     crate::xtrace::trace(cmdline.command.as_bytes().unwrap_or(&[]), &fields, cell);
 
+    if crate::help_scan::short(&fields, b"", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(fields);
+    }
     let code = match fields.first() {
         Some(arg) => {
             let bytes = arg.as_bytes().change_context(CmdError::Never)?;

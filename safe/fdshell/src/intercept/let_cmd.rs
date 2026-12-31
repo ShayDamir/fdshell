@@ -13,6 +13,7 @@
 //! yields no words at all — an empty `"$@"`, a `nullglob` no-match — is bash's
 //! `expression expected`.
 
+mod help;
 use crate::error::cmd::CmdError;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
@@ -46,6 +47,13 @@ pub(crate) fn run_let(
         cell,
     )
     .change_context(CmdError::Resolve)?;
+    if crate::help_scan::short(&words, b"", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok(Some(words));
+    }
     crate::xtrace::trace(b"let", &words, cell);
     // bash's `expression expected` (measured `set --; let "$@"`): nothing to
     // evaluate is a usage error, not an empty expression.

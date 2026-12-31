@@ -24,6 +24,7 @@
 // mutants: --include-test fdshell --include-test printf
 
 mod assign;
+mod help;
 mod opts;
 mod render_loop;
 mod sink;
@@ -41,6 +42,12 @@ pub(super) fn handle_printf(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> 
     match opts::parse(ctx.refs) {
         Parsed::Rejected { letter } => opts::report(&opts::rejected_message(letter)),
         Parsed::MissingOperand { letter } => opts::report(&opts::missing_operand_message(letter)),
+        Parsed::Help => {
+            if let Some(message) = crate::optparse::help_message(&opts::SPEC) {
+                crate::help_scan::print(&message);
+            }
+            Ok(2)
+        }
         Parsed::Accepted { var, operands } => match var {
             None => out_path(ctx, operands),
             Some(name) => assign::run(ctx, name, operands),

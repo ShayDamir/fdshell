@@ -1,5 +1,6 @@
 // mutants: --include-test test
 mod external;
+pub(crate) mod help;
 
 use crate::bytes::fold::fold_word;
 use crate::child;
@@ -33,6 +34,15 @@ pub fn execute(
     sys::shellfd::set_capture_active(false);
 
     if args.first().is_some_and(|a| a.eq_bytes(b"builtin")) {
+        if args.get(1).is_some_and(|name| name.eq_bytes(b"--help")) {
+            // bash's `builtin --help` answers the long documentation at
+            // rc 2 before any builtin name is read.
+            crate::help_scan::print(help::HELP);
+            cell.borrow_mut()
+                .change_context(ChildProcessError::ExecFailed)?
+                .set_last_exit(2);
+            return Ok(2);
+        }
         let raw_name = args.get(1).ok_or(ChildProcessError::MissingArg)?;
         // The builtin name is raw word text, never substituted: fold its
         // unquoted escape pairs (POSIX #4.1) before the dispatch-table match.

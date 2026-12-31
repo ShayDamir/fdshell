@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+use super::render::{already_line, report_line};
 use super::*;
 use crate::state::jobs::spec::{default_job, parse_operand};
 use sys::ShortCStr;

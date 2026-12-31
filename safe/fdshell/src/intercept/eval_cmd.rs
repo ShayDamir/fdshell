@@ -1,5 +1,6 @@
 // mutants: --include-test fdshell --include-test xtrace
 
+mod help;
 use crate::error::cmd::CmdError;
 use crate::state::ShellState;
 use error_stack::{Report, ResultExt};
@@ -30,6 +31,13 @@ pub(crate) fn run_eval(
         &substituted,
         cell,
     );
+    if crate::help_scan::short(&substituted, b"", b"", b"") {
+        crate::help_scan::print(help::HELP);
+        cell.borrow_mut()
+            .change_context(CmdError::Never)?
+            .set_last_exit(2);
+        return Ok((None, Some(substituted)));
+    }
     let script = join_space(&substituted);
     if script.is_empty() {
         let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
