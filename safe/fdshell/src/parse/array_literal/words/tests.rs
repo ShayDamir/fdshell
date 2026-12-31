@@ -159,6 +159,39 @@ fn only_an_unquoted_close_paren_closes_the_region() {
 }
 
 #[test]
+fn a_folded_pair_between_the_sign_and_the_paren_opens_the_region() {
+    // Task #871: `m=\<newline>(1` folds to `m=(1` before tokenizing, so the
+    // region opens and the element's mask is sliced at the `(` behind the
+    // pair, not at the `=`.
+    let word = b"m=\\\n(1";
+    let assign = token(word, all_mask(6, false), Vec::new())
+        .open_word()
+        .unwrap();
+    assert_eq!(assign.name, s(b"m"));
+    assert!(!assign.append);
+    assert_eq!(assign.elements.len(), 1);
+    assert_eq!(assign.elements[0].text, s(b"1"));
+    assert_eq!(assign.elements[0].mask, vec![Unquoted]);
+    // Every pair folds, and the append sign keeps its meaning behind a fold.
+    let word = b"m+=\\\n\\\n(3";
+    let assign = token(word, all_mask(9, false), Vec::new())
+        .open_word()
+        .unwrap();
+    assert_eq!(assign.name, s(b"m"));
+    assert!(assign.append);
+    assert_eq!(assign.elements[0].text, s(b"3"));
+}
+
+#[test]
+fn a_quoted_pair_between_the_sign_and_the_paren_opens_nothing() {
+    // A quoted pair is word data (the mask decides, never the text): the
+    // `(` behind it is no region opener.
+    let word = b"m=\\\n(1";
+    let whole = mask(&[false, false, true, true, false, false]);
+    assert!(token(word, whole, Vec::new()).open_word().is_none());
+}
+
+#[test]
 fn opens_reads_the_same_word_view_the_operand_walk_hands_it() {
     // The declaration surfaces build the view off a `CommandLine` argument
     // (`crate::array_operand::walk`); the predicate answers the same signals.

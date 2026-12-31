@@ -37,6 +37,8 @@ pub(crate) enum ParseError {
     InvalidOctal,
     /// unexpected character in this context
     UnexpectedChar { ch: u8 },
+    /// a line continuation joined a '(' to the preceding word
+    LineContinuationParen,
     /// invalid redirect syntax
     InvalidRedirect,
     /// brace expansion produced too many words

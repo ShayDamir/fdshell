@@ -307,7 +307,12 @@ separator token, the `)` twin, so the glued `(echo hi)` and the half-glued
 stays a word byte — that is what keeps the definer's `f()`, the array literal's
 `m=(1 2)` and the arithmetic `(( … ))` their own shapes — so an argument-position
 `(` written glued into a word (`echo a(1)`) is still word data where bash is
-rc 2. The pipeline stage `( … ) | cat`
+rc 2. A `(` joined to a word only by a folded `\<newline>` pair is the
+exception (task **#871**): bash removed the pair before tokenizing, so the
+`(` sits at a metacharacter position there and `echo $+\<newline>(1+2)` is
+a parse error at rc 1 — except the definer (`f\<newline>()`) and
+array-literal (`m=\<newline>(…)`) shapes, whose folded `(` keeps the direct
+spelling's word-data reading. The pipeline stage `( … ) | cat`
 is the compound (task **#749**): the `(` opens a block stage whose forked child
 re-enters the interpreter on the subshell's text, as the `{ …; }` group's stage
 does. A stray `)` behind a word (`echo a )`) is word data too, and the empty

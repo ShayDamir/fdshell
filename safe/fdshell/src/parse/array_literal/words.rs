@@ -13,6 +13,8 @@
 
 use alloc::vec::Vec;
 
+mod fold;
+
 use crate::mask::{MaskBit, quoted_at};
 use crate::parse::Token;
 use crate::parse::envassign;
@@ -46,15 +48,16 @@ impl<'a> WordRef<'a> {
 /// Does this word open a `NAME=(` region? An assignment word by `envassign`'s
 /// one name predicate, whose value starts with an **unquoted** `(` — read from
 /// the word's mask at that byte, never derived. The name may end with `+`.
+/// Bare `\<newline>` pairs between `=` and `(` fold away (task #871,
+/// [`fold`]), exactly as bash removed them before tokenizing.
 pub(crate) fn opens(word: &WordRef) -> Option<ArrayAssign> {
     if !envassign::is_env_assign(word.text) {
         return None;
     }
     let (name, value) = word.text.split_once_byte(b'=')?;
-    let open = name.len() + 1;
-    if !value.starts_with(b"(") || quoted_at(word.mask, open) {
-        return None;
-    }
+    let skip = fold::open_skip(&value, word.mask, name.len() + 1)?;
+    let open = name.len() + 1 + skip;
+    let value = value.get(skip..)?;
     // The trailing-`+` rule has a **second** owner: `run_dispatch/assign_str.rs`
     // strips the same suffix for the scalar append, and needs the base's value
     // too — which `ends_with` does not give — so it re-derives the test there

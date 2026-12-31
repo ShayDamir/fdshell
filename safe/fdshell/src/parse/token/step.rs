@@ -1,6 +1,7 @@
 // mutants: --include-test fdshell --include-test loops --include-test backslash --include-test cond_blocks --include-test procsub
 
 mod comment;
+mod folded_paren;
 mod keyword;
 mod quote;
 mod region;
@@ -92,6 +93,11 @@ impl State {
             // word keeps the current segmentation. No separator token: the
             // stream is the one the spaced spelling already produced.
             b'&' | b'<' | b'>' | b'(' if self.keyword_run(b) => self.split_keyword_run(b)?,
+            // A `(` joined to the word by a folded `\<newline>` pair is a
+            // metacharacter position in bash's pre-tokenization fold
+            // (task #871): `folded_paren` rejects it unless the folded shape
+            // is a definer or an array literal.
+            b'(' => self.folded_paren(bytes)?,
             _ => {
                 self.word_start();
                 self.push_masked(b, false)?;

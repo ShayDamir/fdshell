@@ -1044,6 +1044,54 @@ fn a_quoted_or_escaped_paren_is_never_the_operator() {
     );
 }
 
+// A `(` joined to the word **only** by a folded `\<newline>` pair is a
+// metacharacter position in bash's pre-tokenization fold (task #871): the
+// pair keeps the `(` in the word text here, but the folded `(` is a syntax
+// error. The definer and array-literal shapes stay word bytes — the direct
+// spellings' shapes — and a pair inside quotes or at a word start never
+// reaches the guard.
+
+#[test]
+fn a_fold_created_paren_is_a_parse_error() {
+    for line in [
+        &b"echo $+\\\n(1+2)"[..],
+        &b"echo a\\\n(1)"[..],
+        &b"echo $x\\\n(1+2)"[..],
+        &b"echo $+\\\n((1+2))"[..],
+        // A definer-shaped prefix without the `)` is no definer.
+        &b"echo f\\\n(1)"[..],
+    ] {
+        assert!(tokenize(line).is_err(), "{line:?}");
+    }
+}
+
+#[test]
+fn a_fold_created_definer_or_array_paren_stays_a_word_byte() {
+    assert_eq!(
+        text(b"f\\\n()"),
+        vec![ShortCStr::from(c"f\\\n("), ShortCStr::from(c")")]
+    );
+    assert_eq!(
+        text(b"f\\\n\\\n()"),
+        vec![ShortCStr::from(c"f\\\n\\\n("), ShortCStr::from(c")")]
+    );
+    assert_eq!(
+        text(b"m=\\\n(1 2)"),
+        vec![
+            ShortCStr::from(c"m=\\\n(1"),
+            ShortCStr::from(c"2"),
+            ShortCStr::from(c")"),
+        ]
+    );
+    // A quoted pair is dropped inside the quotes and never reaches the
+    // guard; a word-start pair joins before the word begins.
+    assert_eq!(
+        text(b"echo \"x\\\n(1)\""),
+        vec![ShortCStr::from(c"echo"), ShortCStr::from(c"x(1)")]
+    );
+    assert!(tokenize(b"\\\nif true; then echo a; fi").is_ok());
+}
+
 // The conditional mode (task #756): the statement surface is untouched, and a
 // `=~` right-hand side arrives as **one** word with its metacharacters intact.
 

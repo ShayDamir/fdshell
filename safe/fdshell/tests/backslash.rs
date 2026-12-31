@@ -810,3 +810,46 @@ fn an_escaped_whitespace_byte_at_end_of_line_is_word_content() {
     let (out, err, code) = run("echo a\\\\ \n");
     assert_eq!((out.as_str(), code), ("a\\\n", 0), "{err}");
 }
+
+/// Task #871: a `(` joined to the preceding word only by a folded
+/// `\<newline>` pair is a syntax error in bash's pre-tokenization fold
+/// (rc 2 there, rc 1 here, the parse-error family) — no stdout, the error
+/// names the `(`. The direct glued spelling stays word data (task #750).
+#[test]
+fn a_fold_created_paren_is_a_parse_error() {
+    for script in [
+        "echo $+\\\n(1+2)",
+        "echo a\\\n(1)",
+        "echo $x\\\n(1+2)",
+        "echo $+\\\n((1+2))",
+        "echo f\\\n(1)",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(
+            (out.as_str(), code),
+            ("", 1),
+            "{script}: stdout={out:?} err={err}"
+        );
+        assert!(
+            err.contains("line continuation joined a '('"),
+            "{script}: err={err}"
+        );
+    }
+}
+
+/// Task #871: the folded shapes that stay word data — a pair joining a
+/// plain word, the definer's `()`, the array literal's `=(…)`, and a pair
+/// inside quotes — run exactly as the direct spellings do.
+#[test]
+fn folded_word_data_shapes_run_as_the_direct_spellings() {
+    let (out, err, code) = run("echo $+\\\n+2");
+    assert_eq!((out.as_str(), code), ("$++2\n", 0), "{err}");
+    let (out, err, code) = run("echo a(1)");
+    assert_eq!((out.as_str(), code), ("a(1 )\n", 0), "{err}");
+    let (out, err, code) = run("f\\\n() { echo a; }; f");
+    assert_eq!((out.as_str(), code), ("a\n", 0), "{err}");
+    let (out, err, code) = run("m=\\\n(1 2); echo ${m[0]}");
+    assert_eq!((out.as_str(), code), ("1\n", 0), "{err}");
+    let (out, err, code) = run("echo \"x\\\n(1)\"");
+    assert_eq!((out.as_str(), code), ("x(1)\n", 0), "{err}");
+}
