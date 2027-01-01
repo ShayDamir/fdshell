@@ -14,6 +14,7 @@ pub use importedstr::{ImportedStr, Origin, Position, ScriptText, Trace};
 pub use localfd::LocalFd;
 pub use localfd_error::LocalFdError;
 pub use pid::Pid;
+pub use pinnedfd::PinnedFd;
 pub use shellfd::RecvFdError;
 pub use shortcstr::{
     ExportedCStr, FloatParse, IntParse, NoNul, ShortCStr, ShortCStrError, UintParse,
@@ -78,6 +79,7 @@ pub mod memfd;
 pub mod net;
 pub mod openat2;
 pub mod pid;
+pub mod pinnedfd;
 pub mod pipe;
 pub mod poll;
 pub mod pty;
