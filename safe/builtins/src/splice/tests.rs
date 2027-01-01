@@ -205,7 +205,7 @@ fn missing_flag_value_is_invalid_arg() {
 
 use std::path::Path;
 
-use sys::fcntl::{O_CREAT, O_RDONLY, O_TRUNC, O_WRONLY};
+use sys::fcntl::{O_CREAT, O_NONBLOCK, O_RDONLY, O_TRUNC, O_WRONLY};
 use testutil::Scratch;
 
 use super::splice_exec;
@@ -359,6 +359,46 @@ fn nonblock_flag_executes() {
     let out_fd = dest(&scratch.join("dst"));
     let n = splice_exec(&cfg(Some(11), sys::splice::SPLICE_F_NONBLOCK), &rd, &out_fd).unwrap();
     assert_eq!(n, 11);
+}
+
+#[test]
+fn nonblock_empty_pipe_reports_zero() {
+    // `SPLICE_F_NONBLOCK` on an empty pipe answers `EAGAIN`, not `0`:
+    // treated as done, printing nothing moved.
+    let scratch = scratch();
+    let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+    let out_fd = dest(&scratch.join("dst"));
+    let n = splice_exec(&cfg(Some(10), sys::splice::SPLICE_F_NONBLOCK), &rd, &out_fd).unwrap();
+    assert_eq!(n, 0);
+    assert_eq!(contents(&scratch.join("dst")), b"");
+    drop(wr);
+}
+
+#[test]
+fn nonblock_partial_then_eagain_reports_moved() {
+    // Fewer bytes than `COUNT` are available and the writer stays
+    // open: after moving them, `SPLICE_F_NONBLOCK` answers `EAGAIN`,
+    // which must report the bytes moved, not fail with nothing printed.
+    let scratch = scratch();
+    let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+    wr.write_all(b"hello\n").unwrap();
+    let out_fd = dest(&scratch.join("dst"));
+    let n = splice_exec(&cfg(Some(10), sys::splice::SPLICE_F_NONBLOCK), &rd, &out_fd).unwrap();
+    assert_eq!(n, 6);
+    assert_eq!(contents(&scratch.join("dst")), b"hello\n");
+    drop(wr);
+}
+
+#[test]
+fn o_nonblock_empty_pipe_reports_zero() {
+    // An `O_NONBLOCK` fd (without `SPLICE_F_NONBLOCK`) answers
+    // `EAGAIN` the same way.
+    let scratch = scratch();
+    let (rd, wr) = sys::pipe::pipe2(O_NONBLOCK).unwrap();
+    let out_fd = dest(&scratch.join("dst"));
+    assert_eq!(splice_exec(&cfg(Some(10), 0), &rd, &out_fd).unwrap(), 0);
+    assert_eq!(contents(&scratch.join("dst")), b"");
+    drop(wr);
 }
 
 #[test]

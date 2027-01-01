@@ -821,3 +821,20 @@ destination is a working copy path, not an error row. The `sendfile`
 builtin therefore keeps its no-probe rule (`unsafe/sys/src/sendfile.rs`,
 `safe/builtins/src/sendfile.rs`): whatever the kernel accepts, the
 builtin copies; whatever it rejects surfaces as `BuiltinError::Syscall`.
+
+## `splice`/`sendfile` answer `EAGAIN`, not `0`, when nonblocking and would block (task #932)
+
+A `0` from `splice(2)`/`sendfile(2)` means end of input; it is not
+the nonblocking signal. With `SPLICE_F_NONBLOCK` (or an `O_NONBLOCK`
+fd) `splice` answers `EAGAIN` when no data is available or the output
+is full, and `sendfile` answers `EAGAIN` when an `O_NONBLOCK`
+destination would block — probed against the kernel (7.4.0), e.g.
+`splice` on an empty pipe with the writer open. A loop that breaks
+only on `0` therefore turns a normal nonblocking stop into a syscall
+error and discards the bytes already moved (no count is printed).
+`splice_exec`/`sendfile_exec` now break on `SyscallError::EAGAIN`
+and report the total so far; other errors still propagate.
+Pins: `safe/builtins/src/splice/tests.rs::nonblock_partial_then_eagain_reports_moved`,
+`::nonblock_empty_pipe_reports_zero`, `::o_nonblock_empty_pipe_reports_zero`;
+`safe/builtins/src/sendfile/tests.rs::nonblock_pipe_destination_reports_sent_so_far`;
+`safe/fdshell/tests/splice.rs::nonblock_partial_reports_moved`.

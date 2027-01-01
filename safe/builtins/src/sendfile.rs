@@ -6,13 +6,15 @@
 //! re-opened. The kernel uses and advances the input fd's current
 //! position, and the input must be a regular file. A short return is
 //! normal, so `sendfile_exec` loops; with an explicit `COUNT` that means
-//! "up to `COUNT`", and the printed total is authoritative. Prints the
-//! number of bytes sent.
+//! "up to `COUNT`", and the printed total is authoritative. An
+//! `O_NONBLOCK` destination answers `EAGAIN` when it would block; that
+//! is done with the bytes sent so far, not an error. Prints the number
+//! of bytes sent.
 
 pub mod parse;
 
-use error_stack::{Report, ResultExt};
-use sys::LocalFd;
+use error_stack::Report;
+use sys::{LocalFd, SyscallError};
 
 use crate::error::BuiltinError;
 
@@ -29,13 +31,21 @@ pub fn sendfile_exec(
         if want == 0 {
             break;
         }
-        let sent = in_fd
-            .sendfile_to(out_fd, want)
-            .change_context(BuiltinError::Syscall)?;
-        if sent == 0 {
-            break;
+        match in_fd.sendfile_to(out_fd, want) {
+            Ok(sent) => {
+                if sent == 0 {
+                    break;
+                }
+                total += sent;
+            }
+            // An `O_NONBLOCK` destination answers `EAGAIN` when it
+            // would block: done for this pass, with whatever has
+            // already been sent.
+            Err(SyscallError::EAGAIN(_)) => break,
+            Err(e) => {
+                return Err(Report::new(e).change_context(BuiltinError::Syscall));
+            }
         }
-        total += sent;
     }
     Ok(total)
 }

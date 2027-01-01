@@ -129,7 +129,7 @@ fn count_must_not_overflow() {
 
 use std::path::Path;
 
-use sys::fcntl::{O_CREAT, O_RDONLY, O_TRUNC, O_WRONLY};
+use sys::fcntl::{O_CREAT, O_NONBLOCK, O_RDONLY, O_TRUNC, O_WRONLY};
 use testutil::Scratch;
 
 use super::sendfile_exec;
@@ -249,6 +249,24 @@ fn regular_file_destination_copies_on_this_kernel() {
     let n = sendfile_exec(&cfg(Some(11)), &in_fd, &out_fd).unwrap();
     assert_eq!(n, 11);
     assert_eq!(contents(&scratch.join("dst")), b"hello world");
+}
+
+#[test]
+fn nonblock_pipe_destination_reports_sent_so_far() {
+    // An `O_NONBLOCK` pipe destination answers `EAGAIN` once it would
+    // block: the bytes already sent are reported, not lost to a
+    // syscall error with nothing printed. (The kernel may stop after
+    // a short return, so assert the invariant, not a fill amount.)
+    let scratch = scratch();
+    let payload: Vec<u8> = (0..70_000u32)
+        .map(|i| b'a' + u8::try_from(i % 26).unwrap())
+        .collect();
+    let in_fd = source(&scratch.join("src"), &payload);
+    let (rd, wr) = sys::pipe::pipe2(O_NONBLOCK).unwrap();
+    let n = sendfile_exec(&cfg(Some(200_000)), &in_fd, &wr).unwrap();
+    assert!(n > 0 && n < 200_000, "n={n}");
+    drop(wr);
+    assert_eq!(read_peer(&rd), payload.get(..n).unwrap().to_vec());
 }
 
 #[test]

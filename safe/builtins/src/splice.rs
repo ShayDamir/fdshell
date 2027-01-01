@@ -6,14 +6,16 @@
 //! and the kernel uses and advances each fd's current position. A
 //! short return is normal (a pipe fills or drains), so `splice_exec`
 //! loops; with an explicit `COUNT` that means "up to `COUNT`", and the
-//! printed total is authoritative. A `0` return on a blocking fd is
-//! EOF; under `SPLICE_F_NONBLOCK` it means "no data right now", which
-//! is treated as done. Prints the number of bytes moved.
+//! printed total is authoritative. A `0` return is EOF (no writers on a
+//! pipe input). In nonblocking mode — `SPLICE_F_NONBLOCK` or an
+//! `O_NONBLOCK` fd — the kernel answers `EAGAIN` instead of `0` when it
+//! would block, which is likewise treated as done with the bytes moved
+//! so far. Prints the number of bytes moved.
 
 pub mod parse;
 
-use error_stack::{Report, ResultExt};
-use sys::LocalFd;
+use error_stack::Report;
+use sys::{LocalFd, SyscallError};
 
 use crate::error::BuiltinError;
 
@@ -30,13 +32,21 @@ pub fn splice_exec(
         if want == 0 {
             break;
         }
-        let moved = in_fd
-            .splice_to(out_fd, want, cfg.flags)
-            .change_context(BuiltinError::Syscall)?;
-        if moved == 0 {
-            break;
+        match in_fd.splice_to(out_fd, want, cfg.flags) {
+            Ok(moved) => {
+                if moved == 0 {
+                    break;
+                }
+                total += moved;
+            }
+            // Nonblocking (`SPLICE_F_NONBLOCK` or an `O_NONBLOCK` fd)
+            // answers `EAGAIN` when it would block, not `0`: done for
+            // this pass, with whatever has already moved.
+            Err(SyscallError::EAGAIN(_)) => break,
+            Err(e) => {
+                return Err(Report::new(e).change_context(BuiltinError::Syscall));
+            }
         }
-        total += moved;
     }
     Ok(total)
 }

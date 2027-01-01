@@ -84,6 +84,41 @@ fn pipe_to_file_with_flag() {
     assert_eq!(read_dst(&dir), b"hello\n");
 }
 
+/// `SPLICE_F_NONBLOCK` on an empty pipe answers `EAGAIN` in the kernel,
+/// not `0`: the builtin reports `0` and succeeds instead of failing
+/// with rc 11.
+#[test]
+fn nonblock_empty_pipe_reports_zero() {
+    let dir = scratch("nonblock_empty");
+    let out = run(
+        &dir,
+        "builtin pipe %rd>%r %wr>%w; \
+         builtin openat2 --flags O_WRONLY dst %>%out; \
+         builtin splice %r %out 10 --flags SPLICE_F_NONBLOCK",
+    );
+    assert_eq!(out.status.code(), Some(0), "stderr={}", stderr(&out));
+    assert_eq!(stdout(&out), "0\n", "stderr={}", stderr(&out));
+    assert_eq!(read_dst(&dir), b"");
+}
+
+/// With the writer still open, `SPLICE_F_NONBLOCK` moves what is
+/// available and then answers `EAGAIN`: the builtin prints the bytes
+/// moved and succeeds, rather than failing with nothing printed.
+#[test]
+fn nonblock_partial_reports_moved() {
+    let dir = scratch("nonblock_partial");
+    let out = run(
+        &dir,
+        "builtin pipe %rd>%r %wr>%w; \
+         builtin echo hello >%w; \
+         builtin openat2 --flags O_WRONLY dst %>%out; \
+         builtin splice %r %out 10 --flags SPLICE_F_NONBLOCK",
+    );
+    assert_eq!(out.status.code(), Some(0), "stderr={}", stderr(&out));
+    assert_eq!(stdout(&out), "6\n", "stderr={}", stderr(&out));
+    assert_eq!(read_dst(&dir), b"hello\n");
+}
+
 /// Neither end is a pipe: the kernel answers EINVAL.
 #[test]
 fn between_regular_files_errors() {
