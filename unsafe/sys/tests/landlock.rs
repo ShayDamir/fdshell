@@ -101,6 +101,19 @@ fn add_rule_accepts_a_directory_parent() {
     .unwrap();
 }
 
+/// `restrict_self` on a non-ruleset fd fails without restricting the
+/// process, exercising the wrapper's error return in-process.
+#[test]
+fn restrict_self_rejects_a_non_ruleset_fd() {
+    if !available() {
+        return;
+    }
+    let dir = scratch_dir("landlock-nonruleset");
+    let parent = open(cstr(&dir).as_c_str(), sys::fcntl::O_DIRECTORY).unwrap();
+    let err = restrict_self(&parent).unwrap_err();
+    assert_eq!(err.errno(), libc::EBADFD, "got {err}");
+}
+
 /// `restrict_self` is irreversible, so it runs in a forked child (the
 /// parent's domain must stay unrestricted): the child restricts to a
 /// scratch dir, then an allowed open succeeds and a denied open fails

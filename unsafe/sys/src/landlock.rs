@@ -83,6 +83,11 @@ pub fn add_rule(
 /// Enforce `ruleset` on the calling thread, setting `no_new_privs` only if
 /// enforcement succeeds. Irreversible for this thread and its descendants.
 pub fn restrict_self(ruleset: &LocalFd) -> Result<(), SyscallError> {
+    #[cfg(coverage)]
+    // Flush before the irreversible syscall, while the coverage
+    // directory is still reachable (the `execveat` precedent): after
+    // enforcement, `sys::exit`'s flush may be denied by the domain.
+    crate::exit::flush_coverage();
     // SAFETY: SYS_landlock_restrict_self (446) is valid on Linux x86_64;
     // `ruleset` is a valid ruleset fd.
     cvt(unsafe {

@@ -37,9 +37,7 @@ pub(super) fn parse(args: &[ShortCStr]) -> Result<Parsed, Report<LandlockError>>
                     b"--allow-rw" => RW,
                     _ => ACCESS_FS_EXECUTE,
                 };
-                let var = args
-                    .get(i + 1)
-                    .ok_or(LandlockError::LandlockBadFlag { value: arg.clone() })?;
+                let var = args.get(i + 1).ok_or(LandlockError::LandlockNoVar)?;
                 if !var.starts_with(b"%") {
                     bail!(LandlockError::LandlockNoVar);
                 }

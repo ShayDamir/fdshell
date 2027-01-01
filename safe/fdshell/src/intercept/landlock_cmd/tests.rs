@@ -127,7 +127,7 @@ fn missing_value_is_error() {
     let r = run(&["--allow-rw"]);
     assert!(matches!(
         r.unwrap_err().current_context(),
-        LandlockError::LandlockBadFlag { .. }
+        LandlockError::LandlockNoVar
     ));
 }
 

@@ -7,11 +7,50 @@ use testutil::Scratch;
 const BIN: &str = env!("CARGO_BIN_EXE_fdshell");
 
 fn run(dir: &std::path::Path, script: &str) -> Output {
-    Command::new(BIN)
-        .current_dir(dir)
-        .args(["-c", script])
-        .output()
-        .unwrap()
+    run_with_profile(dir, script, None)
+}
+
+/// Run `script`, redirecting the child's `LLVM_PROFILE_FILE` under
+/// `profile_dir` when coverage instrumentation is active. After
+/// `restrict_self` the collector directory is outside the allowed
+/// tree, so the exit flush can only land inside it; the unrestricted
+/// parent copies the child's profraw file(s) back into the
+/// collector directory before this returns.
+fn run_with_profile(
+    dir: &std::path::Path,
+    script: &str,
+    profile_dir: Option<&std::path::Path>,
+) -> Output {
+    let mut command = Command::new(BIN);
+    command.current_dir(dir).args(["-c", script]);
+    if let Some(profile_dir) = profile_dir
+        && let Ok(pattern) = std::env::var("LLVM_PROFILE_FILE")
+    {
+        command.env(
+            "LLVM_PROFILE_FILE",
+            profile_dir.join("profraw-%p-%32m.profraw"),
+        );
+        let out = command.output().unwrap();
+        restore_profiles(profile_dir, std::path::Path::new(&pattern).parent());
+        return out;
+    }
+    command.output().unwrap()
+}
+
+fn restore_profiles(from: &std::path::Path, dest: Option<&std::path::Path>) {
+    let Some(dest) = dest.filter(|d| !d.as_os_str().is_empty()) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(from) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("profraw-") && name.ends_with(".profraw") {
+            let _ = std::fs::copy(entry.path(), dest.join(name.as_ref()));
+        }
+    }
 }
 
 fn stdout(out: &Output) -> String {
@@ -59,13 +98,17 @@ fn restrict_allows_inside_and_denies_outside() {
     if !available(&dir) {
         return;
     }
-    let out = run(
+    // Profraw inside the allowed tree: after `--restrict` the exit
+    // flush is denied anywhere outside it, and this row is the one
+    // that covers the post-restriction success tail.
+    let out = run_with_profile(
         &dir,
         &format!(
             "{OPEN_ALLOWED}landlock --allow-rw %src --restrict; \
              builtin openat2 --dirfd %src --flags O_WRONLY --flags O_CREAT --flags O_TRUNC newfile %>%w; builtin echo write_rc=$?; \
              builtin openat2 --flags O_RDONLY denied/out %>%d; builtin echo denied_rc=$?"
         ),
+        Some(&dir.join("allowed")),
     );
     assert_eq!(out.status.code(), Some(0), "stderr={}", stderr(&out));
     assert_eq!(
