@@ -62,6 +62,14 @@ fn recv_eof_is_none() {
 }
 
 #[test]
+fn recv_with_a_live_peer_and_nothing_sent_is_none() {
+    // `WouldBlock`: the peer lives but sent nothing — no message, as with EOF.
+    let (parent, _child) = sys::net::socketpair_with_passcred().unwrap();
+    let pid = sys::env::getpid();
+    assert!(super::recv(&parent, pid).unwrap().is_none());
+}
+
+#[test]
 fn last_word_returns_the_last_field() {
     let fallback = ShortCStr::from(c"cmd");
     let words = [ShortCStr::from(c"one"), ShortCStr::from(c"two")];

@@ -62,7 +62,14 @@ pub(crate) fn recv(
     let mut buf = [0u8; sys::shellfd::TAG_MAX];
     let (fd, tag) = match sock.recv_fd(&mut buf, child_pid) {
         Ok(pair) => pair,
-        Err(err) if matches!(err.current_context(), sys::RecvFdError::Closed) => return Ok(None),
+        Err(err)
+            if matches!(
+                err.current_context(),
+                sys::RecvFdError::Closed | sys::RecvFdError::WouldBlock
+            ) =>
+        {
+            return Ok(None);
+        }
         Err(err) => return Err(err).change_context(LaunchError::ReportRecv),
     };
     if tag.to_bytes() != TAG {

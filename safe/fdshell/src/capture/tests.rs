@@ -2,7 +2,7 @@
 use alloc::vec;
 
 use super::commit::CapturedValue;
-use super::{Capture, CapturedFd, do_captures};
+use super::{Capture, CapturedFd, do_captures, do_captures_with_grace};
 use crate::error::capture::CaptureError;
 use crate::state::{FdArrayEntry, FdVar, ShellState};
 use sys::ShortCStr;
@@ -22,6 +22,31 @@ fn self_pid() -> sys::Pid {
 
 fn fd_count() -> usize {
     std::fs::read_dir("/proc/self/fd").unwrap().count()
+}
+
+fn now_us() -> u64 {
+    sys::clock::monotonic_us().unwrap()
+}
+
+/// Fork a descendant that inherits a clone of the sender end, sleeps, then
+/// sends one `openat2` fd. Returns the parent's pidfd for reaping; the
+/// child branch never returns (`sys::exit`, sentinel 100 on panic).
+fn spawn_late_sender(shell_sock: &sys::LocalFd) -> Option<sys::LocalFd> {
+    let (_, pidfd_opt) = sys::fork_pidfd::fork_pidfd().expect("fork_pidfd");
+    match pidfd_opt {
+        None => {
+            let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                let (a, b) = socketpair().expect("socketpair");
+                shell_sock.send_fd(&a, c"openat2").expect("send_fd");
+                drop(a);
+                drop(b);
+            }))
+            .is_ok();
+            sys::exit(if ok { 0 } else { 100 });
+        }
+        Some(pidfd) => Some(pidfd),
+    }
 }
 
 fn send_one(shell: &sys::LocalFd, tag: &core::ffi::CStr) {
@@ -619,6 +644,166 @@ fn a_receive_error_other_than_a_closed_peer_is_reported() {
         Err(e) if matches!(*e.current_context(), CaptureError::ReceiveFailed) => {}
         Err(e) => panic!("expected ReceiveFailed, got {e:?}"),
         Ok(_) => panic!("expected ReceiveFailed, got a capture"),
+    }
+    drop(shell_sock);
+}
+
+/// A descendant that outlives the direct child and sends after the
+/// parent's first `recv_fd` still lands: the grace poll waits for it
+/// instead of draining on `WouldBlock` and reporting `Incomplete`.
+#[test]
+fn a_late_send_from_a_living_holder_lands_within_the_grace() {
+    let (shell_a, shell_b) = socketpair().expect("socketpair");
+    shell_a.verify().expect("verify shell_a");
+    let receiver = shell_b;
+    sys::shellfd::set_capture_active(true);
+    shell_a.export().expect("export shell_a");
+    let shell_sock = shell_a.try_clone().expect("clone shell");
+    drop(shell_a);
+    let pidfd = spawn_late_sender(&shell_sock);
+    drop(shell_sock);
+    let captures = vec![Capture {
+        var: short_cstr(b"OUT"),
+        tag: Some(short_cstr(b"openat2")),
+        force: false,
+        cap: None,
+        set_at: pos(),
+    }];
+    let captured = do_captures_with_grace(
+        receiver,
+        self_pid(),
+        captures,
+        &mut ShellState::new(),
+        5_000_000,
+    )
+    .expect("the late send lands");
+    assert_eq!(captured.len(), 1);
+    match pidfd.expect("parent pidfd").wait_pidfd().unwrap() {
+        sys::siginfo::WaitStatus::Exited(0) => {}
+        other => panic!("late sender failed: {}", other.exit_code()),
+    }
+}
+
+/// A holder that stays open but never sends costs one short grace, then
+/// the capture is `Incomplete` — not a stall on the production grace.
+#[test]
+fn a_lingering_holder_costs_only_the_grace_then_incomplete() {
+    let (shell_a, shell_b) = socketpair().expect("socketpair");
+    shell_a.verify().expect("verify shell_a");
+    let receiver = shell_b;
+    sys::shellfd::set_capture_active(true);
+    shell_a.export().expect("export shell_a");
+    let shell_sock = shell_a.try_clone().expect("clone shell");
+    drop(shell_a);
+    let captures = vec![Capture {
+        var: short_cstr(b"OUT"),
+        tag: Some(short_cstr(b"openat2")),
+        force: false,
+        cap: None,
+        set_at: pos(),
+    }];
+    let start = now_us();
+    let result = do_captures_with_grace(
+        receiver,
+        self_pid(),
+        captures,
+        &mut ShellState::new(),
+        20_000,
+    );
+    let elapsed = now_us() - start;
+    match result {
+        Err(e)
+            if matches!(
+                *e.current_context(),
+                CaptureError::Incomplete {
+                    expected: 1,
+                    received: 0
+                }
+            ) => {}
+        _other => panic!("expected Incomplete {{ expected: 1, received: 0 }}"),
+    }
+    assert!(elapsed >= 15_000, "the grace was waited, elapsed {elapsed}");
+    assert!(
+        elapsed < 100_000,
+        "no production-grace stall, elapsed {elapsed}"
+    );
+    drop(shell_sock);
+}
+
+/// Every holder closed is `Closed`, not `WouldBlock`: no grace is paid.
+#[test]
+fn a_closed_peer_returns_without_waiting_the_grace() {
+    let (shell_a, shell_b) = socketpair().expect("socketpair");
+    shell_a.verify().expect("verify shell_a");
+    let receiver = shell_b;
+    sys::shellfd::set_capture_active(true);
+    // No export: `export()` leaks its dup (ExportedFd has no Drop), so
+    // dropping the only sender end is what makes the peer closed here.
+    drop(shell_a);
+    let captures = vec![Capture {
+        var: short_cstr(b"OUT"),
+        tag: Some(short_cstr(b"openat2")),
+        force: false,
+        cap: None,
+        set_at: pos(),
+    }];
+    let start = now_us();
+    let result = do_captures_with_grace(
+        receiver,
+        self_pid(),
+        captures,
+        &mut ShellState::new(),
+        5_000_000,
+    );
+    assert!(
+        now_us() - start < 1_000_000,
+        "Closed must not wait the grace"
+    );
+    match result {
+        Err(e)
+            if matches!(
+                *e.current_context(),
+                CaptureError::Incomplete {
+                    expected: 1,
+                    received: 0
+                }
+            ) => {}
+        _other => panic!("expected Incomplete {{ expected: 1, received: 0 }}"),
+    }
+}
+
+/// Bounded under-cap with a live holder: grace expiry feeds the
+/// `satisfied()` path with what arrived, not `Incomplete`.
+#[test]
+fn a_bounded_under_cap_capture_with_a_live_holder_keeps_what_arrived() {
+    let (shell_a, shell_b) = socketpair().expect("socketpair");
+    shell_a.verify().expect("verify shell_a");
+    let receiver = shell_b;
+    sys::shellfd::set_capture_active(true);
+    shell_a.export().expect("export shell_a");
+    let shell_sock = shell_a.try_clone().expect("clone shell");
+    drop(shell_a);
+    send_one(&shell_sock, c"conn");
+    let captures = vec![Capture {
+        var: short_cstr(b"arr"),
+        tag: Some(short_cstr(b"conn")),
+        force: false,
+        cap: Some(3),
+        set_at: pos(),
+    }];
+    let start = now_us();
+    let captured = do_captures_with_grace(
+        receiver,
+        self_pid(),
+        captures,
+        &mut ShellState::new(),
+        20_000,
+    )
+    .expect("bounded capture under cap");
+    assert!(now_us() - start >= 15_000, "the grace was waited");
+    match &captured[0].value {
+        CapturedValue::Array(entries) => assert_eq!(entries.len(), 1),
+        _other => panic!("expected Array value"),
     }
     drop(shell_sock);
 }

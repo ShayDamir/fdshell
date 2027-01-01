@@ -30,9 +30,15 @@ impl LocalFd {
         // SAFETY: `self` is a valid open socket; `msg` and `ctrl_buf`
         // are valid stack allocations; `recvmsg` with invalid pointers
         // returns -1/EFAULT, caught by `cvt`.
-        let n =
-            crate::cvt(unsafe { libc::recvmsg(self.as_raw(), &mut msg, libc::MSG_CMSG_CLOEXEC) })
-                .change_context(crate::RecvFdError::Closed)? as usize;
+        // `EAGAIN` on a non-blocking socket means a sender may still send;
+        // only a zero-length read or another error is a closed peer.
+        let n = match crate::cvt(unsafe {
+            libc::recvmsg(self.as_raw(), &mut msg, libc::MSG_CMSG_CLOEXEC)
+        }) {
+            Ok(n) => n as usize,
+            Err(crate::SyscallError::EAGAIN(_)) => bail!(crate::RecvFdError::WouldBlock),
+            Err(_) => bail!(crate::RecvFdError::Closed),
+        };
 
         ensure!(n > 0, crate::RecvFdError::Closed);
         ensure!(

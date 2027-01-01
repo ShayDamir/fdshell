@@ -501,3 +501,80 @@ fn test_send_fd_tag_over_max_is_e2big() -> Result<(), SyscallError> {
     set_capture_active(false);
     Ok(())
 }
+
+#[test]
+fn test_recv_fd_would_block_on_empty_socket_with_sender_open() -> Result<(), SyscallError> {
+    let (a, b) = socketpair()?;
+    a.verify().expect("fd must have CLOEXEC");
+    b.verify().expect("fd must have CLOEXEC");
+    // Nothing queued and the sender still open: EAGAIN, not EOF.
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_fd(&mut buf, Pid::from_raw(0)) {
+        Err(e) if matches!(e.current_context(), RecvFdError::WouldBlock) => {}
+        _other => panic!("expected WouldBlock"),
+    }
+    drop(a);
+    drop(b);
+    Ok(())
+}
+
+#[test]
+fn test_recv_fd_closed_once_sender_drops() -> Result<(), SyscallError> {
+    let (a, b) = socketpair()?;
+    a.verify().expect("fd must have CLOEXEC");
+    b.verify().expect("fd must have CLOEXEC");
+    drop(a);
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_fd(&mut buf, Pid::from_raw(0)) {
+        Err(e) if matches!(e.current_context(), RecvFdError::Closed) => {}
+        _other => panic!("expected Closed"),
+    }
+    drop(b);
+    Ok(())
+}
+
+#[test]
+fn test_recv_fd_other_error_is_closed() -> Result<(), SyscallError> {
+    let (a, b) = socketpair()?;
+    a.verify().expect("fd must have CLOEXEC");
+    b.verify().expect("fd must have CLOEXEC");
+    // Closing the fd behind the wrapper makes recvmsg answer EBADF, not
+    // EAGAIN: the non-EAGAIN error arm keeps answering `Closed`.
+    // SAFETY: `b` is a valid open fd; it is closed once and never used raw again.
+    let closed = unsafe { libc::close(b.as_raw()) };
+    assert_eq!(closed, 0);
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_fd(&mut buf, Pid::from_raw(0)) {
+        Err(e) if matches!(e.current_context(), RecvFdError::Closed) => {}
+        _other => panic!("expected Closed"),
+    }
+    drop(a);
+    // `b` is already closed; LocalFd's drop closes it again (EBADF, ignored).
+    drop(b);
+    Ok(())
+}
+
+#[test]
+fn test_recv_fd_queued_data_still_received_after_would_block() -> Result<(), SyscallError> {
+    let (a, b) = socketpair()?;
+    a.verify().expect("fd must have CLOEXEC");
+    b.verify().expect("fd must have CLOEXEC");
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_fd(&mut buf, Pid::from_raw(0)) {
+        Err(e) if matches!(e.current_context(), RecvFdError::WouldBlock) => {}
+        _other => panic!("expected WouldBlock first"),
+    }
+    let (dummy_rd, dummy_wr) = pipe2(0)?;
+    dummy_rd.verify().expect("fd must have CLOEXEC");
+    dummy_wr.verify().expect("fd must have CLOEXEC");
+    send_raw_msg(a.as_raw(), b"late\0", dummy_wr.as_raw())?;
+    drop(dummy_wr);
+    let (_fd, tag) = b
+        .recv_fd(&mut buf, Pid::from_raw(0))
+        .expect("queued data receives after WouldBlock");
+    assert_eq!(tag.to_bytes(), b"late");
+    drop(dummy_rd);
+    drop(a);
+    drop(b);
+    Ok(())
+}

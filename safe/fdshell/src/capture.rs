@@ -9,6 +9,7 @@ use sys::{LocalFd, Position, ShortCStr};
 
 mod commit;
 mod slot;
+mod wait;
 
 pub use commit::{CapturedFd, capture_and_commit};
 
@@ -29,6 +30,12 @@ pub struct Capture {
     pub set_at: Position,
 }
 
+/// Grace after the last `WouldBlock` during which a still-living holder
+/// (e.g. a descendant that inherited the exported socket dup) may still
+/// send. A `Closed` peer ends the capture immediately, so this only ever
+/// costs a lingering holder that sends nothing.
+const CAPTURE_GRACE_US: u64 = 100_000;
+
 /// Receive fds from `capture_fd`, match them against captures, stage results.
 ///
 /// Unbounded captures take exactly one fd; bounded ones (`cap: Some(n)`)
@@ -43,42 +50,54 @@ pub fn do_captures(
     captures: Vec<Capture>,
     state: &mut ShellState,
 ) -> Result<Vec<CapturedFd>, Report<CaptureError>> {
+    do_captures_with_grace(capture_fd, expected_pid, captures, state, CAPTURE_GRACE_US)
+}
+
+fn do_captures_with_grace(
+    capture_fd: LocalFd,
+    expected_pid: sys::Pid,
+    captures: Vec<Capture>,
+    state: &mut ShellState,
+    grace_us: u64,
+) -> Result<Vec<CapturedFd>, Report<CaptureError>> {
     let mut slots = captures
         .into_iter()
         .map(|c| slot::Slot::new(c, state))
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut pending = slots.iter().filter(|s| s.needs_more()).count();
-    // gamma-equivalent: relational.gt_to_ge on `pending > 0` -> `(pending) >= (0)`; invariant: at `pending == 0` the next `recv_fd` answers EAGAIN, which maps to `Closed`
-    // #[gamma::skip(relational.gt_to_ge, reason = "the loop breaks on `Closed` either way, so the extra iteration changes no answer", tag = "equivalent")]
+    let deadline = wait::deadline(grace_us)?;
+    // gamma-equivalent: relational.gt_to_ge on `pending > 0` -> `(pending) >= (0)`; invariant: at `pending == 0` the next `recv_fd` answers WouldBlock and the grace expiry breaks the loop
+    // #[gamma::skip(relational.gt_to_ge, reason = "the loop breaks on `WouldBlock` expiry either way, so the extra iteration changes no answer", tag = "equivalent")]
     while pending > 0 {
         // gamma-equivalent: literal.int_increment on `0u8` -> `1`; invariant: `recv_fd` overwrites the whole buffer before the tag is read
         // #[gamma::skip(literal.int_increment, reason = "the initial byte value is never observed", tag = "equivalent")]
         let mut buf = [0u8; sys::shellfd::TAG_MAX];
         let (fd, rtag) = match capture_fd.recv_fd(&mut buf, expected_pid) {
             Ok(v) => v,
-            Err(e) => {
-                let ctx = e.current_context();
-                if matches!(*ctx, sys::RecvFdError::Closed) {
+            Err(e) if matches!(e.current_context(), sys::RecvFdError::WouldBlock) => {
+                if !wait::wait_for_more(&capture_fd, deadline)? {
                     break;
                 }
-                return Err(e).change_context(CaptureError::ReceiveFailed);
+                continue;
             }
+            Err(e) if matches!(e.current_context(), sys::RecvFdError::Closed) => break,
+            Err(e) => return Err(e).change_context(CaptureError::ReceiveFailed),
         };
         let idx = slots.iter().position(|s| s.needs_more() && s.matches(rtag));
         if let Some(i) = idx
             && let Some(slot) = slots.get_mut(i)
         {
             slot.take(fd, rtag);
-            // gamma-equivalent: cond.always_false on `!slot.needs_more()` -> `false`; invariant: the socket is non-blocking, so a pending count that never drops still ends at the next EAGAIN
-            // #[gamma::skip(cond.always_false, reason = "the loop ends at `Closed` either way and the caller drops `capture_fd`", tag = "equivalent")]
+            // gamma-equivalent: cond.always_false on `!slot.needs_more()` -> `false`; invariant: the socket is non-blocking, so a pending count that never drops still ends at the next `WouldBlock` grace expiry
+            // #[gamma::skip(cond.always_false, reason = "the loop ends at `WouldBlock` expiry either way and the caller drops `capture_fd`", tag = "equivalent")]
             if !slot.needs_more() {
-                // gamma-equivalent: assign.sub_to_add on `pending -= 1` -> `pending += (1)`; invariant: the loop exits at the next EAGAIN once the slots are filled, whatever `pending` holds
-                // #[gamma::skip(assign.sub_to_add, reason = "a grown `pending` still ends at `Closed`", tag = "equivalent")]
-                // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: subtracting 0 leaves `pending` unchanged, with the same EAGAIN end
-                // #[gamma::skip(literal.int_decrement, reason = "an unchanged `pending` still ends at `Closed`", tag = "equivalent")]
-                // gamma-equivalent: stmt.delete_assign on `pending -= 1;` -> ``; invariant: the loop exits at the next EAGAIN once the slots are filled, whatever `pending` holds
-                // #[gamma::skip(stmt.delete_assign, reason = "an undecremented `pending` still ends at `Closed`", tag = "equivalent")]
+                // gamma-equivalent: assign.sub_to_add on `pending -= 1` -> `pending += (1)`; invariant: the loop exits at the next `WouldBlock` grace expiry once the slots are filled, whatever `pending` holds
+                // #[gamma::skip(assign.sub_to_add, reason = "a grown `pending` still ends at `WouldBlock` expiry", tag = "equivalent")]
+                // gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: subtracting 0 leaves `pending` unchanged, with the same `WouldBlock` expiry end
+                // #[gamma::skip(literal.int_decrement, reason = "an unchanged `pending` still ends at `WouldBlock` expiry", tag = "equivalent")]
+                // gamma-equivalent: stmt.delete_assign on `pending -= 1;` -> ``; invariant: the loop exits at the next `WouldBlock` grace expiry once the slots are filled, whatever `pending` holds
+                // #[gamma::skip(stmt.delete_assign, reason = "an undecremented `pending` still ends at `WouldBlock` expiry", tag = "equivalent")]
                 pending -= 1;
             }
         }

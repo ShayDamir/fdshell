@@ -89,6 +89,13 @@ fn a_closed_peer_ends_the_drain() {
 }
 
 #[test]
+fn a_live_peer_with_nothing_sent_ends_the_drain() {
+    // `WouldBlock`: the peer lives but sent nothing — no message, as with `Closed`.
+    let (parent, _child) = sys::net::socketpair_with_passcred().unwrap();
+    assert!(super::recv(&parent, self_pid()).unwrap().is_none());
+}
+
+#[test]
 fn decode_splits_at_the_separator() {
     let (name, value) = super::decode(&wire(b"x\0d")).unwrap();
     assert_eq!(name.as_bytes().unwrap(), b"x");

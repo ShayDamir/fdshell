@@ -35,6 +35,8 @@ mod recv_fd;
 pub enum RecvFdError {
     /// sender disconnected (zero-length read)
     Closed,
+    /// no data yet: the socket is non-blocking and a sender may still send
+    WouldBlock,
     /// control data truncated by kernel (MSG_CTRUNC)
     CtrlTruncated,
     /// impossible

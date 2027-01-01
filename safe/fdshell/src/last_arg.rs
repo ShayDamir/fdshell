@@ -66,7 +66,10 @@ pub(crate) fn recv(
     let (fd, tag) = match sock.recv_fd(&mut tag_buf, child_pid) {
         Ok(v) => v,
         Err(e) => {
-            if matches!(e.current_context(), sys::RecvFdError::Closed) {
+            if matches!(
+                e.current_context(),
+                sys::RecvFdError::Closed | sys::RecvFdError::WouldBlock
+            ) {
                 return Ok(None);
             }
             return Err(e).change_context(LaunchError::LastArg);

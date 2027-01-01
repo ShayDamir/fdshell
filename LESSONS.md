@@ -17583,3 +17583,33 @@ alone leaves it open. Pins: `safe/fdshell/src/cd/tests.rs`'s
 `non_strict_home_through_intermediate_symlink_succeeds`, and
 `safe/fdshell/tests/strict.rs`'s `strict_cd_home_through_intermediate_symlink_fails`
 with its `~/x`, `$HOME` and `echo ~/x` siblings.
+
+## `EAGAIN` is not EOF: a non-blocking socket answers both while senders live
+
+`socketpair()` creates both ends `SOCK_NONBLOCK`, so `recvmsg` answers
+`EAGAIN` while any holder of the peer end lives and `0` only when every
+holder has closed. `recv_fd` conflated the two into `RecvFdError::Closed`,
+so `do_captures` drained on the first `EAGAIN` and dropped the capture
+socket: a descendant that inherited the exported `FDSHELL_SOCKET` dup
+(the plain `dup` in `exec.rs`, non-`CLOEXEC` by design) and sent after
+the direct child exited got a closed peer, and the capture reported
+`Incomplete` (unbounded) or a silently under-cap slot (bounded).
+Waiting for EOF instead is the original defect — EOF needs every
+descendant to exit, unbounded — and counting senders is impossible:
+`fork` inherits the whole fd table and `exec` hands out a fresh dup
+per `prepare_envp`. The fix splits the signals at the source
+(`SyscallError::EAGAIN` → `RecvFdError::WouldBlock`, `0` and other
+errors → `Closed`, as before) and gates a bounded grace poll
+(`capture/wait.rs`, 100 ms, `POLLIN` only, `EINTR` re-polled) on
+`WouldBlock` + `pending > 0` in `do_captures` only. `Closed` still
+returns immediately, so the common case pays no grace; expiry reuses
+the existing tail (`Incomplete`, bounded slots `satisfied()`). The
+`$_`/`fatal`/`:=` report sockets have no descendant senders, so there
+`WouldBlock` means "no message", exactly as `Closed` did.
+Pins: `unsafe/sys/tests/shellfd.rs::test_recv_fd_would_block_on_empty_socket_with_sender_open`,
+`::test_recv_fd_closed_once_sender_drops`,
+`::test_recv_fd_queued_data_still_received_after_would_block`;
+`safe/fdshell/src/capture/tests.rs::a_late_send_from_a_living_holder_lands_within_the_grace`,
+`::a_lingering_holder_costs_only_the_grace_then_incomplete`,
+`::a_closed_peer_returns_without_waiting_the_grace`;
+`safe/fdshell/src/capture/wait/tests.rs`.

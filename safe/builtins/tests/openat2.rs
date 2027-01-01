@@ -196,7 +196,7 @@ fn test_openat2_exec_same_as_mismatch_sends_nothing() {
     match r {
         Ok(_) => panic!("no fd must be sent on mismatch"),
         Err(e) => assert!(
-            matches!(e.current_context(), sys::RecvFdError::Closed),
+            matches!(e.current_context(), sys::RecvFdError::WouldBlock),
             "no fd must be sent on mismatch: {e}"
         ),
     }

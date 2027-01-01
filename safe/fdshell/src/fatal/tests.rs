@@ -43,6 +43,14 @@ fn a_closed_peer_reads_as_none() {
 }
 
 #[test]
+fn a_live_peer_with_nothing_sent_reads_as_none() {
+    // `WouldBlock`: the peer lives but sent nothing — no message, as with `Closed`.
+    let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
+    assert!(super::first(&parent, self_pid()).unwrap().is_none());
+    drop(child);
+}
+
+#[test]
 fn a_receive_error_other_than_a_closed_peer_is_reported() {
     let (parent, child) = sys::net::socketpair_with_passcred().unwrap();
     sys::shellfd::set_capture_active(true);
