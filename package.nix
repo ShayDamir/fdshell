@@ -13,6 +13,7 @@
   doTests ? false,
   doFmt ? false,
   doCoverage ? false,
+  doClients ? false,
 }: let
   toolchain = pkgs.rust-bin.fromRustupToolchainFile (src + "/rust-toolchain.toml");
 
@@ -38,7 +39,8 @@
       # prlimit: nextest wrapper script (.config/nextest.toml) caps test VA
       # starship: the installed decorator the pty rows of tests/starship_pty.rs run against
       ++ lib.optionals (doTests || doCoverage) [pkgs.util-linux pkgs.starship]
-      ++ lib.optionals doCoverage [cargo-llvm-cov cargo-nextest];
+      ++ lib.optionals doCoverage [cargo-llvm-cov cargo-nextest]
+      ++ lib.optionals doClients [pkgs.python3 pkgs.go pkgs.gcc];
     preCheck =
       lib.optionalString doFmt ''
         cargo fmt --check
@@ -55,6 +57,13 @@
         # and in `*.rs` comments, and `path.rs::ident` references in code
         # comments must resolve
         python3 tools/lessons_check.py --check
+      ''
+      # Client libraries (libs/): Python, C and Go socketpair tests.
+      # Only the checks build sets doClients; plain `nix build` and
+      # `nix build .#coverage` leave it false, and the coverage
+      # checkPhase replaces preCheck anyway.
+      + lib.optionalString doClients ''
+        tools/test-clients.sh
       '';
   };
 in

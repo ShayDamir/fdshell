@@ -5,6 +5,7 @@ members = [
     "safe/builtins",
     "safe/testutil",
     "unsafe/sys",
+    "libs/rust",
 ]
 
 [workspace.lints.rust]

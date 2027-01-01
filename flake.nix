@@ -48,6 +48,7 @@
         doComplexity = true;
         doLessons = true;
         doTests = true;
+        doClients = true;
       };
     });
 
@@ -64,6 +65,10 @@
             toolchain
             pkgs.cargo-nextest
             pkgs.python3
+            # go and gcc: manual `go test` / C compilation of libs/
+            # (tools/test-clients.sh; gated via doClients in checks).
+            pkgs.go
+            pkgs.gcc
             pkgs.rustfmt
             # util-linux: `prlimit` wrapping every test binary
             # (.config/nextest.toml); starship: the `starship_pty` rows

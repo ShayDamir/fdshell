@@ -58,6 +58,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fdshell-client"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "foldhash"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

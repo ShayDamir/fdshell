@@ -17613,3 +17613,17 @@ Pins: `unsafe/sys/tests/shellfd.rs::test_recv_fd_would_block_on_empty_socket_wit
 `::a_lingering_holder_costs_only_the_grace_then_incomplete`,
 `::a_closed_peer_returns_without_waiting_the_grace`;
 `safe/fdshell/src/capture/wait/tests.rs`.
+
+## The Go stdlib `syscall` socket helpers churned in Go 1.27 (task #34)
+
+nixpkgs `release-26.11` ships Go 1.27.4, where the pre-1.27 shapes do
+not compile: `syscall.Sendmsg` returns only `error` (no byte count),
+`syscall.CMSG_SPACE` is `syscall.CmsgSpace`, and
+`syscall.ParseUnixRights` takes a `*SocketControlMessage` obtained
+from `syscall.ParseSocketControlMessage` (measured in
+`nix develop`). There is also no `syscall.FcntlInt`; fd inspection
+goes through `syscall.Syscall(SYS_FCNTL, ...)`, the same raw shape
+the client's `F_DUPFD_CLOEXEC` dup uses — `syscall.Dup` was not
+needed. `go.mod` therefore declares `go 1.27` to match the toolchain
+that actually compiles it, and `tools/test-clients.sh` only ever
+runs under nix. Pins: `libs/go/fdshell_test.go` (8 rows).

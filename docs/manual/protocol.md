@@ -144,7 +144,9 @@ variable name) and `export_fd [tag] %var`, and the standalone `fdsend`
 helper binary, shipped next to `fdshell`, whose `fdsend TAG FD [FD...]`
 form sends one frame per fd number under the single tag. Adding a tag is
 additive within version 1 (see
-[Versioning and negotiation](#versioning-and-negotiation)).
+[Versioning and negotiation](#versioning-and-negotiation)). External
+programs that send descriptors should use one of the sender client
+libraries in [Client libraries](clients.md) (C, Rust, Python, Go).
 
 ## Error reporting
 
