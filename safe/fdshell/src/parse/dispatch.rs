@@ -1,15 +1,16 @@
 // mutants: --test-lib
 
 use super::{
-    Token, block_tail, case_block, for_block, function_block, group_block, if_block,
+    Token, block_tail, case_block, for_block, group_block, if_block,
     select_block::tokens_to_select, subshell_block, wait_block, while_block::tokens_to_loop,
     word_quoted::keyword_word,
 };
 use crate::error::parse::ParseError;
 use crate::parse::line::ParsedLine;
-use builtins::error::Suggestion;
 use error_stack::{Report, ResultExt};
 use sys::ScriptText;
+
+mod definer;
 
 /// Dispatch on a `name() { … }` opener or a leading block keyword
 /// (`{`/`case`/`if`/`for`/`select`/`while`/`until`), returning `None` for an ordinary
@@ -22,41 +23,8 @@ pub(super) fn dispatch_keyword(
     text: &ScriptText,
 ) -> Result<Option<ParsedLine>, Report<ParseError>> {
     let line = text.as_bytes().change_context(ParseError::Never)?;
-    if function_block::is_function_def(raw, line) {
-        // A name slot carrying an expansion is bash's `` `a$b': not a valid
-        // identifier `` at parse time (task #166): the byte scan claims the word,
-        // the definer rule refuses it, and nothing runs.
-        if let Some(word) = function_block::invalid_name(raw, line) {
-            let report = Report::new(ParseError::DefinerNameNotAnIdentifier { word });
-            return Err(report.attach_opaque(Suggestion(
-                "spell the definer name without a `$`, e.g. f() { … }",
-            )));
-        }
-        // POSIX #2.9 puts the `{` right behind the definer words, so a
-        // redirection written in between is bash's syntax error at rc 2 and a
-        // report here (task #433). The gate runs **before** the builder, so on
-        // `f() <<E { }` the prefix message wins over the empty body's; both rows
-        // are pinned, and a plain word in the prefix keeps the documented
-        // leniency (task #247).
-        if let Some(word) = function_block::redirect_before_the_brace(raw, line)? {
-            let report =
-                Report::new(ParseError::FunctionRedirectBeforeBrace { word: word.clone() });
-            return Err(report.attach_opaque(Suggestion(
-                "write the `{` right after the definer; a redirection belongs after the closing brace",
-            )));
-        }
-        return Ok(Some(ParsedLine::Function(
-            function_block::tokens_to_function(raw, text)?,
-        )));
-    }
-    // A word the definer production matches but whose name slot carries a
-    // `$( … )` region is bash's `` `x': not a valid identifier `` at parse time
-    // (task #368), so fdshell reports it here instead of running the words.
-    if let Some(word) = function_block::definer_with_region(raw, line) {
-        let report = Report::new(ParseError::FunctionNameWithSubstitution { word: word.clone() });
-        return Err(report.attach_opaque(Suggestion(
-            "spell the definer without a substitution, e.g. f() { … }",
-        )));
+    if let Some(parsed) = definer::check_definer(raw, text)? {
+        return Ok(Some(parsed));
     }
     let is = |kw: &[u8]| raw.first().is_some_and(|tok| keyword_word(tok, line, kw));
     if is(b"{") {
