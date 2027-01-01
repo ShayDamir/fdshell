@@ -118,7 +118,12 @@ section. It needs no `review.md`, worktree, branch or merge.
          code still meets 100% line and 90% region coverage in
          `result/coverage-report.txt`. If any check fails or coverage drops
          below the gate, go to the **back to `In progress`** branch below with
-         a verdict naming the failure and the rebase that exposed it.
+         a verdict naming the failure and the rebase that exposed it. A
+         failure that is a pre-existing flaky test — unrelated to this change
+         (not in changed code, not introduced here), passing on rerun — is
+         carried over to the flaky-tests Chore as `carried-over-rows.md` per
+         AGENTS.md (Testing), not a verdict reason; name the Chore and
+         attachment id in the final report.
       4. **Merge, then clean up.** From the main worktree run `git -C
          ~/rust/fdshell merge --ff-only taskN` (the rebase guarantees a
          fast-forward). If another Judge merged first and `master` advanced,
@@ -163,7 +168,8 @@ section. It needs no `review.md`, worktree, branch or merge.
          worktree and branch with unmerged work; report it instead.
       7. Report the task number, state (`Done`), the merged HEAD commit (or,
          for an `Investigation`, that no merge was made), the `Backlog` number
-         of the recreated `Chore` (for a Chore task), and the flagged
+         of the recreated `Chore` (for a Chore task), any carried-over
+         flaky-test finding (Chore number and attachment id), and the flagged
          superseded tasks (archived or skipped, with the reason).
 
    - **Significant findings to rectify** (review verdict says fix, and you

@@ -56,6 +56,12 @@ access to inspect the change; you never edit inside the repository.
    `*.rs` reference or a dangling `path.rs::ident` reference in a comment is a
    finding on this task); then `nix flake check --build-all`.
 
+   A pre-existing flaky failure — unrelated to this change (not in changed
+   code, not introduced here), passing on rerun — is carried over to the
+   flaky-tests Chore as `carried-over-rows.md` per AGENTS.md (Testing), noted
+   in the review, and is not a finding on this task. A flaky test in changed
+   code, or one this task introduced, is a finding.
+
 4. **Verify against the plan.** Check every part of `plan.md`: each listed
    change exists and does what the plan said; tests cover the changed
    behavior and actually pass; the diff is scoped to this task (no unrelated

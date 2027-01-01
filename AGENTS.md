@@ -33,6 +33,7 @@ Safe crates never call libc. Syscall wrappers return `Result<_, SyscallError>` v
 - Integration tests in `unsafe/sys/tests/` and `safe/builtins/tests/`; unit tests in `<module>/tests.rs` (inline `mod tests {}` forbidden, STYLE.md §2.8).
 - Test binaries run under a 128MB virtual-address cap (`.config/nextest.toml`, `prlimit --as=134217728`), so runaway allocation aborts that test cleanly instead of tripping the host OOM killer. Nix builds need `util-linux` for `prlimit` (stdenv lacks it) — see `package.nix`.
 - **Coverage is the per-task gate:** new or changed code needs **100% line and 90% region**. `git add`, run `nix build .#coverage`, check changed files in `result/index.html` / `result/coverage-report.txt`, and fill gaps before committing. The Executor checks; the Reviewer verifies independently and raises a finding if below.
+- **Pre-existing flaky tests:** a test that fails intermittently and is unrelated to the current change — not introduced by it, not in code it changed — is not this task's to fix and does not by itself block it. Rerun to confirm it is flaky (passes on rerun / fails on unmodified `master`), then attach a finding to the current flaky-tests Chore — the live (not `Done`/`Archived`) `Chore` titled `Stabilize flaky tests chore` (find it by title with `yask_list_tasks(project, type="Chore")`, as the Judge respawns Chores and the number changes) — as a new `carried-over-rows.md` (`yask_add_attachment`, `file_path`, `content_type: text/markdown`): test (`file::test`), command and pass/fail counts under the load conditions seen, and why it is pre-existing. Name the Chore in your `session-summary.md` / `review.md` (the Judge, in its final report). Do not file a new task for it or fix it in this task; a flaky test in changed code, or one this task introduced, is this task's to fix.
 - **Mutation testing is Chore-only.** Ordinary tasks don't run the gate, touch `// mutants:` maps, add `gamma::skip`, or commit `gamma-hints.yaml`. See `.opencode/skills/mutants/SKILL.md`. `tests/bins/` files compiled by `build.rs` with bare `rustc` (declared `[[bin]]` or not) are excluded and carry no `// mutants:` comment (`tools/mutants_gate.py::select_files`).
 
 ## Environment
@@ -67,12 +68,12 @@ Tasks with unmet prerequisites are skipped. `Blocked`/`Backlog` wait on the user
 - Mutation sweep (`Kill surviving mutants; keep proven equivalents marked`, plus one-off sweeps): `python3 tools/mutants_gate.py --run --all` with `cargo-gamma`, once every mutated file has a gamma map. Per-file verification uses `--executor` so the Reviewer can replay it; sharded `--all` sweeps fall back to a full run. Full details of `--shards`, `--executor`/`--reviewer`, `gamma.toml` live in `.opencode/skills/mutants/SKILL.md`.
 - 80–90 LoC refactors (`complexity` skill, STYLE.md §2.3); don't file these as follow-ups. The >90 limit still applies to every task.
 
-**Scope:** subagents touch only their own task, except: creating tasks for unowned work; the Judge archiving tasks the reviewed task's attachments flag as superseded (each with `verdict.md`); and Chore respawn.
+**Scope:** subagents touch only their own task, except: creating tasks for unowned work; attaching `carried-over-rows.md` to the owning task (for a pre-existing flaky test, the flaky-tests Chore — see Testing); the Judge archiving tasks the reviewed task's attachments flag as superseded (each with `verdict.md`); and Chore respawn.
 
 **Attachments:** each subagent loads its task with `yask_get_task(project, number)` and reads only relevant attachments (`yask_last_attachment`, older only if needed). Write markdown to `/tmp/opencode/`, then `yask_add_attachment` (`file_path`, `content_type: text/markdown`, canonical `filename`):
 - `plan.md` (Planner), `epic-plan.md` (Epic Planner: breakdown, prerequisites, order), `investigation.md` (Investigator)
 - `session-summary.md` (Executor: changes, verification, deviations), `review.md` (Reviewer: plan→code check, findings, verdict)
-- `verdict.md` (Judge: required fixes or why archived), `unblock.md` (any), `carried-over-rows.md` (any)
+- `verdict.md` (Judge: required fixes or why archived), `unblock.md` (any), `carried-over-rows.md` (any; attached to the owner, not the reporting task)
 
 **Confirmation:** a move/archive/restore/delete affecting multiple tasks returns `requires_confirmation` and applies nothing. Check that the list holds only the task and its dragged prerequisites, then re-issue with `confirm: true`.
 
@@ -88,7 +89,7 @@ Code task #N lives in `/tmp/fdshell-taskN` on branch `taskN`. `~/rust/fdshell` s
 - Git lock contention from parallel tasks: wait and retry.
 
 ### When a new task arises during implementation
-Don't implement out-of-scope work in the current task.
+Don't implement out-of-scope work in the current task. Pre-existing flaky tests skip this list: they belong to the flaky-tests Chore (see Testing).
 1. Search for an owner: known host divergences above, `yask_list_actionable_tasks`, and a `yask_list_tasks(project, state="Todo")` title scan. Match by subject, not origin.
 2. Owned: attach your measurements (`yask_add_attachment`, `carried-over-rows.md`) and name the owner in your `session-summary.md` / `review.md`.
 3. Unowned: `yask_create_task`, move to `Todo`; if the current task depends on it, `yask_set_prerequisites`.

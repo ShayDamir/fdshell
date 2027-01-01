@@ -55,6 +55,11 @@ Orchestrator and stop.
       `python3 tools/lessons_check.py --check`
    7. `nix flake check --build-all`
 
+   A failure in a pre-existing flaky test is carried over, not fixed or
+   blocked on here: attach `carried-over-rows.md` to the flaky-tests Chore
+   per AGENTS.md (Testing) and name it in the session summary. A flaky test
+   in code this task changed, or one this task introduced, is fixed here.
+
    Measure file length only with `tools/complexity.py` (never `wc -l`, awk or
    raw `tokei`). Split a touched non-test file over 90 LoC (STYLE.md §2.2);
    leave the 80–90 band to its Chore (§2.3). The report-only sections of
