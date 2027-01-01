@@ -18,7 +18,10 @@
 //! so STYLE §4.12's "prefer `Result` when failure changes the user's actions" does not
 //! fire — the action is the same.
 
+pub(crate) mod lcp;
 pub(crate) mod list;
+pub(crate) mod matching;
+pub(crate) mod rank;
 pub(crate) mod word;
 
 use alloc::vec::Vec;
