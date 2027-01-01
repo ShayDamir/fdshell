@@ -30,6 +30,7 @@ pub(crate) mod list;
 pub(crate) mod matching;
 pub(crate) mod path;
 pub(crate) mod rank;
+pub(crate) mod spec;
 pub(crate) mod word;
 
 use alloc::vec::Vec;

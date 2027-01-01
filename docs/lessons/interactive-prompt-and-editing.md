@@ -844,3 +844,25 @@ provider seam takes no environment per call. Pins:
 `safe/fdshell/src/completion/command/tests.rs` (executable-only,
 segment failure, dedup, cap) and
 `safe/fdshell/src/child/dispatch/names/tests.rs`.
+
+## A spec walk consumes flag values before it reads flag names (task #941)
+
+A pending takes-argument flag owns the next token even when it starts
+with `-`: `statx --dir --n` completes the flag's value (free text, so
+nothing), not flag names. Gating flag-name completion on the current
+word's first byte would invert that — the walk's pending state, not
+the word, decides. The walk therefore consumes in order: pending
+value, then `--` terminator, then long flags, then short clusters,
+then positionals, and only then reads the current word — pending
+first, inline `--long=fragment`, dash-prefixed flag names, else
+positional. `seen` flags are recorded during the walk so a
+`single_use` flag is not re-suggested, and an unknown already-typed
+flag falls back to file completion while an unknown `=` key in the
+current word falls through to flag names and answers nothing.
+`=` is a word-break byte, so in the real seam `--resolve=RES` arrives
+as fragment `RES` with `--resolve` pending, and insertion replaces
+only the fragment. Pins:
+`safe/fdshell/src/completion/spec/walk/tests.rs` (pending dash
+value, `--`, clusters) and
+`safe/fdshell/src/completion/spec/tests.rs` (single-use, unknown-flag
+fallback).

@@ -16,7 +16,7 @@
 //! command gate for argument position is byte-identical and
 //! case-sensitive; ranking itself stays case-insensitive.
 
-mod position;
+pub(crate) mod position;
 
 use alloc::vec::Vec;
 
