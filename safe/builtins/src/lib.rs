@@ -16,6 +16,7 @@ pub mod eventfd;
 pub mod execat;
 pub mod execfd;
 pub mod fchmod;
+pub mod fd_operands;
 pub mod memfd;
 pub mod mkdirat;
 pub mod mkfifoat;
@@ -29,6 +30,7 @@ pub mod splice;
 pub mod strict;
 pub mod symlinkat;
 pub mod timerfd;
+pub mod transfer;
 pub mod unlinkat;
 pub mod utimensat;
 
