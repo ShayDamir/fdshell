@@ -80,6 +80,13 @@ class SendFdTests(unittest.TestCase):
             fdshell.send_fd(self.sender.fileno(), -1, "tag")
         self.assertEqual(caught.exception.errno, errno.EBADF)
 
+    def test_non_socket_sock_raises_without_leaking_a_dup(self):
+        before = set(os.listdir("/proc/self/fd"))
+        with self.assertRaises(OSError) as caught:
+            fdshell.send_fd(self.rd, self.rd, "tag")
+        self.assertEqual(caught.exception.errno, errno.ENOTSOCK)
+        self.assertEqual(set(os.listdir("/proc/self/fd")), before)
+
 
 class EnvTests(unittest.TestCase):
     def test_socket_fd_missing_and_bad(self):

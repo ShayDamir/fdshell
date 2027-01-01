@@ -55,7 +55,7 @@ func ProtocolVersionFromEnv() uint32 {
 }
 
 // SendFD sends one file descriptor over sock under tag. Neither sock
-// nor fd is closed by the caller. The tag is sent NUL-terminated, at
+// nor fd is closed by the library. The tag is sent NUL-terminated, at
 // most TagMax bytes including the NUL: a longer tag fails with
 // syscall.E2BIG and a tag containing a NUL byte with an error. The
 // source descriptor is duplicated before sending, so duplicates and

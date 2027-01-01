@@ -22,8 +22,9 @@ standard-library / system-headers only and is tested against a raw
   (over-long tags fail locally with `E2BIG`), and control is exactly
   one `SCM_RIGHTS` carrying exactly one descriptor. Never coalesce or
   split frames.
-- The source descriptor is duplicated (close-on-exec, above fd 3)
-  before sending, so the caller's descriptor stays open and untouched,
+- The source descriptor is duplicated close-on-exec (above fd 3 where
+  the platform offers a minimum) before sending, so the caller's
+  descriptor stays open and untouched,
   duplicates in a caller's fd list are preserved, and shared file
   offsets behave as with a plain `dup`. Neither the socket nor the
   source descriptor is closed by the library.

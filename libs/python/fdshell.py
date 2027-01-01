@@ -86,8 +86,14 @@ def send_fd(sock: int, fd: int, tag: str | bytes) -> None:
         ancdata = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array("i", [dup]))]
         # ``sock`` is the AF_UNIX SOCK_STREAM descriptor the protocol
         # hands out. Wrapping a fileno takes ownership of it, so wrap a
-        # dup and let the view close that dup only.
-        view = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, fileno=sock_dup)
+        # dup and let the view close that dup only. If wrapping fails
+        # (e.g. ``sock`` is a pipe), no view exists to close the dup,
+        # so close it here before re-raising.
+        try:
+            view = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, fileno=sock_dup)
+        except BaseException:
+            os.close(sock_dup)
+            raise
         try:
             view.sendmsg([data + b"\x00"], ancdata, 0)
         finally:

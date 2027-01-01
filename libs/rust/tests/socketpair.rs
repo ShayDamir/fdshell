@@ -127,7 +127,6 @@ fn duplicate_send_of_same_fd_delivers_twice() {
         libc::close(fd1);
         libc::close(fd2);
         libc::close(rd);
-        libc::close(wr);
         libc::close(sock);
         libc::close(peer);
     }
