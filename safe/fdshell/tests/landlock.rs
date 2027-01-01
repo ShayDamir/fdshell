@@ -202,6 +202,31 @@ fn capture_is_rejected() {
     );
 }
 
+/// A word that fails expansion (`${var:?}` on an unbound variable) is a
+/// `resolution error` from `run_landlock`'s expansion step, and the
+/// shell exits before any syscall: `restrict_self` is never reached.
+#[test]
+fn expansion_failure_is_a_resolution_error() {
+    let dir = fixture();
+    if !available(&dir) {
+        return;
+    }
+    let out = run(
+        &dir,
+        &format!(
+            "{OPEN_ALLOWED}landlock --allow-rw %src --restrict ${{unbound_landlock_var:?boom}}; \
+             builtin echo landlock_rc=$?"
+        ),
+    );
+    assert_eq!(out.status.code(), Some(1), "stderr={}", stderr(&out));
+    assert_eq!(stdout(&out), "");
+    assert!(
+        stderr(&out).contains("resolution error"),
+        "stderr={}",
+        stderr(&out)
+    );
+}
+
 #[test]
 fn bad_flag_is_rejected() {
     let dir = fixture();

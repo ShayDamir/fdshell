@@ -796,4 +796,13 @@ coverage before the syscall (the `execveat` precedent) so the
 pre-syscall lines survive even in a forked child whose exit flush is
 denied. The only remaining 0% line is the handler's `_ => Never`
 validator arm, proven unreachable: `validate_intercept` produces
-exactly the two variants mapped above it.
+exactly the two variants mapped above it. The remaining uncovered
+regions (11 of 118) are the `?` error continuations of the syscall
+calls, the `ForkCell` borrow errors and the non-`%` `strip_prefix`
+arm — none injectable through the shell (no fault injection, and
+`parse` rejects non-`%` names first) — plus the `check_version`
+continuation, which needs an ABI below 3 (this kernel reports 12;
+the gate itself is unit-pinned). `nix build .#coverage` on task #36:
+`unsafe/sys/src/landlock.rs` 100% line / 97.37% region,
+`landlock_cmd.rs` 49/50 lines / 90.68% region, `parse.rs` 100% /
+97.56%, `dispatch/bridge.rs` 100% / 100%.
