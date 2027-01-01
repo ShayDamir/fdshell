@@ -8,8 +8,6 @@
 //! its first-field check. A letter outside `letters` ends the walk with
 //! `false`, so the surface's own rejection stays in charge.
 
-use crate::optparse::{self, Boundary};
-
 pub(crate) use words::{print, refs, short, short_signed};
 
 /// Whether `--help` opens a word in the option run: the first word, or a
@@ -53,10 +51,10 @@ fn at_word_start_impl(
         if *word == b"--help" as &[u8] {
             return true;
         }
-        if !is_option_word(word, plus) {
+        if !words::is_option_word(word, plus) {
             return false;
         }
-        let consumed = walk_option_word(
+        let consumed = words::walk_option_word(
             words,
             index,
             word,
@@ -72,53 +70,6 @@ fn at_word_start_impl(
         index += consumed;
     }
     false
-}
-
-/// A letter-cluster option word to walk: a `-` word, or — in the
-/// signed spelling — a `+` word (a lone `+` is data, as a lone `-` is).
-/// A long option (`--dirfd`, `--stdout-capture-limit`) and `++` are not
-/// letter clusters: the surface's own walk owns them.
-fn is_option_word(word: &[u8], plus: bool) -> bool {
-    if word.len() < 2 {
-        return false;
-    }
-    let signed = plus && word.first() == Some(&b'+');
-    if !signed && !matches!(optparse::word_class(word), Boundary::OptionWord) {
-        return false;
-    }
-    word.get(1) != Some(&b'-') && !(signed && word.get(1) == Some(&b'+'))
-}
-
-/// How many words one option word consumes: itself, plus the next word
-/// when a value letter ends it. `0` when a letter is not accepted, so the
-/// caller stops rather than trusting a word it has not judged.
-fn walk_option_word(
-    words: &[&[u8]],
-    index: usize,
-    word: &[u8],
-    letters: &[u8],
-    value_letters: &[u8],
-    kept_value_letters: &[u8],
-) -> usize {
-    for (offset, byte) in word.iter().skip(1).enumerate() {
-        if !letters.contains(byte) && !value_letters.contains(byte) {
-            return 0;
-        }
-        if value_letters.contains(byte) {
-            if offset + 2 < word.len() {
-                return 1;
-            }
-            if kept_value_letters.contains(byte)
-                && words
-                    .get(index + 1)
-                    .is_some_and(|next| *next == b"--help" as &[u8])
-            {
-                return 1;
-            }
-            return 2;
-        }
-    }
-    1
 }
 
 #[cfg(test)]
