@@ -587,6 +587,30 @@ fn unquoted_dollar_at_keeps_non_final_empties_without_whitespace_ifs() {
             "#=3|a||b\n",
         ),
         (
+            r##"IFS=,; set -- "" "" b; set -- $@; echo "#=$#|$1|$2|$3""##,
+            "#=3|||b\n",
+        ),
+        (
+            r##"IFS=,; set -- ",," b; set -- $@; echo "#=$#|$1|$2|$3|$4""##,
+            "#=4||||b\n",
+        ),
+        (
+            r##"IFS=,; set -- "a b" "" c; printf "[%s]" ${@}"##,
+            "[a b][][c]",
+        ),
+        (
+            r##"IFS=,; set -- "a b" "" c; printf "[%s]" $@"##,
+            "[a b][][c]",
+        ),
+        (
+            r##"IFS=,; set -- "a,b" "" c; printf "[%s]" ${@}"##,
+            "[a][b][][c]",
+        ),
+        (
+            r##"IFS=,; set -- "a,b" "" c; printf "[%s]" $@"##,
+            "[a][b][][c]",
+        ),
+        (
             r##"IFS=,; set -- "" ""; set -- $@; echo "#=$#|$1""##,
             "#=1|\n",
         ),
@@ -603,6 +627,47 @@ fn unquoted_dollar_at_keeps_non_final_empties_without_whitespace_ifs() {
         ),
         (r##"IFS=,; set -- a ""; set -- $@; echo "#=$#""##, "#=1\n"),
         (r##"IFS=,; v="a,"; printf "[%s]\n" $v"##, "[a]\n"),
+    ];
+    for (script, want) in cases {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "{script:?} must succeed, stderr={err}");
+        assert_eq!(out, *want, "{script:?}");
+    }
+}
+
+/// Task #906, the `$*` twin of the test above: unquoted `$*` / `${*}` with
+/// an `IFS` of no whitespace byte keeps a non-final empty positional too.
+/// Bash joins `$*` with the first `IFS` byte before splitting; measured
+/// against bash 5.3.20 the boundary-carrying pass gives the same fields
+/// on these shapes, so no separate `$*` arm is needed. The whitespace
+/// guard and the final-empty / trailing-delimiter guards keep the old
+/// vanishing rule.
+#[test]
+fn unquoted_dollar_star_keeps_non_final_empties_without_whitespace_ifs() {
+    let cases: &[(&str, &str)] = &[
+        (
+            r##"IFS=,; set -- "" a; set -- $*; echo "#=$#|$1|$2""##,
+            "#=2||a\n",
+        ),
+        (
+            r##"IFS=,; set -- a "" b; set -- $*; echo "#=$#|$1|$2|$3""##,
+            "#=3|a||b\n",
+        ),
+        (r##"IFS=,; set -- ",," b; set -- $*; echo "#=$#""##, "#=4\n"),
+        (
+            r##"IFS=,; set -- "a,b" "" c; printf "[%s]" $*"##,
+            "[a][b][][c]",
+        ),
+        (
+            r##"IFS=,; set -- "a,b" "" c; printf "[%s]" ${*}"##,
+            "[a][b][][c]",
+        ),
+        (
+            r##"IFS=" ,"; set -- a "" b; set -- $*; echo "#=$#""##,
+            "#=2\n",
+        ),
+        (r##"IFS=,; set -- a ""; set -- $*; echo "#=$#""##, "#=1\n"),
+        (r##"IFS=,; set -- "a,"; set -- $*; echo "#=$#""##, "#=1\n"),
     ];
     for (script, want) in cases {
         let (out, err, code) = run(script);

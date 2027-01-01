@@ -2928,8 +2928,11 @@ fn ifs_positional_cell(ifs: &str, positionals: &[&str]) -> ForkCell<ShellState> 
     cell
 }
 
-fn unquoted_positional_fields(cell: &ForkCell<ShellState>) -> Vec<alloc::string::String> {
-    super::positional::expand_positional_word(false, false, cell)
+fn unquoted_positional_fields(
+    is_star: bool,
+    cell: &ForkCell<ShellState>,
+) -> Vec<alloc::string::String> {
+    super::positional::expand_positional_word(is_star, false, cell)
         .unwrap()
         .into_iter()
         .map(|(word, _)| {
@@ -2948,41 +2951,82 @@ fn unquoted_positional_fields(cell: &ForkCell<ShellState>) -> Vec<alloc::string:
 #[test]
 fn unquoted_dollar_at_keeps_non_final_empty_positionals_without_whitespace_ifs() {
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell(",", &["", "a"])),
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &["", "a"])),
         vec!["".to_owned(), "a".to_owned()]
     );
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell(",", &["a", "", "b"])),
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &["a", "", "b"])),
         vec!["a".to_owned(), "".to_owned(), "b".to_owned()]
     );
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell(",", &["a,", "b"])),
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &["a,", "b"])),
         vec!["a".to_owned(), "".to_owned(), "b".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &["", "", "b"])),
+        vec!["".to_owned(), "".to_owned(), "b".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &[",,", "b"])),
+        vec!["".to_owned(), "".to_owned(), "".to_owned(), "b".to_owned()]
     );
     // A trailing `,` positional is the final one: its leading empty
     // field survives, its trailing one does not (bash `#=2`).
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell(",", &["a", ","])),
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &["a", ","])),
         vec!["a".to_owned(), "".to_owned()]
     );
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell(",", &["", ""])),
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &["", ""])),
         vec!["".to_owned()]
     );
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell(",", &["a", ""])),
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &["a", ""])),
         vec!["a".to_owned()]
     );
     // Whitespace in `IFS` keeps the per-positional split: the empty
     // positional vanishes (bash's rule, pinned above too).
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell(" ,", &["a", "", "b"])),
+        unquoted_positional_fields(false, &ifs_positional_cell(" ,", &["a", "", "b"])),
         vec!["a".to_owned(), "b".to_owned()]
     );
     // An empty `IFS` disables splitting: positionals stay separate.
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell("", &["", "a"])),
+        unquoted_positional_fields(false, &ifs_positional_cell("", &["", "a"])),
         vec!["a".to_owned()]
+    );
+}
+
+/// Unquoted `$*` with an `IFS` of no whitespace byte (task #906): the same
+/// boundary-carrying pass as `$@` gives the same fields bash's
+/// join-with-first-`IFS`-byte-then-split does on these shapes, measured
+/// against bash 5.3.20 — a non-final empty keeps its field, a final
+/// empty (or a lone empty) vanishes.
+#[test]
+fn unquoted_dollar_star_keeps_non_final_empty_positionals_without_whitespace_ifs() {
+    assert_eq!(
+        unquoted_positional_fields(true, &ifs_positional_cell(",", &["", "a"])),
+        vec!["".to_owned(), "a".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(true, &ifs_positional_cell(",", &["a", "", "b"])),
+        vec!["a".to_owned(), "".to_owned(), "b".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(true, &ifs_positional_cell(",", &[",,", "b"])),
+        vec!["".to_owned(), "".to_owned(), "".to_owned(), "b".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(true, &ifs_positional_cell(",", &["a,", "b"])),
+        vec!["a".to_owned(), "".to_owned(), "b".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(true, &ifs_positional_cell(",", &["a", ""])),
+        vec!["a".to_owned()]
+    );
+    assert_eq!(
+        unquoted_positional_fields(true, &ifs_positional_cell(",", &[""])),
+        Vec::<alloc::string::String>::new()
     );
 }
 
@@ -2992,11 +3036,11 @@ fn unquoted_dollar_at_keeps_non_final_empty_positionals_without_whitespace_ifs()
 #[test]
 fn unquoted_dollar_at_trailing_delimiter_needs_a_following_positional() {
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell(",", &["a,"])),
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &["a,"])),
         vec!["a".to_owned()]
     );
     assert_eq!(
-        unquoted_positional_fields(&ifs_positional_cell(",", &["a,", "b,"])),
+        unquoted_positional_fields(false, &ifs_positional_cell(",", &["a,", "b,"])),
         vec!["a".to_owned(), "".to_owned(), "b".to_owned()]
     );
 }
