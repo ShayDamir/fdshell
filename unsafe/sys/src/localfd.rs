@@ -117,6 +117,7 @@ impl LocalFd {
     }
 }
 
+mod flags;
 mod reopen;
 mod rw;
 mod wait_pidfd;

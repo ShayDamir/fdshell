@@ -838,3 +838,15 @@ Pins: `safe/builtins/src/splice/tests.rs::nonblock_partial_then_eagain_reports_m
 `::nonblock_empty_pipe_reports_zero`, `::o_nonblock_empty_pipe_reports_zero`;
 `safe/builtins/src/sendfile/tests.rs::nonblock_pipe_destination_reports_sent_so_far`;
 `safe/fdshell/tests/splice.rs::nonblock_partial_reports_moved`.
+
+## Clearing O_NONBLOCK with F_SETFL keeps SOCK_CLOEXEC (task #945)
+`socketpair()` returns both ends `SOCK_NONBLOCK`, so a client that
+wants a read-until-complete-frame must clear `O_NONBLOCK` on its own
+end with `fcntl(F_GETFL)` then `F_SETFL` (idempotent when already
+clear). That changes only the status flags, not `FD_CLOEXEC`.
+Polling/`EAGAIN` handling is the alternative only for callers that
+must not block; a synchronous frame reader blocks instead and stops
+on the frame's total-length prefix, not on EOF. Pins:
+`unsafe/sys/src/localfd/flags.rs::set_blocking`,
+`unsafe/sys/tests/localfd.rs::set_blocking_on_a_socketpair_end_is_ok_and_idempotent`,
+`safe/fdshell/src/completion/companion/io.rs`.

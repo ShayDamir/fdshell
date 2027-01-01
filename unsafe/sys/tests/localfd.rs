@@ -65,6 +65,22 @@ fn read_all_dev_null_returns_zero() {
 }
 
 #[test]
+fn set_blocking_on_a_socketpair_end_is_ok_and_idempotent() {
+    let (shell, _peer) = sys::net::socketpair().unwrap();
+    shell.set_blocking().unwrap();
+    shell.set_blocking().unwrap();
+    // The fd still works as a socket end after clearing O_NONBLOCK.
+    shell.write_all(b"hi").unwrap();
+}
+
+#[test]
+fn set_blocking_on_a_bad_fd_errors() {
+    // SAFETY: -1 is never a valid fd; F_GETFL answers EBADF.
+    let bad = unsafe { LocalFd::from_raw(-1) };
+    assert!(bad.set_blocking().is_err());
+}
+
+#[test]
 fn read_all_partial() {
     let (rd, wr) = pipe2(0).unwrap();
     rd.verify().unwrap();
