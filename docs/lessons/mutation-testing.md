@@ -979,7 +979,7 @@ mutator: in `safe/fdshell/src/run/async_job.rs::record_job` the
 `stmt.delete_call` skip written for `give_the_group` also suppressed
 `record_status(Exited(0))`, whose deletion the existing tests kill
 (`a_conditional_records_one_job_per_iteration`), and in
-`safe/fdshell/src/wait/arm.rs::reap_task` the skip written for
+`safe/fdshell/src/wait/arm/reap_at_fire.rs::reap_task` the skip written for
 `record_status` also suppressed `add_child_times`. Isolate a site
 first — `let _ = call()` removes the `stmt.delete_call` mutant for
 that call alone — and only then keep a skip for the site that truly
@@ -987,7 +987,7 @@ survives the mapped oracle. The marker's `invariant:` states the
 condition and the skip's `reason:` the proof (what was applied as
 source, which oracle passed); copying one into the other certifies
 nothing. Pins: `safe/fdshell/src/run/async_job.rs::record_job`,
-`safe/fdshell/src/wait/arm.rs::reap_task`.
+`safe/fdshell/src/wait/arm/reap_at_fire.rs::reap_task`.
 
 ## Gamma lists files by extension discovery, not cargo target membership, so `build.rs`-compiled bins need a gate-side subtraction (task #904)
 
