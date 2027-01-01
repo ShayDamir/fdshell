@@ -1,8 +1,9 @@
 // mutants: --include-test fdshell --include-test alias --include-test xtrace
 use crate::error::cmd::CmdError;
+use crate::intercept::quoting;
 use crate::state::ShellState;
 use alloc::vec::Vec;
-use error_stack::Report;
+use error_stack::{Report, ResultExt};
 use sys::ShortCStr;
 
 /// Process one `alias` argument: `name=value` defines an alias, a bare name
@@ -33,6 +34,31 @@ pub(super) fn display_alias(
         .aliases
         .get(name)
         .ok_or(CmdError::AliasNotFound { name: name.clone() })?;
-    super::push_definition(name, value, out);
+    push_definition(name, value, out);
     Ok(())
+}
+
+impl ShellState {
+    pub(super) fn list_aliases(&self) -> Result<(), Report<CmdError>> {
+        let mut names: Vec<&ShortCStr> = self.aliases.keys().collect();
+        names.sort_unstable_by(|a, b| a.as_bytes().unwrap_or(&[]).cmp(b.as_bytes().unwrap_or(&[])));
+        let mut out = Vec::new();
+        for name in names {
+            if let Some(value) = self.aliases.get(name) {
+                push_definition(name, value, &mut out);
+            }
+        }
+        sys::OUT
+            .write_all(&out)
+            .change_context(CmdError::ListingWriteFailed("alias"))?;
+        Ok(())
+    }
+}
+
+pub(super) fn push_definition(name: &ShortCStr, value: &ShortCStr, out: &mut Vec<u8>) {
+    out.extend_from_slice(b"alias ");
+    out.extend_from_slice(name.as_bytes().unwrap_or(&[]));
+    out.extend_from_slice(b"=");
+    quoting::push_quoted(value.as_bytes().unwrap_or(&[]), out);
+    out.push(b'\n');
 }
