@@ -24,6 +24,7 @@ pub(crate) mod captured;
 pub(crate) mod command;
 pub(crate) mod companion;
 pub(crate) mod external;
+pub(crate) mod history;
 pub(crate) mod lcp;
 pub(crate) mod list;
 pub(crate) mod matching;
