@@ -240,6 +240,8 @@ immediately (measured) — where fdshell's saturation blocks it, pinned at
 | `timerfd SECONDS [NANOS] [--periodic] [--flags FLAGS]` | Create a `CLOCK_MONOTONIC` timerfd via `timerfd_create` + `timerfd_settime`. Returns one fd. |
 | `memfd [--name NAME] [--size BYTES] [--seal FLAG]…` | Create an in-memory memfd via `memfd_create`. Returns one fd. |
 | `copy_file_range %in %out [COUNT]` | Zero-copy copy via `copy_file_range`. Prints the bytes copied; returns no fd. |
+| `splice %in %out [COUNT] [--flags FLAG]…` | Zero-copy splice via `splice` (requires a pipe end). Prints the bytes moved; returns no fd. |
+| `sendfile %in %out [COUNT]` | Zero-copy sendfile via `sendfile` (input must be a regular file). Prints the bytes sent; returns no fd. |
 | `fchmod MODE fd…` | Change file mode via `fchmod`. Returns no fd. |
 | `fallocate %fd OFFSET LEN` | Reserve disk space via `fallocate`. Returns no fd. |
 | `ftruncate %fd [LENGTH]` | Truncate a file via `ftruncate`. Returns no fd. |
@@ -407,7 +409,12 @@ default 0; names are rejected) and it prints the new offset; `ftruncate`
 without LENGTH truncates at the current offset;
 `fallocate` requires OFFSET ≥ 0 and LEN > 0; `copy_file_range` without COUNT
 copies to EOF (the input must be seekable), and with COUNT it wants exactly
-that many bytes — a short source fails with `%out` restored. `fchmod` has two
+that many bytes — a short source fails with `%out` restored. `splice` and
+`sendfile` likewise print the bytes moved: an omitted COUNT runs to EOF and
+an explicit one is an upper bound (up to COUNT), using and advancing each
+fd's current position. `splice` requires a pipe at one end; `sendfile`'s
+input must be a regular file — otherwise the syscall's errno is reported.
+`fchmod` has two
 forms, positional `fchmod MODE fd…` and `--fd N --mode MODE` (repeatable), and
 its fd operands are fd **numbers**: a bound `%var` arrives as the dup number
 the shell substituted for the child, an unbound one stays literal and is

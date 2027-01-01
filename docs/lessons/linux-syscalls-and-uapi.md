@@ -806,3 +806,18 @@ the gate itself is unit-pinned). `nix build .#coverage` on task #36:
 `unsafe/sys/src/landlock.rs` 100% line / 97.37% region,
 `landlock_cmd.rs` 49/50 lines / 90.68% region, `parse.rs` 100% /
 97.56%, `dispatch/bridge.rs` 100% / 100%.
+
+## `sendfile`'s socket-only destination is not enforced on this kernel (task #41)
+
+The `sendfile(2)` description says the output fd must be a socket, but
+kernel 7.4.0 accepts a regular file (and a pipe) as `out_fd` and copies
+normally, advancing both offsets — probed with `os.sendfile`, and pinned
+in `unsafe/sys/tests/sendfile.rs::sendfile_to_regular_file_copies` and
+`::sendfile_to_pipe_copies`. The enforced requirement is on the
+*input*: a non-regular-file source (a socket, a pipe) answers
+`EINVAL` (`::sendfile_from_socket_errors`). So `sendfile`'s
+rejection is only observable through its input, and a regular-file
+destination is a working copy path, not an error row. The `sendfile`
+builtin therefore keeps its no-probe rule (`unsafe/sys/src/sendfile.rs`,
+`safe/builtins/src/sendfile.rs`): whatever the kernel accepts, the
+builtin copies; whatever it rejects surfaces as `BuiltinError::Syscall`.
