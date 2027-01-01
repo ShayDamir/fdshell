@@ -241,16 +241,26 @@ fn run_source_substitutes_path_argument() {
     assert_eq!(get_string(&cell, &c"V".into()), b"1".to_vec());
 }
 
+/// The self-recursion runs 100 nesting levels deep (task #771); in a debug
+/// build the frames fit only marginally in a test thread's default stack, so
+/// the descent runs on a sized thread (the `regex` cap test's shape).
 #[test]
 fn run_source_self_recursion_over_limit_fails() {
-    let (_tmp, path) = TempFile::new("selfsrc", b"");
-    std::fs::write(&path, format!("source {path}\n").as_bytes()).unwrap();
-    let cell = make_cell();
-    let cmdline = make_cmdline(b"source", &[&path]);
-    // The depth cap's report converts at every level (task #771): the outermost
-    // call runs on and the status channel carries the converted 1.
-    run_source(b"source f", &cmdline, &text(b"source f"), &cell).unwrap();
-    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 1);
+    std::thread::Builder::new()
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            let (_tmp, path) = TempFile::new("selfsrc", b"");
+            std::fs::write(&path, format!("source {path}\n").as_bytes()).unwrap();
+            let cell = make_cell();
+            let cmdline = make_cmdline(b"source", &[&path]);
+            // The depth cap's report converts at every level (task #771): the
+            // outermost call runs on and the status channel carries the converted 1.
+            run_source(b"source f", &cmdline, &text(b"source f"), &cell).unwrap();
+            assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 1);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 #[test]
