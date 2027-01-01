@@ -4,6 +4,8 @@ use alloc::vec::Vec;
 
 use crate::bytes::{QUOTE, SQUOTE, escape_applies};
 
+mod close;
+
 /// The walk both forms share; `spans` collects the empty pairs' body offsets,
 /// `intervals` the closed pairs' ranges and `ansi_intervals` the closed
 /// `$'…'` pairs' ranges, a close-ordered subset of `intervals` starting at
@@ -45,7 +47,7 @@ pub(super) fn scan_core(
             if in_quotes {
                 open_quote = Some((i - 1 - start, body.len(), false));
             } else {
-                close_quote(spans, intervals, ansi_intervals, open_quote, body.len());
+                close::close_quote(spans, intervals, ansi_intervals, open_quote, body.len());
                 open_quote = None;
             }
             continue;
@@ -56,7 +58,7 @@ pub(super) fn scan_core(
             if in_single {
                 open_quote = Some((i - 1 - start, body.len(), opened));
             } else {
-                close_quote(spans, intervals, ansi_intervals, open_quote, body.len());
+                close::close_quote(spans, intervals, ansi_intervals, open_quote, body.len());
                 open_quote = None;
             }
             continue;
@@ -84,33 +86,5 @@ pub(super) fn scan_core(
             (body, at, false)
         }
         None => (body, line.len().saturating_sub(start), false),
-    }
-}
-
-/// A quote pair just closed at body length `len`: its `(open, len)` range
-/// goes into `intervals` — the inner region's stripped-body coordinates
-/// (task #796), recorded for every closed pair, empty ones included, so the
-/// enclosing tokenizer can mark the resume after it. A pair whose body had
-/// not grown since the opening quote additionally records its body offset
-/// into `spans` — the tokenizer's zero-byte span rule (task #321), in the
-/// stripped-body coordinates (task #571). A `$'…'` pair additionally records
-/// its range into `ansi_intervals` (task #878), so the enclosing tokenizer
-/// can decode it instead of pushing its bytes verbatim. An unterminated scan
-/// truncates at the open quote's length, and every recorded offset is at or
-/// below it, so nothing needs filtering after the fact.
-fn close_quote(
-    spans: &mut Vec<usize>,
-    intervals: &mut Vec<(usize, usize)>,
-    ansi_intervals: &mut Vec<(usize, usize)>,
-    open: Option<(usize, usize, bool)>,
-    len: usize,
-) {
-    let Some((_, at, ansi)) = open else { return };
-    if at == len {
-        spans.push(len);
-    }
-    intervals.push((at, len));
-    if ansi {
-        ansi_intervals.push((at, len));
     }
 }
