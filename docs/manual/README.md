@@ -7,6 +7,7 @@ topic.
 | Chapter | Covers |
 |---|---|
 | [File descriptor variables](file-descriptors.md) | `%name` fd variables, passing and receiving descriptors, the prompt-decorator hand-off contract |
+| [Protocol](protocol.md) | The `FDSHELL_SOCKET` protocol: transport, framing, tags, versioning |
 | [Background tasks](jobs.md) | Named background tasks, the `jobs` listing, event-case `wait`, terminal job control (`fg` / `bg`) |
 | [Builtins](builtins.md) | Builtin reference: the fd family and the shell commands |
 | [Redirection](redirection.md) | Redirection forms and here-documents |

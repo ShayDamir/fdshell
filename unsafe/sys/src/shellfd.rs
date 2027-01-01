@@ -3,6 +3,11 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 pub const TAG_MAX: usize = 4096;
 
+/// The `FDSHELL_PROTOCOL` value advertised beside `FDSHELL_SOCKET`: version
+/// 1 is a NUL-terminated tag plus exactly one file descriptor
+/// (`docs/manual/protocol.md`).
+pub const PROTOCOL_VERSION: u32 = 1;
+
 static CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 pub fn set_capture_active(active: bool) {

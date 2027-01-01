@@ -40,7 +40,7 @@ shell's own expansion machinery alone can reach: it is never exported (no
 `FDSHELL_SOCKET` name, no `dup` into an `exec`), so an exec'd program —
 including a prompt decorator — cannot inject a variable assignment or a
 last-argument report into the parent shell. The capture socket
-(`FDSHELL_SOCKET`) carries only fd hand-offs. The fatal-expansion tag
+([`FDSHELL_SOCKET`](protocol.md#transport)) carries only fd hand-offs. The fatal-expansion tag
 travels on the dedicated report socket.
 
 * Data-driven recursion — the arithmetic evaluator/parser, `test` expressions

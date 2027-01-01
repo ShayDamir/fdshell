@@ -235,6 +235,14 @@ fn dirfd() -> ExportedFd {
     fd.export().unwrap()
 }
 
+/// A capture socket built for real: one `socketpair()` end, `export()`ed
+/// (`sys::net::socketpair` in `unsafe/sys/src/net.rs`), so the protocol row
+/// is tested through the same `exec_sock` gate as `FDSHELL_SOCKET`.
+fn sock() -> ExportedFd {
+    let (fd, _peer) = sys::net::socketpair().unwrap();
+    fd.export().unwrap()
+}
+
 #[test]
 fn the_dirfd_row_names_the_number_it_is_given() {
     let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
@@ -376,5 +384,149 @@ fn the_dirfd_row_is_dropped_by_an_allowlist_that_does_not_name_it() {
     assert!(
         !entry_has_prefix(&result, b"FDSHELL_DIRFD="),
         "an allowlist that does not name the name drops the row"
+    );
+}
+
+#[test]
+fn the_protocol_row_names_version_1_when_a_socket_is_injected() {
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
+    let filter = EnvFilter::new();
+    let sock = sock();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &[],
+        &exports,
+        &filter,
+        Some(&sock),
+        None,
+    );
+
+    assert_eq!(count_prefix(&result, b"FDSHELL_PROTOCOL="), 1);
+    assert_eq!(
+        find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
+        "FDSHELL_PROTOCOL=1",
+        "the hard-coded 1 pins the spec; a bump that forgets it fails here"
+    );
+    assert!(entry_has_prefix(&result, b"FDSHELL_SOCKET="));
+}
+
+#[test]
+fn no_socket_means_no_protocol_row() {
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
+    let filter = EnvFilter::new();
+    let result = get_environ(sys::Pid::from_raw(1), &[], &exports, &filter, None, None);
+
+    assert!(!entry_has_prefix(&result, b"FDSHELL_PROTOCOL="));
+    assert!(!entry_has_prefix(&result, b"FDSHELL_SOCKET="));
+    assert_eq!(count_prefix(&result, b"FDSHELL_PID="), 1);
+}
+
+#[test]
+fn an_inherited_protocol_row_is_stripped() {
+    let environ = vec![(c"FDSHELL_PROTOCOL".into(), c"99".into())];
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
+    let filter = EnvFilter::new();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &environ,
+        &exports,
+        &filter,
+        None,
+        None,
+    );
+
+    assert_eq!(
+        count_prefix(&result, b"FDSHELL_PROTOCOL="),
+        0,
+        "stripped, and with no socket to name there is no row at all"
+    );
+}
+
+#[test]
+fn an_inherited_protocol_row_is_replaced_by_the_injected_one() {
+    let environ = vec![(c"FDSHELL_PROTOCOL".into(), c"99".into())];
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
+    let filter = EnvFilter::new();
+    let sock = sock();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &environ,
+        &exports,
+        &filter,
+        Some(&sock),
+        None,
+    );
+
+    assert_eq!(count_prefix(&result, b"FDSHELL_PROTOCOL="), 1);
+    assert_eq!(
+        find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
+        "FDSHELL_PROTOCOL=1"
+    );
+}
+
+#[test]
+fn a_user_export_of_the_protocol_name_cannot_shadow_the_injected_row() {
+    let mut exports = HashMap::new();
+    exports.insert(c"FDSHELL_PROTOCOL".into(), Some(is_(c"user")));
+    let filter = EnvFilter::new();
+    let sock = sock();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &[],
+        &exports,
+        &filter,
+        Some(&sock),
+        None,
+    );
+
+    assert_eq!(count_prefix(&result, b"FDSHELL_PROTOCOL="), 1);
+    assert_eq!(
+        find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
+        "FDSHELL_PROTOCOL=1",
+        "the name is on the exclusion list, like the other three"
+    );
+}
+
+#[test]
+fn the_protocol_row_survives_a_denied_name() {
+    let mut filter = EnvFilter::new();
+    filter.deny.push(c"FDSHELL_PROTOCOL".into());
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
+    let sock = sock();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &[],
+        &exports,
+        &filter,
+        Some(&sock),
+        None,
+    );
+
+    assert_eq!(
+        find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
+        "FDSHELL_PROTOCOL=1",
+        "unconditional w.r.t. envfilter, unlike FDSHELL_DIRFD"
+    );
+}
+
+#[test]
+fn the_protocol_row_survives_an_allowlist_that_does_not_name_it() {
+    let mut filter = EnvFilter::new();
+    filter.allow.push(c"OTHER_NAME".into());
+    let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
+    let sock = sock();
+    let result = get_environ(
+        sys::Pid::from_raw(1),
+        &[],
+        &exports,
+        &filter,
+        Some(&sock),
+        None,
+    );
+
+    assert_eq!(
+        find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
+        "FDSHELL_PROTOCOL=1",
+        "the allowlist decides other names, never this one"
     );
 }

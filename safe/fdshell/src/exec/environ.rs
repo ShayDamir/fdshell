@@ -9,6 +9,7 @@ use crate::envfilter::EnvFilter;
 fn export_entry(k: &ShortCStr, v: &ShortCStr, env_filter: &EnvFilter) -> Option<ExportedCStr> {
     (!k.eq_bytes(b"FDSHELL_PID")).then_some(())?;
     (!k.eq_bytes(b"FDSHELL_SOCKET")).then_some(())?;
+    (!k.eq_bytes(b"FDSHELL_PROTOCOL")).then_some(())?;
     (!k.eq_bytes(b"FDSHELL_DIRFD")).then_some(())?;
     env_filter.is_allowed(k).then_some(())?;
     Some(ExportedCStr::from(ShortCStr::concat(&[k, &c"=".into(), v])))
@@ -51,6 +52,14 @@ pub(crate) fn get_environ<'a>(
             .ok()
     });
 
+    // The protocol version co-travels with the socket: present exactly
+    // when a socket is injected, unconditional w.r.t. `env_filter`.
+    let protocol_entry = exec_sock.and_then(|_| {
+        sys::format!("FDSHELL_PROTOCOL={}", sys::shellfd::PROTOCOL_VERSION)
+            .map(ExportedCStr::from)
+            .ok()
+    });
+
     let dirfd_name: ShortCStr = c"FDSHELL_DIRFD".into();
     let dirfd_entry = exec_dirfd
         .filter(|_| env_filter.is_allowed(&dirfd_name))
@@ -64,6 +73,7 @@ pub(crate) fn get_environ<'a>(
         .chain(exports_iter)
         .chain(pid_entry)
         .chain(sock_entry)
+        .chain(protocol_entry)
         .chain(dirfd_entry)
         .collect()
 }

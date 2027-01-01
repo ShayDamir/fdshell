@@ -88,9 +88,10 @@ A decorator must not assume the name is present unless the shell put it there.
 constants, and `dirfd` is `mkdirat`'s constant (`safe/builtins/src/mkdirat.rs`), so
 a decorator convention must not silently reuse it. Every production sender today
 runs in the *child*; the shell-side direction is a test path, so a push *to* a
-decorator is protocol work: the spec and its versioning are #32's, the structured
-payload #53, the readiness convention #35, `fdsend` #33, the broker #60 —
-referenced, not settled. The one socket shape a script can use today is
+decorator is protocol work: the capture direction is specified as version 1 of
+the [protocol](protocol.md) (one tag plus one fd per message), while the
+structured payload #53, the readiness convention #35, `fdsend` #33, the broker
+#60 and a push *to* a decorator are not settled. The one socket shape a script can use today is
 `sendmsg --fd %var` and `recvmsg` over a socket the script owns
 ([Sockets](sockets.md#sockets)): a peer that is another fdshell script.
 
@@ -148,14 +149,15 @@ reads `STARSHIP_*` names and is path-based end to end, so the name is the surfac
 consume — with the path fallback kept as its compatibility path and the caveat attached.
 For a resident daemon it is the **socket form**, the only one without a fork per prompt,
 whose costs are the measured ones in [Prompt-time expansion](interactive.md#prompt-time-expansion); its
-protocol is #32's and is not settled here. The reference decorator (#671) demos the
+protocol is version 1 of the [protocol](protocol.md) for the capture
+direction; a push *to* a decorator is not settled there. The reference decorator (#671) demos the
 **argv** form, delivered as a repo script in fdshell syntax — the starship init script of
 #635 is the precedent — because it must demonstrate the contract through public surface
 only. A third-party decorator (starship's `--dirfd=N`, epic #201 / task #637) is expected
 to consume the **env** form; the upstream-facing proposal itself belongs to #201 and the
 starship-facing [prose](starship.md#starship-integration) to #638, so both take the caveat above as given and link here.
 
-Referenced, not settled here: #32, #53, #35, #33, #60, #58, #61, #70, #201. This task
+Referenced, not settled here: #53, #35, #33, #60, #58, #61, #70, #201. This task
 adds no tests: the facts it states are pinned by #672, and the ones already true are
 pinned by `safe/fdshell/tests/fdpath.rs`, `tests/strict.rs`, `tests/repl.rs` and
 `src/repl/prompt/value/cwd/tests.rs` for `\w`/`\W`.
@@ -167,7 +169,8 @@ fdshell creates an anonymous UNIX socket for each child, passed through the
 send its own descriptors over that socket with `SCM_RIGHTS`, each with a tag
 string; fdshell matches the tag against the capture word and stores the
 descriptor. Received descriptors not assigned to a variable are closed
-immediately.
+immediately. The wire format, tag registry, error reporting and versioning
+(`FDSHELL_PROTOCOL`) are specified in the [protocol](protocol.md).
 
 ```shell
 # creates anonymous pipe file descriptors

@@ -415,6 +415,11 @@ fn the_exec_at_builtin_hands_the_same_number_to_the_program() {
         is_decimal(&row_value(&out, "FDSHELL_SOCKET").unwrap_or_default()),
         "the exec_at builtin names the socket too: {out:?}"
     );
+    assert_eq!(
+        row_value(&out, "FDSHELL_PROTOCOL"),
+        Some("1".to_string()),
+        "the protocol version co-travels with the socket: {out:?}"
+    );
 }
 
 /// `exec`/`become` replace the shell **without** a fork, so they hand over
@@ -436,6 +441,11 @@ fn exec_without_a_fork_hands_over_nothing() {
         row_value(&out, "FDSHELL_SOCKET"),
         None,
         "the same no-fork rule"
+    );
+    assert_eq!(
+        row_value(&out, "FDSHELL_PROTOCOL"),
+        None,
+        "no socket, so no protocol version either"
     );
     assert!(
         is_decimal(&row_value(&out, "FDSHELL_PID").unwrap_or_default()),
