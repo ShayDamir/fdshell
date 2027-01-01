@@ -2250,7 +2250,7 @@ fn array_index_out_of_range_is_error() {
     reports(&err, b"arr[0]: index out of range");
 }
 
-/// The `FdNotSet` half of `array_ops.rs::index_copy`'s guard: the index target
+/// The `FdNotSet` half of `array_ops/handlers.rs::index_copy`'s guard: the index target
 /// is neither an array nor an fd variable. The `NotAnArray` half lands the same
 /// status 1, so only the message tells the two branches apart.
 #[test]
