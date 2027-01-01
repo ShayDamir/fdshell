@@ -10,10 +10,11 @@
 mod flags;
 
 use core::ffi::CStr;
-use error_stack::{Report, ResultExt, bail, ensure};
+use error_stack::{Report, ResultExt, bail};
 
 use crate::argparse;
 use crate::error::{BuiltinError, Suggestion};
+use crate::fd_operands::{fd_var, parse_count};
 
 use sys::ShortCStr;
 
@@ -81,29 +82,4 @@ fn parse_flag_value(value: &ShortCStr) -> Result<u32, Report<BuiltinError>> {
         .attach_opaque(Suggestion(
             "Use SPLICE_F_MOVE, SPLICE_F_NONBLOCK, SPLICE_F_MORE, or a hex value (e.g. 0x2)",
         ))
-}
-
-/// Strip the leading `%` from a `%var` token, rejecting an empty name or a
-/// name containing another `%` (which could name more than one variable).
-fn fd_var(arg: &ShortCStr, what: &'static str) -> Result<ShortCStr, Report<BuiltinError>> {
-    let name = arg
-        .strip_prefix(b"%")
-        .ok_or(BuiltinError::InvalidArgument(what))?;
-    let bytes = name
-        .as_bytes()
-        .change_context(BuiltinError::InvalidArgument(what))?;
-    ensure!(!bytes.is_empty(), BuiltinError::InvalidArgument(what));
-    ensure!(!bytes.contains(&b'%'), BuiltinError::InvalidArgument(what));
-    Ok(name)
-}
-
-/// A non-negative byte count, in decimal.
-fn parse_count(s: &ShortCStr) -> Result<u64, Report<BuiltinError>> {
-    let bytes = s
-        .as_bytes()
-        .change_context(BuiltinError::InvalidArgument("count"))?;
-    let text =
-        core::str::from_utf8(bytes).change_context(BuiltinError::InvalidArgument("count"))?;
-    text.parse::<u64>()
-        .change_context(BuiltinError::InvalidArgument("count"))
 }
