@@ -29,9 +29,9 @@ end is `dup`ed in the fork window, so the number the child sees is its own
 dup, never the shell's, and it survives the child's `exec`. The child is
 named the dup by `FDSHELL_SOCKET=<number>` in the injected environment.
 
-The socket is non-blocking on both ends. The receiver therefore polls:
-`recvmsg` answering `EAGAIN` is treated as "nothing more right now" and
-ends the receive loop (see [Dispatch](#dispatch)).
+The socket is non-blocking on both ends. The receive loop therefore
+ends on `EAGAIN`: `recvmsg` answering `EAGAIN` is treated as "nothing
+more right now" (see [Dispatch](#dispatch)).
 
 `FDSHELL_SOCKET` is injected unconditionally with respect to
 `envfilter`, and an inherited copy of the row is stripped, so a child
@@ -130,7 +130,7 @@ Registered tags, one per builtin:
 | `rd` | `pipe` (read end) |
 | `wr` | `pipe` (write end) |
 | `openat2` | `openat2` |
-| `resolve` | `openat2 --resolve` |
+| `resolve` | `resolve` |
 | `connect` | `connect` |
 | `bind` | `bind` |
 | `listen` | `listen` |
