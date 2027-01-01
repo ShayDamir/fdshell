@@ -22,7 +22,9 @@ use crate::child::ls;
 use crate::child::printf;
 use crate::child::readlink;
 use crate::child::resolve;
+use crate::child::sendfile;
 use crate::child::simple;
+use crate::child::splice;
 use crate::child::statx;
 use crate::child::test;
 use crate::child::type_cmd;
@@ -38,6 +40,8 @@ pub(crate) const DISPATCH: &[(&[u8], Handler)] = &[
     (b"fchmod", delegated::handle_fchmod),
     (b"echo", simple::handle_echo),
     (b"copy_file_range", copy_file_range::handle_copy_file_range),
+    (b"splice", splice::handle_splice),
+    (b"sendfile", sendfile::handle_sendfile),
     (b"explain", explain::handle_explain),
     (b"fdexplain", fdexplain::handle_fdexplain),
     (b"pipe", delegated::handle_pipe),

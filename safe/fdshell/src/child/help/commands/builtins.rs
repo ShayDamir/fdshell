@@ -41,6 +41,11 @@ pub(crate) const BUILTINS: &[(&[u8], &[u8])] = &[
     (b"readlink", b"Symlink target by path or fd"),
     (b"renameat2", b"Rename/move file"),
     (b"resolve", b"Resolve fd variables"),
+    (
+        b"sendfile",
+        b"Zero-copy sendfile from a file fd to a socket fd",
+    ),
+    (b"splice", b"Zero-copy splice between two fd vars"),
     (b"statx", b"File metadata by path or fd"),
     (b"symlinkat", b"Create a symbolic link"),
     (b"test", b"Test expression (also '[')"),

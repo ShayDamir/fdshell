@@ -85,6 +85,8 @@ const BUILTINS: &[&str] = &[
     "readlink",
     "renameat2",
     "resolve",
+    "sendfile",
+    "splice",
     "statx",
     "symlinkat",
     "test",
