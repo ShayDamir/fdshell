@@ -80,6 +80,9 @@ pub(crate) fn dispatch(
         b"read" => super::read::run_read(line, cmdline, text, cell).map(handled_words),
         b"ulimit" => super::ulimit_cmd::run_ulimit(line, cmdline, cell).map(handled_words),
         b"signalfd" => super::signalfd_cmd::run_signalfd(line, cmdline, cell).map(handled_words),
+        b"landlock" => bridge::bridge_landlock(
+            super::landlock_cmd::run_landlock(line, cmdline, cell).map(handled_words),
+        ),
         b"timeout" => bridge::bridge_timeout(
             super::timeout_cmd::run_timeout(line, cmdline, cell).map(handled_words),
         ),

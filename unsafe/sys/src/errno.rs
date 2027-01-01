@@ -11,6 +11,7 @@ pub const ELOOP: i32 = libc::ELOOP;
 pub const ENAMETOOLONG: i32 = libc::ENAMETOOLONG;
 pub const E2BIG: i32 = libc::E2BIG;
 pub const ENOSYS: i32 = libc::ENOSYS;
+pub const EOPNOTSUPP: i32 = libc::EOPNOTSUPP;
 pub const EEXIST: i32 = libc::EEXIST;
 pub const EIO: i32 = libc::EIO;
 pub const EPERM: i32 = libc::EPERM;

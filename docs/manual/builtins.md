@@ -326,6 +326,32 @@ wait
 done
 ```
 
+`landlock` is, like `signalfd`, a **shell command**, not a row of the table
+above: `help` lists it under "Shell commands", and the `builtin`/`command`
+prefix is rejected on it. The prefix is no formality here either:
+`restrict_self` restricts the calling process itself, irreversibly and
+inherited by every fork and exec, so a forked child would restrict only
+itself and exit — a no-op that looks like a sandbox. The restriction
+applies only beneath already-open `%fd` variables, and files opened before
+the restriction stay unrestricted (kernel semantics).
+
+`landlock --allow-ro %var [--allow-rw %var ...] [--restrict]` takes
+repeatable `--allow-ro` / `--allow-rw` / `--allow-exec` rules, each with
+exactly one `%var` operand, and a mandatory `--restrict`: without it the
+built ruleset would be dropped with no effect, so the command refuses.
+`--allow-ro` grants reading files and listing directories; `--allow-rw`
+grants a read/write tree (reading, writing, truncating, creating and
+removing files and directories, symlinks, sockets and fifos, and
+reparenting); `--allow-exec` grants executing files. Any access not
+granted by a rule beneath its `%var` is denied by default. A failure
+before `--restrict` (unknown flag, missing value, an unbound `%var`,
+an old kernel ABI for `--allow-rw`) leaves the shell unrestricted.
+
+```shell
+builtin openat2 --dirfd %CWD --flags O_RDONLY --flags O_DIRECTORY src %>%src
+landlock --allow-rw %src --restrict   # the shell may now touch only src/
+```
+
 `eventfd`, `timerfd` and `memfd` are rows of the table above, and each returns
 one fd bound to `%var` like every other fd source
 ([File descriptor variables](file-descriptors.md#file-descriptor-variables)): a tagged capture

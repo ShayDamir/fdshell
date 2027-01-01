@@ -76,6 +76,42 @@ fn bridge_sendmsg_passes_ok_and_maps_runtime_and_never() {
     assert!(matches!(report.current_context(), CmdError::Never));
 }
 
+/// `bridge_landlock` names the validator/expansion frames back, rides the
+/// rest under `BuiltinFailed`, and keeps `Never` as `Never`.
+#[test]
+fn bridge_landlock_names_each_frame_back() {
+    type Case = (LandlockError, fn(&CmdError) -> bool);
+    let cases: Vec<Case> = vec![
+        (LandlockError::Never, |c| matches!(c, CmdError::Never)),
+        (LandlockError::Resolve, |c| matches!(c, CmdError::Resolve)),
+        (
+            LandlockError::BuiltinKeywordNotSupported {
+                command: "landlock",
+            },
+            |c| matches!(c, CmdError::BuiltinKeywordNotSupported { command } if *command == "landlock"),
+        ),
+        (
+            LandlockError::CapturesNotSupported {
+                command: "landlock",
+            },
+            |c| matches!(c, CmdError::CapturesNotSupported { command } if *command == "landlock"),
+        ),
+        (LandlockError::LandlockNoRule, |c| {
+            matches!(c, CmdError::BuiltinFailed)
+        }),
+        (
+            LandlockError::LandlockBadFlag {
+                value: sys::ShortCStr::from(c"--bogus"),
+            },
+            |c| matches!(c, CmdError::BuiltinFailed),
+        ),
+    ];
+    for (error, expect) in cases {
+        let report = super::bridge_landlock(Err::<_, _>(Report::new(error))).unwrap_err();
+        assert!(expect(report.current_context()), "for {report:?}");
+    }
+}
+
 /// `bridge_local` names each `LocalError` frame back (task #798): a deleted
 /// arm would ride under `BuiltinFailed` instead.
 #[test]

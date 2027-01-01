@@ -764,3 +764,36 @@ the client's `F_DUPFD_CLOEXEC` dup uses — `syscall.Dup` was not
 needed. `go.mod` therefore declares `go 1.27` to match the toolchain
 that actually compiles it, and `tools/test-clients.sh` only ever
 runs under nix. Pins: `libs/go/fdshell_test.go` (8 rows).
+
+## Landlock: an unhandled right is unrestricted, not denied by default
+
+`handled_access_fs` names the rights a ruleset *restricts*: a right
+left out of it stays unrestricted, so a union of only the granted
+rights (e.g. `READ_FILE + READ_DIR` for `--allow-ro`) still allows
+`O_CREAT` anywhere — measured on kernel 7.4 with a C probe: read of an
+outside file failed `EACCES` while create outside succeeded. The
+handler therefore handles every FS right it knows about
+(`sys::landlock::ACCESS_FS_ALL`, defined in
+`unsafe/sys/src/landlock/uapi.rs`, minus `TRUNCATE` below ABI 3) and
+lets the rules grant subsets; `REFER` is handled unconditionally by
+`handled_access`, so it is denied only because no rule grants it. The
+same probe pinned the syscall shapes the plan had wrong:
+`create_ruleset` is 3-arg (attr, size, flags),
+`LANDLOCK_CREATE_RULESET_VERSION` is the *flags* value 1 (ABI 12 on
+this kernel), `add_rule` is 4-arg (no size), and an 8-byte
+`RulesetAttr` plus `F_SETFD` on the returned fd establish the
+`LocalFd` invariant. Pins: `unsafe/sys/tests/landlock.rs`,
+`safe/fdshell/tests/landlock.rs::restrict_ro_denies_writes_inside`.
+The same restriction denies the post-`restrict_self` profraw flush:
+`sys::exit` writes `LLVM_PROFILE_FILE` on exit, but after enforcement
+the collector directory is outside the allowed tree and the write is
+denied. Measure it by redirecting the child shell's
+`LLVM_PROFILE_FILE` under the allowed tree (the `--allow-rw` row in
+`safe/fdshell/tests/landlock.rs`) and having the unrestricted parent
+test process copy the profraw file(s) back into the collector
+directory before its own exit flush; `restrict_self` also flushes
+coverage before the syscall (the `execveat` precedent) so the
+pre-syscall lines survive even in a forked child whose exit flush is
+denied. The only remaining 0% line is the handler's `_ => Never`
+validator arm, proven unreachable: `validate_intercept` produces
+exactly the two variants mapped above it.

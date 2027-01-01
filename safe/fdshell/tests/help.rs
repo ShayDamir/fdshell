@@ -26,6 +26,7 @@ const SHELL_COMMANDS: &[&str] = &[
     "hash",
     "history",
     "jobs",
+    "landlock",
     "let",
     "local",
     "read",

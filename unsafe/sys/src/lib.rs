@@ -85,6 +85,7 @@ pub mod importedfd;
 pub mod importedfd_error;
 pub mod importedfd_try;
 pub mod importedstr;
+pub mod landlock;
 pub mod localfd;
 pub mod localfd_error;
 pub mod memfd;

@@ -25,6 +25,7 @@ pub(crate) const INTERCEPTED_COMMANDS: &[&[u8]] = &[
     b"hash",
     b"history",
     b"jobs",
+    b"landlock",
     b"let",
     b"local",
     b"read",

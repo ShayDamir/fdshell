@@ -21,6 +21,10 @@ pub(crate) const SHELL_CMDS: &[(&[u8], &[u8])] = &[
     (b"hash", b"Show or cache path lookups"),
     (b"history", b"Show or manipulate the history list"),
     (b"jobs", b"List background jobs"),
+    (
+        b"landlock",
+        b"Restrict the shell to filesystem access beneath fd variables",
+    ),
     (b"let", b"Evaluate arithmetic expressions"),
     (b"local", b"Declare function-scoped variables"),
     (b"read", b"Read a line into a variable or REPLY"),

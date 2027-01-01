@@ -44,6 +44,7 @@ pub(crate) mod getopts;
 mod hash_cmd;
 mod history_cmd;
 pub(crate) mod jobs_cmd;
+mod landlock_cmd;
 mod last_arg_frame;
 mod let_cmd;
 mod local;
