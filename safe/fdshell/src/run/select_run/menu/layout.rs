@@ -5,6 +5,9 @@
 //! every print. Kept apart from the byte writers so the algorithm can be
 //! pinned without a terminal.
 
+#[cfg(test)]
+use alloc::vec::Vec;
+
 mod reads;
 
 pub(crate) use reads::{columns, ps3, reply_is_empty};
