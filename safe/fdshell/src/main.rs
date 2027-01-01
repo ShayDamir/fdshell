@@ -5,9 +5,11 @@
 
 extern crate alloc;
 
+use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use fdshell::api::{AppError, ShellState, init_shellfd, install_debug_hooks, parse_cli_args, run};
+use sys::ImportedStr;
 use sys::Origin;
 use sys::fcntl::O_DIRECTORY;
 use sys::fork_cell::ForkCell;
@@ -68,21 +70,30 @@ fn run_main() -> Result<(), Report<AppError>> {
     }
 
     match fdshell::script_loader::load_script_source(&parsed) {
-        Ok(Some((script_content, mut positional, origin))) => {
-            {
-                let mut state = state.borrow_mut().change_context(AppError::Borrow)?;
-                // bash: in file mode `$0` is the script path (argv[1]) and is
-                // not a positional; `--fd` mode leaves the default `$0`.
-                if matches!(origin, Origin::File(_))
-                    && let Some(path) = positional.pop_front()
-                {
-                    state.set_program_name(path);
-                }
-                state.set_positional(positional);
-            }
+        Ok(Some((script_content, positional, origin))) => {
+            seed_positionals(
+                &mut *state.borrow_mut().change_context(AppError::Borrow)?,
+                &origin,
+                positional,
+            );
             fdshell::main_cli::execute_script(script_content, origin, &state)
         }
         Ok(None) => run(&state),
         Err(e) => Err(e),
     }
+}
+
+fn seed_positionals(
+    state: &mut ShellState,
+    origin: &Origin,
+    mut positional: VecDeque<ImportedStr>,
+) {
+    // bash: in file mode `$0` is the script path (argv[1]) and is
+    // not a positional; `--fd` mode leaves the default `$0`.
+    if matches!(origin, Origin::File(_))
+        && let Some(path) = positional.pop_front()
+    {
+        state.set_program_name(path);
+    }
+    state.set_positional(positional);
 }
