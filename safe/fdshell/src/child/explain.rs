@@ -2,9 +2,15 @@
 
 use builtins::error::BuiltinError;
 use error_stack::{Report, ResultExt, bail};
-use sys::{ImportedStr, Origin, ShortCStr, Trace};
+use sys::{ImportedStr, Origin, Trace};
 
 use super::Ctx;
+
+mod render;
+
+use render::write_trace;
+
+pub(super) use render::{origin_phrase, write_unset};
 
 /// `explain NAME` / `explain N` — print the provenance of a variable or
 /// positional parameter (`0` is the program name). Read-only; names held
@@ -53,45 +59,6 @@ pub(super) fn handle_explain(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>>
         None => write_unset(&display),
     }?;
     Ok(0)
-}
-
-fn write_trace(display: &ShortCStr, v: &sys::ImportedStr) -> Result<(), Report<BuiltinError>> {
-    let origin = origin_phrase(&v.trace.origin)?;
-    let msg = match v.trace.set_at {
-        Some(p) => sys::format!(
-            "{display}=\"{}\" (set on line {}, column {}, from {origin})",
-            v.value,
-            p.line,
-            p.column
-        )
-        .change_context(BuiltinError::Io)?,
-        None => sys::format!("{display}=\"{}\" (from {origin})", v.value)
-            .change_context(BuiltinError::Io)?,
-    };
-    sys::OUT.write_str(&msg).change_context(BuiltinError::Io)?;
-    sys::OUT.write_all(b"\n").change_context(BuiltinError::Io)?;
-    Ok(())
-}
-
-pub(super) fn write_unset(display: &ShortCStr) -> Result<(), Report<BuiltinError>> {
-    let msg = sys::format!("{display} is unset").change_context(BuiltinError::Io)?;
-    sys::OUT.write_str(&msg).change_context(BuiltinError::Io)?;
-    sys::OUT.write_all(b"\n").change_context(BuiltinError::Io)?;
-    Ok(())
-}
-
-pub(super) fn origin_phrase(origin: &Origin) -> Result<ShortCStr, Report<BuiltinError>> {
-    let s = match origin {
-        Origin::CliArgument(i) => sys::format!("argv[{i}]"),
-        Origin::EnvVar(n) => sys::format!("environment variable {n}"),
-        Origin::File(p) => sys::format!("file {p}"),
-        Origin::Stdin => sys::format!("stdin"),
-        Origin::CommandOutput => sys::format!("command output"),
-        Origin::Read(n) => sys::format!("fd {n}"),
-        Origin::Shell => sys::format!("shell default"),
-        Origin::Captured(n) => sys::format!("tag {n}"),
-    };
-    s.change_context(BuiltinError::Io)
 }
 
 fn is_all_digits(bytes: &[u8]) -> bool {
