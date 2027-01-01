@@ -714,7 +714,7 @@ fn word0_unbounded_output_is_capped() {
 /// quiet, 1.82-7.75 s (median 4.68) under 8-concurrent full-suite load — the
 /// `cargo mutants -j8` profile — so only this test's kill is widened in
 /// `.config/nextest.toml`, never the global 10 s period the suite bounds itself by
-/// (LESSONS.md: "A CPU-burn timing test measures nothing in a release build").
+/// (LESSONS: "A CPU-burn timing test measures nothing in a release build").
 #[test]
 fn word0_deep_nesting_is_bounded() {
     for (depth, name, rc, reports, blocks) in [(100, "deep", 1, true, 1), (101, "", 0, false, 0)] {

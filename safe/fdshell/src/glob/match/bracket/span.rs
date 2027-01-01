@@ -13,7 +13,7 @@ pub(in crate::glob) fn quoted(mask: &[MaskBit], i: usize) -> bool {
 /// The bracket prologue the span and membership scans share: the index of the
 /// expression's first member byte, and whether the expression is negated. bash
 /// accepts an unquoted `!` **or** `^` right after `[`; POSIX XCU 2.13.2 defines
-/// only `!`, so the `^` arm is bash parity, not a divergence (LESSONS.md). A
+/// only `!`, so the `^` arm is bash parity, not a divergence (docs/lessons/). A
 /// quoted marker is a literal member, so the quote mask gates the test.
 pub(in crate::glob) fn negation(bytes: &[u8], mask: &[MaskBit], at_open: usize) -> (usize, bool) {
     let i = at_open + 1;

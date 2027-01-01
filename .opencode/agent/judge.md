@@ -89,16 +89,17 @@ section. It needs no `review.md`, worktree, branch or merge.
          below with a verdict naming the over-budget file(s).
 
          Then run `python3 tools/lessons_check.py --check` **in
-         `/tmp/fdshell-taskN`** on the rebased tree (the LESSONS.md health
-         gate — whole-tree and cheap like the complexity check; `nix flake
-         check` already enforces it, so a failure implicates this branch). If
-         it fails, the tree carries a dangling `LESSONS: "…"` citation, an
-         unresolved `*.rs` reference or a dangling `path.rs::ident` reference
-         inside a `*.rs` comment, and the task is not Done: go to the **back
-         to `In progress`** branch below with a verdict naming the offending
-         reference(s). The report-only sections (informal citations, missing
-         `path.rs::ident` in LESSONS.md prose, sections over budget) are the
-         trimming chore's work list and never a verdict reason.
+         `/tmp/fdshell-taskN`** on the rebased tree (the lessons health gate
+         over `docs/lessons/` — whole-tree and cheap like the complexity
+         check; `nix flake check` already enforces it, so a failure implicates
+         this branch). If it fails, the tree carries a dangling `LESSONS: "…"`
+         citation, an unresolved `*.rs` reference or a dangling
+         `path.rs::ident` reference inside a `*.rs` comment, and the task is
+         not Done: go to the **back to `In progress`** branch below with a
+         verdict naming the offending reference(s). The report-only sections
+         (informal citations, missing `path.rs::ident` in lessons prose,
+         sections over budget) are the trimming chore's work list and never a
+         verdict reason.
 
          If the rebase did **not** move the branch (it was already at the
          current `master`), the coverage check is the Reviewer's evidence; do

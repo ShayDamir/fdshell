@@ -95,7 +95,7 @@ fn cd_path(path: &ShortCStr, strict: bool) -> Result<(LocalFd, Origin), Report<C
 /// `$HOME` — is refused with `ELOOP`; the final-component `O_NOFOLLOW`
 /// applies in every mode (task #26).
 fn open_dir(path: &ShortCStr, strict: bool) -> Result<LocalFd, Report<CdError>> {
-    // `+` not `|`: disjoint flags, `|` would leave an unkillable `|`-`^` mutant (LESSONS.md)
+    // `+` not `|`: disjoint flags, `|` would leave an unkillable `|`-`^` mutant (docs/lessons/)
     let mut how = OpenHow::new((O_DIRECTORY + O_NOFOLLOW) as u64, 0);
     if strict {
         how.resolve = RESOLVE_NO_SYMLINKS;

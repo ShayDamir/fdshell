@@ -29,8 +29,9 @@ site first (e.g. `let _ = call()`, which removes the `stmt.delete_call`
 mutant) when another site in the same function must stay live. A marker
 is a claim, not a verdict: prove it by rule 1 (apply the mutant as
 source) or a boundary pin passing on both forms; a stale marker after a
-refactor is a finding — re-derive or delete it. `LESSONS.md` keeps the
-reusable proof. A "registry" below means those marker + skip pairs.
+refactor is a finding — re-derive or delete it. `docs/lessons/` keeps the
+reusable proof (in its topic file). A "registry" below means those marker +
+skip pairs.
 
 1. **Apply the mutant as source.** For an identity-shaped mutant (`x + 1` →
    `x * 1`, `x - 0`, `x * 1`, `x | 0`, `x && true`), replace the original with
@@ -64,7 +65,7 @@ reusable proof. A "registry" below means those marker + skip pairs.
    is not a behavioral difference; compare the message and status.
 6. **Remove dead equivalence; do not test around it.** If a caller invariant
    makes an arm unreachable, delete the arm or restructure the caller and
-   record the invariant in `LESSONS.md`.
+   record the invariant in `docs/lessons/`.
 7. **Re-derive equivalences after refactors.** Moving a loop or splitting a
    file invalidates old proofs; re-run their simplification/probe checks
    against the new shape.

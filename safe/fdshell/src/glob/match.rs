@@ -30,7 +30,7 @@ pub(crate) fn has_unquoted_pattern(bytes: &[u8], mask: &[MaskBit]) -> bool {
 
 /// Match one path-component `name` against pattern component `pat`.
 ///
-/// Iterative star-backtracking, no recursion (LESSONS.md). `*` never crosses
+/// Iterative star-backtracking, no recursion (docs/lessons/). `*` never crosses
 /// `/` because components are matched separately; a leading unquoted `*`, `?`
 /// or valid `[...]` cannot consume a name's leading `.` (bash FNM_PERIOD)
 /// unless `dotglob` is set.

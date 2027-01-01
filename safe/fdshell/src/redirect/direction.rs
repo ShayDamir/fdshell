@@ -28,7 +28,7 @@ impl RedirectDirection {
 
     /// The `noclobber` exclusive-create flags (`O_EXCL` on a plain `>`).
     pub fn noclobber_flags() -> i32 {
-        // Disjoint flags summed, as in `open_flags` (LESSONS.md).
+        // Disjoint flags summed, as in `open_flags` (docs/lessons/).
         O_WRONLY + O_CREAT + O_EXCL
     }
 

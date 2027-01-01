@@ -32,8 +32,8 @@ Orchestrator and stop.
    Resume any uncommitted or `wip:` work and fold it into the normal commits.
 
 5. **Implement.** Follow the plan with the smallest change that satisfies
-   this task, per AGENTS.md, `STYLE.md` §1-7 and `LESSONS.md`. `git add` new
-   files as soon as they are created.
+   this task, per AGENTS.md, `STYLE.md` §1-7 and `docs/lessons/`. `git add`
+   new files as soon as they are created.
 
    **Complexity / LOC control.** After any code change that might grow file
    size, assess the line budget using the repository's complexity tool.
@@ -51,7 +51,7 @@ Orchestrator and stop.
    4. For code changes under `safe/` or `unsafe/`: `git add`, then
       `nix build .#coverage`; fill gaps per AGENTS.md's coverage gate.
    5. `python3 tools/complexity.py --check`
-   6. If `LESSONS.md` or any `*.rs` changed:
+   6. If anything under `docs/lessons/` or any `*.rs` changed:
       `python3 tools/lessons_check.py --check`
    7. `nix flake check --build-all`
 

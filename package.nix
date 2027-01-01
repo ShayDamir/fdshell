@@ -53,9 +53,9 @@
         python3 tools/complexity.py --check
       ''
       + lib.optionalString doLessons ''
-        # Health gate: LESSONS.md citations, `*.rs` references in LESSONS.md
-        # and in `*.rs` comments, and `path.rs::ident` references in code
-        # comments must resolve
+        # Health gate: `LESSONS:` citations, `*.rs` references in
+        # `docs/lessons/*.md` and in `*.rs` comments, and `path.rs::ident`
+        # references in code comments must resolve
         python3 tools/lessons_check.py --check
       ''
       # Client libraries (libs/): Python, C and Go socketpair tests.

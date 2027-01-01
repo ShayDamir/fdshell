@@ -3,7 +3,7 @@
 //! to the next `||`, and when an operator has no command on one of its two
 //! sides — behind it ([`dangling_operator`]) or in front of it
 //! ([`empty_left_side`]). Body allocation follows the global per-line operator
-//! order (LESSONS.md: "A heredoc body is a property of the logical line, not of
+//! order (LESSONS: "A heredoc body is a property of the logical line, not of
 //! a contiguous span"); the boundary scanning itself is `boundary`.
 
 // mutants: --include-test fdshell --include-test cond_blocks --include-test group --include-test loops --include-test errexit

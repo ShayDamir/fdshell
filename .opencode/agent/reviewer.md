@@ -1,5 +1,5 @@
 ---
-description: "Subagent that reviews a fdshell task after the Executor: fetches the relevant attachments, verifies the code against the plan, runs the fdshell QA checklist (STYLE.md/LESSONS.md compliance, unsafe discipline, new-code coverage metrics), flags findings and deviations, and attaches the review as review.md."
+description: "Subagent that reviews a fdshell task after the Executor: fetches the relevant attachments, verifies the code against the plan, runs the fdshell QA checklist (STYLE.md/docs/lessons compliance, unsafe discipline, new-code coverage metrics), flags findings and deviations, and attaches the review as review.md."
 mode: subagent
 #model: opencode/big-pickle
 permission:
@@ -52,7 +52,7 @@ access to inspect the change; you never edit inside the repository.
    inspect `/tmp/fdshell-taskN/result/coverage-report.txt` — new or changed
    code must reach 100% line and 90% region coverage, and gaps are findings on
    this task; then `python3 tools/lessons_check.py --check` when the diff
-   touches `LESSONS.md` or any `*.rs` (a dangling citation, an unresolved
+   touches `docs/lessons/` or any `*.rs` (a dangling citation, an unresolved
    `*.rs` reference or a dangling `path.rs::ident` reference in a comment is a
    finding on this task); then `nix flake check --build-all`.
 
@@ -161,19 +161,23 @@ access to inspect the change; you never edit inside the repository.
    - Prefer `into()` over `Type::from()` when type is inferable.
    - Prefer checked arithmetic (`checked_mul`, `checked_add`).
 
-   ### 5k. LESSONS.md compliance
-   - Read [`LESSONS.md`](../../LESSONS.md). Flag deviations from documented
-     lessons as regression risks.
+   ### 5k. Lessons compliance
+   - Read [`docs/lessons/README.md`](../../docs/lessons/README.md) and the
+     topic files covering the change. Flag deviations from documented lessons
+     as regression risks.
    - Run `python3 tools/lessons_check.py` (report mode is the authoritative
-     measurement for all agents); when the diff touches `LESSONS.md` or any
-     `*.rs`, `--check` must pass. Its three exit-1 categories — a dangling
-     `LESSONS: "<heading prefix>"` citation, an unresolved `*.rs` reference,
-     a dangling `path.rs::ident` reference inside a `*.rs` comment —
-     are findings on the task that introduced them (flag per step 6 with
-     severity and fix). The report-only sections (informal citations, missing
-     `path.rs::ident` in LESSONS.md prose, sections over budget) are the
-     standing lessons-trimming chore's work list, **not** findings on this
-     task — the same convention as the 80–90 band (§5a / STYLE.md §2.3).
+     measurement for all agents); when the diff touches anything under
+     `docs/lessons/` or any `*.rs`, `--check` must pass. Its three exit-1
+     categories — a dangling `LESSONS: "<heading prefix>"` citation, an
+     unresolved `*.rs` reference, a dangling `path.rs::ident` reference inside
+     a `*.rs` comment — are findings on the task that introduced them (flag
+     per step 6 with severity and fix). The report-only sections (informal
+     citations, missing `path.rs::ident` in lessons prose, sections over
+     budget) are the standing lessons-trimming chore's work list, **not**
+     findings on this task — the same convention as the 80–90 band (§5a /
+     STYLE.md §2.3). If the diff adds or removes a lesson entry, check that
+     the new entry sits in its matching topic file with the topic count in
+     `docs/lessons/README.md` updated.
 
     ### 5m. Commit messages (STYLE.md §8)
     - Every commit on `master..taskN` — not just the tip — must parse as

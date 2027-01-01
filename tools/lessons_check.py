@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""LESSONS.md health gate: cross-references, code references, section sizes.
+"""Lessons health gate: cross-references, code references, section sizes.
 
-LESSONS.md is binding reading for every agent (AGENTS.md line 3), and its
+`docs/lessons/` is binding reading for every agent (AGENTS.md line 3), and its
 accepted-equivalent-mutant entries carry the proofs behind the gate's
 allowlist, yet nothing checked its health. `*.rs` comments cite the same
 references, so the ident scan covers the source tree as well. This tool reports,
 and with `--check` fails (exit code 1) on:
 
-  * a `LESSONS: "<heading prefix>"` cross-reference that matches no heading as
-    a case-insensitive, whitespace-normalised prefix;
+  * a `LESSONS: "<heading prefix>"` cross-reference that matches no heading in
+    `docs/lessons/*.md` as a case-insensitive, whitespace-normalised prefix;
   * a `*.rs` path reference that resolves to no file in the tree (suffix match,
-    so `scan/heredoc/ops.rs` resolves under `safe/fdshell/src/...`) — in
-    LESSONS.md and in `*.rs` comments alike (task #759; `RS_RE` ends in a
+    so `scan/heredoc/ops.rs` resolves under `safe/fdshell/src/...`) — in the
+    lessons files and in `*.rs` comments alike (task #759; `RS_RE` ends in a
     word-boundary guard so `.rs` never matches as a longer identifier's prefix);
   * a `path.rs::ident` reference in a `*.rs` file whose last segment is absent
     from the resolved file — a source comment is exact-or-wrong.
@@ -19,13 +19,13 @@ and with `--check` fails (exit code 1) on:
 Reported, never failing:
 
   * `LESSONS:` citations not in the canonical quoted form (informal prose);
-  * `path.rs::ident` references in LESSONS.md prose whose last segment is
+  * `path.rs::ident` references in lessons prose whose last segment is
     absent — a historical record, and a family citation is fair prose;
   * `## ` sections above SECTION_BUDGET_BYTES, so growth stays visible.
 
 Exit codes: 0 = clean, 1 = violations with `--check`, 2 = usage/environment
-error (root not a directory, no LESSONS.md, no `*.rs` in the tree) — the same
-contract as `tools/complexity.py`.
+error (root not a directory, no lessons directory or markdown file, no `*.rs`
+in the tree) — the same contract as `tools/complexity.py`.
 """
 
 from __future__ import annotations
@@ -57,9 +57,15 @@ IDENT_RE = re.compile(r"([A-Za-z0-9_][A-Za-z0-9_:./+-]*\.rs)((?:::[A-Za-z0-9_]+)
 
 
 class Citation(NamedTuple):
+    file: str
     line: int
     text: str
     ok: bool
+
+
+class LessonFile(NamedTuple):
+    rel: str
+    text: str
 
 
 def norm(text: str) -> str:
@@ -94,7 +100,7 @@ def conventions_span(lines: list[str]) -> tuple[int, int]:
 def quoted_ref(text: str, start: int) -> tuple[int, str]:
     """Find the quote opening at/after `start`; (-1, excerpt) when informal.
 
-    A citation may wrap (the live file contains one), so up to MAX_CITE_GAP
+    A citation may wrap (the live files contain some), so up to MAX_CITE_GAP
     separator characters, newlines included, are skipped before the quote.
     """
     tail = text[start : start + CITE_WINDOW]
@@ -108,7 +114,7 @@ def quoted_ref(text: str, start: int) -> tuple[int, str]:
 
 
 def citations(
-    text: str, titles: list[str], skip: tuple[int, int]
+    rel: str, text: str, titles: list[str], skip: tuple[int, int]
 ) -> tuple[list[Citation], list[Citation]]:
     """Split citations into (quoted, informal); `ok` says a heading matches."""
     prefixes = [norm(t) for t in titles]
@@ -121,10 +127,30 @@ def citations(
         offset, ref = quoted_ref(text, match.end())
         ref = re.sub(r"\s+", " ", ref).strip()
         if offset < 0:
-            informal.append(Citation(line, ref[:INFORMAL_EXCERPT], True))
+            informal.append(Citation(rel, line, ref[:INFORMAL_EXCERPT], True))
         else:
-            quoted.append(Citation(line, ref, any(p.startswith(norm(ref)) for p in prefixes)))
+            quoted.append(
+                Citation(rel, line, ref, any(p.startswith(norm(ref)) for p in prefixes))
+            )
     return quoted, informal
+
+
+def load_lessons(root: Path, lessons: Path) -> list[LessonFile]:
+    """Read every markdown lesson file in the lessons directory (or one file)."""
+    if lessons.is_dir():
+        paths = sorted(p for p in lessons.glob("*.md") if p.is_file())
+    elif lessons.is_file():
+        paths = [lessons]
+    else:
+        paths = []
+    files: list[LessonFile] = []
+    for path in paths:
+        try:
+            rel = path.relative_to(root).as_posix()
+        except ValueError:
+            rel = path.as_posix()
+        files.append(LessonFile(rel, path.read_text(encoding="utf-8")))
+    return files
 
 
 def rs_index(root: Path) -> dict[str, list[str]]:
@@ -258,21 +284,31 @@ def sections(text: str) -> list[tuple[int, str]]:
 
 
 def print_report(
-    lessons: Path, titles: list[str], quoted: list[Citation], informal: list[Citation],
-    dangling, unresolved_paths, missing_idents, code_scan: CodeScan, all_sections, budget: int
+    lessons: Path,
+    files: list[LessonFile],
+    titles: list[str],
+    quoted: list[Citation],
+    informal: list[Citation],
+    dangling: list[Citation],
+    unresolved_paths: list[tuple[str, int, str]],
+    missing_idents: list[tuple[str, int, str]],
+    code_scan: CodeScan,
+    all_sections: list[tuple[int, str, str]],
+    budget: int,
 ) -> None:
     """Print the developer-facing report; `--check` adds one stderr summary."""
-    print(f"LESSONS.md health on {lessons}")
-    print(f"{len(titles)} heading(s), {lessons.stat().st_size} byte(s).")
+    total_bytes = sum(len(f.text.encode()) for f in files)
+    print(f"Lessons health on {lessons}")
+    print(f"{len(files)} file(s), {len(titles)} heading(s), {total_bytes} byte(s).")
     print()
     print("Dangling cross-references (must match a heading as a prefix):")
-    for line, ref in dangling:
-        print(f"  line {line}: LESSONS: \"{ref}\"")
+    for cite in dangling:
+        print(f"  {cite.file}:{cite.line}: LESSONS: \"{cite.text}\"")
     print(f"({len(dangling)} of {len(quoted)} quoted citation(s))")
     print()
     print("Unresolved `*.rs` references (no file in the tree, suffix match):")
-    for line, ref in unresolved_paths:
-        print(f"  line {line}: {ref}")
+    for rel, line, ref in unresolved_paths:
+        print(f"  {rel}:{line}: {ref}")
     print(f"({len(unresolved_paths)} reference(s))")
     print()
     print("Unresolved `*.rs` references in `*.rs` code (fail under --check):")
@@ -288,25 +324,27 @@ def print_report(
     print("REPORT ONLY ---------------------------------------------------------")
     print("Informal citations (canonical form is LESSONS: \"<heading prefix>\"):")
     for cite in informal:
-        print(f"  line {cite.line}: LESSONS: {cite.text}")
+        print(f"  {cite.file}:{cite.line}: LESSONS: {cite.text}")
     print(f"({len(informal)} citation(s))")
     print()
-    print("Ident references in LESSONS.md prose absent from the resolved file:")
-    for line, ref in missing_idents:
-        print(f"  line {line}: {ref}")
+    print("Ident references in lessons prose absent from the resolved file:")
+    for rel, line, ref in missing_idents:
+        print(f"  {rel}:{line}: {ref}")
     print(f"({len(missing_idents)} reference(s))")
     print()
-    big = sorted(((size, title) for size, title in all_sections if size > budget),
-                 key=lambda item: (-item[0], item[1]))
+    big = sorted(
+        ((size, rel, title) for size, rel, title in all_sections if size > budget),
+        key=lambda item: (-item[0], item[1], item[2]),
+    )
     print(f"Sections above {budget} B (trimming is the standing chore):")
-    for size, title in big:
-        print(f"  {size:>6} B  {title}")
+    for size, rel, title in big:
+        print(f"  {size:>6} B  {rel}  {title}")
     print(f"({len(big)} of {len(all_sections)} section(s))")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Check LESSONS.md and code-comment references, and section sizes."
+        description="Check lessons files and code-comment references, and section sizes."
     )
     parser.add_argument(
         "root",
@@ -317,13 +355,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--lessons",
         default=None,
-        help="LESSONS.md to check (default: <root>/LESSONS.md)",
+        help="lessons directory or markdown file to check (default: <root>/docs/lessons)",
     )
     parser.add_argument(
         "--check",
         action="store_true",
         help="exit 1 on dangling cross-references, unresolved `*.rs` references "
-             "in LESSONS.md and in code comments, or dangling `path.rs::ident` "
+             "in lessons and in code comments, or dangling `path.rs::ident` "
              "references in code",
     )
     parser.add_argument(
@@ -338,25 +376,62 @@ def main(argv: list[str] | None = None) -> int:
     if not root.is_dir():
         print(f"error: repository root '{root}' is not a directory", file=sys.stderr)
         return 2
-    lessons = Path(args.lessons) if args.lessons is not None else root / "LESSONS.md"
-    if not lessons.is_file():
-        print(f"error: {lessons} not found", file=sys.stderr)
+    lessons = (
+        Path(args.lessons) if args.lessons is not None else root / "docs" / "lessons"
+    )
+    files = load_lessons(root, lessons)
+    if not files:
+        print(f"error: no markdown lessons found at {lessons}", file=sys.stderr)
         return 2
 
-    text = lessons.read_text(encoding="utf-8")
-    titles = heading_titles(text)
-    quoted, informal = citations(text, titles, conventions_span(text.splitlines()))
+    titles: list[str] = []
+    for lesson in files:
+        titles += heading_titles(lesson.text)
+    quoted: list[Citation] = []
+    informal: list[Citation] = []
+    for lesson in files:
+        q, i = citations(
+            lesson.rel, lesson.text, titles, conventions_span(lesson.text.splitlines())
+        )
+        quoted += q
+        informal += i
+
     index = rs_index(root)
     if not index:
         print(f"error: no `*.rs` file under '{root}'; is it a repository tree?", file=sys.stderr)
         return 2
 
-    dangling = [(c.line, c.text) for c in quoted if not c.ok]
-    unresolved_paths = path_references(text, index)
-    missing_idents = ident_references(text, root, index)
+    dangling = [c for c in quoted if not c.ok]
+    unresolved_paths: list[tuple[str, int, str]] = []
+    missing_idents: list[tuple[str, int, str]] = []
+    ident_cache: dict[str, str] = {}
+    all_sections: list[tuple[int, str, str]] = []
+    for lesson in files:
+        unresolved_paths += [
+            (lesson.rel, line, ref)
+            for line, ref in path_references(lesson.text, index)
+        ]
+        missing_idents += [
+            (lesson.rel, line, ref)
+            for line, ref in ident_references(lesson.text, root, index, ident_cache)
+        ]
+        all_sections += [
+            (size, lesson.rel, title) for size, title in sections(lesson.text)
+        ]
     code_scan = code_reference_scan(root, index)
-    print_report(lessons, titles, quoted, informal, dangling, unresolved_paths,
-                 missing_idents, code_scan, sections(text), args.budget)
+    print_report(
+        lessons,
+        files,
+        titles,
+        quoted,
+        informal,
+        dangling,
+        unresolved_paths,
+        missing_idents,
+        code_scan,
+        all_sections,
+        args.budget,
+    )
 
     if args.check and (
         dangling or unresolved_paths
@@ -364,7 +439,7 @@ def main(argv: list[str] | None = None) -> int:
     ):
         print(
             f"error: {len(dangling)} dangling cross-reference(s), "
-            f"{len(unresolved_paths)} unresolved `*.rs` reference(s) in LESSONS.md, "
+            f"{len(unresolved_paths)} unresolved `*.rs` reference(s) in lessons, "
             f"{len(code_scan.unresolved_paths)} unresolved `*.rs` reference(s) in code, "
             f"{len(code_scan.dangling_idents)} dangling `path.rs::ident` reference(s) in code",
             file=sys.stderr,

@@ -4,7 +4,7 @@ use sys::getrusage;
 
 /// Burn user-mode CPU the compiler cannot fold away: the accumulator is fed
 /// through `black_box` on *every* iteration, so release builds execute the
-/// loop too and the burned time is real (LESSONS.md: "A CPU-burn timing test
+/// loop too and the burned time is real (LESSONS: "A CPU-burn timing test
 /// measures nothing in a release build").
 fn burn_cpu(iterations: u64) -> u64 {
     let mut n = 0u64;
@@ -21,7 +21,7 @@ fn burn_cpu(iterations: u64) -> u64 {
 /// *reported* CPU, measured in the release profile the nix flake check uses
 /// — and above by wall time under load, keeping a ≥ 3× margin below nextest's
 /// 10 s slow-timeout kill, because one timed-out test fails the whole binary
-/// and false-kills every mutant in the copy (LESSONS.md). 5M is the smallest
+/// and false-kills every mutant in the copy (docs/lessons/). 5M is the smallest
 /// round count clearing both, measured on a 32-core host over ≥ 10 runs per
 /// profile for each test: `utime + stime` stays ≥ 1 158 µs in release and
 /// ≥ 4 996 µs in debug (the sandbox's release figures agree), and the worst

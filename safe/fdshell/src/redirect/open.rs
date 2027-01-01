@@ -24,7 +24,7 @@ pub fn open_redirect_files(
 ) -> Result<Vec<OpenedTarget>, Report<OpenRedirectError>> {
     // The options and the pinned `%CWD` fd are read in block-scoped borrows:
     // the target glob re-borrows the cell per redirect target (RefCell,
-    // LESSONS.md). Strict opens every target through `%CWD`.
+    // docs/lessons/). Strict opens every target through `%CWD`.
     let strict = {
         let state = cell.borrow().change_context(OpenRedirectError::Never)?;
         state.strict()

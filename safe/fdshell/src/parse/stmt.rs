@@ -4,8 +4,8 @@
 //!
 //! The order of the detection arms is the contract, not an implementation
 //! detail: `((…))` and `[[…]]` must be recognized on the raw bytes *before*
-//! tokenizing (LESSONS.md `#351`), and `tokenize_statement`'s blanking contract
-//! (LESSONS.md `#311`) is what the keyword, `time` and heredoc arms then rely
+//! tokenizing (docs/lessons/ `#351`), and `tokenize_statement`'s blanking contract
+//! (docs/lessons/ `#311`) is what the keyword, `time` and heredoc arms then rely
 //! on.
 
 use crate::error::parse::ParseError;

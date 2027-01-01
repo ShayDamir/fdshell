@@ -34,8 +34,10 @@ by mistake, report to the Orchestrator and stop.
    on the wrong branch or holds another task's changes, block per AGENTS.md.
 
    Explore the relevant modules, tests, `README.md`, and above all `STYLE.md`
-   and `LESSONS.md` (both are binding for fdshell code — style, error spec
-   §4, FD types §5; add new lessons to LESSONS.md if the work teaches one).
+   and `docs/lessons/README.md` with the topic files (both are binding for
+   fdshell code — style, error spec §4, FD types §5; add new lessons to the
+   matching topic file under `docs/lessons/` if the work teaches one, and
+   update its entry count in `docs/lessons/README.md`).
    Consider a couple of approaches and pick the one that best fits the
    codebase's conventions, is testable, and is the smallest appropriate
    change. Recall the workspace layout: three `#![no_std]` crates —

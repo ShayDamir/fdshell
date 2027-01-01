@@ -88,7 +88,8 @@ proof. A marker is a claim, not a verdict: prove it by applying the
 mutant as source and running the suite (CATCHING_MUTANTS rule 1) or by a
 boundary pin that passes on both forms. A stale marker after a refactor
 is a finding — re-derive it or delete it; do not carry it forward.
-`LESSONS.md` keeps the reusable lesson and pins. Remove a directive as
+`docs/lessons/` keeps the reusable lesson and pins (in the matching topic
+file). Remove a directive as
 soon as the site changes — a stale proof is a new finding, not a licence
 — and audit the set with `cargo gamma unsuppress` (preview) before
 committing. (#888 retired `tools/mutants_allowlist.toml`; the gate never
@@ -163,7 +164,7 @@ files has an in-source marker + `// #[gamma::skip(...)]` pair with its proof:
        code (unkillable). Remove the source of the equivalence rather than
         accepting it; if the equivalence remains, add the marker + exact
         `// #[gamma::skip(...)]` pair and record the generalized rule in
-        `LESSONS.md` (see existing entries on equivalent mutants there).
+        `docs/lessons/mutation-testing.md` (see existing entries on equivalent mutants there).
    Apply the recipes in `CATCHING_MUTANTS.md` first; add a new rule there when
    a probe shape proves useful.
 
@@ -175,8 +176,9 @@ files has an in-source marker + `// #[gamma::skip(...)]` pair with its proof:
    mutants in `mutants.out.sweep/group-*/gamma-report.json`.
 
 4. **Finish the file.** When the file is fully caught:
-    - `git add` new and changed files (source + tests + `LESSONS.md` +
-      `CATCHING_MUTANTS.md`) in the task worktree `/tmp/fdshell-taskN` on
+    - `git add` new and changed files (source + tests + the lesson topic
+      under `docs/lessons/` + `CATCHING_MUTANTS.md`) in the task worktree
+      `/tmp/fdshell-taskN` on
       branch `taskN` (so nix builds see them)
     - Run the **reviewer** subagent's QA checklist (`.opencode/agent/reviewer.md`
       §5) over the changed files and fix what it flags
@@ -192,8 +194,9 @@ files has an in-source marker + `// #[gamma::skip(...)]` pair with its proof:
 
 Stop the loop when every remaining `Survived` entry has an in-source
 marker + `// #[gamma::skip(...)]` pair with its proof. Put any new catching
-recipe in `CATCHING_MUTANTS.md`, and a reusable lesson in `LESSONS.md` when the
-equivalence teaches one. `git add` and commit those docs and the changed
+recipe in `CATCHING_MUTANTS.md`, and a reusable lesson in the matching
+`docs/lessons/` topic file when the equivalence teaches one. `git add` and
+commit those docs and the changed
 sources in the task worktree `/tmp/fdshell-taskN` on branch `taskN` (the Judge
 rebases and merges the branch via the workflow when the task reaches `Done`),
 and report the final residual list.

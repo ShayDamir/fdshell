@@ -1,5 +1,5 @@
 //! `set`'s operand assignment: the words behind the option words become `$1..`,
-//! leaving `$0` alone (LESSONS.md: "Positional parameters: the deque is `$1..$N`,
+//! leaving `$0` alone (LESSONS: "Positional parameters: the deque is `$1..$N`,
 //! and `$0` is a separate parameter"). Every operand form — `set -- a b`,
 //! `set -e foo`, a bare word — runs the same pipeline as `set --` used to, so a
 //! quoted tilde prefix stays literal (task #281) and the operands are expanded,

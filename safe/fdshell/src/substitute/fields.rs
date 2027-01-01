@@ -85,7 +85,7 @@ pub(crate) fn word_fields(
         // and the rule below restores the one empty field.
         //
         // The IFS borrow must end before the caller's glob reborrows the cell
-        // for `nullglob` (RefCell, LESSONS.md).
+        // for `nullglob` (RefCell, docs/lessons/).
         let state = borrow_state(cell)?;
         split_word(&text, &text_mask, &state.ifs, &origin)?
     };

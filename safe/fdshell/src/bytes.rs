@@ -5,7 +5,7 @@
 pub(crate) mod continuation;
 pub(crate) mod fold;
 
-/// The `"` byte, shared by the quote-state scanners (see LESSONS.md on why
+/// The `"` byte, shared by the quote-state scanners (see docs/lessons/ on why
 /// this is a constant rather than a `b'"'` literal at each use site).
 pub(crate) const QUOTE: u8 = b'"';
 

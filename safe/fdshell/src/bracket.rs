@@ -1,7 +1,7 @@
 // mutants: --test-lib
 
 //! The `[[ … ]]` conditional command: the body reaches this module as raw
-//! bytes — the statement layer made it opaque (LESSONS.md `#351`, the `((expr))`
+//! bytes — the statement layer made it opaque (docs/lessons/ `#351`, the `((expr))`
 //! model) — and it runs its own lex → parse → eval pipeline in the shell's
 //! process, with the `test` primaries and the `case` pattern surface behind it.
 

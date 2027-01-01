@@ -1,6 +1,6 @@
 # FD Shell — agent guidance
 
-Read [`STYLE.md`] and [`LESSONS.md`] before changing code; add new lessons there.
+Read [`STYLE.md`](STYLE.md) and [`docs/lessons/README.md`](docs/lessons/README.md) before changing code; add new lessons to the matching topic file under `docs/lessons/` and update its entry count in `docs/lessons/README.md`.
 
 ## Project
 Name: **`fdshell`**, used by all `yask_*` tools and agent dispatches. All tracked work is in yask's fdshell project, accessed through the yask MCP server.
@@ -25,7 +25,7 @@ Safe crates never call libc. Syscall wrappers return `Result<_, SyscallError>` v
 - `cargo build`, `cargo fmt`, `cargo clippy -- -D warnings`
 - `cargo nextest run --status-level fail --show-progress none`. **Never `cargo test`**: its shared harness breaks `fork()`-based tests (hangs, fd corruption, interference).
 - `python3 tools/complexity.py`: line-budget report; `--check` fails on any non-test Rust file >90 tokei LoC.
-- `python3 tools/lessons_check.py`: checks `LESSONS: "<heading prefix>"` citations, `*.rs` references, and `path.rs::ident` references in `*.rs` comments; `--check` fails on a dangling citation, an unresolved path, or a dangling code-comment ident.
+- `python3 tools/lessons_check.py`: checks `LESSONS: "<heading prefix>"` citations across `docs/lessons/*.md`, `*.rs` references, and `path.rs::ident` references in `*.rs` comments; `--check` fails on a dangling citation, an unresolved path, or a dangling code-comment ident.
 - `nix build` → `result/bin/fdshell`. `nix flake check --build-all`: fmt, clippy, complexity, lessons, nextest.
 - Version comes from `safe/fdshell/Cargo.toml`. `package.nix` params: `doFmt`, `doClippy`, `doTests`, `doCoverage`, `doComplexity`, `doLessons`.
 

@@ -102,7 +102,7 @@ fn nesting_restored_after_failure() {
 /// 1.18-2.29 s quiet (median 1.40), 6.36-15.98 s loaded (median 9.08) — a quarter
 /// of the loaded runs pass the plain 10 s period, so only this test's kill is
 /// widened in `.config/nextest.toml`, never the global 10 s period the suite
-/// bounds itself by (LESSONS.md: "A CPU-burn timing test measures nothing in a
+/// bounds itself by (LESSONS: "A CPU-burn timing test measures nothing in a
 /// release build").
 #[test]
 fn while_body_counts_toward_limit() {
@@ -125,7 +125,7 @@ fn while_body_counts_toward_limit() {
 /// 1.30-1.98 s quiet (median 1.35), 5.25-14.17 s loaded (median 9.00) — a quarter
 /// of the loaded runs pass the plain 10 s period, so only this test's kill is
 /// widened in `.config/nextest.toml`, never the global 10 s period the suite
-/// bounds itself by (LESSONS.md: "A CPU-burn timing test measures nothing in a
+/// bounds itself by (LESSONS: "A CPU-burn timing test measures nothing in a
 /// release build").
 #[test]
 fn for_body_counts_toward_limit() {
@@ -148,7 +148,7 @@ fn for_body_counts_toward_limit() {
 /// 0.59-1.24 s quiet (median 1.18), 5.94-17.29 s loaded (median 9.06) — a quarter
 /// of the loaded runs pass the plain 10 s period, so only this test's kill is
 /// widened in `.config/nextest.toml`, never the global 10 s period the suite
-/// bounds itself by (LESSONS.md: "A CPU-burn timing test measures nothing in a
+/// bounds itself by (LESSONS: "A CPU-burn timing test measures nothing in a
 /// release build").
 #[test]
 fn case_body_counts_toward_limit() {

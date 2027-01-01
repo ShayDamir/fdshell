@@ -31,7 +31,7 @@ pub(super) fn run(
         .borrow()
         .change_context(ChildProcessError::BorrowFailed)?;
     // `run_external` re-borrows the cell to glob the command name, so the
-    // trace borrow must end first (RefCell, LESSONS.md). `command NAME`
+    // trace borrow must end first (RefCell, docs/lessons/). `command NAME`
     // dispatches as a builtin only when the name is in the dispatch table;
     // otherwise it falls through to the external (PATH) search (POSIX #6.6).
     let builtin = match cmd.prefix {

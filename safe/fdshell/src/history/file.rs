@@ -134,8 +134,8 @@ pub(crate) fn write(path: &ExportedCStr, append: bool, payload: &[u8]) -> Result
 
 /// The read's syscalls: the whole file, or nothing at all. `O_CLOEXEC` is the only
 /// flag it needs (STYLE §5.2), so the call names it alone — summing it with the zero
-/// `O_RDONLY` is a `+` that carries no rule (LESSONS: "An `O_RDONLY` (== 0) flag is
-/// inert and makes a `|` flag expression unkillable").
+/// `O_RDONLY` is a `+` that carries no rule (LESSONS: "`|` on disjoint bit flags
+/// produces equivalent mutants").
 pub(crate) fn read_all(path: &ExportedCStr) -> Option<Vec<u8>> {
     let fd = open(path, O_CLOEXEC).ok()?;
     let mut out = Vec::new();

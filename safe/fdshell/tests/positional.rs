@@ -121,7 +121,7 @@ fn shift_keeps_program_name_and_rebases_positionals() {
 
 /// `set -u` reports an out-of-range `$N` and names the index (bash:
 /// `4: unbound variable`). fdshell's `-c` mode exits 1 where bash exits 127
-/// (LESSONS.md accepts the rc asymmetry).
+/// (docs/lessons/ accepts the rc asymmetry).
 #[test]
 fn nounset_out_of_range_positional_bails() {
     let (out, err, code) = run(r#"set -- a; set -u; echo "${4}""#);

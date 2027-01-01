@@ -5,7 +5,7 @@
 //! first alternative is ranked before one on its second.
 //!
 //! The DFS is an explicit `Vec` stack, not a recursion — the pattern is user
-//! data and LESSONS.md records what a recursive descent over input costs
+//! data and docs/lessons/ records what a recursive descent over input costs
 //! ("Recursive glob_match caused stack overflow"). An instruction the start
 //! cannot reach keeps the top rank, so it loses every visit-once contest rather
 //! than being dropped.

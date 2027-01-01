@@ -31,8 +31,8 @@ impl LocalFd {
     /// The mode is deliberately not a parameter: the point of the wrapper is
     /// that no caller can request a writable re-open. `O_RDONLY` goes in alone —
     /// it is `0`, so putting it in a flag expression only makes the operator
-    /// unkillable (LESSONS: "An `O_RDONLY` (== 0) flag is inert and makes a `|`
-    /// flag expression unkillable").
+    /// unkillable (LESSONS: "`|` on disjoint bit flags produces equivalent
+    /// mutants").
     ///
     /// The caller inherits a `/proc` runtime dependency.
     pub fn reopen_read_only(&self) -> Result<LocalFd, Report<SyscallError>> {
