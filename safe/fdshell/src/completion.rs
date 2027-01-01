@@ -25,6 +25,7 @@ pub(crate) mod external;
 pub(crate) mod lcp;
 pub(crate) mod list;
 pub(crate) mod matching;
+pub(crate) mod path;
 pub(crate) mod rank;
 pub(crate) mod word;
 

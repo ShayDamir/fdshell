@@ -51,6 +51,6 @@
 - [Control flow status and errors](control-flow-status-and-errors.md): 21 entries
 - [Processes jobs and signals](processes-jobs-and-signals.md): 22 entries
 - [Builtins](builtins.md): 30 entries
-- [Interactive prompt and editing](interactive-prompt-and-editing.md): 21 entries
+- [Interactive prompt and editing](interactive-prompt-and-editing.md): 22 entries
 - [Linux syscalls and uapi](linux-syscalls-and-uapi.md): 35 entries
 - [Pattern matching and regex](pattern-matching-and-regex.md): 4 entries

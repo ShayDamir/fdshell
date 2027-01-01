@@ -807,3 +807,17 @@ sees EOF. Pins: `safe/fdshell/src/completion/cache/scan/tests.rs::a_hit_avoids_a
 `safe/fdshell/src/completion/cache/scan/tests.rs::a_batch_failure_returns_the_partial_listing_and_caches_nothing`,
 `safe/fdshell/src/completion/cache/tests.rs::a_hit_protects_from_eviction_proving_lru_over_fifo`,
 and `safe/fdshell/src/completion/cache/source/tests.rs::a_real_directory_lists_the_same_twice_through_a_clone`.
+
+## A path provider resolves through a pinned dirfd and never re-resolves a path string (task #938)
+
+The path provider splits the word at its last `/` and opens the
+directory part with `openat2` relative to the shell's pinned cwd
+dirfd (`AT_FDCWD` only when none was handed in). A string
+re-resolution would race the `cd`/rename window the pinned fd closes,
+and a `/proc/self/fd/N` round-trip would give up the fd-safety the
+cache is keyed on. The append character is free for the same reason:
+the listing carries only names plus `d_type`, so directories get `/`
+and everything else — `DT_UNKNOWN`, symlinks included — gets a space,
+with no per-entry stat. Pins: `safe/fdshell/src/completion/path/tests.rs`
+(nested, missing-dir, cache reuse) and
+`safe/fdshell/src/completion/path/render/tests.rs`.

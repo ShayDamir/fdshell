@@ -17,6 +17,7 @@ pub use libc::O_WRONLY;
 
 pub use libc::AT_EMPTY_PATH;
 pub use libc::AT_SYMLINK_NOFOLLOW;
+pub use libc::DT_DIR;
 pub use libc::F_DUPFD_CLOEXEC;
 pub use libc::F_GETFD;
 pub use libc::F_SETFD;
