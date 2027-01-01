@@ -13,7 +13,7 @@ use sys::ImportedStr;
 use sys::ShortCStr;
 use sys::siginfo::WaitStatus;
 
-use super::super::{ShellState, jobs::Jobs, procsub::ProcSubst};
+use super::super::{ShellState, execution::Execution, jobs::Jobs, procsub::ProcSubst};
 use super::seeds;
 use crate::envfilter::EnvFilter;
 
@@ -41,29 +41,31 @@ pub(crate) fn build() -> ShellState {
         positional: VecDeque::new(),
         program_name: ImportedStr::shell(ShortCStr::from(c"fdshell")),
         frames: Vec::new(),
-        last_status: WaitStatus::Exited(0),
-        pipe_status_prefix: Vec::new(),
-        pipe_status_last: None,
-        word0_vanished: false,
-        last_substitution: None,
-        shell_pid: sys::env::getpid(),
-        last_bg_pid: None,
-        child_utime: 0,
-        child_stime: 0,
+        execution: Execution {
+            last_status: WaitStatus::Exited(0),
+            pipe_status_prefix: Vec::new(),
+            pipe_status_last: None,
+            word0_vanished: false,
+            last_substitution: None,
+            shell_pid: sys::env::getpid(),
+            last_bg_pid: None,
+            child_utime: 0,
+            child_stime: 0,
+            nesting: 0,
+            loop_depth: 0,
+            errexit_gated: false,
+            status_negated: false,
+            async_stdin_pending: None,
+            eval_depth: 0,
+            command_number: 0,
+        },
         env_filter: EnvFilter::new(),
         shell_sock: None,
         strict_dirfd: None,
         environ: seeds::seeded_environ(sys::env::environ_snapshot()),
-        nesting: 0,
-        loop_depth: 0,
-        errexit_gated: false,
-        status_negated: false,
-        async_stdin_pending: None,
-        eval_depth: 0,
         ifs: ShellState::default_ifs(),
         optind: crate::intercept::getopts::DEFAULT_OPTIND,
         optchar: 0,
-        command_number: 0,
         history: VecDeque::new(),
         history_read: 0,
         history_at_startup: false,
