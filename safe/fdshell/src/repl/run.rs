@@ -13,7 +13,10 @@ mod seed;
 use core::fmt::Write;
 use error_stack::{Report, ResultExt};
 
+use alloc::rc::Rc;
+
 use crate::app::AppError;
+use crate::completion::companion::CompanionHandle;
 use crate::repl::line::LineReader;
 use crate::repl::{handle, prompt};
 use crate::state::ShellState;
@@ -24,8 +27,21 @@ pub fn run(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
     seed::seed_state(cell)?;
     crate::history::load_at_startup(cell);
     let mut input = LineReader::new();
+    let companion = Rc::new(CompanionHandle::new());
+    let result = loop_inputs(cell, &mut input, companion.clone());
+    // Every exit — end of input, error, or `?` above — closes the shell
+    // end of the companion socketpair and reaps it (task #946).
+    companion.shutdown();
+    result
+}
+
+fn loop_inputs(
+    cell: &ForkCell<ShellState>,
+    input: &mut LineReader,
+    companion: Rc<CompanionHandle>,
+) -> Result<(), Report<AppError>> {
     loop {
-        let Some(text) = input::read_input(cell, &mut input)? else {
+        let Some(text) = input::read_input(cell, input, companion.clone())? else {
             // End of input ends the shell: the EXIT trap runs first, at most
             // once per shell, and its report is written here (the `Ok(())`
             // contract, the plan's decision for task #585).

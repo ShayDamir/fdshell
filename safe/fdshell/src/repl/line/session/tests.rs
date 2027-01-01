@@ -23,6 +23,7 @@ use error_stack::Report;
 
 use super::seams::{Seams, TermiosOp};
 use crate::app::AppError;
+use crate::completion::NoWords;
 use crate::interrupt::Decision;
 use crate::repl::line::keymap::Keymap;
 use sys::dup::close;
@@ -167,6 +168,7 @@ fn run(script: &Script, prompt: &[u8], prompt_width: usize, columns: u16) -> Obs
         decision: script.decision,
         mode: script.mode,
         set_mode: &mut set_mode,
+        provider: alloc::boxed::Box::new(NoWords),
     };
     let result = super::read_line(prompt.to_vec(), prompt_width, &mut buf, usize::MAX, seams);
     Obs {

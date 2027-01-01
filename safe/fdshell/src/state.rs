@@ -153,6 +153,7 @@ pub struct ShellState {
 }
 
 mod arrays;
+mod companion;
 mod ctor;
 mod cwd;
 mod execution;

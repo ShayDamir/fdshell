@@ -8,13 +8,29 @@
 //! "Clearing O_NONBLOCK with F_SETFL keeps SOCK_CLOEXEC".
 
 mod io;
+pub(crate) mod launch;
+pub(crate) mod lazy;
+pub(crate) mod serve;
 mod wire;
+
+pub(crate) use launch::CompanionHandle;
 
 use alloc::vec::Vec;
 
-use sys::{LocalFd, SyscallError};
+use sys::{LocalFd, ShortCStr, SyscallError};
 
 use super::Provider;
+
+/// Whether `argv0` names the companion (busybox-style argv0 dispatch):
+/// the launcher execs the configured path with argv[0] forced to this
+/// name, so setting `FDSHELL_COMPANION` to the fdshell binary itself
+/// runs the reference companion.
+pub fn is_companion_invocation(argv0: &ShortCStr) -> bool {
+    let base = argv0.rfind_byte(b'/').map_or(0, |i| i + 1);
+    argv0
+        .get(base..)
+        .is_some_and(|name| name.eq_bytes(b"fdshell-companion"))
+}
 
 pub(crate) struct Companion {
     fd: LocalFd,

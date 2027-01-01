@@ -12,12 +12,14 @@
 //! poll's answer is a fact about *right now*, and a wall-clock wait instead of an
 //! event is load-flaky (LESSONS: "Test tty-gated behavior from safe-crate integration tests via `script`").
 
+use alloc::boxed::Box;
 use alloc::vec::Vec;
 use error_stack::Report;
 
 use sys::ShortCStr;
 
 use crate::app::AppError;
+use crate::completion::Provider;
 use crate::interrupt::Decision;
 use crate::repl::line::keymap::Keymap;
 
@@ -87,4 +89,8 @@ pub(crate) struct Seams<'a> {
     /// reports a new mode, before the outcome's bytes go out. `tty.rs` wires it to
     /// `ShellState::keymap`.
     pub(crate) set_mode: &'a mut ModePolicy<'a>,
+    /// The completion provider Tab asks (task #946): the lazy companion
+    /// when `FDSHELL_COMPANION` is set, the seam's null one otherwise.
+    /// `tty.rs` builds it per prompt from the shell state.
+    pub(crate) provider: Box<dyn Provider>,
 }

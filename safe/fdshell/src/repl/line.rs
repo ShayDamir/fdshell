@@ -10,10 +10,12 @@ mod session;
 
 pub(crate) use reader::LineReader;
 
+use alloc::rc::Rc;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::app::AppError;
+use crate::completion::companion::CompanionHandle;
 use crate::state::ShellState;
 use sys::fork_cell::ForkCell;
 
@@ -43,9 +45,10 @@ pub(crate) fn read_line(
     prompt_width: usize,
     limit: usize,
     input: &mut LineReader,
+    handle: Rc<CompanionHandle>,
 ) -> Result<bool, Report<AppError>> {
     let line = if is_tty(cell)? {
-        session::tty::prompt_session(cell, input, prompt, prompt_width, buf, limit)?
+        session::tty::prompt_session(cell, input, prompt, prompt_width, buf, limit, handle)?
     } else {
         sys::OUT.write_all(&prompt).change_context(AppError::Read)?;
         input.read_into(cell, buf, limit)?

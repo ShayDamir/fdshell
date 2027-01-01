@@ -866,3 +866,32 @@ only the fragment. Pins:
 value, `--`, clusters) and
 `safe/fdshell/src/completion/spec/tests.rs` (single-use, unknown-flag
 fallback).
+
+## A companion is launched once, lazily, and its failure is terminal (task #946)
+
+A long-lived completion companion over a socketpair is launched on the
+first Tab, never per keystroke and never at session start: the
+`Untried → Running | Failed` state machine in
+`safe/fdshell/src/completion/companion/launch.rs` takes its command
+and cwd snapshot at that first attempt only, and `Failed` is terminal
+for the session, so a missing binary degrades to "no candidates"
+instead of a retry storm. The hand-off is the `FDSHELL_SOCKET`
+pattern: fresh `export()` dups of the socketpair end and the pinned
+cwd dirfd, rendered as env-var numbers inside the fork window, with
+argv[0] forced to `fdshell-companion` so the binary itself serves via
+argv0 dispatch. An exec failure is invisible to the parent without a
+CLOEXEC error pipe (the child writes a byte, a successful exec closes
+the write end), and the parent must read it before treating the launch
+as running. Cleanup is explicit and single-threaded: `shutdown()` on
+every `repl::run::run` exit drops the shell end (EOF, exit 0), then
+`poll_exit`, and only a still-running companion gets `SIGTERM` plus a
+blocking `wait_stop_or_exit` — no watcher thread, no zombie. The
+reference companion enumerates only through the shared
+`candidates_from` over the handed dirfd, so its hidden-file, append
+and cap rules match the in-shell path provider by construction.
+`FDSHELL_COMPANION` is read from the `strings` store (not `environ`,
+which it is not seeded from), so in-shell assignment configures it.
+Pins: `safe/fdshell/src/completion/companion/launch/tests.rs`
+(started once, EOF exit, failure terminal, shutdown reaping),
+`safe/fdshell/src/completion/companion/serve/tests.rs`, and
+`safe/fdshell/tests/companion.rs` (argv0 dispatch, exit 2).

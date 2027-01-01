@@ -40,38 +40,51 @@ impl Path {
 
 impl Provider for Path {
     fn candidates(&self, _buffer: &[u8], _cursor: usize, word: &[u8]) -> Vec<Vec<u8>> {
-        let split = split::split(word);
-        let Some(dir) = self.open_dir(&split) else {
-            return Vec::new();
-        };
-        let listing = self.lookup(dir.fd());
-        render::render(split.prefix, split.fragment, &listing)
+        candidates_from(self.cwd.as_ref(), &mut self.cache.borrow_mut(), word)
     }
 }
 
-impl Path {
-    fn lookup(&self, fd: &LocalFd) -> Vec<ListingEntry> {
-        let mut source = LocalFdSource::new(fd);
-        self.cache.borrow_mut().lookup(&mut source)
-    }
+/// Candidates for `word` relative to the pinned `root` (or the process cwd
+/// when `root` is `None`), through the shared `DirCache`. The companion
+/// server owns a `DirCache` and calls this over the dirfd handed to it at
+/// launch, so its hidden-file gating, `d_type` append rule and caps match
+/// this provider by construction. An absolute word still resolves through
+/// `openat2`, which ignores the dirfd for absolute names — the same
+/// inherited semantics `Path` has, kept deliberately.
+pub(crate) fn candidates_from(
+    root: Option<&LocalFd>,
+    cache: &mut DirCache,
+    word: &[u8],
+) -> Vec<Vec<u8>> {
+    let split = split::split(word);
+    let Some(dir) = open_dir(root, &split) else {
+        return Vec::new();
+    };
+    let listing = lookup(cache, dir.fd());
+    render::render(split.prefix, split.fragment, &listing)
+}
 
-    fn base(&self) -> AtFd<'_> {
-        self.cwd.as_ref().map_or(AtFd::cwd(), AtFd::from)
-    }
+fn lookup(cache: &mut DirCache, fd: &LocalFd) -> Vec<ListingEntry> {
+    let mut source = LocalFdSource::new(fd);
+    cache.lookup(&mut source)
+}
 
-    fn open_dir(&self, split: &split::Split<'_>) -> Option<Dir<'_>> {
-        match split.dir_part {
-            None => match &self.cwd {
-                Some(fd) => Some(Dir::Borrowed(fd)),
-                None => open_at(AtFd::cwd(), c".").map(Dir::Owned),
-            },
-            Some([]) => open_at(self.base(), c"/").map(Dir::Owned),
-            Some(part) => {
-                let Ok(name) = ShortCStr::from_slice(part) else {
-                    return None;
-                };
-                open_at(self.base(), name.export()).map(Dir::Owned)
-            }
+fn base(root: Option<&LocalFd>) -> AtFd<'_> {
+    root.map_or(AtFd::cwd(), AtFd::from)
+}
+
+fn open_dir<'a>(root: Option<&'a LocalFd>, split: &split::Split<'_>) -> Option<Dir<'a>> {
+    match split.dir_part {
+        None => match root {
+            Some(fd) => Some(Dir::Borrowed(fd)),
+            None => open_at(AtFd::cwd(), c".").map(Dir::Owned),
+        },
+        Some([]) => open_at(base(root), c"/").map(Dir::Owned),
+        Some(part) => {
+            let Ok(name) = ShortCStr::from_slice(part) else {
+                return None;
+            };
+            open_at(base(root), name.export()).map(Dir::Owned)
         }
     }
 }

@@ -15,10 +15,15 @@
 //! question is the one that decides whether there is a session at all, and a failure
 //! there is the degrade in `canonical.rs`.
 
+use alloc::boxed::Box;
+use alloc::rc::Rc;
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use crate::app::AppError;
+use crate::completion::Provider;
+use crate::completion::companion::CompanionHandle;
+use crate::completion::companion::lazy::LazyCompanion;
 use crate::repl::line::LineReader;
 use crate::repl::line::keymap::Keymap;
 use crate::repl::line::reader::shared::put_back_shared;
@@ -39,6 +44,7 @@ pub(crate) fn prompt_session(
     prompt_width: usize,
     buf: &mut Vec<u8>,
     limit: usize,
+    handle: Rc<CompanionHandle>,
 ) -> Result<bool, Report<AppError>> {
     let mut saved = Termios::default();
     let columns = sys::tiocgwinsz::get(sys::IN.as_raw())
@@ -57,6 +63,18 @@ pub(crate) fn prompt_session(
         state.keymap = mode;
         Ok(())
     };
+    // The completion provider for this prompt: the configured command
+    // and a clone of the pinned cwd fd, snapshotted now; the launch
+    // itself happens lazily on the first Tab and only once (task #946).
+    // The borrow ends before the session's syscalls.
+    let (command, cwd) = {
+        let state = cell.borrow().change_context(AppError::Borrow)?;
+        (
+            state.companion_command(),
+            state.cwd_fd().and_then(|fd| fd.try_clone().ok()),
+        )
+    };
+    let provider: Box<dyn Provider> = Box::new(LazyCompanion::new(handle, command, cwd));
     let seams = Seams {
         read: &mut read,
         put_back: &mut put_back,
@@ -69,6 +87,7 @@ pub(crate) fn prompt_session(
         decision,
         mode,
         set_mode: &mut set_mode,
+        provider,
     };
     read_line(prompt, prompt_width, buf, limit, seams)
 }
