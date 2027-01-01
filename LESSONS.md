@@ -17559,3 +17559,27 @@ operands behind them ignored (bash 5.3.20 measured). Pins:
 `tests/exit_status.rs::exit_with_extra_words_is_too_many_arguments`,
 `tests/alias.rs::alias_print_flag_lists_all_and_ignores_operands`,
 `tests/positional.rs::shift_with_extra_words_is_too_many_arguments`.
+
+## A `HOME`-derived `cd` is `AT_FDCWD`-rooted absolute resolution by design (task #26)
+
+`~` expansion is purely textual: `safe/fdshell/src/substitute/tilde.rs`
+pushes the `HOME` string into the output word and opens nothing, so the
+only open a `~` / `$HOME` operand can reach is the one `cd` performs —
+`safe/fdshell/src/cd.rs`'s single `open_dir`, shared by the bare `cd`
+(`CdTarget::Home`) and by `~` / `$HOME` operands, which arrive as
+`CdTarget::Path` after substitution. That open is `AT_FDCWD`-rooted and
+absolute-allowed by design: `cd` moves the base, so re-rooting it at the
+strict resolution base (`strict_base_fd`) would be incoherent, and
+inventing a `%HOME` fd variable to make `~` fd-relative would change
+`echo` / assignment / pattern semantics for display-only text. Strict
+mode therefore hardens only the symlink policy: the `cd` open carries
+`RESOLVE_NO_SYMLINKS` when `strict` is on (final-component `O_NOFOLLOW`
+in every mode), and no `RESOLVE_BENEATH` — absolute operands and `cd ..`
+stay the documented escape hatch. A symlinked *intermediate* component
+of `$HOME` is the shape that needs the flag; the final-component flag
+alone leaves it open. Pins: `safe/fdshell/src/cd/tests.rs`'s
+`strict_home_through_intermediate_symlink_fails`,
+`strict_path_through_intermediate_symlink_fails` and
+`non_strict_home_through_intermediate_symlink_succeeds`, and
+`safe/fdshell/tests/strict.rs`'s `strict_cd_home_through_intermediate_symlink_fails`
+with its `~/x`, `$HOME` and `echo ~/x` siblings.

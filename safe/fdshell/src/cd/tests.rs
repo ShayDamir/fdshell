@@ -328,6 +328,91 @@ fn cd_file_fails() {
     });
 }
 
+/// A scratch layout whose home is reached through an **intermediate**
+/// symlink: `real/home` holds the marker, `link -> real`, and the home
+/// operand is `link/home` — the final component is a real directory, so
+/// only `RESOLVE_NO_SYMLINKS` (not `O_NOFOLLOW`) can refuse it.
+fn linked_home(tag: &str) -> (Scratch, std::path::PathBuf) {
+    let dir = scratch(&format!("cd-{tag}"));
+    std::fs::create_dir_all(dir.join("real/home")).unwrap();
+    std::fs::write(dir.join("real/home/marker"), b"x").unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+    let home = dir.join("link/home");
+    (dir, home)
+}
+
+fn strict_state() -> ShellState {
+    let mut state = ShellState::new();
+    state.options |= crate::options::STRICT;
+    state
+}
+
+/// Task #26: under strict, the bare `cd` refuses a `$HOME` whose path
+/// crosses a symlinked intermediate component. Runs in-process: a failed
+/// `cd` never reaches `fchdir`, and the fork would drop the gcov counters
+/// for the strict branch (see `cd_home_empty_is_the_open_failure`).
+#[test]
+fn strict_home_through_intermediate_symlink_fails() {
+    let (_dir, home) = linked_home("strict-home-link");
+    let mut state = strict_state();
+    state.environ.clear();
+    state.set_var(c"HOME".into(), ImportedStr::shell(sc(&home)));
+    let e = cd(CdTarget::Home, &mut state, pos()).unwrap_err();
+    let CdError::CdPathOpenTarget { name } = e.current_context() else {
+        panic!(
+            "expected a named open failure, got {:?}",
+            e.current_context()
+        );
+    };
+    assert!(name.eq_bytes(home.to_str().unwrap().as_bytes()));
+    assert_eq!(rows(&state, "OLDPWD"), (None, None));
+    assert!(!state.fds.contains_key::<sys::ShortCStr>(&c"CWD".into()));
+}
+
+/// The strict-only pin: the same layout succeeds with strict off, and the
+/// marker is reachable through the followed link.
+#[test]
+fn non_strict_home_through_intermediate_symlink_succeeds() {
+    let (_dir, home) = linked_home("home-link");
+    child_test(|| {
+        let mut state = ShellState::new();
+        state.environ.clear();
+        state.set_var(c"HOME".into(), ImportedStr::shell(sc(&home)));
+        cd(CdTarget::Home, &mut state, pos()).unwrap();
+        sys::openat2::open(c"marker", sys::fcntl::O_RDONLY).unwrap();
+    });
+}
+
+/// The `Path` arm is hardened the same way: a strict path operand through
+/// a symlinked intermediate component fails, in-process for coverage.
+#[test]
+fn strict_path_through_intermediate_symlink_fails() {
+    let (_dir, home) = linked_home("strict-path-link");
+    let mut state = strict_state();
+    let e = cd(CdTarget::Path(sc(&home)), &mut state, pos()).unwrap_err();
+    let CdError::CdPathOpenTarget { name } = e.current_context() else {
+        panic!(
+            "expected a named open failure, got {:?}",
+            e.current_context()
+        );
+    };
+    assert!(name.eq_bytes(home.to_str().unwrap().as_bytes()));
+    assert!(!state.fds.contains_key::<sys::ShortCStr>(&c"CWD".into()));
+}
+
+/// Strict `cd` is not over-broad: a real directory with no symlinked
+/// component opens and the marker is reachable.
+#[test]
+fn strict_path_to_real_dir_succeeds() {
+    let (dir, _home) = linked_home("strict-real");
+    let real = dir.join("real/home");
+    child_test(|| {
+        let mut state = strict_state();
+        cd(CdTarget::Path(sc(&real)), &mut state, pos()).unwrap();
+        sys::openat2::open(c"marker", sys::fcntl::O_RDONLY).unwrap();
+    });
+}
+
 #[test]
 fn cd_symlink_to_dir_fails() {
     child_test(|| {

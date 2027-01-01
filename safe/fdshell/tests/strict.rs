@@ -58,6 +58,29 @@ fn run_path(dir: &std::path::Path, path: &str, script: &str) -> Output {
         .unwrap()
 }
 
+/// Run with `HOME` replaced by `home` and the process CWD at `dir`.
+fn run_home(dir: &std::path::Path, home: &str, script: &str) -> Output {
+    Command::new(BIN)
+        .current_dir(dir)
+        .env("HOME", home)
+        .args(["-c", script])
+        .output()
+        .unwrap()
+}
+
+/// A scratch layout whose home is reached through an **intermediate**
+/// symlink: `real/home` holds `marker` and `x/`, `link -> real`, and the
+/// home operand is `link/home`. Returns `(scratch, home via link, real)`.
+fn linked_home_scratch() -> (Scratch, std::path::PathBuf, std::path::PathBuf) {
+    let dir = scratch();
+    std::fs::create_dir_all(dir.join("real/home/x")).unwrap();
+    std::fs::write(dir.join("real/home/marker"), b"x").unwrap();
+    std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+    let home = dir.join("link/home");
+    let real = dir.join("real/home");
+    (dir, home, real)
+}
+
 fn stdout(out: &Output) -> String {
     str::from_utf8(&out.stdout).unwrap().to_string()
 }
@@ -843,4 +866,93 @@ fn strict_pin_and_symlink_policy_together() {
     let err = stderr(&out);
     assert!(err.contains("strict"), "stderr={err:?}");
     assert!(err.contains("symlink"), "stderr={err:?}");
+}
+
+/// Task #26: under strict the bare `cd` refuses a `$HOME` whose path
+/// crosses a symlinked intermediate component — the final component is a
+/// real directory, so only `RESOLVE_NO_SYMLINKS` can refuse it. The `&&`
+/// short-circuits on the failed `cd`, so `landed` proves the move.
+#[test]
+fn strict_cd_home_through_intermediate_symlink_fails() {
+    let (dir, home, _real) = linked_home_scratch();
+    let home = home.to_str().unwrap().to_string();
+    let out = run_home(
+        &dir,
+        &home,
+        "shopt -s strict; cd && builtin echo landed; builtin echo done",
+    );
+    assert_eq!(stdout(&out), "done\n", "stderr={}", stderr(&out));
+    assert!(stderr(&out).contains(&home), "stderr={}", stderr(&out));
+}
+
+/// The strict-only pin: the same layout, strict off, lands in the real
+/// home and a relative marker open succeeds.
+#[test]
+fn non_strict_cd_home_through_intermediate_symlink_succeeds() {
+    let (dir, home, _real) = linked_home_scratch();
+    let out = run_home(&dir, home.to_str().unwrap(), "cd; cat marker");
+    assert_eq!(stdout(&out), "x", "stderr={}", stderr(&out));
+}
+
+/// Task #26, `Path` arm: `cd ~/x` expands textually to the linked home,
+/// and the strict open refuses the symlinked intermediate component.
+#[test]
+fn strict_cd_tilde_through_intermediate_symlink_fails() {
+    let (dir, home, _real) = linked_home_scratch();
+    let home = home.to_str().unwrap().to_string();
+    let out = run_home(
+        &dir,
+        &home,
+        "shopt -s strict; cd ~/x && builtin echo landed; builtin echo done",
+    );
+    assert_eq!(stdout(&out), "done\n", "stderr={}", stderr(&out));
+    assert!(
+        stderr(&out).contains(&format!("{home}/x")),
+        "stderr={}",
+        stderr(&out)
+    );
+}
+
+/// Task #26, `Path` arm: `cd $HOME` is the same linked operand through the
+/// variable expansion, and the strict open refuses it.
+#[test]
+fn strict_cd_dollar_home_through_intermediate_symlink_fails() {
+    let (dir, home, _real) = linked_home_scratch();
+    let home = home.to_str().unwrap().to_string();
+    let out = run_home(
+        &dir,
+        &home,
+        "shopt -s strict; cd $HOME && builtin echo landed; builtin echo done",
+    );
+    assert_eq!(stdout(&out), "done\n", "stderr={}", stderr(&out));
+    assert!(stderr(&out).contains(&home), "stderr={}", stderr(&out));
+}
+
+/// Strict `cd` is not over-broad: an absolute operand naming a real
+/// directory with no symlinked component still moves the base.
+#[test]
+fn strict_cd_into_real_dir_succeeds() {
+    let (dir, _home, real) = linked_home_scratch();
+    let real = real.to_str().unwrap().to_string();
+    let out = run_home(
+        &dir,
+        "",
+        &format!("shopt -s strict; cd {real}; builtin pwd"),
+    );
+    assert_eq!(stdout(&out), format!("{real}\n"), "stderr={}", stderr(&out));
+}
+
+/// Task #26: `~` stays textual expansion under strict — only the `cd`
+/// open is hardened, so `echo ~/x` still prints the absolute `$HOME/x`.
+#[test]
+fn strict_echo_tilde_still_prints_absolute_home() {
+    let (dir, home, _real) = linked_home_scratch();
+    let home = home.to_str().unwrap().to_string();
+    let out = run_home(&dir, &home, "shopt -s strict; builtin echo ~/x");
+    assert_eq!(
+        stdout(&out),
+        format!("{home}/x\n"),
+        "stderr={}",
+        stderr(&out)
+    );
 }

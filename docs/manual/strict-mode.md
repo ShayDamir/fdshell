@@ -61,6 +61,12 @@ skipped, and the glob walk drops a symlinked branch silently (bash's shape).
 and `cd ..` remains the escape hatch above. The `*at` builtins keep their own
 `--resolve` flag; strict mode adds no resolve flags to them.
 
+Strict `cd` opens carry `RESOLVE_NO_SYMLINKS` too — the bare form, `~`,
+`$HOME` and path operands alike — so a symlinked component of the target,
+including one inside `$HOME`, is refused instead of followed. Absolute
+operands and `cd ..` remain allowed: `cd` is not covered by the ban above,
+only the symlink policy extends to it, and `~` stays textual expansion.
+
 `strict` is inherited by the forked command-substitution child, so the program
 word and `PATH` bans apply inside `$( … )` and `` ` … ` `` as well: with an
 ambient absolute `PATH`, fdshell's own builtins (`builtin …`) are the only

@@ -6,7 +6,8 @@ use crate::envvars;
 use crate::error::cd::CdError;
 use crate::state::{FdVar, ShellState};
 use sys::fcntl::{O_DIRECTORY, O_NOFOLLOW};
-use sys::{LocalFd, Origin, Position, ShortCStr, Trace};
+use sys::openat2::{OpenHow, RESOLVE_NO_SYMLINKS};
+use sys::{AtFd, LocalFd, Origin, Position, ShortCStr, Trace};
 
 /// The directory to move to. The caller (`intercept/cd.rs`) decides **which**
 /// form a `cd` line is: it owns the raw word, the expanded fields and the
@@ -42,7 +43,7 @@ pub(crate) fn cd(
         CdTarget::Home => cd_home(state)?,
         CdTarget::OldCwd => cd_var(&c"OLDCWD".into(), state)?,
         CdTarget::Var(name) => cd_var(&name, state)?,
-        CdTarget::Path(path) => cd_path(&path)?,
+        CdTarget::Path(path) => cd_path(&path, state.strict())?,
     };
     let old = envvars::printed();
     new_fd.fchdir().change_context(CdError::CdPathOpen)?;
@@ -62,12 +63,13 @@ pub(crate) fn cd(
 /// open and fails there. The provenance stays `Origin::EnvVar(HOME)`, as
 /// before: it names the `HOME` fact, and the "environment variable HOME"
 /// wording of `child/explain.rs` is the known imprecision of that variant
-/// (renaming it touches `unsafe/sys`, out of this file's scope).
+/// (renaming it touches `unsafe/sys`, out of this file's scope). Under
+/// `strict` the open rejects symlinked components, see [`open_dir`].
 fn cd_home(state: &ShellState) -> Result<(LocalFd, Origin), Report<CdError>> {
     let home = state
         .var_value(&ShortCStr::from(c"HOME"))
         .ok_or(CdError::HomeNotSet)?;
-    let fd = open_dir(&home)?;
+    let fd = open_dir(&home, state.strict())?;
     Ok((fd, Origin::EnvVar(ShortCStr::from(c"HOME"))))
 }
 
@@ -81,17 +83,27 @@ fn cd_var(name: &ShortCStr, state: &ShellState) -> Result<(LocalFd, Origin), Rep
     Ok((fd, src.trace.origin.clone()))
 }
 
-fn cd_path(path: &ShortCStr) -> Result<(LocalFd, Origin), Report<CdError>> {
-    let fd = open_dir(path)?;
+fn cd_path(path: &ShortCStr, strict: bool) -> Result<(LocalFd, Origin), Report<CdError>> {
+    let fd = open_dir(path, strict)?;
     Ok((fd, Origin::File(path.clone())))
 }
 
-fn open_dir(path: &ShortCStr) -> Result<LocalFd, Report<CdError>> {
+/// Open a directory operand, rooted at the process CWD (`AT_FDCWD`) with
+/// absolute operands allowed: `cd` moves the base, so it is not re-rooted
+/// at the strict resolution base. Under `strict` the open also carries
+/// `RESOLVE_NO_SYMLINKS`, so a symlinked component — including one inside
+/// `$HOME` — is refused with `ELOOP`; the final-component `O_NOFOLLOW`
+/// applies in every mode (task #26).
+fn open_dir(path: &ShortCStr, strict: bool) -> Result<LocalFd, Report<CdError>> {
     // `+` not `|`: disjoint flags, `|` would leave an unkillable `|`-`^` mutant (LESSONS.md)
+    let mut how = OpenHow::new((O_DIRECTORY + O_NOFOLLOW) as u64, 0);
+    if strict {
+        how.resolve = RESOLVE_NO_SYMLINKS;
+    }
     // The named variant carries the operand, the directory the user asked for
     // (task #758): the two other `CdPathOpen` producers — `fchdir` and the
     // `%name` fd variable — have no path in scope to name.
-    sys::openat2::open(path.export(), O_DIRECTORY + O_NOFOLLOW)
+    sys::openat2::openat2(AtFd::cwd(), path.export(), &how)
         .change_context(CdError::CdPathOpenTarget { name: path.clone() })
 }
 

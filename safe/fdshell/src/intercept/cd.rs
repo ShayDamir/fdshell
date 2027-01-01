@@ -17,7 +17,9 @@
 //! - 2+ fields is `cd: too many arguments` and opens nothing (fdshell's rc is
 //!   1 and the report aborts the script — the accepted task #179 family);
 //! - `shopt -s strict` bans nothing here: the base follows the shell, and
-//!   `cd ..` is the documented escape hatch (README "Strict mode").
+//!   `cd ..` is the documented escape hatch (README "Strict mode"). Strict
+//!   `cd` opens still carry `RESOLVE_NO_SYMLINKS` — only the symlink policy
+//!   extends to `cd`, never the absolute-operand ban.
 //!
 //! Option words are parsed on the **expanded fields** (LESSONS #279 item 3),
 //! from the head of the list: `--`, `-L`, `-P` and `-e` are accepted, the last
