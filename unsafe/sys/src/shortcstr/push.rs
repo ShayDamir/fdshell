@@ -50,23 +50,23 @@ impl ShortCStr {
         let additional = bytes.len();
         let new_len = n + additional;
 
-        // 1. Inline with room — direct memcpy, no copy
+        // 1. Inline with room — direct copy. The new length is
+        // built before `buf` is touched; under the guard it cannot
+        // fail, and a fall-through would be rebuilt by case 3.
         if let ShortCStr::Inline { len, buf } = self
             && new_len <= INLINE_CAP
+            && let Ok(new_size) = InlineSize::try_from_u8(new_len as u8)
         {
-            // SAFETY: new_len = n + bytes.len() ≤ INLINE_CAP ≤ buf.len()
-            unsafe {
-                buf.get_unchecked_mut(n..new_len).copy_from_slice(bytes);
+            for (dest, &src) in buf.iter_mut().skip(n).take(additional).zip(bytes.iter()) {
+                *dest = src;
             }
-            // SAFETY: new_len ≤ INLINE_CAP ≤ INLINE_MAX
-            *len = unsafe { InlineSize::from_u8(new_len as u8) };
+            *len = new_size;
             return;
         }
 
         // 2. Static tail slice pushing NUL — already present
         if bytes.len() == 1
-            // SAFETY: bytes is non-empty, checked above.
-            && unsafe { *bytes.get_unchecked(0) } == 0
+            && bytes.first() == Some(&0)
             && let ShortCStr::Static(s, offset, length) = self
             && *offset + *length == s.count_bytes()
         {
@@ -74,20 +74,10 @@ impl ShortCStr {
         }
 
         // 3. Short data — copy into Inline
-        if new_len <= INLINE_CAP {
-            let (src, offset, length) = match self {
-                ShortCStr::Arc {
-                    arc,
-                    offset,
-                    length,
-                } => {
-                    let s: &[u8] = arc;
-                    (s, *offset, *length)
-                }
-                ShortCStr::Static(s, offset, length) => (s.to_bytes(), *offset, *length),
-                _ => unreachable!(),
-            };
-            *self = copy_to_shortcstr(src, offset, length, bytes);
+        if new_len <= INLINE_CAP
+            && let Ok(view) = self.as_bytes()
+        {
+            *self = copy_to_shortcstr(view, 0, view.len(), bytes);
             return;
         }
 

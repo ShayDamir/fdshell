@@ -52,10 +52,18 @@ impl ShortCStr {
             } => arc
                 .get(*offset..offset + length)
                 .ok_or(ShortCStrError::BadState),
-            ShortCStr::Static(s, offset, ..) => s
-                .to_bytes_with_nul()
-                .get(*offset..)
-                .ok_or(ShortCStrError::BadState),
+            ShortCStr::Static(s, offset, length) => {
+                let data_end = offset
+                    .checked_add(*length)
+                    .ok_or(ShortCStrError::BadState)?;
+                let end = data_end.checked_add(1).ok_or(ShortCStrError::BadState)?;
+                if data_end != s.count_bytes() {
+                    return Err(ShortCStrError::BadState);
+                }
+                s.to_bytes_with_nul()
+                    .get(*offset..end)
+                    .ok_or(ShortCStrError::BadState)
+            }
         }
     }
 }

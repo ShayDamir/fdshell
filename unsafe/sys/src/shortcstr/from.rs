@@ -15,8 +15,9 @@ pub(crate) fn from_inline(bytes: &[u8]) -> Result<ShortCStr, ShortCStrError> {
     for (dest, &src) in buf.iter_mut().zip(bytes.iter()) {
         *dest = src;
     }
-    // SAFETY: bytes.len() ≤ INLINE_MAX, checked above.
-    let len = unsafe { InlineSize::from_u8(bytes.len() as u8) };
+    // `bytes.len() ≤ INLINE_MAX` was checked above, so this
+    // cannot fail; propagate rather than assume it.
+    let len = InlineSize::try_from_u8(bytes.len() as u8)?;
     Ok(ShortCStr::Inline { len, buf })
 }
 

@@ -13,7 +13,9 @@ pub(crate) fn copy_to_shortcstr(
     extra: &[u8],
 ) -> ShortCStr {
     let total = length + extra.len();
-    if total <= INLINE_CAP {
+    if total <= INLINE_CAP
+        && let Ok(len) = InlineSize::try_from_u8(total as u8)
+    {
         let mut buf = [0u8; INLINE_CAP];
         for (d, b) in buf.iter_mut().zip(
             src.iter()
@@ -24,8 +26,6 @@ pub(crate) fn copy_to_shortcstr(
         ) {
             *d = b;
         }
-        // SAFETY: total ≤ INLINE_CAP ≤ INLINE_MAX
-        let len = unsafe { InlineSize::from_u8(total as u8) };
         ShortCStr::Inline { len, buf }
     } else {
         let mut v = Vec::with_capacity(total);

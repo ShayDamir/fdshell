@@ -5,6 +5,7 @@ use core::ffi::CStr;
 use std::ffi::CString;
 use std::sync::Arc;
 use std::vec::Vec;
+use sys::shortcstr::InlineSize;
 use sys::{ShortCStr, ShortCStrError};
 
 /// A long (≥100 byte) static CStr for subslicing tests.
@@ -2091,4 +2092,106 @@ fn byte_accessors_answer_none_on_bad_state() {
     };
     assert_eq!(s.get_byte(0), None);
     assert_eq!(s.first_byte(), None);
+}
+
+// --- verify / try_as_ref ---
+
+#[test]
+fn verify_ok_per_variant() {
+    assert!(ShortCStr::new().verify().is_ok());
+    assert!(
+        ShortCStr::from_slice(b"123456789012345678901234567890")
+            .unwrap()
+            .verify()
+            .is_ok()
+    );
+    assert!(ShortCStr::from(LONG).verify().is_ok());
+    assert!(ShortCStr::from(LONG).get(60..).unwrap().verify().is_ok());
+    assert!(ShortCStr::from(LONG).get(10..50).unwrap().verify().is_ok());
+    assert!(
+        ShortCStr::from_slice(b"1234567890123456789012345678901")
+            .unwrap()
+            .verify()
+            .is_ok()
+    );
+    let view = ShortCStr::Arc {
+        arc: Arc::new(b"hello world".to_vec()),
+        offset: 6,
+        length: 5,
+    };
+    assert!(view.verify().is_ok());
+}
+
+#[test]
+fn verify_bad_state_per_variant() {
+    let arc_past_end = ShortCStr::Arc {
+        arc: Arc::new(b"hi".to_vec()),
+        offset: 0,
+        length: 100,
+    };
+    assert!(matches!(
+        arc_past_end.verify(),
+        Err(ShortCStrError::BadState)
+    ));
+    let arc_offset_overflow = ShortCStr::Arc {
+        arc: Arc::new(b"hi".to_vec()),
+        offset: usize::MAX,
+        length: 1,
+    };
+    assert!(matches!(
+        arc_offset_overflow.verify(),
+        Err(ShortCStrError::BadState)
+    ));
+    let arc_interior_nul = ShortCStr::Arc {
+        arc: Arc::new(b"a\0b".to_vec()),
+        offset: 0,
+        length: 3,
+    };
+    assert!(matches!(
+        arc_interior_nul.verify(),
+        Err(ShortCStrError::BadState)
+    ));
+    let static_past_end = ShortCStr::Static(c"hello", 0, 100);
+    assert!(matches!(
+        static_past_end.verify(),
+        Err(ShortCStrError::BadState)
+    ));
+    let mut buf = [0u8; 30];
+    buf[..2].copy_from_slice(b"a\0");
+    let inline_interior_nul = ShortCStr::Inline {
+        len: InlineSize::_2,
+        buf,
+    };
+    assert!(matches!(
+        inline_interior_nul.verify(),
+        Err(ShortCStrError::BadState)
+    ));
+}
+
+#[test]
+fn exported_verify_and_try_as_ref_ok_per_variant() {
+    for s in [
+        ShortCStr::new(),
+        ShortCStr::from(c"hello"),
+        ShortCStr::from(LONG).get(60..).unwrap(),
+        ShortCStr::from(LONG).get(10..50).unwrap(),
+        ShortCStr::from_slice(b"1234567890123456789012345678901").unwrap(),
+    ] {
+        let exported = s.export();
+        assert!(exported.verify().is_ok());
+        assert_eq!(
+            exported.try_as_ref().unwrap().to_bytes(),
+            exported.as_ref().to_bytes()
+        );
+    }
+}
+
+#[test]
+fn exported_cstr_from_static_non_tail_via_try_as_ref() {
+    let s = ShortCStr::from(LONG);
+    let sub = s.get(10..50).unwrap();
+    assert_eq!(
+        sub.export().try_as_ref().unwrap().to_bytes(),
+        &LONG.to_bytes()[10..50]
+    );
 }

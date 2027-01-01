@@ -4,10 +4,8 @@ use crate::shortcstr::{INLINE_CAP, InlineSize, ShortCStr};
 
 impl ShortCStr {
     pub fn new() -> Self {
-        // SAFETY: 0 is ≤ INLINE_MAX.
-        let len = unsafe { InlineSize::from_u8(0) };
         ShortCStr::Inline {
-            len,
+            len: InlineSize::_0,
             buf: [0u8; INLINE_CAP],
         }
     }

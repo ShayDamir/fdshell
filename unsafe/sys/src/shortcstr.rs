@@ -22,6 +22,7 @@ mod push_fallback;
 mod size;
 mod split;
 mod traits;
+mod verify;
 
 pub use error::ShortCStrError;
 pub use float::FloatParse;
@@ -78,20 +79,14 @@ impl ShortCStr {
 
 impl AsRef<CStr> for ExportedCStr {
     fn as_ref(&self) -> &CStr {
-        // as_cstr_bytes() always returns Ok for an ExportedCStr because
-        // ExportedCStr::from guarantees extend_from_slice_unchecked(&[0]) was called (or the
-        // Static variant already has a NUL terminator), and all
-        // offsets/lengths are validated at construction.
-        let bytes = match self.0.as_cstr_bytes() {
-            Ok(b) => b,
-            Err(_) => {
-                // SAFETY: The Err branch is unreachable — the invariants
-                // described above guarantee as_cstr_bytes() returns Ok.
-                unsafe { core::hint::unreachable_unchecked() }
-            }
-        };
-        // SAFETY: ExportedCStr::from guarantees NUL at end of the slice.
-        unsafe { CStr::from_bytes_with_nul_unchecked(bytes) }
+        // `ExportedCStr::from` seals a NUL terminator, so `try_as_ref`
+        // always succeeds for a value built through it. The fallible
+        // path is `try_as_ref`/`verify`; a broken invariant is a
+        // panic here, never undefined behaviour.
+        match self.try_as_ref() {
+            Ok(cstr) => cstr,
+            Err(_) => panic!("ExportedCStr invariant violated; use try_as_ref"),
+        }
     }
 }
 
