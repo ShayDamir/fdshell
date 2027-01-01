@@ -1,5 +1,6 @@
 // mutants: --include-test fdshell --include-test builtin_first
 
+mod names;
 mod table;
 
 use crate::error::child_process::ChildProcessError;
@@ -11,6 +12,7 @@ use sys::ShortCStr;
 
 use super::Ctx;
 
+pub(crate) use names::builtin_names;
 pub(crate) use table::DISPATCH;
 
 pub(crate) fn is_dispatched(name: &ShortCStr) -> bool {

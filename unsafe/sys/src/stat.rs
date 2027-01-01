@@ -12,6 +12,9 @@ pub const S_IFIFO: u32 = libc::S_IFIFO;
 pub const S_ISUID: u32 = libc::S_ISUID;
 pub const S_ISGID: u32 = libc::S_ISGID;
 pub const S_ISVTX: u32 = libc::S_ISVTX;
+pub const S_IXUSR: u32 = libc::S_IXUSR;
+pub const S_IXGRP: u32 = libc::S_IXGRP;
+pub const S_IXOTH: u32 = libc::S_IXOTH;
 
 // `PartialEq` + `Debug` are derived plainly (not `#[cfg(test)]`) because the
 // cross-crate integration test `safe/builtins/tests/openat2.rs` asserts

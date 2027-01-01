@@ -821,3 +821,26 @@ and everything else — `DT_UNKNOWN`, symlinks included — gets a space,
 with no per-entry stat. Pins: `safe/fdshell/src/completion/path/tests.rs`
 (nested, missing-dir, cache reuse) and
 `safe/fdshell/src/completion/path/render/tests.rs`.
+
+## Command completion derives its builtin names and probes `PATH` by mode bits (task #939)
+
+The builtin-name list is derived, never copied: `child/dispatch/names.rs::builtin_names`
+chains `DISPATCH`, the `fdpass` pair, `INTERCEPTED_COMMANDS` and the
+parse-level `umask`/`unset`, de-duplicated in first-occurrence order.
+A list in `safe/builtins` would cover only the delegated subset, so the
+true single source is the dispatch tables themselves; a set-equality
+pin against `help`'s `BUILTINS ∪ SHELL_CMDS` (`child/help/tests.rs`)
+fails the moment any table gains a name the other forgets. `PATH`
+candidates cannot be enumerated without listing, so each segment goes
+through the shared `DirCache` and every entry is probed with `statx`
+flags `0` — following symlinks, as command resolution does — accepting
+only `(mode & S_IFMT) == S_IFREG` with any `x` bit. The mode-bit test
+is the acceptance wording, not `access(2)`: no `accessat` wrapper
+exists, and probing per (segment, name) keeps a non-executable first
+segment from suppressing an executable second one. Empty `PATH`
+segments mean `.`, a failing segment yields nothing and the scan
+continues, and `PATH` is a construction-time snapshot because the
+provider seam takes no environment per call. Pins:
+`safe/fdshell/src/completion/command/tests.rs` (executable-only,
+segment failure, dedup, cap) and
+`safe/fdshell/src/child/dispatch/names/tests.rs`.

@@ -21,6 +21,7 @@
 pub(crate) mod budget;
 pub(crate) mod cache;
 pub(crate) mod captured;
+pub(crate) mod command;
 pub(crate) mod external;
 pub(crate) mod lcp;
 pub(crate) mod list;

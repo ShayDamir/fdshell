@@ -4,7 +4,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 
 use super::commands::{BUILTINS, SHELL_CMDS};
-use crate::child::dispatch::DISPATCH;
+use crate::child::dispatch::{DISPATCH, builtin_names};
 use crate::intercept::commands::INTERCEPTED_COMMANDS;
 
 /// Commands the parser handles directly instead of via a dispatch table.
@@ -64,6 +64,31 @@ fn help_lists_no_phantom_commands() {
         assert!(
             real.contains(name),
             "help lists `{}` but no such command exists",
+            label(name)
+        );
+    }
+}
+
+#[test]
+fn builtin_names_equal_the_help_lists_as_a_set() {
+    let listed: Vec<&[u8]> = SHELL_CMDS
+        .iter()
+        .chain(BUILTINS)
+        .map(|(name, _)| *name)
+        .collect();
+    let names = builtin_names();
+    assert_eq!(names.len(), listed.len());
+    for name in &names {
+        assert!(
+            listed.contains(name),
+            "builtin_names has `{}` but help does not",
+            label(name)
+        );
+    }
+    for name in &listed {
+        assert!(
+            names.contains(name),
+            "help lists `{}` but builtin_names does not",
             label(name)
         );
     }
