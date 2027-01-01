@@ -381,9 +381,12 @@ fn the_list_forms_render_bashs_lines() {
 /// display form is the prefixed one whenever an attribute letter is given.
 #[test]
 fn the_no_operand_form_lists_every_variable() {
-    check("x=1; declare | grep '^x';", "x=1\n");
-    check("a=(1 2); declare | grep '^a';", "a=([0]=\"1\" [1]=\"2\")\n");
-    check("declare -r x=1; declare | grep '^x';", "x=1\n");
+    check("x=1; declare | grep '^x=';", "x=1\n");
+    check(
+        "a=(1 2); declare | grep '^a=';",
+        "a=([0]=\"1\" [1]=\"2\")\n",
+    );
+    check("declare -r x=1; declare | grep '^x=';", "x=1\n");
     check(
         "declare -r x=1; declare -rp | grep '^declare -r x';",
         "declare -r x=\"1\"\n",
@@ -412,7 +415,7 @@ fn the_no_operand_form_lists_every_variable() {
         "readonly x=1; readonly -p | grep '^declare -r x';",
         "declare -r x=\"1\"\n",
     );
-    check("x=1; typeset | grep '^x';", "x=1\n");
+    check("x=1; typeset | grep '^x=';", "x=1\n");
     check(
         "x=1; typeset -p | grep '^declare -- x';",
         "declare -- x=\"1\"\n",
@@ -430,15 +433,15 @@ fn the_no_operand_form_lists_every_variable() {
 /// surfaces differ and both are mirrored.
 #[test]
 fn the_set_listing_carries_the_array_shape_without_a_prefix() {
-    check("a=(1 2); set | grep '^a';", "a=([0]=\"1\" [1]=\"2\")\n");
-    check("a=(); set | grep '^a';", "a=()\n");
+    check("a=(1 2); set | grep '^a=';", "a=([0]=\"1\" [1]=\"2\")\n");
+    check("a=(); set | grep '^a=';", "a=()\n");
     check(
-        "a=(1 2); a[5]=x; set | grep '^a';",
+        "a=(1 2); a[5]=x; set | grep '^a=';",
         "a=([0]=\"1\" [1]=\"2\" [5]=\"x\")\n",
     );
-    check("x=hello; set | grep '^x';", "x=hello\n");
-    check("declare -r x=1; set | grep '^x';", "x=1\n");
-    check("declare -x x=1; set | grep '^x';", "x=1\n");
+    check("x=hello; set | grep '^x=';", "x=hello\n");
+    check("declare -r x=1; set | grep '^x=';", "x=1\n");
+    check("declare -x x=1; set | grep '^x=';", "x=1\n");
 }
 
 /// Rows J and K, and the whole-word rejection message (task #166's rule): the

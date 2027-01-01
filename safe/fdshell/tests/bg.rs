@@ -133,6 +133,12 @@ fn bg_with_monitor_on_reports_an_already_backgrounded_job_at_rc_0() {
 /// queued when the row's `bg` reads the job's state, the state reads `Running`, and
 /// the answer is the already-backgrounded report on **stderr** — the row's needle is
 /// absent from stdout (measured 3/20 and 5/20 misses under a 40-spinner load).
+/// The stopped job's sleep is sized **10 s** so the poll cannot outlive it: the
+/// poll forks `cut` and `sleep` per try, so under full-suite load it measured
+/// ~6 s (100 tries), longer than the 0.8–1 s sleeps the rows once carried — the
+/// job then exited before `T` was seen and `bg` answered `no such job` (rc 1,
+/// task #944). The trailing group kill releases the pipes at once, so the wall
+/// cost stays the poll's duration, not the sleep's.
 ///
 /// The trailing `kill -KILL -$a -$b; true` is harness bookkeeping, not part of the
 /// pin: a bg job is a forked shell copy that inherits the harness's stdout/stderr
@@ -151,45 +157,45 @@ fn every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line() {
     for (script, needle) in [
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %%; echo rc=$?; kill -KILL -$a -$b; true"
+                "set -m; sleep 0.5 & a=$!; sleep 10 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %%; echo rc=$?; kill -KILL -$a -$b; true"
             ),
-            "+ sleep 0.8 &",
+            "+ sleep 10 &",
         ),
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %+; echo rc=$?; kill -KILL -$a -$b; true"
+                "set -m; sleep 0.5 & a=$!; sleep 10 & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %+; echo rc=$?; kill -KILL -$a -$b; true"
             ),
-            "+ sleep 0.8 &",
+            "+ sleep 10 &",
         ),
         (
             format!(
-                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %-; echo rc=$?; kill -KILL -$a -$b; true"
+                "set -m; sleep 10 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %-; echo rc=$?; kill -KILL -$a -$b; true"
             ),
-            "- sleep 1 &",
+            "- sleep 10 &",
         ),
         (
             format!(
-                "set -m; sleep 1 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %1; echo rc=$?; kill -KILL -$a -$b; true"
+                "set -m; sleep 10 & a=$!; sleep 0.8 & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %1; echo rc=$?; kill -KILL -$a -$b; true"
             ),
-            "- sleep 1 &",
+            "- sleep 10 &",
         ),
         (
             format!(
-                "set -m; sleep 1 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %sleep; echo rc=$?; kill -KILL -$a -$b; true"
+                "set -m; sleep 10 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $a; {wa}bg %sleep; echo rc=$?; kill -KILL -$a -$b; true"
             ),
-            "- sleep 1 &",
+            "- sleep 10 &",
         ),
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sh -c 'sleep 0.8' & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %?0.8; echo rc=$?; kill -KILL -$a -$b; true"
+                "set -m; sleep 0.5 & a=$!; sh -c 'sleep 10' & b=$!; sleep 0.2; kill -STOP $b; {wb}bg %?10; echo rc=$?; kill -KILL -$a -$b; true"
             ),
-            "+ sh -c 'sleep 0.8' &",
+            "+ sh -c 'sleep 10' &",
         ),
         (
             format!(
-                "set -m; sleep 0.5 & a=$!; sleep 0.8 &>&job; b=$!; sleep 0.2; kill -STOP $b; {wb}bg '&job'; echo rc=$?; kill -KILL -$a -$b; true"
+                "set -m; sleep 0.5 & a=$!; sleep 10 &>&job; b=$!; sleep 0.2; kill -STOP $b; {wb}bg '&job'; echo rc=$?; kill -KILL -$a -$b; true"
             ),
-            "[job] + sleep 0.8 &>&job &",
+            "[job] + sleep 10 &>&job &",
         ),
     ] {
         let out = run(&script);
@@ -358,13 +364,15 @@ fn bg_capture_rejection_is_traced_with_its_own_name() {
 /// the existing row pins), bash names the job number it has — the recorded no-job-numbers
 /// family, now with its fg/bg pin. The rc is what both shells agree on. The row waits for the
 /// kernel's stop to land before it asks the shell about the job ([`until_stopped`]), so the
-/// already-report is the state's answer and not a queued signal's; the stopped job sleeps long
-/// enough that the wait cannot outlive it (a job that died first empties the table and the
-/// answer becomes `no such job`).
+/// already-report is the state's answer and not a queued signal's. The stopped job sleeps
+/// **10 s** — past the poll's worst measured loaded duration (~6 s, its `cut`/`sleep`
+/// forks under full-suite load) — so the wait cannot outlive it (a job that died first
+/// empties the table and the answer becomes `no such job`); the trailing group kill
+/// releases the pipes at once instead of waiting the sleep out.
 #[test]
 fn the_default_operand_names_the_word_as_typed_where_bash_names_a_number() {
     let out = run(&format!(
-        "set -m; sleep 1.5 & a=$!; sleep 0.9 & sleep 0.2; kill -STOP $a; {}bg; echo rc=$?; kill -CONT $a",
+        "set -m; sleep 10 & a=$!; sleep 0.9 & sleep 0.2; kill -STOP $a; {}bg; echo rc=$?; kill -KILL -$a; true",
         until_stopped("a")
     ));
     assert_eq!(

@@ -211,7 +211,13 @@ job's whole life in wall-clock, which the event rule above refuses. Pins:
 `safe/fdshell/tests/job_control.rs::a_completion_at_the_prompt_is_said_once_and_forgotten`,
 `safe/fdshell/tests/job_control.rs::a_named_jobs_completion_is_said_with_its_name_in_the_slot`
 — under coverage instrumentation the zero-settle shape failed about half the
-runs.
+runs. The same receipt rule bites a `script`-fed `read -p` row whose pin is a
+*contiguous* prompt-plus-output needle (`P[V]du=x`): the echo lands ahead of
+the prompt when the input is delivered early and between the prompt and the
+output when it is delivered late, so contiguity is delivery timing, not the
+pin — assert the prompt and the output apart. Pins:
+`safe/fdshell/tests/read.rs::the_read_hands_its_field_list_to_the_frame` (1/10
+loaded runs before the split, 0/20 after, `stress-ng --cpu 40`).
 
 The other half of the same family is a job's **state change**, not its echo
 (task #729): `kill -STOP` only queues the signal, the prompt boundary's scan
@@ -225,7 +231,15 @@ before the wait, 0/20 after —
 `safe/fdshell/tests/job_control.rs::the_default_operand_at_a_prompt_answers_the_newest_launch_where_bash_resumes_the_stopped_job`.
 The fragment is the `-c` rows' `until_stopped` typed at a prompt like any
 other line, and the same probe serves the kernel's SIGTTIN stop of a `cat &`
-(measured: it breaks on try 0).
+(measured: it breaks on try 0). The poll's own cost bounds the job's
+lifetime: each try forks `cut` and `sleep`, so under full-suite load the
+100-try bound measured ~6 s — longer than the 0.8–1 s sleeps the `bg` rows
+once carried, so the job exited before `T` was seen and the answer became
+`no such job` (task #914, rc 1 in a full-suite run). Size the stopped job's
+sleep past the poll's worst loaded duration and release the pipes with the
+trailing group kill, so the wall cost stays the poll's, not the sleep's.
+Pins: `safe/fdshell/tests/bg.rs::every_jobspec_form_that_resumes_a_stopped_job_prints_its_report_line`,
+`safe/fdshell/tests/bg.rs::the_default_operand_names_the_word_as_typed_where_bash_names_a_number`.
 
 ## `cargo clippy` (no `--all-targets`) skips the lib test target; CI lints it
 Plain `cargo clippy -- -D warnings` does not lint `#[cfg(test)]` code, so a

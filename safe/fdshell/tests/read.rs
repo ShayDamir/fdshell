@@ -633,12 +633,17 @@ fn a_quoted_operand_keeps_its_glob_char() {
     let dir = scratch("read");
     let script = r#"touch one.txt; read -p "*.txt" x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
-    // The prompt has no newline of its own, so the drawn prompt runs straight into
-    // the row's output; the pty's echo of the typed line cannot produce that
-    // concatenation, which is what makes the needle the drawn prompt.
+    // The two needles are asserted apart: the prompt has no newline of its own,
+    // but the pty echoes the fed line either before the prompt or between the
+    // prompt and the output (whichever the delivery lands first), so contiguity
+    // is delivery timing, not the pin — the pattern itself is drawn.
     assert!(
-        stream.contains("*.txtgot=data"),
+        stream.contains("*.txt"),
         "bash draws the pattern itself: {stream}"
+    );
+    assert!(
+        stream.contains("got=data"),
+        "the fed line is read: {stream}"
     );
 }
 
@@ -649,9 +654,12 @@ fn an_unquoted_operand_is_globbed_to_its_match() {
     let dir = scratch("read");
     let script = r#"touch one.txt; read -p *.txt x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
+    // Prompt and output apart, as in the quoted row above: the echo may land
+    // between them.
+    assert!(stream.contains("one.txt"), "bash draws the match: {stream}");
     assert!(
-        stream.contains("one.txtgot=data"),
-        "bash draws the match: {stream}"
+        stream.contains("got=data"),
+        "the fed line is read: {stream}"
     );
 }
 
@@ -664,9 +672,16 @@ fn the_operand_slot_takes_the_first_field() {
     let dir = scratch("read");
     let script = r#"v="A B"; read -p $v x; echo "got=[$x] b=[$B]""#;
     let stream = run_on_a_tty(&dir, script, "data\n");
+    // Prompt and output apart (the echo may land between them): the bare `A`
+    // appears nowhere in the echo or the output, so it proves the first field
+    // was drawn as the prompt.
     assert!(
-        stream.contains("Agot=[] b=[data]"),
-        "the first field is the prompt, the rest are names: {stream}"
+        stream.contains("A"),
+        "the first field is the prompt: {stream}"
+    );
+    assert!(
+        stream.contains("got=[] b=[data]"),
+        "the rest are names: {stream}"
     );
 }
 
@@ -678,9 +693,14 @@ fn the_operand_folds_its_escape_pairs_and_decodes_nothing() {
     let dir = scratch("read");
     let script = r#"read -p "P\\a\$ " x; echo got=$x"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
+    // Prompt and output apart, as in the quoted row: the echo may land between.
     assert!(
-        stream.contains("P\\a$ got=data"),
+        stream.contains("P\\a$ "),
         "bash draws the folded word text: {stream}"
+    );
+    assert!(
+        stream.contains("got=data"),
+        "the fed line is read: {stream}"
     );
 }
 
@@ -721,10 +741,12 @@ fn the_read_hands_its_field_list_to_the_frame() {
     let dir = scratch("read");
     let script = r#"v=V; read -p "P[$v]" x; echo du=$_"#;
     let stream = run_on_a_tty(&dir, script, "data\n");
-    assert!(
-        stream.contains("P[V]du=x"),
-        "bash measures the same: {stream}"
-    );
+    // Prompt and output apart: the pty echoes the fed line either before the
+    // prompt or between the prompt and `du=x` (delivery timing, not the pin —
+    // bash's own stream shows the same echo, ahead of the prompt here). The
+    // pin is the expansion in each half: `P[V]` and `du=x`.
+    assert!(stream.contains("P[V]"), "bash measures the same: {stream}");
+    assert!(stream.contains("du=x"), "bash measures the same: {stream}");
     // The word the frame would report **raw** is `A B`; the field list's last
     // field is `B`, which is what both shells answer (bash 5.3.20 measured
     // 2026-12-15). A handler that kept the raw rule answers `A B` here.
