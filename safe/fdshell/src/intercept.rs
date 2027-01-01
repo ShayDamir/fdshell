@@ -1,8 +1,14 @@
 // mutants: --include-test fdshell --include-test alias --include-test cd_expand --include-test colon --include-test group --include-test hash --include-test help --include-test heredoc --include-test last_arg --include-test loops --include-test pipeline --include-test positional --include-test read --include-test recvmsg --include-test redirect_scope --include-test sendmsg --include-test set_cmd --include-test set_opts --include-test shopt --include-test signalfd --include-test source --include-test strict --include-test test --include-test timeout --include-test times --include-test trap --include-test ulimit --include-test unset --include-test wait --include-test wordsplit --include-test xtrace
 
+#[cfg(test)]
+use crate::error::cmd::CmdError;
 use crate::loop_control::LoopControl;
+#[cfg(test)]
+use crate::state::ShellState;
 use alloc::vec::Vec;
 use sys::ShortCStr;
+#[cfg(test)]
+use sys::fork_cell::ForkCell;
 
 pub(crate) use entry::try_intercept;
 pub(crate) use expansion::expanded_words;
