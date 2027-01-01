@@ -61,6 +61,33 @@ fn unset_var_keeps_line_origin() {
 }
 
 #[test]
+fn lone_var_from_environ_is_env_var_origin() {
+    let cell = cell();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state.environ.push((from("FOO"), from("inherited")));
+    }
+    for value in ["$FOO", "${FOO}"] {
+        let origin = assign_origin(&from(value), Origin::Stdin, &cell).unwrap();
+        assert_eq!(origin, Origin::EnvVar(ShortCStr::from(c"FOO")), "{value}");
+    }
+}
+
+#[test]
+fn environ_var_shadowed_by_strings_keeps_strings_origin() {
+    let cell = cell();
+    {
+        let mut state = cell.borrow_mut().unwrap();
+        state
+            .strings
+            .insert(from("FOO"), var(Origin::CliArgument(2)));
+        state.environ.push((from("FOO"), from("inherited")));
+    }
+    let origin = assign_origin(&from("$FOO"), Origin::Stdin, &cell).unwrap();
+    assert_eq!(origin, Origin::CliArgument(2));
+}
+
+#[test]
 fn positional_is_transitive() {
     let cell = cell();
     {

@@ -28,6 +28,9 @@ pub(crate) fn assign_origin(
             if let Some(val) = state.strings.get(&name) {
                 return Ok(val.trace.origin.clone());
             }
+            if state.environ.iter().any(|(k, _)| *k == name) {
+                return Ok(Origin::EnvVar(name.clone()));
+            }
             return Ok(line_origin);
         }
         if let Some(idx) = parse_index(rest) {

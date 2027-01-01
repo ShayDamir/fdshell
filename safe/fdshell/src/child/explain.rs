@@ -2,14 +2,15 @@
 
 use builtins::error::BuiltinError;
 use error_stack::{Report, ResultExt, bail};
-use sys::Origin;
-use sys::ShortCStr;
+use sys::{ImportedStr, Origin, ShortCStr, Trace};
 
 use super::Ctx;
 
 /// `explain NAME` / `explain N` — print the provenance of a variable or
-/// positional parameter (`0` is the program name). Read-only; unset names
-/// report `unset` with exit 0.
+/// positional parameter (`0` is the program name). Read-only; names held
+/// only in the inherited environment report their environment provenance
+/// instead of `unset`, and names absent from both stores report `unset`
+/// with exit 0.
 pub(super) fn handle_explain(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
     if ctx.args.len() > 1 {
         bail!(BuiltinError::InvalidArgument("name"));
@@ -32,7 +33,20 @@ pub(super) fn handle_explain(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>>
         };
         (d, traced)
     } else {
-        (name.clone(), ctx.state.strings.get(name))
+        // Env-only names carry no trace, so synthesise the boundary one
+        // `mark_exported` uses; `strings` wins when both stores hold the name.
+        if let Some(v) = ctx.state.strings.get(name) {
+            write_trace(name, v)?;
+            return Ok(0);
+        }
+        if let Some((_, value)) = ctx.state.environ.iter().find(|(k, _)| k == name) {
+            let imported =
+                ImportedStr::new(value.clone(), Trace::boundary(Origin::EnvVar(name.clone())));
+            write_trace(name, &imported)?;
+            return Ok(0);
+        }
+        write_unset(name)?;
+        return Ok(0);
     };
     match traced {
         Some(v) => write_trace(&display, v),

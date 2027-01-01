@@ -1581,3 +1581,54 @@ fn an_unset_inherited_name_leaves_the_listings() {
         "no row for the unset name: {out:?}"
     );
 }
+
+/// Task #61: env-var provenance. An inherited name lives only in
+/// `state.environ`, so `explain` synthesises its boundary trace and a lone
+/// `$FOO` assignment inherits `EnvVar(FOO)` instead of the line's origin.
+#[test]
+fn explain_and_assignment_trace_inherited_environ() {
+    let dir = scratch("envvars-explain-environ");
+    let rows = [("FOO", "inherited")];
+
+    let (out, err, code) = run(&dir, &rows, "explain FOO");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out, "FOO=\"inherited\" (from environment variable FOO)\n",
+        "the env-only name reports its environment provenance"
+    );
+
+    let (out, err, code) = run(&dir, &rows, "BAZ=$FOO; explain BAZ");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out, "BAZ=\"inherited\" (set on line 1, column 1, from environment variable FOO)\n",
+        "the assignment keeps FOO's provenance, not the line's"
+    );
+
+    let (out, err, code) = run(&dir, &rows, "export x=$FOO; explain x");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out, "x=\"inherited\" (set on line 1, column 1, from environment variable FOO)\n",
+        "the export assignment routes through the same origin"
+    );
+
+    // A shell assignment shadows the inherited row: the value is the local
+    // one and the provenance is the line's, not the environment's.
+    let (out, err, code) = run(&dir, &rows, "FOO=local; explain FOO");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.contains("FOO=\"local\""),
+        "the shell value wins: {out:?}"
+    );
+    assert!(
+        !out.contains("from environment variable FOO"),
+        "the shadowed name keeps its own provenance: {out:?}"
+    );
+
+    let (out, err, code) = run(&dir, &rows, "unset FOO; explain FOO");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "FOO is unset\n", "unset removes the environ row too");
+
+    let (out, err, code) = run(&dir, &rows, "explain NOPE");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "NOPE is unset\n", "absent from both stores");
+}
