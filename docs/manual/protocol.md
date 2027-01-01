@@ -138,9 +138,12 @@ Registered tags, one per builtin:
 | `import_fd` | `import_fd` |
 
 Tags are per-builtin constants, so a new builtin registers its own tag
-rather than reusing another builtin's. Two builtins send a user-chosen
-tag instead: `send_fd [tag] %var` (defaulting to the variable name) and
-`export_fd [tag] %var`. Adding a tag is additive within version 1 (see
+rather than reusing another builtin's. Three senders use a user-chosen
+tag instead: the builtins `send_fd [tag] %var` (defaulting to the
+variable name) and `export_fd [tag] %var`, and the standalone `fdsend`
+helper binary, shipped next to `fdshell`, whose `fdsend TAG FD [FD...]`
+form sends one frame per fd number under the single tag. Adding a tag is
+additive within version 1 (see
 [Versioning and negotiation](#versioning-and-negotiation)).
 
 ## Error reporting

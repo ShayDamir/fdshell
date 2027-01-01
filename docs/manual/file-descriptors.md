@@ -181,3 +181,14 @@ unset %client # closes the client fd
 # receives request from the pipe
 REQUEST=$(cat <%server) # REQUEST="request"
 ```
+
+Any program can hand a descriptor back without speaking the protocol itself:
+the `fdsend` helper takes a tag and fd numbers and sends each one over
+`FDSHELL_SOCKET`, unmodified. `%var` expands to a number the child owns, so
+the helper sees only numbers:
+
+```shell
+builtin memfd %>%m; echo hello >%m; builtin lseek %m 0
+fdsend m %m %m>%got
+cat <%got # hello
+```

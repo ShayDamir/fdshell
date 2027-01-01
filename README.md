@@ -31,6 +31,7 @@ A child that speaks the `FDSHELL_SOCKET` protocol (`SCM_RIGHTS`) can return open
 ```shell
 helper %>%result           # store what helper sends back
 helper %>%files[8]         # or up to 8, as an array
+fdsend m %m %m>%got        # any program returns fds with the fdsend helper
 ```
 
 ## Background jobs without PID races

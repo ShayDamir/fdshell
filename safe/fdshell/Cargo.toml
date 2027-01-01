@@ -16,6 +16,11 @@ path = "tests/bins/exec_ok.rs"
 test = false
 doc = false
 
+[[bin]]
+name = "fdsend"
+path = "src/bin/fdsend/main.rs"
+doc = false
+
 [dev-dependencies]
 testutil = { path = "../testutil" }
 
