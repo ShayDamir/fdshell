@@ -6,6 +6,7 @@ extern crate alloc;
 
 pub use atfd::AtFd;
 pub use cmdline::ReadCmdlineError;
+pub use cvt::{cvt, cvt64};
 pub use exportedfd::ExportedFd;
 pub use importedfd::ImportedFd;
 pub use importedfd_error::ImportedFdError;
@@ -23,22 +24,6 @@ pub use tiocgwinsz::Winsize;
 pub use umask::UmaskError;
 
 pub use exit::exit;
-
-pub fn cvt(ret: isize) -> Result<isize, SyscallError> {
-    (ret != -1).then_some(ret).ok_or_else(errno_err)
-}
-
-/// Like [`cvt`], but for libc calls that return a 64-bit value (e.g. `off_t`).
-pub fn cvt64(ret: i64) -> Result<i64, SyscallError> {
-    (ret != -1).then_some(ret).ok_or_else(errno_err)
-}
-
-/// The errno of the last failed libc call.
-fn errno_err() -> SyscallError {
-    // SAFETY: `__errno_location()` returns a valid pointer to thread-local errno,
-    // guaranteed by the C runtime. Only called immediately after a failed libc call.
-    unsafe { (*libc::__errno_location()).into() }
-}
 
 /// Helper to create static ImportedFd instances from raw fds.
 ///
@@ -63,6 +48,7 @@ pub mod access;
 pub mod atfd;
 pub mod clock;
 pub mod cmdline;
+mod cvt;
 pub mod dup;
 pub mod env;
 pub mod errno;
@@ -96,12 +82,14 @@ pub mod pipe;
 pub mod poll;
 pub mod pty;
 pub mod rlimit;
+pub mod sendfile;
 pub mod setpgid;
 pub mod shellfd;
 pub mod shortcstr;
 pub mod siginfo;
 pub mod signal;
 pub mod signalfd;
+pub mod splice;
 pub mod split;
 pub mod stat;
 pub mod statx;
