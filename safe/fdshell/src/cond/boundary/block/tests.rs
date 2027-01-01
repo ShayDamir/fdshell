@@ -46,6 +46,10 @@ fn a_clause_terminator_re_seeds_the_pattern_word_in_the_boundary_scan() {
         b"case x in a) echo p;&if) echo q;; esac && echo tail".as_slice(),
         b"case x in a) echo p;;&if) echo q;; esac && echo tail".as_slice(),
         b"case x in a) echo p;;& if) echo q;; esac && echo tail".as_slice(),
+        // A multi-word pattern keeps [`Place::Pattern`] through its
+        // second word (task #917), so the `&&` behind `esac` still splits.
+        b"case x in a) echo p;; if while) echo q;; esac && echo tail".as_slice(),
+        b"case x in if while) echo p;; esac && echo tail".as_slice(),
     ] {
         let want = line
             .windows(2)
@@ -359,7 +363,8 @@ fn in_block_words_follow_the_clause_rule() {
         (0, Place::Command)
     );
     // `in time if`: the `time` prefix is transparent (keeps the list's place),
-    // and the `if` behind it is a pattern-list word, so it scores 0.
+    // and the `if` behind it is a pattern-list word, so it scores 0 and
+    // keeps the sticky list (task #917).
     let l = b"in time if";
     assert_eq!(
         word_delta(l, 3, &mut in_block(Closer::Done), 0, Place::Pattern),
@@ -367,7 +372,7 @@ fn in_block_words_follow_the_clause_rule() {
     );
     assert_eq!(
         word_delta(l, 8, &mut in_block(Closer::Done), 0, Place::Pattern),
-        (0, Place::Command)
+        (0, Place::Pattern)
     );
     // Braces follow the clause rule like every other keyword (task #189): an
     // argument brace scores 0 and leaves the argument place, a command-position

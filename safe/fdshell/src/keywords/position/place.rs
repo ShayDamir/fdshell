@@ -17,7 +17,9 @@ pub(crate) enum Place {
     Command,
     /// A `case` word list (`case x in …`). Its patterns are words, so no
     /// opener scores there, and `esac` is the list's terminator, so a closer
-    /// does (`case x in esac` is a complete `case`).
+    /// does (`case x in esac` is a complete `case`). The place is sticky
+    /// ([`super::pattern::step`], task #917): every bare word of the list
+    /// keeps it until a separator, a `)`-ending word or a matching closer.
     Pattern,
     /// A `for` word list (`for i in …`, task #306). Its terminator is `do`, a
     /// non-closer, so the list has **no** command position at all: no keyword

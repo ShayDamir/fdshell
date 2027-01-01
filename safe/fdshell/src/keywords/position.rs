@@ -41,6 +41,7 @@ mod clause;
 mod glue;
 mod list;
 mod paren;
+mod pattern;
 mod payload;
 mod place;
 mod score;
@@ -65,7 +66,9 @@ pub(crate) use separators::{separator_shape, word_place};
 /// word behind it in command position **only when it is not an argument**
 /// (`echo a else fi` keeps `fi` an argument); `in` opens
 /// a `case` word list ([`Place::Pattern`]) and a `for` in command position
-/// opens its own **word list** ([`Place::Words`], task #306); a word that is
+/// opens its own **word list** ([`Place::Words`], task #306); a bare word of
+/// a `case` pattern list keeps that list ([`pattern::step`], task #917) until
+/// a separator, a `)`-ending word or a matching closer; a word that is
 /// only a `time [-p]` prefix is transparent, keeping the current place; everything
 /// else — an ordinary word, a closer-shaped argument — is an argument position,
 /// so a keyword-shaped word there scores 0. A word that begins with a pipeline
@@ -119,6 +122,17 @@ pub(crate) fn after(
     // real closer, and a closer-shaped list word never closes the block.
     if matches!(place, Place::Words) {
         return list::step(w, glue);
+    }
+    // A bare word of a `case` pattern list keeps the list too
+    // ([`pattern::step`], task #917): only a separator or a `)`-ending
+    // word leaves it, and a matching closer falls through to the closer
+    // row below. A glued word is read by the payload rows from the place
+    // the pair sets, as for the `for` list.
+    if matches!(place, Place::Pattern)
+        && matches!(glue, Glue::None)
+        && let Some(next) = pattern::step(w, line, word_end, top)
+    {
+        return next;
     }
     // The place a *bare* glue (no payload) leaves: the head pair opens a
     // command, the tail byte is transparent, and a pipeline tail is a

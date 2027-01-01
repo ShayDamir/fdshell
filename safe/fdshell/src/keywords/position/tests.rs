@@ -70,8 +70,8 @@ fn command_starters_move_the_place_to_command() {
     );
     assert_eq!(
         after_word(b"{ ", Place::Pattern),
-        Place::Data,
-        "a brace in a `case` list is a pattern word, like every other word"
+        Place::Pattern,
+        "a brace in a `case` list is a pattern word, and the list is sticky"
     );
 }
 
@@ -80,8 +80,9 @@ fn command_starters_move_the_place_to_command() {
 /// #301): `echo a else fi` writes `else` as `echo`'s word, and from there `fi`
 /// must stay an argument too — the closer-shaped word that follows an argument
 /// keyword is word data (bash rc 2 for that form, measured). A `case` word list
-/// (`Place::Pattern`) keeps the old row: the list's `)` ends it, and its glued
-/// pair words are pinned in [`pair_payloads_take_the_place_the_pair_sets`].
+/// (`Place::Pattern`) is sticky (task #917): a clause keyword is pattern
+/// text, the list's `)` ends it, and its glued pair words are pinned in
+/// [`pair_payloads_take_the_place_the_pair_sets`].
 #[test]
 fn clause_keywords_restart_command_position_only_from_command_place() {
     for word in [
@@ -100,8 +101,8 @@ fn clause_keywords_restart_command_position_only_from_command_place() {
         );
         assert_eq!(
             after_word(word, Place::Pattern),
-            Place::Command,
-            "{word:?} ends the word list it sits in"
+            Place::Pattern,
+            "{word:?} is pattern text and keeps the list"
         );
         assert_eq!(
             after_word(word, Place::Data),
@@ -144,8 +145,8 @@ fn a_for_in_command_position_opens_a_word_list() {
     );
     assert_eq!(
         after_word(b"for", Place::Pattern),
-        Place::Data,
-        "`for` in a `case` pattern list is a pattern word"
+        Place::Pattern,
+        "`for` in a `case` pattern list is a pattern word and keeps the list"
     );
     assert_eq!(
         after_word(b"for", Place::Data),
@@ -221,6 +222,76 @@ fn a_for_list_keeps_its_place_for_every_word() {
             "a glued `do` is no list terminator ({glue:?})"
         );
     }
+}
+
+/// The `case` pattern list is **sticky** (task #917): every bare word of it
+/// keeps [`Place::Pattern`] — clause keywords, `for`/`select`, ordinary
+/// words, `in`, braces and `time`-prefixed words — so a multi-word pattern
+/// (`if while)`) is read as pattern text through its second word. It leaves
+/// only at a separator or a `)`-ending word, at a matching closer with a
+/// block to pair against, or through the payload rows a `|`-starting word
+/// owns. A non-matching or no-stack closer keeps the `Place::Data` outcome
+/// it had before stickiness.
+#[test]
+fn a_case_pattern_list_keeps_its_place_for_every_word() {
+    for word in [
+        b"if".as_slice(),
+        b"while",
+        b"until",
+        b"elif",
+        b"then",
+        b"else",
+        b"do",
+        b"for",
+        b"select",
+        b"case",
+        b"echo",
+        b"x",
+        b"in",
+        b"{ ",
+        b"time",
+        b"time -p",
+        b"time if",
+        b"wait",
+    ] {
+        assert_eq!(
+            after_word(word, Place::Pattern),
+            Place::Pattern,
+            "the pattern word {word:?} keeps the list"
+        );
+    }
+    for word in [b"".as_slice(), b";", b"&&", b"||", b"&", b"(", b")"] {
+        assert_eq!(
+            after_word(word, Place::Pattern),
+            Place::Command,
+            "{word:?} leaves the list"
+        );
+    }
+    assert_eq!(after_word(b"x)", Place::Pattern), Place::Command);
+    assert_eq!(after_word(b"while)", Place::Pattern), Place::Command);
+    // The `)` exit keeps the list-opener guard: a glued arithmetic `for`
+    // is pattern text, not the clause close.
+    assert_eq!(
+        after_word(b"for((i=0;i<2;i++))", Place::Pattern),
+        Place::Pattern
+    );
+    // A matching closer with a block to pair against restarts command
+    // position; a foreign or no-stack closer keeps its `Data` outcome.
+    assert_eq!(
+        after_in(b"esac", Place::Pattern, Closer::Esac),
+        Place::Command
+    );
+    assert_eq!(after_in(b"fi", Place::Pattern, Closer::Esac), Place::Data);
+    assert_eq!(after_in(b"done", Place::Pattern, Closer::Esac), Place::Data);
+    assert_eq!(after_word(b"esac", Place::Pattern), Place::Data);
+    assert_eq!(after_word(b"fi", Place::Pattern), Place::Data);
+    // `}` is a closer too: the no-stack outcome is `Data`, unlike `{`,
+    // an opener word that stays pattern text.
+    assert_eq!(after_word(b"}", Place::Pattern), Place::Data);
+    // A `|`-starting word is the payload row's, not the sticky step's:
+    // `a | while)` keeps the list's alternation answer.
+    assert_eq!(after_word(b"|if", Place::Pattern), Place::Data);
+    assert_eq!(after_word(b"time |if", Place::Pattern), Place::Data);
 }
 
 /// The gate at a `for` word list scores **nothing**: no opener, no closer, no
@@ -590,7 +661,11 @@ fn a_closer_in_command_position_restarts_command_position() {
     // End-to-end: `while false; do wait done` is rc 1 `'while' is missing its
     // closing 'done'` (`tests/block_closers.rs`), not `expected ';'`.
     assert_eq!(after_word(b"wait", Place::Command), Place::Data);
-    assert_eq!(after_word(b"wait", Place::Pattern), Place::Data);
+    assert_eq!(
+        after_word(b"wait", Place::Pattern),
+        Place::Pattern,
+        "a `wait` word of a pattern list keeps the sticky list"
+    );
 }
 
 /// The pipeline tail is a **command** starter (task #292): the stage behind a
@@ -635,7 +710,8 @@ fn keyword_behind_a_time_prefix_keeps_the_place() {
     let word_end = first_word_end(line, 0);
     assert_eq!(
         after(line, line, word_end, Place::Pattern, Glue::None, None, &[]),
-        Place::Command
+        Place::Pattern,
+        "in a pattern list the keyword behind a prefix is pattern text"
     );
     assert!(scores(b"time if", b"time if", 7, Place::Command));
     assert!(!scores(b"time if", b"time if", 7, Place::Data));

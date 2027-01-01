@@ -1368,6 +1368,24 @@ fn a_clause_terminator_re_seeds_the_pattern_word_as_a_word_list() {
             "{kw:?}: `;;&` re-seeds the pattern"
         );
     }
+    // A multi-word pattern keeps the re-seeded list through its second
+    // word (task #917): `if while)` opens nothing.
+    for pair in [
+        (b"if".as_slice(), b"while".as_slice()),
+        (b"while", b"if"),
+        (b"if", b"for"),
+        (b"for", b"case"),
+    ] {
+        let mut line = Vec::from(b"case x in a) echo p;; ".as_slice());
+        line.extend_from_slice(pair.0);
+        line.push(b' ');
+        line.extend_from_slice(pair.1);
+        line.extend_from_slice(b") echo q;; esac");
+        assert!(
+            scan_case(&line, 5).closed,
+            "{pair:?}: multi-word opener pattern is word data"
+        );
+    }
     // A newline behind the terminator splits an empty run first; the
     // pending re-seed persists across it.
     assert!(

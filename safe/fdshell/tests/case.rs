@@ -356,7 +356,10 @@ fn a_semicolon_byte_in_an_empty_clause_list_is_a_parse_error() {
     for (script, needle) in [
         ("case x in ) esac", "case: empty pattern"),
         ("case x in \"\" ; esac", "case: missing ')'"),
-        (r#"case x in ";" esac"#, "missing its closing 'esac'"),
+        // The quoted `;` is a pattern word, so the list stays a pattern
+        // list (task #917) and `esac` closes it: the parse layer then
+        // reports the missing `)`, not the unclosed block.
+        (r#"case x in ";" esac"#, "case: missing ')'"),
     ] {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), ("", 1), "{script}: {err}");
@@ -2053,10 +2056,9 @@ fn a_quoted_separator_is_pattern_or_body_text() {
     // error (1).
     for (script, needle) in [
         (r#"case x in "a)" echo M ;; esac"#, "case: missing ')'"),
-        (
-            r#"case a in a")" esac"#,
-            "'case' is missing its closing 'esac'",
-        ),
+        // The quoted `)` keeps the list a pattern list (task #917), so
+        // `esac` closes it and the parse layer reports the missing `)`.
+        (r#"case a in a")" esac"#, "case: missing ')'"),
     ] {
         let (out, err, code) = run(script);
         assert_eq!((out.as_str(), code), ("", 1), "{script}: stderr={err:?}");
@@ -2247,6 +2249,45 @@ fn an_opener_shaped_pattern_behind_a_clause_terminator_is_word_data() {
     assert_eq!((out.as_str(), code), ("q\n", 0), "{err}");
     let (out, err, code) = run("case a in a) echo p;;&if) echo q;; esac");
     assert_eq!((out.as_str(), code), ("p\n", 0), "{err}");
+}
+
+/// A **multi-word** pattern of opener-shaped words is word data through
+/// every word of the list (task #917): the sticky `Place::Pattern` keeps
+/// the second opener word out of command position, where #859's
+/// terminator re-seed covered only the first. Bash 5.3.20 rejects these
+/// spellings (rc 2, measured 2027-01-01), so the acceptance is fdshell's
+/// own lenient joined-pattern grammar — the `a b)` family — not bash
+/// parity: silent, rc 0, and a matching joined pattern runs its body.
+#[test]
+fn a_multi_word_opener_pattern_is_word_data() {
+    for script in [
+        "case x in a) echo p;; if while) echo q;; esac",
+        "case x in if while) echo p;; esac",
+        "case x in a) echo p;; while if) echo q;; esac",
+        "case x in while if) echo p;; esac",
+        "case x in a) echo p;; if for) echo q;; esac",
+        "case x in if for) echo p;; esac",
+        "case x in a) echo p;; for case) echo q;; esac",
+        "case x in for case) echo p;; esac",
+        "case x in a) echo p;& if while) echo q;; esac",
+        "case x in a) echo p;;& if while) echo q;; esac",
+        "case x in a) echo p;; if while) echo q;; esac && echo tail",
+        "case x in if while) echo p;; esac && echo tail",
+    ] {
+        let (out, err, code) = run(script);
+        let want = if script.ends_with("&& echo tail") {
+            "tail\n"
+        } else {
+            ""
+        };
+        assert_eq!((out.as_str(), code), (want, 0), "{script}: {err}");
+    }
+    // A matching multi-word pattern runs its clause body.
+    let (out, err, code) = run("case \"if while\" in if while) echo hit;; esac");
+    assert_eq!((out.as_str(), code), ("hit\n", 0), "{err}");
+    // The `;;&` terminator retests the next clause's multi-word pattern.
+    let (out, err, code) = run("case \"if while\" in a) echo p;;& if while) echo q;; esac");
+    assert_eq!((out.as_str(), code), ("q\n", 0), "{err}");
 }
 
 /// The rejections that stay rejections: an `esac)` pattern keeps fdshell's
