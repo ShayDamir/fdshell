@@ -88,3 +88,29 @@ fn editor_line(editor: &ShortCStr, temp: &ShortCStr) -> CommandLine {
 pub(crate) fn unlink(temp: &Temp) {
     let _ = sys::fileat::unlinkat(AtFd::cwd(), &temp.name.export(), 0);
 }
+
+/// The edit half: the command's own entry leaves the list, the selection goes to the file,
+/// the editor runs, and what it leaves is run. An editor that fails answers rc 1 and runs
+/// nothing (measured); an empty edit answers rc 0.
+pub(super) fn edit_cell(
+    cfg: &super::parse::Fc,
+    list: &[ShortCStr],
+    indices: &[usize],
+    cell: &ForkCell<ShellState>,
+) -> Result<(), Report<FcError>> {
+    crate::history::commands::pop_last(cell);
+    let temp = open(&super::select::payload(list, indices), cell)?;
+    let status = run(&super::editor::name(cfg, cell)?, &temp, cell)?;
+    if status != 0 {
+        unlink(&temp);
+        super::helpers::exit(cell, 1);
+        return Ok(());
+    }
+    let outcome = super::run::back(&temp, cell);
+    unlink(&temp);
+    let ran = outcome?;
+    if !ran {
+        super::helpers::exit(cell, 0);
+    }
+    Ok(())
+}

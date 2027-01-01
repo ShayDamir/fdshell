@@ -14,10 +14,8 @@
 use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
-use crate::error::cmd::CmdError;
 use crate::error::cmd::fc::FcError;
 use crate::history;
-use crate::history::commands;
 use crate::parse::CommandLine;
 use crate::state::ShellState;
 use crate::substitute::PercentArm;
@@ -27,6 +25,7 @@ use sys::fork_cell::ForkCell;
 mod edit;
 mod editor;
 mod help;
+mod helpers;
 mod list;
 mod parse;
 mod run;
@@ -38,7 +37,7 @@ pub(crate) fn run_fc(
     cmdline: &CommandLine,
     cell: &ForkCell<ShellState>,
 ) -> Result<Vec<ShortCStr>, Report<FcError>> {
-    validate(line, "fc", cmdline, cell)?;
+    helpers::validate(line, "fc", cmdline, cell)?;
     let fields = super::expanded_words(cmdline, PercentArm::Off, cell)
         .map_err(|report| report.change_context(FcError::Resolve))?;
     if crate::help_scan::short(&fields, b"lnr", b"e", b"") {
@@ -54,62 +53,11 @@ pub(crate) fn run_fc(
     let indices = select::select(&list, &cfg)?;
     if cfg.listing {
         list::lines(&list, &indices, &cfg)?;
-        exit(cell, 0);
+        helpers::exit(cell, 0);
         return Ok(fields);
     }
-    edit_cell(&cfg, &list, &indices, cell)?;
+    edit::edit_cell(&cfg, &list, &indices, cell)?;
     Ok(fields)
-}
-
-/// The shared check answers with `CmdError` and only the capture variant is reachable
-/// here, so that one is carried and anything else is an invariant violation (STYLE §4.10).
-fn validate(
-    line: &[u8],
-    command: &'static str,
-    cmdline: &CommandLine,
-    cell: &ForkCell<ShellState>,
-) -> Result<(), Report<FcError>> {
-    super::validation::validate_intercept_no_builtin_traced(line, command, cmdline, cell).map_err(
-        |report| match *report.current_context() {
-            CmdError::CapturesNotSupported { command } => {
-                report.change_context(FcError::CapturesNotSupported { command })
-            }
-            _ => report.change_context(FcError::Never),
-        },
-    )
-}
-
-/// The edit half: the command's own entry leaves the list, the selection goes to the file,
-/// the editor runs, and what it leaves is run. An editor that fails answers rc 1 and runs
-/// nothing (measured); an empty edit answers rc 0.
-fn edit_cell(
-    cfg: &parse::Fc,
-    list: &[ShortCStr],
-    indices: &[usize],
-    cell: &ForkCell<ShellState>,
-) -> Result<(), Report<FcError>> {
-    commands::pop_last(cell);
-    let temp = edit::open(&select::payload(list, indices), cell)?;
-    let status = edit::run(&editor::name(cfg, cell)?, &temp, cell)?;
-    if status != 0 {
-        edit::unlink(&temp);
-        exit(cell, 1);
-        return Ok(());
-    }
-    let outcome = run::back(&temp, cell);
-    edit::unlink(&temp);
-    let ran = outcome?;
-    if !ran {
-        exit(cell, 0);
-    }
-    Ok(())
-}
-
-/// The command's own status (measured: rc 0 for a bare empty list, rc 1 for a failed edit).
-fn exit(cell: &ForkCell<ShellState>, code: i32) {
-    if let Ok(mut state) = cell.borrow_mut() {
-        state.set_last_exit(code);
-    }
 }
 
 #[cfg(test)]
