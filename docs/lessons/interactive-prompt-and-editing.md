@@ -788,3 +788,22 @@ alone leaves it open. Pins: `safe/fdshell/src/cd/tests.rs`'s
 `non_strict_home_through_intermediate_symlink_succeeds`, and
 `safe/fdshell/tests/strict.rs`'s `strict_cd_home_through_intermediate_symlink_fails`
 with its `~/x`, `$HOME` and `echo ~/x` siblings.
+
+## A cached directory listing is only as fresh as its stat key (task #937)
+
+A directory-listing cache keyed on the fd number alone is wrong twice
+over: numbers are reused after a close, and the key must also say
+*when* the listing was taken. The key is therefore `dev`+`ino` (the
+descriptor-identity rule) plus `mtime`/`mtime_nsec` and `size` from a
+single `fstat` per Tab — `mtime` catches edits even when a directory's
+`size` does not move. A mismatch evicts and rescans; a stat error
+scans uncached and never serves stale, because providers are
+infallible and an error there must degrade to "no candidates", not a
+panic. Eviction is LRU, and a scan reads through a duped, rewound
+clone: a dup shares the offset, so without the rewind the second Tab
+sees EOF. Pins: `safe/fdshell/src/completion/cache/scan/tests.rs::a_hit_avoids_a_second_read`,
+`safe/fdshell/src/completion/cache/scan/tests.rs::changing_any_key_field_invalidates`,
+`safe/fdshell/src/completion/cache/scan/tests.rs::a_stat_failure_scans_uncached`,
+`safe/fdshell/src/completion/cache/scan/tests.rs::a_batch_failure_returns_the_partial_listing_and_caches_nothing`,
+`safe/fdshell/src/completion/cache/tests.rs::a_hit_protects_from_eviction_proving_lru_over_fifo`,
+and `safe/fdshell/src/completion/cache/source/tests.rs::a_real_directory_lists_the_same_twice_through_a_clone`.

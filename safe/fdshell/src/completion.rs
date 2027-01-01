@@ -18,6 +18,8 @@
 //! so STYLE §4.12's "prefer `Result` when failure changes the user's actions" does not
 //! fire — the action is the same.
 
+pub(crate) mod budget;
+pub(crate) mod cache;
 pub(crate) mod captured;
 pub(crate) mod external;
 pub(crate) mod lcp;
