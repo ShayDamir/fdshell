@@ -964,7 +964,7 @@ Pins: `parse/block_tail/bg.rs` (`parse/block_tail/bg/tests.rs`),
 
 ## An operator that opens a physical line reports; the join needs a command on the other side
 
-`cond/parts.rs::dangling_operator` (#367, `last_op::walk`) and
+`cond/parts/operators.rs::dangling_operator` (#367, `last_op::walk`) and
 `empty_left_side` (#406) report before anything runs (rc 1, bash 2). Right-side
 check first (`echo a || &&`). The left rule applies only when
 `text.start.column == 1` (`cond.rs`; computed by
