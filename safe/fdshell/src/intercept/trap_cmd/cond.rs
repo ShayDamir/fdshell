@@ -24,6 +24,24 @@ const SIG_PREFIX: &[u8] = b"SIG";
 /// Case is **not** folded: `usr1` is not a condition here. SIGKILL and SIGSTOP are
 /// POSIX's undefined pair; judging them by number catches both spellings.
 pub(crate) fn condition(field: &ShortCStr) -> Result<i32, Report<CmdError>> {
+    let sig = lookup(field)?;
+    if sig == sys::signal::SIGKILL || sig == sys::signalfd::SIGSTOP {
+        return Err(reserved(field));
+    }
+    Ok(sig)
+}
+
+/// A `-p`/`-P` spec resolves the same way, except the reserved pair is a
+/// valid *display* spec (bash 5.3.20 measured: `trap -p KILL` answers 0
+/// and prints nothing) — it cannot be trapped, but it can be asked about.
+pub(crate) fn display_spec(field: &ShortCStr) -> Result<i32, Report<CmdError>> {
+    lookup(field)
+}
+
+/// The name/number resolution shared by both forms: `EXIT` (and `0`),
+/// the shared table by name (with the `SIG` prefix stripped), and the
+/// `1..=64` range.
+fn lookup(field: &ShortCStr) -> Result<i32, Report<CmdError>> {
     let bytes = field.as_bytes().change_context(CmdError::Never)?;
     if bytes == EXIT_NAME {
         return Ok(EXIT);
@@ -39,9 +57,6 @@ pub(crate) fn condition(field: &ShortCStr) -> Result<i32, Report<CmdError>> {
         bail!(CmdError::TrapBadCondition {
             value: field.clone()
         });
-    }
-    if sig == sys::signal::SIGKILL || sig == sys::signalfd::SIGSTOP {
-        return Err(reserved(field));
     }
     Ok(sig)
 }

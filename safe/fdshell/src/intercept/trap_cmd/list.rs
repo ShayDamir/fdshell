@@ -18,6 +18,10 @@ use crate::error::cmd::CmdError;
 use crate::intercept::quoting;
 use crate::intercept::signalfd_cmd::signals;
 use crate::state::{EXIT, ShellState, TrapDisposition};
+use sys::ShortCStr;
+
+mod display;
+mod signal_list;
 
 /// Print the table to standard output, in one write.
 ///
@@ -29,8 +33,27 @@ pub(crate) fn print(state: &ShellState) -> Result<(), Report<CmdError>> {
     for (cond, disposition) in state.trap_list() {
         push_line(cond, disposition, &mut out)?;
     }
+    write_out(&out)
+}
+
+pub(crate) fn print_for(
+    state: &ShellState,
+    specs: &[ShortCStr],
+    plain: bool,
+) -> Result<i32, Report<CmdError>> {
+    display::print_for(state, specs, plain)
+}
+
+/// `trap -l`: five `N) SIGNAME` entries per row, the glibc-reserved
+/// numbers 32 and 33 omitted (bash 5.3.20 measured); a short last row
+/// still ends with a newline after its tab.
+pub(crate) fn print_signals() -> Result<(), Report<CmdError>> {
+    signal_list::print_signals()
+}
+
+fn write_out(out: &[u8]) -> Result<(), Report<CmdError>> {
     sys::OUT
-        .write_all(&out)
+        .write_all(out)
         .change_context(CmdError::ListingWriteFailed("trap"))?;
     Ok(())
 }

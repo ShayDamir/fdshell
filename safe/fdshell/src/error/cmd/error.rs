@@ -163,6 +163,8 @@ pub enum CmdError {
     SignalfdSyscall,
     /// trap: usage: trap [action [condition ...]]
     TrapUsage,
+    /// trap: '{option}': invalid option
+    TrapBadOption { option: sys::ShortCStr },
     /// trap: '{value}': invalid signal specification
     TrapBadCondition { value: sys::ShortCStr },
     /// trap: '{value}': cannot be trapped or reset

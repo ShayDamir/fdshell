@@ -50,7 +50,10 @@ fn usage(fields: &[&str]) -> bool {
 
 fn form(fields: &[&str]) -> parse::Request {
     let fields: Vec<ShortCStr> = fields.iter().map(|f| word(f)).collect();
-    parse::form(&fields).unwrap().unwrap()
+    match parse::form(&fields).unwrap() {
+        parse::Form::Register(request) => request,
+        _ => panic!("{fields:?} must be a registration"),
+    }
 }
 
 // ---- the condition grammar -------------------------------------------------
@@ -111,6 +114,19 @@ fn an_operand_outside_the_table_is_a_clean_error() {
     assert!(bad("SIGEXIT"));
 }
 
+/// A `-p`/`-P` spec resolves like a condition except the reserved pair is a
+/// valid display spec (bash 5.3.20 measured: `trap -p KILL` answers 0).
+#[test]
+fn display_specs_accept_the_reserved_pair() {
+    assert_eq!(
+        cond::display_spec(&word("KILL")).unwrap(),
+        sys::signal::SIGKILL
+    );
+    assert_eq!(cond::display_spec(&word("19")).unwrap(), signalfd::SIGSTOP);
+    assert!(cond::display_spec(&word("999")).is_err());
+    assert!(cond::display_spec(&word("BADSIG")).is_err());
+}
+
 /// SIGKILL and SIGSTOP: POSIX leaves trapping them undefined, fdshell rejects them
 /// — by name in both spellings and by number (bash accepts them silently, so this
 /// is a deliberate divergence).
@@ -131,8 +147,64 @@ fn the_reserved_pair_is_rejected() {
 #[test]
 fn no_action_is_the_list_form() {
     let fields: Vec<ShortCStr> = vec![];
-    assert!(parse::form(&fields).unwrap().is_none());
-    assert!(parse::form(&[word("--")]).unwrap().is_none());
+    assert!(matches!(parse::form(&fields).unwrap(), parse::Form::List));
+    assert!(matches!(
+        parse::form(&[word("--")]).unwrap(),
+        parse::Form::List
+    ));
+}
+
+/// The `-p`/`-P`/`-l` option scan (bash 5.3.20 measured): clusters read
+/// left to right, `--` ends the scan and is consumed, a lone `-` is the
+/// reset action not an option, and `-l` wins over the display forms.
+#[test]
+fn the_display_options_are_read_before_any_action() {
+    let fields: Vec<ShortCStr> = vec![word("-p"), word("USR1")];
+    match parse::form(&fields).unwrap() {
+        parse::Form::Print { specs, plain } => {
+            assert!(!plain);
+            assert_eq!(specs, vec![word("USR1")]);
+        }
+        _ => panic!("-p must be a display form"),
+    }
+    let fields: Vec<ShortCStr> = vec![word("-Pl"), word("USR1")];
+    assert!(matches!(
+        parse::form(&fields).unwrap(),
+        parse::Form::Signals
+    ));
+    let fields: Vec<ShortCStr> = vec![word("-p"), word("--"), word("-l")];
+    match parse::form(&fields).unwrap() {
+        parse::Form::Print { specs, .. } => assert_eq!(specs, vec![word("-l")]),
+        _ => panic!("a `--` ends the option scan"),
+    }
+    let fields: Vec<ShortCStr> = vec![word("-"), word("USR1")];
+    assert!(matches!(
+        parse::form(&fields).unwrap(),
+        parse::Form::Register(_)
+    ));
+}
+
+/// `-p` and `-P` together, `-P` with no spec, and a letter outside `Plp`
+/// are usage errors (rc 2 in the runner, pinned by the integration rows).
+#[test]
+fn the_display_option_conflicts_are_usage_errors() {
+    for fields in [
+        vec!["-p", "-P", "USR1"],
+        vec!["-Plp", "USR1"],
+        vec!["-P"],
+        vec!["-pZ", "USR1"],
+        vec!["-Z"],
+    ] {
+        let fields: Vec<ShortCStr> = fields.iter().map(|f| word(f)).collect();
+        let report: Report<CmdError> = parse::form(&fields).unwrap_err();
+        assert!(
+            matches!(
+                report.current_context(),
+                CmdError::TrapUsage | CmdError::TrapBadOption { .. }
+            ),
+            "{fields:?} must be a usage error"
+        );
+    }
 }
 
 /// Registration: the action and the conditions it applies to, one action shared by

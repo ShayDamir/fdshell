@@ -14,9 +14,11 @@
 //!
 //! POSIX XCU 2.15, cross-checked against bash 5.3.9 (measured 2026-11-16).
 
+mod apply;
 mod cond;
 mod help;
 mod list;
+mod options;
 mod parse;
 
 use alloc::vec::Vec;
@@ -26,7 +28,7 @@ use sys::fork_cell::ForkCell;
 use sys::{ScriptText, ShortCStr};
 
 use crate::error::cmd::CmdError;
-use crate::state::{EXIT, ShellState, TrapDisposition};
+use crate::state::ShellState;
 
 /// bash 5.3.9's measured numbers: an invalid name or number answers 1, a usage
 /// form answers 2, and in both cases the script carries on.
@@ -70,49 +72,26 @@ pub(crate) fn run_trap(
     Ok(Some(words))
 }
 
-/// The two forms, split by the grammar: no action operand at all is the list form.
+/// The forms, split by the grammar: no action operand at all is the list form.
 fn run(words: &[ShortCStr], state: &mut ShellState) -> Result<i32, Report<CmdError>> {
-    let Some(request) = parse::form(words)? else {
-        list::print(state)?;
-        return Ok(0);
-    };
-    apply(&request, state)
-}
-
-/// Register one call, condition by condition: POSIX reports a bad operand and
-/// keeps the conditions before it (measured: `trap 'x' USR1 BADSIG` registers
-/// `USR1`, answers 1, and `trap` still lists it).
-fn apply(request: &parse::Request, state: &mut ShellState) -> Result<i32, Report<CmdError>> {
-    for field in request.conditions.iter() {
-        let number = cond::condition(field)?;
-        if refused_by_entry(number, state) {
-            continue;
+    match parse::form(words)? {
+        parse::Form::List => {
+            list::print(state)?;
+            Ok(0)
         }
-        state.set_trap(number, request.disposition.clone());
-        if number != EXIT {
-            sys::signal::set_action(number, disposition_action(&request.disposition))
-                .change_context(CmdError::TrapSigaction)?;
+        parse::Form::Signals => {
+            list::print_signals()?;
+            Ok(0)
         }
+        parse::Form::Print { specs, plain: _ } if specs.is_empty() => {
+            // `-p` with no specs lists the whole table (bash 5.3.20 measured);
+            // `-P` with no specs was already rejected by the grammar.
+            list::print(state)?;
+            Ok(0)
+        }
+        parse::Form::Print { specs, plain } => list::print_for(state, &specs, plain),
+        parse::Form::Register(request) => apply::apply(&request, state),
     }
-    Ok(0)
-}
-
-/// The disposition `sigaction` gets for one table entry: the table alone would be
-/// a promise, so every registration (and every reset) installs it as well.
-fn disposition_action(disposition: &TrapDisposition) -> sys::signal::Action {
-    match disposition {
-        TrapDisposition::Ignore => sys::signal::Action::Ignore,
-        TrapDisposition::Action(_) => sys::signal::Action::Record,
-        TrapDisposition::Default => sys::signal::Action::Default,
-    }
-}
-
-/// POSIX XCU 2.15's entry rule: in a non-interactive shell, a signal ignored on
-/// entry cannot be trapped or reset, and no error need be reported. fdshell's
-/// inherited set is not empty the way bash's is — Rust's runtime ignores `SIGPIPE`
-/// — so this refusal is reachable, and `EXIT` is not a signal.
-fn refused_by_entry(cond: i32, state: &ShellState) -> bool {
-    !state.interactive && cond != EXIT && state.ignored_on_entry & (1u64 << (cond - 1)) != 0
 }
 
 /// Report and continue: an invalid operand and a usage form must not abort the
@@ -120,7 +99,10 @@ fn refused_by_entry(cond: i32, state: &ShellState) -> bool {
 /// the usage forms have bash's own number, which the runner would not give them.
 fn report_and_continue(report: Report<CmdError>) -> i32 {
     let _ = writeln!(crate::io::Stderr, "{report:?}");
-    if matches!(report.current_context(), CmdError::TrapUsage) {
+    if matches!(
+        report.current_context(),
+        CmdError::TrapUsage | CmdError::TrapBadOption { .. }
+    ) {
         USAGE_STATUS
     } else {
         BAD_CONDITION_STATUS

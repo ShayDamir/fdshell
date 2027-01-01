@@ -118,6 +118,109 @@ fn the_ignore_form_prints_its_line() {
     assert_eq!(out, "trap -- '' SIGUSR1\n");
 }
 
+/// `trap -p` is a display form, not a registration (bash 5.3.20 measured):
+/// with no specs it prints the whole table, with specs it prints each named
+/// condition in the order given, and it changes nothing — the final bare
+/// `trap` still shows the original actions, not `-p`.
+#[test]
+fn dash_p_lists_only_the_named_conditions_and_changes_nothing() {
+    let (out, err, code) = run("trap 'echo hi' USR1 TERM; trap -p USR1; echo rc=$?; \
+         trap -p TERM USR1; echo rc=$?; trap");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(
+        out,
+        "trap -- 'echo hi' SIGUSR1\nrc=0\n\
+         trap -- 'echo hi' SIGTERM\ntrap -- 'echo hi' SIGUSR1\nrc=0\n\
+         trap -- 'echo hi' SIGUSR1\ntrap -- 'echo hi' SIGTERM\n",
+        "stderr={err:?}"
+    );
+
+    let (out, err, code) = run("trap 'echo x' USR1; trap -p; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "trap -- 'echo x' SIGUSR1\nrc=0\n");
+
+    // A spec with no entry prints nothing, at rc 0, in both display forms.
+    let (out, err, code) = run("trap -p TERM; echo rc=$?; trap -P TERM; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "rc=0\nrc=0\n");
+    assert_eq!(err, "");
+}
+
+/// `trap -P` prints the bare action (no `trap --` line, no condition), one
+/// line per spec in the order given; the ignore form prints an empty line.
+/// `trap -P` with no spec is a usage error at rc 2 (bash 5.3.20 measured).
+#[test]
+fn dash_p_prints_the_bare_action() {
+    let (out, err, code) =
+        run("trap 'echo hi' USR1 TERM; trap -P TERM USR1; echo rc=$?; trap -P; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "echo hi\necho hi\nrc=0\nrc=2\n");
+    assert!(err.contains("usage"), "stderr={err:?}");
+
+    let (out, err, code) = run("trap '' USR1; trap -P USR1; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "\nrc=0\n");
+}
+
+/// `trap -l` lists signal numbers and names in five columns (bash 5.3.20
+/// measured), ignores any specs, and registers nothing.
+#[test]
+fn dash_l_lists_signal_numbers_and_names() {
+    let (out, err, code) = run("trap -l; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(
+        out.starts_with(" 1) SIGHUP\t 2) SIGINT\t 3) SIGQUIT\t 4) SIGILL\t 5) SIGTRAP\n"),
+        "out={out:?}"
+    );
+    assert!(out.contains("\t10) SIGUSR1\n"), "out={out:?}");
+    assert!(
+        out.ends_with("63) SIGRTMAX-1\t64) SIGRTMAX\t\nrc=0\n"),
+        "out={out:?}"
+    );
+
+    // The specs are ignored, and nothing is registered: the bare `trap`
+    // that follows prints no lines (only the `-l` list and the rc marker).
+    let (out, err, code) = run("trap -l 1 2; trap; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert!(out.starts_with(" 1) SIGHUP"), "out={out:?}");
+    assert!(!out.contains("trap --"), "out={out:?}");
+    assert!(out.ends_with("rc=0\n"), "out={out:?}");
+    assert_eq!(err, "");
+}
+
+/// A bad `-p` spec is reported and the display continues with the next spec,
+/// the status moving to 1 (bash 5.3.20 measured).
+#[test]
+fn dash_p_bad_spec_reports_and_continues() {
+    let (out, err, code) = run("trap 'echo hi' USR1; trap -p extra USR1 BADSIG; echo rc=$?");
+    assert_eq!(code, 0, "stderr={err:?}");
+    assert_eq!(out, "trap -- 'echo hi' SIGUSR1\nrc=1\n");
+    assert!(
+        err.contains("extra") && err.contains("BADSIG"),
+        "stderr={err:?}"
+    );
+    assert!(
+        err.contains("invalid signal specification"),
+        "stderr={err:?}"
+    );
+}
+
+/// `-p` and `-P` together, and an unknown option letter, are usage errors at
+/// rc 2 (bash 5.3.20 measured); the script carries on.
+#[test]
+fn dash_p_and_p_conflict_and_unknown_options_are_usage() {
+    for script in [
+        "trap -p -P USR1; echo rc=$?; echo continued",
+        "trap -P -p USR1; echo rc=$?; echo continued",
+        "trap -Z; echo rc=$?; echo continued",
+        "trap -pZ USR1; echo rc=$?; echo continued",
+    ] {
+        let (out, err, code) = run(script);
+        assert_eq!(code, 0, "script={script:?} stderr={err:?}");
+        assert_eq!(out, "rc=2\ncontinued\n", "script={script:?} stderr={err:?}");
+    }
+}
+
 /// The reset form prints nothing afterwards: the condition has no entry, and the
 /// default prints no line (measured; and the reset is real, pinned below by the
 /// signal that kills the shell again).

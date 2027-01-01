@@ -12,7 +12,19 @@ use sys::ShortCStr;
 use crate::error::cmd::CmdError;
 use crate::state::TrapDisposition;
 
-/// What one call stores per condition, and the condition operands it applies it
+use super::options;
+
+/// What one call does: list the table, display the named conditions, or store
+/// one disposition per condition (the registration form).
+#[cfg_attr(test, derive(Debug))]
+pub(crate) enum Form {
+    List,
+    Signals,
+    Print { specs: Vec<ShortCStr>, plain: bool },
+    Register(Request),
+}
+
+/// What one registration stores per condition, and the condition operands it applies it
 /// to. The operands stay words: each is resolved one at a time, because an invalid
 /// one is reported without undoing the ones before it.
 #[cfg_attr(test, derive(Debug))]
@@ -21,25 +33,46 @@ pub(crate) struct Request {
     pub(crate) conditions: Vec<ShortCStr>,
 }
 
-/// The end-of-options marker, printed by the list form so its output re-inputs —
-/// the printer and the parser are one contract, and this is the option they agree
-/// on (`trap -- 'echo x' SIGUSR1` is a registration, not a marker plus a name).
-const END_OF_OPTIONS: &[u8] = b"--";
+/// The form the words spell. The option checks come before any action
+/// (bash 5.3.20 measured): `-p` and `-P` together, and `-P` with no spec,
+/// are usage errors at rc 2; `-l` then wins and the remaining words are
+/// ignored.
+pub(crate) fn form(fields: &[ShortCStr]) -> Result<Form, Report<CmdError>> {
+    let opts = options::scan(fields)?;
+    if opts.print && opts.plain {
+        return Err(usage("cannot specify both -p and -P"));
+    }
+    if opts.plain && opts.rest.is_empty() {
+        return Err(usage("-P requires at least one signal name"));
+    }
+    if opts.list {
+        return Ok(Form::Signals);
+    }
+    if opts.print || opts.plain {
+        return Ok(Form::Print {
+            specs: opts.rest.to_vec(),
+            plain: opts.plain,
+        });
+    }
+    register(opts.rest)
+}
 
-/// The form the words spell; `None` is the list form (no action operand at all).
-pub(crate) fn form(fields: &[ShortCStr]) -> Result<Option<Request>, Report<CmdError>> {
-    let fields = after_end_of_options(fields);
+/// The registration form on the words after any options: no action operand
+/// at all is the list form.
+fn register(fields: &[ShortCStr]) -> Result<Form, Report<CmdError>> {
     let Some(action) = fields.first() else {
-        return Ok(None);
+        return Ok(Form::List);
     };
     // POSIX XCU 2.15: a first operand that is a decimal integer makes **every**
     // operand a condition, and the action is the default — `trap 0` resets `EXIT`.
     if action.parse::<i32>().is_ok() {
-        return Ok(Some(request(TrapDisposition::Default, fields)));
+        return Ok(Form::Register(request(TrapDisposition::Default, fields)));
     }
     let operands = fields.get(1..).unwrap_or(&[]);
     if operands.is_empty() {
-        return Err(usage());
+        return Err(usage(
+            "give an action and at least one condition, or run `trap` alone to list",
+        ));
     }
     let disposition = if action.eq_bytes(b"-") {
         TrapDisposition::Default
@@ -48,15 +81,7 @@ pub(crate) fn form(fields: &[ShortCStr]) -> Result<Option<Request>, Report<CmdEr
     } else {
         TrapDisposition::Action(action.clone())
     };
-    Ok(Some(request(disposition, operands)))
-}
-
-/// The words after the marker, if the marker is there.
-fn after_end_of_options(fields: &[ShortCStr]) -> &[ShortCStr] {
-    match fields.first() {
-        Some(field) if field.eq_bytes(END_OF_OPTIONS) => fields.get(1..).unwrap_or(&[]),
-        _ => fields,
-    }
+    Ok(Form::Register(request(disposition, operands)))
 }
 
 /// One request, from the disposition the form spells and the operands it named.
@@ -68,10 +93,9 @@ fn request(disposition: TrapDisposition, conditions: &[ShortCStr]) -> Request {
 }
 
 /// The usage report: an action with nothing to apply it to (POSIX's `-` and null
-/// action both need at least one condition; bash answers 2).
-fn usage() -> Report<CmdError> {
+/// action both need at least one condition; bash answers 2), or a display form
+/// whose option combination bash rejects.
+fn usage(suggestion: &'static str) -> Report<CmdError> {
     let report = Report::new(CmdError::TrapUsage);
-    report.attach_opaque(Suggestion(
-        "give an action and at least one condition, or run `trap` alone to list",
-    ))
+    report.attach_opaque(Suggestion(suggestion))
 }
