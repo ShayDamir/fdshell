@@ -73,8 +73,12 @@ fn do_captures_with_grace(
         // gamma-equivalent: literal.int_increment on `0u8` -> `1`; invariant: `recv_fd` overwrites the whole buffer before the tag is read
         // #[gamma::skip(literal.int_increment, reason = "the initial byte value is never observed", tag = "equivalent")]
         let mut buf = [0u8; sys::shellfd::TAG_MAX];
-        let (fd, rtag) = match capture_fd.recv_fd(&mut buf, expected_pid) {
-            Ok(v) => v,
+        let (fd, rtag) = match capture_fd.recv_msg(&mut buf, expected_pid) {
+            Ok(sys::shellfd::Received::Fd(fd, rtag)) => (fd, rtag),
+            // `recv_msg` yields `TagOnly` only for `READY_TAG`, so this
+            // arm cannot swallow a real capture: a `ready` is tolerated,
+            // not a slot entry, and the deadline is unchanged.
+            Ok(sys::shellfd::Received::TagOnly(_)) => continue,
             Err(e) if matches!(e.current_context(), sys::RecvFdError::WouldBlock) => {
                 if !wait::wait_for_more(&capture_fd, deadline)? {
                     break;

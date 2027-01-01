@@ -6,10 +6,16 @@ use crate::error::FdsendError;
 
 /// Parse `fdsend TAG FD [FD...]`: the first word is the tag, taken
 /// verbatim; each remaining word is a decimal fd number, in argv order.
+/// The one exception is `fdsend ready` alone, the tag-only readiness
+/// frame: it parses to an empty fd list.
 pub fn parse_args(argv: &[ShortCStr]) -> Result<(ShortCStr, Vec<i32>), Report<FdsendError>> {
     let Some(tag) = argv.first().cloned() else {
         bail!(FdsendError::MissingTag);
     };
+    if tag.as_bytes().is_ok_and(|bytes| bytes == b"ready") {
+        ensure!(argv.len() == 1, FdsendError::ReadyTakesNoFds);
+        return Ok((tag, Vec::new()));
+    }
     if argv.len() < 2 {
         bail!(FdsendError::MissingFd);
     }

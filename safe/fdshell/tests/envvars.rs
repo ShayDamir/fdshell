@@ -417,7 +417,7 @@ fn the_exec_at_builtin_hands_the_same_number_to_the_program() {
     );
     assert_eq!(
         row_value(&out, "FDSHELL_PROTOCOL"),
-        Some("1".to_string()),
+        Some("2".to_string()),
         "the protocol version co-travels with the socket: {out:?}"
     );
 }

@@ -388,7 +388,7 @@ fn the_dirfd_row_is_dropped_by_an_allowlist_that_does_not_name_it() {
 }
 
 #[test]
-fn the_protocol_row_names_version_1_when_a_socket_is_injected() {
+fn the_protocol_row_names_version_2_when_a_socket_is_injected() {
     let exports: HashMap<ShortCStr, Option<ImportedStr>> = HashMap::new();
     let filter = EnvFilter::new();
     let sock = sock();
@@ -404,8 +404,8 @@ fn the_protocol_row_names_version_1_when_a_socket_is_injected() {
     assert_eq!(count_prefix(&result, b"FDSHELL_PROTOCOL="), 1);
     assert_eq!(
         find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
-        "FDSHELL_PROTOCOL=1",
-        "the hard-coded 1 pins the spec; a bump that forgets it fails here"
+        "FDSHELL_PROTOCOL=2",
+        "the hard-coded 2 pins the spec; a bump that forgets it fails here"
     );
     assert!(entry_has_prefix(&result, b"FDSHELL_SOCKET="));
 }
@@ -460,7 +460,7 @@ fn an_inherited_protocol_row_is_replaced_by_the_injected_one() {
     assert_eq!(count_prefix(&result, b"FDSHELL_PROTOCOL="), 1);
     assert_eq!(
         find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
-        "FDSHELL_PROTOCOL=1"
+        "FDSHELL_PROTOCOL=2"
     );
 }
 
@@ -482,7 +482,7 @@ fn a_user_export_of_the_protocol_name_cannot_shadow_the_injected_row() {
     assert_eq!(count_prefix(&result, b"FDSHELL_PROTOCOL="), 1);
     assert_eq!(
         find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
-        "FDSHELL_PROTOCOL=1",
+        "FDSHELL_PROTOCOL=2",
         "the name is on the exclusion list, like the other three"
     );
 }
@@ -504,7 +504,7 @@ fn the_protocol_row_survives_a_denied_name() {
 
     assert_eq!(
         find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
-        "FDSHELL_PROTOCOL=1",
+        "FDSHELL_PROTOCOL=2",
         "unconditional w.r.t. envfilter, unlike FDSHELL_DIRFD"
     );
 }
@@ -526,7 +526,7 @@ fn the_protocol_row_survives_an_allowlist_that_does_not_name_it() {
 
     assert_eq!(
         find_entry(&result, b"FDSHELL_PROTOCOL=").unwrap(),
-        "FDSHELL_PROTOCOL=1",
+        "FDSHELL_PROTOCOL=2",
         "the allowlist decides other names, never this one"
     );
 }

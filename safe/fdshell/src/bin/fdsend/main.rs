@@ -30,8 +30,13 @@ fn run() -> Result<(), Report<FdsendError>> {
     let argv: Vec<sys::ShortCStr> = cmdline.iter().skip(1).cloned().collect();
     let (tag, fds) = parse_args(&argv)?;
     let sock = socket()?;
-    for raw in fds {
-        send_one(&sock, &tag, raw)?;
+    if fds.is_empty() {
+        // Reachable only via `fdsend ready`: the tag-only frame.
+        sock.send_ready().change_context(FdsendError::SendFailed)?;
+    } else {
+        for raw in fds {
+            send_one(&sock, &tag, raw)?;
+        }
     }
     Ok(())
 }

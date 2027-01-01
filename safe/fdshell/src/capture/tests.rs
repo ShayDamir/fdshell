@@ -807,3 +807,73 @@ fn a_bounded_under_cap_capture_with_a_live_holder_keeps_what_arrived() {
     }
     drop(shell_sock);
 }
+
+fn send_ready(shell: &sys::LocalFd) {
+    shell.send_ready().expect("send_ready");
+}
+
+/// A `ready` queued in the kernel before `do_captures` runs (no fork,
+/// no wait) is tolerated: the fd capture that follows still lands.
+/// This is the race-freedom pin for the readiness convention.
+#[test]
+fn ready_queued_before_capture_is_tolerated() {
+    let (shell_a, shell_b) = socketpair().expect("socketpair");
+    shell_a.verify().expect("verify shell_a");
+    let receiver = shell_b;
+    sys::shellfd::set_capture_active(true);
+    shell_a.export().expect("export shell_a");
+    let shell_sock = shell_a.try_clone().expect("clone shell");
+    drop(shell_a);
+    send_ready(&shell_sock);
+    send_one(&shell_sock, c"openat2");
+    drop(shell_sock);
+    let captures = vec![Capture {
+        var: short_cstr(b"OUT"),
+        tag: Some(short_cstr(b"openat2")),
+        force: false,
+        cap: None,
+        set_at: pos(),
+    }];
+    let captured = do_captures(receiver, self_pid(), captures, &mut ShellState::new())
+        .expect("ready before the fd does not fail the capture");
+    assert_eq!(captured.len(), 1);
+}
+
+/// Only a `ready`, no fd: capture is `Incomplete`, not `ReceiveFailed`.
+#[test]
+fn ready_only_is_incomplete_not_receive_failed() {
+    let (shell_a, shell_b) = socketpair().expect("socketpair");
+    shell_a.verify().expect("verify shell_a");
+    let receiver = shell_b;
+    sys::shellfd::set_capture_active(true);
+    shell_a.export().expect("export shell_a");
+    let shell_sock = shell_a.try_clone().expect("clone shell");
+    drop(shell_a);
+    send_ready(&shell_sock);
+    let captures = vec![Capture {
+        var: short_cstr(b"OUT"),
+        tag: Some(short_cstr(b"openat2")),
+        force: false,
+        cap: None,
+        set_at: pos(),
+    }];
+    let result = do_captures_with_grace(
+        receiver,
+        self_pid(),
+        captures,
+        &mut ShellState::new(),
+        20_000,
+    );
+    match result {
+        Err(e)
+            if matches!(
+                *e.current_context(),
+                CaptureError::Incomplete {
+                    expected: 1,
+                    received: 0
+                }
+            ) => {}
+        _other => panic!("expected Incomplete {{ expected: 1, received: 0 }}"),
+    }
+    drop(shell_sock);
+}

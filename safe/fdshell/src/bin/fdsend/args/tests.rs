@@ -67,3 +67,22 @@ fn negative_fd_is_invalid() {
     let err = parse_args(&words(&[b"m", b"-1"])).unwrap_err();
     assert!(matches!(context_of(&err), FdsendError::InvalidFd));
 }
+
+#[test]
+fn ready_alone_parses_to_empty_fds() {
+    let (tag, fds) = parse_args(&words(&[b"ready"])).unwrap();
+    assert_eq!(tag.as_bytes().unwrap(), b"ready");
+    assert_eq!(fds, alloc::vec![]);
+}
+
+#[test]
+fn ready_with_an_fd_is_ready_takes_no_fds() {
+    let err = parse_args(&words(&[b"ready", b"3"])).unwrap_err();
+    assert!(matches!(context_of(&err), FdsendError::ReadyTakesNoFds));
+}
+
+#[test]
+fn ready_with_a_non_decimal_is_ready_takes_no_fds() {
+    let err = parse_args(&words(&[b"ready", b"x"])).unwrap_err();
+    assert!(matches!(context_of(&err), FdsendError::ReadyTakesNoFds));
+}

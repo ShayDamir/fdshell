@@ -7,6 +7,20 @@ use core::ffi::CStr;
 
 impl LocalFd {
     pub fn send_fd<T: AsRef<CStr>>(&self, fd: &LocalFd, tag: T) -> Result<(), crate::SyscallError> {
+        self.send_tag(tag, Some(fd))
+    }
+
+    /// Send the tag-only `ready` readiness frame: `ready\0`, no control
+    /// message and no file descriptor.
+    pub fn send_ready(&self) -> Result<(), crate::SyscallError> {
+        self.send_tag(super::READY_TAG, None)
+    }
+
+    fn send_tag<T: AsRef<CStr>>(
+        &self,
+        tag: T,
+        fd: Option<&LocalFd>,
+    ) -> Result<(), crate::SyscallError> {
         if !super::capture_active() {
             return Err(crate::SyscallError::ENOENT("send_fd"));
         }
@@ -23,15 +37,19 @@ impl LocalFd {
                 cmsg_level: libc::SOL_SOCKET,
                 cmsg_type: libc::SCM_RIGHTS,
             },
-            fd: fd.as_raw(),
+            fd: fd.map_or(0, LocalFd::as_raw),
+        };
+        let (msg_control, msg_controllen) = match fd {
+            Some(_) => ((&raw mut cmsg).cast(), core::mem::size_of_val(&cmsg)),
+            None => (core::ptr::null_mut(), 0),
         };
         let msg = libc::msghdr {
             msg_name: core::ptr::null_mut(),
             msg_namelen: 0,
             msg_iov: iov.as_mut_ptr(),
             msg_iovlen: 1,
-            msg_control: (&raw mut cmsg).cast(),
-            msg_controllen: core::mem::size_of_val(&cmsg),
+            msg_control,
+            msg_controllen,
             msg_flags: 0,
         };
         // SAFETY: `iov`, `cmsg`, and `msg` are valid stack-allocated values;

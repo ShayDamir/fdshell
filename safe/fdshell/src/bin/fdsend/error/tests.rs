@@ -29,3 +29,12 @@ fn every_variant_names_itself() {
     assert!(FdsendError::FdFailed.to_string().contains("duplicate"));
     assert!(FdsendError::SendFailed.to_string().contains("send"));
 }
+
+#[test]
+fn ready_takes_no_fds_names_itself() {
+    assert!(
+        FdsendError::ReadyTakesNoFds
+            .to_string()
+            .contains("ready takes no file descriptors")
+    );
+}

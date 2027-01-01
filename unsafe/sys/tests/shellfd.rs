@@ -4,7 +4,7 @@ use sys::Pid;
 use sys::SyscallError;
 use sys::net::socketpair;
 use sys::pipe::pipe2;
-use sys::shellfd::{RecvFdError, TAG_MAX, set_capture_active};
+use sys::shellfd::{Received, RecvFdError, TAG_MAX, set_capture_active};
 
 #[repr(C)]
 struct CmsgBuf {
@@ -461,6 +461,142 @@ fn test_recv_fd_no_fd() -> Result<(), SyscallError> {
 
     drop(a);
     drop(b);
+    Ok(())
+}
+
+fn send_raw_tag_only(fd: i32, tag_bytes: &[u8]) -> Result<(), SyscallError> {
+    let mut iov = libc::iovec {
+        iov_base: tag_bytes.as_ptr().cast_mut().cast(),
+        iov_len: tag_bytes.len(),
+    };
+    let msg = libc::msghdr {
+        msg_name: core::ptr::null_mut(),
+        msg_namelen: 0,
+        msg_iov: &raw mut iov,
+        msg_iovlen: 1,
+        msg_control: core::ptr::null_mut(),
+        msg_controllen: 0,
+        msg_flags: 0,
+    };
+    // SAFETY: `msg` and `iov` are valid stack-local values; `fd` is a
+    // connected Unix socket; `sendmsg` only reads from them.
+    sys::cvt(unsafe { libc::sendmsg(fd, &msg, 0) }).map(|_| ())
+}
+
+#[test]
+fn test_send_ready_recv_msg_tag_only() -> Result<(), SyscallError> {
+    let (a, b) = socketpair()?;
+    set_capture_active(true);
+    a.send_ready()?;
+    set_capture_active(false);
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_msg(&mut buf, Pid::from_raw(0)) {
+        Ok(Received::TagOnly(tag)) => assert_eq!(tag.to_bytes(), b"ready"),
+        _other => panic!("expected TagOnly ready"),
+    }
+    drop(a);
+    drop(b);
+    Ok(())
+}
+
+#[test]
+fn test_recv_msg_raw_ready_tag_only() -> Result<(), SyscallError> {
+    let (a, b) = socketpair()?;
+    send_raw_tag_only(a.as_raw(), b"ready\0")?;
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_msg(&mut buf, Pid::from_raw(0)) {
+        Ok(Received::TagOnly(tag)) => assert_eq!(tag.to_bytes(), b"ready"),
+        _other => panic!("expected TagOnly ready"),
+    }
+    drop(a);
+    drop(b);
+    Ok(())
+}
+
+#[test]
+fn test_recv_msg_ready_pid_mismatch() -> Result<(), SyscallError> {
+    let (a, b) = socketpair()?;
+    b.set_passcred()?;
+    send_raw_tag_only(a.as_raw(), b"ready\0")?;
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_msg(&mut buf, Pid::from_raw(0)) {
+        Err(e) if matches!(*e.current_context(), RecvFdError::PidMismatch(_, _)) => {}
+        _other => panic!("expected PidMismatch"),
+    }
+    drop(a);
+    drop(b);
+    Ok(())
+}
+
+#[test]
+fn test_recv_fd_ready_is_no_fd() -> Result<(), SyscallError> {
+    let (a, b) = socketpair()?;
+    set_capture_active(true);
+    a.send_ready()?;
+    set_capture_active(false);
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_fd(&mut buf, Pid::from_raw(std::process::id() as i32)) {
+        Err(e) if matches!(*e.current_context(), RecvFdError::NoFd) => {}
+        _other => panic!("expected NoFd"),
+    }
+    drop(a);
+    drop(b);
+    Ok(())
+}
+
+#[test]
+fn test_send_ready_then_send_fd_in_order_via_recv_msg() -> Result<(), SyscallError> {
+    // Receive between the sends: a tag-only frame has no control
+    // message, so `SOCK_STREAM` does not guarantee its boundary once
+    // the next frame is already queued (see the coalesced test below).
+    let (a, b) = socketpair()?;
+    set_capture_active(true);
+    a.send_ready()?;
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_msg(&mut buf, Pid::from_raw(0)) {
+        Ok(Received::TagOnly(tag)) => assert_eq!(tag.to_bytes(), b"ready"),
+        _other => panic!("expected TagOnly ready first"),
+    }
+    let (test_a, _test_b) = socketpair()?;
+    a.send_fd(&test_a, c"openat2")?;
+    set_capture_active(false);
+    drop(test_a);
+    match b.recv_msg(&mut buf, Pid::from_raw(0)) {
+        Ok(Received::Fd(_fd, tag)) => assert_eq!(tag.to_bytes(), b"openat2"),
+        _other => panic!("expected Fd openat2 second"),
+    }
+    drop(a);
+    drop(b);
+    Ok(())
+}
+
+#[test]
+fn test_send_ready_then_send_fd_coalesced_returns_fd() -> Result<(), SyscallError> {
+    // Both queued before the first receive: one `recvmsg` can return
+    // `ready\0openat2\0` with the fd. The `ready` prefix is absorbed
+    // and the fd frame's tag is parsed after it.
+    let (a, b) = socketpair()?;
+    set_capture_active(true);
+    a.send_ready()?;
+    let (test_a, _test_b) = socketpair()?;
+    a.send_fd(&test_a, c"openat2")?;
+    set_capture_active(false);
+    drop(test_a);
+    let mut buf = [0u8; TAG_MAX];
+    match b.recv_msg(&mut buf, Pid::from_raw(0)) {
+        Ok(Received::Fd(_fd, tag)) => assert_eq!(tag.to_bytes(), b"openat2"),
+        _other => panic!("expected coalesced Fd openat2"),
+    }
+    drop(a);
+    drop(b);
+    Ok(())
+}
+
+#[test]
+fn test_send_ready_requires_capture_active() -> Result<(), SyscallError> {
+    let (a, _b) = socketpair()?;
+    set_capture_active(false);
+    assert!(matches!(a.send_ready(), Err(SyscallError::ENOENT(_))));
     Ok(())
 }
 

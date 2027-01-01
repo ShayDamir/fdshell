@@ -9,6 +9,8 @@ pub enum FdsendError {
     MissingFd,
     /// invalid file descriptor: expected a decimal number for an open descriptor
     InvalidFd,
+    /// ready takes no file descriptors: fdsend ready sends the tag only
+    ReadyTakesNoFds,
     /// FDSHELL_SOCKET is not set: run fdsend from within fdshell
     MissingSocket,
     /// FDSHELL_SOCKET is not a valid socket descriptor

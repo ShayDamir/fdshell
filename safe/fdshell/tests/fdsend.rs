@@ -157,3 +157,20 @@ fn direct_run_with_tag_only_is_an_error() {
     assert_ne!(rc, 0);
     assert!(err.contains("missing file descriptor"), "stderr={err}");
 }
+
+#[test]
+fn fdsend_ready_alone_succeeds_from_within_fdshell() {
+    let script = format!("\"{FDSEND}\" ready; echo rc=$?");
+    let (out, err, _rc) = run(&script);
+    assert!(out.contains("rc=0"), "stdout={out:?} stderr={err}");
+}
+
+#[test]
+fn direct_run_ready_with_an_fd_names_ready_takes_no_fds() {
+    let (_out, err, rc) = run_direct(&["ready", "3"], &[]);
+    assert_ne!(rc, 0);
+    assert!(
+        err.contains("ready takes no file descriptors"),
+        "stderr={err}"
+    );
+}
