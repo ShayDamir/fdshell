@@ -115,6 +115,10 @@ pub struct ShellState {
     /// because the draw runs under a shared borrow of the state.
     pub(crate) random_value: RefCell<ShortCStr>,
     pub(crate) capture_limit: usize,
+    /// The live background-job cap (`set --max-jobs`, default
+    /// [`jobs::MAX_JOBS`]): launches are refused pre-fork once
+    /// [`jobs::Jobs::total`] reaches it.
+    pub(crate) max_jobs: usize,
     pub(crate) hash_table: HashMap<ShortCStr, HashPin>,
     pub(crate) aliases: HashMap<ShortCStr, ShortCStr>,
     pub(crate) functions: HashMap<ShortCStr, functions::StoredFunction>,

@@ -288,3 +288,19 @@ fn spawn_list_child_exits_with_the_status_of_its_own_list() {
         assert_eq!(status.exit_code(), want, "{script:?}");
     }
 }
+
+/// The `set --max-jobs` cap gates **pre-fork**: at the cap, `spawn` refuses
+/// and records nothing — no child was ever forked — the statement converts
+/// to status 1 and the shell carries on.
+#[test]
+fn spawn_at_the_job_cap_is_refused_before_forking() {
+    let cell = cell();
+    cell.borrow_mut().unwrap().set_max_jobs(0);
+    let text = st(b"builtin true");
+    let parsed = parse(&text).unwrap();
+    let control = spawn(&parsed, &text, &cell).unwrap();
+    assert!(control.is_none());
+    let state = cell.borrow().unwrap();
+    assert!(state.jobs.is_empty());
+    assert_eq!(state.last_status, sys::siginfo::WaitStatus::Exited(1));
+}

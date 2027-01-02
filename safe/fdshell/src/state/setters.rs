@@ -117,6 +117,12 @@ impl ShellState {
         self.capture_limit = bytes;
     }
 
+    /// Set the live background-job cap (`set --max-jobs`); `0` forbids every
+    /// background launch.
+    pub fn set_max_jobs(&mut self, jobs: usize) {
+        self.max_jobs = jobs;
+    }
+
     /// Enter an `eval`/`source` frame, where inner commands must not update `_`.
     pub fn begin_eval(&mut self) {
         self.eval_depth += 1;

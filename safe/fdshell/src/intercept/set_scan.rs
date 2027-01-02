@@ -25,8 +25,8 @@ mod word;
 
 /// What the walk found, in word order — the driver applies them in that order.
 /// A bit is a short flag, a `Named` is `-o`/`+o` with its name word, and the
-/// three list forms are fdshell's own spellings of `set -o`, `set -F` and
-/// `set --stdout-capture-limit`.
+/// list forms are fdshell's own spellings of `set -o`, `set -F`,
+/// `set --stdout-capture-limit` and `set --max-jobs`.
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
     Bit { bit: u32, enable: bool },
@@ -34,6 +34,7 @@ pub(super) enum Action {
     ListOptions,
     ListFds,
     CaptureLimit { raw: ShortCStr },
+    MaxJobs { raw: ShortCStr },
 }
 
 /// The walk's answer: the actions to apply, and the operand index when the form

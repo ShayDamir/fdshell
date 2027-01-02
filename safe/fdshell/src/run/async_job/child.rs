@@ -19,6 +19,21 @@ pub(super) fn fork_and_run(
     text: &ScriptText,
     run: &impl ChildRun,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
+    // The job cap is checked **before** the fork: `record_job` runs only after
+    // it, so a record-time refusal would leak a spawned child. An over-cap
+    // launch converts like a redirect failure — the report prints, the
+    // statement's status is 1, and the shell carries on (the async boundary
+    // has no conversion of its own) — with the borrow dropped before the
+    // fork either way.
+    {
+        let state = cell.borrow().change_context(CmdError::Never)?;
+        if state.jobs.total() >= state.max_jobs {
+            let limit = state.max_jobs;
+            drop(state);
+            crate::run::failing::fail(&Report::new(CmdError::TooManyJobs { limit }), cell)?;
+            return Ok(None);
+        }
+    }
     // No cell borrow is held across the fork (LESSONS: a held `RefMut`
     // poisons the child's and the parent's nested borrows). The group decision is
     // read here and crossed as a value, so the child takes the job's group for

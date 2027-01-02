@@ -214,6 +214,25 @@ fn first_word_forms_are_claimed_only_at_word_zero() {
     assert!(scan(&cmdline(&["+F"])).is_err());
 }
 
+/// `--max-jobs` is claimed only as the first word; a missing value word is the
+/// empty raw — the query form — and a word behind `-e` is an unknown flag.
+#[test]
+fn max_jobs_form_is_claimed_only_at_word_zero() {
+    assert_eq!(
+        walk(&["--max-jobs", "3"]).actions,
+        vec![Action::MaxJobs { raw: word("3") }]
+    );
+    assert_eq!(
+        walk(&["--max-jobs"]).actions,
+        vec![Action::MaxJobs { raw: word("") }],
+        "a missing value word is the query form"
+    );
+    assert!(
+        scan(&cmdline(&["-e", "--max-jobs", "3"])).is_err(),
+        "the long word is not a flag byte either"
+    );
+}
+
 /// The walk aborts on the first bad byte, so a whole-list error applies nothing
 /// (bash validates the whole word list first: `set -e -z` leaves `-e` off).
 #[test]

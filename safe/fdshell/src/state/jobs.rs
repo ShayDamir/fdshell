@@ -16,6 +16,13 @@ use sys::ShortCStr;
 pub(crate) mod anon;
 pub(crate) mod named;
 
+/// The default live-job cap (`set --max-jobs`, queryable and changeable): the
+/// job tables hold one `pidfd` per job, so an uncapped `sleep &` loop spends
+/// fds and processes without bound. A launch that would exceed the cap is
+/// refused before it forks; `wait` (or `jobs`, on a reported termination)
+/// frees slots.
+pub(crate) const MAX_JOBS: usize = 128;
+
 /// Both background-job tables: named (pidvar form) and anonymous (plain `&`).
 /// The tables stay private — callers go through the getters and the removals
 /// below, so no caller can reindex or reorder a job behind `wait`'s back.
@@ -84,6 +91,12 @@ impl Jobs {
     /// `true` when neither table holds a job.
     pub(crate) fn is_empty(&self) -> bool {
         self.named.is_empty() && self.anon.is_empty()
+    }
+
+    /// Both tables' job count — the live table the `set --max-jobs` cap counts
+    /// (a finished job counts until `wait` or `jobs` reports it away).
+    pub(crate) fn total(&self) -> usize {
+        self.named.len() + self.anon.len()
     }
 }
 

@@ -77,6 +77,7 @@ pub(crate) fn build() -> ShellState {
         random_registered: true.into(),
         random_value: RefCell::new(ShortCStr::new()),
         capture_limit: crate::cmd_subst::MAX_CAPTURED,
+        max_jobs: crate::state::jobs::MAX_JOBS,
         hash_table: HashMap::new(),
         aliases: HashMap::new(),
         functions: HashMap::new(),

@@ -108,6 +108,10 @@ pub enum CmdError {
     ArrayIndexOutOfRange { name: sys::ShortCStr, index: usize },
     /// {0} {1}: '{2}' is not a byte count
     CaptureLimitBad(&'static str, &'static str, sys::ShortCStr),
+    /// {0} {1}: '{2}' is not a job count
+    JobLimitBad(&'static str, &'static str, sys::ShortCStr),
+    /// job limit reached ({limit}); wait for a job to finish or raise the limit with `set --max-jobs <n>`
+    TooManyJobs { limit: usize },
     /// hash: bad usage (hash [-lrdt] [-p pathname] [name ...])
     HashUsage,
     /// hash: failed to write to standard output

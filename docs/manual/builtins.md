@@ -48,6 +48,16 @@ external lookup. Pinned in `safe/fdshell/tests/set_opts.rs`
 `multi_word_flag_lists_apply_every_word`, `dash_o_works_inside_a_cluster`,
 `lone_sign_forms_are_accepted`).
 
+Two first-word long forms are fdshell's own, claimed only at word zero.
+`set --stdout-capture-limit <bytes>` sets the `$(…)` capture cap (default
+`MAX_CAPTURED`, 64 MiB). `set --max-jobs <n>` sets the live background-job
+cap — the job tables hold one `pidfd` per job, so an uncapped `sleep &`
+loop spends fds and processes without bound — and a bare `set --max-jobs`
+prints the current cap instead (default `128`). `0` forbids every
+background launch; a launch at the cap reports `job limit reached` and
+status 1 without forking, and `wait` (or `jobs`, on a reported termination)
+frees slots. Pinned in `safe/fdshell/tests/jobs_limit.rs`.
+
 `command` recognizes a single `-v` or `-V` word **directly after** it (POSIX XCU
 `command`, task #692) and answers every word behind it through the **name
 lookups** — the chain `type` walks, in its order, minus the two arms that are

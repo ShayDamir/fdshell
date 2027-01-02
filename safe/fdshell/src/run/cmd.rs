@@ -55,6 +55,21 @@ pub(crate) fn run_cmd(
     if let Some(control) = control {
         return Ok(control);
     }
+    // A pidvar launch joins the named job table, so the `set --max-jobs` cap
+    // gates it here, pre-fork — `pidvar::run` records only after the launch.
+    // Replacing the job already under the same name evicts it, so it is not
+    // table growth and stays exempt.
+    if let Some(name) = &cmdline.pidvar {
+        let state = cell.borrow().change_context(CmdError::Never)?;
+        if state.jobs.total() >= state.max_jobs && !state.jobs.contains_named(name) {
+            let limit = state.max_jobs;
+            drop(state);
+            // Over-cap converts like a redirect failure: report, status 1,
+            // and the script carries on.
+            failing::fail(&Report::new(CmdError::TooManyJobs { limit }), cell)?;
+            return Ok(None);
+        }
+    }
     // Forked commands must expand their args against the previous `$_`,
     // so the child (not the parent) reports the new value via the capture
     // socket, consumed by `finish_cmd`.

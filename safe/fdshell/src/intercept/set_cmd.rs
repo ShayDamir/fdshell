@@ -7,7 +7,8 @@
 //! first signless word ends it and becomes the first operand — the words behind
 //! that become `$1..`. So **every** `set` form is intercepted: a bare `set`
 //! lists variables, `-F` lists fd variables, `--stdout-capture-limit` sets the
-//! capture cap, `-o`/`+o` (alone or inside a cluster) and the POSIX short flags
+//! capture cap, `--max-jobs` sets (or, bare, reports) the background-job cap,
+//! `-o`/`+o` (alone or inside a cluster) and the POSIX short flags
 //! set or clear options, and the operands rebind the positionals. Nothing falls
 //! through to external lookup.
 //!
@@ -86,5 +87,6 @@ fn apply(action: &Action, cell: &ForkCell<ShellState>) -> Result<(), Report<CmdE
         Action::ListOptions => super::set_list::list_options(cell),
         Action::ListFds => super::set_list::list_fds(cell),
         Action::CaptureLimit { raw } => super::set_limit::run_set_capture_limit(raw, cell),
+        Action::MaxJobs { raw } => super::set_limit::run_set_job_limit(raw, cell),
     }
 }

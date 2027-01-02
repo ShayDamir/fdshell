@@ -444,3 +444,20 @@ fn is_empty_is_false_with_only_a_named_job() {
     reap(jobs.drain_named());
     assert!(jobs.is_empty());
 }
+
+/// `total` counts both tables together — the live count the `set --max-jobs`
+/// cap gates on — and drops as either table is reaped away.
+#[test]
+fn total_counts_both_tables_and_drops_on_removal() {
+    let mut jobs = Jobs::new();
+    assert_eq!(jobs.total(), 0);
+    let (a, b) = (child_task(), child_task());
+    let pa = a.child_pid;
+    jobs.push_anon(a);
+    jobs.insert_named(ShortCStr::from(c"job"), b);
+    assert_eq!(jobs.total(), 2);
+    reap(jobs.remove_by_pid(pa));
+    assert_eq!(jobs.total(), 1);
+    reap(jobs.remove_named(&ShortCStr::from(c"job")));
+    assert_eq!(jobs.total(), 0);
+}

@@ -54,9 +54,10 @@ pub(super) fn option_word(
 }
 
 /// fdshell's own forms, claimed **only** as the first word: `-F` lists the fd
-/// variables and `--stdout-capture-limit` takes the word behind it as the cap.
-/// Anywhere else they are ordinary sign words, so their bytes are unknown flags
-/// (bash rejects `-eF` and `set -e --stdout…` the same way).
+/// variables, `--stdout-capture-limit` takes the word behind it as the cap and
+/// `--max-jobs` takes the word behind it as the job cap (absent → empty raw,
+/// the query form). Anywhere else they are ordinary sign words, so their bytes
+/// are unknown flags (bash rejects `-eF` and `set -e --stdout…` the same way).
 fn own_form(cmdline: &CommandLine, word: &ShortCStr, idx: usize) -> Option<Action> {
     if idx != 0 {
         return None;
@@ -64,10 +65,15 @@ fn own_form(cmdline: &CommandLine, word: &ShortCStr, idx: usize) -> Option<Actio
     if word.eq_bytes(b"-F") {
         return Some(Action::ListFds);
     }
-    if !word.eq_bytes(b"--stdout-capture-limit") {
+    if word.eq_bytes(b"--stdout-capture-limit") {
+        return Some(Action::CaptureLimit {
+            raw: cmdline.args.get(1).cloned().unwrap_or_default(),
+        });
+    }
+    if !word.eq_bytes(b"--max-jobs") {
         return None;
     }
-    Some(Action::CaptureLimit {
+    Some(Action::MaxJobs {
         raw: cmdline.args.get(1).cloned().unwrap_or_default(),
     })
 }

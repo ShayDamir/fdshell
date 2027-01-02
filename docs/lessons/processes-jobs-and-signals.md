@@ -848,3 +848,20 @@ spawn in `tests/job_control.rs` so a `wait_for` panic or a nextest
 `job_control` suite leaves no spinning stray (a job-waiting shell from
 the `fg` rows exits within the job's own duration, pre-existing on
 `master`).
+
+## A shell-side cap must be gated before the fork, not at record time (task #950)
+
+The background-job table holds one `pidfd` per job, so a `sleep &` loop
+spent fds and processes without bound (200 jobs: 206 fds in the shell,
+no shell-side error). The cap (`set --max-jobs`, default 128) therefore
+gates at the launch sites — `run/async_job/child.rs::fork_and_run` for
+both `&` forms and `run/cmd.rs` for the pidvar form, whose
+`cmdline.pidvar` is knowable pre-fork — never at `record_job` /
+`postlaunch/pidvar.rs::run`, which run after the fork and would leak a
+spawned child. The tables' insert functions stay infallible: the
+stop-recording path records an *already-launched* child, and capping it
+would orphan it. A finished job still counts until `wait` (or `jobs`,
+on a reported termination) removes it — there is no proactive reaping.
+Replacing a pidvar job under its own name evicts, so it is not growth
+and stays exempt. Pins: `safe/fdshell/tests/jobs_limit.rs`,
+`run/async_job/tests.rs::spawn_at_the_job_cap_is_refused_before_forking`.
