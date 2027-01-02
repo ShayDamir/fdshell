@@ -93,6 +93,23 @@ fn a_while_body_is_scoped_per_iteration() {
     assert_eq!(out.matches("kind=file").count(), 2, "stdout={out:?}");
 }
 
+/// An arithmetic `for` body gets one scope per iteration, and nothing
+/// past `done`: the capture reuses `%q` each iteration, and the final
+/// `statx %q` finds no binding.
+#[test]
+fn an_arith_for_body_is_scoped_per_iteration() {
+    let (out, err, code) = run(
+        "for ((i=0;i<2;i++)); do builtin memfd --size 5 %>%q; builtin statx %q; done; builtin statx %q",
+    );
+    assert_eq!(code, 1, "the after-done statx must fail: stderr={err:?}");
+    assert_eq!(out.matches("kind=file").count(), 2, "stdout={out:?}");
+    assert_eq!(out.matches("size=5").count(), 2, "stdout={out:?}");
+    assert!(
+        err.contains("no fd variable with that name is set"),
+        "stderr={err:?}"
+    );
+}
+
 /// The fd loop variable is scoped to each iteration of a `for`.
 #[test]
 fn a_for_fd_variable_dies_with_the_loop() {
@@ -101,6 +118,23 @@ fn a_for_fd_variable_dies_with_the_loop() {
     );
     assert_eq!(code, 1);
     assert_eq!(out.matches("kind=fifo").count(), 2, "stdout={out:?}");
+}
+
+/// One scope per dup entry of a word-`for` over an fd array: a binding
+/// the body makes for the first entry must not leak into the body run
+/// for the next entry (or past `done`).
+#[test]
+fn a_word_for_body_is_scoped_per_dup_entry() {
+    let (out, err, code) = run(
+        "builtin pipe %rd>%r %wr>%w; %a+=%r; %a+=%w; for %x in %a; do builtin statx %x; builtin memfd --size 5 %>%q; builtin statx %q; done; builtin statx %q",
+    );
+    assert_eq!(code, 1, "the after-done statx must fail: stderr={err:?}");
+    assert_eq!(out.matches("kind=fifo").count(), 2, "stdout={out:?}");
+    assert_eq!(out.matches("size=5").count(), 2, "stdout={out:?}");
+    assert!(
+        err.contains("no fd variable with that name is set"),
+        "stderr={err:?}"
+    );
 }
 
 /// The taken `case` clause is scoped.

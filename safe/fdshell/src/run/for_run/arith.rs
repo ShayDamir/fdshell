@@ -69,12 +69,17 @@ fn run_loop(
 }
 
 /// One body iteration under the nesting cap; `Some` on break/continue/return.
+/// The init/condition/step clauses stay unscoped — only the body runs in
+/// one fd scope per iteration (task #46): a binding made in one iteration
+/// dies with it, not with the loop.
 fn run_body(
     block: &ArithForBlock,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
-    crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
-        crate::repl::run_script(&block.body, cell)
+    crate::state::fd_scopes::cell::scoped(cell, || {
+        crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
+            crate::repl::run_script(&block.body, cell)
+        })
     })
 }
 

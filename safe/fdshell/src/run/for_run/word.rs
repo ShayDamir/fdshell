@@ -33,17 +33,20 @@ pub(super) fn run_for_word(
                 .var
                 .strip_prefix(b"%")
                 .unwrap_or(forblock.var.clone());
-            crate::state::fd_scopes::cell::scoped(cell, || {
-                for fdvar in dups {
+            // One scope per dup entry, inside the loop: a binding the
+            // body makes for one entry must not leak into the next.
+            for fdvar in dups {
+                let control = crate::state::fd_scopes::cell::scoped(cell, || {
                     cell.borrow_mut()
                         .change_context(CmdError::Never)?
                         .set_fd_var(name.clone(), fdvar)?;
-                    if let Some(control) = run_body(forblock, cell)? {
-                        return Ok((Some(control), false));
-                    }
+                    run_body(forblock, cell)
+                })?;
+                if let Some(control) = control {
+                    return Ok((Some(control), false));
                 }
-                Ok((None, false))
-            })
+            }
+            Ok((None, false))
         }
         None => {
             // The borrow ends here: the body re-borrows the cell.
