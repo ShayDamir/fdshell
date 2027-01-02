@@ -192,14 +192,20 @@ fn nested_block_in_a_condition_is_opaque() {
 /// The event-case `wait` block (fdshell-only syntax, so bash is a syntax error
 /// here): an arm body's `&&` is the arm's own cond list, and a failing first
 /// part short-circuits the arm. Measured: `f` `tail` `after`, then `after`.
+/// Dispatch is async (task #49), so a second `wait` round finalizes the arm
+/// before `echo after` — the first round only forks it.
 #[test]
 fn and_in_a_wait_arm_body_stays_inside_the_block() {
-    let (out, err, code) =
-        run("builtin true &>&j; wait\n finished %&j)\n echo f && echo tail ;;\ndone; echo after");
+    let (out, err, code) = run(
+        "builtin true &>&j; wait\n finished %&j)\n echo f && echo tail ;;\ndone\n\
+         wait\n after 1000) true ;;\ndone; echo after",
+    );
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "f\ntail\nafter\n");
-    let (out, err, code) =
-        run("builtin true &>&j; wait\n finished %&j)\n false && echo tail ;;\ndone; echo after");
+    let (out, err, code) = run(
+        "builtin true &>&j; wait\n finished %&j)\n false && echo tail ;;\ndone\n\
+         wait\n after 1000) true ;;\ndone; echo after",
+    );
     assert_eq!(code, 0, "stderr={err}");
     assert_eq!(out, "after\n");
 }
@@ -523,11 +529,17 @@ fn builtin_wait_mid_run_stays_word_data() {
 /// builtin and `finished` as a command (`failed to resolve command path`).
 #[test]
 fn event_case_wait_mid_run_keeps_its_block_span() {
-    let (out, err, code) =
-        run("builtin true &>&j; true && wait\n finished %&j)\n echo f ;;\ndone; echo tail");
+    // A second `wait` round finalizes the arm before `echo tail` (task #49:
+    // dispatch is async, so the first round only forks it).
+    let (out, err, code) = run(
+        "builtin true &>&j; true && wait\n finished %&j)\n echo f ;;\ndone\n\
+         wait\n after 1000) true ;;\ndone; echo tail",
+    );
     assert_eq!((out.as_str(), code), ("f\ntail\n", 0), "stderr={err}");
-    let (out, err, code) =
-        run("builtin true &>&j; false && wait\n finished %&j)\n echo f ;;\ndone; echo tail");
+    let (out, err, code) = run(
+        "builtin true &>&j; false && wait\n finished %&j)\n echo f ;;\ndone\n\
+         wait\n after 1000) true ;;\ndone; echo tail",
+    );
     assert_eq!((out.as_str(), code), ("tail\n", 0), "stderr={err}");
 }
 

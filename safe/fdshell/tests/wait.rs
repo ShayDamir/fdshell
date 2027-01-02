@@ -167,22 +167,30 @@ fn a_nameless_job_fires_a_finished_arm_and_the_block_reaps_it() {
 /// The event-case bound shape at script level (the README's recipe, D-655-5): a decorator
 /// that answers on the pipe and then *stays alive* holding it — a synchronous capture would
 /// sit on that holder (the row in `tests/cmd_subst.rs` pins the gate) — is answered by its
-/// own arm, and the next round is answered by the `after N` arm, so the shell never sits.
-/// The arms themselves are pinned in `src/wait/tests.rs`
-/// (`after_arm_fires_when_nothing_ready`, `ready_fd_arm_suppresses_after`); what is new here
-/// is the end-to-end shape over a real pipe, bounded by the decorator's own `sleep` and
-/// reaped by `wait $!` (no wall-clock assertion).
+/// own arm, and the next round is answered by the `after N` arm while round 1's arm is
+/// still running, so the shell never sits. Dispatch is async (task #49): round 1's arm
+/// outlives its round and its pidfd finalizes it in round 3; the `after` arm fires in
+/// round 2 because %rd is excluded while its arm child is live. The arms themselves are
+/// pinned in `src/wait/tests.rs`
+/// (`live_arm_excludes_its_fd_and_after_fires_while_it_runs`,
+/// `ready_fd_arm_suppresses_after`); what is new here is the end-to-end shape over a real
+/// pipe, bounded by the decorator's own `sleep` and reaped by `wait $!` (no wall-clock
+/// assertion).
 #[test]
 fn an_answered_decorator_that_wont_close_is_answered_by_the_after_arm() {
     let out = run("builtin pipe %>%rd %>%wr\n\
          sh -c 'echo ping; sleep 0.6; echo LATE' >&%wr &>&job\n\
          wait\n\
-         \x20   readable %rd) read -u %? LINE; echo \"round1 got $LINE\" ;;\n\
+         \x20   readable %rd) read -u %? LINE; echo \"round1 got $LINE\"; sleep 0.4 ;;\n\
          \x20   after 200) echo round1 nothing ;;\n\
          done\n\
          wait\n\
          \x20   readable %rd) read -u %? LINE; echo \"round2 got $LINE\" ;;\n\
          \x20   after 200) echo round2 after-arm ;;\n\
+         done\n\
+         wait\n\
+         \x20   readable %rd) read -u %? LINE; echo \"round3 got $LINE\" ;;\n\
+         \x20   after 5000) echo round3 after ;;\n\
          done\n\
          wait $!\n\
          echo reaped=$?");

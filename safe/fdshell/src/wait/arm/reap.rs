@@ -1,5 +1,4 @@
 // mutants: --include-test fdshell --include-test wait
-mod release;
 
 use core::fmt::Write;
 use error_stack::{Report, ResultExt};
@@ -9,8 +8,6 @@ use sys::{LocalFd, Origin, Trace};
 use crate::error::wait::WaitError;
 use crate::parse::wait_block::WaitArm;
 use crate::state::{FdVar, ShellState};
-
-use crate::wait::round::ReleaseKey;
 
 /// The arm child: bind the matched fd to `?`, point the capture socket at the
 /// parent, run the arm body, and exit with its status.
@@ -45,34 +42,4 @@ pub(super) fn child_main(
         .last_status
         .exit_code();
     Ok(code)
-}
-
-/// The parent: reap the arm, drain its captures, and keep or release the fd.
-pub(super) fn parent_reap(
-    arm: &WaitArm,
-    release: &ReleaseKey,
-    finished: bool,
-    parent_end: LocalFd,
-    child_pid: sys::Pid,
-    pidfd: LocalFd,
-    cell: &ForkCell<ShellState>,
-) -> Result<i32, Report<WaitError>> {
-    let (status, times) = pidfd.wait_pidfd_rusage().change_context(WaitError::Reap)?;
-    {
-        let mut s = cell.borrow_mut().change_context(WaitError::Never)?;
-        s.add_child_times(times);
-    }
-    let captures = arm.captures.clone();
-    if !captures.is_empty() {
-        let mut s = cell.borrow_mut().change_context(WaitError::Never)?;
-        crate::capture::capture_and_commit(parent_end, child_pid, captures, &mut s)
-            .change_context(WaitError::ArmCapture)?;
-    }
-    let keep = status.exit_code() == 0 && !finished;
-    if !keep {
-        let mut s = cell.borrow_mut().change_context(WaitError::Never)?;
-        s.apply_release(release)
-            .change_context(WaitError::FdScopeSave)?;
-    }
-    Ok(status.exit_code())
 }

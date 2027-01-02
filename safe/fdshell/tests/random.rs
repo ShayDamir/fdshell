@@ -180,10 +180,13 @@ fn a_wait_arm_gets_its_own_seed() {
     // The event-case `wait`: a ready descriptor's arm runs in a forked child, and
     // the fork reseeds it — the arm's own three-draw line differs between two runs
     // (1 in 2^45) while the parent's seeded tuples stay pinned on both sides of it.
+    // The second `wait` round finalizes the arm before `P2` (task #49:
+    // dispatch is async, so the first round only forks it).
     let script = "RANDOM=5\nbuiltin pipe %>%rd %>%wr\necho ping >%wr\n\
                   printf \"P %s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"\n\
                   wait\n\treadable %rd)\n\t\tread -u %? LINE\n\t\t\
                   printf \"%s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\" ;;\ndone\n\
+                  wait\n\tafter 1000) true ;;\ndone\n\
                   printf \"P2 %s %s %s\\n\" \"$RANDOM\" \"$RANDOM\" \"$RANDOM\"\n";
     let a = run_file("arm", script);
     let b = run_file("arm", script);

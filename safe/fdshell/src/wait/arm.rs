@@ -1,7 +1,9 @@
 // mutants: --include-test fdshell --include-test wait
 
+pub(super) mod finalize;
 mod reap;
 mod reap_at_fire;
+mod release;
 
 pub(super) use reap_at_fire::{reap_anon, reap_task};
 
@@ -15,13 +17,14 @@ use crate::state::ShellState;
 
 use super::round::ReleaseKey;
 
-/// Fork one arm child for a ready descriptor and run its body. On reap, drain
-/// the arm's captures and apply the keep/release protocol. Returns the arm's
-/// exit status. In the forked child this function does not return (it exits).
+/// Fork one arm child for a ready descriptor and run its body. The parent
+/// does not reap it: it records the pending arm (task #49) and returns, so
+/// the child outlives the round; a later round finalizes it. In the forked
+/// child this function does not return (it exits).
 // gamma-equivalent: stmt.delete_call on `crate::random::reseed_after_fork(cell)` -> ``; invariant: the arm child exits immediately after its body, so its reseeded state is never observed by the parent
 // #[gamma::skip(stmt.delete_call, reason = "deleting the call passes the mapped oracle (fdshell, wait): no test observes the arm child's random stream", tag = "equivalent")]
-// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the arm child's error exit is reported by parent_reap, which maps any non-zero status the same way
-// #[gamma::skip(literal.int_decrement, reason = "the arm child's error exit is reported by parent_reap, which maps any non-zero status the same way", tag = "equivalent")]
+// gamma-equivalent: literal.int_decrement on `1` -> `0`; invariant: the arm child's error exit is reported by finalize_pending, which maps any non-zero status the same way
+// #[gamma::skip(literal.int_decrement, reason = "the arm child's error exit is reported by finalize_pending, which maps any non-zero status the same way", tag = "equivalent")]
 // gamma-equivalent: literal.int_increment on `1` -> `2`; invariant: same error-exit masking as the int_decrement mutant
 // #[gamma::skip(literal.int_increment, reason = "same error-exit masking as the int_decrement mutant", tag = "equivalent")]
 pub(crate) fn dispatch(
@@ -30,7 +33,7 @@ pub(crate) fn dispatch(
     release: &ReleaseKey,
     finished: bool,
     cell: &ForkCell<ShellState>,
-) -> Result<i32, Report<WaitError>> {
+) -> Result<(), Report<WaitError>> {
     // Dup the raw fd first: reaping the task below drops its pidfd, and
     // the arm child binds the dup, not a number the reap closes.
     let raw_dup = match raw {
@@ -63,7 +66,17 @@ pub(crate) fn dispatch(
         Some(pidfd) => {
             drop(child_end);
             drop(raw_dup);
-            reap::parent_reap(arm, release, finished, parent_end, child_pid, pidfd, cell)
+            let mut s = cell.borrow_mut().change_context(WaitError::Never)?;
+            s.pending_arms.push(crate::wait::pending::PendingArm {
+                pidfd,
+                child_pid,
+                parent_end,
+                captures: arm.captures.clone(),
+                release: release.clone(),
+                finished,
+                raw,
+            });
+            Ok(())
         }
     }
 }

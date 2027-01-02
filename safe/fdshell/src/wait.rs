@@ -1,6 +1,8 @@
 // mutants: --include-test fdshell --include-test wait --include-test trap
 
 mod arm;
+pub(crate) mod pending;
+pub(crate) mod ready;
 pub(crate) mod round;
 
 use alloc::vec::Vec;
@@ -38,7 +40,9 @@ pub(crate) fn run_wait(
 }
 
 /// The round proper: poll the block's fds, dispatch a forked arm child per ready
-/// descriptor (or the `after` arms on timeout), and apply keep/release.
+/// descriptor (or the `after` arms on timeout), and finalize any pending arm
+/// whose pidfd is ready. Dispatching does not reap (task #49): `$?` is the
+/// last arm *finalized* this round, or 0 when none was.
 fn run_round(
     block: &WaitBlock,
     cell: &ForkCell<ShellState>,
@@ -46,41 +50,27 @@ fn run_round(
     let mut pollset = build(block, cell).change_context(CmdError::Wait)?;
     let ready = poll_round(&mut pollset.entries, pollset.timeout).change_context(CmdError::Wait)?;
     let mut last = 0i32;
-    // The first ready entry for a given descriptor dispatches its arm; a
-    // later ready entry on the same descriptor does not. Sorting the ready
-    // `(raw, index)` pairs marks exactly those first occurrences, in entry
-    // order below, without a linear scan per entry.
-    let mut order: Vec<(i32, usize)> = pollset
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| e.revents & e.ready_mask != 0)
-        .map(|(idx, e)| (e.raw, idx))
-        .collect();
-    order.sort_unstable();
-    let mut first: Vec<bool> = (0..pollset.entries.len()).map(|_| false).collect();
-    let mut prev: Option<i32> = None;
-    for (raw, idx) in order {
-        if prev != Some(raw) {
-            if let Some(slot) = first.get_mut(idx) {
-                *slot = true;
-            }
-            prev = Some(raw);
-        }
-    }
+    let first = ready::first_ready(&pollset.entries);
     for (idx, e) in pollset.entries.iter().enumerate() {
         if e.revents & e.ready_mask == 0 || !first.get(idx).copied().unwrap_or(false) {
             continue;
         }
+        if e.reap {
+            if let Some(code) =
+                arm::finalize::finalize_pending(e.raw, cell).change_context(CmdError::Wait)?
+            {
+                last = code;
+            }
+            continue;
+        }
         let arm = block.arms.get(e.arm).ok_or(CmdError::Never)?;
-        last = dispatch(arm, Some(e.raw), &e.release, e.finished, cell)
-            .change_context(CmdError::Wait)?;
+        dispatch(arm, Some(e.raw), &e.release, e.finished, cell).change_context(CmdError::Wait)?;
     }
     if ready == 0 {
         for ai in pollset.after_arms.iter() {
             let arm = block.arms.get(*ai).ok_or(CmdError::Never)?;
             let none = round::ReleaseKey::None;
-            last = dispatch(arm, None, &none, false, cell).change_context(CmdError::Wait)?;
+            dispatch(arm, None, &none, false, cell).change_context(CmdError::Wait)?;
         }
     }
     // Boundary after the round's polls and arm dispatches; the plan places it

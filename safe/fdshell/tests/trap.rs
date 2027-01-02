@@ -965,12 +965,29 @@ fn the_case_exec_boundary_runs_the_pending_action() {
 /// are the deterministic boundary pins).
 #[test]
 fn the_wait_boundary_runs_the_pending_action() {
+    // The second `wait` round finalizes the after-arm before `echo tail`
+    // (task #49: dispatch is async). The arm child inherits the pending
+    // flag, so its own boundary prints a `hit` too; which of the two hits
+    // lands first is a race, but both land before `tail`.
     let (out, err, code) = run(
         "trap 'echo hit' USR1; signalfd %v PIPE; X=$(kill -USR1 $$; echo); \
-         wait readable %v) echo armed;; after 50) echo ready;; done; echo tail",
+         wait readable %v) echo armed;; after 50) echo ready;; done\n\
+         wait\n after 1000) true ;;\ndone; echo tail",
     );
     assert_eq!(code, 0, "stdout={out:?} stderr={err:?}");
-    assert_eq!(out, "ready\nhit\nhit\ntail\n", "stderr={err:?}");
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 4, "stdout={out:?} stderr={err:?}");
+    assert_eq!(lines.last().copied(), Some("tail"));
+    assert_eq!(
+        lines.iter().filter(|l| **l == "hit").count(),
+        2,
+        "stdout={out:?}"
+    );
+    assert_eq!(
+        lines.iter().filter(|l| **l == "ready").count(),
+        1,
+        "stdout={out:?}"
+    );
 }
 
 /// A signal arriving during a **blocking** poll is `wait`'s own report, not a
@@ -1150,9 +1167,12 @@ fn the_entry_rule_needs_the_parent_to_ignore_the_signal() {
 /// `signalfd`, so this is fdshell's own contract, and both orders are pinned.
 #[test]
 fn a_blocked_signal_goes_to_the_signalfd_not_the_trap() {
+    // A second `wait` round finalizes the arm before `echo tail` (task #49:
+    // dispatch is async, so the first round only forks it).
     let (out, err, code) = run(
         "signalfd %s USR1; trap 'echo trap-hit' USR1; kill -USR1 $$; \
-         wait readable %s) echo arm-fired;; after 300) echo timeout;; done; echo tail",
+         wait readable %s) echo arm-fired;; after 300) echo timeout;; done\n\
+         wait\n after 1000) true ;;\ndone; echo tail",
     );
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "arm-fired\ntail\n", "the fd owns the signal");
@@ -1175,7 +1195,8 @@ fn a_blocked_signal_goes_to_the_signalfd_not_the_trap() {
 fn registering_the_trap_first_changes_nothing_for_a_blocked_signal() {
     let (out, err, code) = run(
         "trap 'echo trap-hit' USR1; signalfd %s USR1; kill -USR1 $$; \
-         wait readable %s) echo arm-fired;; after 300) echo timeout;; done; echo tail",
+         wait readable %s) echo arm-fired;; after 300) echo timeout;; done\n\
+         wait\n after 1000) true ;;\ndone; echo tail",
     );
     assert_eq!(code, 0, "stderr={err:?}");
     assert_eq!(out, "arm-fired\ntail\n", "the block decides, not the order");

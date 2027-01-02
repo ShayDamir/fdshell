@@ -64,6 +64,15 @@ pub(crate) fn build(
             }
         }
     }
+    // Pending arms join the poll set on their pidfds (task #49): a ready
+    // pidfd finalizes the arm instead of dispatching a new one. Only the
+    // shell that owns them reaps — a forked arm child inherits a copy of
+    // the table, but those pidfds are not its children.
+    if state.shell_pid == sys::env::getpid() {
+        for pending in &state.pending_arms {
+            entries.push(PollEntry::reap(pending.pidfd.as_raw()));
+        }
+    }
     if entries.is_empty() && after_arms.is_empty() {
         bail!(WaitError::EmptyPoll);
     }

@@ -865,3 +865,31 @@ on a reported termination) removes it — there is no proactive reaping.
 Replacing a pidvar job under its own name evicts, so it is not growth
 and stays exempt. Pins: `safe/fdshell/tests/jobs_limit.rs`,
 `run/async_job/tests.rs::spawn_at_the_job_cap_is_refused_before_forking`.
+
+## A dispatched `wait` arm is reaped by the next round's poll, not by its own (task #49)
+
+Dispatch used to block the parent in `wait_pidfd_rusage` before the round
+returned, so an arm child never outlived its round and a decorator that
+answered and stayed alive still forced the shell to sit on the child. The
+parent now records a `PendingArm` (`wait/pending.rs`: pidfd, capture
+socket, captures, `ReleaseKey`, `finished`, matched raw) and returns; the
+next round's `build` appends one `POLLIN` reap entry per pending pidfd,
+and `run_round` finalizes a ready one with non-blocking `poll_exit()`
+instead of dispatching. The keep/release rule (`exit 0 && !finished`)
+and capture commit are deferred to that finalization, so a round's `$?`
+is the last arm *finalized*, 0 when none was. Three guards ride on the
+record itself: `resolve` drops any fire entry whose raw matches a live
+arm's raw (the child owns `%?`; the kernel buffers unread data, so no
+readiness is lost), the first-ready-per-raw pass in `run_round` prevents
+double dispatch within a round, and finalization is gated on
+`shell_pid == getpid()` because a forked arm child inherits the table —
+its pidfds are not its children. `poll_exit` `Ok(None)` retains the
+record, `ECHILD` drops it (a forked child consumed it), any other error
+retains and propagates. An arm whose shell never polls again is orphaned
+on exit and its captures are lost; there is no script-exit sweep yet.
+Pins: `wait/tests.rs::live_arm_excludes_its_fd_and_after_fires_while_it_runs`,
+`::pending_only_round_blocks_for_the_arm`,
+`wait/round/tests.rs::pending_arm_joins_the_poll_set_and_excludes_its_fd`,
+`wait/arm/finalize/tests.rs` (keep/release, `None`/`ECHILD`/error
+retention, `shell_pid` gate) and
+`tests/wait.rs::an_answered_decorator_that_wont_close_is_answered_by_the_after_arm`.

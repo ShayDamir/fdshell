@@ -8,7 +8,9 @@ use crate::wait::round::ReleaseKey;
 use error_stack::Report;
 
 impl ShellState {
-    /// Close the descriptor an arm chose to release, per the keep/release protocol.
+    /// Close the descriptor a finalized arm chose to release, per the
+    /// keep/release protocol (task #49: the decision is deferred to the
+    /// finalizing round, [`finalize::finalize_pending`]).
     pub(super) fn apply_release(&mut self, key: &ReleaseKey) -> Result<(), Report<CmdError>> {
         match key {
             ReleaseKey::None => Ok(()),
@@ -20,7 +22,7 @@ impl ShellState {
             }
             ReleaseKey::Array { arr, source } => self.remove_array_entry(arr, source),
             ReleaseKey::Task(_) => Ok(()),
-            // A nameless job is reaped at fire time (arm.rs::reap_anon); the
+            // A nameless job is reaped at fire time (reap_at_fire.rs::reap_anon); the
             // deque entry is already gone — nothing to release (task #351).
             ReleaseKey::Anon(_) => Ok(()),
         }

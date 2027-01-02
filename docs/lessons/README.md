@@ -49,7 +49,7 @@
 - [Expansion and quoting](expansion-and-quoting.md): 41 entries
 - [Variables and state](variables-and-state.md): 30 entries
 - [Control flow status and errors](control-flow-status-and-errors.md): 21 entries
-- [Processes jobs and signals](processes-jobs-and-signals.md): 23 entries
+- [Processes jobs and signals](processes-jobs-and-signals.md): 24 entries
 - [Builtins](builtins.md): 30 entries
 - [Interactive prompt and editing](interactive-prompt-and-editing.md): 29 entries
 - [Linux syscalls and uapi](linux-syscalls-and-uapi.md): 36 entries

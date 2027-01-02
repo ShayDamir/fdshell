@@ -60,6 +60,21 @@ fn insert_rd(cell: &ForkCell<ShellState>, name: &ShortCStr, fd: sys::LocalFd) {
     );
 }
 
+/// Dispatch on `b`, then run `after`-only rounds until every dispatched
+/// arm has finalized (task #49): an arm child outlives the round that
+/// fired it, so `$?` and the keep/release decision land only after a
+/// later poll. The finalizing rounds poll only the reap entries, so a
+/// short `after` in `b` cannot re-dispatch before the child exits.
+fn dispatch_then_finalize(b: &[u8], cell: &ForkCell<ShellState>) {
+    run_script(b, cell).unwrap();
+    for _ in 0..20 {
+        run_script(b"wait\n after 1000) builtin true ;;\n done", cell).unwrap();
+        if cell.borrow().unwrap().pending_arms.is_empty() {
+            return;
+        }
+    }
+}
+
 #[test]
 fn readable_pipe_arm_releases_on_nonzero_exit() {
     in_child(|| {
@@ -67,11 +82,33 @@ fn readable_pipe_arm_releases_on_nonzero_exit() {
         wr.write(b"hi\n").unwrap();
         let cell = make_cell();
         insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
-        run_script(b"wait\n readable %rd) builtin false ;;\n done", &cell).unwrap();
+        dispatch_then_finalize(b"wait\n readable %rd) builtin false ;;\n done", &cell);
         let s = cell.borrow().unwrap();
         assert_eq!(s.last_status.exit_code(), 1);
         assert!(!s.fds.contains_key(&ShortCStr::from(c"rd")));
     });
+}
+
+#[test]
+fn writable_pipe_arm_fires() {
+    in_child(|| {
+        let (_rd, wr) = sys::pipe::pipe2(0).unwrap();
+        let cell = make_cell();
+        insert_rd(&cell, &ShortCStr::from(c"wr"), wr);
+        dispatch_then_finalize(b"wait\n writable %wr) builtin false ;;\n done", &cell);
+        assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 1);
+    });
+}
+
+#[test]
+fn failing_redirect_after_done_fails_the_round_and_continues() {
+    let cell = make_cell();
+    run_script(
+        b"wait\n readable %rd) builtin true ;;\ndone > /nope/x\nbuiltin test $? -eq 1",
+        &cell,
+    )
+    .unwrap();
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 0);
 }
 
 #[test]
@@ -81,7 +118,7 @@ fn readable_pipe_arm_keeps_on_zero_exit() {
         wr.write(b"hi\n").unwrap();
         let cell = make_cell();
         insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
-        run_script(b"wait\n readable %rd) builtin true ;;\n done", &cell).unwrap();
+        dispatch_then_finalize(b"wait\n readable %rd) builtin true ;;\n done", &cell);
         let s = cell.borrow().unwrap();
         assert_eq!(s.last_status.exit_code(), 0);
         assert!(s.fds.contains_key(&ShortCStr::from(c"rd")));
@@ -95,11 +132,10 @@ fn readable_arm_bounded_capture_appends() {
         wr.write(b"hi\n").unwrap();
         let cell = make_cell();
         insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
-        run_script(
+        dispatch_then_finalize(
             b"wait\n readable %rd %rd>%ready[4])\n send_fd rd %? ;;\n done",
             &cell,
-        )
-        .unwrap();
+        );
         let s = cell.borrow().unwrap();
         assert!(s.fds.contains_key(&ShortCStr::from(c"rd")));
         assert_eq!(s.arrays.get(&ShortCStr::from(c"ready")).unwrap().len(), 1);
@@ -114,11 +150,10 @@ fn after_arm_fires_when_nothing_ready() {
         // The `after` arm's exit becomes ` $? `; the readable arm never runs.
         let cell = make_cell();
         insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
-        run_script(
+        dispatch_then_finalize(
             b"wait\n readable %rd) builtin true ;;\n after 5) builtin false ;;\n done",
             &cell,
-        )
-        .unwrap();
+        );
         drop(wr);
         let s = cell.borrow().unwrap();
         assert_eq!(s.last_status.exit_code(), 1);
@@ -133,11 +168,10 @@ fn ready_fd_arm_suppresses_after() {
         wr.write(b"hi\n").unwrap(); // %rd ready
         let cell = make_cell();
         insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
-        run_script(
+        dispatch_then_finalize(
             b"wait\n readable %rd) builtin false ;;\n after 5) builtin true ;;\n done",
             &cell,
-        )
-        .unwrap();
+        );
         let s = cell.borrow().unwrap();
         // The ready readable arm fires (exit 1); the `after` arm must not run.
         assert_eq!(s.last_status.exit_code(), 1);
@@ -154,11 +188,10 @@ fn unready_fd_arm_does_not_fire() {
         let cell = make_cell();
         insert_rd(&cell, &ShortCStr::from(c"a"), a_rd);
         insert_rd(&cell, &ShortCStr::from(c"b"), b_rd);
-        run_script(
+        dispatch_then_finalize(
             b"wait\n readable %a) builtin true ;;\n readable %b) builtin false ;;\n done",
             &cell,
-        )
-        .unwrap();
+        );
         drop(b_wr);
         let s = cell.borrow().unwrap();
         // Only the ready arm (%a) fires; the unready arm (%b) is skipped, so
@@ -185,7 +218,7 @@ fn readable_array_wildcard_fires() {
         }
         // `%arr[]` resolves the whole array; a wrong `[]` strip would look up a
         // nonexistent array name and fail to build the poll set.
-        run_script(b"wait\n readable %arr[]) builtin false ;;\n done", &cell).unwrap();
+        dispatch_then_finalize(b"wait\n readable %arr[]) builtin false ;;\n done", &cell);
         let s = cell.borrow().unwrap();
         assert_eq!(s.last_status.exit_code(), 1);
     });
@@ -198,7 +231,7 @@ fn finished_fd_releases_unconditionally() {
         drop(wr);
         let cell = make_cell();
         insert_rd(&cell, &ShortCStr::from(c"conn"), rd);
-        run_script(b"wait\n finished %conn) builtin false ;;\n done", &cell).unwrap();
+        dispatch_then_finalize(b"wait\n finished %conn) builtin false ;;\n done", &cell);
         let s = cell.borrow().unwrap();
         // `finished` releases even though the arm exited 0... here it exits 1,
         // but a finished arm always releases.
@@ -232,11 +265,15 @@ fn finished_task_preloads_status_and_reaps() {
                 },
             );
         }
+        // First round: fire-time reap preloads `$?` and the arm runs. The
+        // second round finalizes the arm child — an `after` block, since the
+        // fire-time reap already removed `%&job` from the table.
         run_script(
             b"wait\n finished %&job) builtin test $? -eq 42 ;;\n done",
             &cell,
         )
         .unwrap();
+        run_script(b"wait\n after 1000) builtin true ;;\n done", &cell).unwrap();
         let s = cell.borrow().unwrap();
         assert_eq!(s.last_status.exit_code(), 0);
         assert!(!s.jobs.contains_named(&ShortCStr::from(c"job")));
@@ -252,7 +289,7 @@ fn finished_fd_releases_on_a_clean_exit() {
         drop(wr);
         let cell = make_cell();
         insert_rd(&cell, &ShortCStr::from(c"conn"), rd);
-        run_script(b"wait\n finished %conn) builtin true ;;\n done", &cell).unwrap();
+        dispatch_then_finalize(b"wait\n finished %conn) builtin true ;;\n done", &cell);
         let s = cell.borrow().unwrap();
         assert_eq!(s.last_status.exit_code(), 0);
         assert!(!s.fds.contains_key(&ShortCStr::from(c"conn")));
@@ -291,11 +328,10 @@ fn finished_arm_fires_on_a_nameless_job_and_reaps_it() {
         }
         insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
         // Only the anon entry can fire: %rd never becomes ready.
-        run_script(
+        dispatch_then_finalize(
             b"wait\n finished %rd) builtin test $? -eq 42 ;;\n done",
             &cell,
-        )
-        .unwrap();
+        );
         let s = cell.borrow().unwrap();
         assert_eq!(s.last_status.exit_code(), 0);
         assert_eq!(s.jobs.anon_len(), 0);
@@ -331,14 +367,74 @@ fn finished_arms_on_one_anon_job_dispatch_only_the_first() {
             });
         }
         insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
-        run_script(
+        dispatch_then_finalize(
             b"wait\n finished %rd) builtin true ;;\n finished %rd) builtin false ;;\n done",
             &cell,
-        )
-        .unwrap();
+        );
         let s = cell.borrow().unwrap();
         assert_eq!(s.last_status.exit_code(), 0);
         assert_eq!(s.jobs.anon_len(), 0);
+    });
+}
+
+/// A live arm child keeps its descriptor out of the poll set (task #49):
+/// round 2's `after` arm answers while round 1's arm is still running, and
+/// round 3 finalizes it. `$?` stays 0 through the dispatching and
+/// `after`-answering rounds — only finalization reports the arm.
+#[test]
+fn live_arm_excludes_its_fd_and_after_fires_while_it_runs() {
+    in_child(|| {
+        let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+        wr.write(b"hi\n").unwrap();
+        let cell = make_cell();
+        insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
+        let block = b"wait\n readable %rd) sleep 0.4 ;;\n after 50) builtin true ;;\n done";
+        run_script(block, &cell).unwrap();
+        let s = cell.borrow().unwrap();
+        assert_eq!(s.last_status.exit_code(), 0);
+        assert_eq!(s.pending_arms.len(), 1);
+        assert!(s.fds.contains_key(&ShortCStr::from(c"rd")));
+        drop(s);
+        // %rd is excluded and the reap entry is not ready: `after` fires
+        // (and registers its own pending arm, raw `None`).
+        run_script(block, &cell).unwrap();
+        let s = cell.borrow().unwrap();
+        assert_eq!(s.last_status.exit_code(), 0);
+        assert_eq!(s.pending_arms.len(), 2);
+        drop(s);
+        // A no-`after` round blocks on the reap entries; each round
+        // finalizes the entries ready in that poll, so loop until both
+        // arms (exit 0, kept) have finalized.
+        for _ in 0..10 {
+            if cell.borrow().unwrap().pending_arms.is_empty() {
+                break;
+            }
+            run_script(b"wait\n readable %rd) sleep 0.4 ;;\n done", &cell).unwrap();
+        }
+        let s = cell.borrow().unwrap();
+        assert_eq!(s.last_status.exit_code(), 0);
+        assert!(s.pending_arms.is_empty());
+        assert!(s.fds.contains_key(&ShortCStr::from(c"rd")));
+    });
+}
+
+/// A round with only pending reap entries blocks until the arm exits
+/// (task #49): with no `after` arm the timeout is the arm's pidfd, not a
+/// poll-once.
+#[test]
+fn pending_only_round_blocks_for_the_arm() {
+    in_child(|| {
+        let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+        wr.write(b"hi\n").unwrap();
+        let cell = make_cell();
+        insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
+        let block = b"wait\n readable %rd) sleep 0.2 ;;\n done";
+        run_script(block, &cell).unwrap();
+        assert_eq!(cell.borrow().unwrap().pending_arms.len(), 1);
+        run_script(block, &cell).unwrap();
+        let s = cell.borrow().unwrap();
+        assert!(s.pending_arms.is_empty());
+        assert!(s.fds.contains_key(&ShortCStr::from(c"rd")));
     });
 }
 

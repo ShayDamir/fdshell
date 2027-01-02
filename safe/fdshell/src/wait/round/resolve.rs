@@ -63,7 +63,7 @@ pub(super) fn resolve(
     }
     // Every `finished` arm also sees the nameless `&` jobs (task #351): the
     // pidfd-ready events are the named task's, and the entry carries
-    // `finished = true`, so `parent_reap` never keeps and `apply_release`
+    // `finished = true`, so finalization never keeps and `apply_release`
     // no-ops. With several `finished` arms the first one claims a nameless
     // fire: entries land in arm order and `run_round` marks only the first
     // ready entry per raw fd, so each pidfd dispatches at most one arm per
@@ -81,5 +81,10 @@ pub(super) fn resolve(
             ));
         }
     }
+    // A descriptor with a live arm child stays out of the poll set (task
+    // #49): the child owns consumption of `%?`, and the kernel buffers
+    // unread data, so no readiness is lost. The pending record is the
+    // reentrancy guard — no round re-dispatches a raw an arm still owns.
+    out.retain(|e| !state.pending_arms.iter().any(|p| p.raw == Some(e.raw)));
     Ok(out)
 }

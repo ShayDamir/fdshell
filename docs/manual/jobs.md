@@ -285,6 +285,18 @@ with its status (the first `finished` arm to run claims a nameless job). A
 signal that is both `signalfd`ed and `trap`ped goes to the fd and not to the
 trap — see "Signals and traps" under "The shell language".
 
+An arm child outlives the round that fired it: the round returns as soon as
+the child is forked, and the child's pidfd joins the *next* round's poll
+set, which finalizes it — draining its captures and applying the
+keep/release rule — when the pidfd is ready. A round's `$?` is therefore
+the last arm *finalized* in that round (0 when none was), not the status
+of an arm dispatched in it. While an arm child is live its descriptor
+stays out of the poll set (the child owns consumption of `%?`, and the
+kernel buffers unread data), so a later round may be answered by an
+`after` arm while the arm is still running; a round with no `after` arm
+blocks on the arm's pidfd. If the shell exits before a later round polls,
+the arm child is orphaned and its captures are lost.
+
 ```shell
 # wait for data on the pipe's read end, or for a background job to finish
 builtin pipe %>%rd %>%wr

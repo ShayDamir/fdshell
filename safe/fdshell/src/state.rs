@@ -11,6 +11,7 @@ use sys::{ImportedStr, LocalFd, ShortCStr};
 
 use crate::envfilter::EnvFilter;
 use crate::repl::line::keymap::Keymap;
+use crate::wait::pending::PendingArm;
 use execution::Execution;
 use frames::VarFrame;
 use jobs::Jobs;
@@ -125,6 +126,12 @@ pub struct ShellState {
     pub(crate) hash_table: HashMap<ShortCStr, HashPin>,
     pub(crate) aliases: HashMap<ShortCStr, ShortCStr>,
     pub(crate) functions: HashMap<ShortCStr, functions::StoredFunction>,
+    /// The `wait` arms dispatched in earlier rounds whose children have not
+    /// been reaped yet (task #49): the next round polls their pidfds, and a
+    /// raw with a live arm is kept out of the poll set meanwhile. A forked
+    /// arm child inherits a copy, but only the shell that owns `shell_pid`
+    /// finalizes them.
+    pub(crate) pending_arms: Vec<PendingArm>,
     /// The trap table: condition number → disposition (task #583). The key is a
     /// signal number, or [`traps::EXIT`] — a table entry, and the only one never
     /// `sigaction`ed. An **absent** entry means [`TrapDisposition::Default`],

@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 use sys::ShortCStr;
 
 /// What to release (close) a polled fd as when its arm does not keep it.
+#[derive(Clone)]
 pub(crate) enum ReleaseKey {
     None,
     Var(ShortCStr),
@@ -29,6 +30,9 @@ pub(crate) struct PollEntry {
     pub arm: usize,
     pub release: ReleaseKey,
     pub finished: bool,
+    /// A pending arm's pidfd (task #49): ready means the arm child exited,
+    /// so the round finalizes the pending arm instead of dispatching one.
+    pub reap: bool,
 }
 
 impl PollEntry {
@@ -49,6 +53,23 @@ impl PollEntry {
             arm,
             release,
             finished,
+            reap: false,
+        }
+    }
+
+    /// A pending arm's pidfd entry: `POLLIN` on the pidfd is the exit
+    /// signal, the same bits a task's `finished` entry polls. `arm` is a
+    /// sentinel — the round routes on `reap` before reading it.
+    pub(super) fn reap(raw: i32) -> Self {
+        Self {
+            raw,
+            events: sys::poll::POLLIN,
+            revents: 0,
+            ready_mask: sys::poll::POLLIN,
+            arm: usize::MAX,
+            release: ReleaseKey::None,
+            finished: false,
+            reap: true,
         }
     }
 }

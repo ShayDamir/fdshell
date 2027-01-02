@@ -82,6 +82,7 @@ pub(crate) fn build() -> ShellState {
         hash_table: HashMap::new(),
         aliases: HashMap::new(),
         functions: HashMap::new(),
+        pending_arms: Vec::new(),
         traps: BTreeMap::new(),
         ignored_on_entry: seeds::seeded_ignored_on_entry(),
         read_pending: HashMap::new(),
