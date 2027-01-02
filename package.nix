@@ -3,6 +3,8 @@
   pkgs,
   version,
   src,
+  rustc,
+  cargo,
   clippy,
   rustfmt,
   cargo-llvm-cov,
@@ -15,12 +17,7 @@
   doCoverage ? false,
   doClients ? false,
 }: let
-  toolchain = pkgs.rust-bin.fromRustupToolchainFile (src + "/rust-toolchain.toml");
-
-  rustPlatform' = pkgs.makeRustPlatform {
-    rustc = toolchain;
-    cargo = toolchain;
-  };
+  rustPlatform' = pkgs.makeRustPlatform { inherit rustc cargo; };
 
   base = rustPlatform'.buildRustPackage {
     pname = "fdshell";
@@ -39,7 +36,9 @@
       # prlimit: nextest wrapper script (.config/nextest.toml) caps test VA
       # starship: the installed decorator the pty rows of tests/starship_pty.rs run against
       ++ lib.optionals (doTests || doCoverage) [pkgs.util-linux pkgs.starship]
-      ++ lib.optionals doCoverage [cargo-llvm-cov cargo-nextest]
+      # llvmPackages_23.llvm provides llvm-cov/llvm-profdata: the nixpkgs
+      # rustc sysroot has no llvm-tools-preview component.
+      ++ lib.optionals doCoverage [cargo-llvm-cov cargo-nextest pkgs.llvmPackages_23.llvm]
       ++ lib.optionals doClients [pkgs.python3 pkgs.go pkgs.gcc];
     preCheck =
       lib.optionalString doFmt ''
@@ -71,6 +70,8 @@ in
   then
     base.overrideAttrs (old: {
       dontCargoCheck = true;
+      LLVM_COV = "${pkgs.llvmPackages_23.llvm}/bin/llvm-cov";
+      LLVM_PROFDATA = "${pkgs.llvmPackages_23.llvm}/bin/llvm-profdata";
       checkPhase = ''
         cargo llvm-cov nextest --html
         cargo llvm-cov report --text --output-path target/llvm-cov/coverage-report.txt

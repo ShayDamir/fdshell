@@ -19,10 +19,12 @@
     eachSystem = lib.genAttrs lib.systems.flakeExposed;
     version = (builtins.fromTOML (builtins.readFile ./safe/fdshell/Cargo.toml)).package.version;
     pkgsFor = eachSystem (system:
-      import nixpkgs {
-        localSystem.system = system;
-        overlays = [(import rust-overlay)];
-      });
+      import nixpkgs { localSystem.system = system; });
+    # Only cargo-gamma and the devShell still use the pinned
+    # rust-toolchain.toml toolchain; the fdshell build itself uses
+    # nixpkgs Rust (pkgs.rustc / pkgs.cargo).
+    pkgsWithRustOverlay = eachSystem (system:
+      pkgsFor.${system}.appendOverlays [(import rust-overlay)]);
   in {
     packages = eachSystem (system: {
       default = pkgsFor.${system}.callPackage ./package.nix {
@@ -34,7 +36,7 @@
         src = lib.cleanSource ./.;
         doCoverage = true;
       };
-      cargo-gamma = pkgsFor.${system}.callPackage ./cargo-gamma.nix {
+      cargo-gamma = pkgsWithRustOverlay.${system}.callPackage ./cargo-gamma.nix {
         src = lib.cleanSource ./.;
       };
     });
@@ -52,12 +54,24 @@
       };
     });
 
+    # Use as a flake input: `nixpkgs.overlays = [ inputs.fdshell.overlays.default ];`
+    # and install `pkgs.fdshell`. Built from the consumer's nixpkgs Rust
+    # (`final.rustc` / `final.cargo`); no rust-overlay needed. Coverage
+    # stays off here — the repo's own `.#coverage` sets `doCoverage = true`.
+    overlays.default = final: prev: {
+      fdshell = final.callPackage ./package.nix {
+        inherit version;
+        src = prev.lib.cleanSource self;
+        doCoverage = false;
+      };
+    };
+
     # `nix develop` shell for running the gates by hand (task #895):
     # cargo-gamma lives here, on PATH, instead of being built with
     # `nix build .#cargo-gamma` and added via a `result/bin` PATH hack.
     devShells = eachSystem (system: {
       default = let
-        pkgs = pkgsFor.${system};
+        pkgs = pkgsWithRustOverlay.${system};
         toolchain = pkgs.rust-bin.fromRustupToolchainFile (./. + "/rust-toolchain.toml");
       in
         pkgs.mkShell {

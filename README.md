@@ -95,6 +95,27 @@ Linux x86_64 only.
 nix build && ./result/bin/fdshell
 ```
 
+### Use as a flake input
+
+```nix
+{
+  inputs.fdshell.url = "github:ShayDamir/fdshell";
+  # Recommended: share one nixpkgs with the rest of your flake.
+  inputs.fdshell.inputs.nixpkgs.follows = "nixpkgs";
+
+  outputs = { nixpkgs, ... }:
+    let
+      pkgs = import nixpkgs { inherit system; overlays = [ inputs.fdshell.overlays.default ]; };
+    in {
+      # Then install `pkgs.fdshell`, e.g. in `environment.systemPackages`
+      # or `home.packages`; or run it directly:
+      #   nix run nixpkgs#fdshell
+    };
+}
+```
+
+The overlay builds fdshell from your nixpkgs' Rust, so no `rust-overlay` input is needed.
+
 The full manual lives in [docs/manual/README.md](docs/manual/README.md).
 
 fdshell implements the POSIX shell language; see [POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md) for the deliberate deviations.

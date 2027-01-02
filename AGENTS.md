@@ -27,7 +27,7 @@ Safe crates never call libc. Syscall wrappers return `Result<_, SyscallError>` v
 - `python3 tools/complexity.py`: line-budget report; `--check` fails on any non-test Rust file >90 tokei LoC.
 - `python3 tools/lessons_check.py`: checks `LESSONS: "<heading prefix>"` citations across `docs/lessons/*.md`, `*.rs` references, and `path.rs::ident` references in `*.rs` comments; `--check` fails on a dangling citation, an unresolved path, or a dangling code-comment ident.
 - `nix build` → `result/bin/fdshell`. `nix flake check --build-all`: fmt, clippy, complexity, lessons, nextest.
-- Version comes from `safe/fdshell/Cargo.toml`. `package.nix` params: `doFmt`, `doClippy`, `doTests`, `doCoverage`, `doComplexity`, `doLessons`.
+- Version comes from `safe/fdshell/Cargo.toml`. `package.nix` params: `rustc`, `cargo`, `doFmt`, `doClippy`, `doTests`, `doCoverage`, `doComplexity`, `doLessons`.
 
 ## Testing
 - Integration tests in `unsafe/sys/tests/` and `safe/builtins/tests/`; unit tests in `<module>/tests.rs` (inline `mod tests {}` forbidden, STYLE.md §2.8).
@@ -39,7 +39,7 @@ Safe crates never call libc. Syscall wrappers return `Result<_, SyscallError>` v
 ## Environment
 - Untracked files are **silently excluded from nix builds**: `git add` new files (nix files included) as soon as created, and commit them on the task branch.
 - `.opencode/` and `opencode.json` are tracked opencode state, not part of the build.
-- Toolchain is pinned to 1.99.0 by `rust-toolchain.toml`. New host: `nix profile install nixpkgs#rustup && rustup toolchain install 1.99.0`, with rustup proxies (`~/.nix-profile/bin`) ahead of the profile cargo in PATH. Alternative: `devShells.default` from `pkgs.rust-bin.fromRustupToolchainFile`.
+- The nix build (`packages.*`, `checks.default`, and the `overlays.default` overlay) uses nixpkgs Rust (`pkgs.rustc` / `pkgs.cargo`; 1.99.1 in `release-26.11`). The 1.99.0 pin in `rust-toolchain.toml` still governs non-nix `rustup` builds and the `devShells.default` / `cargo-gamma` path, which use `pkgs.rust-bin.fromRustupToolchainFile`. New host: `nix profile install nixpkgs#rustup && rustup toolchain install 1.99.0`, with rustup proxies (`~/.nix-profile/bin`) ahead of the profile cargo in PATH. Alternative: `devShells.default`.
 
 ### Known host divergences
 Already owned on the board: **don't file new tasks**; attach measurements to the owner, and drop the entry when it is `Done`.
