@@ -934,3 +934,31 @@ of listing. `complete.rs` therefore re-derives `last_word` from
 (`the_tab_after_an_lcp_insert_lists`) and
 `safe/fdshell/src/completion/tests.rs`
 (`the_first_tab_inserts_the_longest_common_prefix`).
+
+## Builtin argument specs live in `builtins`, next to the parsers (task #948)
+
+A builtin's completion spec describes its parser's flag surface, so
+the spec *shape* (`builtins::spec`) and the registry
+(`builtins::specs::REGISTRY`) live in `safe/builtins`, beside the
+parsers they describe, and fdshell keeps only a thin adapter
+(`safe/fdshell/src/completion/spec/builtin.rs`) feeding the registry
+into the #947 precedence seam. The registry is one `Entry` per
+dispatched builtin: a real `Spec`, or an explicit
+`Entry::NoSpec(name)` marker for a builtin with no stable flag
+surface — `--help` alone does not make a spec, and an empty spec
+would read as an omission instead of a decision. A `NoSpec` marker
+is authoritative: the registry lookup reports it as a distinct
+outcome and the provider falls back to files *without* consulting
+the external layer, so a decorator cannot silently spec a builtin
+the builtins crate left spec-less. The agreement test is
+set-based over `child::dispatch::builtin_names()` (the #939 export):
+registry and dispatch must have the same length, every dispatched
+name exactly once, every key dispatched — no hardcoded count, so a
+new builtin fails the test until its entry lands. The #941 seed
+table was deleted whole once every seeded entry was superseded:
+keeping a parallel table would reintroduce exactly the two-source
+drift the move removes. Pins:
+`safe/builtins/src/specs/tests.rs` (uniqueness, spellings,
+enumerated lists) and
+`safe/fdshell/src/completion/spec/builtin/tests.rs` (agreement,
+`NoSpec` blocking, registry-beats-external).

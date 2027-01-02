@@ -2,8 +2,8 @@
 
 use alloc::vec::Vec;
 
-use super::super::kind::ArgKind;
 use super::parse;
+use builtins::spec::ArgKind;
 
 #[derive(Debug, PartialEq)]
 enum KindSummary {

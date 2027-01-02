@@ -4,8 +4,8 @@ use alloc::format;
 use alloc::vec::Vec;
 
 use super::super::super::Provider;
-use super::super::kind::{ArgKind, Flag, FlagArg, Spec};
 use super::{flag_names, from_kind, inline};
+use builtins::spec::{ArgKind, Flag, FlagArg, Spec};
 
 struct Stub;
 

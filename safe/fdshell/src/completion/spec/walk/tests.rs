@@ -2,9 +2,9 @@
 
 use alloc::vec::Vec;
 
-use super::super::kind::{ArgKind, Flag, FlagArg, Spec};
 use super::flag::short;
 use super::{Outcome, State, Walk, walk};
+use builtins::spec::{ArgKind, Flag, FlagArg, Spec};
 
 const VALUES: &[&[u8]] = &[b"ONE", b"TWO"];
 

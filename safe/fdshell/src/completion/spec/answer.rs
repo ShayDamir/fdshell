@@ -5,9 +5,9 @@
 use alloc::vec::Vec;
 
 use super::super::Provider;
-use super::kind::{ArgKind, Spec};
 use super::render;
 use super::walk::{Outcome, Walk};
+use builtins::spec::{ArgKind, Spec};
 
 pub(super) fn answer(
     walk: Walk<'_>,

@@ -7,9 +7,9 @@ mod spellings;
 
 use alloc::vec::Vec;
 
-use super::super::kind::{Flag, FlagArg};
 use super::kind::KindRef;
 use attrs::apply as apply_attribute;
+use builtins::spec::{Flag, FlagArg};
 use spellings::parse_spellings;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -10,7 +10,7 @@ mod flag;
 
 use alloc::vec::Vec;
 
-use super::kind::{ArgKind, Flag, Spec};
+use builtins::spec::{ArgKind, Flag, Spec};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome<'a> {

@@ -14,9 +14,9 @@ mod kind;
 
 use alloc::vec::Vec;
 
-use super::kind::{ArgKind, Flag, Spec};
 use crate::completion::budget::MAX_SPEC_BYTES;
 use block::Block;
+use builtins::spec::{ArgKind, Flag, Spec};
 use flag::RawFlag;
 use kind::KindRef;
 

@@ -6,9 +6,11 @@ use alloc::vec::Vec;
 use sys::LocalFd;
 use sys::fcntl::O_DIRECTORY;
 
+use builtins::spec::{ArgKind, Flag, FlagArg, Spec};
+use builtins::specs::Entry;
+
 use super::SpecProvider;
 use super::answer::answer;
-use super::kind::{ArgKind, Flag, FlagArg, Spec};
 use super::walk::walk;
 use crate::completion::Provider;
 
@@ -22,7 +24,7 @@ fn provider(guard: &testutil::Scratch) -> SpecProvider<'_> {
 
 fn layered<'a>(
     guard: &testutil::Scratch,
-    builtin: &'a [Spec<'a>],
+    builtin: &'a [Entry],
     input: &'a [u8],
 ) -> SpecProvider<'a> {
     SpecProvider::with_layers(Some(pinned(guard)), builtin, input)
@@ -403,10 +405,10 @@ fn an_over_cap_external_spec_falls_back_to_files() {
 }
 
 #[test]
-fn empty_external_input_keeps_seed_dispatch() {
+fn empty_external_input_keeps_builtin_dispatch() {
     let guard = testutil::scratch("spec-external-empty");
     touch(&guard, "alpha");
-    let provider = layered(&guard, &[], b"");
+    let provider = layered(&guard, super::builtin::entries(), b"");
     assert_eq!(
         ask(&provider, b"ls --", b"--"),
         alloc::vec![b"--dir ".to_vec(), b"--help ".to_vec()]
@@ -428,17 +430,8 @@ static FREE_LS: Spec = Spec {
 fn a_builtin_spec_beats_an_external_one_through_dispatch() {
     let guard = testutil::scratch("spec-precedence-builtin");
     touch(&guard, "alpha");
-    let builtin = [FREE_LS];
+    let builtin = [Entry::Spec(FREE_LS)];
     let provider = layered(&guard, &builtin, b"command=ls\npositional=file\n");
     // The builtin positional is `Free`; the external `File` would answer `alpha`.
-    assert!(ask(&provider, b"ls al", b"al").is_empty());
-}
-
-#[test]
-fn an_external_spec_beats_the_seed_through_dispatch() {
-    let guard = testutil::scratch("spec-precedence-external");
-    touch(&guard, "alpha");
-    let provider = layered(&guard, &[], b"command=ls\npositional=free\n");
-    // The seed `ls` positional is `File`; the external `Free` answers nothing.
     assert!(ask(&provider, b"ls al", b"al").is_empty());
 }

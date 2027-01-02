@@ -1,11 +1,13 @@
-//! The spec data model: pure data, lifetime-generic so the seed table
-//! borrows `&'static` bytes while a later parser (#947) can build a
+//! The spec data model: pure data, lifetime-generic so the registry
+//! borrows `&'static` bytes while a decorator parser can build a
 //! `Spec<'a>` over its input. Fish `complete` semantics: `-x` is
 //! `Spec::no_file`, `-F` is `Flag::no_file`, `-r` is
 //! `FlagArg::required` — a separate word is the flag's value.
 
+pub mod build;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ArgKind<'a> {
+pub enum ArgKind<'a> {
     /// Free text: no candidates.
     Free,
     /// Enumerated values, ranked through the matching/ranking core.
@@ -15,35 +17,35 @@ pub(crate) enum ArgKind<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct FlagArg<'a> {
-    pub(crate) kind: ArgKind<'a>,
+pub struct FlagArg<'a> {
+    pub kind: ArgKind<'a>,
     /// Fish `-r`: the next separate word is this flag's value.
-    pub(crate) required: bool,
+    pub required: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Flag<'a> {
-    pub(crate) short: Option<u8>,
-    pub(crate) long: Option<&'a [u8]>,
+pub struct Flag<'a> {
+    pub short: Option<u8>,
+    pub long: Option<&'a [u8]>,
     /// `None` is a boolean flag.
-    pub(crate) arg: Option<FlagArg<'a>>,
+    pub arg: Option<FlagArg<'a>>,
     /// Not re-suggested once already typed.
-    pub(crate) single_use: bool,
+    pub single_use: bool,
     /// Fish `-F`: a `File` argument of this flag yields no candidates.
-    pub(crate) no_file: bool,
+    pub no_file: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Spec<'a> {
-    pub(crate) name: &'a [u8],
-    pub(crate) flags: &'a [Flag<'a>],
-    pub(crate) positional: ArgKind<'a>,
+pub struct Spec<'a> {
+    pub name: &'a [u8],
+    pub flags: &'a [Flag<'a>],
+    pub positional: ArgKind<'a>,
     /// Fish `-x`: a `File` positional yields no candidates.
-    pub(crate) no_file: bool,
+    pub no_file: bool,
 }
 
 impl<'a> Flag<'a> {
-    pub(crate) const fn boolean(short: Option<u8>, long: Option<&'a [u8]>) -> Self {
+    pub const fn boolean(short: Option<u8>, long: Option<&'a [u8]>) -> Self {
         Self {
             short,
             long,
@@ -53,7 +55,7 @@ impl<'a> Flag<'a> {
         }
     }
 
-    pub(crate) const fn takes(
+    pub const fn takes(
         short: Option<u8>,
         long: Option<&'a [u8]>,
         kind: ArgKind<'a>,
@@ -71,11 +73,14 @@ impl<'a> Flag<'a> {
 }
 
 impl<'a> Spec<'a> {
-    pub(crate) fn find_long(&self, key: &[u8]) -> Option<&'a Flag<'a>> {
+    pub fn find_long(&self, key: &[u8]) -> Option<&'a Flag<'a>> {
         self.flags.iter().find(|flag| flag.long == Some(key))
     }
 
-    pub(crate) fn find_short(&self, byte: u8) -> Option<&'a Flag<'a>> {
+    pub fn find_short(&self, byte: u8) -> Option<&'a Flag<'a>> {
         self.flags.iter().find(|flag| flag.short == Some(byte))
     }
 }
+
+#[cfg(test)]
+mod tests;

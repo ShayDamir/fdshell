@@ -1,46 +1,41 @@
 //! The spec provider: argument position only. The first token is the
-//! command word; a spec from the builtin registrations, the external
-//! spec source, or the seed table walks the rest, an unknown command
-//! or unknown already-typed flag falls back to file completion, and
+//! command word; a spec from the builtin registrations, then the
+//! external spec source, walks the rest, an unknown command or
+//! unknown already-typed flag falls back to file completion, and
 //! command position itself is not this provider's answer.
 
 mod answer;
+mod builtin;
 mod external;
-mod kind;
 mod registry;
 mod render;
-mod table;
 mod walk;
 
 use alloc::vec::Vec;
 
+use builtins::specs::Entry;
 use sys::LocalFd;
 
 use super::Provider;
 use super::history::position;
 use super::path::Path;
 use super::word::is_break;
-use kind::Spec;
 use walk::walk;
 
 pub(crate) struct SpecProvider<'a> {
     files: Path,
-    builtin: &'a [Spec<'a>],
+    builtin: &'a [Entry],
     external: external::Parsed<'a>,
 }
 
 impl SpecProvider<'_> {
     pub(crate) fn new(cwd: Option<LocalFd>) -> Self {
-        Self::with_layers(cwd, &[], &[])
+        Self::with_layers(cwd, builtin::entries(), &[])
     }
 }
 
 impl<'a> SpecProvider<'a> {
-    pub(crate) fn with_layers(
-        cwd: Option<LocalFd>,
-        builtin: &'a [Spec<'a>],
-        input: &'a [u8],
-    ) -> Self {
+    pub(crate) fn with_layers(cwd: Option<LocalFd>, builtin: &'a [Entry], input: &'a [u8]) -> Self {
         Self {
             files: Path::new(cwd),
             builtin,
@@ -59,7 +54,11 @@ impl Provider for SpecProvider<'_> {
         let Some(found) = registry::lookup(self.builtin, &self.external, command) else {
             return self.files.candidates(buffer, cursor, word);
         };
-        let spec = found.spec();
+        let Some(spec) = found.spec() else {
+            // An explicit `NoSpec` registration is authoritative:
+            // the external layer is not consulted for this builtin.
+            return self.files.candidates(buffer, cursor, word);
+        };
         answer::answer(
             walk(rest, word, &spec),
             &spec,

@@ -8,7 +8,7 @@ use alloc::vec::Vec;
 use super::super::Provider;
 use super::super::budget::{MAX_CANDIDATES, truncate_to};
 use super::super::rank::{Candidate, Signals, rank};
-use super::kind::{ArgKind, Flag, Spec};
+use builtins::spec::{ArgKind, Flag, Spec};
 
 pub(crate) fn from_kind(
     kind: ArgKind,

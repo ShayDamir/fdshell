@@ -1,8 +1,8 @@
 //! One flag token: a long `--key[=value]`, a short cluster, or the
 //! current word's decision once the preceding tokens are consumed.
 
-use super::super::kind::Spec;
 use super::{Outcome, Pending, State, split_eq};
+use builtins::spec::Spec;
 
 pub(super) fn long<'a>(
     state: &mut State<'a>,

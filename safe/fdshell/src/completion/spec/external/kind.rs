@@ -6,8 +6,8 @@
 
 use alloc::vec::Vec;
 
-use super::super::kind::ArgKind;
 use crate::completion::budget::MAX_SPEC_VALUES;
+use builtins::spec::ArgKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum KindRef {

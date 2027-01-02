@@ -26,6 +26,8 @@ pub mod pipe;
 pub mod renameat2;
 pub mod resolve;
 pub mod sendfile;
+pub mod spec;
+pub mod specs;
 pub mod splice;
 pub mod strict;
 pub mod symlinkat;
