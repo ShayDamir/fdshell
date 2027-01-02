@@ -6,10 +6,10 @@
 //! sink, stop on EOF or when the sink is done. What stays per-site is the
 //! *decision*, because the trap handler has no `SA_RESTART` (task #582) and a
 //! caught signal therefore answers `EINTR` (task #585). The policy table, each
-//! row pinned: the `$( … )` capture and the `read` builtin **resume** the read
-//! (bash's rule, measured 2026-11-17 — `tests/trap.rs`), `source` and `last_arg`
-//! **report** it, and the `wait` block keeps its own chain
-//! (`a_signal_during_the_blocking_poll_reports_its_own_chain`).
+//! row pinned: the `$( … )` capture, the `read` builtin and the `wait` block
+//! **resume** (bash's rule, measured 2026-11-17 — `tests/trap.rs`; the `wait`
+//! poll re-polls with the time left on its `after` deadline, task #51), while
+//! `source` and `last_arg` **report** it.
 
 use core::error::Error;
 use error_stack::Report;

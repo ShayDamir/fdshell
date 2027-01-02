@@ -553,7 +553,7 @@ fn a_signal_during_a_blocking_read_runs_the_action() {
 /// The `deliver` shape extended to report everything the shell printed: settle
 /// first, so the signal lands while the shell really is blocked in its read or
 /// its `-t` poll (the settle-then-signal shape of
-/// `a_signal_during_the_blocking_poll_reports_its_own_chain`, ≥200 ms), deliver
+/// `a_signal_during_the_wait_poll_retries_into_the_after_arm`, ≥200 ms), deliver
 /// `sig`, then poke stdin `poke_after_ms` later (`None` = no poke) and report the
 /// lines printed after `ready`, stderr and the status.
 fn deliver_report(
@@ -990,19 +990,21 @@ fn the_wait_boundary_runs_the_pending_action() {
     );
 }
 
-/// A signal arriving during a **blocking** poll is `wait`'s own report, not a
-/// trap (plan §5.7: the poll's reporting stays as it is — `sa_flags == 0`
-/// means the `poll` answers `EINTR` after the handler flags). bash runs the
-/// trap first and reports `128+sig` (measured 138); fdshell flags the bit,
-/// reports its own `poll failed` chain, exits 1, and nothing runs — the gap
-/// predates task #585 and is not silently fixed here.
+/// A signal arriving during a `wait` poll is retried, not reported (task #51):
+/// `sa_flags == 0` means the `poll` answers `EINTR` after the handler flags,
+/// and the round re-polls with the time left on its `after` deadline, so the
+/// `after` arm still fires and the trap runs at the round's boundary. The
+/// `after` arm is what bounds this row — a `-1` poll retries forever, so a
+/// blocking poll has no observable end to pin. The kill lands in either the
+/// first round's poll or the finalizing round's; both retry.
 #[test]
-fn a_signal_during_the_blocking_poll_reports_its_own_chain() {
+fn a_signal_during_the_wait_poll_retries_into_the_after_arm() {
     let mut child = Command::new(BIN)
         .args([
             "-c",
             "trap 'echo hit' USR1; signalfd %s PIPE; builtin echo ready; \
-             wait readable %s) echo fired;; done",
+             wait readable %s) echo fired;; after 1000) echo after-fired;; done; \
+             wait after 1000) builtin true;; done; echo tail",
         ])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1010,28 +1012,43 @@ fn a_signal_during_the_blocking_poll_reports_its_own_chain() {
         .spawn()
         .unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let stderr_lines = BufReader::new(child.stderr.take().unwrap()).lines();
     let ready = lines.next().unwrap().unwrap();
     assert_eq!(
         ready, "ready",
         "the registration must print its marker first"
     );
-    // Settle first: the signal must land while the shell is blocked in the
+    // Settle first: the signal must land while the shell is blocked in a
     // `poll` (the kernel delivers pending signals at syscall exits — a signal
     // that arrives during userspace time flags the executor's static but never
-    // interrupts the `poll`, and the block then waits forever).
-    std::thread::sleep(std::time::Duration::from_millis(200));
+    // interrupts the `poll`).
+    std::thread::sleep(std::time::Duration::from_millis(100));
     sys::signal::kill(Pid::from_raw(child.id() as i32), SIGUSR1).unwrap();
-    let output = child.wait_with_output().unwrap();
-    let stdout = str::from_utf8(&output.stdout).unwrap().to_string();
-    let stderr = str::from_utf8(&output.stderr).unwrap().to_string();
+    // stdout is already owned by `lines`; collect it (EOF at child exit)
+    // rather than `wait_with_output`, which would see an empty stdout.
+    let printed: Vec<String> = lines.collect::<Result<Vec<_>, _>>().unwrap();
+    let stderr: Vec<String> = stderr_lines.collect::<Result<Vec<_>, _>>().unwrap();
+    let status = child.wait().unwrap();
+    assert!(stderr.is_empty(), "no poll error: {stderr:?}");
     assert!(
-        !stdout.contains("hit"),
-        "the trap does not run first: {stdout:?}"
+        !printed.iter().any(|l| l == "fired"),
+        "no readable arm ran: {printed:?}"
     );
-    assert!(!stdout.contains("fired"), "no arm ran: {stdout:?}");
-    assert!(stderr.contains("poll failed"), "stderr={stderr:?}");
-    assert!(stderr.contains("errno 4"), "the EINTR chain: {stderr:?}");
-    assert_eq!(output.status.code(), Some(1), "stderr={stderr:?}");
+    assert_eq!(
+        printed.iter().filter(|l| *l == "after-fired").count(),
+        1,
+        "the after arm fires once: {printed:?}"
+    );
+    assert!(
+        printed.iter().any(|l| l == "hit"),
+        "the trap runs at a round boundary: {printed:?}"
+    );
+    assert_eq!(
+        printed.last().map(String::as_str),
+        Some("tail"),
+        "printed={printed:?}"
+    );
+    assert_eq!(status.code(), Some(0), "printed={printed:?}");
 }
 
 // ---- the entry rules (task #586) -------------------------------------------

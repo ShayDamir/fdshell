@@ -145,8 +145,8 @@ each shell's own rule (fdshell 1, bash 128+SIGALRM) |
 `a_signal_during_the_read_poll_restarts_it` | | `source`'s file read | report
 and stop | `run_source_directory_fails_on_read`,
 `read_to_end_over_limit_fails` | | the `$_` handoff socket | report and stop |
-`send_recv_roundtrip` | | the `wait` block | report, its own chain |
-`a_signal_during_the_blocking_poll_reports_its_own_chain` |
+`send_recv_roundtrip` | | the `wait` block | resume, re-polling with the time left, so the `after` deadline still decides |
+`a_signal_during_the_wait_poll_retries_into_the_after_arm` |
 
 **Rule:** a shared loop takes the decision as a parameter; a loop whose error
 arm is "propagate" is an *untested* policy in a shell that installs handlers,

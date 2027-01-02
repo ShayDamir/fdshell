@@ -2,21 +2,21 @@
 
 mod arm;
 pub(crate) mod pending;
+mod poll_round;
 pub(crate) mod ready;
 pub(crate) mod round;
 
-use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 use sys::fork_cell::ForkCell;
 
 use crate::error::cmd::CmdError;
-use crate::error::wait::WaitError;
 use crate::loop_control::LoopControl;
 use crate::parse::wait_block::WaitBlock;
 use crate::run::failing;
 use crate::state::ShellState;
 
 use arm::dispatch;
+use poll_round::poll_round;
 use round::build;
 
 /// Run one `wait` round: poll the block's fds, dispatch a forked arm child per
@@ -99,19 +99,6 @@ fn run_round(
 fn clamp(n: u32, cell: &ForkCell<ShellState>) -> Result<Option<u32>, Report<CmdError>> {
     let depth = cell.borrow().change_context(CmdError::Never)?.loop_depth;
     Ok((depth > 0).then(|| n.min(depth)))
-}
-
-/// Poll the round's descriptors once and record each descriptor's `revents`.
-fn poll_round(entries: &mut [round::PollEntry], timeout: i32) -> Result<usize, Report<WaitError>> {
-    let mut fds: Vec<sys::poll::PollFd> = entries
-        .iter()
-        .map(|e| sys::poll::PollFd::new(e.raw, e.events))
-        .collect();
-    let n = sys::poll::poll(&mut fds, timeout).change_context(WaitError::Poll)?;
-    for (fd, e) in fds.iter().zip(entries.iter_mut()) {
-        e.revents = fd.revents;
-    }
-    Ok(n)
 }
 
 #[cfg(test)]
