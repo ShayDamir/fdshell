@@ -35,7 +35,7 @@ use super::spec::SpecProvider;
 pub(crate) struct Engine {
     command: Command,
     history: History,
-    spec: SpecProvider,
+    spec: SpecProvider<'static>,
     extra: Vec<Box<dyn Provider>>,
 }
 

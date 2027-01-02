@@ -123,8 +123,8 @@ impl Script {
         self
     }
 
-    /// No provider at all (#942): `read_line` degrades to the null
-    /// provider, the shape a missing `Seams.provider` takes.
+    /// No provider at all (#942): `run` hands the session the null
+    /// provider, the shape a missing scripted provider takes.
     fn without_provider(mut self) -> Self {
         self.provider = RefCell::new(None);
         self
@@ -578,8 +578,8 @@ fn a_seams_provider_inserts_its_candidate_on_tab() {
     assert!(obs.result.unwrap());
 }
 
-/// A missing provider degrades to the null one (task #942): a Tab on a
-/// word adds no byte, and the line the accept hands on is the typed one.
+/// A missing provider degrades to the null one (task #942): a Tab on
+/// a word adds no byte, and the line the accept hands on is the typed one.
 #[test]
 fn a_missing_provider_degrades_to_the_null_one_on_tab() {
     let script = Script::new(vec![Some(b"a l\t\r".to_vec())], vec![], b"").without_provider();

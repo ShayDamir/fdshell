@@ -81,7 +81,6 @@ pub(crate) fn read_line<'a>(
     // The provider moves into the editor; the dummy swapped in for it
     // keeps `seams` whole for the `Run` below (a partial move would
     // borrow-check, a whole move after one does not).
-    let mut seams = seams;
     let provider = core::mem::replace(&mut seams.provider, Box::new(NoWords));
     let mut run = Run {
         decoder: Decoder::new(),

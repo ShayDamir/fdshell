@@ -31,7 +31,12 @@ pub(crate) fn build(
         .var_value(&c"PATH".into())
         .and_then(|value| value.as_bytes().ok().map(<[u8]>::to_vec))
         .unwrap_or_else(|| b"/usr/local/bin:/usr/bin:/bin".to_vec());
-    Ok(Box::new(Engine::new(&path, state.cwd_fd(), history, alloc::vec![extra])))
+    Ok(Box::new(Engine::new(
+        &path,
+        state.cwd_fd(),
+        history,
+        alloc::vec![extra],
+    )))
 }
 
 #[cfg(test)]
