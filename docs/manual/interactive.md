@@ -103,6 +103,10 @@ PROMPT_COMMAND='echo ready'
 source safe/fdshell/init/starship.fdshell
 ```
 
+The home-manager module (`homeManagerModules.default`) can generate
+this file from `programs.fdshell.extraConfig`, sourcing the installed
+starship init when `enableStarship` is on.
+
 A missing file is the common case and stays silent. Any other failure —
 an unreadable file, a file over the script cap, NUL bytes, a failing
 command, bad syntax — is reported on stderr and the shell prompts

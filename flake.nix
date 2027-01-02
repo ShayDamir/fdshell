@@ -66,6 +66,9 @@
       };
     };
 
+    # Use as a home-manager module: `imports = [ inputs.fdshell.homeManagerModules.default ];`
+    homeManagerModules.default = import ./nix/home-manager.nix;
+
     # `nix develop` shell for running the gates by hand (task #895):
     # cargo-gamma lives here, on PATH, instead of being built with
     # `nix build .#cargo-gamma` and added via a `result/bin` PATH hack.

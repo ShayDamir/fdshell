@@ -40,6 +40,12 @@
       # rustc sysroot has no llvm-tools-preview component.
       ++ lib.optionals doCoverage [cargo-llvm-cov cargo-nextest pkgs.llvmPackages_23.llvm]
       ++ lib.optionals doClients [pkgs.python3 pkgs.go pkgs.gcc];
+    postInstall = ''
+      install -Dm444 safe/fdshell/init/starship.fdshell \
+        $out/share/fdshell/starship.fdshell
+      install -Dm444 safe/fdshell/init/prompt-decorator.fdshell \
+        $out/share/fdshell/prompt-decorator.fdshell
+    '';
     preCheck =
       lib.optionalString doFmt ''
         cargo fmt --check

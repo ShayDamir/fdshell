@@ -15,7 +15,10 @@ rather than re-run.
 ## Loading the init script
 
 `source safe/fdshell/init/starship.fdshell` from the startup configuration
-([Startup configuration](interactive.md#startup-configuration)): an
+([Startup configuration](interactive.md#startup-configuration)) — or, from
+an installed package, `source ${pkgs.fdshell}/share/fdshell/starship.fdshell`,
+which the home-manager module's `programs.fdshell.enableStarship` (on by
+default) emits for you: an
 interactive fdshell runs that script before the first prompt, so the
 sourcing line installs the hook on every launch. `eval` is the framed
 builtin beside `source`, and it is the shape

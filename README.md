@@ -116,6 +116,56 @@ nix build && ./result/bin/fdshell
 
 The overlay builds fdshell from your nixpkgs' Rust, so no `rust-overlay` input is needed.
 
+### Use with home-manager
+
+```nix
+{
+  inputs = {
+    nixpkgs.url = "github:nixos/nixpkgs/release-26.11";
+    fdshell.url = "github:ShayDamir/fdshell";
+    fdshell.inputs.nixpkgs.follows = "nixpkgs";
+    home-manager.url = "github:nix-community/home-manager/release-26.11";
+    home-manager.inputs.nixpkgs.follows = "nixpkgs";
+  };
+
+  outputs = { nixpkgs, home-manager, fdshell, ... }@inputs:
+    let
+      pkgs = import nixpkgs {
+        inherit system;
+        overlays = [ fdshell.overlays.default ];
+      };
+    in {
+      homeConfigurations."user@host" = home-manager.lib.homeManagerConfiguration {
+        inherit pkgs inputs;
+        modules = [
+          fdshell.homeManagerModules.default
+          {
+            home.sessionVariables.SHELL = "${pkgs.fdshell}/bin/fdshell";
+            programs.fdshell = {
+              enable = true;
+              enableStarship = true; # the default
+              extraConfig = ''
+                PS1='[fdshell] '
+                shopt -s histappend
+              '';
+            };
+          }
+        ];
+      };
+    };
+}
+```
+
+With NixOS, import `fdshell.homeManagerModules.default` from your
+`home-manager.users.<name>` configuration instead, and set the login
+shell with `users.users.<name>.shell = pkgs.fdshell;`.
+
+The module installs `pkgs.fdshell` (and `pkgs.starship` while
+`enableStarship` is on, the default) and generates
+`$XDG_CONFIG_HOME/fdshell/config.fdshell` from `extraConfig`, sourcing
+the installed starship init last. `programs.starship` is separate and
+only for starship settings; it has no fdshell integration.
+
 The full manual lives in [docs/manual/README.md](docs/manual/README.md).
 
 fdshell implements the POSIX shell language; see [POSIX_COMPATIBILITY.md](POSIX_COMPATIBILITY.md) for the deliberate deviations.
