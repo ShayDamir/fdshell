@@ -9,6 +9,7 @@ mod trailing;
 
 pub(crate) use crate::cond::run_cond_list;
 pub(crate) use crate::script::run_script;
+pub(crate) use control::out_of_scope;
 pub use run::run;
 
 use error_stack::{Report, ResultExt};

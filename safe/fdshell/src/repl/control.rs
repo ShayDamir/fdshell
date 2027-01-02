@@ -16,7 +16,7 @@ use crate::loop_control::LoopControl;
 /// three are unreachable defensive arms. `Exit` is errexit and needs no
 /// action: the interactive REPL stops the current input, and the `-c` and
 /// script-file callers fall through to the failing status in `last_status`.
-pub(super) fn out_of_scope(control: LoopControl) -> Result<(), Report<CmdError>> {
+pub(crate) fn out_of_scope(control: LoopControl) -> Result<(), Report<CmdError>> {
     match control {
         LoopControl::Break(_) => bail!(CmdError::BreakOutsideLoop),
         LoopControl::Continue(_) => bail!(CmdError::ContinueOutsideLoop),

@@ -19,6 +19,8 @@ pub enum AppError {
     InvalidFdNumber(&'static str),
     /// failed to set CLOEXEC on --fd
     CloexecFailed,
+    /// failed to open the startup configuration file
+    ConfigOpen,
     /// failed to read script file
     ScriptRead,
     /// script exceeds the size limit; use a smaller script

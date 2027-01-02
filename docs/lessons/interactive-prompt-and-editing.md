@@ -989,3 +989,32 @@ and cap-once, fake-peer and down-companion rows, disabled
 companion identical to no-extra, decorator-spec precedence)
 and `safe/fdshell/src/repl/line/session/tty/provider/tests.rs`
 (captured through `build`).
+
+## The startup configuration resolves once, before the history load, and runs as a script (task #957)
+
+An interactive fdshell reads one script in fdshell syntax before the
+first prompt (`safe/fdshell/src/config.rs`), so the prompt, default
+options, aliases, functions and `PROMPT_COMMAND` a user wants set from
+the start need no new language: the file is opened, read under the
+script cap and run through the existing script machinery in the current
+shell, exactly like `source`'s file half (`safe/fdshell/src/config/load.rs`).
+The location is a pure function of the two names it reads
+(`safe/fdshell/src/config/path.rs`): an absolute, non-empty
+`XDG_CONFIG_HOME` wins, a relative one is ignored per the XDG spec,
+otherwise `$HOME/.config/fdshell/config.fdshell`, and no `HOME` means no
+configuration. Both names are read once, through the one
+`ShellState::var_value` lookup — `HOME` is read by `var_value` only, the
+#282 rule, never `sys::env::getenv` — under a brief borrow that is
+released before the run (LESSONS: "Never hold a ForkCell borrow across a recursive call that re-borrows"),
+so a configuration that reassigns `HOME` does not re-resolve and no
+borrow survives into `run_script`. The load sits
+between the interactive seed and the history startup read in
+`safe/fdshell/src/repl/run.rs`, so a configuration naming `HISTFILE`
+is honoured by the read, and it is gated on the cached `interactive`
+flag, not on entering the REPL: a piped stdin and a `-c` run read no
+configuration. A missing file is silent; every other failure is reported
+to stderr and the shell prompts anyway. Pins:
+`safe/fdshell/src/config/path/tests.rs`,
+`safe/fdshell/src/config/tests.rs`,
+`safe/fdshell/src/config/load/tests.rs` and
+`safe/fdshell/tests/config.rs`.

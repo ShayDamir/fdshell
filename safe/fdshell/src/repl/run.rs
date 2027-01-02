@@ -2,7 +2,9 @@
 
 //! The interactive read-complete-execute loop: prompt, continuation buffering
 //! and dispatch, one logical input at a time. The seed before the first prompt is
-//! `seed`'s, the end-of-input exit is `finish`'s (the
+//! `seed`'s, then the startup configuration runs (`config::load_at_startup`)
+//! and the history load follows it, so a configuration naming `HISTFILE` is
+//! honoured by the startup read; the end-of-input exit is `finish`'s (the
 //! `EXIT` trap, then the history write, in the measured order).
 
 pub(crate) mod expand;
@@ -25,6 +27,7 @@ use sys::fork_cell::ForkCell;
 /// Prompt, read and execute inputs until the end of input.
 pub fn run(cell: &ForkCell<ShellState>) -> Result<(), Report<AppError>> {
     seed::seed_state(cell)?;
+    crate::config::load_at_startup(cell);
     crate::history::load_at_startup(cell);
     let mut input = LineReader::new();
     let companion = Rc::new(CompanionHandle::new());

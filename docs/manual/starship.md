@@ -14,9 +14,11 @@ rather than re-run.
 
 ## Loading the init script
 
-`source safe/fdshell/init/starship.fdshell` from the startup file the user
-already runs — fdshell reads no rc file of its own, so that script is the
-loader. `eval` is the framed builtin beside `source`, and it is the shape
+`source safe/fdshell/init/starship.fdshell` from the startup configuration
+([Startup configuration](interactive.md#startup-configuration)): an
+interactive fdshell runs that script before the first prompt, so the
+sourcing line installs the hook on every launch. `eval` is the framed
+builtin beside `source`, and it is the shape
 starship's own init stub prints,
 `eval "$(starship init fdshell --print-full-init)"`
 ([STARSHIP_UPSTREAM.md](../../STARSHIP_UPSTREAM.md) §2.2): today `source` the file,

@@ -76,6 +76,42 @@ readline runs the same typing. The canonical shape — the kernel expanding the 
 printed line reads `a b` — is what the path looks like with no editor on it at all, off a
 terminal.
 
+## Startup configuration
+
+An interactive fdshell reads one configuration script before the first
+prompt and runs it in the current shell, in fdshell syntax — no separate
+configuration language. The file is
+`$XDG_CONFIG_HOME/fdshell/config.fdshell` when `XDG_CONFIG_HOME` is set,
+non-empty and absolute; a relative value is ignored, per the XDG spec.
+Otherwise it is `$HOME/.config/fdshell/config.fdshell`, and with no
+`HOME` there is no configuration. The path is resolved once, at startup,
+so a configuration that reassigns `HOME` does not re-resolve it.
+
+The load is interactive-only: a run whose stdin is not a terminal, a
+`-c` run and a script-file run read no configuration. It runs after the
+interactive seed and **before** the history load, so a configuration that
+sets `HISTFILE`, `HISTSIZE` or `HISTCONTROL` is honoured by the startup
+read. Anything the shell can set from a typed line can be set here:
+`PS1`/`PS2`, `shopt` defaults, aliases, functions, `PROMPT_COMMAND`,
+exports, and `source` of other files — including the starship init
+script ([Starship integration](starship.md)):
+
+```shell
+PS1='[config] '
+shopt -s histappend
+PROMPT_COMMAND='echo ready'
+source safe/fdshell/init/starship.fdshell
+```
+
+A missing file is the common case and stays silent. Any other failure —
+an unreadable file, a file over the script cap, NUL bytes, a failing
+command, bad syntax — is reported on stderr and the shell prompts
+anyway; a prompt can never be ended by startup. An `exit` in the
+configuration ends the shell, as it does from a typed line.
+
+A configuration file is code: it runs with the shell's full privileges,
+exactly like `source`. There is no sandboxing and symlinks are followed.
+
 ## Prompt-time expansion
 
 A prompt is expanded **after** its escape decoding — bash's PROMPTING order — by

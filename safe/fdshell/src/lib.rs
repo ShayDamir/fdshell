@@ -24,6 +24,7 @@ mod command_word;
 mod comment;
 mod completion;
 mod cond;
+mod config;
 mod debug;
 mod depth;
 mod envfilter;

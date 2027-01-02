@@ -15,7 +15,7 @@ topic.
 | [The shell language](language.md) | Words and quoting, variables, parameter expansion, command and process substitution, pathname expansion, brace expansion, arithmetic |
 | [Conditionals and loops](control.md) | Conditionals and loops, `[[ … ]]`, functions and groups, pipelines and lists |
 | [Signals and traps](signals.md) | Signals, traps, and aliases |
-| [Interactive shell](interactive.md) | Prompt-time expansion, `history` / `fc`, history expansion, `PROMPT_COMMAND`, `$CMD_DURATION`, `$KEYMAP`, `$JOBS` |
+| [Interactive shell](interactive.md) | Startup configuration, prompt-time expansion, `history` / `fc`, history expansion, `PROMPT_COMMAND`, `$CMD_DURATION`, `$KEYMAP`, `$JOBS` |
 | [Starship integration](starship.md) | Loading the init script, the exported environment, supported features and divergences |
 | [Strict mode](strict-mode.md) | `shopt -s strict`: explicit `--dirfd`, modes, and relative paths |
 | [Sockets](sockets.md) | AF_UNIX and AF_INET sockets, `sendmsg` / `recvmsg` |
