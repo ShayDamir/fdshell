@@ -1,6 +1,10 @@
-// mutants: --include-test mkdirat --include-test mkfifoat --include-test renameat2 --include-test symlinkat --include-test unlinkat --include-test utimensat
+// mutants: --include-test linkat --include-test mkdirat --include-test mkfifoat --include-test renameat2 --include-test symlinkat --include-test unlinkat --include-test utimensat
+mod timespec;
+
 use crate::AtFd;
 use core::ffi::CStr;
+
+pub use timespec::Timespec;
 
 pub const AT_REMOVEDIR: i32 = libc::AT_REMOVEDIR;
 pub const AT_SYMLINK_NOFOLLOW: i32 = libc::AT_SYMLINK_NOFOLLOW;
@@ -10,16 +14,28 @@ pub const RENAME_WHITEOUT: u32 = libc::RENAME_WHITEOUT;
 pub const UTIME_NOW: i64 = libc::UTIME_NOW;
 pub const UTIME_OMIT: i64 = libc::UTIME_OMIT;
 
-/// A timestamp, mirroring the uapi `struct timespec` for `utimensat`.
-///
-/// `tv_sec` is epoch seconds, `tv_nsec` nanoseconds. For the special values
-/// (`UTIME_NOW`/`UTIME_OMIT`) the kernel requires `tv_sec == 0` with the marker
-/// in `tv_nsec`.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct Timespec {
-    pub tv_sec: i64,
-    pub tv_nsec: i64,
+pub fn linkat(
+    olddirfd: AtFd<'_>,
+    oldpath: &CStr,
+    newdirfd: AtFd<'_>,
+    newpath: &CStr,
+    flags: i32,
+) -> Result<(), crate::SyscallError> {
+    let olddirfd = olddirfd.as_raw();
+    let newdirfd = newdirfd.as_raw();
+    // SAFETY: `linkat` with invalid fds/paths returns the appropriate errno.
+    // An empty `oldpath` is only valid with `AT_EMPTY_PATH`, which the kernel
+    // enforces; `flags` is a bitmask of `AT_EMPTY_PATH`/`AT_SYMLINK_NOFOLLOW`.
+    crate::cvt(unsafe {
+        libc::linkat(
+            olddirfd,
+            oldpath.as_ptr(),
+            newdirfd,
+            newpath.as_ptr(),
+            flags,
+        ) as isize
+    })?;
+    Ok(())
 }
 
 pub fn mkdirat(dirfd: AtFd<'_>, pathname: &CStr, mode: u32) -> Result<(), crate::SyscallError> {

@@ -17,6 +17,7 @@ pub mod execat;
 pub mod execfd;
 pub mod fchmod;
 pub mod fd_operands;
+pub mod linkat;
 pub mod memfd;
 pub mod mkdirat;
 pub mod mkfifoat;

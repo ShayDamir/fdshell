@@ -243,6 +243,7 @@ immediately (measured) — where fdshell's saturation blocks it, pinned at
 | `mkfifoat [--dirfd N] [--mode MODE] [--resolve FLAGS] path` | Create a fifo via `mkfifoat` + `openat2 O_RDWR`. Returns one fd tagged `fifo`. |
 | `pipe [--flags FLAGS]` | Create an anonymous pipe via `pipe2`. Returns two fds tagged `rd` and `wr`. |
 | `renameat2 [--olddirfd N] [--newdirfd N] [--flags FLAGS] oldpath newpath` | Rename or exchange files via `renameat2`. Returns no fd. |
+| `linkat [--olddirfd N] [--newdirfd N] [--flags FLAGS] oldpath newpath` | Create a hard link via `linkat`. Returns no fd. With `--flags AT_EMPTY_PATH` and an empty `oldpath`, publish the file `--olddirfd` names (an `O_TMPFILE`). |
 | `unlinkat [--dirfd N] [--flags AT_REMOVEDIR] path` | Remove a file, or a directory with `AT_REMOVEDIR`, via `unlinkat`. Returns no fd. |
 | `symlinkat [--dirfd N] target linkpath` | Create a symbolic link via `symlinkat`. Returns no fd. |
 | `utimensat [--dirfd N] [--atime SPEC] [--mtime SPEC] [--flags AT_SYMLINK_NOFOLLOW] path` | Set a file's atime/mtime via `utimensat`. Returns no fd. |
@@ -266,7 +267,8 @@ Flags are named constants (`O_CREAT`, `O_NONBLOCK`, `RENAME_NOREPLACE`, etc.)
 or `0x`-prefixed hex values; repeat `--flags` to combine several.
 
 `--mode` defaults to `0777` for `mkdirat` and to `0666` for `mkfifoat` and
-`openat2` with `O_CREAT`; the kernel masks it with the process umask, so under
+`openat2` with `O_CREAT` or `O_TMPFILE`; the kernel masks it with the
+process umask, so under
 `umask 022` a mode-less `mkdirat` yields a `0755` directory. An explicit
 `--mode` overrides the default.
 
@@ -282,6 +284,25 @@ mismatch the capture is never committed:
 builtin openat2 --flags O_RDONLY file %>%ref
 builtin openat2 --same-as %ref --flags O_RDONLY file %>%f   # fails if file changed
 ```
+
+`openat2` with `O_TMPFILE` opens an unlinked file in the `--dirfd`
+directory: the path argument names a directory, and no directory entry is
+ever created, so a half-written file is never observable. Write to the
+returned fd, then publish it with `linkat --flags AT_EMPTY_PATH` and an
+empty `oldpath`:
+
+```shell
+builtin openat2 --dirfd %CWD --flags O_RDWR --flags O_TMPFILE --mode 0600 . %>%t
+echo hello >%t
+builtin linkat --olddirfd %t --flags AT_EMPTY_PATH "" out
+```
+
+The target path appears only once the write is complete. Republishing
+over an existing name fails `EEXIST`. Because `linkat` with
+`AT_EMPTY_PATH` only accepts an fd opened by the calling process,
+`linkat` re-opens `--olddirfd` through `/proc/self/fd` with `O_PATH`
+for this form, so publishing works from a handed-over fd variable too
+(the shell runs builtins in forked children).
 
 `signalfd` is one of the **shell commands**, not a row of the table above: `help`
 lists it under "Shell commands", and the `builtin`/`command` prefix is rejected on

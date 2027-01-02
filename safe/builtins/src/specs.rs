@@ -7,6 +7,7 @@
 
 mod delegated;
 mod flagged;
+mod linkat;
 mod nospec;
 mod seeded;
 
@@ -39,12 +40,13 @@ impl Entry {
 }
 
 /// Every dispatched builtin exactly once: a real spec or `NoSpec`.
-/// The `85` total is a compile-time check: adding or dropping an
+/// The `86` total is a compile-time check: adding or dropping an
 /// entry without updating it fails the build, and the agreement
 /// test pins the set against dispatch.
-pub const REGISTRY: &[Entry] = &assemble::<85>(&[
+pub const REGISTRY: &[Entry] = &assemble::<86>(&[
     &delegated::DELEGATED,
     &flagged::FLAGGED,
+    &linkat::LINKAT,
     &seeded::SEEDED,
     &nospec::NOSPEC,
 ]);

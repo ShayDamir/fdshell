@@ -81,5 +81,10 @@ pub(super) fn handle_utimensat(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError
     builtins::utimensat::utimensat_exec(&cfg).map(|()| 0)
 }
 
+pub(super) fn handle_linkat(ctx: &mut Ctx) -> Result<i32, Report<BuiltinError>> {
+    let cfg = builtins::linkat::parse::linkat_parse(ctx.refs, ctx.state.strict())?;
+    builtins::linkat::linkat_exec(&cfg).map(|()| 0)
+}
+
 #[cfg(test)]
 mod tests;

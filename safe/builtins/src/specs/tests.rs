@@ -23,6 +23,7 @@ fn every_registered_name_is_found_by_name() {
         b"mkfifoat",
         b"openat2",
         b"memfd",
+        b"linkat",
         b"renameat2",
         b"symlinkat",
         b"unlinkat",
@@ -129,6 +130,7 @@ fn enumerated_lists_hold_the_parsers_accepted_names() {
     assert!(values(&spec_for(b"mkfifoat"), b"--resolve").contains(&b"RESOLVE_CACHED".as_slice()));
     assert!(values(&spec_for(b"openat2"), b"--flags").contains(&b"O_CREAT".as_slice()));
     assert!(values(&spec_for(b"memfd"), b"--seal").contains(&b"GROW".as_slice()));
+    assert!(values(&spec_for(b"linkat"), b"--flags").contains(&b"AT_EMPTY_PATH".as_slice()));
     assert!(values(&spec_for(b"renameat2"), b"--flags").contains(&b"RENAME_EXCHANGE".as_slice()));
     assert!(values(&spec_for(b"unlinkat"), b"--flags").contains(&b"AT_REMOVEDIR".as_slice()));
     assert!(

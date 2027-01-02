@@ -850,3 +850,30 @@ on the frame's total-length prefix, not on EOF. Pins:
 `unsafe/sys/src/localfd/flags.rs::set_blocking`,
 `unsafe/sys/tests/localfd.rs::set_blocking_on_a_socketpair_end_is_ok_and_idempotent`,
 `safe/fdshell/src/completion/companion/io.rs`.
+
+## `O_TMPFILE` + `linkat` `AT_EMPTY_PATH` publishes only an fd the caller opened (task #42)
+`open(dir, O_RDWR|O_TMPFILE, mode)` creates an unlinked file in `dir`
+(the path names a directory, not a file); `O_TMPFILE|O_CREAT` fails
+`EINVAL` and `mode` is honoured, umask-masked as usual. The finished
+file is published with `linkat(fd, "", dirfd, name, AT_EMPTY_PATH)`;
+republishing over an existing name fails `EEXIST`, and there is no
+no-replace flag beyond that. Measured on kernel 7.4.0: the same
+`linkat` call succeeds on an fd opened in the calling process but
+fails `ENOENT` on an fd inherited across `fork()` or received via
+`SCM_RIGHTS` — even after `dup()` — while reopening the received fd
+through `/proc/self/fd/N` with `O_PATH` makes it succeed. So a shell
+that runs builtins in forked children cannot publish an `O_TMPFILE`
+through a handed-over fd variable unless the builtin re-opens the fd
+in the child: `linkat_exec` (`safe/builtins/src/linkat.rs`) does
+exactly that, linkat-locally — only when `AT_EMPTY_PATH` is set and
+`oldpath` is empty, only for the publish form; a non-empty `oldpath`
+is resolved against the fd as usual. The re-open is a new open file
+description, so it carries no offset — irrelevant for a publish.
+Pins:
+`unsafe/sys/tests/linkat.rs::linkat_publishes_tmpfile`,
+`::tmpfile_with_o_creat_is_einval`;
+`safe/builtins/tests/linkat.rs::exec_publishes_tmpfile_into_newdirfd_only`,
+`::exec_empty_path_with_named_oldpath_uses_oldpath`;
+`safe/fdshell/tests/linkat.rs::atomic_publish_via_tmpfile`
+(the forked-child publish, mode and pre-publish invisibility),
+`::publish_twice_is_eexist`.

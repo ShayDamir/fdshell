@@ -52,5 +52,5 @@
 - [Processes jobs and signals](processes-jobs-and-signals.md): 25 entries
 - [Builtins](builtins.md): 30 entries
 - [Interactive prompt and editing](interactive-prompt-and-editing.md): 29 entries
-- [Linux syscalls and uapi](linux-syscalls-and-uapi.md): 36 entries
+- [Linux syscalls and uapi](linux-syscalls-and-uapi.md): 37 entries
 - [Pattern matching and regex](pattern-matching-and-regex.md): 4 entries

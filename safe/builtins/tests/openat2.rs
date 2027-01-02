@@ -423,3 +423,67 @@ fn creat_without_mode_gets_create_mode_default() {
         assert_eq!(cfg.how.mode, u64::from(builtins::mode::CREATE_MODE));
     });
 }
+
+/// `O_DIRECTORY` alone is not creating: `O_TMPFILE` folds in `O_DIRECTORY`,
+/// so a bare bit test would default a directory open's mode and the kernel
+/// would reject the non-zero mode (regression pin).
+#[test]
+fn directory_without_mode_keeps_zero_mode() {
+    with_args(&["--flags", "O_DIRECTORY", "."], |a| {
+        let Ok(cfg) = builtins::openat2::parse::openat2_parse(a, false) else {
+            panic!("expected Ok");
+        };
+        assert_eq!(cfg.how.mode, 0);
+    });
+    with_dirfd(|d| {
+        strict_parse_ok(&["--dirfd", d, "--flags", "O_DIRECTORY", "."], |cfg| {
+            assert_eq!(cfg.how.mode, 0);
+        });
+    });
+}
+
+#[test]
+fn tmpfile_without_mode_gets_create_mode_default() {
+    with_args(&["--flags", "O_RDWR|O_TMPFILE", "."], |a| {
+        let Ok(cfg) = builtins::openat2::parse::openat2_parse(a, false) else {
+            panic!("expected Ok");
+        };
+        assert_eq!(cfg.how.mode, u64::from(builtins::mode::CREATE_MODE));
+        assert_eq!(
+            cfg.how.flags & (sys::fcntl::O_TMPFILE as u64),
+            sys::fcntl::O_TMPFILE as u64
+        );
+    });
+}
+
+#[test]
+fn tmpfile_with_explicit_mode_keeps_it() {
+    with_args(&["--flags", "O_TMPFILE", "--mode", "600", "."], |a| {
+        let Ok(cfg) = builtins::openat2::parse::openat2_parse(a, false) else {
+            panic!("expected Ok");
+        };
+        assert_eq!(cfg.how.mode, 0o600);
+    });
+}
+
+/// Strict bans an implicit permission for `O_TMPFILE` just as for `O_CREAT`.
+#[test]
+fn strict_requires_mode_for_o_tmpfile() {
+    with_dirfd(|d| {
+        strict_parse(&["--dirfd", d, "--flags", "O_TMPFILE", "."], |e| {
+            assert!(matches!(e, BuiltinError::StrictRequiresMode));
+        });
+    });
+}
+
+#[test]
+fn strict_allows_o_tmpfile_with_mode() {
+    with_dirfd(|d| {
+        strict_parse_ok(
+            &["--dirfd", d, "--flags", "O_TMPFILE", "--mode", "600", "."],
+            |cfg| {
+                assert_eq!(cfg.how.mode, 0o600);
+            },
+        );
+    });
+}

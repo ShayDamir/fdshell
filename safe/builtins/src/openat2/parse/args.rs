@@ -44,7 +44,7 @@ pub(crate) fn parse_arg<'a>(
                 .attach_opaque(Suggestion(
                     "Use O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, O_NOCTTY, O_TRUNC, O_APPEND, \
                     O_NONBLOCK, O_DSYNC, O_DIRECTORY, O_NOFOLLOW, O_PATH, O_CLOEXEC, O_SYNC, \
-                    or a hex value (e.g. 0x4000)",
+                    O_TMPFILE, or a hex value (e.g. 0x4000)",
                 ))?;
         }
         b"--mode" => {

@@ -75,6 +75,7 @@ const BUILTINS: &[&str] = &[
     "listen",
     "ls",
     "lseek",
+    "linkat",
     "mkdirat",
     "mkfifoat",
     "memfd",

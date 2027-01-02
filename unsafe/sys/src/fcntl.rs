@@ -12,6 +12,7 @@ pub use libc::O_PATH;
 pub use libc::O_RDONLY;
 pub use libc::O_RDWR;
 pub use libc::O_SYNC;
+pub use libc::O_TMPFILE;
 pub use libc::O_TRUNC;
 pub use libc::O_WRONLY;
 

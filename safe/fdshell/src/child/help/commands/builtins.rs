@@ -28,6 +28,7 @@ pub(crate) const BUILTINS: &[(&[u8], &[u8])] = &[
     (b"listen", b"Create, bind, and listen on a socket"),
     (b"ls", b"List a directory's entry names"),
     (b"lseek", b"Move the offset of an fd"),
+    (b"linkat", b"Create a hard link"),
     (b"memfd", b"Create an in-memory file by fd"),
     (b"mkdirat", b"Create directory"),
     (b"mkfifoat", b"Create fifo and open it read-write"),

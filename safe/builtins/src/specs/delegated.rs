@@ -33,6 +33,7 @@ const O_FLAGS: &[&[u8]] = &[
     b"O_PATH",
     b"O_CLOEXEC",
     b"O_SYNC",
+    b"O_TMPFILE",
 ];
 
 const SEALS: &[&[u8]] = &[

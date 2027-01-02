@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
 use super::{
-    handle_eventfd, handle_fchmod, handle_symlinkat, handle_timerfd, handle_unlinkat,
-    handle_utimensat,
+    handle_eventfd, handle_fchmod, handle_linkat, handle_symlinkat, handle_timerfd,
+    handle_unlinkat, handle_utimensat,
 };
 use crate::child::Ctx;
 use crate::state::ShellState;
@@ -129,6 +129,36 @@ fn utimensat_success_returns_zero() {
 fn utimensat_no_args_is_error() {
     let result = handle_utimensat(&mut Ctx::new(
         c"utimensat".into(),
+        &[],
+        &[],
+        &mut ShellState::new(),
+    ));
+    assert!(result.is_err());
+}
+
+#[test]
+fn linkat_success_returns_zero() {
+    let dir = scratch("linkat-handler");
+    let a = dir.join("a");
+    let b = dir.join("b");
+    std::fs::write(&a, "hello").unwrap();
+    let a_c = CString::new(a.to_str().unwrap()).unwrap();
+    let b_c = CString::new(b.to_str().unwrap()).unwrap();
+    let refs: [&CStr; 2] = [a_c.as_c_str(), b_c.as_c_str()];
+    let result = handle_linkat(&mut Ctx::new(
+        c"linkat".into(),
+        &refs,
+        &[],
+        &mut ShellState::new(),
+    ));
+    assert_eq!(result.unwrap(), 0);
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "hello");
+}
+
+#[test]
+fn linkat_no_args_is_error() {
+    let result = handle_linkat(&mut Ctx::new(
+        c"linkat".into(),
         &[],
         &[],
         &mut ShellState::new(),

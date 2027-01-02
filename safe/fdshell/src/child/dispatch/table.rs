@@ -51,6 +51,7 @@ pub(crate) const DISPATCH: &[(&[u8], Handler)] = &[
     (b"openat2", delegated::handle_openat2),
     (b"printf", printf::handle_printf),
     (b"renameat2", delegated::handle_renameat2),
+    (b"linkat", delegated::handle_linkat),
     (b"symlinkat", delegated::handle_symlinkat),
     (b"unlinkat", delegated::handle_unlinkat),
     (b"utimensat", delegated::handle_utimensat),
