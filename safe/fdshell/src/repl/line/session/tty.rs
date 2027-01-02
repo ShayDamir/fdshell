@@ -34,6 +34,8 @@ use sys::fork_cell::ForkCell;
 use sys::poll::{POLLIN, PollFd};
 use sys::tcgetattr::{TCSANOW, Termios};
 
+mod provider;
+
 /// One prompt on a real terminal: the seams below, wired here, and the rules in the
 /// parent module. The saved mode is this call's own, which is what makes it per
 /// prompt — the `PS2` continuation cycle saves and restores separately.
@@ -63,9 +65,10 @@ pub(crate) fn prompt_session(
         state.keymap = mode;
         Ok(())
     };
-    // The completion provider for this prompt: the configured command
-    // and a clone of the pinned cwd fd, snapshotted now; the launch
-    // itself happens lazily on the first Tab and only once (task #946).
+    // The completion provider for this prompt: the engine (#942)
+    // with the lazy companion as its `extra` source — the companion's
+    // configured command and a clone of the pinned cwd fd snapshotted
+    // now, the launch itself on the first Tab and only once (#946).
     // The borrow ends before the session's syscalls.
     let (command, cwd) = {
         let state = cell.borrow().change_context(AppError::Borrow)?;
@@ -74,7 +77,7 @@ pub(crate) fn prompt_session(
             state.cwd_fd().and_then(|fd| fd.try_clone().ok()),
         )
     };
-    let provider: Box<dyn Provider> = Box::new(LazyCompanion::new(handle, command, cwd));
+    let extra: Box<dyn Provider> = Box::new(LazyCompanion::new(handle, command, cwd));
     let seams = Seams {
         read: &mut read,
         put_back: &mut put_back,
@@ -84,10 +87,10 @@ pub(crate) fn prompt_session(
         interrupt: &mut interrupt,
         columns,
         history: crate::history::snapshot(cell),
+        provider: provider::build(cell, extra)?,
         decision,
         mode,
         set_mode: &mut set_mode,
-        provider,
     };
     read_line(prompt, prompt_width, buf, limit, seams)
 }

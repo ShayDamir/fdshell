@@ -867,6 +867,7 @@ value, `--`, clusters) and
 `safe/fdshell/src/completion/spec/tests.rs` (single-use, unknown-flag
 fallback).
 
+
 ## A companion is launched once, lazily, and its failure is terminal (task #946)
 
 A long-lived completion companion over a socketpair is launched on the
@@ -916,3 +917,20 @@ builtin's own registration. Pins:
 `safe/fdshell/src/completion/spec/external/tests.rs`,
 `safe/fdshell/src/completion/spec/registry/tests.rs`, and the
 precedence rows in `safe/fdshell/src/completion/spec/tests.rs`.
+
+## Repeat-Tab state is re-derived from the post-insert buffer, not the pre-insert word (task #942)
+
+`decide`'s repeat arm compares the previous Tab's word with the
+current word, so the editor's `last_word` must name the word the
+*next* Tab will see. A first-Tab insert changes that word: an LCP
+insert makes the prefix the word, and a single candidate's trailing
+append space breaks the word to empty. Recording the pre-insert word
+leaves `previous` stale — the second consecutive Tab compares
+against a word that no longer exists and inserts or no-ops instead
+of listing. `complete.rs` therefore re-derives `last_word` from
+`buffer.word_at(is_break)` after `replace_region`, and only the
+`List`/`Nothing` arms keep the pre-insert word. Pins:
+`safe/fdshell/src/repl/line/editor/tests.rs`
+(`the_tab_after_an_lcp_insert_lists`) and
+`safe/fdshell/src/completion/tests.rs`
+(`the_first_tab_inserts_the_longest_common_prefix`).

@@ -8,8 +8,9 @@
 //! `(buffer, cursor, word)` signature is kept for uniformity with the
 //! seam — the captured answer already contains exactly what the source
 //! returned, so `candidates()` does no prefix/substring filtering, no
-//! dedup, no sort, and no trimming. Matching and ranking live in the
-//! engine, applied once when this provider is composed.
+//! dedup, no sort, and no trimming. Dedup and the shared cap are
+//! applied once, by the engine's merge, when this provider is composed
+//! through the engine's `extra` slot.
 
 use alloc::vec::Vec;
 

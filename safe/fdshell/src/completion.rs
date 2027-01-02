@@ -6,11 +6,19 @@
 //! asks whether a construct is closed, this one asks what a word stands for, and the
 //! two never merge.
 //!
-//! The signature is exactly (buffer, cursor, word) so the engine — matching a word
-//! against a source, the longest common prefix, the append character, `menu-complete`,
-//! epics #199/#200's daemon answer — arrives as another provider under `completion/`,
-//! the way [`crate::repl::prompt::value`]'s `Values` seam works for the prompt,
-//! **without touching the editor**: that is the test of this design.
+//! The layout is this seam plus the `completion/*` engine behind it:
+//! [`engine::Engine`] composes the command, history and spec providers
+//! (with file completion as their fallback) into one `Provider`, and its
+//! `extra` slot takes an external candidate source as another provider
+//! with no redesign — the way [`crate::repl::prompt::value`]'s `Values`
+//! seam works for the prompt, **without touching the editor**: that is
+//! the test of this design. The engine is in-process only: no threads,
+//! no daemon, no spawning; a long-lived companion over a socketpair is
+//! a later epic's provider, composed through `extra`, not built here.
+//! [`NoWords`] and [`WordList`] stay as the null and trivial providers
+//! the tests and null rows use. The signature is exactly (buffer,
+//! cursor, word) so matching, the longest common prefix, and the append
+//! character stay provider-side.
 //!
 //! The provider is infallible on purpose. An answer that fails *is* "no candidates",
 //! and bash's measured no-op adds no byte (its default `bell-style` is `none`,
@@ -23,6 +31,7 @@ pub(crate) mod cache;
 pub(crate) mod captured;
 pub(crate) mod command;
 pub(crate) mod companion;
+pub(crate) mod engine;
 pub(crate) mod external;
 pub(crate) mod history;
 pub(crate) mod lcp;
@@ -52,9 +61,9 @@ impl Provider for NoWords {
     }
 }
 
-/// The trivial provider this task ships: bash's `complete -W` list, answering the words
+/// The trivial provider kept for tests: bash's `complete -W` list, answering the words
 /// that start with the word under the cursor, in the list's own order. The prefix test
-/// is the list's, not the engine's — the engine is the task that plugs in here.
+/// is the list's, not the engine's — the engine is [`engine::Engine`].
 pub(crate) struct WordList {
     words: Vec<Vec<u8>>,
 }
@@ -90,10 +99,11 @@ pub(crate) enum Decision {
     Nothing,
 }
 
-/// The three arms, each measured. `previous` is the word the previous Tab asked about,
+/// The four arms, each measured. `previous` is the word the previous Tab asked about,
 /// and `None` means no Tab yet — a state, not an error, so the first Tab on the *empty*
-/// word is not the repeat: with several candidates the **first** Tab adds nothing and the
-/// **repeat** lists (measured), and with one there is nothing to repeat.
+/// word is not the repeat: with several candidates the **first** Tab inserts their
+/// longest common prefix when it extends the word (and adds nothing when it does
+/// not), and the **repeat** lists (measured), and with one there is nothing to repeat.
 pub(crate) fn decide(
     provider: &dyn Provider,
     buffer: &[u8],
@@ -107,7 +117,10 @@ pub(crate) fn decide(
         [] => Decision::Nothing,
         [only] => Decision::Insert(only.clone()),
         many if previous == Some(word) => Decision::List(list::bytes(many, screen_width)),
-        _ => Decision::Nothing,
+        many => match lcp::insert_if_extends(many, word) {
+            Some(prefix) => Decision::Insert(prefix),
+            None => Decision::Nothing,
+        },
     }
 }
 

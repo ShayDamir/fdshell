@@ -834,6 +834,53 @@ fn several_candidates_list_on_the_repeat_tab() {
 }
 
 #[test]
+fn the_first_tab_inserts_the_longest_common_prefix() {
+    // The candidates share `alp` beyond the typed `al`, so the first Tab
+    // inserts it (the append characters are provider-side and do not
+    // leak into the prefix), and the redraw reports only the one byte
+    // the line gained.
+    let stub = Stub {
+        answer: vec![b"alpha ".to_vec(), b"alpine ".to_vec()],
+    };
+    assert_eq!(
+        draw_with(Box::new(stub), "f _ a l C-i"),
+        stream(&[b"p> f al", b"p"])
+    );
+}
+
+#[test]
+fn the_tab_after_an_lcp_insert_lists() {
+    // The first Tab's insert leaves the word `alp` under the cursor, so
+    // the second consecutive Tab sees the same word twice and lists —
+    // the post-insert word is re-derived, not the word the first Tab
+    // asked about.
+    let stub = Stub {
+        answer: vec![b"alpha ".to_vec(), b"alpine ".to_vec()],
+    };
+    assert_eq!(
+        draw_with(Box::new(stub), "f _ a l C-i C-i"),
+        stream(&[
+            b"p> f al",
+            b"p",
+            b"alpha    alpine   \r\n",
+            b"\r",
+            b"p> ",
+            b"f alp",
+        ])
+    );
+}
+
+#[test]
+fn a_first_tab_with_no_common_prefix_still_adds_nothing() {
+    // The LCP arm adds only what the whole set shares: `beta ` and
+    // `gamma ` share nothing, so the first Tab stays the measured no-op.
+    let stub = Stub {
+        answer: vec![b"beta ".to_vec(), b"gamma ".to_vec()],
+    };
+    assert_eq!(draw_with(Box::new(stub), "b C-i"), b"p> b");
+}
+
+#[test]
 fn no_candidate_adds_no_byte_at_all() {
     // Measured, and measured again: bash's no-candidate answer adds no byte, because its
     // default `bell-style` is `none` (`bind -v` on this box) — so the bell is not a byte

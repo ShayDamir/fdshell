@@ -136,7 +136,9 @@ fn no_candidate_is_bashs_measured_no_op() {
 
 #[test]
 fn several_candidates_list_only_on_the_repeat() {
-    // The first Tab on a word adds nothing (measured); the repeat on the same word lists.
+    // The first Tab on a word adds nothing (measured) — here the LCP of the two
+    // candidates is `&[]`, so nothing extends the empty word; the repeat on the
+    // same word lists.
     let list = word_list(&[b"alpha", b"beta"]);
     assert!(matches!(
         decision(&list, b"f ", 2, b"", None),
@@ -146,6 +148,49 @@ fn several_candidates_list_only_on_the_repeat() {
         panic!("the repeat lists");
     };
     assert_eq!(once, block(&list.candidates(b"", 0, b"")));
+}
+
+#[test]
+fn the_first_tab_inserts_the_longest_common_prefix() {
+    // Several candidates sharing a prefix longer than the word: the first Tab
+    // inserts the prefix (append characters stay provider-side, so the prefix
+    // is taken over the rendered answers), and the repeat on the *new* word
+    // lists instead of inserting again.
+    let list = word_list(&[b"alpha ", b"alpine "]);
+    assert!(matches!(
+        decision(&list, b"f al", 5, b"al", None),
+        Decision::Insert(t) if t == b"alp"
+    ));
+    let Decision::List(once) = decision(&list, b"f alp", 6, b"alp", Some(b"alp")) else {
+        panic!("the repeat lists");
+    };
+    assert_eq!(once, block(&list.candidates(b"", 0, b"")));
+}
+
+#[test]
+fn a_first_tab_whose_prefix_is_the_word_adds_nothing() {
+    // The LCP is exactly the word: inserting it would change no byte, so the
+    // first Tab stays the measured no-op and only the repeat lists.
+    let list = word_list(&[b"git", b"gits"]);
+    assert!(matches!(
+        decision(&list, b"f git", 6, b"git", None),
+        Decision::Nothing
+    ));
+    assert!(matches!(
+        decision(&list, b"f git", 6, b"git", Some(b"git")),
+        Decision::List(_)
+    ));
+}
+
+#[test]
+fn a_first_tab_on_a_case_folded_set_adds_nothing() {
+    // The byte-LCP of a case-folded match set is `&[]`, and inserting a prefix
+    // whose bytes differ from the typed word would corrupt the buffer.
+    let list = word_list(&[b"Alpha", b"alpha"]);
+    assert!(matches!(
+        decision(&list, b"f ", 2, b"", None),
+        Decision::Nothing
+    ));
 }
 
 // The list layout: the padding, one row, the wrap, and the guard that keeps a row at one.

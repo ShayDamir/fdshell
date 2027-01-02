@@ -33,13 +33,12 @@
 //! `tests.rs` scripts them.
 //!
 //! The editor asks a **completion provider** when Tab lands, and the provider this
-//! session hands it is the `Seams`'s: `tty.rs` builds the lazy companion
-//! provider (task #946), or the seam's null one when no companion is
-//! configured, so Tab asks, gets candidates or none, and bash's measured
-//! no-op adds no byte. The engine — the word lists, the longest common
-//! prefix, `menu-complete` — arrives as another provider under
-//! [`crate::completion`], which is the test of the seam, and the
-//! session's wiring does not move for it.
+//! session hands it is the one `tty.rs` built — the completion engine
+//! composed under [`crate::completion`] (task #942), with the lazy
+//! companion (task #946) as its `extra` source — as data through
+//! [`seams::Seams`], so the session borrows no state itself and the
+//! editor stays the pure state machine it is. Tab asks, gets
+//! candidates or none, and bash's measured no-op adds no byte.
 //!
 //! The prompt-hook seam of epic #199 stays *outside* the session: a `$( … )` in `PS1` —
 //! and `PROMPT_COMMAND`, where #199 put it (task #653) — runs in the expansion stage, before
@@ -77,7 +76,7 @@ pub(crate) fn read_line<'a>(
     prompt_width: usize,
     buf: &'a mut Vec<u8>,
     limit: usize,
-    seams: Seams<'a>,
+    mut seams: Seams<'a>,
 ) -> Result<bool, Report<AppError>> {
     // The provider moves into the editor; the dummy swapped in for it
     // keeps `seams` whole for the `Run` below (a partial move would

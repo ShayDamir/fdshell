@@ -11,6 +11,7 @@
 //! rule and indexing the log would only hide it.
 
 use alloc::borrow::ToOwned;
+use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
@@ -23,7 +24,7 @@ use error_stack::Report;
 
 use super::seams::{Seams, TermiosOp};
 use crate::app::AppError;
-use crate::completion::NoWords;
+use crate::completion::{NoWords, Provider};
 use crate::interrupt::Decision;
 use crate::repl::line::keymap::Keymap;
 use sys::dup::close;
@@ -52,6 +53,20 @@ struct Script {
     /// The editing mode this prompt starts in (#775): the real wiring reads it from
     /// `ShellState`, so the rows decide it as data.
     mode: Keymap,
+    /// The completion provider (#942): the real wiring builds the engine
+    /// from `ShellState`, so the rows decide it as data — the seam's null
+    /// provider by default, taken by `run` (hence the `Option`).
+    provider: RefCell<Option<Box<dyn Provider>>>,
+}
+
+/// The provider the plumbing row injects through `Seams`: one candidate,
+/// append character and all, whatever is asked.
+struct OneCandidate;
+
+impl Provider for OneCandidate {
+    fn candidates(&self, _buffer: &[u8], _cursor: usize, _word: &[u8]) -> Vec<Vec<u8>> {
+        alloc::vec![b"alpha ".to_vec()]
+    }
 }
 
 /// What one run left behind: the answer, the buffer, and the seam calls in the order
@@ -84,6 +99,7 @@ impl Script {
             termios_calls: Cell::new(0),
             decision: Decision::Struck,
             mode: Keymap::Insert,
+            provider: RefCell::new(Some(Box::new(NoWords))),
         }
     }
 
@@ -97,6 +113,13 @@ impl Script {
     /// The editing mode this prompt starts in (#775); the default is insert.
     fn starting(mut self, mode: Keymap) -> Self {
         self.mode = mode;
+        self
+    }
+
+    /// The completion provider this prompt consults on Tab (#942); the
+    /// default is the seam's null provider.
+    fn providing(mut self, provider: Box<dyn Provider>) -> Self {
+        self.provider = RefCell::new(Some(provider));
         self
     }
 
@@ -165,10 +188,14 @@ fn run(script: &Script, prompt: &[u8], prompt_width: usize, columns: u16) -> Obs
         interrupt: &mut interrupt,
         columns,
         history: Vec::new(),
+        provider: script
+            .provider
+            .borrow_mut()
+            .take()
+            .unwrap_or_else(|| Box::new(NoWords)),
         decision: script.decision,
         mode: script.mode,
         set_mode: &mut set_mode,
-        provider: alloc::boxed::Box::new(NoWords),
     };
     let result = super::read_line(prompt.to_vec(), prompt_width, &mut buf, usize::MAX, seams);
     Obs {
@@ -528,6 +555,19 @@ fn ctrl_l_bytes_reach_the_wire_through_the_write_seam() {
         obs.written
     );
     assert_eq!(obs.buf, b"a", "the buffer is kept, as bash measures");
+    assert!(obs.result.unwrap());
+}
+
+/// The provider `Seams` carries reaches the editor (task #942): a Tab on
+/// the word `al` inserts the stub's one candidate, append character
+/// included, and the line the accept hands on is the completed one — the
+/// session borrows no state to make it happen.
+#[test]
+fn a_seams_provider_inserts_its_candidate_on_tab() {
+    let script =
+        Script::new(vec![Some(b"a l\t\r".to_vec())], vec![], b"").providing(Box::new(OneCandidate));
+    let obs = run(&script, b"$ ", 2, 80);
+    assert_eq!(obs.buf, b"a alpha ");
     assert!(obs.result.unwrap());
 }
 

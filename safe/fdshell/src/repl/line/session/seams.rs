@@ -77,6 +77,13 @@ pub(crate) struct Seams<'a> {
     /// walk, so the editor stays the pure state machine #642 built — keys in, bytes out, no
     /// borrow and no syscall inside it. `tty.rs` fills it from `crate::history`.
     pub(crate) history: Vec<ShortCStr>,
+    /// The completion provider Tab asks, as data (task #942): the engine
+    /// `tty.rs` built from `ShellState` before the prompt starts, with
+    /// the lazy companion (task #946) as its `extra` source, so the
+    /// session hands the editor a provider without borrowing state
+    /// inside it — the same shape as `history` above. The scripted
+    /// rows fill it with the null provider by default.
+    pub(crate) provider: Box<dyn Provider>,
     /// The trap table's answer for the interrupt, as data — read once per prompt by `tty.rs`,
     /// before raw mode is entered, so the session decides on data alone (task #645). A trap typed
     /// at the prompt takes effect from the next prompt on, which is when the table is read again.
@@ -89,8 +96,4 @@ pub(crate) struct Seams<'a> {
     /// reports a new mode, before the outcome's bytes go out. `tty.rs` wires it to
     /// `ShellState::keymap`.
     pub(crate) set_mode: &'a mut ModePolicy<'a>,
-    /// The completion provider Tab asks (task #946): the lazy companion
-    /// when `FDSHELL_COMPANION` is set, the seam's null one otherwise.
-    /// `tty.rs` builds it per prompt from the shell state.
-    pub(crate) provider: Box<dyn Provider>,
 }
