@@ -891,6 +891,163 @@ fn connect_refused_exits_with_errno() {
     assert!(out.is_empty());
 }
 
+/// The `wait`-driven echo-server POC (task #52): one script listens, then
+/// loops on `wait` — a `readable` arm accepts and echoes the line back on
+/// the accepted connection (inside the arm child, which owns `%c`), and an
+/// `after` arm breaks the loop once the server goes idle.
+fn echo_server_script(addr: &str) -> String {
+    format!(
+        "builtin listen {addr} %>%l; echo ready; \
+         while true; do wait\n\
+         \x20   readable %l) builtin accept %l %>%c; read -u %c LINE; printf \"%s\\n\" \"$LINE\" >%c ;;\n\
+         \x20   after 3000) break ;;\n\
+         done; done"
+    )
+}
+
+/// One abstract echo exchange: send `word` on a fresh connection and read
+/// the echoed line back.
+fn echo_abstract(name: &str, word: &str) -> String {
+    let mut client = connect_abstract(name);
+    client
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    client.write_all(word.as_bytes()).unwrap();
+    let mut buf = Vec::new();
+    let mut byte = [0u8; 1];
+    while !buf.ends_with(b"\n") {
+        let n = client.read(&mut byte).unwrap();
+        assert!(n > 0, "echo of {word:?} closed without a reply");
+        buf.push(byte[0]);
+    }
+    str::from_utf8(&buf).unwrap().to_string()
+}
+
+/// The sequential POC: two clients in turn, each echoed verbatim, then the
+/// idle `after` arm ends the loop at rc 0. The `ready` line (not a fixed
+/// sleep) synchronizes the first connection with the listener.
+#[test]
+fn echo_server_abstract_serves_sequential_clients_then_times_out() {
+    let n = uniq("echo-seq");
+    let mut child = spawn_server(&echo_server_script(&format!("@{n}")));
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "ready\n");
+    assert_eq!(echo_abstract(&n, "alpha\n"), "alpha\n");
+    assert_eq!(echo_abstract(&n, "beta\n"), "beta\n");
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(0), "rest={rest:?}");
+    assert_eq!(rest, "", "the `after` arm breaks silently");
+}
+
+/// Both clients connect before either sends: both echoes come back (the
+/// backlog queues the second connection for the next round).
+#[test]
+fn echo_server_abstract_serves_concurrent_clients() {
+    let n = uniq("echo-conc");
+    let mut child = spawn_server(&echo_server_script(&format!("@{n}")));
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "ready\n");
+    let mut first = connect_abstract(&n);
+    let mut second = connect_abstract(&n);
+    first.write_all(b"one\n").unwrap();
+    second.write_all(b"two\n").unwrap();
+    let read_echo = |client: &mut UnixStream| -> String {
+        client
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        let mut buf = Vec::new();
+        let mut byte = [0u8; 1];
+        while !buf.ends_with(b"\n") {
+            let n = client.read(&mut byte).unwrap();
+            assert!(n > 0, "echo closed without a reply");
+            buf.push(byte[0]);
+        }
+        str::from_utf8(&buf).unwrap().to_string()
+    };
+    assert_eq!(read_echo(&mut first), "one\n");
+    assert_eq!(read_echo(&mut second), "two\n");
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(0), "rest={rest:?}");
+    assert_eq!(rest, "");
+}
+
+/// A client that connects and closes without sending makes the arm's
+/// `read` fail, yet the listener keeps serving: the next client is echoed
+/// and the loop still ends at rc 0 on the idle timeout.
+#[test]
+fn echo_server_abstract_survives_a_client_that_closes_without_sending() {
+    let n = uniq("echo-close");
+    let mut child = spawn_server(&echo_server_script(&format!("@{n}")));
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_eq!(line, "ready\n");
+    drop(connect_abstract(&n));
+    assert_eq!(echo_abstract(&n, "after-close\n"), "after-close\n");
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).unwrap();
+    let status = child.wait().unwrap();
+    assert_eq!(status.code(), Some(0), "rest={rest:?}");
+    assert_eq!(rest, "");
+}
+
+/// One AF_INET echo cycle's outcome: `(code, (reply, rest))`.
+type InetEchoOutcome = (i32, (Option<String>, String));
+
+/// One AF_INET echo cycle on `port`: the script serves one line, the test
+/// side is the peer. The peer outcome is *returned*, not asserted — a
+/// collided attempt dies at `listen` before `ready`, so there is no
+/// exchange to run, and the server's code drives the bounded retry.
+fn inet_echo_attempt(port: u16) -> InetEchoOutcome {
+    let mut child = spawn_server(&format!(
+        "set -e; {}",
+        echo_server_script(&format!("--bind 127.0.0.1 --port {port}"))
+    ));
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    let reply = if line == "ready\n" {
+        let mut client = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        client
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+        client.write_all(b"inet-hello\n").unwrap();
+        let mut buf = Vec::new();
+        let mut byte = [0u8; 1];
+        while !buf.ends_with(b"\n") {
+            let n = client.read(&mut byte).unwrap();
+            assert!(n > 0, "echo closed without a reply");
+            buf.push(byte[0]);
+        }
+        Some(str::from_utf8(&buf).unwrap().to_string())
+    } else {
+        None
+    };
+    let mut rest = String::new();
+    stdout.read_to_string(&mut rest).unwrap();
+    let status = child.wait().unwrap();
+    (status.code().unwrap_or(-1), (reply, rest))
+}
+
+/// The AF_INET form of the POC: same loop, `--bind`/`--port` address. The
+/// cycle rides the bounded rename on a named band port (a script cannot
+/// learn a `--port 0` ephemeral port — no builtin reports it).
+#[test]
+fn echo_server_inet_serves_a_client() {
+    let (code, (reply, rest)) = spawn_inet(inet_echo_attempt, band_ports());
+    assert_eq!(code, 0, "reply={reply:?} rest={rest:?}");
+    assert_eq!(reply.as_deref(), Some("inet-hello\n"), "rest={rest:?}");
+    assert_eq!(rest, "");
+}
+
 /// Usage errors are exit 1 with a one-line report on stderr.
 #[test]
 fn connect_parse_errors() {
