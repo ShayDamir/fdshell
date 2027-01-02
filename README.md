@@ -130,16 +130,21 @@ The overlay builds fdshell from your nixpkgs' Rust, so no `rust-overlay` input i
 
   outputs = { nixpkgs, home-manager, fdshell, ... }@inputs:
     let
+      system = "x86_64-linux";
       pkgs = import nixpkgs {
         inherit system;
         overlays = [ fdshell.overlays.default ];
       };
     in {
       homeConfigurations."user@host" = home-manager.lib.homeManagerConfiguration {
-        inherit pkgs inputs;
+        inherit pkgs;
+        extraSpecialArgs = { inherit inputs; };
         modules = [
           fdshell.homeManagerModules.default
           {
+            home.username = "user";
+            home.homeDirectory = "/home/user";
+            home.stateVersion = "26.11";
             home.sessionVariables.SHELL = "${pkgs.fdshell}/bin/fdshell";
             programs.fdshell = {
               enable = true;
