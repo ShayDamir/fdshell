@@ -164,7 +164,7 @@ fn several_words_shadow_in_one_call() {
 #[test]
 fn bad_names_are_rejected() {
     let cell = make_cell();
-    for word in ["%x=1", "=1", "-x", "-r=v"] {
+    for word in ["=1", "-x", "-r=v"] {
         let report = run(&[word], &cell).unwrap_err();
         assert!(
             matches!(
@@ -233,6 +233,83 @@ fn an_append_onto_a_frame_array_appends_to_element_zero() {
         cell.borrow().unwrap().elements_of(&s(b"a")),
         vec![s(b"1x"), s(b"2")]
     );
+}
+
+fn fd_bound(cell: &ForkCell<ShellState>, name: &ShortCStr) -> bool {
+    cell.borrow().unwrap().fds.contains_key(name)
+}
+
+fn bind_fd(cell: &ForkCell<ShellState>, name: &ShortCStr) {
+    let mut state = cell.borrow_mut().unwrap();
+    state
+        .set_fd_var(
+            name.clone(),
+            crate::state::FdVar {
+                fd: sys::memfd::memfd_create().unwrap(),
+                trace: sys::Trace::boundary(sys::Origin::Shell),
+            },
+        )
+        .unwrap();
+}
+
+/// Task #46: `local %x` declares a scoped fd binding — cleared for the
+/// call, and the fd scope's pop puts the outer binding back.
+#[test]
+fn an_fd_local_declare_clears_and_the_scope_pop_restores() {
+    let cell = make_cell();
+    bind_fd(&cell, &s(b"a"));
+    crate::state::fd_scopes::cell::push_fd_scope(&cell).unwrap();
+    assert!(run(&["%a"], &cell).unwrap().is_some());
+    assert!(!fd_bound(&cell, &s(b"a")), "cleared for the call");
+    crate::state::fd_scopes::cell::pop_fd_scope(&cell).unwrap();
+    assert!(fd_bound(&cell, &s(b"a")), "the outer binding comes back");
+}
+
+/// Task #46: `local %b=%a` dups the source under the new name; the new
+/// name dies with the scope and the source is untouched.
+#[test]
+fn an_fd_local_copy_dups_the_source() {
+    let cell = make_cell();
+    bind_fd(&cell, &s(b"a"));
+    crate::state::fd_scopes::cell::push_fd_scope(&cell).unwrap();
+    assert!(run(&["%b=%a"], &cell).unwrap().is_some());
+    assert!(fd_bound(&cell, &s(b"b")));
+    assert!(fd_bound(&cell, &s(b"a")));
+    crate::state::fd_scopes::cell::pop_fd_scope(&cell).unwrap();
+    assert!(
+        !fd_bound(&cell, &s(b"b")),
+        "the local name dies with the call"
+    );
+    assert!(fd_bound(&cell, &s(b"a")));
+}
+
+/// Task #46: a copy from an unset source reports and moves the status,
+/// binding nothing.
+#[test]
+fn an_fd_local_copy_from_an_unset_source_is_rejected() {
+    let cell = make_cell();
+    assert!(run(&["%b=%nope"], &cell).unwrap().is_some());
+    assert!(!fd_bound(&cell, &s(b"b")));
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 1);
+}
+
+/// Task #46: a destination that is not a valid identifier (`%1x`)
+/// is rejected, status 1, binding nothing.
+#[test]
+fn an_fd_local_with_a_bad_destination_is_rejected() {
+    let cell = make_cell();
+    assert!(run(&["%1x"], &cell).unwrap().is_some());
+    assert!(!fd_bound(&cell, &s(b"1x")));
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 1);
+}
+
+/// Task #46: a non-fd source (`%x=1`) is a rejected operand, status 1.
+#[test]
+fn an_fd_local_with_a_non_fd_source_is_rejected() {
+    let cell = make_cell();
+    assert!(run(&["%x=1"], &cell).unwrap().is_some());
+    assert!(!fd_bound(&cell, &s(b"x")));
+    assert_eq!(cell.borrow().unwrap().last_status.exit_code(), 1);
 }
 
 /// Task #699: a name the identifier rule rejects prints bash's line (pinned at

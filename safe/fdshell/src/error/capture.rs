@@ -10,6 +10,8 @@ pub(crate) enum CaptureError {
     /// incomplete capture — expected {expected} but received {received}
     // §4.2 prefers plain variants; counts required for actionable message (§4.7).
     Incomplete { expected: usize, received: usize },
+    /// failed to save an fd binding for the block scope (task #46)
+    FdScopeSave,
     /// internal invariant violated
     // Truly never: the only producer is `capture/slot.rs`'s `finish`, which
     // `do_captures` runs only after every slot passes `satisfied()`, and a slot with

@@ -43,15 +43,17 @@ pub(crate) enum Operand {
         name: ShortCStr,
         elements: Vec<ImportedStr>,
     },
+    /// A `%name[=%src]` fd local (task #46): the raw names, `%` included
+    /// and unexpanded — `%src` names a descriptor, not a number. Only
+    /// `intercept/local` produces this form.
+    Fd(ShortCStr, Option<ShortCStr>),
 }
 
 impl Operand {
     /// The operand's name: the word's lhs, or the region's `NAME`.
     pub(crate) fn name(&self) -> &ShortCStr {
-        match self {
-            Self::Word(name, ..) => name,
-            Self::Array { name, .. } => name,
-        }
+        let (Self::Word(name, ..) | Self::Array { name, .. } | Self::Fd(name, ..)) = self;
+        name
     }
 }
 
@@ -63,6 +65,10 @@ pub(crate) fn consumed_word(operand: &Operand) -> ShortCStr {
     match operand {
         Operand::Word(name, value, append) => crate::exports::named(name, value.as_ref(), *append),
         Operand::Array { name, .. } => name.clone(),
+        Operand::Fd(name, None) => name.clone(),
+        Operand::Fd(name, Some(source)) => {
+            ShortCStr::concat(&[name, &ShortCStr::from(c"="), source])
+        }
     }
 }
 

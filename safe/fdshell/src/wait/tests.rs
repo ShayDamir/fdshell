@@ -180,7 +180,8 @@ fn readable_array_wildcard_fires() {
                 rd,
                 &ShortCStr::from(c"rd"),
                 sys::Trace::boundary(Origin::Shell),
-            );
+            )
+            .unwrap();
         }
         // `%arr[]` resolves the whole array; a wrong `[]` strip would look up a
         // nonexistent array name and fail to build the poll set.

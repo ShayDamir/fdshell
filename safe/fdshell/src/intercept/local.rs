@@ -20,6 +20,7 @@
 
 mod apply;
 mod expand;
+mod fd;
 mod help;
 mod list;
 

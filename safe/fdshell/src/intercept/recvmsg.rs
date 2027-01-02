@@ -87,7 +87,7 @@ pub(crate) fn run_recvmsg(
                 fd,
                 trace: Trace::at(text.start, origin.clone()),
             },
-        );
+        )?;
     }
     state.set_last_exit(0);
     Ok(fields)

@@ -502,7 +502,7 @@ fn test_commit_captured_array() {
             },
         ]),
     }];
-    state.commit_captured(captured);
+    state.commit_captured(captured).unwrap();
 
     assert!(!state.fds.contains_key(&short_cstr(b"arr")));
     let arr = state

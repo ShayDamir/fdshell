@@ -58,8 +58,12 @@ fn run_if_body(
         state.last_status.exit_code()
     };
     if exit_code == 0 {
-        return crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
-            crate::repl::run_script(&ifblock.then_body, cell)
+        // The taken arm runs in its own fd scope (task #46); the
+        // condition above is not scoped.
+        return crate::state::fd_scopes::cell::scoped(cell, || {
+            crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
+                crate::repl::run_script(&ifblock.then_body, cell)
+            })
         });
     }
     for arm in &ifblock.elifs {
@@ -76,14 +80,18 @@ fn run_if_body(
             state.last_status.exit_code()
         };
         if ec_exit == 0 {
-            return crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
-                crate::repl::run_script(&arm.body, cell)
+            return crate::state::fd_scopes::cell::scoped(cell, || {
+                crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
+                    crate::repl::run_script(&arm.body, cell)
+                })
             });
         }
     }
     if let Some(ref else_body) = ifblock.else_body {
-        return crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
-            crate::repl::run_script(else_body, cell)
+        return crate::state::fd_scopes::cell::scoped(cell, || {
+            crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
+                crate::repl::run_script(else_body, cell)
+            })
         });
     } else {
         let mut state = cell.borrow_mut().change_context(CmdError::Never)?;

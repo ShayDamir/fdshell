@@ -47,7 +47,7 @@
 - [Heredocs](heredocs.md): 10 entries
 - [Redirections and fds](redirections-and-fds.md): 24 entries
 - [Expansion and quoting](expansion-and-quoting.md): 41 entries
-- [Variables and state](variables-and-state.md): 29 entries
+- [Variables and state](variables-and-state.md): 30 entries
 - [Control flow status and errors](control-flow-status-and-errors.md): 21 entries
 - [Processes jobs and signals](processes-jobs-and-signals.md): 23 entries
 - [Builtins](builtins.md): 30 entries

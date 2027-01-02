@@ -71,7 +71,8 @@ pub(super) fn parent_reap(
     let keep = status.exit_code() == 0 && !finished;
     if !keep {
         let mut s = cell.borrow_mut().change_context(WaitError::Never)?;
-        s.apply_release(release);
+        s.apply_release(release)
+            .change_context(WaitError::FdScopeSave)?;
     }
     Ok(status.exit_code())
 }

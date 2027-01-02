@@ -28,8 +28,12 @@ pub(crate) fn run_group(
             return Ok(None);
         }
     };
-    let result = crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
-        crate::script::run_script(&group.body, cell)
+    // The body runs in its own fd scope (task #46): bindings it makes die
+    // at the group's end, rebinding restores the caller's.
+    let result = crate::state::fd_scopes::cell::scoped(cell, || {
+        crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
+            crate::script::run_script(&group.body, cell)
+        })
     });
     match result {
         Ok(control) => {

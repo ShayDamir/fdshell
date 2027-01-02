@@ -200,8 +200,17 @@ fn a_local_in_a_sourced_file_at_top_level_is_an_error() {
 }
 
 #[test]
-fn an_fd_var_name_is_not_a_valid_local_name() {
-    // fd scoping is task #46; `local %x` is rejected, not a silent no-op.
+fn an_fd_var_local_is_scoped_to_the_call() {
+    // Task #46: `local %x` declares a scoped fd binding — the caller's
+    // binding is hidden for the call and restored at the return, and a
+    // fresh `local %x=%src` dies with the call. Pinned end to end in
+    // `tests/fd_scope.rs`; here the rc and the binding shape.
+    let (_out, _err, code) = run("builtin memfd %>%a; f(){ local %a; }; f; builtin statx %a");
+    assert_eq!(code, 0, "the outer binding comes back at the return");
+    let (_out, _err, code) = run("builtin memfd %>%a; f(){ local %b=%a; }; f; builtin statx %b");
+    assert_eq!(code, 1, "the local name is gone after the call");
+    // A non-fd source is still rejected, with the identifier line, and
+    // the rejection is the call's status (the call is the last command).
     let (_out, err, code) = run("f(){ local %x=1; }; f");
     assert_eq!(code, 1);
     assert!(err.contains("not a valid"), "stderr={err:?}");

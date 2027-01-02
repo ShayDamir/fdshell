@@ -41,6 +41,7 @@ pub(crate) fn build() -> ShellState {
         positional: VecDeque::new(),
         program_name: ImportedStr::shell(ShortCStr::from(c"fdshell")),
         frames: Vec::new(),
+        fd_scopes: Vec::new(),
         execution: Execution {
             last_status: WaitStatus::Exited(0),
             pipe_status_prefix: Vec::new(),

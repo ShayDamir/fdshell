@@ -71,8 +71,11 @@ fn run_case_body(
         }
         force = false;
         ran = true;
-        let control = crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
-            crate::repl::run_script(&clause.body, cell)
+        // The taken clause runs in its own fd scope (task #46).
+        let control = crate::state::fd_scopes::cell::scoped(cell, || {
+            crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
+                crate::repl::run_script(&clause.body, cell)
+            })
         })?;
         // Boundary after the clause body; the action's control wins (plan's rule).
         let control = crate::trap_exec::run_pending(cell)?.or(control);

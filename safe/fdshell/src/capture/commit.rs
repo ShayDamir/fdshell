@@ -1,6 +1,6 @@
 // mutants: --test-lib
 use alloc::vec::Vec;
-use error_stack::Report;
+use error_stack::{Report, ResultExt};
 
 use crate::error::capture::CaptureError;
 use crate::state::{FdArrayEntry, FdVar, ShellState};
@@ -21,13 +21,23 @@ pub enum CapturedValue {
 
 impl ShellState {
     /// Commit captured fds into state: scalars into `fds`, entries into `arrays`.
-    pub fn commit_captured(&mut self, captured: Vec<CapturedFd>) {
+    pub(crate) fn commit_captured(
+        &mut self,
+        captured: Vec<CapturedFd>,
+    ) -> Result<(), Report<CaptureError>> {
         for c in captured {
             match c.value {
-                CapturedValue::Fd(fdvar) => self.set_fd_var(c.var, fdvar),
-                CapturedValue::Array(entries) => self.commit_captured_array(c.var, entries),
+                CapturedValue::Fd(fdvar) => {
+                    self.set_fd_var(c.var, fdvar)
+                        .change_context(CaptureError::FdScopeSave)?;
+                }
+                CapturedValue::Array(entries) => {
+                    self.commit_captured_array(c.var, entries)
+                        .change_context(CaptureError::FdScopeSave)?;
+                }
             }
         }
+        Ok(())
     }
 }
 
@@ -39,6 +49,5 @@ pub fn capture_and_commit(
     state: &mut ShellState,
 ) -> Result<(), Report<CaptureError>> {
     let captured = do_captures(capture_fd, expected_pid, captures, state)?;
-    state.commit_captured(captured);
-    Ok(())
+    state.commit_captured(captured)
 }

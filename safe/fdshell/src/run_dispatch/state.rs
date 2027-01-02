@@ -25,7 +25,7 @@ pub(super) fn assign_fd(
     let src = state.fds.get(value).ok_or(CmdError::FdNotSet)?;
     let fd = src.fd.try_clone().change_context(CmdError::Fd)?;
     let trace = Trace::at(text.start, src.trace.origin.clone());
-    state.set_fd_var(var.clone(), FdVar { fd, trace });
+    state.set_fd_var(var.clone(), FdVar { fd, trace })?;
     state.clear_last_arg();
     state.set_last_exit(0);
     Ok(())

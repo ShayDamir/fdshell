@@ -17,7 +17,7 @@ fn fd_var_answers_the_descriptor_it_was_given() {
         fd,
         trace: sys::Trace::boundary(sys::Origin::Shell),
     };
-    state.set_fd_var(ShortCStr::from(c"a"), var);
+    state.set_fd_var(ShortCStr::from(c"a"), var).unwrap();
     let found = state.fd_var(&ShortCStr::from(c"a")).unwrap();
     assert_eq!(found.fd.as_raw(), raw);
 }

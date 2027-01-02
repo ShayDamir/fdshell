@@ -22,7 +22,10 @@ pub(super) fn run_body(
     block: &SelectBlock,
     cell: &ForkCell<ShellState>,
 ) -> Result<Option<LoopControl>, Report<CmdError>> {
-    crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
-        crate::repl::run_script(&block.body, cell)
+    // One fd scope per iteration (task #46), as in the other loops.
+    crate::state::fd_scopes::cell::scoped(cell, || {
+        crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
+            crate::repl::run_script(&block.body, cell)
+        })
     })
 }

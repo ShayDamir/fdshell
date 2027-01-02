@@ -34,7 +34,12 @@ pub(crate) fn call(
     let saved = positional::swap_positional(cell, &substituted, text)?;
     crate::state::frames::cell::push_frame(cell)?;
     let script = ScriptText::new(def.body.clone(), text.start, text.origin.clone());
-    let result = def_scope::run(&def.redirects, &script, cell);
+    // The body runs in its own fd scope (task #46), popped before the
+    // `local` frame on every path, so the call's fd bindings die at the
+    // return like its `local` values do.
+    let result = crate::state::fd_scopes::cell::scoped(cell, || {
+        def_scope::run(&def.redirects, &script, cell)
+    });
     // Restore the caller's positional parameters and the `local` frame before
     // propagating, so a body that fails (or `return`s out) leaks nothing.
     positional::restore_positional(cell, saved)?;

@@ -15,7 +15,8 @@ use sys::fork_cell::ForkCell;
 /// word list expands each entry as a dup; any other word binds as a string.
 /// One word of the list, and the body under it. The answer is whether the loop's
 /// binding of this word was refused by a readonly name (task #732), which is the
-/// loop's own status.
+/// loop's own status. Each iteration runs in its own fd scope (task #46), so a
+/// binding made for this word — or inside its body — dies with the iteration.
 pub(super) fn run_for_word(
     forblock: &ForBlock,
     word: &sys::ImportedStr,
@@ -32,15 +33,17 @@ pub(super) fn run_for_word(
                 .var
                 .strip_prefix(b"%")
                 .unwrap_or(forblock.var.clone());
-            for fdvar in dups {
-                cell.borrow_mut()
-                    .change_context(CmdError::Never)?
-                    .set_fd_var(name.clone(), fdvar);
-                if let Some(control) = run_body(forblock, cell)? {
-                    return Ok((Some(control), false));
+            crate::state::fd_scopes::cell::scoped(cell, || {
+                for fdvar in dups {
+                    cell.borrow_mut()
+                        .change_context(CmdError::Never)?
+                        .set_fd_var(name.clone(), fdvar)?;
+                    if let Some(control) = run_body(forblock, cell)? {
+                        return Ok((Some(control), false));
+                    }
                 }
-            }
-            Ok((None, false))
+                Ok((None, false))
+            })
         }
         None => {
             // The borrow ends here: the body re-borrows the cell.
@@ -52,7 +55,7 @@ pub(super) fn run_for_word(
                 }
                 stored
             };
-            let control = run_body(forblock, cell)?;
+            let control = crate::state::fd_scopes::cell::scoped(cell, || run_body(forblock, cell))?;
             Ok((control, !stored))
         }
     }

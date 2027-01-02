@@ -932,3 +932,27 @@ Pins: `safe/fdshell/tests/arrays.rs::an_empty_array_replaces_the_scalar`,
 `safe/fdshell/src/state/shell_arrays/tests.rs` (empty/non-empty over a scalar
 and an `environ` row, the export demotion, the readonly guard) and
 `safe/fdshell/src/state/frames/tests.rs` (the `environ` restore).
+
+## A fd scope saves by dup, first touch only, and records at the setter (task #46)
+
+`%name` bindings are lexical: `safe/fdshell/src/state/fd_scopes.rs`
+holds a stack of scopes, each a first-touch map from name to the saved
+scalar and array rows. The setters (`state/arrays.rs`) record the touch
+*before* mutating, so the save sees the pre-block binding; callers never
+record. A saved descriptor cannot move — the in-scope binding needs its
+own fd while the outer one is still readable — so the save `dup`s
+(`LocalFd::try_clone`) and a dup failure propagates before any mutation
+rather than falling back to `None`, which would silently close the
+outer descriptor at exit. Restoring writes both stores from one saved
+entry, so a scalar-over-array (or reverse) first touch restores the
+other store too. `%CWD`/`%?` are exempt (shell-maintained, set through
+other doors), and with no scope on the stack recording is a no-op, so
+top-level bindings stay global. `unset %name` records before removing:
+inside a scope the outer binding returns at the block's end, while a
+named-job detachment stays global.
+
+Pins: `safe/fdshell/src/state/fd_scopes/tests.rs` (dup identity via
+`(dev, ino)`, nested unwind, cross-store restore),
+`safe/fdshell/tests/fd_scope.rs` (group/if/loop/for/case/function,
+`local %name`, `unset` restore, `%CWD`) and
+`safe/fdshell/src/intercept/local/tests.rs` (`local %name=%src`).

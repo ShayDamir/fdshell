@@ -316,7 +316,9 @@ export attribute and the inherited environment row it came from, all three, so t
 name leaves `$name`, `${name:-word}` and the child environment together (after
 `unset HOME` the bare `cd` reports `HOME not set`). The `%` spelling stays
 fdshell's fd form: `unset %name` closes the fd variable (descriptor, fd array,
-named task) and `unset %arr[%src]` removes one array entry. An unbound name is
+named task) and `unset %arr[%src]` removes one array entry. Inside a block
+(task #46) the close is scoped like a binding: the name is unset for the
+rest of the block and the outer binding returns at the block's end. An unbound name is
 a silent no-op with exit status 0, a bare `unset` does nothing, and
 `unset IFS` restores the default split set (space, tab, newline) while the name
 itself becomes unbound — it reads empty, and `set -u` reports it (bash). No

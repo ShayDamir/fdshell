@@ -42,7 +42,7 @@ pub(crate) fn run_signalfd(
             fd,
             trace: sys::Trace::boundary(sys::Origin::Shell),
         },
-    );
+    )?;
     state.set_last_exit(0);
     Ok(fields)
 }

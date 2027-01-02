@@ -19,6 +19,9 @@ use crate::state::{ShellState, readonly};
 /// is the **base** of a `NAME+=value` append (task #776), whose first touch
 /// starts from nothing.
 pub(super) fn apply(state: &mut ShellState, operand: &Operand) -> Result<bool, Report<LocalError>> {
+    if let Operand::Fd(..) = operand {
+        return crate::intercept::local::fd::apply_fd(state, operand);
+    }
     let name = operand.name();
     if state.is_readonly(name) {
         readonly::report_labelled(state, c"local", name);
@@ -51,6 +54,8 @@ pub(super) fn apply(state: &mut ShellState, operand: &Operand) -> Result<bool, R
             state.remove_str_array(name);
             store(state, name, value.clone());
         }
+        // `apply_fd` owns the fd form, above the match.
+        Operand::Fd(..) => {}
     }
     Ok(false)
 }

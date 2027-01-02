@@ -68,6 +68,7 @@ fn shape(operands: &[Operand]) -> Vec<(ShortCStr, Vec<ShortCStr>)> {
                 name.clone(),
                 elements.iter().map(|v| v.value.clone()).collect(),
             ),
+            Operand::Fd(name, ..) => (name.clone(), Vec::new()),
         })
         .collect()
 }
@@ -198,7 +199,7 @@ fn word(operand: &Operand) -> (ShortCStr, Option<ShortCStr>, bool) {
             value.as_ref().map(|v| v.value.clone()),
             *append,
         ),
-        Operand::Array { .. } => panic!("expected a word operand"),
+        Operand::Array { .. } | Operand::Fd(..) => panic!("expected a word operand"),
     }
 }
 

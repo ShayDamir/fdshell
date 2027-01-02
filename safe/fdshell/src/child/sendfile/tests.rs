@@ -54,13 +54,15 @@ fn handle_unset_var_is_fdvar_not_found() {
 }
 
 fn bind_var(state: &mut ShellState, name: &str, fd: sys::LocalFd) {
-    state.set_fd_var(
-        ShortCStr::from_vec(name.as_bytes().to_vec()).unwrap(),
-        FdVar {
-            fd,
-            trace: sys::Trace::boundary(sys::Origin::Shell),
-        },
-    );
+    state
+        .set_fd_var(
+            ShortCStr::from_vec(name.as_bytes().to_vec()).unwrap(),
+            FdVar {
+                fd,
+                trace: sys::Trace::boundary(sys::Origin::Shell),
+            },
+        )
+        .unwrap();
 }
 
 #[test]

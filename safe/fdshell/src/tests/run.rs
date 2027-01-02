@@ -2470,7 +2470,9 @@ fn for_over_array_binds_fd_var() {
     )
     .unwrap();
     let state = borrow_state(&cell);
-    assert!(state.fds.contains_key(&ShortCStr::from(c"x")));
+    // Task #46: the fd loop variable is scoped to the iteration, so it
+    // dies with the loop; the string assignment is not scoped and stays.
+    assert!(!state.fds.contains_key(&ShortCStr::from(c"x")));
     assert!(state.strings.contains_key(&ShortCStr::from(c"var")));
 }
 
@@ -2520,7 +2522,8 @@ fn for_list_percent_fd_word_expands_to_fd_number() {
     let cell = make_cell();
     insert_fd_var(&cell, b"src");
     run_script(b"%arr=[]; %arr+=%src; for %x in %arr; do :; done", &cell).unwrap();
-    assert!(borrow_state(&cell).fds.contains_key(&ShortCStr::from(c"x")));
+    // Task #46: `%x` is scoped to each iteration and gone after `done`.
+    assert!(!borrow_state(&cell).fds.contains_key(&ShortCStr::from(c"x")));
 }
 
 #[test]

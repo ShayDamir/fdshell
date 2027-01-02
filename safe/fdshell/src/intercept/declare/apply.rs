@@ -52,6 +52,8 @@ pub(super) fn all(
             Operand::Array { name, elements } => {
                 region(surface, letters, name, elements, &mut state)
             }
+            // Only `local` produces fd operands; the shared walk never does.
+            Operand::Fd(..) => true,
         };
     }
     Ok(rejected)

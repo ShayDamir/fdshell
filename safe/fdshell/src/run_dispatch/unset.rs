@@ -38,7 +38,7 @@ pub(super) fn run(
     cell: &ForkCell<ShellState>,
 ) -> Result<(), Report<CmdError>> {
     let mut state = cell.borrow_mut().change_context(CmdError::Never)?;
-    let status = letters::apply(options, targets, &mut state);
+    let status = letters::apply(options, targets, &mut state)?;
     let last = crate::last_arg::last_word_by(targets, &stored_name, &ShortCStr::from(c"unset"));
     state.set_last_arg(last);
     state.set_last_exit(status);
@@ -54,17 +54,21 @@ fn unset_one(
     state: &mut ShellState,
     target: &UnsetTarget,
     namespace: Option<UnsetNamespace>,
-) -> bool {
+) -> Result<bool, Report<CmdError>> {
     match target {
         UnsetTarget::Fd(name) => {
+            // Record the first touch before removing (task #46): inside a
+            // scope the outer binding comes back at the block's end, while
+            // the named-job detachment stays global as before.
+            state.record_fd_touch(name)?;
             state.fds.remove(name);
             state.arrays.remove(name);
             state.jobs.remove_named(name);
-            false
+            Ok(false)
         }
         UnsetTarget::FdArrayEntry { var, source } => {
-            state.remove_array_entry(var, source);
-            false
+            state.remove_array_entry(var, source)?;
+            Ok(false)
         }
         // An array entry is a **variable** (task #532): `-v` and no letter reach
         // it, `-f` (the function store) and `-n` (a nameref store fdshell does not
@@ -75,20 +79,20 @@ fn unset_one(
                 Some(UnsetNamespace::Variable) | Some(UnsetNamespace::Auto)
             ) {
                 if refuse(state, name) {
-                    return true;
+                    return Ok(true);
                 }
                 state.remove_str_element(name, *subscript);
             }
-            false
+            Ok(false)
         }
         UnsetTarget::Var(name) => {
             if let Some(namespace) = namespace {
                 if refuse(state, name) {
-                    return true;
+                    return Ok(true);
                 }
                 state.unset_in(name, namespace);
             }
-            false
+            Ok(false)
         }
     }
 }

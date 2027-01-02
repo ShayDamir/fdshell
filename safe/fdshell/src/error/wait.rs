@@ -21,6 +21,8 @@ pub(crate) enum WaitError {
     ArmCapture,
     /// reaping a background task failed
     Reap,
+    /// failed to save an fd binding for the block scope (task #46)
+    FdScopeSave,
     /// impossible error state (should never occur)
     // Truly never: ten sites, two classes. Nine are ForkCell borrows (`wait/arm/reap.rs`
     // six, `wait/arm.rs` two, `wait/round.rs` one), and a clash needs a borrow held

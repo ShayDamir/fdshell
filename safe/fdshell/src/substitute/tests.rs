@@ -251,7 +251,8 @@ fn percent_question_substitutes_bound_fd() {
     let (rd, _wr) = sys::pipe::pipe2(0).unwrap();
     cell.borrow_mut()
         .unwrap()
-        .set_fd_var(ShortCStr::from(c"?"), fdvar(rd));
+        .set_fd_var(ShortCStr::from(c"?"), fdvar(rd))
+        .unwrap();
     let arg = ShortCStr::from(c"%?");
     let mut cache = HashMap::new();
     let (res, _) = substitute_arg(&arg, &[], &[], &mut cache, &cell).unwrap();
@@ -1728,7 +1729,8 @@ fn bound_percent_fd_marks_expansion() {
     let (rd, _wr) = sys::pipe::pipe2(0).unwrap();
     cell.borrow_mut()
         .unwrap()
-        .set_fd_var(ShortCStr::from(c"?"), fdvar(rd));
+        .set_fd_var(ShortCStr::from(c"?"), fdvar(rd))
+        .unwrap();
     let (_, _, expanded) = expand_marked(&cell, &ShortCStr::from(c"%?"), &[], &[]);
     assert!(expanded);
 }

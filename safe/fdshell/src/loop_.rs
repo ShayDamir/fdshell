@@ -82,8 +82,12 @@ fn run_loop_body(
             break;
         }
         ran_body = true;
-        let control = crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
-            crate::repl::run_script(&block.body, cell)
+        // One fd scope per iteration (task #46): the body's bindings
+        // die with the iteration, not with the loop.
+        let control = crate::state::fd_scopes::cell::scoped(cell, || {
+            crate::nest::deeper(cell, CmdError::NestingTooDeep, || {
+                crate::repl::run_script(&block.body, cell)
+            })
         })?;
         body_status = {
             let state = cell.borrow().change_context(CmdError::Never)?;

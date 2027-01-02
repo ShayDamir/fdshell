@@ -68,6 +68,8 @@ fn apply(operand: &Operand, state: &mut ShellState) -> bool {
             scalar(name, value.as_ref(), state)
         }
         Operand::Array { elements, .. } => array(name, elements, state),
+        // Only `local` produces fd operands; the shared walk never does.
+        Operand::Fd(..) => true,
     }
 }
 

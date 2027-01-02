@@ -2,6 +2,14 @@
 
 - `%name` is an **fd variable**: it holds a file descriptor, and expands to
   its number. `unset %name` closes the descriptor.
+- `%name` bindings are lexically scoped (task #46): a binding created
+  inside a `{ …; }` group, an `if`/`case` arm, a loop iteration, or a
+  function call is closed at the block's end (RAII), and rebinding a name
+  inside a block restores the outer binding on exit. Top-level bindings
+  are global and persist. `local %name` / `local %name=%src` declares
+  such a binding for the call. `%CWD` and `%?` are shell-maintained and
+  never scoped. A use after `unset %name` reports at run time as an
+  unset fd variable; there is no parse-time linear-use check yet.
 - `cmd %>%name` runs `cmd` and stores the descriptor `cmd` sent back under
   `%name`. A capture on a foreground command waits for it.
 - `cmd %>%arr[N]` stores received descriptors in an fd array of at most `N`

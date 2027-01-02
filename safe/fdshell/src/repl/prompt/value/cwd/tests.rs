@@ -23,13 +23,15 @@ fn seeded(origin: Origin, dirtrim: Option<&'static CStr>) -> ForkCell<ShellState
     {
         let mut state = cell.borrow_mut().unwrap();
         let fd = sys::memfd::memfd_create().unwrap();
-        state.set_fd_var(
-            c"CWD".into(),
-            FdVar {
-                fd,
-                trace: Trace::at(Position::new(1, 1), origin),
-            },
-        );
+        state
+            .set_fd_var(
+                c"CWD".into(),
+                FdVar {
+                    fd,
+                    trace: Trace::at(Position::new(1, 1), origin),
+                },
+            )
+            .unwrap();
         state.set_var(c"HOME".into(), ImportedStr::shell(HOME.into()));
         if let Some(value) = dirtrim {
             state.set_var(c"PROMPT_DIRTRIM".into(), ImportedStr::shell(value.into()));

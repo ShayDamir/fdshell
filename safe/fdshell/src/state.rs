@@ -45,6 +45,9 @@ pub struct ShellState {
     pub(crate) program_name: ImportedStr,
     /// One frame per active function call: the `local` shadows to restore on return.
     pub(crate) frames: Vec<VarFrame>,
+    /// One fd scope per open block (or iteration): the first-touch dup'd
+    /// `%name` bindings to restore at the block's end (task #46).
+    pub(crate) fd_scopes: Vec<fd_scopes::FdScope>,
     /// The execution/status counters, owned by [`execution`]: the status
     /// doors, the word-0 / substitution markers, the process identities,
     /// the reaped CPU times and the execution depths and gates.
@@ -161,6 +164,7 @@ mod companion;
 mod ctor;
 mod cwd;
 mod execution;
+pub(crate) mod fd_scopes;
 pub(crate) mod fds;
 pub(crate) mod frames;
 pub(crate) mod functions;
