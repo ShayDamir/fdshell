@@ -18,6 +18,19 @@ a live listener holds. Backgrounding an `accept` (`builtin accept %l %>%c
 &>&t; waitpid &t`) or using it in a `wait readable` arm keeps the script
 responsive.
 
+A `wait`-driven echo server is one `readable` arm looping until the `after`
+arm breaks it; the echo happens inside the arm child, which owns the
+accepted `%c`. The AF_INET form differs only in the `listen` address:
+
+```shell
+builtin listen @srv %>%l
+echo ready
+while true; do wait
+    readable %l) builtin accept %l %>%c; read -u %c LINE; printf "%s\n" "$LINE" >%c ;;
+    after 3000) break ;;
+done; done
+```
+
 `sendmsg` and `recvmsg` move a byte payload together with any number of fd
 variables in one SCM_RIGHTS message and are the primitive for custom AF_UNIX
 protocols:
