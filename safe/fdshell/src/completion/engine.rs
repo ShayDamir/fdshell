@@ -15,9 +15,20 @@
 //! wins, in priority order) and applies the shared cap once — re-ranking
 //! rendered answers would destroy the append byte and `History`'s
 //! frequency/recency signals. `extra` providers answer last, in both
-//! positions, as final rendered answers: the extension point an
-//! external candidate source composes through with no redesign. The
-//! engine is in-process only — no threads, no daemon, no spawning.
+//! positions, as final rendered answers, always consulted and never
+//! short-circuited on an in-shell answer — captured answers before the
+//! companion when both are present — so an external source failing
+//! (no capture, companion down or unlaunched, malformed input) yields
+//! its no-candidates answer and never suppresses or replaces an
+//! in-shell one. The extension point an external candidate source
+//! composes through with no redesign. The shell is single-threaded —
+//! no background threads or worker, no per-keystroke spawning; the
+//! one exception is the long-lived companion over an already-open
+//! socketpair, launched once lazily and read synchronously with
+//! bounded frames. External sources stay fd-safe: pinned dirfd
+//! handles (`LocalFd`/`AtFd`), `openat`/`getdents64` in `unsafe/sys`
+//! only, and never a `/proc/self/fd/N` string round-trip — a
+//! `PinnedFd` is identity as data, never re-resolved.
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
@@ -35,7 +46,7 @@ use super::spec::SpecProvider;
 pub(crate) struct Engine {
     command: Command,
     history: History,
-    spec: SpecProvider<'static>,
+    spec: SpecProvider,
     extra: Vec<Box<dyn Provider>>,
 }
 
@@ -49,12 +60,13 @@ impl Engine {
         path: &[u8],
         cwd: Option<&LocalFd>,
         history_entries: Vec<ShortCStr>,
+        spec_input: &[u8],
         extra: Vec<Box<dyn Provider>>,
     ) -> Self {
         Self {
             command: Command::new(path, cwd.and_then(|fd| fd.try_clone().ok())),
             history: History::new(history_entries),
-            spec: SpecProvider::new(cwd.and_then(|fd| fd.try_clone().ok())),
+            spec: SpecProvider::with_external(cwd.and_then(|fd| fd.try_clone().ok()), spec_input),
             extra,
         }
     }

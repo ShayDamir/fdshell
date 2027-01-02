@@ -5,6 +5,7 @@
 //! so the build lives here, one seam like the rest.
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 use error_stack::{Report, ResultExt};
 
 use sys::fork_cell::ForkCell;
@@ -18,12 +19,17 @@ use crate::state::ShellState;
 /// `var_value` — the same lookup the `PATH` search reads — falling
 /// back to the search's absent-name default when unset or unreadable;
 /// `history` is a fresh snapshot taken before the borrow, and `cwd`
-/// is borrowed for the engine's own clones. `extra` — the lazy
-/// companion (task #946) — answers after the in-shell providers, in
-/// both positions, through the engine's own `extra` slot.
+/// is borrowed for the engine's own clones. `extras` answer after
+/// the in-shell providers, in both positions, through the engine's
+/// own `extra` slot — captured answers first, then the lazy
+/// companion (task #946) as the live, last-resort source. No
+/// supplier for captured answers or decorator-spec bytes exists
+/// yet, so production passes the companion alone and `spec_input`
+/// stays `&[]`: the vec and the owned spec input are the seam a
+/// future supplier composes through, not a finished feed.
 pub(crate) fn build(
     cell: &ForkCell<ShellState>,
-    extra: Box<dyn Provider>,
+    extras: Vec<Box<dyn Provider>>,
 ) -> Result<Box<dyn Provider>, Report<AppError>> {
     let history = crate::history::snapshot(cell);
     let state = cell.borrow().change_context(AppError::Borrow)?;
@@ -35,7 +41,8 @@ pub(crate) fn build(
         &path,
         state.cwd_fd(),
         history,
-        alloc::vec![extra],
+        b"",
+        extras,
     )))
 }
 

@@ -11,7 +11,7 @@ mod io;
 pub(crate) mod launch;
 pub(crate) mod lazy;
 pub(crate) mod serve;
-mod wire;
+pub(crate) mod wire;
 
 pub(crate) use launch::CompanionHandle;
 

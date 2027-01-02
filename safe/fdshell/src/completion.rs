@@ -9,16 +9,19 @@
 //! The layout is this seam plus the `completion/*` engine behind it:
 //! [`engine::Engine`] composes the command, history and spec providers
 //! (with file completion as their fallback) into one `Provider`, and its
-//! `extra` slot takes an external candidate source as another provider
-//! with no redesign — the way [`crate::repl::prompt::value`]'s `Values`
-//! seam works for the prompt, **without touching the editor**: that is
-//! the test of this design. The engine is in-process only: no threads,
-//! no daemon, no spawning; a long-lived companion over a socketpair is
-//! a later epic's provider, composed through `extra`, not built here.
-//! [`NoWords`] and [`WordList`] stay as the null and trivial providers
-//! the tests and null rows use. The signature is exactly (buffer,
-//! cursor, word) so matching, the longest common prefix, and the append
-//! character stay provider-side.
+//! `extra` slot takes external candidate sources — captured
+//! decorator/daemon answers, a socketpair companion, decorator-supplied
+//! specs over the spec table — as further providers with no redesign:
+//! the way [`crate::repl::prompt::value`]'s `Values` seam works for the
+//! prompt, **without touching the editor**: that is the test of this
+//! design. The shell is single-threaded: no background threads or
+//! worker, and no per-keystroke spawning. The one exception is the
+//! long-lived companion over an already-open socketpair, launched once
+//! lazily and read synchronously with bounded frames, where failure is
+//! "no candidates". [`NoWords`] and [`WordList`] stay as the null and
+//! trivial providers the tests and null rows use. The signature is
+//! exactly (buffer, cursor, word) so matching, the longest common
+//! prefix, and the append character stay provider-side.
 //!
 //! The provider is infallible on purpose. An answer that fails *is* "no candidates",
 //! and bash's measured no-op adds no byte (its default `bell-style` is `none`,

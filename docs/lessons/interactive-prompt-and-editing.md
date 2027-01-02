@@ -962,3 +962,30 @@ drift the move removes. Pins:
 enumerated lists) and
 `safe/fdshell/src/completion/spec/builtin/tests.rs` (agreement,
 `NoSpec` blocking, registry-beats-external).
+
+## External providers compose as engine extras, ranked provider-side (task #949)
+
+External completion sources — captured decorator/daemon answers,
+the socketpair companion, and decorator-supplied specs over the
+spec table — enter through the engine's `extra` vec and its owned
+spec input, never as a redesign of the seam. They are always
+consulted after the in-shell providers, in both word positions,
+captured before companion, and failure is structural: every
+external source answers `[]` on no capture, a down or unlaunched
+companion, or malformed input, so an in-shell answer is never
+suppressed or replaced. Ranking stays provider-side over
+unrendered candidates; the engine only de-duplicates first-wins
+and applies the shared candidate cap once, after all sources
+have answered — re-ranking rendered answers would destroy
+append characters and history signals. The spec input is owned
+and re-parsed per argument-position ask, which is what lets the
+provider be `'static` with no change to the spec parser. The
+shell stays single-threaded with no per-keystroke spawning; the
+companion over an already-open socketpair, launched once lazily
+and read synchronously with bounded frames, is the one
+exception. Pins:
+`safe/fdshell/src/completion/engine/tests.rs` (captured merge
+and cap-once, fake-peer and down-companion rows, disabled
+companion identical to no-extra, decorator-spec precedence)
+and `safe/fdshell/src/repl/line/session/tty/provider/tests.rs`
+(captured through `build`).

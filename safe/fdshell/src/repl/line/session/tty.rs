@@ -77,7 +77,8 @@ pub(crate) fn prompt_session(
             state.cwd_fd().and_then(|fd| fd.try_clone().ok()),
         )
     };
-    let extra: Box<dyn Provider> = Box::new(LazyCompanion::new(handle, command, cwd));
+    let extras: Vec<Box<dyn Provider>> =
+        alloc::vec![Box::new(LazyCompanion::new(handle, command, cwd))];
     let seams = Seams {
         read: &mut read,
         put_back: &mut put_back,
@@ -87,7 +88,7 @@ pub(crate) fn prompt_session(
         interrupt: &mut interrupt,
         columns,
         history: crate::history::snapshot(cell),
-        provider: provider::build(cell, extra)?,
+        provider: provider::build(cell, extras)?,
         decision,
         mode,
         set_mode: &mut set_mode,

@@ -18,19 +18,15 @@ fn pinned(guard: &testutil::Scratch) -> LocalFd {
     sys::openat2::open(CString::new(guard.to_str().unwrap()).unwrap(), O_DIRECTORY).unwrap()
 }
 
-fn provider(guard: &testutil::Scratch) -> SpecProvider<'_> {
+fn provider(guard: &testutil::Scratch) -> SpecProvider {
     SpecProvider::new(Some(pinned(guard)))
 }
 
-fn layered<'a>(
-    guard: &testutil::Scratch,
-    builtin: &'a [Entry],
-    input: &'a [u8],
-) -> SpecProvider<'a> {
+fn layered(guard: &testutil::Scratch, builtin: &'static [Entry], input: &[u8]) -> SpecProvider {
     SpecProvider::with_layers(Some(pinned(guard)), builtin, input)
 }
 
-fn ask(provider: &SpecProvider<'_>, buffer: &[u8], word: &[u8]) -> Vec<Vec<u8>> {
+fn ask(provider: &SpecProvider, buffer: &[u8], word: &[u8]) -> Vec<Vec<u8>> {
     provider.candidates(buffer, buffer.len(), word)
 }
 
@@ -430,8 +426,20 @@ static FREE_LS: Spec = Spec {
 fn a_builtin_spec_beats_an_external_one_through_dispatch() {
     let guard = testutil::scratch("spec-precedence-builtin");
     touch(&guard, "alpha");
-    let builtin = [Entry::Spec(FREE_LS)];
-    let provider = layered(&guard, &builtin, b"command=ls\npositional=file\n");
+    static BUILTIN: [Entry; 1] = [Entry::Spec(FREE_LS)];
+    let provider = layered(&guard, &BUILTIN, b"command=ls\npositional=file\n");
     // The builtin positional is `Free`; the external `File` would answer `alpha`.
     assert!(ask(&provider, b"ls al", b"al").is_empty());
+}
+
+#[test]
+fn repeated_asks_over_owned_input_agree() {
+    // The owned batch is re-parsed per ask, so two asks give the
+    // same answer instead of consuming a parse-once state.
+    let guard = testutil::scratch("spec-repeated-ask");
+    let provider = layered(&guard, &[], DEMO_SPEC);
+    let first = ask(&provider, b"demo --o", b"--o");
+    let second = ask(&provider, b"demo --o", b"--o");
+    assert_eq!(first, alloc::vec![b"--output ".to_vec()]);
+    assert_eq!(first, second);
 }

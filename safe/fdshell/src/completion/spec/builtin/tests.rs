@@ -16,11 +16,11 @@ fn pinned(guard: &testutil::Scratch) -> LocalFd {
     sys::openat2::open(CString::new(guard.to_str().unwrap()).unwrap(), O_DIRECTORY).unwrap()
 }
 
-fn layered<'a>(guard: &testutil::Scratch, input: &'a [u8]) -> SpecProvider<'a> {
+fn layered(guard: &testutil::Scratch, input: &[u8]) -> SpecProvider {
     SpecProvider::with_layers(Some(pinned(guard)), entries(), input)
 }
 
-fn ask(provider: &SpecProvider<'_>, buffer: &[u8], word: &[u8]) -> Vec<Vec<u8>> {
+fn ask(provider: &SpecProvider, buffer: &[u8], word: &[u8]) -> Vec<Vec<u8>> {
     provider.candidates(buffer, buffer.len(), word)
 }
 
