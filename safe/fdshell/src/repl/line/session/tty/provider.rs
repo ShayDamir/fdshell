@@ -33,3 +33,6 @@ pub(crate) fn build(
         .unwrap_or_else(|| b"/usr/local/bin:/usr/bin:/bin".to_vec());
     Ok(Box::new(Engine::new(&path, state.cwd_fd(), history, alloc::vec![extra])))
 }
+
+#[cfg(test)]
+mod tests;
