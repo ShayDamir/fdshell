@@ -1,10 +1,13 @@
 //! The spec provider: argument position only. The first token is the
-//! command word; a seeded spec walks the rest, an unknown command or
-//! unknown already-typed flag falls back to file completion, and
+//! command word; a spec from the builtin registrations, the external
+//! spec source, or the seed table walks the rest, an unknown command
+//! or unknown already-typed flag falls back to file completion, and
 //! command position itself is not this provider's answer.
 
 mod answer;
+mod external;
 mod kind;
+mod registry;
 mod render;
 mod table;
 mod walk;
@@ -17,33 +20,49 @@ use super::Provider;
 use super::history::position;
 use super::path::Path;
 use super::word::is_break;
+use kind::Spec;
 use walk::walk;
 
-pub(crate) struct SpecProvider {
+pub(crate) struct SpecProvider<'a> {
     files: Path,
+    builtin: &'a [Spec<'a>],
+    external: external::Parsed<'a>,
 }
 
-impl SpecProvider {
+impl SpecProvider<'_> {
     pub(crate) fn new(cwd: Option<LocalFd>) -> Self {
+        Self::with_layers(cwd, &[], &[])
+    }
+}
+
+impl<'a> SpecProvider<'a> {
+    pub(crate) fn with_layers(
+        cwd: Option<LocalFd>,
+        builtin: &'a [Spec<'a>],
+        input: &'a [u8],
+    ) -> Self {
         Self {
             files: Path::new(cwd),
+            builtin,
+            external: external::parse(input),
         }
     }
 }
 
-impl Provider for SpecProvider {
+impl Provider for SpecProvider<'_> {
     fn candidates(&self, buffer: &[u8], cursor: usize, word: &[u8]) -> Vec<Vec<u8>> {
         let preceding = position::preceding(buffer, cursor);
         let words = split_words(preceding);
         let Some((command, rest)) = words.split_first() else {
             return Vec::new();
         };
-        let Some(spec) = table::lookup(command) else {
+        let Some(found) = registry::lookup(self.builtin, &self.external, command) else {
             return self.files.candidates(buffer, cursor, word);
         };
+        let spec = found.spec();
         answer::answer(
-            walk(rest, word, spec),
-            spec,
+            walk(rest, word, &spec),
+            &spec,
             &self.files,
             buffer,
             cursor,

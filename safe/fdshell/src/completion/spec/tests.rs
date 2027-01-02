@@ -16,11 +16,19 @@ fn pinned(guard: &testutil::Scratch) -> LocalFd {
     sys::openat2::open(CString::new(guard.to_str().unwrap()).unwrap(), O_DIRECTORY).unwrap()
 }
 
-fn provider(guard: &testutil::Scratch) -> SpecProvider {
+fn provider(guard: &testutil::Scratch) -> SpecProvider<'_> {
     SpecProvider::new(Some(pinned(guard)))
 }
 
-fn ask(provider: &SpecProvider, buffer: &[u8], word: &[u8]) -> Vec<Vec<u8>> {
+fn layered<'a>(
+    guard: &testutil::Scratch,
+    builtin: &'a [Spec<'a>],
+    input: &'a [u8],
+) -> SpecProvider<'a> {
+    SpecProvider::with_layers(Some(pinned(guard)), builtin, input)
+}
+
+fn ask(provider: &SpecProvider<'_>, buffer: &[u8], word: &[u8]) -> Vec<Vec<u8>> {
     provider.candidates(buffer, buffer.len(), word)
 }
 
@@ -330,4 +338,107 @@ fn no_file_suppresses_a_pending_file_flag_argument() {
         )
         .is_empty()
     );
+}
+
+const DEMO_SPEC: &[u8] =
+    b"command=demo\npositional=file\nflag=-o|--output;arg=values:ONE,TWO;required;single_use\nflag=--data;arg=file;required;no_file\nflag=-h|--help\n";
+
+#[test]
+fn an_external_spec_completes_through_dispatch() {
+    let guard = testutil::scratch("spec-external-dispatch");
+    touch(&guard, "alpha");
+    let provider = layered(&guard, &[], DEMO_SPEC);
+    assert_eq!(
+        ask(&provider, b"demo --o", b"--o"),
+        alloc::vec![b"--output ".to_vec()]
+    );
+    assert_eq!(
+        ask(&provider, b"demo --output ON", b"ON"),
+        alloc::vec![b"ONE ".to_vec()]
+    );
+    assert_eq!(
+        ask(&provider, b"demo --output ONE al", b"al"),
+        alloc::vec![b"alpha ".to_vec()]
+    );
+}
+
+#[test]
+fn an_external_no_file_spec_suppresses_positionals_only() {
+    let guard = testutil::scratch("spec-external-nofile");
+    touch(&guard, "alpha");
+    let provider = layered(
+        &guard,
+        &[],
+        b"command=demo\npositional=file\nflag=--output;arg=values:ONE,TWO;required\nno_file=true\n",
+    );
+    assert!(ask(&provider, b"demo al", b"al").is_empty());
+    assert_eq!(
+        ask(&provider, b"demo --output ON", b"ON"),
+        alloc::vec![b"ONE ".to_vec()]
+    );
+}
+
+#[test]
+fn a_malformed_external_spec_falls_back_to_files() {
+    let guard = testutil::scratch("spec-external-malformed");
+    touch(&guard, "alpha");
+    let provider = layered(&guard, &[], b"command=demo\npositional=glob\n");
+    assert_eq!(
+        ask(&provider, b"demo al", b"al"),
+        alloc::vec![b"alpha ".to_vec()]
+    );
+}
+
+#[test]
+fn an_over_cap_external_spec_falls_back_to_files() {
+    let guard = testutil::scratch("spec-external-overcap");
+    touch(&guard, "alpha");
+    let mut input = alloc::vec::Vec::from(DEMO_SPEC);
+    input.resize(crate::completion::budget::MAX_SPEC_BYTES + 1, b'#');
+    let provider = layered(&guard, &[], &input);
+    assert_eq!(
+        ask(&provider, b"demo al", b"al"),
+        alloc::vec![b"alpha ".to_vec()]
+    );
+}
+
+#[test]
+fn empty_external_input_keeps_seed_dispatch() {
+    let guard = testutil::scratch("spec-external-empty");
+    touch(&guard, "alpha");
+    let provider = layered(&guard, &[], b"");
+    assert_eq!(
+        ask(&provider, b"ls --", b"--"),
+        alloc::vec![b"--dir ".to_vec(), b"--help ".to_vec()]
+    );
+    assert_eq!(
+        ask(&provider, b"nosuchcmd al", b"al"),
+        alloc::vec![b"alpha ".to_vec()]
+    );
+}
+
+static FREE_LS: Spec = Spec {
+    name: b"ls",
+    flags: &[],
+    positional: ArgKind::Free,
+    no_file: false,
+};
+
+#[test]
+fn a_builtin_spec_beats_an_external_one_through_dispatch() {
+    let guard = testutil::scratch("spec-precedence-builtin");
+    touch(&guard, "alpha");
+    let builtin = [FREE_LS];
+    let provider = layered(&guard, &builtin, b"command=ls\npositional=file\n");
+    // The builtin positional is `Free`; the external `File` would answer `alpha`.
+    assert!(ask(&provider, b"ls al", b"al").is_empty());
+}
+
+#[test]
+fn an_external_spec_beats_the_seed_through_dispatch() {
+    let guard = testutil::scratch("spec-precedence-external");
+    touch(&guard, "alpha");
+    let provider = layered(&guard, &[], b"command=ls\npositional=free\n");
+    // The seed `ls` positional is `File`; the external `Free` answers nothing.
+    assert!(ask(&provider, b"ls al", b"al").is_empty());
 }

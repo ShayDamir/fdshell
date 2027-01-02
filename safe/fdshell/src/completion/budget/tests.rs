@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 
 use super::{
     MAX_CACHED_DIRS, MAX_CANDIDATES, MAX_DIR_ENTRIES, MAX_FRAME_BYTES, MAX_HISTORY_ENTRIES,
-    truncate_to,
+    MAX_SPEC_BYTES, MAX_SPEC_FLAGS, MAX_SPEC_VALUES, MAX_SPECS, truncate_to,
 };
 
 #[test]
@@ -14,6 +14,10 @@ fn caps_are_the_pinned_values() {
     assert_eq!(MAX_HISTORY_ENTRIES, 1000);
     assert_eq!(MAX_CACHED_DIRS, 16);
     assert_eq!(MAX_FRAME_BYTES, 64 * 1024);
+    assert_eq!(MAX_SPEC_BYTES, 64 * 1024);
+    assert_eq!(MAX_SPECS, 64);
+    assert_eq!(MAX_SPEC_FLAGS, 32);
+    assert_eq!(MAX_SPEC_VALUES, 64);
 }
 
 #[test]

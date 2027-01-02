@@ -895,3 +895,24 @@ Pins: `safe/fdshell/src/completion/companion/launch/tests.rs`
 (started once, EOF exit, failure terminal, shutdown reaping),
 `safe/fdshell/src/completion/companion/serve/tests.rs`, and
 `safe/fdshell/tests/companion.rs` (argv0 dispatch, exit 2).
+
+## An external spec either lands whole or not at all (task #947)
+
+A decorator-supplied spec is parsed into `#941`'s shape by a pure,
+infallible parser (`safe/fdshell/src/completion/spec/external/`) over
+raw bytes: line-oriented `key=value` blocks separated by blank lines,
+one bad line rejects its whole block, and the result behaves exactly
+as "no spec" — generic file completion — never as a surfaced error
+or a partial merge. The parser accumulates into scratch state and
+commits at the blank line only when the block is complete and good;
+duplicate command, duplicate flag, unknown key/attribute/argument
+kind, and the `budget.rs` caps (`MAX_SPEC_BYTES`, `MAX_SPECS`,
+`MAX_SPEC_FLAGS`, `MAX_SPEC_VALUES`) all reject whole. `Spec<'a>` is
+materialized on lookup from parser-owned arenas (the flags array and
+the `values:` lists) because a `&[&[u8]]` cannot borrow the input
+directly; the registry merge then pins builtin > external > seed,
+so a decorator may override the provisional seed but never a
+builtin's own registration. Pins:
+`safe/fdshell/src/completion/spec/external/tests.rs`,
+`safe/fdshell/src/completion/spec/registry/tests.rs`, and the
+precedence rows in `safe/fdshell/src/completion/spec/tests.rs`.

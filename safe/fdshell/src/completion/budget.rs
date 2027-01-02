@@ -20,6 +20,21 @@ pub(crate) const MAX_CACHED_DIRS: usize = 16;
 /// may hold, request or response.
 pub(crate) const MAX_FRAME_BYTES: usize = 64 * 1024;
 
+/// External spec bound: the most input bytes one decorator-supplied
+/// spec batch may hold; over the cap the batch yields no specs.
+pub(crate) const MAX_SPEC_BYTES: usize = 64 * 1024;
+
+/// External spec bound: the most specs one batch yields; blocks beyond
+/// the first this many valid specs are dropped individually.
+pub(crate) const MAX_SPECS: usize = 64;
+
+/// External spec bound: the most flags one spec block may declare.
+pub(crate) const MAX_SPEC_FLAGS: usize = 32;
+
+/// External spec bound: the most enumerated values one `values:` list
+/// may hold.
+pub(crate) const MAX_SPEC_VALUES: usize = 64;
+
 /// Cut `items` to `cap` entries, keeping the first ones. The one enforcement
 /// point for every budget cap, so the mechanism is pinned once.
 pub(crate) fn truncate_to<T>(items: &mut Vec<T>, cap: usize) {
