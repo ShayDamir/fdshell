@@ -111,3 +111,27 @@ fn reap_task_commits_nothing_on_a_nonzero_exit() {
         "a non-zero exit commits no capture"
     );
 }
+
+/// A body that fails to parse prints the report and still exits with the
+/// shell's (unchanged) status, without writing a control frame.
+#[test]
+fn child_main_reports_a_parse_error_and_exits_with_status() {
+    let (_parent_end, child_end) = sys::net::socketpair_with_passcred().unwrap();
+    let (_control_rd, control_wr) = sys::pipe::pipe2(0).unwrap();
+    let cell = ForkCell::new(ShellState::new());
+    let arm = crate::parse::wait_block::WaitArm {
+        pattern: crate::parse::wait_block::WaitPattern::Readable(
+            crate::parse::wait_block::FdRef::Var(word(b"rd")),
+        ),
+        captures: vec![],
+        body: sys::ScriptText::new(
+            word(b"if test fi"),
+            sys::Position::new(1, 1),
+            sys::Origin::Shell,
+        ),
+    };
+    let code = super::reap::child_main(&arm, None, child_end, control_wr, &cell).unwrap();
+    assert_eq!(code, 0);
+    drop(_parent_end);
+    drop(_control_rd);
+}

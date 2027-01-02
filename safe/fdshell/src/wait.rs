@@ -50,16 +50,20 @@ fn run_round(
     let mut pollset = build(block, cell).change_context(CmdError::Wait)?;
     let ready = poll_round(&mut pollset.entries, pollset.timeout).change_context(CmdError::Wait)?;
     let mut last = 0i32;
+    let mut arm_control: Option<LoopControl> = None;
     let first = ready::first_ready(&pollset.entries);
     for (idx, e) in pollset.entries.iter().enumerate() {
         if e.revents & e.ready_mask == 0 || !first.get(idx).copied().unwrap_or(false) {
             continue;
         }
         if e.reap {
-            if let Some(code) =
-                arm::finalize::finalize_pending(e.raw, cell).change_context(CmdError::Wait)?
-            {
+            let (code, control) =
+                arm::finalize::finalize_pending(e.raw, cell).change_context(CmdError::Wait)?;
+            if let Some(code) = code {
                 last = code;
+            }
+            if let Some(control) = control {
+                arm_control = Some(control);
             }
             continue;
         }
@@ -76,10 +80,25 @@ fn run_round(
     // Boundary after the round's polls and arm dispatches; the plan places it
     // before `set_last_exit`, and the round now returns what a running action
     // raises (a `break` inside an action reaches the block's own loop level).
-    let control = crate::trap_exec::run_pending(cell)?;
+    let trap_control = crate::trap_exec::run_pending(cell)?;
+    // An arm's control was clamped at dispatch time, but this finalizing
+    // round may run at a shallower depth; re-clamp to the current depth
+    // (drop it at depth 0) so a stray `Break` never reaches the top level.
+    let arm_control = match arm_control {
+        Some(LoopControl::Break(n)) => clamp(n, cell)?.map(LoopControl::Break),
+        Some(LoopControl::Continue(n)) => clamp(n, cell)?.map(LoopControl::Continue),
+        other => other,
+    };
     let mut s = cell.borrow_mut().change_context(CmdError::Never)?;
     s.set_last_exit(last);
-    Ok(control)
+    Ok(trap_control.or(arm_control))
+}
+
+/// Clamp a control count to the current `loop_depth`: `None` at depth 0,
+/// otherwise `min(n, depth)`.
+fn clamp(n: u32, cell: &ForkCell<ShellState>) -> Result<Option<u32>, Report<CmdError>> {
+    let depth = cell.borrow().change_context(CmdError::Never)?.loop_depth;
+    Ok((depth > 0).then(|| n.min(depth)))
 }
 
 /// Poll the round's descriptors once and record each descriptor's `revents`.

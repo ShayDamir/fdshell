@@ -24,6 +24,9 @@ pub(crate) struct PendingArm {
     pub child_pid: Pid,
     /// The parent's capture-socket end, drained at finalization.
     pub parent_end: LocalFd,
+    /// The parent's end of the control pipe: the arm child writes its
+    /// `break`/`continue` frame here (task #50), read at finalization.
+    pub control: LocalFd,
     /// The arm's captures, committed at finalization.
     pub captures: Vec<Capture>,
     /// What to release when the arm does not keep its fd.

@@ -15,6 +15,7 @@ pub(super) fn child_main(
     arm: &WaitArm,
     raw: Option<i32>,
     child_end: LocalFd,
+    control_write: LocalFd,
     cell: &ForkCell<ShellState>,
 ) -> Result<i32, Report<WaitError>> {
     if let Some(raw) = raw {
@@ -33,8 +34,12 @@ pub(super) fn child_main(
         s.set_shell_sock(child_end);
     }
     sys::shellfd::set_capture_active(true);
-    if let Err(report) = crate::repl::run_script(&arm.body, cell) {
-        let _ = writeln!(crate::io::Stderr, "{report:?}");
+    match crate::repl::run_script(&arm.body, cell) {
+        Ok(Some(control)) => super::control::write(&control_write, &control),
+        Ok(None) => {}
+        Err(report) => {
+            let _ = writeln!(crate::io::Stderr, "{report:?}");
+        }
     }
     let code = cell
         .borrow()

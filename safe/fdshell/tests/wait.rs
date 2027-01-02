@@ -164,6 +164,46 @@ fn a_nameless_job_fires_a_finished_arm_and_the_block_reaps_it() {
     assert_eq!(out.status.code(), Some(1));
 }
 
+/// A `break` in a `wait` arm body exits the enclosing loop, but only when
+/// the arm finalizes in the *next* round (task #49's async reap, task #50):
+/// round 1 dispatches (i=1), round 2 finalizes and the break takes effect
+/// (i=2) — not i=5 (the bound, pre-fix) and not i=1.
+#[test]
+fn break_in_a_wait_arm_exits_the_enclosing_loop() {
+    let out = run("builtin pipe %>%rd %>%wr\n\
+          builtin echo ping >%wr\n\
+          i=0; while [ $i -lt 5 ]; do i=$((i+1)); wait\n\
+          \x20   readable %rd) break ;;\n\
+          done; done\n\
+          builtin echo done=$i");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr={:?}",
+        str::from_utf8(&out.stderr)
+    );
+    assert_eq!(str::from_utf8(&out.stdout).unwrap(), "done=2\n");
+}
+
+/// A `continue` in a `wait` arm body advances the enclosing loop: the loop
+/// runs to its bound (i=5) instead of breaking on the first finalization.
+#[test]
+fn continue_in_a_wait_arm_advances_the_enclosing_loop() {
+    let out = run("builtin pipe %>%rd %>%wr\n\
+          builtin echo ping >%wr\n\
+          i=0; while [ $i -lt 5 ]; do i=$((i+1)); wait\n\
+          \x20   readable %rd) continue ;;\n\
+          done; done\n\
+          builtin echo done=$i");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr={:?}",
+        str::from_utf8(&out.stderr)
+    );
+    assert_eq!(str::from_utf8(&out.stdout).unwrap(), "done=5\n");
+}
+
 /// The event-case bound shape at script level (the README's recipe, D-655-5): a decorator
 /// that answers on the pipe and then *stays alive* holding it — a synchronous capture would
 /// sit on that holder (the row in `tests/cmd_subst.rs` pins the gate) — is answered by its

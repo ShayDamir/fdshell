@@ -95,6 +95,8 @@ fn pending_arm_joins_the_poll_set_and_excludes_its_fd() {
             let rd_raw = rd.as_raw();
             let pidfd_raw = pidfd.as_raw();
             let (_, parent_end) = sys::net::socketpair_with_passcred().unwrap();
+            let (control, _ctrl_wr) = sys::pipe::pipe2(0).unwrap();
+            drop(_ctrl_wr);
             let cell = make_cell();
             insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
             {
@@ -103,6 +105,7 @@ fn pending_arm_joins_the_poll_set_and_excludes_its_fd() {
                     pidfd,
                     child_pid: pid,
                     parent_end,
+                    control,
                     captures: vec![],
                     release: crate::wait::round::ReleaseKey::None,
                     finished: false,

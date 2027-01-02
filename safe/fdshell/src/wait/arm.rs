@@ -1,5 +1,6 @@
 // mutants: --include-test fdshell --include-test wait
 
+mod control;
 pub(super) mod finalize;
 mod reap;
 mod reap_at_fire;
@@ -48,13 +49,17 @@ pub(crate) fn dispatch(
     }
     let (parent_end, child_end) =
         sys::net::socketpair_with_passcred().change_context(WaitError::ArmFork)?;
+    let (control_read, control_write) = sys::pipe::pipe2(0).change_context(WaitError::ArmFork)?;
     let (child_pid, pidfd_opt) = cell.fork_pidfd().change_context(WaitError::ArmFork)?;
     match pidfd_opt {
         None => {
+            // The child drops its read end so no stray holder blocks the
+            // parent's post-reap read of the write end.
+            drop(control_read);
             // bash reseeds its subshells; this fork does too (task #651).
             crate::random::reseed_after_fork(cell);
             let raw_num = raw_dup.as_ref().map(|fd| fd.as_raw());
-            let code = reap::child_main(arm, raw_num, child_end, cell);
+            let code = reap::child_main(arm, raw_num, child_end, control_write, cell);
             match code {
                 Ok(c) => sys::exit(c),
                 Err(report) => {
@@ -65,12 +70,14 @@ pub(crate) fn dispatch(
         }
         Some(pidfd) => {
             drop(child_end);
+            drop(control_write);
             drop(raw_dup);
             let mut s = cell.borrow_mut().change_context(WaitError::Never)?;
             s.pending_arms.push(crate::wait::pending::PendingArm {
                 pidfd,
                 child_pid,
                 parent_end,
+                control: control_read,
                 captures: arm.captures.clone(),
                 release: release.clone(),
                 finished,

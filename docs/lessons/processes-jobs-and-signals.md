@@ -893,3 +893,35 @@ Pins: `wait/tests.rs::live_arm_excludes_its_fd_and_after_fires_while_it_runs`,
 `wait/arm/finalize/tests.rs` (keep/release, `None`/`ECHILD`/error
 retention, `shell_pid` gate) and
 `tests/wait.rs::an_answered_decorator_that_wont_close_is_answered_by_the_after_arm`.
+
+## A `wait` arm's `break`/`continue` rides a dedicated control pipe, not the exit status (task #50)
+
+A `wait` arm runs in a forked child, so a `break`/`continue` in its body
+died with that child: `wait/arm/reap.rs::child_main` discarded
+`run_script`'s `LoopControl` and the parent's round returned `Ok(None)`,
+re-polling forever. Each dispatch now gets a one-way pipe
+(`wait/arm/control.rs`: one kind byte, `1`/`2`, plus a `u32` LE count;
+empty, short or unknown-kind frames decode as no control). The child
+writes the frame best-effort before exiting with the arm's status; the
+parent drops its write end after the fork and the child drops its read
+end, so `finalize_pending`'s post-reap read sees the frame or EOF.
+Neither existing channel can carry it: the exit code already feeds
+`$?` and the keep/release rule (`exit 0 && !finished`), and every
+0–255 value is a legitimate status, so no sentinel exists; the capture
+socket is drained only when captures are present and its messages carry
+fds. The finalizing round collects the *last* finalized arm's control
+and merges it trap-wins, after finalizing every ready entry, so pending
+arms and captures are never stranded. The count was clamped at dispatch
+(LESSONS: "Clamp a `break`/`continue` count at the call site"), but the
+finalizing round may run at a shallower depth, so `run_round` re-clamps
+to the current `loop_depth` (dropping it at 0); the arm's exit status
+stays 0, per LESSONS: "`break`/`continue` set the exit status where the signal is raised".
+Because control only becomes visible at finalization, a breaking arm
+takes effect one round after dispatch; `exit` and `return` in an arm
+still die with the child. Pins:
+`wait/arm/control/tests.rs`, `wait/arm/finalize/tests.rs::finalize_returns_the_child_control_and_keeps_a_zero_exit`,
+`wait/tests.rs::break_in_an_arm_exits_the_enclosing_loop`,
+`::continue_in_an_arm_advances_the_enclosing_loop`,
+`::break_finalized_outside_a_loop_is_dropped`,
+`::break_2_in_an_arm_exits_both_enclosing_loops` and
+`tests/wait.rs::break_in_a_wait_arm_exits_the_enclosing_loop`.

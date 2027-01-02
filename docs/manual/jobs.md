@@ -315,6 +315,9 @@ echo "wait exited $?"
 ```
 
 Wrap the block in a loop (`while true; do wait … done`) to re-poll each round.
+A `break` or `continue` in an arm body exits or continues the enclosing loop,
+taking effect when the arm is finalized in a later round, not in the round
+that dispatched it.
 
 ## Job control: the terminal, the groups, `fg` and `bg`
 

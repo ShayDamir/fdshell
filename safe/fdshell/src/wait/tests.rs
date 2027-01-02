@@ -438,6 +438,121 @@ fn pending_only_round_blocks_for_the_arm() {
     });
 }
 
+fn var(cell: &ForkCell<ShellState>, name: &str) -> Option<sys::ShortCStr> {
+    let key = ShortCStr::from_vec(name.as_bytes().to_vec()).unwrap();
+    cell.borrow()
+        .unwrap()
+        .strings
+        .get::<ShortCStr>(&key)
+        .map(|s| s.value.clone())
+}
+
+/// Run an `after`-only round until every pending arm has finalized.
+fn finalize_pending_arms(cell: &ForkCell<ShellState>) {
+    for _ in 0..20 {
+        run_script(b"wait\n after 1000) builtin true ;;\n done", cell).unwrap();
+        if cell.borrow().unwrap().pending_arms.is_empty() {
+            return;
+        }
+    }
+    panic!("pending arms did not finalize");
+}
+
+#[test]
+fn break_in_an_arm_exits_the_enclosing_loop() {
+    in_child(|| {
+        let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+        wr.write(b"hi\n").unwrap();
+        let cell = make_cell();
+        insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
+        let result = run_script(
+            b"i=0; while [ $i -lt 5 ]; do i=$((i+1)); wait\n readable %rd) break ;;\n done; done",
+            &cell,
+        )
+        .unwrap();
+        assert_eq!(result, None);
+        let s = cell.borrow().unwrap();
+        // Dispatch round (i=1) + finalizing round (i=2): the break takes
+        // effect only when the arm finalizes, not when it is dispatched.
+        assert_eq!(
+            var(&cell, "i").as_ref().map(|v| v.as_bytes().unwrap()),
+            Some(b"2".as_slice())
+        );
+        assert!(s.pending_arms.is_empty());
+        assert!(s.fds.contains_key(&ShortCStr::from(c"rd")));
+    });
+}
+
+#[test]
+fn continue_in_an_arm_advances_the_enclosing_loop() {
+    in_child(|| {
+        let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+        wr.write(b"hi\n").unwrap();
+        let cell = make_cell();
+        insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
+        run_script(
+            b"i=0; while [ $i -lt 5 ]; do i=$((i+1)); wait\n readable %rd) continue ;;\n done; done",
+            &cell,
+        )
+        .unwrap();
+        finalize_pending_arms(&cell);
+        assert_eq!(
+            var(&cell, "i").as_ref().map(|v| v.as_bytes().unwrap()),
+            Some(b"5".as_slice())
+        );
+        assert!(cell.borrow().unwrap().pending_arms.is_empty());
+    });
+}
+
+#[test]
+fn break_finalized_outside_a_loop_is_dropped() {
+    in_child(|| {
+        let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+        wr.write(b"hi\n").unwrap();
+        let cell = make_cell();
+        insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
+        let result = run_script(
+            b"i=0; while [ $i -lt 1 ]; do i=$((i+1)); wait\n readable %rd) break ;;\n done; done\n\
+             wait\n after 1000) builtin true ;;\n done\n\
+             builtin true",
+            &cell,
+        )
+        .unwrap();
+        assert_eq!(result, None);
+        assert_eq!(
+            var(&cell, "i").as_ref().map(|v| v.as_bytes().unwrap()),
+            Some(b"1".as_slice())
+        );
+        let s = cell.borrow().unwrap();
+        assert!(s.pending_arms.is_empty());
+        assert!(s.fds.contains_key(&ShortCStr::from(c"rd")));
+    });
+}
+
+#[test]
+fn break_2_in_an_arm_exits_both_enclosing_loops() {
+    in_child(|| {
+        let (rd, wr) = sys::pipe::pipe2(0).unwrap();
+        wr.write(b"hi\n").unwrap();
+        let cell = make_cell();
+        insert_rd(&cell, &ShortCStr::from(c"rd"), rd);
+        run_script(
+            b"i=0; j=0; while [ $i -lt 5 ]; do i=$((i+1)); while [ $j -lt 5 ]; do j=$((j+1)); wait\n readable %rd) break 2 ;;\n done; done; done",
+            &cell,
+        )
+        .unwrap();
+        assert_eq!(
+            var(&cell, "i").as_ref().map(|v| v.as_bytes().unwrap()),
+            Some(b"1".as_slice())
+        );
+        assert_eq!(
+            var(&cell, "j").as_ref().map(|v| v.as_bytes().unwrap()),
+            Some(b"2".as_slice())
+        );
+        assert!(cell.borrow().unwrap().pending_arms.is_empty());
+    });
+}
+
 #[test]
 fn wait_block_requires_done() {
     let cell = make_cell();
